@@ -71,6 +71,15 @@ the line COUNT in `RESULT` — the newline-safe form. Call it **directly**;
 validated (kcl/README.md §1.7): a reserved or malformed name is rc 2 and
 nothing is written.
 
+**Speed per runtime.** On Linux `read -d ''` and `mapfile` read in blocks. Bash
+built for Cygwin, MSYS2 and Git Bash reads a file one byte per syscall there
+(~1.2 s for 1 MB). With bash 5.3 or newer on those runtimes, files from 512
+chars (readAllLines: 1024 bytes) take a block-wise path: `read -N` reads the
+file, and a `$(<FILE)` captured by `${ ...; }` checks for a NUL byte. Both
+are fork-free. The results are the same: a file with a NUL goes back to the old
+path. 1 MB on Git Bash: readAllTextVar ~25 ms, readAllLines ~150 ms. On bash
+5.2 (Cygwin today) the reads stay byte-wise.
+
 ## API
 
 | Member | Result | Notes |

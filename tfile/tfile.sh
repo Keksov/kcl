@@ -144,7 +144,115 @@ tfile._slurp() {
     if [[ ! -f "$1" ]]; then
         return 1
     fi
+    if tfile._readFast "$1" __tf_r; then
+        return 0
+    fi
     IFS= read -r -d '' __tf_r < "$1" || :
+    return 0
+}
+
+# ---- The fast whole-file read (the Windows runtimes, bash >= 5.3) ---------
+# Bash built for Cygwin (Cygwin, MSYS2, Git Bash) reads a regular file ONE BYTE
+# PER SYSCALL in `read -d ''`, plain `read` and `mapfile`: read.def sets
+# input_is_pipe=1 and mapfile.def unbuffered_read=1 under __CYGWIN__, ~1.2 us a
+# byte (1 MB > 1 s). Two builtin paths read in blocks there: `read -N COUNT`
+# (zreadn asks for at most the chars still wanted, so it needs no seek back)
+# and `$(<FILE)` (fork-free since bash 5.2, read_comsub). Neither alone keeps
+# the contract: `read -N` SKIPS a NUL byte silently and does not count it,
+# `$(<)` drops NULs and strips trailing newlines. So:
+#
+#   1. `read -N` takes the whole file - every trailing newline and CR kept.
+#   2. `$(<FILE)` runs once more only for its warning "ignored null byte",
+#      which a 5.3 function substitution `${ ...; }` captures without a fork
+#      (bash creates and removes the capture file itself). Any text there - the
+#      warning, a vanished file, xtrace output - or a failed capture (marker k
+#      missing) sends the call back to the old byte-wise path, which stops at
+#      the first NUL exactly as before.
+#
+# Small files keep the old path: under 512 chars (readAllLines: 1024 bytes) the
+# byte-wise read costs no more than the capture (~0.6 ms on Git Bash, measured
+# 2026-12). Linux, bash 5.1/5.2 and every other platform
+# keep the old path as well (there `read -d ''` and mapfile are buffered, or
+# there is no `${ ...; }`). __TFILE_READ_MODE is a test seam: `fast` takes the
+# fast path wherever bash >= 5.3, with no size floor; `slow` never takes it.
+tfile._fastOk() {
+    case ${__TFILE_READ_MODE:-} in
+        slow) return 1 ;;
+        fast) ;;
+        *) [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]] || return 1 ;;
+    esac
+    (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 3) ))
+}
+
+# tfile._noNul FILE: rc 0 when FILE holds no NUL byte (and the check itself ran
+# cleanly). `|| :` keeps a failed open from tripping `set -e` / an ERR trap.
+tfile._noNul() {
+    local __tf_w="" __tf_j
+    eval '__tf_w=${ { __tf_j=$(<"$1") || :; } 2>&1; printf k; }'
+    [[ $__tf_w == k ]]
+}
+
+# tfile._readFast FILE NAME: rc 0 = variable NAME holds FILE byte-faithfully;
+# rc 1 = the caller must take the old path (NAME may hold anything then).
+tfile._readFast() {
+    tfile._fastOk || return 1
+    IFS= read -r -N 2147483647 "$2" 2>/dev/null < "$1" || :
+    local -n __tf_v="$2"
+    if [[ -z ${__tf_v+x} ]]; then
+        return 1
+    fi
+    if [[ ${__TFILE_READ_MODE:-} != fast ]] && (( ${#__tf_v} < 512 )); then
+        return 1
+    fi
+    tfile._noNul "$1"
+}
+
+# tfile._linesFast FILE NAME: fill array NAME as `mapfile -t NAME < FILE`
+# would; rc 1 = take the old path (NAME untouched). The file comes in 4096-char
+# `read -N` chunks; each newline becomes newline + "x" (per chunk: bash's
+# ${s//pat/rep} is quadratic in the length of s), so no line is empty and one
+# word split on IFS=$'\n' (set -f) cuts every line; the "x" is stripped again.
+# A text ending in a newline leaves one extra "x" field, which is dropped.
+# All of it runs under LC_ALL=C: in a UTF-8 locale bash's word splitting drops
+# a \001 byte that follows an incomplete multibyte sequence (seen on 5.3.15);
+# bytewise, every element is exactly the bytes mapfile would store.
+tfile._linesFast() {
+    tfile._fastOk || return 1
+    local -
+    set +u -f
+    case ${LC_ALL@a} in
+        *r*) return 1 ;;
+    esac
+    local LC_ALL=C __tf_c __tf_s __tf_e=0 __tf_g=0 __tf_n=0 IFS=$'\n'
+    local -a __tf_q=(x)
+    local -n __tf_o="$2"
+    case ${__tf_o@a} in
+        *A*|*r*) return 1 ;;
+    esac
+    {
+        __tf_g=1
+        while __tf_c=""; IFS= read -r -N 4096 __tf_c || [[ -n $__tf_c ]]; do
+            __tf_q+=("${__tf_c//$'\n'/$'\n'x}")
+            __tf_n=$(( __tf_n + ${#__tf_c} ))
+            if [[ $__tf_c == *$'\n' ]]; then __tf_e=1; else __tf_e=0; fi
+        done
+    } 2>/dev/null < "$1"
+    (( __tf_g )) || return 1
+    if [[ ${__TFILE_READ_MODE:-} != fast ]] && (( __tf_n < 1024 )); then
+        return 1
+    fi
+    tfile._noNul "$1" || return 1
+    if (( __tf_n == 0 )); then
+        __tf_o=()
+        return 0
+    fi
+    printf -v __tf_s '%s' "${__tf_q[@]}"
+    # shellcheck disable=SC2206 # (split on purpose: newlines only, no globbing)
+    __tf_o=($__tf_s)
+    if (( __tf_e )); then
+        unset '__tf_o[-1]'
+    fi
+    __tf_o=("${__tf_o[@]#x}")
     return 0
 }
 
@@ -879,7 +987,9 @@ tfile.readAllLines() {
         tpath._ret "" 1
         return 1
     fi
-    mapfile -t "$out" < "$file" || { tpath._ret "" 1; return 1; }
+    if ! tfile._linesFast "$file" "$out"; then
+        mapfile -t "$out" < "$file" || { tpath._ret "" 1; return 1; }
+    fi
     local -n __tf_out="$out"
     tpath._ret "${#__tf_out[@]}"
 }
@@ -900,7 +1010,9 @@ tfile.readAllTextVar() {
         tpath._ret "" 1
         return 1
     fi
-    IFS= read -r -d '' "$out" < "$file" || :
+    if ! tfile._readFast "$file" "$out"; then
+        IFS= read -r -d '' "$out" < "$file" || :
+    fi
     local -n __tf_out="$out"
     tpath._ret "${#__tf_out}"
 }

@@ -248,3 +248,114 @@ if [[ "$(( $(wc -c < "$B") ))" == "4" ]]; then
 else
     kt_test_fail "$(( $(wc -c < "$B") )) bytes"
 fi
+
+# --- the fast whole-file read (Windows runtimes, bash >= 5.3) --------------
+# On Cygwin/MSYS2/Git Bash `read -d ''` and mapfile read a file one byte per
+# syscall; tfile now reads big files there with `read -N` and checks for a NUL
+# through `$(<FILE)`'s warning (tfile.sh, "The fast whole-file read"). Every
+# edge below runs in three modes: the automatic choice, the fast path forced
+# (__TFILE_READ_MODE=fast: no size floor; the old path on bash < 5.3) and the
+# old path forced. Each case also reads a twin file, the same bytes plus two
+# newlines, so a plain `$(<FILE)` fails every case: it strips trailing
+# newlines and drops NUL bytes instead of stopping at the first one.
+# PAD makes the "big" variants longer than the size floor (512 / 1024) and
+# the 4096-char chunk of readAllLines, so the automatic mode takes the fast
+# path as well.
+PAD="$(printf 'p%.0s' {1..5000})"
+FR="$W/fastread.bin"
+FR2="$W/fastread2.bin"
+CR=$'\r'    # (Git Bash drops a trailing $'\r' word part inside ( ): use "$CR")
+
+# _fr_one FILE TEXT LINES... — all three readers on FILE in the current mode;
+# rc 0 when they give TEXT and the lines LINES. Diagnostics in _fr_why.
+_fr_one() {
+    local f="$1" w="$2" got gv n ok=1
+    shift 2
+    RESULT="__unset__"
+    tfile.readAllText "$f" || ok=0
+    got="$RESULT"
+    gv="__unset__"
+    tfile.readAllTextVar "$f" gv || ok=0
+    [[ "$RESULT" == "${#w}" ]] || ok=0
+    local -a gl=(stale stale stale)
+    tfile.readAllLines "$f" gl || ok=0
+    n="$RESULT"
+    _fr_why="${f##*/}: ok=$ok text=${#got}/${#gv} (want ${#w}) lines=$n/${#gl[@]} (want $#) head=$(printf '%q' "${got:0:20}")"
+    (( ok )) && [[ "$got" == "$w" && "$gv" == "$w" ]] \
+        && (( n == $# && ${#gl[@]} == $# )) && [[ "${gl[*]@Q}" == "${*@Q}" ]]
+}
+
+# _fr_check NAME NUL ENDNL — FR is written; $want / want_l are what it holds
+# (NUL=1: FR has a NUL byte, so the twin's text stays $want; ENDNL=1: FR is
+# empty or ends in a newline, so the twin has two more empty lines, else one).
+_fr_check() {
+    local name="$1" w2="$want" mode
+    local -a l2
+    l2=("${want_l[@]}" "")    # (not `local -a l2=(...)`: Git Bash drops the CRs)
+    (( $2 )) || w2+=$'\n\n'
+    (( $3 )) && l2+=("")
+    { cat -- "$FR"; printf '\n\n'; } > "$FR2"
+    for mode in "" fast slow; do
+        __TFILE_READ_MODE="$mode"
+        kt_test_start "fast read [${mode:-auto}]: $name"
+        if ! _fr_one "$FR" "$want" "${want_l[@]}"; then
+            kt_test_fail "$_fr_why"
+        elif ! _fr_one "$FR2" "$w2" "${l2[@]}"; then
+            kt_test_fail "$_fr_why"
+        else
+            kt_test_pass "text ${#want} chars, ${#want_l[@]} lines; twin too"
+        fi
+    done
+    __TFILE_READ_MODE=""
+}
+
+for big in "" "$PAD"; do
+    sz=small; [[ -n "$big" ]] && sz=big
+
+    printf '%s' "${big}a" > "$FR"
+    want="${big}a"; want_l=("${big}a")
+    _fr_check "$sz, no trailing newline" 0 0
+
+    printf '%s\n' "${big}a" > "$FR"
+    want="${big}a"$'\n'; want_l=("${big}a")
+    _fr_check "$sz, one trailing newline" 0 1
+
+    printf '%s\n\n\n' "${big}a" > "$FR"
+    want="${big}a"$'\n\n\n'; want_l=("${big}a" "" "")
+    _fr_check "$sz, three trailing newlines (empty trailing lines)" 0 1
+
+    printf '%s\r\nb\r\n\r\n' "${big}a" > "$FR"
+    want="${big}a"$'\r\nb\r\n\r\n'; want_l=("${big}a$CR" "b$CR" "$CR")
+    _fr_check "$sz, CRLF kept" 0 1
+
+    printf '%s\n\nmid\n\n\nend' "${big}a" > "$FR"
+    want="${big}a"$'\n\nmid\n\n\nend'; want_l=("${big}a" "" "mid" "" "" "end")
+    _fr_check "$sz, empty lines inside, last line without newline" 0 0
+
+    printf '%s\0cd\n\n' "${big}ab" > "$FR"
+    want="${big}ab"; want_l=("${big}ab" "")
+    _fr_check "$sz, NUL in the middle: text stops there, mapfile cuts that line" 1 1
+
+    printf '\0%s\nnext\n' "${big}abc" > "$FR"
+    want=""; want_l=("" "next")
+    _fr_check "$sz, NUL at the start" 1 1
+done
+
+: > "$FR"
+want=""; want_l=()
+_fr_check "empty file" 0 1
+
+printf '\n\n\n\n' > "$FR"
+want=$'\n\n\n\n'; want_l=("" "" "" "")
+_fr_check "only newlines" 0 1
+
+printf '%s' "${PAD:0:3900}" > "$FR"; printf '\n%.0s' {1..600} >> "$FR"
+want="${PAD:0:3900}"; for _i in {1..600}; do want+=$'\n'; done
+want_l=("${PAD:0:3900}"); for _i in {1..599}; do want_l+=(""); done
+_fr_check "600 trailing newlines (crosses a 4096-char chunk boundary inside the newline run)" 0 1
+
+{ for _i in {1..3000}; do printf 'line %d\n\n' "$_i"; done; printf 'tail\001\177 * ?'; } > "$FR"
+want=""; want_l=()
+for _i in {1..3000}; do want+="line $_i"$'\n\n'; want_l+=("line $_i" ""); done
+want+=$'tail\001\177 * ?'; want_l+=($'tail\001\177 * ?')
+_fr_check "6001 lines over many chunks, glob characters and \001 \177 kept" 0 0
