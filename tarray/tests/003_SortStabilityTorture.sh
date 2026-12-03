@@ -66,6 +66,57 @@ TArray.sort big -n
 ok=1; for (( i=1; i<${#big[@]}; i++ )); do (( big[i-1] > big[i] )) && { ok=0; break; }; done
 [[ $ok -eq 1 && "${#big[@]}" == "200" ]] && kt_test_pass "200 elems non-decreasing" || kt_test_fail "not sorted at $i"
 
+# --- larger correctness in all three modes, with an odd and an even pass count
+# (work-array ping-pong parity). Elements are "key:seq" (seq = original index)
+# from an LCG with many duplicate keys. fn mode compares the key only, so a
+# stable sort must leave seq ascending inside every equal-key run; str mode
+# uses fixed-width keys (byte order == numeric order) and checks order only.
+__ta_bykey() { local a="${1%%:*}" b="${2%%:*}"; [[ $a < $b ]] && return 0; [[ $a == "$b" ]] && return 1; return 2; }
+for __n in 200 257; do
+    for __mode in fn str; do
+        big=(); x=777
+        for (( i=0; i<__n; i++ )); do
+            x=$(( (x*1103515245 + 12345) & 0x7fffffff ))
+            big+=( "$(printf '%03d' $(( (x >> 8) % 40 ))):$i" )
+        done
+        if [[ $__mode == fn ]]; then TArray.sort big __ta_bykey; else TArray.sort big; fi
+        ok=1; seqsum=0
+        for (( i=0; i<${#big[@]}; i++ )); do
+            # shape guard first: a corrupted (empty) element must FAIL, not abort the test
+            [[ "${big[i]}" =~ ^([0-9]{3}):([0-9]+)$ ]] || { ok=0; break; }
+            ck="${BASH_REMATCH[1]}"; cs="${BASH_REMATCH[2]}"
+            seqsum=$(( seqsum + cs ))
+            (( i == 0 )) && { pk="$ck"; ps="$cs"; continue; }
+            if [[ $pk > $ck ]]; then ok=0; break; fi
+            if [[ $__mode == fn && $pk == "$ck" ]] && (( ps > cs )); then ok=0; break; fi
+            pk="$ck"; ps="$cs"
+        done
+        kt_test_start "large $__mode n=$__n: ordered, nothing lost$([[ $__mode == fn ]] && echo ', stable on equal keys')"
+        [[ $ok -eq 1 && "${#big[@]}" == "$__n" && $seqsum -eq $(( __n * (__n - 1) / 2 )) ]] \
+            && kt_test_pass "n=$__n ok" || kt_test_fail "n=$__n bad at index $i"
+    done
+    # -n mode: originals kept ('007'), ordered by value
+    big=(); x=999
+    for (( i=0; i<__n; i++ )); do
+        x=$(( (x*1103515245 + 12345) & 0x7fffffff ))
+        v=$(( (x >> 8) % 30 - 10 ))
+        if (( v >= 0 && i % 2 )); then big+=( "$(printf '%03d' $v)" ); else big+=( "$v" ); fi
+    done
+    TArray.sort big -n
+    ok=1
+    for (( i=1; i<${#big[@]}; i++ )); do
+        a="${big[i-1]}"; b="${big[i]}"
+        [[ $a =~ ^-?[0-9]+$ && $b =~ ^-?[0-9]+$ ]] || { ok=0; break; }
+        if [[ $a == -* ]]; then a=$(( -1 * 10#${a#-} )); else a=$(( 10#$a )); fi
+        if [[ $b == -* ]]; then b=$(( -1 * 10#${b#-} )); else b=$(( 10#$b )); fi
+        (( a > b )) && { ok=0; break; }
+    done
+    kt_test_start "large -n n=$__n: ordered by value, element strings kept"
+    [[ $ok -eq 1 && "${#big[@]}" == "$__n" && " ${big[*]} " == *" 0"[0-9][0-9]" "* ]] \
+        && kt_test_pass "n=$__n ok" || kt_test_fail "n=$__n bad at $i"
+done
+unset -f __ta_bykey
+
 # --- zero-fork ---
 kt_test_start "PATH='' : sort (all modes) needs no external commands"
 zf="$(

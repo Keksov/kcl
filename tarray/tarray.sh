@@ -145,23 +145,27 @@ TArray.sort() {
     if (( __ta_start + __ta_count > __ta_n )); then __ta_count=$(( __ta_n - __ta_start )); fi
     if (( __ta_count <= 1 )); then return 0; fi    # S8: nothing to sort
 
-    # extract the range into a dense work array (elements are ORIGINAL strings)
-    local -a __ta_w=() __ta_nw=() __ta_buf=() __ta_nbuf=()
+    # extract the range into a dense work array (elements are ORIGINAL strings).
+    # The work arrays are ASSOCIATIVE on purpose: an indexed bash array is a
+    # linked list with a cursor, so the merge loop's reads far apart (l vs r)
+    # walk the list; a hash is O(1) at any distance. Subscripts are therefore
+    # written W[$i] (a bare W[i] would be the literal key "i").
+    local -A __ta_w=() __ta_nw=() __ta_buf=() __ta_nbuf=()
     local __ta_i __ta_x
     for (( __ta_i = 0; __ta_i < __ta_count; __ta_i++ )); do
-        __ta_w[__ta_i]="${__ta_arr[__ta_start + __ta_i]}"
+        __ta_w[$__ta_i]="${__ta_arr[__ta_start + __ta_i]}"
     done
 
     if [[ "$__ta_mode" == "num" ]]; then
         # validate integer shape + build the normalized (decimal) key array
         for (( __ta_i = 0; __ta_i < __ta_count; __ta_i++ )); do
-            __ta_x="${__ta_w[__ta_i]}"
+            __ta_x="${__ta_w[$__ta_i]}"
             if [[ ! "$__ta_x" =~ ^-?[0-9]+$ ]]; then
                 kk.debug "TArray.sort -n: non-integer element '$__ta_x'"
                 return 1
             fi
-            if [[ "$__ta_x" == -* ]]; then __ta_nw[__ta_i]=$(( -1 * 10#${__ta_x#-} ))
-            else __ta_nw[__ta_i]=$(( 10#$__ta_x )); fi
+            if [[ "$__ta_x" == -* ]]; then __ta_nw[$__ta_i]=$(( -1 * 10#${__ta_x#-} ))
+            else __ta_nw[$__ta_i]=$(( 10#$__ta_x )); fi
         done
     fi
 
@@ -169,6 +173,8 @@ TArray.sort() {
     # must NOT be forced (num uses (( )); fn may want the ambient locale).
     if [[ "$__ta_mode" == "str" ]]; then local LC_ALL=C; fi
 
+    # ping-pong: each pass merges src -> dst, then the roles swap (no copy-back)
+    local -n __ta_src=__ta_w __ta_dst=__ta_buf __ta_nsrc=__ta_nw __ta_ndst=__ta_nbuf
     local __ta_rc=0
     local __ta_width=1 __ta_lo __ta_mid __ta_hi __ta_l __ta_r __ta_k __ta_tr
     while (( __ta_width < __ta_count )); do
@@ -179,40 +185,42 @@ TArray.sort() {
             __ta_l=$__ta_lo; __ta_r=$__ta_mid; __ta_k=$__ta_lo
             while (( __ta_l < __ta_mid && __ta_r < __ta_hi )); do
                 case "$__ta_mode" in
-                    str) [[ "${__ta_w[__ta_l]}" > "${__ta_w[__ta_r]}" ]] && __ta_tr=1 || __ta_tr=0 ;;
-                    num) (( __ta_nw[__ta_l] > __ta_nw[__ta_r] )) && __ta_tr=1 || __ta_tr=0 ;;
-                    fn)  __ta_rc=0; "$__ta_cmp" "${__ta_w[__ta_l]}" "${__ta_w[__ta_r]}" || __ta_rc=$?
+                    str) [[ "${__ta_src[$__ta_l]}" > "${__ta_src[$__ta_r]}" ]] && __ta_tr=1 || __ta_tr=0 ;;
+                    num) (( __ta_nsrc[$__ta_l] > __ta_nsrc[$__ta_r] )) && __ta_tr=1 || __ta_tr=0 ;;
+                    fn)  __ta_rc=0; "$__ta_cmp" "${__ta_src[$__ta_l]}" "${__ta_src[$__ta_r]}" || __ta_rc=$?
                          if (( __ta_rc == 2 )); then __ta_tr=1; else __ta_tr=0; fi ;;
                 esac
                 if (( __ta_tr )); then
-                    __ta_buf[__ta_k]="${__ta_w[__ta_r]}"; [[ "$__ta_mode" == "num" ]] && __ta_nbuf[__ta_k]="${__ta_nw[__ta_r]}"
+                    __ta_dst[$__ta_k]="${__ta_src[$__ta_r]}"; [[ "$__ta_mode" == "num" ]] && __ta_ndst[$__ta_k]="${__ta_nsrc[$__ta_r]}"
                     (( __ta_r += 1 )) || :
                 else
-                    __ta_buf[__ta_k]="${__ta_w[__ta_l]}"; [[ "$__ta_mode" == "num" ]] && __ta_nbuf[__ta_k]="${__ta_nw[__ta_l]}"
+                    __ta_dst[$__ta_k]="${__ta_src[$__ta_l]}"; [[ "$__ta_mode" == "num" ]] && __ta_ndst[$__ta_k]="${__ta_nsrc[$__ta_l]}"
                     (( __ta_l += 1 )) || :
                 fi
                 (( __ta_k += 1 )) || :
             done
             while (( __ta_l < __ta_mid )); do
-                __ta_buf[__ta_k]="${__ta_w[__ta_l]}"; [[ "$__ta_mode" == "num" ]] && __ta_nbuf[__ta_k]="${__ta_nw[__ta_l]}"
+                __ta_dst[$__ta_k]="${__ta_src[$__ta_l]}"; [[ "$__ta_mode" == "num" ]] && __ta_ndst[$__ta_k]="${__ta_nsrc[$__ta_l]}"
                 (( __ta_l += 1, __ta_k += 1 )) || :
             done
             while (( __ta_r < __ta_hi )); do
-                __ta_buf[__ta_k]="${__ta_w[__ta_r]}"; [[ "$__ta_mode" == "num" ]] && __ta_nbuf[__ta_k]="${__ta_nw[__ta_r]}"
+                __ta_dst[$__ta_k]="${__ta_src[$__ta_r]}"; [[ "$__ta_mode" == "num" ]] && __ta_ndst[$__ta_k]="${__ta_nsrc[$__ta_r]}"
                 (( __ta_r += 1, __ta_k += 1 )) || :
             done
             __ta_lo=$__ta_hi
         done
-        for (( __ta_i = 0; __ta_i < __ta_count; __ta_i++ )); do
-            __ta_w[__ta_i]="${__ta_buf[__ta_i]}"
-            [[ "$__ta_mode" == "num" ]] && __ta_nw[__ta_i]="${__ta_nbuf[__ta_i]}"
-        done
+        # swap roles: the freshly merged dst becomes the next src
+        if [[ "${!__ta_src}" == "__ta_w" ]]; then
+            local -n __ta_src=__ta_buf __ta_dst=__ta_w __ta_nsrc=__ta_nbuf __ta_ndst=__ta_nw
+        else
+            local -n __ta_src=__ta_w __ta_dst=__ta_buf __ta_nsrc=__ta_nw __ta_ndst=__ta_nbuf
+        fi
         __ta_width=$(( __ta_width * 2 ))
     done
 
     # write the sorted range back into the caller's array
     for (( __ta_i = 0; __ta_i < __ta_count; __ta_i++ )); do
-        __ta_arr[__ta_start + __ta_i]="${__ta_w[__ta_i]}"
+        __ta_arr[__ta_start + __ta_i]="${__ta_src[$__ta_i]}"
     done
     return 0
 }
