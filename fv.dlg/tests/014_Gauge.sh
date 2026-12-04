@@ -180,9 +180,40 @@ if [[ $G_RC == 0 ]] && (( G_POLLS >= 5 && G_POLLS <= 60 )); then kt_test_pass "$
 else kt_test_fail "rc $G_RC polls $G_POLLS in ${G_MS} ms"; fi
 
 grun k_hold w_held --gauge 'Held key' 0 0
-kt_test_start "a held key (30000 keys waiting: Idle runs seldom or never) still moves the meter: polls after events (TDlgApp.GetEvent), 60 shown, rc 0 at stdin's end"
-if [[ $G_RC == 0 && $G_CMD == cmOK && $G_PCT == 60 && ${G_EPOLLS:-0} -ge 3 && -z $G_LEFT ]] && (( G_MS < 2300 )); then kt_test_pass "epolls $G_EPOLLS polls $G_POLLS, ${G_MS} ms"
-else kt_test_fail "rc $G_RC $G_CMD pct $G_PCT epolls [$G_EPOLLS] polls $G_POLLS left [$G_LEFT]"; fi
+# (how many polls come after events depends on the runner's speed — a fast
+# one drains the keys before the writer's 60: the count is shown, the poll
+# logic itself is pinned straight below)
+kt_test_start "a held key (30000 keys waiting): the meter still reaches 60, rc 0 at stdin's end"
+if [[ $G_RC == 0 && $G_CMD == cmOK && $G_PCT == 60 && -z $G_LEFT ]] && (( G_MS < 2300 )); then kt_test_pass "epolls $G_EPOLLS polls $G_POLLS, ${G_MS} ms"
+else kt_test_fail "rc $G_RC $G_CMD pct $G_PCT epolls [$G_EPOLLS] polls $G_POLLS ${G_MS} ms left [$G_LEFT]"; fi
+
+# TDlgApp.GetEvent straight (fv.app._progGetEvent and fv.dlg._gTick stubbed):
+# the override is in the elision table; on=0: TProgram's as it is; on=1: an
+# event with the last poll 0.1 s old -> a poll, the event and RESULT kept;
+# the next event at once -> no poll (throttle); evNothing -> no poll (Idle
+# polls); more=1 -> the read does not wait (timeout 0)
+ge_src=$(declare -f fv.app._progGetEvent); tk_src=$(declare -f fv.dlg._gTick)
+GE_ARGS=() TICKS=0
+fv.app._progGetEvent() { GE_ARGS+=("${*:2}"); FV_EV_WHAT=$GE_WHAT FV_EV_KEY=kbX RESULT=$GE_WHAT; return 0; }
+fv.dlg._gTick() { TICKS=$(( TICKS + 1 )); RESULT=tick; __FV_DL_G[last]=${EPOCHREALTIME/[.,]/}; }
+__FV_DL_G=([on]=0 [eof]=0 [more]=0 [last]=0 [epolls]=0)
+GE_WHAT=evKeyDown
+fv.dlg._appGetEvent app 0.05; a1="$TICKS|${GE_ARGS[0]}"
+__FV_DL_G[on]=1
+fv.dlg._appGetEvent app 0.05; a2="$TICKS|${GE_ARGS[1]}|$RESULT|$FV_EV_WHAT|$FV_EV_KEY"
+fv.dlg._appGetEvent app 0.05; a3=$TICKS
+__FV_DL_G[last]=0 GE_WHAT=evNothing
+fv.dlg._appGetEvent app 0.05; a4=$TICKS
+__FV_DL_G[more]=1 GE_WHAT=evKeyDown
+fv.dlg._appGetEvent app 0.05; a5="$TICKS|${GE_ARGS[4]}"
+__FV_DL_G[last]=0 __FV_DL_G[eof]=1
+fv.dlg._appGetEvent app 0.05; a6=$TICKS
+eval "$ge_src"; eval "$tk_src"
+__FV_DL_G=() FV_EV_WHAT=evNothing
+kt_test_start "TDlgApp.GetEvent: in the elision table; on=0 TProgram's; an event after 0.1 s -> a poll (the event, RESULT kept); throttled; evNothing / eof -> none; more -> timeout 0"
+want='fv.dlg._appGetEvent|TDlgApp|0|0.05|1|0.05|evKeyDown|evKeyDown|kbX|1|1|2|0|2'
+got="${__FV_VW_IMPL[TDlgApp.GetEvent]-}|${TDlgApp_class_method_owner[GetEvent]-}|$a1|$a2|$a3|$a4|$a5|$a6"
+if [[ $got == "$want" ]]; then kt_test_pass ok; else kt_test_fail "got [$got] want [$want]"; fi
 
 grun k_esc3 w_flood --gauge 'Flood' 0 0
 kt_test_start "a flood of 20000 lines: read in time-budgeted slices, Esc at 0.3 s still answers (255 well before the flood is read whole)"
