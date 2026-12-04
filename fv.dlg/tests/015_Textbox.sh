@@ -18,6 +18,11 @@
 #   * the cap (__FV_DL_TXCAP, 1 MiB; lowered here): a file of the cap's
 #     size shown, one byte more -> 255 + one line, before any screen change;
 #     a missing file, a directory -> 255 + one line;
+#   * NUL bytes (fv.dlg._fread): one in the first 4096 bytes -> not a text
+#     file, 255 + one line (a file, a pipe, /dev/zero at once); a regular
+#     file's later NULs dropped (not counted for the cap); a pipe's later
+#     NULs dropped but counted for the cap, more than 4096 -> 255;
+#   * the formatter past combining marks (cells, not characters);
 #   * --no-tty=default: 0 (a missing file still 255); the command bin/fvdlg
 #     --fv-headless: rc 0, nothing on stdout / stderr.
 
@@ -117,6 +122,14 @@ __DLFV_RAW=()
 kt_test_start "the formatter on wide characters: offset 2 -> 漢cd, offset 3 (inside 漢) -> a blank + cd; ASCII by characters; offset 0 the line"
 if [[ $f1 == '漢cd' && $f2 == ' cd' && $f3 == 'in text' && $f4 == 'аб漢cd' ]]; then kt_test_pass ok; else kt_test_fail "[$f1] [$f2] [$f3] [$f4]"; fi
 
+printf -v cm 'a\xcc\x81b\xcc\x81c\xcc\x81d\xcc\x81e'
+__DLFV_RAW=("$cm") __FV_DL_TXX=2
+fv.dlg._txFmt 0 30; f1=$RESULT
+__FV_DL_TXX=0 __DLFV_RAW=()
+printf -v want 'c\xcc\x81d\xcc\x81e'
+kt_test_start "the formatter past combining marks: offset 2 cells of 'a\u0301b\u0301c\u0301d\u0301e' -> from c (cells, not characters)"
+if [[ $f1 == "$want" ]]; then kt_test_pass ok; else kt_test_fail "[$f1]"; fi
+
 kt_test_section "015: refusals"
 cap0=$__FV_DL_TXCAP
 __FV_DL_TXCAP=100
@@ -143,6 +156,46 @@ mapfile -t e2 < "$TMP/r.err"
 kt_test_start "a missing file, a directory: 255, one line each"
 if [[ $r1 == 255 && ${#e1[@]} == 1 && ${e1[0]} == "fv.dlg.run: cannot read the file '$TMP/none.txt'" && $r2 == 255 && ${e2[0]-} == "fv.dlg.run: cannot read the file '$TMP'" && ${#e2[@]} == 1 ]]; then kt_test_pass ok
 else kt_test_fail "r1 $r1 [${e1[*]}] r2 $r2 [${e2[*]}]"; fi
+
+# NUL bytes
+printf 'abc\0def\n' > "$TMP/n1.txt"
+: > "$TMP/r.out"
+fv.dlg.run --fv-headless --fv-out "$TMP/r.out" --textbox "$TMP/n1.txt" 0 0 2>"$TMP/r.err"; r1=$?
+mapfile -t e1 < "$TMP/r.err"
+fv.dlg.run --fv-headless --textbox <(printf 'pipe\0x\n') 0 0 2>"$TMP/r.err"; r2=$?
+mapfile -t e2 < "$TMP/r.err"
+kt_test_start "a NUL in the first 4096 bytes (a file, a pipe): not a text file, 255 + one line, before any screen change"
+if [[ $r1 == 255 && ${#e1[@]} == 1 && ${e1[0]} == "fv.dlg.run: the file '$TMP/n1.txt' is not a text file (a NUL byte in its first 4096 bytes)" && ! -s $TMP/r.out \
+    && $r2 == 255 && ${#e2[@]} == 1 && ${e2[0]} == *'is not a text file (a NUL byte in its first 4096 bytes)' ]]; then kt_test_pass ok
+else kt_test_fail "r1 $r1 [${e1[*]}] r2 $r2 [${e2[*]}] frame bytes $(wc -c < "$TMP/r.out")"; fi
+
+if [[ -c /dev/zero ]]; then
+    t0=${EPOCHREALTIME/[.,]/}
+    fv.dlg.run --fv-headless --textbox /dev/zero 0 0 2>"$TMP/r.err"; r=$?
+    ms=$(( (${EPOCHREALTIME/[.,]/} - t0) / 1000 ))
+    mapfile -t e < "$TMP/r.err"
+    kt_test_start "/dev/zero: refused at once (255, not a text file)"
+    if [[ $r == 255 && ${e[0]-} == *'is not a text file'* ]] && (( ms < 3000 )); then kt_test_pass "${ms} ms"; else kt_test_fail "rc $r [${e[*]}] ${ms} ms"; fi
+else
+    kt_test_start "/dev/zero: refused at once (255, not a text file)"; kt_test_pass "SKIP: ENV: no /dev/zero"
+fi
+
+printf -v head '%05000d' 0
+printf '%s\0\0\0tail\n' "$head" > "$TMP/n2.txt"
+__fvl_err=''
+fv.dlg._file "$TMP/n2.txt"; r1=$? l1=${__DLFV_RAW[0]-}
+cap0=$__FV_DL_TXCAP
+__FV_DL_TXCAP=5005
+fv.dlg._file "$TMP/n2.txt"; r2=$?
+fv.dlg._file <(printf '%s\0\0\0tail\n' "$head"); r3=$? e3=$__fvl_err
+fv.dlg._file <(printf '%s' "$head"; head -c 5000 /dev/zero); r4=$? e4=$__fvl_err
+__FV_DL_TXCAP=$cap0 __DLFV_RAW=()
+fv.dlg._file <(printf '%s' "$head"; head -c 5000 /dev/zero); r5=$? e5=$__fvl_err
+__DLFV_RAW=()
+kt_test_start "NULs past the head: a regular file's dropped and not counted (5008 bytes fit a 5005 cap); a pipe's counted (the same bytes over the cap), more than 4096 refused"
+if [[ $r1 == 0 && $l1 == "${head}tail" && $r2 == 0 && $r3 == 1 && $e3 == *'is larger than 5005 bytes'* && $r4 == 1 && $e4 == *'is larger than 5005 bytes'* \
+    && $r5 == 1 && $e5 == *'holds more than 4096 NUL bytes (not a text file)' ]]; then kt_test_pass ok
+else kt_test_fail "r1 $r1 [${l1:4990}] r2 $r2 r3 $r3 [$e3] r4 $r4 [$e4] r5 $r5 [$e5]"; fi
 
 kt_test_section "015: faces"
 FV_TTY=$TMP/none/tty fv.dlg.run --no-tty=default --textbox "$TMP/c.txt" 0 0; r1=$?

@@ -397,15 +397,24 @@ event read waited `FV_IDLE_TIMEOUT` (0.05 s) without a key, so an idle
 gauge wakes ~20 times a second (~15 on the Windows runtimes' timer) for
 one `read -t 0` — no busy loop; an idle gauge costs the same CPU as an idle
 message box (measured: the same within the timer's resolution over 4 s on
-Git-bash and Cygwin). When something waits, up to 256 lines are read per
-poll with `read -t 0.01`; a read that times out keeps what it got as a
+Git-bash and Cygwin). When something waits, lines are read with `read -t
+0.01` for at most ~30 ms per poll (a flood is drained in slices: the keys
+keep their turn, and the next event read does not wait while data is
+left); a read that times out keeps what it got as a
 partial line for the next poll (fv.keyboard's partial-read rule: a writer
 that flushes `4` and later `2⏎` gives 42, never 2 or 4); a partial line of
 more than 4096 characters is dropped up to its newline. Only what changed
 is redrawn (the meter when the percentage changed, the prompt when it
-differs). Headless (`--fv-headless`), where the key file can end before
-stdin does: the end of the keys does not end a gauge — stdin is then read
-to its end with timed reads (0.25 s each) and each change drawn.
+differs). Idle does not run while events keep coming (a held key, a
+drag), so `TDlgApp.GetEvent` (an override of TProgram's, FV's way) also
+polls after an event when the last poll is 0.1 s old or more: the meter
+keeps moving. A percentage line may carry a sign (`+5`, as whiptail and
+dialog take it; a negative one is 0). Headless (`--fv-headless`), where
+the key file can end before stdin does: the end of the keys does not end
+a gauge — stdin is then read to its end with timed reads (0.25 s each)
+and each change drawn. Keys read from stdin's own pipe (`--fv-keys
+/dev/stdin`, `FV_KEY_FD=0`) would eat the percentages: 255 and one line,
+before any screen change.
 
 **The textbox** (`--textbox FILE H W`, stage 4d). The file in the scrolling
 text view and OK: Up / Down / PgUp / PgDn / Home / End scroll, **Left /
@@ -414,8 +423,11 @@ widest line's end is in view), the wheel and the bar too; Enter (OK) 0,
 Esc 255; nothing printed. The content: the file read whole up to a cap of
 **1 MiB** (more: 255 and `the file '…' is larger than 1048576 bytes`);
 every CR dropped, one final newline dropped, tabs expanded to the next
-multiple of 8 cells, other control characters shown as `?`, NUL bytes
-dropped; `\n` and `\Z` in the file are text (never escapes, also with
+multiple of 8 cells, other control characters shown as `?`. A NUL byte
+in the first 4096 bytes means a binary file (git's and grep's test): 255
+and `the file '…' is not a text file`, at once (also `/dev/zero`); later
+NUL bytes are dropped (a pipe's are counted for the cap, and more than
+4096 of them are refused: a pipe has no known end); `\n` and `\Z` in the file are text (never escapes, also with
 `--colors`). A missing file, a directory: 255 and `cannot read the file
 '…'`, before any screen change. A pipe works as FILE (`--textbox <(cmd)`,
 read once). The auto size (0 0) fits the widest line (at most 2/3 of the
@@ -749,8 +761,8 @@ the counters; `dbl X Y` a double click).
 | 011_CallerState | a child scene (every widget, a session) under IFS variants, `nocasematch`, `extglob`, `LC_ALL=C` (a Cyrillic jump, a CJK scrolling prompt's frames — M2), `set -u`, `set -e`, the glob options (nullglob, failglob, globstar, dotglob, `set -f` + nocaseglob): the same answers, the caller's state kept; 105 calls leave nothing and grow no table |
 | 012_Budget | §6.1's limits for the boxes and the lists, per key (a list key at most 1 dispatch: measured 0), logged |
 | 013_Image | `bin/fvdlg` through `kk.image --background` (stage I5) |
-| 014_Gauge | the protocol line by line (numbers, the clamp, garbage, CRLF, `XXX` blocks, PERCENT); headless runs with stdin a process substitution (Idle's poll while the keys stay open, `4` then `2⏎` = 42, CRLF, the end of stdin → 0, the keys' end not ending it, Esc during a slow writer → 255 at once, redraw only on change, ~20 polls a second); the screen (the box, the meter's cells and colour, `--fv-ascii`, the auto size, a resize); refusals (stdin a terminal through the `_isTerm` seam — no frame written —, stdin closed, PERCENT, the host); a session; `--no-tty=default`; the command in a pipeline; on a real pty (util-linux script(1); SKIP elsewhere): stdin the terminal refused with nothing sent, a piped gauge drawn and restored, Ctrl+C → 130; every writer / key process ended |
-| 015_Textbox | the content (tabs, CR, controls as `?`, `\n` / `\Z` literal, the final newline, an empty file), the line split (empty lines, CRLF / lone CR, the split's own marker bytes), a pipe as FILE, the auto size, the keys (Down / PgDn / End / PgUp / Home / Up, Enter / Esc), Left / Right (the offset, its stops), the formatter on wide characters, the cap (lowered) and its default, a missing file / a directory, `--no-tty=default`, the command |
+| 014_Gauge | the protocol line by line (numbers, the clamp, garbage, CRLF, `XXX` blocks, PERCENT); headless runs with stdin a process substitution (Idle's poll while the keys stay open, `4` then `2⏎` = 42, CRLF, the end of stdin → 0, the keys' end not ending it, Esc during a slow writer → 255 at once, redraw only on change, ~20 polls a second, a held key — GetEvent's poll after events —, a flood read in time-budgeted slices, the keys from stdin's own pipe refused); the screen (the box, the meter's cells and colour, `--fv-ascii`, the auto size, a resize); refusals (stdin a terminal through the `_isTerm` seam — no frame written —, stdin closed, PERCENT, the host); a session; `--no-tty=default`; the command in a pipeline; on a real pty (util-linux script(1); SKIP elsewhere): stdin the terminal refused with nothing sent, a piped gauge drawn and restored, Ctrl+C → 130; every writer / key process ended |
+| 015_Textbox | the content (tabs, CR, controls as `?`, `\n` / `\Z` literal, the final newline, an empty file), the line split (empty lines, CRLF / lone CR, the split's own marker bytes), a pipe as FILE, the auto size, the keys (Down / PgDn / End / PgUp / Home / Up, Enter / Esc), Left / Right (the offset, its stops), the formatter on wide characters and past combining marks, the cap (lowered) and its default, NUL bytes (in the head of a file / a pipe, `/dev/zero`, past the head: a regular file's dropped, a pipe's counted, more than 4096 refused), a missing file / a directory, `--no-tty=default`, the command |
 
 The golden table itself (the real tools' runs, the typescripts) is kept in
 the stages' scratch folders (`p4/golden`, `p4/golden2`); its rows are in

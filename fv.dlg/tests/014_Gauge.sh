@@ -3,7 +3,7 @@
 # R7): the percentages read from stdin while the dialog runs.
 #   * the protocol (fv.dlg._gLine, line by line): a number line sets the
 #     percentage (blanks around it, leading zeros), clamped 0..100 (250 ->
-#     100, -5 -> 0); garbage lines ignored ("12abc", "", "4 2"); CRLF; an
+#     100, -5 -> 0, +5 -> 5); garbage lines ignored ("12abc", "", "4 2"); CRLF; an
 #     XXX block: its next line the percentage, the lines up to the closing
 #     XXX the new prompt (newline-joined, `\n` escapes applied), taken at
 #     the closing XXX; a block whose percentage line is not a number keeps
@@ -18,7 +18,12 @@
 #     Esc during a slow writer -> 255 at once (the dialog stays responsive
 #     while stdin is idle); redraw only on change (the same percentage
 #     three times: one meter redraw; the same prompt again: no text
-#     redraw); every writer / key process ended with the test;
+#     redraw); a held key (events faster than the idle timeout: Idle does
+#     not run) still moves the meter (TDlgApp.GetEvent polls after an
+#     event, at most every 0.1 s); a flood of lines read in time-budgeted
+#     slices (Esc still answers at once); the keys from stdin's own pipe
+#     (--fv-keys /dev/stdin) refused; every writer / key process ended
+#     with the test;
 #   * the screen: the box, the prompt from cell 2 of row 1, the meter on
 #     the row above the bottom frame (████░░░ 42%), the meter in the static
 #     text's colour, --fv-ascii (#:), the auto size (40 wide at least), a
@@ -64,7 +69,8 @@ pl "blanks and a tab around, leading zeros" '7|P|0' $' \t007  '
 pl "more than 100 -> 100, many digits too" '100|P|0' 250
 pl "a long number -> 100" '100|P|0' 000000000000000000099999999999
 pl "a negative number -> 0" '0|P|0' 50 -5
-pl "garbage ignored (12abc, empty, '4 2', +5, 1.5)" '30|P|0' 30 12abc '' '4 2' +5 1.5
+pl "garbage ignored (12abc, empty, '4 2', 1.5, +, -)" '30|P|0' 30 12abc '' '4 2' 1.5 + -
+pl "a leading '+' taken (whiptail and dialog take +5)" '5|P|0' 30 +5
 pl "CRLF: the CR dropped" '55|P|0' $'55\r'
 pl "XXX block: percentage and a two-line prompt, \\n escapes" $'60|Copying a\nb\nc|0' XXX 60 'Copying a\nb' c XXX
 pl "XXX with CRLF lines" $'61|new|0' $'XXX\r' $'61\r' $'new\r' $'XXX\r'
@@ -105,6 +111,7 @@ grun() {
     G_MS=$(( (${EPOCHREALTIME/[.,]/} - ${t0/[.,]/}) / 1000 ))
     G_ERR=$(<"$TMP/g.err")
     G_PCT=${__FV_DL_G[pct]-} G_POLLS=${__FV_DL_G[polls]-} G_SHOWS=${__FV_DL_G[shows]-} G_TSHOWS=${__FV_DL_G[tshows]-}
+    G_EPOLLS=${__FV_DL_G[epolls]-}
     G_LEFT=''
     for p in kp sp; do
         [[ -s $TMP/$p ]] || continue
@@ -129,6 +136,10 @@ w_slow() { printf '30\n'; sleep 1.4; printf '90\n'; }
 w_same() { printf '42\n'; sleep 0.2; printf '42\n'; sleep 0.2; printf ' 42\n'; sleep 0.2; printf 'XXX\n42\nGo\nXXX\n'; sleep 0.2; }
 w_fast() { printf '5\n'; printf 4; sleep 0.3; printf '7\n80\n'; }
 w_end() { printf '25\n'; }
+k_hold() { local s; printf -v s '%3000s' ''; printf '%s' "${s// /x}"; sleep 2.5; }
+w_held() { printf '10\n'; sleep 0.3; printf '60\n'; sleep 0.4; }
+w_flood() { local i s=''; for (( i = 0; i < 20000; i++ )); do s+="$(( i % 101 ))"$'\n'; done; printf '%s' "$s"; sleep 0.5; }
+k_esc3() { sleep 0.3; printf '\033'; }
 
 kt_test_section "014: headless runs"
 grun k_open w_42 --gauge 'Copying...' 0 0
@@ -167,6 +178,24 @@ grun k_open w_slow --gauge 'Pace' 0 0
 # (1.4 s of idle stdin: ~28 polls at 0.05 s; a busy loop would make thousands)
 if [[ $G_RC == 0 ]] && (( G_POLLS >= 5 && G_POLLS <= 60 )); then kt_test_pass "$G_POLLS polls in ${G_MS} ms"
 else kt_test_fail "rc $G_RC polls $G_POLLS in ${G_MS} ms"; fi
+
+grun k_hold w_held --gauge 'Held key' 0 0
+kt_test_start "a held key (3000 keys waiting: no read times out, Idle does not run) still moves the meter: polls after events (TDlgApp.GetEvent), 60 shown, rc 0 at stdin's end"
+if [[ $G_RC == 0 && $G_CMD == cmOK && $G_PCT == 60 && ${G_EPOLLS:-0} -ge 3 && -z $G_LEFT ]] && (( G_MS < 2300 )); then kt_test_pass "epolls $G_EPOLLS polls $G_POLLS, ${G_MS} ms"
+else kt_test_fail "rc $G_RC $G_CMD pct $G_PCT epolls [$G_EPOLLS] polls $G_POLLS left [$G_LEFT]"; fi
+
+grun k_esc3 w_flood --gauge 'Flood' 0 0
+kt_test_start "a flood of 20000 lines: read in time-budgeted slices, Esc at 0.3 s still answers (255 well before the flood is read whole)"
+if [[ $G_RC == 255 && $G_CMD == cmCancel && -z $G_LEFT ]] && (( G_MS < 2000 )); then kt_test_pass "${G_MS} ms, polls $G_POLLS"
+else kt_test_fail "rc $G_RC $G_CMD ${G_MS} ms polls $G_POLLS left [$G_LEFT]"; fi
+
+: > "$TMP/r.out"
+fv.dlg.run --fv-headless --fv-out "$TMP/r.out" --fv-keys /dev/stdin --gauge t 0 0 < <(printf '10\n'; sleep 0.2) 2>"$TMP/r.err"; r=$?
+wait
+mapfile -t e < "$TMP/r.err"
+kt_test_start "the keys from stdin's own pipe (--fv-keys /dev/stdin): 255, one line, before any screen change"
+if [[ $r == 255 && ${#e[@]} == 1 && ${e[0]} == 'fv.dlg.run: --gauge reads its percentages from stdin, which is also the key input (FV_KEY_FD '*'): give the keys another fd' && ! -s $TMP/r.out ]]; then kt_test_pass ok
+else kt_test_fail "rc $r err [${e[*]}] frame bytes $(wc -c < "$TMP/r.out")"; fi
 
 # ---- the screen ------------------------------------------------------------------
 # the snap is taken at each change shown (fv.dlg._gShow wrapped)

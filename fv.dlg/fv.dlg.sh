@@ -185,16 +185,20 @@ declare -gA __FV_DL_VAL=(
 # gives no menu bar). Its HandleEvent: TApplication's, then after a resize
 # the running dialog laid out again or ended below the minimum (P4-8,
 # fv.dlg._relayout). Its Idle: TProgram's, then a running gauge's stdin
-# poll (fv.dlg._appIdle) — paced by the event read's FV_IDLE_TIMEOUT wait
+# poll (fv.dlg._appIdle) — paced by the event read's FV_IDLE_TIMEOUT wait.
+# Its GetEvent: TProgram's, and while a gauge runs a poll after an event
+# too (fv.dlg._appGetEvent)
 class TDlgApp : TApplication
     public
         nofields override proc InitStatusLine
         nofields override proc HandleEvent
         nofields override proc Idle
+        nofields override func GetEvent
 end
 TDlgApp.InitStatusLine() { return 0; }
 TDlgApp.HandleEvent() { fv.dlg._appEvent "$this" "$@" || return; }
 TDlgApp.Idle() { fv.dlg._appIdle "$this" "$@" || return; }
+TDlgApp.GetEvent() { fv.dlg._appGetEvent "$this" "$@" || return; }
 build TDlgApp
 
 # TDlgGauge : TView — the gauge's meter (--gauge, 4d): one row, the bar
@@ -289,6 +293,7 @@ fv.dlg._register() {
     __FV_VW_IMPL[TDlgText.HandleEvent]=fv.dlg._txEvent
     __FV_VW_IMPL[TDlgApp.HandleEvent]=fv.dlg._appEvent
     __FV_VW_IMPL[TDlgApp.Idle]=fv.dlg._appIdle
+    __FV_VW_IMPL[TDlgApp.GetEvent]=fv.dlg._appGetEvent
 }
 fv.dlg._register
 
@@ -835,11 +840,19 @@ fv.dlg._txPal() { RESULT='6 6 6 6 6'; }
 fv.dlg._txSide() {
     local -n __fvl_sd=${1}_data
     [ "${__fvl_sd[List]-}" = __DLFV_RAW ] || return 0
-    local __fvl_t=$(( __FV_DL_TXX + $2 )) __fvl_m=$(( __FV_DL_TXW - ${__fvl_sd[SizeX]:-1} + 1 ))
+    if fv.dlg._txClamp "$1" "$(( __FV_DL_TXX + $2 ))"; then fv.views.drawView "$1" || :; fi
+    FV_EV_WHAT=evNothing FV_EV_INFO=$1
+}
+# fv.dlg._txClamp V OFFSET — __FV_DL_TXX = OFFSET within 0 .. the offset
+# that brings the widest line's end into V (its width: SizeX less the
+# leading blank); rc 0 when it changed (the resize uses it too: 4d L4)
+fv.dlg._txClamp() {
+    local -n __fvl_cd=${1}_data
+    local __fvl_t=$2 __fvl_m=$(( __FV_DL_TXW - ${__fvl_cd[SizeX]:-1} + 1 ))
     if (( __fvl_t > __fvl_m )); then __fvl_t=$__fvl_m; fi
     if (( __fvl_t < 0 )); then __fvl_t=0; fi
-    if (( __fvl_t != __FV_DL_TXX )); then __FV_DL_TXX=$__fvl_t; fv.views.drawView "$1" || :; fi
-    FV_EV_WHAT=evNothing FV_EV_INFO=$1
+    if (( __fvl_t == __FV_DL_TXX )); then return 1; fi
+    __FV_DL_TXX=$__fvl_t
 }
 # TDlgText.HandleEvent: the keys scroll the top row (Left / Right: the
 # textbox's column, fv.dlg._txSide); the rest TListViewer's
@@ -1440,6 +1453,9 @@ fv.dlg._relayout() {
     done
     fv.dlg._mkText "$__fvl_d" "$__fvl_bw" "$__fvl_tg" 1
     __FV_DL_LAY[tx]=$__fvl_tx __FV_DL_LAY[txb]=$__fvl_txb __FV_DL_LAY[tv]=$__fvl_tv
+    # (4d L4: the textbox's column offset within what the new width allows —
+    # fv.dlg._txSide's bounds)
+    if [ "$__fvl_w" = textbox ] && [[ -n $__fvl_tv ]]; then fv.dlg._txClamp "$__fvl_tv" "$__FV_DL_TXX" || :; fi
     if [[ -n ${__FV_DL_LAY[il]-} ]]; then
         fv.views.locate "${__FV_DL_LAY[il]}" 2 "$(( __fvl_bh - 5 ))" "$(( __fvl_bw - 2 ))" "$(( __fvl_bh - 4 ))" || :
     fi
@@ -1501,19 +1517,35 @@ fv.dlg._relayout() {
 # ---- the gauge and the textbox (4d) -----------------------------------------------
 
 # fv.dlg._pct V — RESULT = V as a percentage: blanks / tabs around it
-# allowed, an integer with an optional '-', clamped to 0..100 (a negative
+# allowed, an integer with an optional '-' or '+' (both tools take '+5'), clamped to 0..100 (a negative
 # 0, more than 100 100); rc 1 (RESULT untouched) when V is not one
 fv.dlg._pct() {
     local __fvl_v=$1 __fvl_b=$' \t' __fvl_m=0
     __fvl_v=${__fvl_v#"${__fvl_v%%[!$__fvl_b]*}"}
     __fvl_v=${__fvl_v%"${__fvl_v##*[!$__fvl_b]}"}
-    if [[ $__fvl_v == -* ]]; then __fvl_m=1 __fvl_v=${__fvl_v:1}; fi
+    if [[ $__fvl_v == -* ]]; then __fvl_m=1 __fvl_v=${__fvl_v:1}
+    elif [[ $__fvl_v == +* ]]; then __fvl_v=${__fvl_v:1}; fi
     [[ -n $__fvl_v && $__fvl_v != *[!0123456789]* ]] || return 1
     # (leading zeros dropped: more than three digits left is more than 100)
     __fvl_v=${__fvl_v#"${__fvl_v%%[!0]*}"}
     if (( __fvl_m )) || [[ -z $__fvl_v ]]; then RESULT=0
     elif (( ${#__fvl_v} > 3 || 10#$__fvl_v > 100 )); then RESULT=100
     else RESULT=$(( 10#$__fvl_v )); fi
+}
+
+# fv.dlg._gKeys — rc 0 (and the caller's __fvl_err) when a headless call's
+# key input is the gauge's stdin: FV_KEY_FD 0, or an fd on the same pipe /
+# device (`-ef`; a regular file opened twice has two offsets, /dev/null
+# gives nothing to steal: no clash); a terminal call reads its keys from
+# the terminal
+fv.dlg._gKeys() {
+    [ "${FV_APP_HEADLESS-}" = 1 ] || return 1
+    local __fvl_k=${FV_KEY_FD-0}
+    if [ "$__fvl_k" = 0 ] || { [[ ! -f /dev/fd/0 && ! /dev/fd/0 -ef /dev/null && /dev/fd/$__fvl_k -ef /dev/fd/0 ]]; }; then
+        __fvl_err="--gauge reads its percentages from stdin, which is also the key input (FV_KEY_FD $__fvl_k): give the keys another fd"
+        return 0
+    fi
+    return 1
 }
 
 # fv.dlg._gRun — the gauge's run (the caller's __fvl_d, __fvl_t; sets
@@ -1529,8 +1561,12 @@ fv.dlg._pct() {
 fv.dlg._gRun() {
     local -n __fvl_gd=${__FV_DL_LAY[gv]}_data __fvl_od=${__fvl_d}_data
     __FV_DL_G=([d]=$__fvl_d [pct]=${__fvl_gd[Pct]:-0} [spct]=${__fvl_gd[Pct]:-0} [text]=$__fvl_t [ntext]=0 [part]='' [skip]=0
-        [blk]=0 [bpct]='' [btxt]='' [bn]=0 [eof]=0 [on]=1 [polls]=0 [shows]=0 [tshows]=0)
+        [blk]=0 [bpct]='' [btxt]='' [bn]=0 [eof]=0 [on]=1 [polls]=0 [shows]=0 [tshows]=0 [probes]=0 [reads]=0 [more]=0
+        [last]=0 [epolls]=0)
     if [[ -z ${__fvl_od[Owner]-} ]]; then fv.views.insert "$FV_DESKTOP" "$__fvl_d" || :; fi
+    # (while on=1, TDlgApp.GetEvent polls after an event too, at most every
+    # 0.1 s — a held key or a drag does not starve stdin; and does not wait
+    # while stdin still has data — fv.dlg._appGetEvent)
     fv.views.execView "$FV_DESKTOP" "$__fvl_d" || :
     __fvl_cmd=${RESULT:-cmCancel}
     if ! [ "$__fvl_cmd" = cmOK ] && (( __FV_VW_EOF && ! __FV_DL_G[eof] )); then
@@ -1550,47 +1586,86 @@ fv.dlg._gRun() {
 # wakes 20 times a second for one `read -t 0` (no busy loop)
 fv.dlg._appIdle() {
     fv.app._progIdle "$1" || :
-    if (( ${__FV_DL_G[on]:-0} && ! ${__FV_DL_G[eof]:-0} )); then
-        fv.dlg._gPoll 0
-        if (( __FV_DL_G[eof] )) && [[ -n ${__FV_VW_LIVE[${__FV_DL_G[d]}]-} ]]; then fv.views.endModal "${__FV_DL_G[d]}" cmOK || :; fi
-    fi
+    if (( ${__FV_DL_G[on]:-0} && ! ${__FV_DL_G[eof]:-0} )); then fv.dlg._gTick; fi
+    return 0
+}
+# fv.dlg._gTick — a running gauge's poll from Idle or GetEvent:
+# stdin read (fv.dlg._gPoll 0), its time noted; stdin's end ends the
+# gauge's dialog with cmOK
+fv.dlg._gTick() {
+    fv.dlg._gPoll 0
+    __FV_DL_G[last]=${EPOCHREALTIME/[.,]/}
+    if (( __FV_DL_G[eof] )) && [[ -n ${__FV_VW_LIVE[${__FV_DL_G[d]}]-} ]]; then fv.views.endModal "${__FV_DL_G[d]}" cmOK || :; fi
+}
+# TDlgApp.GetEvent [TIMEOUT] (func) — TProgram's (fv.app._progGetEvent);
+# while a gauge runs (FV's way: the application's GetEvent override, no
+# swap of the event source): when the last poll stopped on its time budget
+# with data waiting (more), the read does not wait (timeout 0) — the next
+# Idle comes at once; after an event (Idle does not run then) a poll when
+# the last is 0.1 s old or more — a held key or a drag keeps the meter
+# moving. The event's FV_EV_* and RESULT are kept around the poll
+fv.dlg._appGetEvent() {
+    if (( ! ${__FV_DL_G[on]:-0} )); then fv.app._progGetEvent "$@"; return; fi
+    local __fvl_r=0 __fvl_rr
+    if (( ${__FV_DL_G[more]:-0} )); then fv.app._progGetEvent "$1" 0 || __fvl_r=$?
+    else fv.app._progGetEvent "$@" || __fvl_r=$?; fi
+    (( ! __fvl_r )) || return "$__fvl_r"
+    if [ "${FV_EV_WHAT:-evNothing}" = evNothing ] || (( ! ${__FV_DL_G[on]:-0} || ${__FV_DL_G[eof]:-0} )); then return 0; fi
+    if (( ${EPOCHREALTIME/[.,]/} - ${__FV_DL_G[last]:-0} < 100000 )); then return 0; fi
+    # (the poll draws only: the event's FV_EV_* stay as they are)
+    __fvl_rr=${RESULT-}
+    __FV_DL_G[epolls]=$(( ${__FV_DL_G[epolls]:-0} + 1 ))
+    fv.dlg._gTick
+    RESULT=$__fvl_rr
     return 0
 }
 
-# fv.dlg._gPoll BLIND — the gauge's stdin read (design §4.3, R7): up to 256
-# lines per poll, then the changes shown (fv.dlg._gShow). BLIND 0 (Idle):
-# a line is read only when something waits (`read -t 0`: nothing read; the
-# end of stdin counts as waiting), with `read -t 0.01`; BLIND 1 (no keys
-# left): `read -t 0.25` at once. A read that times out keeps what it got:
-# the partial line is kept across polls (fv.keyboard's partial-read rule:
-# a writer that flushes `4`, later `2\n`, gives 42); a partial line longer
-# than 4096 characters is dropped up to its newline. The end of stdin (or
-# a read error, taken for it): a last line without its newline counts, eof 1
+# fv.dlg._gPoll BLIND — the gauge's stdin read (design §4.3, R7), then the
+# changes shown (fv.dlg._gShow). BLIND 0 (Idle, the event source): lines
+# are read while something waits (`read -t 0`: nothing read; the end of
+# stdin counts as waiting), each with `read -t 0.01`, for at most ~30 ms
+# (a time budget, checked every 16 lines: a flood is drained in slices,
+# the keys keep their turn; stopped by the budget with data left, more=1:
+# the next event read does not wait); BLIND 1 (no keys left): `read -t
+# 0.25` at once. A read that times out keeps what it got: the partial line
+# is kept across polls (fv.keyboard's partial-read rule: a writer that
+# flushes `4`, later `2\n`, gives 42); a partial line longer than 4096
+# characters is dropped up to its newline. The end of stdin (or a read
+# error, taken for it): a last line without its newline counts, eof 1.
+# Counters: probes (`read -t 0`), reads (timed reads)
 fv.dlg._gPoll() {
-    local __fvl_l __fvl_rc __fvl_n=0 __fvl_t=0.01
+    local __fvl_l __fvl_rc __fvl_n=0 __fvl_t=0.01 __fvl_t0=${EPOCHREALTIME/[.,]/} __fvl_m=0
     if (( $1 )); then __fvl_t=0.25; fi
     __FV_DL_G[polls]=$(( ${__FV_DL_G[polls]:-0} + 1 ))
-    while (( __fvl_n++ < 256 )); do
-        if (( ! $1 )) && ! read -t 0 -u 0 2>/dev/null; then break; fi
-        __fvl_l='' __fvl_rc=0
-        IFS= read -r -t "$__fvl_t" -u 0 __fvl_l 2>/dev/null || __fvl_rc=$?
-        if (( __fvl_rc > 128 )); then
-            __FV_DL_G[part]+=$__fvl_l
-            if (( ${#__FV_DL_G[part]} > 4096 )); then __FV_DL_G[part]='' __FV_DL_G[skip]=1; fi
-            break
-        fi
-        __fvl_l=${__FV_DL_G[part]}$__fvl_l __FV_DL_G[part]=''
-        if (( __FV_DL_G[skip] )); then
-            __FV_DL_G[skip]=0 __fvl_l=''
-            if (( ! __fvl_rc )); then continue; fi
-        fi
-        if (( __fvl_rc )); then
-            if [[ -n $__fvl_l ]]; then fv.dlg._gLine "$__fvl_l"; fi
-            __FV_DL_G[eof]=1
-            break
-        fi
-        fv.dlg._gLine "$__fvl_l"
-    done
+    {
+        while :; do
+            if (( ! $1 )); then
+                __FV_DL_G[probes]=$(( __FV_DL_G[probes] + 1 ))
+                read -t 0 -u 0 || break
+            fi
+            __fvl_l='' __fvl_rc=0
+            __FV_DL_G[reads]=$(( __FV_DL_G[reads] + 1 ))
+            IFS= read -r -t "$__fvl_t" -u 0 __fvl_l || __fvl_rc=$?
+            if (( __fvl_rc > 128 )); then
+                __FV_DL_G[part]+=$__fvl_l
+                if (( ${#__FV_DL_G[part]} > 4096 )); then __FV_DL_G[part]='' __FV_DL_G[skip]=1; fi
+                break
+            fi
+            __fvl_l=${__FV_DL_G[part]}$__fvl_l __FV_DL_G[part]=''
+            if (( __FV_DL_G[skip] )); then
+                __FV_DL_G[skip]=0 __fvl_l=''
+                if (( ! __fvl_rc )); then continue; fi
+            fi
+            if (( __fvl_rc )); then
+                if [[ -n $__fvl_l ]]; then fv.dlg._gLine "$__fvl_l"; fi
+                __FV_DL_G[eof]=1
+                break
+            fi
+            fv.dlg._gLine "$__fvl_l"
+            if (( ! $1 && ++__fvl_n % 16 == 0 && ${EPOCHREALTIME/[.,]/} - __fvl_t0 >= 30000 )); then __fvl_m=1; break; fi
+        done
+    } 2>/dev/null
+    __FV_DL_G[more]=$__fvl_m
     fv.dlg._gShow
 }
 
@@ -1603,6 +1678,11 @@ fv.dlg._gPoll() {
 # any other line is ignored
 fv.dlg._gLine() {
     local __fvl_l=${1%$'\r'}
+    # (the common line, 1-3 digits outside a block: no _pct call)
+    if [[ ${__FV_DL_G[blk]} == 0 && -n $__fvl_l && ${#__fvl_l} -le 3 && $__fvl_l != *[!0123456789]* ]]; then
+        __FV_DL_G[pct]=$(( 10#$__fvl_l > 100 ? 100 : 10#$__fvl_l ))
+        return 0
+    fi
     case ${__FV_DL_G[blk]:-0} in
         1)
             __FV_DL_G[bpct]=''
@@ -1653,20 +1733,30 @@ fv.dlg._gShow() {
 
 # fv.dlg._file FILE — RESULT = the textbox's text: the file read whole
 # (fork-free, bytes counted in the C locale) up to the cap __FV_DL_TXCAP
-# (1 MiB; more: refused), NUL bytes dropped (bash's read), every CR
-# dropped, one final newline dropped, tabs expanded to the next multiple of
+# (1 MiB; more: refused); a NUL byte in its first 4096 bytes refuses it
+# (not a text file: git's and grep's test), later NUL bytes are dropped
+# (a pipe's or a device's counted for the cap, more than 4096 refused —
+# fv.dlg._fread); every CR dropped, one final newline dropped, tabs expanded to the next multiple of
 # 8 cells, the other control characters shown as '?'; `\n` escapes and \Z
 # are NOT applied (file content is literal). rc 1 with __fvl_err: a
-# directory, a file that does not open, one over the cap
+# directory, a file that does not open, one over the cap, not a text file
 fv.dlg._file() {
-    local __fvl_fd='' __fvl_s='' __fvl_n=0 __fvl_cc __fvl_l __fvl_w=0
+    local __fvl_fd='' __fvl_s='' __fvl_n=0 __fvl_z=0 __fvl_cc __fvl_l __fvl_w=0
     __DLFV_RAW=() __FV_DL_TXW=0 __FV_DL_TXX=0
     if [[ -d $1 ]] || ! { exec {__fvl_fd}<"$1"; } 2>/dev/null; then
         __fvl_err="cannot read the file '$1'"
         return 1
     fi
-    fv.dlg._fread
+    fv.dlg._fread "$1"
     exec {__fvl_fd}<&-
+    if (( __fvl_z < 0 )); then
+        __fvl_err="the file '$1' is not a text file (a NUL byte in its first 4096 bytes)"
+        return 1
+    fi
+    if (( __fvl_z > 4096 )); then
+        __fvl_err="the file '$1' holds more than 4096 NUL bytes (not a text file)"
+        return 1
+    fi
     if (( __fvl_n > __FV_DL_TXCAP )); then
         __fvl_err="the file '$1' is larger than $__FV_DL_TXCAP bytes (the textbox's cap)"
         return 1
@@ -1705,24 +1795,67 @@ fv.dlg._fitT() {
 # printable ASCII line by characters, any other by fv.video.clusters — a
 # wide character the offset splits shows as a blank); the view cuts it
 fv.dlg._txFmt() {
-    local __fvl_l=${__DLFV_RAW[$1]-} __fvl_j __fvl_c=0 __fvl_o=$__FV_DL_TXX
+    local __fvl_l=${__DLFV_RAW[$1]-} __fvl_j __fvl_c=0 __fvl_o=$__FV_DL_TXX __fvl_n __fvl_e=$(( __FV_DL_TXX + $2 ))
     local -a _fvdl_cl=() _fvdl_cw=()
     if (( ! __fvl_o )); then RESULT=$__fvl_l; return 0; fi
     if [[ $__fvl_l != $__FV_VS_PNA ]]; then RESULT=${__fvl_l:__fvl_o}; return 0; fi
-    # (at most the offset + the row's characters walked)
-    fv.video.clusters "${__fvl_l:0:__fvl_o + $2}" _fvdl_cl _fvdl_cw || :
+    # (the line's head walked by cells: combining marks make characters
+    # outnumber cells, so the head grows until it holds offset + width
+    # cells or the line ends)
+    __fvl_n=$(( __fvl_e + 8 ))
+    while :; do
+        fv.video.clusters "${__fvl_l:0:__fvl_n}" _fvdl_cl _fvdl_cw || :
+        __fvl_c=0
+        for __fvl_j in "${_fvdl_cw[@]}"; do __fvl_c=$(( __fvl_c + __fvl_j )); done
+        if (( __fvl_c >= __fvl_e || __fvl_n >= ${#__fvl_l} )); then break; fi
+        __fvl_n=$(( __fvl_n * 2 ))
+    done
+    __fvl_c=0
     for (( __fvl_j = 0; __fvl_j < ${#_fvdl_cl[@]} && __fvl_c < __fvl_o; __fvl_j++ )); do __fvl_c=$(( __fvl_c + _fvdl_cw[__fvl_j] )); done
     RESULT=''
+    # (a wide character the offset splits: a blank in its second cell)
     if (( __fvl_c > __fvl_o )); then RESULT=' '; fi
-    local IFS=
-    RESULT+="${_fvdl_cl[*]:__fvl_j}"
+    # (the clusters that fill the row's cells; the last, the view cuts)
+    for (( ; __fvl_j < ${#_fvdl_cl[@]} && __fvl_c < __fvl_e; __fvl_j++ )); do
+        RESULT+=${_fvdl_cl[__fvl_j]} __fvl_c=$(( __fvl_c + _fvdl_cw[__fvl_j] ))
+    done
 }
-# fv.dlg._fread — _file's read (its __fvl_fd, __fvl_s, __fvl_n): at most
-# the cap + 1 bytes, the length in bytes (the C locale for both)
+# fv.dlg._fread FILE — _file's read (its __fvl_fd, __fvl_s, __fvl_n,
+# __fvl_z): at most the cap + 1 bytes, their count (the C locale). First
+# the head: one NUL-delimited read of 4096 bytes — one that stops short of
+# its count without the end of the input stopped at a NUL: not a text file,
+# __fvl_z=-1 (a binary file, /dev/zero: refused at once). Then the rest:
+# a regular file with one `read -N` (fast; its NULs dropped, not counted:
+# a finite file, the read ends); a pipe or a device by fv.dlg._fnul
 fv.dlg._fread() {
-    local LC_ALL=C
-    IFS= read -r -N "$(( __FV_DL_TXCAP + 1 ))" -u "$__fvl_fd" __fvl_s || :
+    local LC_ALL=C __fvl_rc=0 __fvl_g=''
+    __fvl_s='' __fvl_n=0 __fvl_z=0
+    IFS= read -r -d '' -n 4096 -u "$__fvl_fd" __fvl_s || __fvl_rc=$?
     __fvl_n=${#__fvl_s}
+    if (( __fvl_rc )); then return 0; fi
+    if (( __fvl_n < 4096 )); then __fvl_z=-1; return 0; fi
+    if (( __fvl_n > __FV_DL_TXCAP )); then return 0; fi
+    if [[ ! -f $1 ]]; then fv.dlg._fnul; return 0; fi
+    IFS= read -r -N "$(( __FV_DL_TXCAP + 1 - __fvl_n ))" -u "$__fvl_fd" __fvl_g || :
+    __fvl_s+=$__fvl_g __fvl_n=$(( __fvl_n + ${#__fvl_g} ))
+}
+# fv.dlg._fnul — _fread's rest for a pipe or a device (no end known: a
+# `read -N` does not count the NULs it drops, so endless NULs would never
+# end it): NUL-delimited reads of at most what the cap leaves, each one
+# that stops before its count stopped at a NUL, which counts as a byte —
+# the cap holds for raw bytes; more than 4096 NULs (each costs a read of
+# its own, ~20 us on the Windows runtimes) stop the read, __fvl_z tells
+fv.dlg._fnul() {
+    local __fvl_g __fvl_k __fvl_rc
+    while (( __fvl_n <= __FV_DL_TXCAP && __fvl_z <= 4096 )); do
+        # (in blocks of 64 KiB at most: a read sizes its buffer by its count)
+        __fvl_k=$(( __FV_DL_TXCAP + 1 - __fvl_n )) __fvl_g='' __fvl_rc=0
+        if (( __fvl_k > 65536 )); then __fvl_k=65536; fi
+        IFS= read -r -d '' -n "$__fvl_k" -u "$__fvl_fd" __fvl_g || __fvl_rc=$?
+        __fvl_s+=$__fvl_g __fvl_n=$(( __fvl_n + ${#__fvl_g} ))
+        (( ! __fvl_rc )) || break
+        if (( ${#__fvl_g} < __fvl_k )); then __fvl_n=$(( __fvl_n + 1 )) __fvl_z=$(( __fvl_z + 1 )); fi
+    done
 }
 # fv.dlg._flines — _file's lines (its __fvl_s, the text read) into
 # __DLFV_RAW, every CR dropped, one final newline dropped. Split by word
@@ -1850,6 +1983,14 @@ fv.dlg._call() {
             FV_APP_HEADLESS=1 FV_SCREEN_W=$__fvl_x FV_SCREEN_H=$__fvl_y FV_VIDEO_OUT_FD=$__fvl_ofd FV_KEY_FD=$__fvl_kfd
         fi
         if [ "${FV_APP_HEADLESS-}" = 1 ]; then __fvl_hl=1; fi
+        # (4d M1: a headless gauge whose keys come from stdin would have the
+        # key reader eat the percentages — refused before any screen change)
+        if [ "$__fvl_w" = gauge ] && fv.dlg._gKeys; then
+            if [[ -n $__fvl_kfd ]]; then exec {__fvl_kfd}<&- {__fvl_ofd}>&-; fi
+            __DLFV_RAW=()
+            fv.dlg._say "$__fvl_face" "$__fvl_err"
+            return 255
+        fi
         # D36: no terminal and --no-tty=default — the answer Enter would
         # give, no UI, printed as the UI's (a headless call has no terminal
         # to miss). The command's face without it: refused here with
@@ -1889,6 +2030,8 @@ fv.dlg._call() {
         fi
     else
         __fvl_app=$FV_APP
+        # (4d M1: a session's keys from stdin — as in the own mode)
+        if [ "$__fvl_w" = gauge ] && fv.dlg._gKeys; then fv.dlg._say "$__fvl_face" "$__fvl_err"; return 255; fi
         # (an infobox the session or the host still shows goes first)
         fv.dlg._infoOff
         if [ "$__fvl_mode" = session ]; then

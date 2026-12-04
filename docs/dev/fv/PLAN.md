@@ -63,6 +63,7 @@ Sources:
 | D37 | 2026-11-22 | **List output: whiptail's quoted format + dialog's flags** (P4 Q6 = c): `"git" "curl"`, radiolist bare, `--separate-output`, `--single-quoted`, `--fv-output lines|quoted|single`; bash scripts get the `FV_DLG_TAGS` array; exact formats checked against the real tools on the Debian VM. |
 | D38 | 2026-11-22 | **Password echo: `*` by default, `--fv-echo none`** (P4 Q7 = c). |
 | D39 | 2026-11-22 | **`--gauge` and `--textbox` in P4** (P4 Q8 = a), stage 4d with a critic. |
+| D40 | 2026-12-04 | **4d critic round 1, two owner answers.** (1) Textbox NUL bytes: a **head probe + a text / binary split** — one NUL-delimited `read -n 4096`; a NUL in the head = not a text file, refused at once (`/dev/zero` too); a regular file's rest with the fast `read -N` (later NULs dropped, not counted); a pipe's / device's rest by counted NUL-delimited reads (counted for the cap, more than 4096 refused) — instead of counting NULs in every file (1 MiB load 0.37 → 1.9 s). (2) The gauge's poll during a held key (L7): **a `TDlgApp.GetEvent` override** (FV's way), not a swap of the `__FV_VW_GETEVENT` seam; the same 0.1 s throttle; registered in the elision table. |
 
 ## 2. What the measurements say
 
