@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # image_rt.sh — the round-trip / env-diff harness of the load-image tests on
-# real units (kklass/docs/dev/IMAGE_PLAN.md §10; stages I2a-I3): ONE child
+# real units (kklass/docs/dev/archive/IMAGE_PLAN.md §10; stages I2a-I3): ONE child
 # script for every role, THE allow-list of the state compares, and the
 # write-under-A / start-under-B pair. Not a test file (the ktests runner
 # picks up NNN_*.sh only). Needs kcl_units.sh (kclt_setup, kclt_simrun)

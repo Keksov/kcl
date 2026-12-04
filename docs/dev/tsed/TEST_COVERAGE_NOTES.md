@@ -44,12 +44,12 @@ The suite splits in two on purpose:
 
 The Basis column cites one of:
 
-* **S1–S13** — a pinned fact of [`PLAN.md`](PLAN.md) §3.
-* **Q1–Q6** — an owner decision of [`PLAN.md`](PLAN.md) §2.0.
-* **C1–C18** — a finding of the 2026-09-22 critic pass ([`PLAN.md`](PLAN.md) §8).
+* **S1–S13** — a pinned fact of [`PLAN.md`](../archive/tsed/PLAN.md) §3.
+* **Q1–Q6** — an owner decision of [`PLAN.md`](../archive/tsed/PLAN.md) §2.0.
+* **C1–C18** — a finding of the 2026-09-22 critic pass ([`PLAN.md`](../archive/tsed/PLAN.md) §8).
   Every one of the eighteen is cited by at least one row below, or named under
   "deliberate gaps".
-* **RR1** — review round 1 of P0 (2026-09-23, [`tsed_ledger.json`](tsed_ledger.json)):
+* **RR1** — review round 1 of P0 (2026-09-23, [`tsed_ledger.json`](../archive/tsed/tsed_ledger.json)):
   `sandbox` fails closed (12 cases of 004 and 1 of 006 were red against the P0
   source) and `--` among the extras is rc 2.
 * **P0-dev** — the approved P0 deviation: the Q6 deny-list follows sed's getopt
@@ -60,7 +60,7 @@ The Basis column cites one of:
 * **P3-F1** — the tgrep finding this unit inherits with its guard
   ([../tgrep/README.md §4](../../../tgrep/README.md)).
 * **D4 / D6** — a decision: D4 the GNU dialect gate, D6 final `subshellOk`.
-* **§n** — a section of [`PLAN.md`](PLAN.md) (or of [README.md](../../../tsed/README.md)).
+* **§n** — a section of [`PLAN.md`](../archive/tsed/PLAN.md) (or of [README.md](../../../tsed/README.md)).
 
 **Classes.**
 
@@ -72,7 +72,7 @@ The Basis column cites one of:
 | `security` | the sandbox default (owner Q1): what it refuses, that it fails closed, that nothing ran |
 | `representation` | paths, expressions and records are **data**: a space, a newline, a leading `-`, a CR, NUL framing, an unterminated tail |
 | `boundary` | an edge the happy path never reaches: no script, no path, a missing file among good ones, an I/O error, nesting, a reused instance name |
-| `perf` | a [`PLAN.md`](PLAN.md) §5 P1 gate, asserted with a loose ceiling |
+| `perf` | a [`PLAN.md`](../archive/tsed/PLAN.md) §5 P1 gate, asserted with a loose ceiling |
 
 **Where the registry cases live.** The `TUTIL_OUT_SUFFIXES` registry (PLAN §2.1)
 is this unit's change to **tutil**, and its own cases — the registry
@@ -86,7 +86,7 @@ This file's rows cover only the **tsed side**: that `__tsd_` and `_exprs` are
 registered once, that the family's names are still refused through a `TSed`
 instance, and that the expression list survives every refusal.
 
-**Deliberate gaps** (each is stated in [`PLAN.md`](PLAN.md) and restated in
+**Deliberate gaps** (each is stated in [`PLAN.md`](../archive/tsed/PLAN.md) and restated in
 [README.md](../../../tsed/README.md)):
 
 * **BSD sed** (D4) — nothing to assert on this box.
@@ -638,7 +638,7 @@ installs no `EXIT` trap of its own.
 
 ## 008_Helpers.sh — H1 literal replace (launch L2.7-H, 2026-10-22) — 87 cases; H3 `editInFile` (2026-11-04) — +11 = 98
 
-The five members of [`../tutil/HELPERS_PLAN.md`](../tutil/HELPERS_PLAN.md) §2.1
+The five members of [`../tutil/HELPERS_PLAN.md`](../archive/tutil/HELPERS_PLAN.md) §2.1
 (**HP** below): `TSed.quoteRe`, `TSed.quoteRepl`, `addReplace`, `TSed.replace`,
 `TSed.replaceInFile`. The oracle is the bare GNU tool with a **hand-written**
 escape — never the code under test's own escaper; the escaper cases compare

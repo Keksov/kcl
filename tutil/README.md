@@ -10,7 +10,7 @@
 > Design record, the TProcess comparison and every measurement the design rests
 > on: **[docs/TUtil.md](docs/TUtil.md)**. What the tests pin, case by case:
 > **[TEST_COVERAGE_NOTES.md](../docs/dev/tutil/TEST_COVERAGE_NOTES.md)**. Phase history:
-> [PLAN.md](../docs/dev/tutil/PLAN.md) / [tutil_ledger.json](../docs/dev/tutil/tutil_ledger.json).
+> [PLAN.md](../docs/dev/archive/tutil/PLAN.md) / [tutil_ledger.json](../docs/dev/archive/tutil/tutil_ledger.json).
 > The first wrapper built on it is [`TGrep`](../tgrep/README.md).
 
 `TUtil` wraps an external tool the way FPC's `fcl-process` **`TProcess`** does —

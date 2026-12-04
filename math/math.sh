@@ -90,7 +90,7 @@ kk.unit math || return $__kk_unit_rc
 # Character semantics are part of the kcl contract (README §1.6); an empty
 # environment means the C locale. math itself is ASCII-only, but a caller that
 # sources it first must not inherit a broken ctype from it.
-# The settings hook (kkore kk.settings; kklass/docs/dev/IMAGE_PLAN.md §5)
+# The settings hook (kkore kk.settings; kklass/docs/dev/archive/IMAGE_PLAN.md §5)
 # applies it: kk.localeDefault exports LC_CTYPE=C.UTF-8 when none of LC_ALL,
 # LC_CTYPE, LANG is set.
 math._settings() {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ImageSimCombined — the simulated image start (kklass/docs/dev/IMAGE_PLAN.md
+# ImageSimCombined — the simulated image start (kklass/docs/dev/archive/IMAGE_PLAN.md
 # §5.2; kcl/tests/image_sim.sh) of COMBINED loads, where one unit's hook
 # appends to a registry another unit's hook declares (the H1 case, image
 # stage I1b): tutil tawk tfind tsed in two orders and tpipe tutil, each under

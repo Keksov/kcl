@@ -10,7 +10,7 @@ kk.unit fv.menus || return $__kk_unit_rc
 # (the model, Execute, HotKey / FindItem, GetHelpCtx), TMenuBar, TMenuBox,
 # TMenuPopup, fv.menus.newSubView, the one-call bar fv.menus.menuBar and the
 # status line's hint table fv.menus.setHint.
-# Design: kcl/docs/dev/fv/P2_DESIGN.md (§1.2, §1.3, §1.5, §1.8, §1.9, §2.1),
+# Design: kcl/docs/dev/archive/fv/P2_DESIGN.md (§1.2, §1.3, §1.5, §1.8, §1.9, §2.1),
 # P3_DESIGN.md (§7, §8.1, §8.4, §14.4); API and deviations: README.md.
 #
 # Conventions (as fv.views'): locals `__fvm_*`; fields of other instances

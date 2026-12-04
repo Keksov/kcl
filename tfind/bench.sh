@@ -252,7 +252,7 @@ echo "  once per CALL, never per record, and it does not grow with the corpus �
 echo "  the process start it is measured against does not either."
 
 # ===========================================================================
-# (b2) the H2 static (kcl/docs/dev/tutil/HELPERS_PLAN.md §3) — published, NOT
+# (b2) the H2 static (kcl/docs/dev/archive/tutil/HELPERS_PLAN.md §3) — published, NOT
 # gated: `quoteGlob` is pure bash (no instance, no fork); cost = ND calls
 # ===========================================================================
 echo

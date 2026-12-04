@@ -13,9 +13,9 @@
 > `gone` counting toward `MaxRequests`, the HEAD flag of a failed request, a
 > consumed empty request line, and deduplicated the transport's slot code (§7). What the tests pin, member by
 > member: **[TEST_COVERAGE_NOTES.md](../docs/dev/thttpserver/TEST_COVERAGE_NOTES.md)**. Design record:
-> [PLAN.md](../docs/dev/thttpserver/PLAN.md) (§1.1 the measured facts, §2 the design and the owner
+> [PLAN.md](../docs/dev/archive/thttpserver/PLAN.md) (§1.1 the measured facts, §2 the design and the owner
 > decisions D1–D9, §8 the critic pass) and
-> [thttpserver_ledger.json](../docs/dev/thttpserver/thttpserver_ledger.json).
+> [thttpserver_ledger.json](../docs/dev/archive/thttpserver/thttpserver_ledger.json).
 
 A **kcl addition with its own names** (D1): there is no FPC/Delphi source. FPC
 fcl-web (`fphttpserver.pp`, `httpdefs.pp`, `httproute.pp`, `fphttpapp.pp`) is a

@@ -30,8 +30,8 @@ The suite splits in two on purpose:
 
 The Basis column cites one of:
 
-* **H1–H12**, **H4b** — a pinned fact of [`PLAN.md`](PLAN.md) §3.
-* **C1–C19** — a finding of the 2026-09-15 critic pass ([`PLAN.md`](PLAN.md)
+* **H1–H12**, **H4b** — a pinned fact of [`PLAN.md`](../archive/thead/PLAN.md) §3.
+* **C1–C19** — a finding of the 2026-09-15 critic pass ([`PLAN.md`](../archive/thead/PLAN.md)
   §8). The ttail-only ones (C1, C2, C4, C14, C16) are pinned in
   [`../ttail/TEST_COVERAGE_NOTES.md`](../ttail/TEST_COVERAGE_NOTES.md).
 * **P0-C1 / P0-C2** — the two plan facts the implementing worker **corrected**
@@ -39,7 +39,7 @@ The Basis column cites one of:
 * **P3-F1** — the tgrep finding this unit inherits with its guard
   ([../tgrep/README.md §4](../../../tgrep/README.md#4--z-and-nul-framing--the-derived--0)).
 * **D4 / D6** — a decision: D4 the GNU dialect gate, D6 final `subshellOk`.
-* **§n** — a section of [`PLAN.md`](PLAN.md) (or of [README.md](../../../thead/README.md)).
+* **§n** — a section of [`PLAN.md`](../archive/thead/PLAN.md) (or of [README.md](../../../thead/README.md)).
 
 **Classes.**
 
@@ -50,7 +50,7 @@ The Basis column cites one of:
 | `tool-behaviour` | what GNU coreutils 8.32 `head` actually does, measured against the bare tool as oracle |
 | `representation` | paths and records are **data**: a space, a newline, a leading `-`, a CR, a NUL delimiter, an unterminated last record |
 | `boundary` | an edge the happy path never reaches: nothing selected, no path, a missing operand among good ones, a directory operand, nesting |
-| `perf` | a [`PLAN.md`](PLAN.md) §5 P1 gate, asserted with a loose ceiling |
+| `perf` | a [`PLAN.md`](../archive/thead/PLAN.md) §5 P1 gate, asserted with a loose ceiling |
 
 **The two P0 corrections.** Both are plan facts that the tool contradicted, and
 both are now written into `PLAN.md` (§2.4/§2.5, H3/H7, §8) with the measurement:
@@ -66,7 +66,7 @@ both are now written into `PLAN.md` (§2.4/§2.5, H3/H7, §8) with the measureme
   `head -c -9999999999999999999` → rc 1 *invalid number of bytes: Value too
   large*. `005` §F pins that shape.
 
-**Deliberate gaps** (each is stated in [`PLAN.md`](PLAN.md) §1.3 and restated in
+**Deliberate gaps** (each is stated in [`PLAN.md`](../archive/thead/PLAN.md) §1.3 and restated in
 [README.md](../../../thead/README.md)):
 
 * **suffix multipliers** (`-n 1K`, `-c 2M`) — refused by the count regex; the

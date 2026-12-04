@@ -1,7 +1,7 @@
 # kcl/fv.app — the application of the fv.* text UI
 
 Layer L2 of the `fv.*` text UI ([plan](../docs/dev/fv/PLAN.md), design
-[P2_DESIGN.md](../docs/dev/fv/P2_DESIGN.md) §2). Free Vision's `app.inc`:
+[P2_DESIGN.md](../docs/dev/archive/fv/P2_DESIGN.md) §2). Free Vision's `app.inc`:
 `TBackground`, `TDesktop`, `TProgram` and `TApplication` as
 [kklass](../../kklass/README.md) classes on [`fv.views`](../fv.views/README.md)
 (`TView`, `TGroup`, `TWindow`) and [`fv.menus`](../fv.menus/README.md)

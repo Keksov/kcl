@@ -187,7 +187,7 @@ kk.unit tregex || return $__kk_unit_rc
 # Character semantics are part of this unit's contract (S9, T3, D6): an empty
 # environment means the C locale, where the regex engine matches BYTES and `.`
 # does not cover a multibyte character. A locale the caller CHOSE is left alone.
-# The settings hook (kkore kk.settings; kklass/docs/dev/IMAGE_PLAN.md §5)
+# The settings hook (kkore kk.settings; kklass/docs/dev/archive/IMAGE_PLAN.md §5)
 # applies it: kk.localeDefault exports LC_CTYPE=C.UTF-8 when none of LC_ALL,
 # LC_CTYPE, LANG is set.
 tregex._settings() {

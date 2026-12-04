@@ -45,14 +45,14 @@ The one deliberate exception is the `-print` framing case (005 §C), which is
 The Basis column cites one of:
 
 * **F1–F12**, plus **F5b**, **F8a/F8b**, **F10a/F10b** — a pinned fact of
-  [`PLAN.md`](PLAN.md) §3.
-* **C1–C20** — a finding of the 2026-09-16 critic pass ([`PLAN.md`](PLAN.md) §8).
+  [`PLAN.md`](../archive/tfind/PLAN.md) §3.
+* **C1–C20** — a finding of the 2026-09-16 critic pass ([`PLAN.md`](../archive/tfind/PLAN.md) §8).
   Every one of the twenty is cited by at least one row below, or named under
   "deliberate gaps".
 * **P3-F1** — the tgrep finding this unit inherits with its guard
   ([../tgrep/README.md §4](../../../tgrep/README.md)).
 * **D4 / D6** — a decision: D4 the GNU dialect gate, D6 final `subshellOk`.
-* **§n** — a section of [`PLAN.md`](PLAN.md) (or of [README.md](../../../tfind/README.md)).
+* **§n** — a section of [`PLAN.md`](../archive/tfind/PLAN.md) (or of [README.md](../../../tfind/README.md)).
 
 **Classes.**
 
@@ -63,7 +63,7 @@ The Basis column cites one of:
 | `tool-behaviour` | what GNU findutils 4.10.0 `find` actually does, measured against the bare tool as oracle |
 | `representation` | start points and records are **data**: a space, a newline, a leading `-`, a Windows spelling, NUL framing |
 | `boundary` | an edge the happy path never reaches: no start point, a missing one among good ones, a fatal reference, nesting, a reused instance name |
-| `perf` | a [`PLAN.md`](PLAN.md) §5 P1 gate, asserted with a loose ceiling |
+| `perf` | a [`PLAN.md`](../archive/tfind/PLAN.md) §5 P1 gate, asserted with a loose ceiling |
 
 **Where the registry cases live.** The `TUTIL_OUT_PREFIXES` registry (PLAN §2.6)
 is this unit's change to **tutil**, and its own cases — the registry name refused
@@ -75,7 +75,7 @@ pre-registry `tutil._badOut`). This file's rows cover only the **tfind side**:
 that `__tfd_` is registered, that the family prefixes are still refused through a
 `TFind` instance, and that the registry survives a refusal aimed at it.
 
-**Deliberate gaps** (each is stated in [`PLAN.md`](PLAN.md) §1.3 and restated in
+**Deliberate gaps** (each is stated in [`PLAN.md`](../archive/tfind/PLAN.md) §1.3 and restated in
 [README.md](../../../tfind/README.md)):
 
 * **`-H` / `-P`** — the default is `-P`; wontfix, nothing to assert.
@@ -511,7 +511,7 @@ call on msys, paid twice per sample — **C17**).
 
 ## 008_Helpers.sh — H2: `TFind.quoteGlob` (launch L6.0, 2026-10-30) — 30 cases
 
-[`../tutil/HELPERS_PLAN.md`](../tutil/HELPERS_PLAN.md) §3 (**HP** below):
+[`../tutil/HELPERS_PLAN.md`](../archive/tutil/HELPERS_PLAN.md) §3 (**HP** below):
 `TFind.quoteGlob TEXT` — RESULT is TEXT with `\` first, then `*`, `?`, `[`, each
 preceded by a backslash, for `-name` / `-iname`. Section A is pure string work
 (no find). Section B is the proof: GNU find, with a decoy set per character that

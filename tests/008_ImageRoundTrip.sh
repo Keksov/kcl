@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ImageRoundTrip — kk.image on real units (kklass/docs/dev/IMAGE_PLAN.md, stage
+# ImageRoundTrip — kk.image on real units (kklass/docs/dev/archive/IMAGE_PLAN.md, stage
 # I2a-1): a damaged image of tstringlist (cut in the final block / in the
 # kkore registration, under set -e / set -u: undone, a normal load, the state
 # a normal load's — kkore's dump, canon; the allow-list of image_rt.sh), and

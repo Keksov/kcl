@@ -45,9 +45,9 @@ The Basis column therefore cites one of:
   phase (`tutil_ledger.json` `execution_log`).
 * **D2 / D6** — a `TPipe` decision this unit inherits (tpipe `PLAN.md` §2.0).
 * **TH-C8 / TF-C1 / TS-C3** — the descendant critic finding that changed
-  `tutil._badOut`: [thead `PLAN.md`](../thead/PLAN.md) §8 major 8 (the
-  hard-coded prefix list), [tfind `PLAN.md`](../tfind/PLAN.md) §8 blocker 1 (the
-  prefix registry fillable and failing open), [tsed `PLAN.md`](../tsed/PLAN.md)
+  `tutil._badOut`: [thead `PLAN.md`](../archive/thead/PLAN.md) §8 major 8 (the
+  hard-coded prefix list), [tfind `PLAN.md`](../archive/tfind/PLAN.md) §8 blocker 1 (the
+  prefix registry fillable and failing open), [tsed `PLAN.md`](../archive/tsed/PLAN.md)
   §8 major 3 (`${inst}_exprs` fillable — the suffix registry).
 * **REG-P / REG-S** — the section of the descendant plan that specifies the
   registry: tfind §2.6 (`TUTIL_OUT_PREFIXES`), tsed §2.1 (`TUTIL_OUT_SUFFIXES`).

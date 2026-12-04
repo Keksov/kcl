@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ImageEnvDiffFv — the load image's env-diff over every fv.* unit, unchained
-# (kklass/docs/dev/IMAGE_PLAN.md §10; stage I3): as 010, for the fv.* rows of
+# (kklass/docs/dev/archive/IMAGE_PLAN.md §10; stage I3): as 010, for the fv.* rows of
 # KCL_UNITS, each started under B1 and fv.keyboard, fv.video and fv.dlg also
 # under B2 (image_rt.sh: the locale decides fv.keyboard's layout and
 # fv.video's ASCII mode, so both a UTF-8 locale of another language and

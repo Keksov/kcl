@@ -970,7 +970,7 @@ fv.video._load() {
     fv.video._mode
     if [[ ${#__FV_VS_P}${#__FV_VS_B} != "$__fvv_pe" ]]; then fv.video._lcx "$__fvv_pe" 2>/dev/null; fi
 }
-# the settings hook (kkore kk.settings; kklass/docs/dev/IMAGE_PLAN.md §5):
+# the settings hook (kkore kk.settings; kklass/docs/dev/archive/IMAGE_PLAN.md §5):
 # the kcl locale default, the public globals that keep a caller's value
 # (FV_SCREEN_W / _H, FV_VIDEO_ON, FV_VIDEO_RESIZED, FV_TTY_FD,
 # FV_VIDEO_COLORS, FV_VIDEO_OUT_FD), then the load's locale and mode

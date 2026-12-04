@@ -6,7 +6,7 @@ kk.unit tpipe || return $__kk_unit_rc
 # callback verbatim, so character semantics are part of this unit's contract:
 # an empty environment means the C locale, where ${#s} counts bytes and ${s,,}
 # corrupts multi-byte text.
-# The settings hook (kkore kk.settings; kklass/docs/dev/IMAGE_PLAN.md §5)
+# The settings hook (kkore kk.settings; kklass/docs/dev/archive/IMAGE_PLAN.md §5)
 # applies it: kk.localeDefault exports LC_CTYPE=C.UTF-8 when none of LC_ALL,
 # LC_CTYPE, LANG is set.
 tpipe._settings() {

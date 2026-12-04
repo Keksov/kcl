@@ -1,7 +1,7 @@
 # kcl/fv.menus — the status line and the menus of the fv.* text UI
 
 Layer L2 of the `fv.*` text UI ([plan](../docs/dev/fv/PLAN.md), design
-[P2_DESIGN.md](../docs/dev/fv/P2_DESIGN.md)). Free Vision's `TStatusLine`
+[P2_DESIGN.md](../docs/dev/archive/fv/P2_DESIGN.md)). Free Vision's `TStatusLine`
 (FV `menus.inc`: `TStatusDef` / `TStatusItem`, `NewStatusDef` /
 `NewStatusKey`, `Draw` / `DrawSelect`, `FindItems`, `HandleEvent` with the
 mouse press tracking, `Hint`, `Update`) as a [kklass](../../kklass/README.md)

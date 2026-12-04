@@ -8,7 +8,7 @@ kk.unit tstringhelper || return $__kk_unit_rc
 # must not corrupt multi-byte text. An empty environment means the C locale,
 # where `${#s}` counts bytes, `${s:i:1}` cuts a lone byte out of a character
 # and `${s,,}` mangles UTF-8 on bash 5.2.
-# The settings hook (kkore kk.settings; kklass/docs/dev/IMAGE_PLAN.md §5)
+# The settings hook (kkore kk.settings; kklass/docs/dev/archive/IMAGE_PLAN.md §5)
 # applies it: kk.localeDefault exports LC_CTYPE=C.UTF-8 when none of LC_ALL,
 # LC_CTYPE, LANG is set.
 tstringhelper._settings() {

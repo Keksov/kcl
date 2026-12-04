@@ -68,7 +68,7 @@ fv.keyboard._locale() {
         kk) __FV_KB_LOC=kz ;; mk) __FV_KB_LOC=mk ;;
     esac
 }
-# the settings hook (kkore kk.settings; kklass/docs/dev/IMAGE_PLAN.md §5):
+# the settings hook (kkore kk.settings; kklass/docs/dev/archive/IMAGE_PLAN.md §5):
 # what can differ between two starts — the locale's layout, the kcl locale
 # default, a caller's FV_KEY_FD
 fv.keyboard._settings() {

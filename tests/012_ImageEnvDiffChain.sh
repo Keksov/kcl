@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ImageEnvDiffChain — the load image's env-diff of CHAINED images on real
-# units (kklass/docs/dev/IMAGE_PLAN.md §7.7, §10; stage I3): `kk.uses P;
+# units (kklass/docs/dev/archive/IMAGE_PLAN.md §7.7, §10; stage I3): `kk.uses P;
 # kk.image UNIT` with P = tstringlist (classes: kklass, tarray, tlist) and
 # P = tutil (the wrapper family's registries TUTIL_OUT_*, which tfind / tawk
 # / tsed append to in their hooks; tpipe, kklass). ONE chained image per

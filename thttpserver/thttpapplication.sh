@@ -56,7 +56,7 @@ kk.unit thttpapplication || return $__kk_unit_rc
 # by tests/006 over TReplayTransport).
 
 # Locale self-heal (kcl README §1.6).
-# The settings hook (kkore kk.settings; kklass/docs/dev/IMAGE_PLAN.md §5)
+# The settings hook (kkore kk.settings; kklass/docs/dev/archive/IMAGE_PLAN.md §5)
 # applies it: kk.localeDefault exports LC_CTYPE=C.UTF-8 when none of LC_ALL,
 # LC_CTYPE, LANG is set.
 thttpapplication._settings() {

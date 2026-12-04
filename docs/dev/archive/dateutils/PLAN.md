@@ -214,7 +214,7 @@ FPC values **verbatim** (translated to KDT) and is never "improved".
 
 The seed is knowingly thin (17 assertions vs ~160 functions), so most of our
 fixtures are new. **Every test case not traceable to an FPC test file gets a
-row in [TEST_COVERAGE_NOTES.md](TEST_COVERAGE_NOTES.md)** — the document the
+row in [TEST_COVERAGE_NOTES.md](../../dateutils/TEST_COVERAGE_NOTES.md)** — the document the
 user reviews for further analysis (and potential upstreaming to FPC). Row
 format:
 

@@ -9,9 +9,9 @@
 > **GNU coreutils 8.32**, with no follower of ours surviving a run. What the
 > tests pin, case by case:
 > **[TEST_COVERAGE_NOTES.md](../docs/dev/ttail/TEST_COVERAGE_NOTES.md)**. Design record:
-> [PLAN.md](../docs/dev/ttail/PLAN.md) plus [`../thead/PLAN.md`](../docs/dev/thead/PLAN.md), which carries
+> [PLAN.md](../docs/dev/archive/ttail/PLAN.md) plus [`../thead/PLAN.md`](../docs/dev/archive/thead/PLAN.md), which carries
 > every shared decision (§8 there is the critic pass), and
-> [ttail_ledger.json](../docs/dev/ttail/ttail_ledger.json). The base:
+> [ttail_ledger.json](../docs/dev/archive/ttail/ttail_ledger.json). The base:
 > [`../tutil/README.md`](../tutil/README.md); the sibling written from the same
 > plan: [`../thead/README.md`](../thead/README.md).
 
@@ -356,8 +356,8 @@ coreutils 8.32**:
 
 Reading the table:
 
-- **The gate is the two `TTail.take` rows** ([PLAN.md](../docs/dev/ttail/PLAN.md) §4 P1, the
-  shared text is [`../thead/PLAN.md`](../docs/dev/thead/PLAN.md) §5 P1): at most **1.5×**
+- **The gate is the two `TTail.take` rows** ([PLAN.md](../docs/dev/archive/ttail/PLAN.md) §4 P1, the
+  shared text is [`../thead/PLAN.md`](../docs/dev/archive/thead/PLAN.md) §5 P1): at most **1.5×**
   a bare `tail -n N` on the same corpus. Both shapes pass on both bashes. The
   delta *is* the `new` + `argv` + `delete` row — one throw-away instance,
   measured on its own line — and it is a **per-call** cost, never a per-record
@@ -371,7 +371,7 @@ Reading the table:
   reasons outside this repo: the *means* printed beside these medians are
   routinely double them. A non-interleaved loop has been read as high as **2.4×**
   on code that interleaved medians put at 1.07–1.30×
-  ([`../thead/PLAN.md`](../docs/dev/thead/PLAN.md) §8, finding 7) — which is why the gate
+  ([`../thead/PLAN.md`](../docs/dev/archive/thead/PLAN.md) §8, finding 7) — which is why the gate
   is 1.5×, the two shapes are timed one-of-each per iteration, and the ratio is
   taken between medians.
 - **`argv` runs nothing** and forks nothing — with `follow = 1` set, so the

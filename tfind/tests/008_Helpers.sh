@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 008_Helpers.sh — tfind H2: `TFind.quoteGlob` (kcl/docs/dev/tutil/HELPERS_PLAN.md
+# 008_Helpers.sh — tfind H2: `TFind.quoteGlob` (kcl/docs/dev/archive/tutil/HELPERS_PLAN.md
 # §3; launch task L6.0). The pattern is H1's (`tsed/tests/008_Helpers.sh`).
 #
 # `TFind.quoteGlob TEXT` answers TEXT as a LITERAL `-name` / `-iname` pattern:

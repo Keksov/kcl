@@ -1,7 +1,7 @@
 # dateutils — test coverage notes (non-FPC cases)
 
 This is the review artifact mandated by the **New-coverage protocol** in
-[PLAN.md](PLAN.md). FPC's own DateUtils tests are thin (the primary seed,
+[PLAN.md](../archive/dateutils/PLAN.md). FPC's own DateUtils tests are thin (the primary seed,
 `tw16040.pp`, has 17 assertions vs ~160 functions), so most of our fixtures are
 of our own design. **Every test case not traceable to an FPC test file gets a
 row here** — for later analysis and potential upstreaming to FPC.

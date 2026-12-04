@@ -10,8 +10,8 @@
 > against **GNU findutils 4.10.0**. The H2 helper `TFind.quoteGlob` is in §1 and
 > [§2](#quoteglob--a-literal-name-pattern-from-a-string-you-hold). What the tests pin, case by case:
 > **[TEST_COVERAGE_NOTES.md](../docs/dev/tfind/TEST_COVERAGE_NOTES.md)**. Design record:
-> [PLAN.md](../docs/dev/tfind/PLAN.md) (§8 is the critic pass every decision below survived) and
-> [tfind_ledger.json](../docs/dev/tfind/tfind_ledger.json). The base:
+> [PLAN.md](../docs/dev/archive/tfind/PLAN.md) (§8 is the critic pass every decision below survived) and
+> [tfind_ledger.json](../docs/dev/archive/tfind/tfind_ledger.json). The base:
 > [`../tutil/README.md`](../tutil/README.md); the worked siblings:
 > [`../tgrep`](../tgrep/README.md), [`../thead`](../thead/README.md),
 > [`../ttail`](../ttail/README.md).
@@ -536,7 +536,7 @@ MSYS2 with the machine idle, against **GNU findutils 4.10.0**:
 
 Reading the table:
 
-- **The gate is the four `TFind.byName` / baseline rows** ([PLAN.md](../docs/dev/tfind/PLAN.md) §5
+- **The gate is the four `TFind.byName` / baseline rows** ([PLAN.md](../docs/dev/archive/tfind/PLAN.md) §5
   P1): at most **1.5×** a bare `find … -name` on the same corpus. Both shapes
   pass on both bashes. The delta *is* the `new` + `name` + `argv` + `delete` row
   — one throw-away instance, measured on its own line — and it is a **per-call**
@@ -555,7 +555,7 @@ Reading the table:
   medians run 1.3–2× them, and the **worst single pairing** inside these very
   samples read **7.8×** on 5.2.37 and **10.6×** on 5.3.9. The planning pass saw
   the same effect at 1.64× on code whose interleaved medians were 1.13–1.16×
-  ([PLAN.md](../docs/dev/tfind/PLAN.md) §8, finding 17). A one-shot comparison, or a
+  ([PLAN.md](../docs/dev/archive/tfind/PLAN.md) §8, finding 17). A one-shot comparison, or a
   non-interleaved loop, can therefore fail a 1.5× gate on code that is fine —
   so the two sides are timed one-of-each per iteration and the ratio is taken
   between medians. `bench.sh` prints the worst single pairing of each sample

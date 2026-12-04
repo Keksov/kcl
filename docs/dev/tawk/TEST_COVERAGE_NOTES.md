@@ -50,13 +50,13 @@ The suite splits in two on purpose:
 
 The Basis column cites one of:
 
-* **A1–A13** — a pinned fact of [`PLAN.md`](PLAN.md) §3.
-* **Q1–Q4** — an owner decision of [`PLAN.md`](PLAN.md) §2.0.
-* **C1–C20** — a finding of the 2026-09-23 critic pass ([`PLAN.md`](PLAN.md) §8,
+* **A1–A13** — a pinned fact of [`PLAN.md`](../archive/tawk/PLAN.md) §3.
+* **Q1–Q4** — an owner decision of [`PLAN.md`](../archive/tawk/PLAN.md) §2.0.
+* **C1–C20** — a finding of the 2026-09-23 critic pass ([`PLAN.md`](../archive/tawk/PLAN.md) §8,
   same numbering). Every one of the twenty is cited by at least one row below,
   or named under "deliberate gaps".
 * **Q6r** — review question 6 of P0 (2026-09-24,
-  [`tawk_ledger.json`](tawk_ledger.json)): `backupSuffix` goes through the same
+  [`tawk_ledger.json`](../archive/tawk/tawk_ledger.json)): `backupSuffix` goes through the same
   encoder as `setVar`. Eight cases were added for it, six of them red against the
   pre-fix source.
 * **P0-n** — a P0 implementation note recorded in the ledger: `switch`/`case`/
@@ -67,7 +67,7 @@ The Basis column cites one of:
 * **P3-F1** — the tgrep finding this unit inherits with its guard
   ([../tgrep/README.md §4](../../../tgrep/README.md)).
 * **D4 / D6** — a decision: D4 the GNU dialect gate, D6 final `subshellOk`.
-* **§n** — a section of [`PLAN.md`](PLAN.md) (or of [README.md](../../../tawk/README.md)).
+* **§n** — a section of [`PLAN.md`](../archive/tawk/PLAN.md) (or of [README.md](../../../tawk/README.md)).
 
 **Classes.**
 
@@ -79,7 +79,7 @@ The Basis column cites one of:
 | `security` | the sandbox default (owner Q1), the deny-list's dangerous options, the planted include: what is refused, that it fails closed, that nothing ran |
 | `representation` | paths, programs, variable values and records are **data**: a backslash, a newline, a leading `@`, a leading `-`, a CR, NUL framing, UTF-8, an unterminated tail |
 | `boundary` | an edge the happy path never reaches: no program, no path, a missing file in the middle, nesting, a reused instance name |
-| `perf` | a [`PLAN.md`](PLAN.md) §5 P1 gate, asserted with a loose ceiling |
+| `perf` | a [`PLAN.md`](../archive/tawk/PLAN.md) §5 P1 gate, asserted with a loose ceiling |
 
 **Where the registry cases live.** tawk appends `__taw_` to
 `TUTIL_OUT_PREFIXES` and `_progs _vnames _vvals` to `TUTIL_OUT_SUFFIXES`; it did
@@ -91,7 +91,7 @@ names, the fail-closed empty / unset / scalar registry — are in
 registered once, idempotently, and refused through a `TAwk` instance with the
 instance's lists intact.
 
-**Deliberate gaps** (each is stated in [`PLAN.md`](PLAN.md) and restated in
+**Deliberate gaps** (each is stated in [`PLAN.md`](../archive/tawk/PLAN.md) and restated in
 [README.md](../../../tawk/README.md)):
 
 * **BSD awk / mawk** (D4, PLAN §1.3) — nothing to assert on this box.

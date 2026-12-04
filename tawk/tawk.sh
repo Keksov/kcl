@@ -25,7 +25,7 @@ kk.uses tutil || return
 # Each append is idempotent (only if absent), and the scratch names are the
 # hook's locals, so the unit leaves `__TAW_SEQ` and the two inplace caches
 # `__TAW_IPC` / `__TAW_APC` (below) behind. It lives in the settings hook
-# (kkore kk.settings; kklass/docs/dev/IMAGE_PLAN.md §5.2, the H1 case), next to
+# (kkore kk.settings; kklass/docs/dev/archive/IMAGE_PLAN.md §5.2, the H1 case), next to
 # the locale default: an image start runs tutil's hook (the registries) and
 # then this one again, so the hook lists tutil's registries.
 tawk._settings() {

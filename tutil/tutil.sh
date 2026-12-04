@@ -33,7 +33,7 @@ kk.unit tutil || return $__kk_unit_rc
 # Declared once per process like the prefix registry, and the same two guards
 # in `tutil._badOut`.
 #
-# The settings hook (kkore kk.settings; kklass/docs/dev/IMAGE_PLAN.md §5) holds
+# The settings hook (kkore kk.settings; kklass/docs/dev/archive/IMAGE_PLAN.md §5) holds
 # the locale default, both registries and the CR probe __TUTIL_TOOLS_STRIP_CR
 # (see "The CR contract" below): an image start runs it (and the descendants'
 # hooks, which list the registries too) again.

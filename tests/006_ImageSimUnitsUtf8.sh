@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ImageSimUnitsUtf8 — 005_ImageSimUnits.sh under LANG=C.UTF-8: the simulated
-# image start (kklass/docs/dev/IMAGE_PLAN.md §5.2; kcl/tests/image_sim.sh) of
+# image start (kklass/docs/dev/archive/IMAGE_PLAN.md §5.2; kcl/tests/image_sim.sh) of
 # kklass and of every kcl unit that is not an fv.* unit, each ALONE in a
 # fresh hermetic bash, with a locale the caller chose (the hooks' locale
 # default is then a no-op) — image stage I1b.

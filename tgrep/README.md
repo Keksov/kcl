@@ -13,8 +13,8 @@
 > **[TEST_COVERAGE_NOTES.md](../docs/dev/tgrep/TEST_COVERAGE_NOTES.md)**. The design record, the
 > `TProcess` comparison and every measurement the family rests on:
 > **[../tutil/docs/TUtil.md](../tutil/docs/TUtil.md)**. Phase history:
-> [../tutil/PLAN.md](../docs/dev/tutil/PLAN.md) /
-> [../tutil/tutil_ledger.json](../docs/dev/tutil/tutil_ledger.json).
+> [../tutil/PLAN.md](../docs/dev/archive/tutil/PLAN.md) /
+> [../tutil/tutil_ledger.json](../docs/dev/archive/tutil/tutil_ledger.json).
 >
 > **`P3-F1`, found and fixed at P3:** the §4 `-0` derivation used to clear a
 > `nul = 1` the **caller** set, if the same instance also went through a `-Z` +

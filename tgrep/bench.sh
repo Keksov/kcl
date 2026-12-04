@@ -230,7 +230,7 @@ printf '  search costs %d us more per call than bare grep; the construction abov
 printf '  is %d us of that, the rest is four kklass dispatches\n' $(( b_ctor / ND ))
 
 # ===========================================================================
-# (b2) the H2 statics (kcl/docs/dev/tutil/HELPERS_PLAN.md §3) — published, NOT
+# (b2) the H2 statics (kcl/docs/dev/archive/tutil/HELPERS_PLAN.md §3) — published, NOT
 # gated: each is one instance build + one fork (grep itself), like `search`
 # (tutil PLAN §6); `countMatching` reads every matching line into bash like the
 # `count` sink it rides on (the sparse tree: SPARSE_HITS records)

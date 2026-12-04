@@ -8,7 +8,7 @@ kk.unit fv.app || return $__kk_unit_rc
 # (TStatusLine): the application object, its event source (FV
 # TProgram.GetEvent with the resize handled at once and Idle), Run, the
 # desktop with Tile / Cascade / cmNext / cmPrev, the app palette.
-# Design: kcl/docs/dev/fv/P2_DESIGN.md (§1.1-§1.3, §1.9, §2); API and
+# Design: kcl/docs/dev/archive/fv/P2_DESIGN.md (§1.1-§1.3, §1.9, §2); API and
 # deviations: README.md.
 #
 # Conventions (as fv.views'): locals `__fva_*`; fields of other instances

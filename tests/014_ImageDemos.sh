@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ImageDemos — behaviour from an image start (kklass/docs/dev/IMAGE_PLAN.md
+# ImageDemos — behaviour from an image start (kklass/docs/dev/archive/IMAGE_PLAN.md
 # §10 row "round trip, lazy data, behaviour"; stage I3): the two headless fv
 # demos — kcl/fv.app/examples/demo.sh (on fv.app) and
 # kcl/fv.dialogs/examples/widgets.sh (on fv.app and fv.msgbox), each of which

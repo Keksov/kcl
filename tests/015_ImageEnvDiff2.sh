@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ImageEnvDiff2 — the second half of 010: the load image's env-diff over
 # every unit that is not an
-# fv.* unit, unchained (kklass/docs/dev/IMAGE_PLAN.md §10 rows "env-diff" and
+# fv.* unit, unchained (kklass/docs/dev/archive/IMAGE_PLAN.md §10 rows "env-diff" and
 # "round trip, lazy data, behaviour"; stage I3): for kklass and each kcl
 # unit of the table (KCL_UNITS; a new row is covered without editing this
 # test) ONE image is written under the environment A (kclt_simrun's

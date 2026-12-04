@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# hook_lint.sh — the settings hooks lint of kklass/docs/dev/IMAGE_PLAN.md §5.5
+# hook_lint.sh — the settings hooks lint of kklass/docs/dev/archive/IMAGE_PLAN.md §5.5
 # (image stage I1a), sourced by 001_UnitFiles.sh (section 7). Not a test file:
 # the ktests runner picks up NNN_*.sh only.
 #

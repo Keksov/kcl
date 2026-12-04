@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ImageSim — the simulated image start (kklass/docs/dev/IMAGE_PLAN.md §5.2,
+# ImageSim — the simulated image start (kklass/docs/dev/archive/IMAGE_PLAN.md §5.2,
 # the subshell form; helper kcl/tests/image_sim.sh) over every fv.* unit
 # (image stage I1a; fv.unicode and fv.menus, which have no hook, since I1b):
 # each unit ALONE in a fresh hermetic bash (no prior set) — fv.dlg pulls the

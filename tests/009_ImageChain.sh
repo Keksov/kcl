@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ImageChain — chained load images on real units (kklass/docs/dev/IMAGE_PLAN.md
+# ImageChain — chained load images on real units (kklass/docs/dev/archive/IMAGE_PLAN.md
 # §7.7, stage I2b): `kk.uses tstringlist; kk.image fv.dlg` and a kklass + kcl
 # chain (`kk.uses kklass tutil; kk.image tfind`) in fresh hermetic bashes:
 # the first start writes the chained image (its fresh-process simulation

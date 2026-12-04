@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ImageSimUnits — the simulated image start (kklass/docs/dev/IMAGE_PLAN.md
+# ImageSimUnits — the simulated image start (kklass/docs/dev/archive/IMAGE_PLAN.md
 # §5.2, the subshell form; helper kcl/tests/image_sim.sh) of kklass and of
 # every kcl unit that is not an fv.* unit (image stage I1b; the fv units are
 # 003_ImageSim.sh), each ALONE in a fresh hermetic bash (no prior set) with

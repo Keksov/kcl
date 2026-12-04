@@ -47,7 +47,7 @@ kk.unit thttpmessage || return $__kk_unit_rc
 
 # Locale self-heal (kcl README §1.6): character semantics everywhere except the
 # regions that pin LC_ALL=C locally.
-# The settings hook (kkore kk.settings; kklass/docs/dev/IMAGE_PLAN.md §5)
+# The settings hook (kkore kk.settings; kklass/docs/dev/archive/IMAGE_PLAN.md §5)
 # applies it: kk.localeDefault exports LC_CTYPE=C.UTF-8 when none of LC_ALL,
 # LC_CTYPE, LANG is set.
 thttpmessage._settings() {

@@ -6,7 +6,7 @@ kk.unit fv.views || return $__kk_unit_rc
 # and TGroup as kklass classes with FV's field names, the subview lists, FV
 # corner bounds, GrowMode, and the "virtual elision" that runs a built-in
 # virtual as a plain function unless the view's class overrides it. Port of
-# FV views.inc (TView, TGroup); design: kcl/docs/dev/fv/P2_DESIGN.md (§1),
+# FV views.inc (TView, TGroup); design: kcl/docs/dev/archive/fv/P2_DESIGN.md (§1),
 # API and deviations: README.md.
 #
 # P2 stage 2c-1: constants, TView / TGroup, the tree (insert, insertBefore,
@@ -50,7 +50,7 @@ kk.unit fv.views || return $__kk_unit_rc
 
 kk.uses kklass_pascal fv.video fv.drivers || return
 
-# the settings hook (kkore kk.settings; kklass/docs/dev/IMAGE_PLAN.md §5):
+# the settings hook (kkore kk.settings; kklass/docs/dev/archive/IMAGE_PLAN.md §5):
 # the kcl locale default, the public globals that keep a caller's value (each
 # described where the state is listed below) and the owner process
 fv.views._settings() {

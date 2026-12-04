@@ -1,7 +1,7 @@
 # kcl/fv.views — the view tree of the fv.* text UI
 
 Layer L2 of the `fv.*` text UI ([plan](../docs/dev/fv/PLAN.md), design
-[P2_DESIGN.md](../docs/dev/fv/P2_DESIGN.md)). Free Vision's `TView` and
+[P2_DESIGN.md](../docs/dev/archive/fv/P2_DESIGN.md)). Free Vision's `TView` and
 `TGroup` (FV `views.inc`) as [kklass](../../kklass/README.md) classes with
 FV's field names: the subview lists, FV corner bounds, `GrowMode`, and the
 **virtual elision** that runs a built-in virtual as a plain function unless

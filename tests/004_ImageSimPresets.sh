@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ImageSimPresets — the settings hooks of the fv units under caller presets
-# (kklass/docs/dev/IMAGE_PLAN.md §5, image stage I1a):
+# (kklass/docs/dev/archive/IMAGE_PLAN.md §5, image stage I1a):
 #   * the simulated image start (kcl/tests/image_sim.sh) of each fv unit alone
 #     under (c) FV_* presets in the environment, LANG=ru_RU.UTF-8 and the
 #     array presets FV_MSGBOX_TITLES / FV_DLG_TAGS set before the load;

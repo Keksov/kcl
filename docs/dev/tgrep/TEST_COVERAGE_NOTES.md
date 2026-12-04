@@ -464,7 +464,7 @@ this repo.
 
 ## 008_Helpers.sh — H2: `quiet`, `TGrep.contains`, `TGrep.countMatching` (launch L6.0, 2026-10-30) — 48 cases
 
-The three members of [`../tutil/HELPERS_PLAN.md`](../tutil/HELPERS_PLAN.md) §3
+The three members of [`../tutil/HELPERS_PLAN.md`](../archive/tutil/HELPERS_PLAN.md) §3
 (**HP** below). The oracle is the bare GNU grep on the same fixture. Section B0
 pins the argv the two statics build with a **recording stub** (a fake GNU grep
 that writes its argv to a file and prints two lines): grep never runs there, and

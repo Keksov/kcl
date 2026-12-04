@@ -26,7 +26,7 @@ kk.uses tutil || return
 #     next to `_exprs` (HELPERS_PLAN §2.2), the same storage for the same reason.
 # Each append is idempotent (only if absent), and the scratch names are the
 # hook's locals, so the unit leaves exactly `__TSD_SEQ` behind. It lives in the
-# settings hook (kkore kk.settings; kklass/docs/dev/IMAGE_PLAN.md §5.2, the H1
+# settings hook (kkore kk.settings; kklass/docs/dev/archive/IMAGE_PLAN.md §5.2, the H1
 # case), next to the locale default: an image start runs tutil's hook (the
 # registries) and then this one again, so the hook lists tutil's registries.
 tsed._settings() {

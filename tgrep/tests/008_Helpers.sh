@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 008_Helpers.sh — tgrep H2: `quiet` (-q), `TGrep.contains`, `TGrep.countMatching`
-# (kcl/docs/dev/tutil/HELPERS_PLAN.md §3; launch task L6.0). The pattern is H1's
+# (kcl/docs/dev/archive/tutil/HELPERS_PLAN.md §3; launch task L6.0). The pattern is H1's
 # (`tsed/tests/008_Helpers.sh`).
 #
 # The ORACLE for every behavioural case is the bare GNU tool run on the same

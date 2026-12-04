@@ -5,7 +5,7 @@ kk.unit tpath || return $__kk_unit_rc
 # Locale self-heal (decision D6, kcl/README.md 1.6). Character semantics are
 # part of this unit's contract: ${#s} must count characters and ${s,,} must not
 # corrupt multi-byte text. An empty environment means the C locale.
-# The settings hook (kkore kk.settings; kklass/docs/dev/IMAGE_PLAN.md §5)
+# The settings hook (kkore kk.settings; kklass/docs/dev/archive/IMAGE_PLAN.md §5)
 # applies it: kk.localeDefault exports LC_CTYPE=C.UTF-8 when none of LC_ALL,
 # LC_CTYPE, LANG is set.
 tpath._settings() {

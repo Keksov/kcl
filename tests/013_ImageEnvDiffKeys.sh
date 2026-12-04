@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ImageEnvDiffKeys — the load image's env-diff over the settings that ARE
-# key rows or decide whether an image applies (kklass/docs/dev/IMAGE_PLAN.md
+# key rows or decide whether an image applies (kklass/docs/dev/archive/IMAGE_PLAN.md
 # §3, §7.1, §7.6, §7.7, §8.1, §10; stage I3), each asserting WHICH outcome
 # a start under B has — never just "equal" — and that its state equals a
 # normal load's under the same B (image_rt.sh, the allow-list there):

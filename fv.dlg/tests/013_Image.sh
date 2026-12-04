@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 013_Image.sh - bin/fvdlg through kkore's load image (kk.image --background
-# fv.dlg; kklass/docs/dev/IMAGE_PLAN.md stage I5, owner decision IMG-D10).
+# fv.dlg; kklass/docs/dev/archive/IMAGE_PLAN.md stage I5, owner decision IMG-D10).
 # The other fv.dlg test files run bin/fvdlg with KBOOL_IMAGE=off
 # (fvdlg_testlib.sh fvdl_init); this one turns it on, with its own image
 # folder under the test's temp folder (never the real per-user cache):

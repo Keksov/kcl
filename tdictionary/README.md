@@ -14,7 +14,7 @@ NUL is impossible in bash). Keys compare as exact byte strings.
 
 Upstream API reference (per-member Pascal signatures + mapping):
 [docs/TDictionary.md](docs/TDictionary.md). Plan and scoping rationale:
-[PLAN.md](../docs/dev/tdictionary/PLAN.md). Status ledger: `tdictionary_ledger.json`.
+[PLAN.md](../docs/dev/archive/tdictionary/PLAN.md). Status ledger: `tdictionary_ledger.json`.
 
 ## Quickstart
 

@@ -253,7 +253,7 @@ EOF
 kclt_run "$DECOY" -s "$KU" "$KF" < "$KCLT_TMP/decoy.sh"
 kclt_expect "$KU: bash -s (no calling file) with the cwd in a folder holding a headered stand-in $KU.sh: kk.uses $KU loads kcl/$KD/$KU.sh, the cwd is not searched [U43, found_in_U3]" "r=0 kcl"
 
-# --- 7. settings hooks lint (kklass/docs/dev/IMAGE_PLAN.md §5.5, image I1a) ---
+# --- 7. settings hooks lint (kklass/docs/dev/archive/IMAGE_PLAN.md §5.5, image I1a) ---
 # The rules R1-R7 and the scan: kcl/tests/hook_lint.sh (kclt_hooklint).
 source "$SCRIPT_DIR/hook_lint.sh"
 # the kklass unit files the lint covers (kklass_compiler.sh is a tool, not a unit)

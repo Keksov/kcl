@@ -6,7 +6,7 @@ kk.unit ttail || return $__kk_unit_rc
 # data and pass through verbatim, so character semantics are part of this unit's
 # contract: an empty environment means the C locale, where a multi-byte file
 # name stops being characters.
-# The settings hook (kkore kk.settings; kklass/docs/dev/IMAGE_PLAN.md §5)
+# The settings hook (kkore kk.settings; kklass/docs/dev/archive/IMAGE_PLAN.md §5)
 # applies it: kk.localeDefault exports LC_CTYPE=C.UTF-8 when none of LC_ALL,
 # LC_CTYPE, LANG is set.
 ttail._settings() {

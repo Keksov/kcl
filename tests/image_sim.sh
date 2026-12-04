@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# image_sim.sh — the simulated image start of kklass/docs/dev/IMAGE_PLAN.md §5.2
+# image_sim.sh — the simulated image start of kklass/docs/dev/archive/IMAGE_PLAN.md §5.2
 # (the subshell form, no prior set) as a reusable test helper. Not a test file:
 # the ktests runner picks up NNN_*.sh only. Image stage I1a; I1b runs it over
 # every unit. Since I2a-1 the state dump, its compare, the hook VARs' reset,

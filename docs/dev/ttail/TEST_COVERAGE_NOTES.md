@@ -48,18 +48,18 @@ own — it would replace ktests' trap and swallow the `__COUNTS__` line.
 
 The Basis column cites one of:
 
-* **H1–H12**, **H4b** — a pinned fact of [`../thead/PLAN.md`](../thead/PLAN.md)
+* **H1–H12**, **H4b** — a pinned fact of [`../thead/PLAN.md`](../archive/thead/PLAN.md)
   §3, mirrored here for tail.
-* **T1–T4** — a pinned fact of [`PLAN.md`](PLAN.md) §3 (tail-specific).
+* **T1–T4** — a pinned fact of [`PLAN.md`](../archive/ttail/PLAN.md) §3 (tail-specific).
 * **C1–C19** — a finding of the 2026-09-15 critic pass
-  ([`../thead/PLAN.md`](../thead/PLAN.md) §8).
+  ([`../thead/PLAN.md`](../archive/thead/PLAN.md) §8).
 * **P0-C1 / P0-C2** — the two plan facts corrected against the real tool at P0
   (see [`../thead/TEST_COVERAGE_NOTES.md`](../thead/TEST_COVERAGE_NOTES.md));
   P0-C1 (8 records, not 7) is pinned here too.
 * **P3-F1** — the tgrep finding this unit inherits with its guard.
 * **D4 / D6** — a decision: D4 the GNU dialect gate, D6 final `subshellOk`.
-* **§n** — a section of [`PLAN.md`](PLAN.md), or of
-  [`../thead/PLAN.md`](../thead/PLAN.md) where the decision is shared, or of
+* **§n** — a section of [`PLAN.md`](../archive/ttail/PLAN.md), or of
+  [`../thead/PLAN.md`](../archive/thead/PLAN.md) where the decision is shared, or of
   [README.md](../../../ttail/README.md).
 
 **Classes.**
@@ -71,7 +71,7 @@ The Basis column cites one of:
 | `tool-behaviour` | what GNU coreutils 8.32 `tail` actually does, measured against the bare tool as oracle |
 | `representation` | paths and records are **data**: a space, a newline, a leading `-`, a CR, a NUL delimiter, an unterminated last record |
 | `boundary` | an edge the happy path never reaches: nothing selected, no path, a missing operand among good ones, nesting, a refused sink |
-| `perf` | a [`PLAN.md`](PLAN.md) §4 P1 gate, asserted with a loose ceiling |
+| `perf` | a [`PLAN.md`](../archive/ttail/PLAN.md) §4 P1 gate, asserted with a loose ceiling |
 
 **Deliberate gaps** (each is stated in the plans and restated in
 [README.md](../../../ttail/README.md)):
