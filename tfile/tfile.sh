@@ -77,7 +77,8 @@ kk.uses tpath || return
 # ---- Internal helpers ------------------------------------------------------
 # tfile._* are NOT class members: plain functions, so members share logic
 # without a nested `$( )`. They answer in the caller's local `__tf_r`; the
-# `__tf_*` prefix is reserved for this unit, as `__tp_*` is for tpath.
+# whole-file read (tfile._slurp) answers in RESULT, to save a copy of the file.
+# The `__tf_*` prefix is reserved for this unit, as `__tp_*` is for tpath.
 # ---------------------------------------------------------------------------
 class tfile
     public
@@ -134,20 +135,24 @@ end
 # Internal helpers (plain functions, never class members)
 # ===========================================================================
 
-# -> __tf_r = the whole content of file $1, fork-free and byte-faithful up to
-#    the first NUL. `read -d ''` returns 1 at EOF while still having filled the
-#    variable, which is why its status is discarded and the file is checked
-#    first (finding G6-18: the old body was `$(cat -- "$1")`, a fork that also
-#    ate every trailing newline).
+# -> RESULT = the whole content of file $1, fork-free and byte-faithful up to
+#    the first NUL; rc 1 (RESULT "") when $1 is not a regular file. `read -d ''`
+#    returns 1 at EOF while still having filled the variable, which is why its
+#    status is discarded and the file is checked first (finding G6-18: the old
+#    body was `$(cat -- "$1")`, a fork that also ate every trailing newline).
+#    The text is read straight into RESULT: no local copy, no `tpath._ret "$big"`
+#    (that put a 1 MB string through $1 and copied it again: readAllText took
+#    ~1.7x the time of readAllTextVar on Git Bash, ~4.5x on Linux, measured
+#    2026-12). A caller's `local RESULT` receives it by dynamic scoping.
 tfile._slurp() {
-    __tf_r=""
+    RESULT=""
     if [[ ! -f "$1" ]]; then
         return 1
     fi
-    if tfile._readFast "$1" __tf_r; then
+    if tfile._readFast "$1" RESULT; then
         return 0
     fi
-    IFS= read -r -d '' __tf_r < "$1" || :
+    IFS= read -r -d '' RESULT < "$1" || :
     return 0
 }
 
@@ -940,24 +945,22 @@ tfile.openWrite() {
     tpath._ret "$file"
 }
 
+# readAllBytes / readAllText: the text is in RESULT already (tfile._slurp); only
+# a call inside $( ) prints it, once - the contract of tpath._ret without its copy.
 tfile.readAllBytes() {
-    local __tf_r
     if tfile._slurp "${1:-}"; then
-        tpath._ret "$__tf_r"
-    else
-        tpath._ret "" 1
-        return 1
+        if (( BASH_SUBSHELL > 0 )); then printf '%s' "$RESULT"; fi
+        return 0
     fi
+    return 1
 }
 
 tfile.readAllText() {
-    local __tf_r
     if tfile._slurp "${1:-}"; then
-        tpath._ret "$__tf_r"
-    else
-        tpath._ret "" 1
-        return 1
+        if (( BASH_SUBSHELL > 0 )); then printf '%s' "$RESULT"; fi
+        return 0
     fi
+    return 1
 }
 
 # readAllLines FILE [OUTARRAY]
@@ -966,15 +969,13 @@ tfile.readAllText() {
 # line COUNT (kcl/README.md 1.7) - call it DIRECTLY, `$( )` throws the fill
 # away. A bad output name is rc 2.
 tfile.readAllLines() {
-    local file="${1:-}" out="${2:-}" __tf_r
+    local file="${1:-}" out="${2:-}"
     if [[ -z "$out" ]]; then
         if tfile._slurp "$file"; then
-            tpath._ret "$__tf_r"
-        else
-            tpath._ret "" 1
-            return 1
+            if (( BASH_SUBSHELL > 0 )); then printf '%s' "$RESULT"; fi
+            return 0
         fi
-        return 0
+        return 1
     fi
     if tpath._badOutName "$out"; then
         if [[ "${VERBOSE_KKLASS:-}" == "debug" ]]; then

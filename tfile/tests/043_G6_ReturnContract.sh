@@ -171,3 +171,89 @@ if [[ "$out" == "no or-ok end" ]]; then
 else
     kt_test_fail "got '$out'"
 fi
+
+# --- readAllText / readAllBytes / readAllLines FILE read straight into RESULT --
+# The text is read into RESULT itself (no local copy, no `tpath._ret "$big"`):
+# the contract above must hold for a file longer than the size floor too, in
+# every read mode (auto, fast path forced, old byte-wise path forced).
+RBIG="$W/rbig.txt"
+RPAD="$(printf 'q%.0s' {1..6000})"
+printf '%s\nsecond line\r\n\n' "$RPAD" > "$RBIG"
+RWANT="${RPAD}"$'\nsecond line\r\n\n'
+rd_members=(tfile.readAllText tfile.readAllBytes tfile.readAllLines)
+
+_rd_local() {   # MEMBER FILE: a caller's own `local RESULT` receives the value
+    local RESULT="__mine__"
+    "$1" "$2" > /dev/null
+    printf '%sx' "$RESULT"
+}
+
+for mode in "" fast slow; do
+    __TFILE_READ_MODE="$mode"
+    for m in "${rd_members[@]}"; do
+        tag="${m#tfile.} [${mode:-auto}]"
+
+        kt_test_start "$tag: a direct call on a big file prints nothing, RESULT holds every byte"
+        RESULT="__unset__"; : > "$OUT"; rc=0
+        "$m" "$RBIG" > "$OUT" 2>&1 || rc=$?
+        printed="$(<"$OUT")"
+        if (( rc == 0 )) && [[ -z "$printed" && "$RESULT" == "$RWANT" ]]; then
+            kt_test_pass "rc 0, silent, ${#RESULT} chars"
+        else
+            kt_test_fail "rc=$rc printed=${#printed} chars, RESULT=${#RESULT} chars (want ${#RWANT})"
+        fi
+
+        kt_test_start "$tag: inside \$( ) the text is printed exactly once, newlines kept"
+        out="$("$m" "$RBIG"; printf x)"
+        if [[ "$out" == "${RWANT}x" ]]; then
+            kt_test_pass "printed once"
+        else
+            kt_test_fail "printed ${#out} chars (want $(( ${#RWANT} + 1 )))"
+        fi
+
+        kt_test_start "$tag: a caller's local RESULT receives the value, the global one is untouched"
+        RESULT="__global__"
+        got="$(_rd_local "$m" "$RBIG")"
+        if [[ "$got" == "${RWANT}x" && "$RESULT" == "__global__" ]]; then
+            kt_test_pass "value in the caller's local"
+        else
+            kt_test_fail "local got ${#got} chars, global RESULT='${RESULT:0:20}'"
+        fi
+
+        kt_test_start "$tag: a caller's own __tf_r survives"
+        __tf_r="__keep__"
+        "$m" "$RBIG" > /dev/null
+        if [[ "$__tf_r" == "__keep__" ]]; then
+            kt_test_pass "__tf_r untouched"
+        else
+            kt_test_fail "__tf_r='${__tf_r:0:20}'"
+        fi
+        unset __tf_r
+
+        kt_test_start "$tag: a missing file after a successful read: rc 1, RESULT empty, silent"
+        "$m" "$RBIG" > /dev/null
+        : > "$OUT"; rc=0
+        "$m" "$W/no_such_big.txt" > "$OUT" 2>&1 || rc=$?
+        printed="$(<"$OUT")"
+        out="$("$m" "$W/no_such_big.txt"; printf x)"
+        if (( rc == 1 )) && [[ -z "$RESULT" && -z "$printed" && "$out" == x ]]; then
+            kt_test_pass "rc 1, RESULT '', nothing printed"
+        else
+            kt_test_fail "rc=$rc RESULT=${#RESULT} chars printed=${#printed} chars out='${out:0:20}'"
+        fi
+
+        kt_test_start "$tag: set -eu and an ERR trap do not fire on a good or a missing file"
+        out="$(__TFILE_READ_MODE="$mode" bash -c "set -eu; set -E
+source '$UNIT'
+trap 'printf ERRTRAP' ERR
+$m '$RBIG'; n=\${#RESULT}
+$m '$W/no_such_big.txt' || printf ' miss-rc=%s' \"\$?\"
+printf ' n=%s end' \"\$n\"" 2>&1)"
+        if [[ "$out" == " miss-rc=1 n=${#RWANT} end" ]]; then
+            kt_test_pass "$out"
+        else
+            kt_test_fail "got '$out'"
+        fi
+    done
+done
+__TFILE_READ_MODE=""
