@@ -72,6 +72,10 @@ fid() { if [[ $1 == [ABCDEFGHIJKLMNOPQRSTUVWXYZ] ]]; then printf U%s "$1"; else 
 run_all() {
     rm -rf "$D"
     mkdir -p "$D"
+    # (a TMPDIR of the run's own: the buffer-file counts see only these
+    # dialogs, not those of a test running beside it — 014's pty gauge)
+    local -x TMPDIR=$D/tmpdir
+    mkdir -p "$TMPDIR"
     # the P4-6 child: kbool + fv.dlg loaded first, getEvent wrapped to write
     # one line to stderr, then bin/fvdlg SOURCED (its load is then a no-op:
     # the command's own path with the wrapped event source)
