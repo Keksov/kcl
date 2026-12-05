@@ -57,10 +57,13 @@ case_() {
 HFD='' HPID=''
 held() {
     local i
-    exec {HFD}< <(if (( $# )); then printf '%s\n' "$@"; fi; exec sleep 5)
+    # (the writer marks the end of its write: waiting for the first byte only
+    # let a slow runner read the lines in parts — extra 0 timeouts)
+    rm -f "$TMP/held.done"
+    exec {HFD}< <(if (( $# )); then printf '%s\n' "$@"; fi; : > "$TMP/held.done"; exec sleep 5)
     HPID=$!
     if (( $# )); then
-        for (( i = 0; i < 200; i++ )); do read -t 0 -u "$HFD" && break; sleep 0.01; done
+        for (( i = 0; i < 500; i++ )); do [[ -e $TMP/held.done ]] && break; sleep 0.01; done
     fi
 }
 unheld() {
