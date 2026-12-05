@@ -1963,7 +1963,7 @@ fv.dlg._call() {
             fv.dlg._say "$__fvl_face" "--gauge needs fvdlg's own application or a session (the running fv application's Idle does not read stdin)"
             return 255
         fi
-        if ! [[ -e /dev/fd/0 ]]; then fv.dlg._say "$__fvl_face" "--gauge reads its percentages from stdin, which is not open"; return 255; fi
+        if ! { : 9<&0; } 2>/dev/null; then fv.dlg._say "$__fvl_face" "--gauge reads its percentages from stdin, which is not open"; return 255; fi
         if fv.dlg._isTerm 0; then
             fv.dlg._say "$__fvl_face" "--gauge reads its percentages from stdin, which is a terminal (pipe them in: ... | fvdlg --gauge TEXT H W)"
             return 255

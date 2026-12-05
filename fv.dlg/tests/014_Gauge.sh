@@ -279,6 +279,25 @@ kt_test_start "a resize: the -1 -1 box takes the new screen, the meter follows (
 if [[ $r == 0 && $b == '0 0 60 20' && $m == '54 18' ]]; then kt_test_pass "$b meter at $m"
 else kt_test_fail "rc $r box [$b] meter at [$m]"; fi
 
+# stdin a named FIFO: open (the check dups fd 0; `-e /dev/fd/0` is false for
+# a FIFO on Git-bash, MSYS2 and Cygwin — found by the P5 design critic)
+ff=$TMP/g.fifo; rm -f -- "$ff"
+if mkfifo "$ff" 2>/dev/null; then
+    FVDL_SNAP=''
+    fv.dlg._gShow() { __o_gShow; fvdl_snap; }
+    ( printf '64\n' > "$ff" ) &
+    fv.dlg.run --fv-headless --gauge 'From a FIFO' 6 40 < "$ff" 2>"$TMP/ff.err"
+    r=$?
+    fv.dlg._gShow() { __o_gShow; }
+    wait; rm -f -- "$ff"
+    fvdl_find ' 64%'; m=$REPLY
+    kt_test_start "stdin a named FIFO: read (not refused as 'not open'), the meter at 64, rc 0 at its end"
+    if [[ $r == 0 && -n $m && ! -s $TMP/ff.err ]]; then kt_test_pass "meter at $m"
+    else kt_test_fail "rc $r meter at [$m] err [$(head -c 200 "$TMP/ff.err")]"; fi
+else
+    kt_test_start "stdin a named FIFO"; kt_test_pass "SKIP: ENV: no mkfifo"
+fi
+
 # ---- refusals, faces ---------------------------------------------------------------
 kt_test_section "014: refusals and faces"
 src=$(declare -f fv.dlg._isTerm)
