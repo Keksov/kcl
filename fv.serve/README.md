@@ -7,11 +7,12 @@ stdout, the UI on the terminal — so that a program in any language (a
 bash script, python) can drive Free Vision's dialogs. The command will be
 `bin/fvserve`.
 
-**Status: P5 stage 5a-3** — the wire (below), the id table, the number
+**Status: P5 stage 5a-4** — the wire (below), the id table, the number
 guard, `hello` / `sync` / `quit`, the event loop (`fv.serve.main`,
-"The loop" below) and the commands that build views ("The views" below).
-Not usable yet: the events (5a-4), `exec` (5b-1) and the command
-`bin/fvserve` (5b-4) come next.
+"The loop" below), the commands that build views ("The views" below) and
+the events with the injected input ("The events" below).
+Not usable yet: `exec` (5b-1) and the command `bin/fvserve` (5b-4) come
+next.
 The unit loads `fv.dlg` (and with it `fv.app`,
 `fv.dialogs`).
 
@@ -85,6 +86,7 @@ later protocol 1 server added gets `bad-args` from an older server.
 | `sync` | `TOKEN` | the frame shown, then `sync⇥TOKEN`; a TOKEN ending in CR (a field cannot end in CR on the wire): `error SEQ bad-text` |
 | `quit` | — | the session ends: `bye⇥quit` (below) |
 | `window` `dialog` `text` `label` `input` `button` `check` `radio` `list` `items` `set` `get` `getall` `title` `enable` `focus` `show` `hide` `close` `dump` | | "The views" below |
+| `press` `type` `click` | | "The events" below |
 
 The server's first line is the hello line, its last `bye⇥REASON`.
 
@@ -94,7 +96,7 @@ The server's first line is the hello line, its last `bye⇥REASON`.
 Codes so far: `bad-escape`, `line-too-long`, `unknown-command`, `bad-args`, `bad-text`,
 `bad-number` (DETAIL: the field's name and value, or the range it missed:
 `W -5 not in 4..80`), `bad-id`, `id-in-use`, `unknown-id`, `bad-kind`
-(DETAIL `VERB ID: KIND`, e.g. `items b1: button`), `bad-command`,
+(DETAIL `VERB ID: KIND`, e.g. `items b1: button`), `bad-command`, `bad-key`,
 `refused` (DETAIL the reason), and the session error `version`. The full
 list is P5_DESIGN.md §1.5.
 
@@ -166,6 +168,43 @@ screen buffer with the terminal update held (as fv.views holds it over one
 event); the frame goes out once after the batch, or at a `sync`. 25
 drawing commands between two syncs: 3 frames instead of 27.
 
+## The events
+
+What the user does comes back as event lines (P5_DESIGN.md §5); `\-` is
+"none" (no server window, no source).
+
+| event | fields | when |
+|---|---|---|
+| `key` | `WIN VIEW KEY CHAR` | a key no view took (a key a view handles — Tab, a character in an input — writes none); WIN the selected server window, VIEW its focused control; KEY FV's name (`kbF5`, `kbAltX`), CHAR the character or `\-` |
+| `command` | `WIN COMMAND SOURCE` | a command nobody handled: a button (SOURCE its id, WIN its window), a menu item, a status key, Esc on a modeless dialog (`cmCancel`; no source) |
+| `click` | `WIN VIEW X Y BUTTONS DOUBLE` | a mouse press nobody took: WIN the selected server window when the cell is in it, VIEW its control there; X Y in VIEW, else in WIN, else the screen's; BUTTONS FV's bits (1 left, 2 right, 4 middle), DOUBLE 0 / 1 |
+| `changed` | `WIN ID VALUE` | a value the user changed (input, check, radio, list; the value as `get` gives it), **once per burst**: checked when no key is queued (none injected, none buffered or waiting on the key fd), for every control that had the focus while the burst's events were handed out — a typed word or a paste gives one line, a slow typist one per key, a burst that moves the focus one per field. The client's own `set` / `items` give none |
+| `closed` | `WIN cmClose ID VALUE …` | the user closed a window (its close icon; Alt+F3 with a status line); its ids are free again — the same line as `close`'s |
+
+**Ordering** (§5.3): lines are written in the order things happen; a
+command runs only once the UI is quiescent, so all that a command causes —
+the consequences of its injected keys too (`press⇥kbEnter` on a dialog
+with a default button → `command⇥d⇥cmOK⇥ok`) — comes before the next
+command's reply; a window's `changed` comes before its `command` /
+`closed` of the same dispatch; `sync⇥T` (which checks the values first)
+comes after everything the commands before it caused. Keys, the mouse and
+resizes of the user can come between any two replies.
+
+**Injected input** (tests, a client that drives the UI; in the foreign-loop
+list, "The loop" below):
+
+| command | fields | does |
+|---|---|---|
+| `press` | `KEY…` | key events: FV's key names, `kb` + `Ctrl` / `Alt` / `Shift` (in this order, each optional) + a base (`A`–`Z`, `0`–`9`, `F1`–`F35`, `Up Down Left Right Home End PgUp PgDn Ins Del Center Esc Enter Tab Back Space` and the punctuation names: `Minus Equal LftBrack RgtBrack SemiCol Quote OpQuote BkSlash Comma Period Slash Backslash RBracket Caret Underscore`); every name is checked before any key is queued (`error SEQ bad-key KEY`); an `Alt` + letter / digit carries its character (hot keys) |
+| `type` | `TEXT` | one character key (`kbChar`) per character; a control character → `bad-text` (`press⇥kbTab` instead) |
+| `click` | `X Y [BUTTONS] [double]` | a mouse press at the screen cell (BUTTONS 1–7, default 1 = left; `double`: a double click), then its release |
+
+The marks behind `key` / `command` / `click` are kept per server loop (the
+application's, each `exec`'s): what a dispatch of that loop left unhandled
+is read at that loop's next event read, so a key is reported once, and
+nothing from a menu box, a drag or mouse tracking (their keys are theirs).
+No dispatch is added per key or per idle wake.
+
 ## The loop
 
 `fv.serve.main [--fv-headless] [--fv-size WxH] [--fv-out FILE]
@@ -218,6 +257,11 @@ the bash and python clients of the design as round trips),
 `tests/003_Build.sh` (every building command → `dump` against the
 expected rows, coordinates, centring, `show`'s focus, values, close, bad
 args, ids, kinds, every range bound, texts that look like code),
+`tests/004_Events.sh` (key, command, click, changed, closed from
+`press` / `type` / `click`, the scripted terminal and a key file; one
+`changed` per burst, a focus move inside a burst, a slow typist; the
+ordering rules; the marks per loop depth, none in a foreign loop; the
+injected input's checks),
 `tests/007_Loop.sh` (the loop: ordering, quiescence, quit / stdin's end,
 the foreign-loop rule with a menu box, a drag by keys, mouse tracking and
 a handler's modal, partial lines, a flood, the adaptive timeout), `tests/012_Budget.sh`

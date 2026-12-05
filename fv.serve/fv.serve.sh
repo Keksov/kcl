@@ -8,10 +8,11 @@ kk.unit fv.serve || return $__kk_unit_rc
 # stdout, the UI on the terminal. Stages 5a-1 (the wire (§1), the id table,
 # the number guard (§6.3), `hello` / `sync` / `quit`), 5a-2 (the loop,
 # §4: TServeApp, the hook, the poll, the queue, the loop rule, the session's
-# end, fv.serve.main) and 5a-3 (the commands that build views, §2: window
+# end, fv.serve.main), 5a-3 (the commands that build views, §2: window
 # dialog text label input button check radio list items set get getall
-# title enable focus show hide close dump; one frame per drained batch).
-# The events (key, command, changed …) are 5a-4, exec 5b-1.
+# title enable focus show hide close dump; one frame per drained batch)
+# and 5a-4 (the events, §5: key command click changed closed, the marks
+# per server loop, coalescing; the injected input press type click).
 #
 # The wire (§1, README "The wire"): a line is fields joined by one TAB, ended
 # by LF; one CR before the LF dropped (so the last field cannot end in CR);
@@ -95,7 +96,7 @@ declare -gA __FVS_ID2V=() __FVS_V2ID=() __FVS_KIND=()
 declare -gA __FVS_RANGE=([win.w]='4 FV_SCREEN_W' [win.h]='3 FV_SCREEN_H' [win.x]='0 FV_SCREEN_W-1'
     [win.y]='0 FV_SCREEN_H-1' [ctl.x]='0 998' [ctl.y]='0 998' [ctl.w]='1 999' [ctl.h]='1 99'
     [maxlen]='1 65535' [flags]='0 15' [index]='0 999999' [click.x]='0 FV_SCREEN_W-1'
-    [click.y]='0 FV_SCREEN_H-1' [version]='1 999999' [winno]='0 9' [bool]='0 1' [list.w]='2 999')
+    [click.y]='0 FV_SCREEN_H-1' [version]='1 999999' [winno]='0 9' [bool]='0 1' [list.w]='2 999' [buttons]='1 7')
 # The views (5a-3): PAR[id] = a control's window id; KIDS[win] = its
 # controls' ids in order, space-separated (ids hold no blank); SHOWN[win] 1
 # after its first `show`. A list's items and marks: the arrays __SVFV_L<N>
@@ -109,11 +110,22 @@ declare -gA __FVS_VERB=([xwindow]=fv.serve._win [xdialog]=fv.serve._win [xtext]=
     [xinput]=fv.serve._ctl [xbutton]=fv.serve._ctl [xcheck]=fv.serve._ctl [xradio]=fv.serve._ctl [xlist]=fv.serve._ctl
     [xitems]=fv.serve._op [xset]=fv.serve._op [xget]=fv.serve._op [xgetall]=fv.serve._op [xtitle]=fv.serve._op
     [xenable]=fv.serve._op [xfocus]=fv.serve._op [xshow]=fv.serve._op [xhide]=fv.serve._op [xclose]=fv.serve._op
-    [xdump]=fv.serve._op)
+    [xdump]=fv.serve._op [xpress]=fv.serve._inp [xtype]=fv.serve._inp [xclick]=fv.serve._inp)
 declare -gA __FVS_NF=([text]=7 [label]=7 [list]=7 [input]=8 [button]=8 [window]=7 [dialog]=6 [dump]=0 [get]=1
-    [getall]=1 [focus]=1 [show]=1 [hide]=1 [close]=1 [title]=2 [enable]=2 [set]=2)
+    [getall]=1 [focus]=1 [show]=1 [hide]=1 [close]=1 [title]=2 [enable]=2 [set]=2 [type]=1 [click]=4)
 declare -g __FVS_CC=$'\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f\x7f'
 declare -g __FVS_CCL=${__FVS_CC//$'\n'/}
+# The events (5a-4, §5): MK[D] 1 = the event the server's loop at depth D
+# (${#STK[@]}: the application 1, each exec one more) handed out last is
+# read at that loop's next GetEvent (P5-6; a foreign loop sets none; 5b-1's
+# exec empties its slot at entry and exit: fv.serve._mkClear). TCH " ID
+# ..." the controls touched since the last value check (Q7); VAL[id] the
+# value the client last saw (made, `set`, written in `changed`). CLW / CLV:
+# the window a handed-out cmClose names and its values then (`closed` once
+# it is gone). KB[base] FV's key bases (`press`).
+declare -ga __FVS_MK=() __FVS_CLV=()
+declare -g __FVS_TCH='' __FVS_CLW=''
+declare -gA __FVS_VAL=() __FVS_KB=()
 
 # fv.serve._reset — a new session: the reader, SEQ, the end flags, the id
 # table, the queues and the loop's state emptied (the cap, the fds, the
@@ -125,6 +137,7 @@ fv.serve._reset() {
     __FVS_F=() __FVS_ID2V=() __FVS_V2ID=() __FVS_KIND=()
     __FVS_Q=() __FVS_QH=0 __FVS_QT=0 __FVS_INJ=() __FVS_IH=0 __FVS_IT=0 __FVS_STK=() __FVS_MORE=0 __FVS_KGONE=0
     __FVS_LAST=0 __FVS_BLK=0 __FVS_HB=0 __FVS_QS=0
+    __FVS_MK=() __FVS_TCH='' __FVS_CLW='' __FVS_CLV=() __FVS_VAL=()
     return 0
 }
 
@@ -385,12 +398,13 @@ fv.serve._cmd() {
             fi
             fv.serve._hello ;;
         sync)
-            # the frame shown first (5a-4: the values flushed too). The
+            # the touched values checked (`changed`, 5a-4), the frame shown. The
             # token is the reply's last field: one ending in CR would lose it
             # at the client (§1.1), so it is refused
             fv.serve._nf 1 || return 0
             if [[ ${__FVS_F[1]-} == *$'\r' ]]; then fv.serve._err bad-text 'TOKEN ends in CR'; return 0; fi
             fv.serve._settle
+            fv.serve._chg
             fv.views._showNow
             fv.serve._out sync "${__FVS_F[1]-}" ;;
         quit)
@@ -502,7 +516,7 @@ fv.serve._forget() {
     fv.serve._words "${__FVS_KIDS[$1]-}"
     for __fvs_q in "${__fvs_ws[@]}"; do
         if [ "${__FVS_KIND[$__fvs_q]-}" = list ]; then fv.serve._lfree "${__FVS_ID2V[$__fvs_q]#__fvs_}"; fi
-        unset -v '__FVS_PAR[$__fvs_q]'
+        unset -v '__FVS_PAR[$__fvs_q]' '__FVS_VAL[$__fvs_q]'
         fv.serve._idFree "$__fvs_q"
     done
     unset -v '__FVS_KIDS[$__fvs_k]' '__FVS_SHOWN[$__fvs_k]'
@@ -629,6 +643,7 @@ fv.serve._ctl() {
             fv.dialogs.newList "$__fvs_v" "__SVFV_L$__fvs_n"
             if [[ -n ${__fvs_a[7]-} ]]; then __fvs_d[Marks]=__SVFV_M$__fvs_n; fi ;;
     esac
+    if [[ $__fvs_k == input || $__fvs_k == check || $__fvs_k == radio || $__fvs_k == list ]]; then fv.serve._val "$__fvs_id"; __FVS_VAL[$__fvs_id]=$REPLY; fi
     return 0
 }
 
@@ -776,7 +791,194 @@ fv.serve._op() {
             fv.serve._forget "$__fvs_id"
             fv.serve._out closed "$__fvs_id" cmClose "${__fvs_l[@]}" ;;
     esac
+    # (the value the client saw: no `changed` for its own `set` / `items`)
+    if [[ ( $__fvs_k == set || $__fvs_k == items ) && -n ${__FVS_VAL[${__fvs_id:-.}]+x} ]]; then fv.serve._val "$__fvs_id"; __FVS_VAL[$__fvs_id]=$REPLY; fi
     return 0
+}
+
+# ---- the events and the injected input (5a-4: §5, §2.1) --------------------------
+# fv.serve._kbInit — KB: the bases of FV's key names (fv.keyboard's README).
+fv.serve._kbInit() {
+    local __fvs_k
+    for __fvs_k in {A..Z} {0..9} F{1..35} Up Down Left Right Home End PgUp PgDn Ins Del Center Esc Enter Tab Back \
+        Space Minus Equal LftBrack RgtBrack SemiCol Quote OpQuote BkSlash Comma Period Slash Backslash RBracket Caret Underscore; do
+        __FVS_KB[$__fvs_k]=1
+    done
+}
+fv.serve._kbInit
+
+# fv.serve._keyname NAME — rc 0 when NAME is an FV key name: kb, then Ctrl,
+# Alt, Shift (each optional, in this order), then a base of KB (kbF5,
+# kbShiftTab, kbCtrlAltDel). Compared only, never evaluated.
+fv.serve._keyname() {
+    local __fvs_b=${1#kb}
+    fv.serve._keyok "$1" || return 1
+    __fvs_b=${__fvs_b#Ctrl} __fvs_b=${__fvs_b#Alt}
+    __fvs_b=${__fvs_b#Shift}
+    [[ -n $__fvs_b && -n ${__FVS_KB[$__fvs_b]-} ]]
+}
+
+# fv.serve._inp — the input a client injects (§2.1, P5-10): `press KEY…`
+# (every name checked before any key is queued: `bad-key`; an Alt + letter
+# or digit carries its character, as fv.keyboard's, for the hot keys),
+# `type TEXT` (one kbChar per character; a control character: `bad-text`),
+# `click X Y [BUTTONS] [double]` (a mouse down at the screen cell, BUTTONS
+# FV's bits, 1 left by default, then the up). The event source hands them
+# out before the terminal's next key; the next command waits until their
+# events are written (P5-5).
+fv.serve._inp() {
+    local -a __fvs_a=("${__FVS_F[@]}")
+    local __fvs_k __fvs_c __fvs_x __fvs_y __fvs_b=1 __fvs_i
+    if [[ -n ${__FVS_NF[${__fvs_a[0]}]-} ]]; then fv.serve._nf "${__FVS_NF[${__fvs_a[0]}]}" || return 0; fi
+    case ${__fvs_a[0]} in
+        press)
+            if (( ${#__fvs_a[@]} < 2 )); then fv.serve._err bad-args 'press KEY...'; return 0; fi
+            for __fvs_k in "${__fvs_a[@]:1}"; do
+                if ! fv.serve._keyname "$__fvs_k"; then fv.serve._err bad-key "${__fvs_k:0:64}"; return 0; fi
+            done
+            for __fvs_k in "${__fvs_a[@]:1}"; do
+                __fvs_c=''
+                if [[ $__fvs_k == kbAlt? ]]; then __fvs_c=${__fvs_k:5}; __fvs_c=${__fvs_c,}; fi
+                fv.serve._inject "$__fvs_k" "$__fvs_c"
+            done ;;
+        type)
+            __fvs_k=${__fvs_a[1]-}
+            if [[ $__fvs_k == *[$__FVS_CC]* ]]; then fv.serve._err bad-text 'a control character (press its key)'; return 0; fi
+            for (( __fvs_i = 0; __fvs_i < ${#__fvs_k}; __fvs_i++ )); do fv.serve._inject kbChar "${__fvs_k:__fvs_i:1}"; done ;;
+        click)
+            fv.serve._nums __fvs_x "${__fvs_a[1]-}" click.x X __fvs_y "${__fvs_a[2]-}" click.y Y || return 0
+            if [[ -n ${__fvs_a[3]-} ]]; then fv.serve._nums __fvs_b "${__fvs_a[3]}" buttons BUTTONS || return 0; fi
+            fv.serve._opt "${__fvs_a[4]-}" double 4 || return 0
+            fv.serve._inject "evMouseDown $__fvs_x $__fvs_y $__fvs_b ${__fvs_a[4]:+1}"
+            fv.serve._inject "evMouseUp $__fvs_x $__fvs_y 0" ;;
+    esac
+    return 0
+}
+
+# fv.serve._mkClear D — the slot of the server loop at depth D emptied
+# (5b-1's exec: at its entry and exit, D its loop's depth).
+fv.serve._mkClear() {
+    unset -v '__FVS_MK[$1]'
+}
+
+# fv.serve._focus — the caller's __fvs_w / __fvs_c = the id of the server
+# window selected on the desktop / of its focused control ('' none).
+fv.serve._focus() {
+    local __fvs_p
+    __fvs_w='' __fvs_c=''
+    if [[ -z ${FV_DESKTOP-} ]]; then return 0; fi
+    __fvs_p="${FV_DESKTOP}_data[Current]"
+    __fvs_w=${__FVS_V2ID[${!__fvs_p:-.}]-}
+    if [[ -n $__fvs_w ]]; then __fvs_p="${__FVS_ID2V[$__fvs_w]}_data[Current]"; __fvs_c=${__FVS_V2ID[${!__fvs_p:-.}]-}; fi
+}
+
+# fv.serve._got — an event was handed out (the hook's step 4, the caller's
+# __fvs_own): in the server's own loop its depth's slot set (P5-6); the
+# focused control touched (Q7); an evCommand cmClose naming a server window
+# (FV_EV_INFO, the frame's icon; none: the selected one): the touched values
+# checked now (`changed` before `closed`, §5.3 rule 3), the window's values
+# kept for `closed` (written once the window is gone: fv.serve._evts).
+fv.serve._got() {
+    local -a __fvs_l
+    local __fvs_w __fvs_c
+    if (( __fvs_own )); then __FVS_MK[${#__FVS_STK[@]}]=1; fi
+    fv.serve._focus
+    if [[ -n $__fvs_c && $__FVS_TCH != *" $__fvs_c "* ]]; then __FVS_TCH+=" $__fvs_c "; fi
+    if [ "$FV_EV_WHAT" = evCommand ] && [ "$FV_EV_COMMAND" = cmClose ]; then
+        if [[ -n $FV_EV_INFO ]]; then __fvs_w=${__FVS_V2ID[$FV_EV_INFO]-}; fi
+        if [[ -n ${__FVS_KIDS[${__fvs_w:-.}]+x} ]]; then
+            fv.serve._chg
+            fv.serve._pairs "$__fvs_w"
+            __FVS_CLW=$__fvs_w __FVS_CLV=("${__fvs_l[@]}")
+        fi
+    fi
+}
+
+# fv.serve._evts — the hook's steps 1 and 2 (§4.2; the caller's __fvs_own):
+# the window a handed-out cmClose named gone → `closed WIN cmClose ID VALUE
+# …`, its ids freed; in the server's own loop, what its last dispatch left
+# unhandled (its depth's slot; FV_EV_* as the dispatch left it): an
+# evCommand → `command WIN COMMAND SOURCE` (SOURCE the button, WIN its
+# window; the values first, §5.3 rule 3), an evKeyDown → `key WIN VIEW KEY
+# CHAR` (Q6: only keys no view took), an evMouseDown → `click …`
+# (fv.serve._click); then, when the burst is over — no injected key queued,
+# no key in fv.keyboard's queue or on the key fd (fv.keyboard.pollKeyEvent:
+# `read -t 0`, a waiting key decoded and kept for the next read; the end of
+# the key input is none, and after it nothing is polled) — `changed`
+# for the touched controls (Q7, fv.serve._chg).
+fv.serve._evts() {
+    local __fvs_d=${#__FVS_STK[@]} __fvs_w __fvs_c
+    if [[ -n $__FVS_CLW ]]; then
+        __fvs_c=${__FVS_ID2V[$__FVS_CLW]-}
+        if [[ -n $__fvs_c && -z ${__FV_VW_LIVE[$__fvs_c]-} ]]; then
+            fv.serve._forget "$__FVS_CLW"
+            fv.serve._out closed "$__FVS_CLW" cmClose "${__FVS_CLV[@]}"
+        fi
+        __FVS_CLW='' __FVS_CLV=()
+    fi
+    if (( __fvs_own )) && [[ -n ${__FVS_MK[__fvs_d]-} ]]; then
+        unset -v '__FVS_MK[__fvs_d]'
+        case $FV_EV_WHAT in
+            evCommand)
+                if [[ -n $FV_EV_INFO ]]; then __fvs_c=${__FVS_V2ID[$FV_EV_INFO]-}; else __fvs_c=''; fi
+                __fvs_w=${__FVS_PAR[${__fvs_c:-.}]-}
+                fv.serve._chg
+                fv.serve._out command "$__fvs_w" "$FV_EV_COMMAND" "$__fvs_c" ;;
+            evKeyDown) fv.serve._focus; fv.serve._out key "$__fvs_w" "$__fvs_c" "$FV_EV_KEY" "$FV_EV_CHAR" ;;
+            evMouseDown) fv.serve._click ;;
+        esac
+    fi
+    if [[ -n $__FVS_TCH ]] && (( __FVS_IH >= __FVS_IT )) && { (( __FVS_KGONE )) || ! fv.keyboard.pollKeyEvent 2>/dev/null; }; then
+        fv.serve._chg
+    fi
+}
+
+# fv.serve._chg — `changed WIN ID VALUE` for each touched control and the
+# one focused now whose value differs from VAL (the value the client last
+# saw), in the order they were touched; the touched set emptied (none: a
+# no-op). A control no longer live is skipped.
+fv.serve._chg() {
+    local -a __fvs_ws
+    local __fvs_w __fvs_c __fvs_q __fvs_v
+    if [[ -z $__FVS_TCH ]]; then return 0; fi
+    fv.serve._focus
+    fv.serve._words "$__FVS_TCH $__fvs_c"
+    __FVS_TCH=''
+    for __fvs_q in "${__fvs_ws[@]}"; do
+        __fvs_v=${__FVS_ID2V[$__fvs_q]-}
+        if [[ -z $__fvs_v || -z ${__FV_VW_LIVE[$__fvs_v]-} || -z ${__FVS_VAL[$__fvs_q]+x} ]]; then continue; fi
+        fv.serve._val "$__fvs_q"
+        if [[ $REPLY != "${__FVS_VAL[$__fvs_q]}" ]]; then
+            __FVS_VAL[$__fvs_q]=$REPLY
+            fv.serve._out changed "${__FVS_PAR[$__fvs_q]}" "$__fvs_q" "$REPLY"
+        fi
+    done
+}
+
+# fv.serve._click — `click WIN VIEW X Y BUTTONS DOUBLE` for the mouse press
+# in FV_EV_*: WIN the selected server window when the cell is in it (a press
+# nobody took lies there or outside every window), VIEW its visible control
+# at the cell (the last made wins), X Y in VIEW, else in WIN, else the
+# screen's.
+fv.serve._click() {
+    local -a __fvs_ws
+    local __fvs_w __fvs_c __fvs_q __fvs_v __fvs_p __fvs_x=$FV_EV_MOUSE_X __fvs_y=$FV_EV_MOUSE_Y
+    fv.serve._focus
+    __fvs_c='' __fvs_v=${__FVS_ID2V[${__fvs_w:-.}]-}
+    if [[ -n $__fvs_v ]] && fv.views.mouseInView "$__fvs_v" "$__fvs_x" "$__fvs_y"; then
+        fv.serve._words "${__FVS_KIDS[$__fvs_w]-}"
+        for __fvs_q in "${__fvs_ws[@]}"; do
+            __fvs_p="${__FVS_ID2V[$__fvs_q]}_data[State]"
+            if (( ${!__fvs_p:-0} & FV_SF_VISIBLE )) && fv.views.mouseInView "${__FVS_ID2V[$__fvs_q]}" "$__fvs_x" "$__fvs_y"; then
+                __fvs_c=$__fvs_q __fvs_v=${__FVS_ID2V[$__fvs_q]}
+            fi
+        done
+        fv.views.makeLocal "$__fvs_v" "$__fvs_x" "$__fvs_y"
+        __fvs_x=$FV_POINT_X __fvs_y=$FV_POINT_Y
+    else
+        __fvs_w=''
+    fi
+    fv.serve._out click "$__fvs_w" "$__fvs_c" "$__fvs_x" "$__fvs_y" "$FV_EV_MOUSE_BUTTONS" "$FV_EV_MOUSE_DOUBLE"
 }
 
 # ---- the loop (§4) ---------------------------------------------------------------
@@ -784,7 +986,8 @@ fv.serve._op() {
 fv.serve._now() { REPLY=${__FVS_NOW:-$EPOCHREALTIME}; REPLY=$(( 10#${REPLY/[.,]/} )); }
 
 # fv.serve._inject KEY [CHAR] — one key event queued for the event source
-# (press / type: 5a-4); it is read before the terminal's next key.
+# (press / type; a click's two: "evMouseDown X Y BUTTONS [1]", "evMouseUp X
+# Y 0"); it is read before the terminal's next key.
 fv.serve._inject() { __FVS_INJ[__FVS_IT]="$1|${2-}" __FVS_IT=$(( __FVS_IT + 1 )); }
 
 # fv.serve._poll [BLOCK] — the lines waiting on stdin into the queue (§4.2;
@@ -911,8 +1114,9 @@ fv.serve._end() {
 
 # TServeApp.GetEvent [TIMEOUT] (func) — the hook (§4.2; registered in
 # __FV_VW_IMPL: no dispatch per wake). After the session's end: the end of
-# input. Else: which loop reads (fv.serve._loop); stdin polled, the queue
-# drained, the frame shown; stdin's end with nothing left that can run (no
+# input. Else: which loop reads (fv.serve._loop); the events of the last
+# dispatch and the burst's values (fv.serve._evts, 5a-4); stdin polled, the
+# queue drained, the frame shown; stdin's end with nothing left that can run (no
 # key or FV event pending, the queue empty or its head blocked) ends the
 # session (eof). Then the event: an injected key; else TProgram's GetEvent
 # with the caller's TIMEOUT (fv's drains pass 0) or the adaptive one — 0
@@ -920,11 +1124,14 @@ fv.serve._end() {
 # last QAFTER µs, else TQ. Once the key input ended (KGONE): evNothing,
 # after Idle; when nothing can run, a blocking read of stdin first. KGONE
 # is set by fv.keyboard's FV_KEY_EOF only: another failure of the event
-# source is a session error (`error 0 terminal`, `bye error`, rc 2).
+# source is a session error (`error 0 terminal`, `bye error`, rc 2). An
+# event handed out: fv.serve._got (the mark, the touched control).
 fv.serve._getEvent() {
+    local -a __fvs_ws
     local __fvs_own __fvs_k __fvs_t __fvs_r=0
     if [[ -n $__FVS_QUIT ]]; then fv.serve._end; return 1; fi
     fv.serve._loop
+    fv.serve._evts
     fv.serve._poll
     fv.serve._drain "$__fvs_own" "$__fvs_k"
     fv.views._showNow
@@ -937,7 +1144,15 @@ fv.serve._getEvent() {
         unset -v '__FVS_INJ[__FVS_IH]'
         __FVS_IH=$(( __FVS_IH + 1 ))
         fv.drivers.clearEvent
-        FV_EV_WHAT=evKeyDown FV_EV_KEY="${__fvs_t%%|*}" FV_EV_CHAR="${__fvs_t#*|}" RESULT=evKeyDown
+        if [[ $__fvs_t == ev* ]]; then
+            # (a click's down or up: fv.serve._inp)
+            fv.serve._words "${__fvs_t%|}"
+            FV_EV_WHAT=${__fvs_ws[0]} FV_EV_MOUSE_X=${__fvs_ws[1]} FV_EV_MOUSE_Y=${__fvs_ws[2]} FV_EV_MOUSE_BUTTONS=${__fvs_ws[3]} FV_EV_MOUSE_DOUBLE=${__fvs_ws[4]:-0}
+        else
+            FV_EV_WHAT=evKeyDown FV_EV_KEY="${__fvs_t%%|*}" FV_EV_CHAR="${__fvs_t#*|}"
+        fi
+        RESULT=$FV_EV_WHAT
+        fv.serve._got
         return 0
     fi
     if (( $# > 1 )); then __fvs_t=$2
@@ -973,6 +1188,7 @@ fv.serve._getEvent() {
     elif (( ! __fvs_r )) && ! [ "${FV_EV_WHAT:-evNothing}" = evNothing ]; then
         fv.serve._now
         __FVS_LAST=$REPLY
+        fv.serve._got
     fi
     return "$__fvs_r"
 }

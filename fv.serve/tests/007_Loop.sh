@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # 007_Loop.sh - the loop with two inputs (P5_DESIGN.md §4, stage 5a-2): a
 # headless session in this shell (fv.serve.main) over command files, with
-# the test hooks of fvserve_testlib.sh (the test-only commands press /
-# note / texec / tmodal / twin / tbounds / tput / tmenu; `ev` / `evc` for
-# what the application's HandleEvent gets; `loop KIND OWN DEPTH` when the
-# loop that drains changes):
+# the test hooks of fvserve_testlib.sh (the test-only commands note /
+# texec / tmodal / twin / tbounds / tput / tmenu, the keys by press (5a-4);
+# `ev` / `evc` for what the application's HandleEvent gets, an unhandled
+# key / command also as its `key` / `command` event (5a-4);
+# `loop KIND OWN DEPTH` when the loop that drains changes):
 #   * the session: hello first, replies in order, `bye quit` / `bye eof` /
 #     `bye error` (rc 2) last; the options refused with rc 255 (--fv-idle
 #     below 0.01 too); the end of input latched outside fv.keyboard's end
@@ -41,6 +42,10 @@ TMP=$FVW_TMP
 T=$'\t'
 H='hello⇥fvserve⇥1⇥80⇥24'
 L1='loop⇥server⇥1⇥1'
+# the events (5a-4) the cases below cause: KF<N> = kbF<N> no view took (no
+# server window), C<CMD> = a command nobody handled
+KF2='key⇥\-⇥\-⇥kbF2⇥\-' KF3='key⇥\-⇥\-⇥kbF3⇥\-' KF4='key⇥\-⇥\-⇥kbF4⇥\-' KF5='key⇥\-⇥\-⇥kbF5⇥\-'
+CFOO='command⇥\-⇥cmFoo⇥\-' CONE='command⇥\-⇥cmOne⇥\-'
 
 # lines LINE... — the command file $TMP/c.cmds
 lines() { printf '%s\n' "$@" > "$TMP/c.cmds"; }
@@ -113,15 +118,15 @@ case_ "q.cmds: quit inside an exec -> result cmCancel, bye quit; the lines after
     "$H|$L1|loop⇥server⇥1⇥2|result⇥d1⇥cmCancel|bye⇥quit" "texec${T}d1" quit "note${T}after" "sync${T}afterquit"
 case_ "q2.cmds: quit, the lines after it not run" "$H|$L1|bye⇥quit" quit "note${T}x" "sync${T}afterquit"
 case_ "dup.cmds: a key, then two execs each ended by a key, then sync: each in its turn" \
-    "$H|$L1|ev⇥kbF5|loop⇥server⇥1⇥2|result⇥d1⇥cmCancel|result⇥d2⇥cmCancel|sync⇥s1|bye⇥quit" \
+    "$H|$L1|ev⇥kbF5|$KF5|loop⇥server⇥1⇥2|result⇥d1⇥cmCancel|result⇥d2⇥cmCancel|sync⇥s1|bye⇥quit" \
     "press${T}kbF5" "texec${T}d1" "press${T}kbEsc" "texec${T}d2" "press${T}kbEsc" "sync${T}s1" quit
 case_ "eof.cmds: stdin's end inside an exec -> result cmCancel, bye eof" \
     "$H|$L1|loop⇥server⇥1⇥2|result⇥d1⇥cmCancel|bye⇥eof" "texec${T}d1"
 
 kt_test_section "007: quiescence (P5-5)"
-case_ "an injected key is dispatched before the next command runs" "$H|$L1|ev⇥kbF2|ev⇥kbF3|note⇥x|bye⇥quit" \
+case_ "an injected key is dispatched before the next command runs (an unhandled key: its key event first)" "$H|$L1|ev⇥kbF2|$KF2|ev⇥kbF3|$KF3|note⇥x|bye⇥quit" \
     "press${T}kbF2${T}kbF3" "note${T}x" quit
-case_ "a pending FV event (PutEvent) is dispatched before the next command runs" "$H|$L1|evc⇥cmFoo|note⇥x|bye⇥quit" \
+case_ "a pending FV event (PutEvent) is dispatched before the next command runs (unhandled: its command event first)" "$H|$L1|evc⇥cmFoo|$CFOO|note⇥x|bye⇥quit" \
     "tput${T}cmFoo" "note${T}x" quit
 case_ "a command set change (Idle's cmCommandSetChanged) is broadcast before the next command and before sync's frame" \
     "$H|$L1|sync⇥s|state⇥w⇥disabled=1⇥csc=0|bye⇥quit" "tbtn${T}w" "tdis${T}cmFoo" "sync${T}s" "tstate${T}w" quit
@@ -182,7 +187,7 @@ case_ "a mouse tracking loop: note blocked (once), stdin's end with a blocked he
     "$H|$L1|loop⇥mouse⇥0⇥1|blocked⇥2⇥note⇥mouse|mouse-done⇥evNothing|bye⇥eof" tmouse "note${T}x"
 fvsv_status on
 case_ "a menu box (F10 -> the bar): 'menu'; sync runs inside; Enter Enter chooses One; its command comes before the next reply" \
-    "$H|$L1|ev⇥kbF10|evc⇥cmMenu|loop⇥menu⇥0⇥1|sync⇥in-menu|$L1|evc⇥cmOne|note⇥after|bye⇥quit" \
+    "$H|$L1|ev⇥kbF10|evc⇥cmMenu|loop⇥menu⇥0⇥1|sync⇥in-menu|$L1|evc⇥cmOne|$CONE|note⇥after|bye⇥quit" \
     tmenu "press${T}kbF10" "sync${T}in-menu" "press${T}kbEnter${T}kbEnter" "note${T}after" quit
 case_ "a menu box: note blocked (once), stdin's end with a blocked head -> bye eof" \
     "$H|$L1|ev⇥kbF10|evc⇥cmMenu|loop⇥menu⇥0⇥1|blocked⇥3⇥note⇥menu|bye⇥eof" \
@@ -278,7 +283,7 @@ fv.serve._reset
 want="$H|$L1"
 for i in $(seq 1 1000); do
     want+="|sync⇥$i"
-    case $i in 16) want+='|ev⇥kbF2' ;; 32) want+='|ev⇥kbF3' ;; 48) want+='|ev⇥kbF4' ;; esac
+    case $i in 16) want+="|ev⇥kbF2|$KF2" ;; 32) want+="|ev⇥kbF3|$KF3" ;; 48) want+="|ev⇥kbF4|$KF4" ;; esac
 done
 want+='|bye⇥eof'
 kt_test_start "a 1000-line flood, the budget 0: read in slices of 16 lines, a key served after each slice, the read not waiting (timeout 0)"
@@ -296,7 +301,7 @@ t_qdone() {
     if (( __FVS_SEQ >= 1000 && __FVS_QH >= __FVS_QT )); then __FVS_QUIT=quit; else FVA_Q=(nothing 'run t_qdone' "${FVA_Q[@]}"); fi
 }
 mapfile -t flood < "$TMP/flood.cmds"
-w=${want//'|ev⇥kbF2'/} w=${w//'|ev⇥kbF3'/} w=${w//'|ev⇥kbF4'/} w=${w%'|bye⇥eof'}'|bye⇥quit'
+w=${want//"|ev⇥kbF2|$KF2"/} w=${w//"|ev⇥kbF3|$KF3"/} w=${w//"|ev⇥kbF4|$KF4"/} w=${w%'|bye⇥eof'}'|bye⇥quit'
 for b in 20000 120000; do
     kt_test_start "the same flood with the budget $(( b / 1000 )) ms (stdin open): every reply in order, every key served, bye quit"
     held "${flood[@]}"
@@ -306,8 +311,8 @@ for b in 20000 120000; do
     __FVS_BUDGET=20000
     fva_noevents
     unheld
-    got=${FVSV_OUT//'|ev⇥kbF2'/} got=${got//'|ev⇥kbF3'/} got=${got//'|ev⇥kbF4'/}
-    if [[ $got == "$w" && $FVSV_OUT == *'|ev⇥kbF2'*'|ev⇥kbF3'*'|ev⇥kbF4|'* ]]; then
+    got=${FVSV_OUT//"|ev⇥kbF2|$KF2"/} got=${got//"|ev⇥kbF3|$KF3"/} got=${got//"|ev⇥kbF4|$KF4"/}
+    if [[ $got == "$w" && $FVSV_OUT == *"|ev⇥kbF2|$KF2|"*"|ev⇥kbF3|$KF3|"*"|ev⇥kbF4|$KF4|"* ]]; then
         kt_test_pass "${#FVSV_EV[@]} lines"
     else
         i=0
@@ -327,7 +332,7 @@ to=$FVA_TO
 fva_noevents
 __FVS_NOW=''
 unheld
-if [[ $to == '0.05/0.05/0.25/0.05/0.25/' && $FVSV_OUT == "$H|$L1|ev⇥kbF2|bye⇥quit" ]]; then kt_test_pass "timeouts $to"; else kt_test_fail "timeouts [$to] out [$FVSV_OUT]"; fi
+if [[ $to == '0.05/0.05/0.25/0.05/0.25/' && $FVSV_OUT == "$H|$L1|ev⇥kbF2|$KF2|bye⇥quit" ]]; then kt_test_pass "timeouts $to"; else kt_test_fail "timeouts [$to] out [$FVSV_OUT]"; fi
 kt_test_start "--fv-idle ACTIVE,QUIET sets both"
 held
 __FVS_NOW=1000.000000

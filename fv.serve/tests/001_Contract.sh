@@ -17,7 +17,9 @@
 # (fv.serve.main) under set -eu and under PATH=''. Stage 5a-3's rows: its
 # API, the verbs table (VERB, NF; FOK unchanged), the range table's new
 # kinds, every 5a-3 verb on the main path and in a session (set -eu,
-# PATH='').
+# PATH=''). Stage 5a-4's rows: its API and state, press / type / click in
+# VERB and FOK, FV's key table (`press` names), the events of a session
+# with injected input under set -eu and PATH=''.
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fvserve_testlib.sh"
 fvsv_init "$(basename "$0" .sh)" "$@"
@@ -41,6 +43,18 @@ T=$'\t'
     printf 'button\tb\tw\t0\t8\t8\tOK\tcmOK\tdefault\ntext\tt\tw\t12\t0\t10\t2\thi\\nho\ntitle\tw\tT\ntitle\tb\tGo\n'
     printf 'set\tt\tyo\nenable\tb\t0\nhide\tt\nfocus\ti\nget\tm\nget\tb\ngetall\tw\nshow\tw\ndump\nclose\tw\nbogus\n'
 } > "$TMP/build.cmds"
+# 5a-4's injected input and its events (a session)
+{
+    printf 'dialog\td\t\t\t30\t8\tD\ninput\ti\td\t0\t0\t10\t5\nbutton\tb\td\t0\t2\t8\tOK\tcmOK\tdefault\nshow\td\n'
+    printf 'type\tab\npress\tkbF5\nclick\t0\t23\npress\tkbEnter\nsync\ts\nquit\n'
+} > "$TMP/ev.cmds"
+WANT_EV="hello${T}fvserve${T}1${T}80${T}24
+changed${T}d${T}i${T}ab
+key${T}d${T}i${T}kbF5${T}\\-
+click${T}\\-${T}\\-${T}0${T}23${T}1${T}0
+command${T}d${T}cmOK${T}b
+sync${T}s
+bye${T}quit"
 WANT_MAIN="hello${T}fvserve${T}1${T}80${T}24
 hello${T}fvserve${T}1${T}80${T}24
 sync${T}a\\tb\\\\c\\nd
@@ -66,7 +80,8 @@ for f in fv.serve._reset fv.serve._esc fv.serve._out fv.serve._err fv.serve._hel
     fv.serve._noStatus fv.serve._register fv.serve._say fv.serve.main TServeApp.new \
     fv.serve._mk fv.serve._clean fv.serve._words fv.serve._kind fv.serve._opt fv.serve._nums fv.serve._val \
     fv.serve._pairs fv.serve._forget fv.serve._lfree fv.serve._dropAll fv.serve._win fv.serve._ctl fv.serve._op \
-    fv.dlg.run TApplication.new TDialog.new; do
+    fv.serve._kbInit fv.serve._keyname fv.serve._inp fv.serve._mkClear fv.serve._focus fv.serve._got fv.serve._evts \
+    fv.serve._chg fv.serve._click fv.dlg.run TApplication.new TDialog.new; do
     declare -F "$f" >/dev/null || miss+=" $f"
 done
 if [[ -z $miss ]]; then kt_test_pass ok; else kt_test_fail "missing:$miss"; fi
@@ -86,7 +101,7 @@ s="${__FV_VW_IMPL[TServeApp.GetEvent]-} ${__FV_VW_IMPL[TServeApp.InitStatusLine]
 if [[ $s == 'fv.serve._getEvent fv.serve._noStatus TServeApp TServeApp TApplication' ]]; then kt_test_pass "$s"; else kt_test_fail "$s"; fi
 
 kt_test_start "the range table holds §6.3's rows and 5a-3's (NUMBER, ENABLE, a list's W) (no range starts at 0 where fv divides: W, H, MAXLEN)"
-want='bool=0 1;click.x=0 FV_SCREEN_W-1;click.y=0 FV_SCREEN_H-1;ctl.h=1 99;ctl.w=1 999;ctl.x=0 998;ctl.y=0 998;flags=0 15;index=0 999999;list.w=2 999;maxlen=1 65535;version=1 999999;win.h=3 FV_SCREEN_H;win.w=4 FV_SCREEN_W;win.x=0 FV_SCREEN_W-1;win.y=0 FV_SCREEN_H-1;winno=0 9;'
+want='bool=0 1;buttons=1 7;click.x=0 FV_SCREEN_W-1;click.y=0 FV_SCREEN_H-1;ctl.h=1 99;ctl.w=1 999;ctl.x=0 998;ctl.y=0 998;flags=0 15;index=0 999999;list.w=2 999;maxlen=1 65535;version=1 999999;win.h=3 FV_SCREEN_H;win.w=4 FV_SCREEN_W;win.x=0 FV_SCREEN_W-1;win.y=0 FV_SCREEN_H-1;winno=0 9;'
 got=''
 while IFS= read -r k; do got+="$k=${__FVS_RANGE[$k]};"; done < <(printf '%s\n' "${!__FVS_RANGE[@]}" | LC_ALL=C sort)
 if [[ $got == "$want" ]]; then kt_test_pass ok; else kt_test_fail "got [$got]"; fi
@@ -99,7 +114,24 @@ for v in window dialog text label input button check radio list items set get ge
     if [[ -n ${__FVS_FOK[x$v]-} && $v != get && $v != getall && $v != dump ]]; then bad+=" fok:$v"; fi
     if [[ -z ${__FVS_NF[$v]-} && $v != check && $v != radio && $v != items ]]; then bad+=" nf:$v"; fi
 done
-if [[ -z $bad && ${#__FVS_VERB[@]} == 20 ]]; then kt_test_pass ok; else kt_test_fail "${bad:-${#__FVS_VERB[@]} verbs}"; fi
+if [[ -z $bad && ${#__FVS_VERB[@]} == 23 ]]; then kt_test_pass ok; else kt_test_fail "${bad:-${#__FVS_VERB[@]} verbs}"; fi
+
+kt_test_start "5a-4: press / type / click in VERB (fv.serve._inp) and in FOK; NF type 1, click 4, press none; the events' state empty"
+s="${__FVS_VERB[xpress]-} ${__FVS_VERB[xtype]-} ${__FVS_VERB[xclick]-} ${__FVS_FOK[xpress]-}${__FVS_FOK[xtype]-}${__FVS_FOK[xclick]-}"
+s+=" ${__FVS_NF[type]-}${__FVS_NF[click]-}[${__FVS_NF[press]-}] ${#__FVS_MK[@]}[$__FVS_TCH][$__FVS_CLW]${#__FVS_CLV[@]}${#__FVS_VAL[@]} ${__FVS_MK@a}${__FVS_VAL@a}${__FVS_KB@a}"
+if [[ $s == 'fv.serve._inp fv.serve._inp fv.serve._inp 111 14[] 0[][]00 aAA' ]]; then kt_test_pass "$s"; else kt_test_fail "$s"; fi
+
+kt_test_start "5a-4: FV's key names (kb + Ctrl / Alt / Shift in this order + a base) pass, anything else is refused"
+bad=''
+for k in kbF5 kbF35 kbEnter kbEsc kbTab kbShiftTab kbCtrlA kbAltX kbAlt0 kbCtrlAltDel kbCtrlShiftHome kbAltShiftBack kbPgDn \
+    kbCenter kbAltLftBrack kbCtrlBackslash kbSpace; do
+    fv.serve._keyname "$k" || bad+=" refused:$k"
+done
+for k in '' kb kbCtrl kbAltCtrlA kbShiftCtrlA kbChar kbAltChar kbPaste kbF36 kbF0 kbf5 KBF5 kbF5x 'kbF5 ' kbCtrl_A 'kb$(id)' \
+    'kb[A]' kbBogus kbCtrlCtrlA "kb${T}F5"; do
+    if fv.serve._keyname "$k"; then bad+=" passed:[$k]"; fi
+done
+if [[ -z $bad ]]; then kt_test_pass ok; else kt_test_fail "$bad"; fi
 
 expect_clean() {
     local out rc err
@@ -144,7 +176,8 @@ LOOP="
 fv.serve.main --fv-headless --fv-size 60x20 --fv-idle 0.02,0.1 < '$TMP/main.cmds' > '$TMP/loop.ev'
 [[ \$__FVS_QUIT == quit && -z \$__FVS_APP && -z \$FV_APP ]]
 if fv.serve.main --bogus 2> /dev/null; then exit 9; fi
-fv.serve.main --fv-headless --fv-size 40x12 < '$TMP/build.cmds' > '$TMP/build2.ev'"
+fv.serve.main --fv-headless --fv-size 40x12 < '$TMP/build.cmds' > '$TMP/build2.ev'
+fv.serve.main --fv-headless < '$TMP/ev.cmds' > '$TMP/ev.ev'"
 expect_clean "the loop's main path under set -eu (a headless session, a refused option)" "export KBOOL_IMAGE=off; source '$UNIT'
 $LOOP"
 kt_test_start "the loop's events: hello (the session's size) first, the main path's replies, bye quit last"
@@ -177,6 +210,10 @@ if [[ $ev == "$B1
 error${T}25${T}refused${T}no desktop
 error${T}26${T}refused${T}no screen
 $B2" && $ev2 == "$want2" ]]; then kt_test_pass ok; else kt_test_fail "got [${ev//$T/⇥}] [${ev2//$T/⇥}]"; fi
+
+kt_test_start "5a-4's injected input in a session: changed, key, click, command (the default button), sync, bye"
+ev="$(<"$TMP/ev.ev")"
+if [[ $ev == "$WANT_EV" ]]; then kt_test_pass ok; else kt_test_fail "got [${ev//$T/⇥}]"; fi
 
 expect_clean "a re-source and kk.unit --forget + re-source keep it working" "export KBOOL_IMAGE=off
 source '$UNIT'
