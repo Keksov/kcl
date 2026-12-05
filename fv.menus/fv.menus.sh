@@ -137,8 +137,10 @@ fv.menus._register
 
 # ---- helpers --------------------------------------------------------------------
 # fv.menus._err MSG — one `Error: fv.menus: MSG` line on stderr unless
-# VERBOSE_KKLASS=quiet (the constructor's loud refusal)
+# VERBOSE_KKLASS=quiet (the constructor's loud refusal); MSG also kept in
+# __FV_MN_ERR (fv.serve answers a malformed menu list with it on its wire)
 fv.menus._err() {
+    __FV_MN_ERR=$1
     if [[ ${VERBOSE_KKLASS-} != quiet ]]; then printf 'Error: fv.menus: %s\n' "$1" >&2; fi
     return 0
 }
@@ -639,6 +641,7 @@ fv.menus.setHint() {
 #   HREF / HPAR  newSubView's hand-off to TMenuBox.Create (menu, parent)
 #   RUN[v]   how many of v's built-in Execute calls are running (set after
 #            the subshell check, cleared on its one way out): menuBar refuses then
+#   ERR      the message of the last Error line (fv.menus._err), printed or not
 # The item arrays of an owner o (FV's TMenuItem / TMenu records, flat; the
 # items of one submenu are contiguous, submenu 0 is the top menu):
 #   ${o}_mtext ${o}_mparam ${o}_mkey ${o}_mcmd ${o}_mhelp
@@ -665,7 +668,7 @@ fv.menus.setHint() {
 #                    the Param as drawn and its pattern; made for MAM's mode
 declare -gA __FV_MN_MV __FV_MN_OWN __FV_MN_MG __FV_MN_SH __FV_MN_SUB __FV_MN_MAM __FV_MN_RUN
 __FV_MN_MV+=() __FV_MN_OWN+=() __FV_MN_MG+=() __FV_MN_SH+=() __FV_MN_SUB+=() __FV_MN_MAM+=() __FV_MN_RUN+=()
-declare -g __FV_MN_RES=${__FV_MN_RES-} __FV_MN_HREF='' __FV_MN_HPAR=''
+declare -g __FV_MN_RES=${__FV_MN_RES-} __FV_MN_HREF='' __FV_MN_HPAR='' __FV_MN_ERR=''
 
 # TMenuView.new NAME AX AY BX BY [LIST] — FV TMenuView.Init(Bounds):
 # TView's, EventMask + evBroadcast; ParentMenu '', Current / OldItem -1.

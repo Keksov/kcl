@@ -7,12 +7,13 @@ stdout, the UI on the terminal — so that a program in any language (a
 bash script, python) can drive Free Vision's dialogs. The command will be
 `bin/fvserve`.
 
-**Status: P5 stage 5b-2** — the wire (below), the id table, the number
+**Status: P5 stage 5b-3** — the wire (below), the id table, the number
 guard, `hello` / `sync` / `quit`, the event loop (`fv.serve.main`,
 "The loop" below), the commands that build views ("The views" below),
 the events with the injected input ("The events" below), modal views
-("Modal views" below) and one-command dialogs ("One-command dialogs"
-below).
+("Modal views" below), one-command dialogs ("One-command dialogs"
+below) and the status line and the menu bar ("The status line and the
+menu bar" below).
 Not usable yet: the command `bin/fvserve` (5b-4) comes later.
 The unit loads `fv.dlg` (and with it `fv.app`,
 `fv.dialogs`).
@@ -90,6 +91,7 @@ later protocol 1 server added gets `bad-args` from an older server.
 | `press` `type` `click` | | "The events" below |
 | `exec` | | "Modal views" below |
 | `dlg` | | "One-command dialogs" below |
+| `status` `menubar` | | "The status line and the menu bar" below |
 
 The server's first line is the hello line, its last `bye⇥REASON`.
 
@@ -180,10 +182,10 @@ What the user does comes back as event lines (P5_DESIGN.md §5); `\-` is
 | event | fields | when |
 |---|---|---|
 | `key` | `WIN VIEW KEY CHAR` | a key no view took (a key a view handles — Tab, a character in an input — writes none); WIN the selected server window, VIEW its focused control; KEY FV's name (`kbF5`, `kbAltX`), CHAR the character or `\-` |
-| `command` | `WIN COMMAND SOURCE` | a command nobody handled: a button (SOURCE its id, WIN its window), a menu item, a status key, Esc on a modeless dialog (`cmCancel`; no source) |
+| `command` | `WIN COMMAND SOURCE` | a command nobody handled: a button (SOURCE its id, WIN its window), a menu item, a status key (no source, no window), Esc on a modeless dialog (`cmCancel`; no source). `cmQuit` too: it ends no session, the client decides (`quit`) |
 | `click` | `WIN VIEW X Y BUTTONS DOUBLE` | a mouse press nobody took: WIN the selected server window when the cell is in it, VIEW its control there; X Y in VIEW, else in WIN, else the screen's; BUTTONS FV's bits (1 left, 2 right, 4 middle), DOUBLE 0 / 1 |
 | `changed` | `WIN ID VALUE` | a value the user changed (input, check, radio, list; the value as `get` gives it), **once per burst**: checked when no key is queued (none injected, none buffered or waiting on the key fd), for every control that had the focus while the burst's events were handed out — a typed word or a paste gives one line, a slow typist one per key, a burst that moves the focus one per field. The client's own `set` / `items` give none |
-| `closed` | `WIN cmClose ID VALUE …` | the user closed a window (its close icon; Alt+F3 with a status line); its ids are free again — the same line as `close`'s |
+| `closed` | `WIN cmClose ID VALUE …` | the user closed a window (its close icon; Alt+F3 when the status line has `kbAltF3 cmClose`); its ids are free again — the same line as `close`'s |
 
 **Ordering** (§5.3): lines are written in the order things happen; a
 command runs only once the UI is quiescent, so all that a command causes —
@@ -291,11 +293,53 @@ press⇥kbDown⇥kbEnter
 * An infobox answers at once (0) and stays on the desktop until the next
   `dlg` (fv.dlg's host rule).
 
+## The status line and the menu bar
+
+P5_DESIGN.md Q3 (b): the word lists fv.menus takes, no grammar of the
+protocol's own.
+
+| command | fields | builds |
+|---|---|---|
+| `status` | `TEXT KEY COMMAND …` | the status line on the last row: TStatusLine over the triples (as `TStatusLine.new`'s; `def` groups are not taken: the server's views have no help contexts). An empty TEXT is a key-only item, an empty KEY a click-only one |
+| `menubar` | `WORD…` | the menu bar on row 0: `fv.menus.menuBar` with exactly the word list — `item TEXT PARAM KEY COMMAND HELPCTX`, `line`, `sub TEXT [HELPCTX] … end` ([fv.menus' README](../fv.menus/README.md#the-bar-on-request-d23)) |
+
+```
+status⇥~F2~ Save⇥kbF2⇥cmSave⇥~Alt-X~ Exit⇥kbAltX⇥cmQuit
+menubar⇥sub⇥~F~ile⇥item⇥~O~pen⇥F3⇥kbF3⇥cmOpen⇥0⇥end
+press⇥kbF2               → command⇥\-⇥cmSave⇥\-
+press⇥kbAltF⇥kbEnter     → command⇥\-⇥cmOpen⇥\-
+```
+
+* **Again** replaces it; **with no fields** removes it. The desktop is
+  re-laid between them (below the bar, above the line); the windows keep
+  their bounds (desktop-relative: with a bar they are one row lower on
+  the screen; FV would grow them with the desktop), a window made after
+  it is centred on the new desktop.
+* **Checked before anything changes**: the triples' count and the menu
+  list's shape (fv.menus' own parser; its reason as
+  `error⇥SEQ⇥bad-args⇥…`, nothing on stderr); every KEY is a key name of
+  `press` (`bad-key`), every COMMAND a command name as a button's
+  (`bad-command`); control characters are dropped from the texts. Without
+  an application (the in-process driver): `refused`.
+* **Their commands** (a status key, a click on a status item, a menu
+  item, a mapped key) come back as `command⇥\-⇥COMMAND⇥\-` when no view
+  handles them. Commands a view handles do their work and write nothing:
+  `cmClose` closes the selected window (`closed`), `cmZoom`, `cmResize`
+  (a drag by keys), `cmNext`, `cmPrev`, `cmMenu` (opens the bar),
+  `cmTile`, `cmCascade`. **`cmQuit` ends no session**: it comes back as
+  `command⇥…⇥cmQuit⇥…` (from a button too) and the client sends `quit`
+  when it agrees.
+* **While a menu box is open** (Alt + a hot letter, F10 with `kbF10
+  cmMenu` in the status line) the loop is foreign: `status` / `menubar`
+  wait (`blocked⇥SEQ⇥VERB⇥menu`) and run after it closed.
+* The status line works in the application's loop: inside an `exec`'d
+  dialog its keys are plain keys (fv.app routes no event to it there).
+
 ## The loop
 
 `fv.serve.main [--fv-headless] [--fv-size WxH] [--fv-out FILE]
 [--fv-keys FILE|&N] [--fv-idle ACTIVE,QUIET]` runs one session
-(P5_DESIGN.md §4): the application (`TServeApp`, no status line), the
+(P5_DESIGN.md §4): the application (`TServeApp`, no status line until `status`), the
 hello line, the loop, `bye⇥REASON`. `--fv-headless` and its flags are
 fvdlg's (frames to FILE, default `/dev/null`; keys from FILE or the fd N;
 without keys the wait is a blocking read of stdin). rc 0; 2 after a
@@ -356,6 +400,10 @@ mouse tracking with a held button and a handler's modal),
 `type`, the `answer` fields, the refusals, ARGV as data, the foreign
 loop, a `dlg` while a `dlg` runs, quit / stdin's end, a `dlg` inside an
 `exec`; the design's row 005b: the runner takes `NNN_*.sh` only),
+`tests/008_Menus.sh` (`status` / `menubar`: the rows, the desktop's
+bounds, windows keeping theirs, keys / clicks / menu items → `command`,
+cmQuit, Alt+F3, replace / remove, the checks, a menu box open →
+`blocked`),
 `tests/007_Loop.sh` (the loop: ordering, quiescence, quit / stdin's end,
 the server's loop depths, a blocked line over many wakes, partial lines, a
 flood, the adaptive timeout), `tests/012_Budget.sh`

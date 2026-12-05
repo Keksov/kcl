@@ -13,8 +13,9 @@ kk.unit fv.serve || return $__kk_unit_rc
 # title enable focus show hide close dump; one frame per drained batch)
 # 5a-4 (the events, §5: key command click changed closed, the marks per
 # server loop, coalescing; the injected input press type click), 5b-1
-# (modal views, P5-8: exec, close of the top modal, M3's refusals) and 5b-2
-# (one-command dialogs, P5-9: dlg → answer, fv.dlg.run's host mode).
+# (modal views, P5-8: exec, close of the top modal, M3's refusals), 5b-2
+# (one-command dialogs, P5-9: dlg → answer, fv.dlg.run's host mode) and
+# 5b-3 (the status line and the menu bar, Q3 (b): status, menubar).
 #
 # The wire (§1, README "The wire"): a line is fields joined by one TAB, ended
 # by LF; one CR before the LF dropped (so the last field cannot end in CR);
@@ -113,7 +114,7 @@ declare -gA __FVS_VERB=([xwindow]=fv.serve._win [xdialog]=fv.serve._win [xtext]=
     [xitems]=fv.serve._op [xset]=fv.serve._op [xget]=fv.serve._op [xgetall]=fv.serve._op [xtitle]=fv.serve._op
     [xenable]=fv.serve._op [xfocus]=fv.serve._op [xshow]=fv.serve._op [xhide]=fv.serve._op [xclose]=fv.serve._op
     [xdump]=fv.serve._op [xpress]=fv.serve._inp [xtype]=fv.serve._inp [xclick]=fv.serve._inp [xexec]=fv.serve._exec
-    [xdlg]=fv.serve._dlg)
+    [xdlg]=fv.serve._dlg [xstatus]=fv.serve._bar [xmenubar]=fv.serve._bar)
 declare -gA __FVS_NF=([text]=7 [label]=7 [list]=7 [input]=8 [button]=8 [window]=7 [dialog]=6 [dump]=0 [get]=1
     [getall]=1 [focus]=1 [show]=1 [hide]=1 [close]=1 [title]=2 [enable]=2 [set]=2 [type]=1 [click]=4 [exec]=1)
 declare -g __FVS_CC=$'\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f\x7f'
@@ -965,6 +966,87 @@ fv.serve._dlg() {
     fv.serve._out answer "$__fvs_id" "$__fvs_r" "$RESULT" "${__fvs_a[@]}"
 }
 
+# ---- the status line and the menu bar (5b-3: Q3 (b), §2.1) -----------------------
+# fv.serve._bar — `status TEXT KEY COMMAND …`: a TStatusLine on the last row
+# over the triples (TStatusLine.new's; no `def` groups: the server's views
+# have no help contexts), KEY empty = a click-only item; `menubar WORD…`:
+# fv.menus.menuBar with the word list (item / line / sub … end). Again:
+# replaced; no fields: removed. All checked before anything changes: the
+# triples' count, the menu list by fv.menus' own parser (a friend use: its
+# record is the __fvm_* locals here, its message __FV_MN_ERR, nothing
+# printed) → `bad-args`; every KEY against the key table (`bad-key`), every
+# COMMAND as a button's (`bad-command`); texts without control characters.
+# The desktop re-laid between them (fv.serve._desk). Their commands come
+# back as `command \- COMMAND \-` (the marks; cmQuit: fv.serve._getEvent).
+fv.serve._bar() {
+    local -a __fvs_a=("${__FVS_F[@]:1}") __fvm_tt=() __fvm_tp=() __fvm_tk=() __fvm_tc=() __fvm_th=() __fvm_ts=() __fvm_sl=()
+    local __fvs_k=${__FVS_F[0]} __fvs_i
+    if [[ -z $__FVS_APP ]]; then fv.serve._err refused 'no application'; return 0; fi
+    if [ "$__fvs_k" = status ]; then
+        if (( ${#__fvs_a[@]} % 3 )); then fv.serve._err bad-args "status TEXT KEY COMMAND ...: the fields come as triples (got ${#__fvs_a[@]})"; return 0; fi
+        for (( __fvs_i = 0; __fvs_i < ${#__fvs_a[@]}; __fvs_i += 3 )); do
+            fv.serve._clean "${__fvs_a[__fvs_i]}"
+            __fvs_a[__fvs_i]=$REPLY __fvm_tk+=("${__fvs_a[__fvs_i + 1]}") __fvm_tc+=("${__fvs_a[__fvs_i + 2]}")
+        done
+    elif (( ${#__fvs_a[@]} )); then
+        for __fvs_i in "${!__fvs_a[@]}"; do fv.serve._clean "${__fvs_a[__fvs_i]}"; __fvs_a[__fvs_i]=$REPLY; done
+        __FV_MN_ERR=''
+        if ! VERBOSE_KKLASS=quiet fv.menus._mparse menubar "${__fvs_a[@]}"; then fv.serve._err bad-args "${__FV_MN_ERR:0:200}"; return 0; fi
+    fi
+    for __fvs_i in "${!__fvm_tk[@]}"; do
+        if [[ -n ${__fvm_tk[__fvs_i]} ]] && ! fv.serve._keyname "${__fvm_tk[__fvs_i]}"; then fv.serve._err bad-key "${__fvm_tk[__fvs_i]:0:64}"; return 0; fi
+        if [[ -n ${__fvm_tc[__fvs_i]} || $__fvs_k == status ]] && ! fv.serve._cmdok "${__fvm_tc[__fvs_i]}"; then
+            fv.serve._err bad-command "${__fvm_tc[__fvs_i]:0:64}"; return 0
+        fi
+    done
+    if [ "$__fvs_k" = menubar ]; then
+        fv.serve._desk fv.menus.menuBar "${__fvs_a[@]}" || fv.serve._err refused 'menubar'
+    else
+        fv.serve._desk fv.serve._sl "${__fvs_a[@]}" || fv.serve._err refused 'status'
+    fi
+    return 0
+}
+# fv.serve._sl [TEXT KEY COMMAND]... — the status line (FV_STATUSLINE)
+# destroyed, then (triples given) made again as APP__fvstatus, inserted.
+fv.serve._sl() {
+    if [[ -n ${FV_STATUSLINE-} && -n ${__FV_VW_LIVE[$FV_STATUSLINE]-} ]]; then
+        fv.views.delete "$__FVS_APP" "$FV_STATUSLINE" || :
+        "$FV_STATUSLINE.delete" || :
+    fi
+    FV_STATUSLINE=''
+    if (( ! $# )); then return 0; fi
+    local -n __fvs_ad=${__FVS_APP}_data
+    fv.views._newReserved "$__FVS_APP" status TStatusLine 0 "$(( ${__fvs_ad[SizeY]:-0} - 1 ))" "${__fvs_ad[SizeX]:-0}" "${__fvs_ad[SizeY]:-0}" "$@" || return
+    FV_STATUSLINE=$RESULT
+    fv.views.insert "$__FVS_APP" "$FV_STATUSLINE"
+}
+# fv.serve._desk CMD ARG... — CMD run, then the desktop between the menu
+# bar's row and the status line's (fv.views.locate); its windows keep their
+# bounds (their grow modes off meanwhile: FV's windows grow with the
+# desktop, gfGrowRel), so the client's coordinates stay. CMD's rc.
+fv.serve._desk() {
+    local -A __fvs_g=()
+    local __fvs_q __fvs_y=0 __fvs_b __fvs_s=0
+    if [[ -z ${FV_DESKTOP-} || -z ${__FV_VW_LIVE[$FV_DESKTOP]-} ]]; then "$@"; return; fi
+    local -n __fvs_dd=${FV_DESKTOP}_data __fvs_dl=${FV_DESKTOP}_views __fvs_ad=${__FVS_APP}_data
+    for __fvs_q in "${__fvs_dl[@]}"; do
+        if [ "$__fvs_q" = "${__fvs_dd[Background]-}" ]; then continue; fi
+        local -n __fvs_qd=${__fvs_q}_data
+        __fvs_g[$__fvs_q]=${__fvs_qd[GrowMode]:-0} __fvs_qd[GrowMode]=0
+    done
+    "$@" || __fvs_s=$?
+    __fvs_b=${__fvs_ad[SizeY]:-0}
+    if [[ -n ${FV_MENUBAR-} && -n ${__FV_VW_LIVE[$FV_MENUBAR]-} ]]; then __fvs_y=1; fi
+    if [[ -n ${FV_STATUSLINE-} && -n ${__FV_VW_LIVE[$FV_STATUSLINE]-} ]]; then __fvs_b=$(( __fvs_b - 1 )); fi
+    if (( ${__fvs_dd[OriginY]:-0} != __fvs_y || ${__fvs_dd[SizeY]:-0} != __fvs_b - __fvs_y )); then
+        fv.views.locate "$FV_DESKTOP" 0 "$__fvs_y" "${__fvs_ad[SizeX]:-0}" "$__fvs_b" || :
+    fi
+    for __fvs_q in "${!__fvs_g[@]}"; do
+        if [[ -n ${__FV_VW_LIVE[$__fvs_q]-} ]]; then local -n __fvs_qd=${__fvs_q}_data; __fvs_qd[GrowMode]=${__fvs_g[$__fvs_q]}; fi
+    done
+    return "$__fvs_s"
+}
+
 # ---- the events and the injected input (5a-4: §5, §2.1) --------------------------
 # fv.serve._kbInit — KB: the bases of FV's key names (fv.keyboard's README).
 fv.serve._kbInit() {
@@ -1088,11 +1170,7 @@ fv.serve._evts() {
     if (( __fvs_own )) && [[ -n ${__FVS_MK[__fvs_d]-} ]]; then
         unset -v '__FVS_MK[__fvs_d]'
         case $FV_EV_WHAT in
-            evCommand)
-                if [[ -n $FV_EV_INFO ]]; then __fvs_c=${__FVS_V2ID[$FV_EV_INFO]-}; else __fvs_c=''; fi
-                __fvs_w=${__FVS_PAR[${__fvs_c:-.}]-}
-                fv.serve._chg
-                fv.serve._out command "$__fvs_w" "$FV_EV_COMMAND" "$__fvs_c" ;;
+            evCommand) fv.serve._cmdEv ;;
             evKeyDown) fv.serve._focus; fv.serve._out key "$__fvs_w" "$__fvs_c" "$FV_EV_KEY" "$FV_EV_CHAR" ;;
             evMouseDown) fv.serve._click ;;
         esac
@@ -1100,6 +1178,17 @@ fv.serve._evts() {
     if [[ -n $__FVS_TCH ]] && (( __FVS_IH >= __FVS_IT )) && { (( __FVS_KGONE )) || ! fv.keyboard.pollKeyEvent 2>/dev/null; }; then
         fv.serve._chg
     fi
+}
+
+# fv.serve._cmdEv — `command WIN COMMAND SOURCE` for the evCommand in
+# FV_EV_* (SOURCE the button, WIN its window; none: `\-` — a menu item, a
+# status key); the values first (§5.3 rule 3).
+fv.serve._cmdEv() {
+    local __fvs_c='' __fvs_w
+    if [[ -n $FV_EV_INFO ]]; then __fvs_c=${__FVS_V2ID[$FV_EV_INFO]-}; fi
+    __fvs_w=${__FVS_PAR[${__fvs_c:-.}]-}
+    fv.serve._chg
+    fv.serve._out command "$__fvs_w" "$FV_EV_COMMAND" "$__fvs_c"
 }
 
 # fv.serve._chg — `changed WIN ID VALUE` for each touched control and the
@@ -1299,7 +1388,8 @@ fv.serve._end() {
 # after Idle; when nothing can run, a blocking read of stdin first. KGONE
 # is set by fv.keyboard's FV_KEY_EOF only: another failure of the event
 # source is a session error (`error 0 terminal`, `bye error`, rc 2). An
-# event handed out: fv.serve._got (the mark, the touched control).
+# event handed out: fv.serve._got (the mark, the touched control); an
+# evCommand cmQuit in the server's loop: `command` now, evNothing (5b-3).
 fv.serve._getEvent() {
     local -a __fvs_ws
     local __fvs_own __fvs_k __fvs_t __fvs_r=0
@@ -1370,6 +1460,15 @@ fv.serve._getEvent() {
     elif (( ! __fvs_r )) && ! [ "${FV_EV_WHAT:-evNothing}" = evNothing ]; then
         fv.serve._now
         __FVS_LAST=$REPLY
+        if (( __fvs_own )) && [ "$FV_EV_WHAT" = evCommand ] && [ "$FV_EV_COMMAND" = cmQuit ]; then
+            # (cmQuit — a status key, a menu item, a button — ends no
+            # session: TProgram would end the application; the client
+            # gets `command` and decides, `quit`)
+            fv.serve._cmdEv
+            fv.drivers.clearEvent
+            FV_EV_WHAT=evNothing RESULT=evNothing
+            return 0
+        fi
         fv.serve._got
     fi
     return "$__fvs_r"

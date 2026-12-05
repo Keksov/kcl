@@ -23,7 +23,9 @@
 # API, exec in VERB / NF (not in FOK), an exec / close in a session under
 # set -eu and PATH=''. Stage 5b-2's rows: dlg in VERB (not in FOK, no NF),
 # fv.dlg's friend names, a dlg answered and a gauge refused in a session
-# under set -eu and PATH=''.
+# under set -eu and PATH=''. Stage 5b-3's rows: status / menubar in VERB
+# (not in FOK, no NF), fv.menus' friend names, a status key and a menu key
+# in a session under set -eu and PATH=''.
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fvserve_testlib.sh"
 fvsv_init "$(basename "$0" .sh)" "$@"
@@ -54,7 +56,9 @@ T=$'\t'
     # (5b-1: exec of the shown d, Esc; exec of e, its close)
     printf 'exec\td\npress\tkbEsc\ndialog\te\t\t\t20\t6\tE\nexec\te\nclose\te\n'
     # (5b-2: a dlg answered, a gauge refused)
-    printf 'dlg\tn\t--inputbox\tN\t0\t0\ntype\tab\npress\tkbEnter\ndlg\tg\t--gauge\tG\t0\t0\nquit\n'
+    printf 'dlg\tn\t--inputbox\tN\t0\t0\ntype\tab\npress\tkbEnter\ndlg\tg\t--gauge\tG\t0\t0\n'
+    # (5b-3: a status key, a menu key, both removed)
+    printf 'status\tS\tkbF2\tcmS\npress\tkbF2\nmenubar\titem\tM\t\tkbF3\tcmM\t0\npress\tkbF3\nstatus\nmenubar\nquit\n'
 } > "$TMP/ev.cmds"
 WANT_EV="hello${T}fvserve${T}1${T}80${T}24
 changed${T}d${T}i${T}ab
@@ -67,6 +71,8 @@ result${T}e${T}cmCancel
 closed${T}e${T}cmClose
 answer${T}n${T}0${T}ab
 error${T}18${T}refused${T}a gauge in dlg (the server reads no percentages)
+command${T}\\-${T}cmS${T}\\-
+command${T}\\-${T}cmM${T}\\-
 bye${T}quit"
 WANT_MAIN="hello${T}fvserve${T}1${T}80${T}24
 hello${T}fvserve${T}1${T}80${T}24
@@ -95,6 +101,7 @@ for f in fv.serve._reset fv.serve._esc fv.serve._out fv.serve._err fv.serve._hel
     fv.serve._pairs fv.serve._forget fv.serve._lfree fv.serve._dropAll fv.serve._win fv.serve._ctl fv.serve._op \
     fv.serve._kbInit fv.serve._keyname fv.serve._inp fv.serve._mkClear fv.serve._focus fv.serve._got fv.serve._evts \
     fv.serve._chg fv.serve._click fv.serve._first fv.serve._nosel fv.serve._close fv.serve._exec fv.serve._dlg \
+    fv.serve._bar fv.serve._sl fv.serve._desk fv.serve._cmdEv \
     fv.dlg.run TApplication.new TDialog.new; do
     declare -F "$f" >/dev/null || miss+=" $f"
 done
@@ -128,7 +135,8 @@ for v in window dialog text label input button check radio list items set get ge
     if [[ -n ${__FVS_FOK[x$v]-} && $v != get && $v != getall && $v != dump ]]; then bad+=" fok:$v"; fi
     if [[ -z ${__FVS_NF[$v]-} && $v != check && $v != radio && $v != items ]]; then bad+=" nf:$v"; fi
 done
-if [[ -z $bad && ${#__FVS_VERB[@]} == 25 ]]; then kt_test_pass ok; else kt_test_fail "${bad:-${#__FVS_VERB[@]} verbs}"; fi
+# (25 through 5b-2; 5b-3's status, menubar)
+if [[ -z $bad && ${#__FVS_VERB[@]} == 27 ]]; then kt_test_pass ok; else kt_test_fail "${bad:-${#__FVS_VERB[@]} verbs}"; fi
 
 kt_test_start "5b-1: exec in VERB (fv.serve._exec), NF 1, not in FOK (it runs only in the server's loops); CLX empty"
 s="${__FVS_VERB[xexec]-} ${__FVS_NF[exec]-} [${__FVS_FOK[xexec]-}] [$__FVS_CLX]"
@@ -137,6 +145,9 @@ if [[ $s == 'fv.serve._exec 1 [] []' ]]; then kt_test_pass "$s"; else kt_test_fa
 kt_test_start "5b-2: dlg in VERB (fv.serve._dlg), no field limit in NF, not in FOK (a dlg sent while a dlg runs waits); fv.dlg's parser and its terminal options' table (the friend uses) exist"
 s="${__FVS_VERB[xdlg]-} [${__FVS_NF[dlg]-}] [${__FVS_FOK[xdlg]-}] $(declare -F fv.dlg._parse) ${__FV_DL_TOPT@a}"
 if [[ $s == 'fv.serve._dlg [] [] fv.dlg._parse A' ]]; then kt_test_pass "$s"; else kt_test_fail "$s"; fi
+kt_test_start "5b-3: status / menubar in VERB (fv.serve._bar), no field limit in NF, not in FOK (blocked in a menu box); fv.menus' parser, menuBar and its message global (the friend uses) exist"
+s="${__FVS_VERB[xstatus]-} ${__FVS_VERB[xmenubar]-} [${__FVS_NF[status]-}${__FVS_NF[menubar]-}] [${__FVS_FOK[xstatus]-}${__FVS_FOK[xmenubar]-}] $(declare -F fv.menus._mparse) $(declare -F fv.menus.menuBar) ${__FV_MN_ERR+set}"
+if [[ $s == 'fv.serve._bar fv.serve._bar [] [] fv.menus._mparse fv.menus.menuBar set' ]]; then kt_test_pass "$s"; else kt_test_fail "$s"; fi
 
 kt_test_start "5a-4: press / type / click in VERB (fv.serve._inp) and in FOK; NF type 1, click 4, press none; the events' state empty"
 s="${__FVS_VERB[xpress]-} ${__FVS_VERB[xtype]-} ${__FVS_VERB[xclick]-} ${__FVS_FOK[xpress]-}${__FVS_FOK[xtype]-}${__FVS_FOK[xclick]-}"

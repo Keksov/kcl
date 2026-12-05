@@ -80,8 +80,9 @@ build TMyStatus
   * `MIN`, `MAX`: help-context numbers (digits).
 * A malformed list is refused **before anything is made**, as TView refuses
   bad bounds: rc 2, one `Error: fv.menus: TStatusLine.Create: …` line (silent
-  under `VERBOSE_KKLASS=quiet`); NAME is then no view (`NAME.delete` frees the
-  bare instance). TView's own refusals (re-creating a live view, a reserved
+  under `VERBOSE_KKLASS=quiet`; the message, printed or not, is also kept in
+  the private `__FV_MN_ERR`, which fv.serve answers a malformed menu list
+  with); NAME is then no view (`NAME.delete` frees the bare instance). TView's own refusals (re-creating a live view, a reserved
   name, bad bounds) are fv.views'; re-creating a live status line also frees
   its arrays.
 * `NAME.delete` (FV `Done`) frees the line's arrays, then TView's part.
