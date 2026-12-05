@@ -36,7 +36,9 @@ printf 'sync\n' > "$TMP/eof.cmds"
 # a master of /dev/ptmx is a terminal ([[ -t ]]) on Linux, macOS and the
 # three Windows runtimes: stdin / stdout "a terminal" without a live one
 PTY=0
-if { [[ -t 3 ]]; } 3<>/dev/ptmx 2>/dev/null; then PTY=1; fi
+# (2>/dev/null first: FreeBSD refuses the open — "Operation not supported" —
+# and a redirection's error is printed before the later redirections apply)
+if { [[ -t 3 ]]; } 2>/dev/null 3<>/dev/ptmx; then PTY=1; fi
 
 # lines FILE -> R_OUT: its lines joined by '|' (TAB shown as ⇥)
 lines() {

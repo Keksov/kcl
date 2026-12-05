@@ -216,14 +216,16 @@ kt_test_start "a line written in two parts 0.4 s apart: the part kept across pol
 { printf 'sync\tpa'; sleep 0.4; printf 'rt\nsync\tq\n'; } | t_partial > "$TMP/part.out"
 mapfile -t p < "$TMP/part.out"
 # (a slow runner's 0.01 s read may take the first part in pieces — `s`, then
-# `sync⇥pa` — and may skip the idle poll in the gap: every state before the
-# end holds a prefix of the first part, at least one with MORE set, and the
-# last is MORE clear with both lines queued)
+# `sync⇥pa` — and may skip the idle poll in the gap; a fast one polls before
+# the writer wrote anything (MORE clear, nothing kept): every state before
+# the end holds a prefix of the first part (empty only with MORE clear), at
+# least one with MORE set, and the last is MORE clear with both lines queued)
 ok=1 seen=0
 IFS=';' read -r -a st <<< "${p[0]%;}"
 for (( i = 0; i < ${#st[@]} - 1; i++ )); do
     s=${st[i]#more=? qt=0 part=\[} s=${s%]}
-    if [[ ${st[i]} != 'more='?' qt=0 part=['*']' || -z $s || sync⇥pa != "$s"* ]]; then ok=0; fi
+    if [[ ${st[i]} != 'more='?' qt=0 part=['*']' || sync⇥pa != "$s"* ]]; then ok=0; fi
+    if [[ -z $s && ${st[i]} != 'more=0 '* ]]; then ok=0; fi
     if [[ ${st[i]} == 'more=1 '* ]]; then seen=1; fi
 done
 if (( ok && seen )) && [[ ${st[-1]-} == 'more=0 qt=2 part=[]' \

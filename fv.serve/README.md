@@ -7,14 +7,15 @@ stdout, the UI on the terminal — so that a program in any language (a
 bash script, python) can drive Free Vision's dialogs. The command is
 `bin/fvserve`.
 
-**Status: P5 stage 5b-4** — the wire (below), the id table, the number
+**Status: P5 stage 5b-5** — the wire (below), the id table, the number
 guard, `hello` / `sync` / `quit`, the event loop (`fv.serve.main`,
 "The loop" below), the commands that build views ("The views" below),
 the events with the injected input ("The events" below), modal views
 ("Modal views" below), one-command dialogs ("One-command dialogs"
 below), the status line and the menu bar ("The status line and the
-menu bar" below) and the command `bin/fvserve` ("The command" below).
-The pty half of the terminal paths, signals and a failed write come in 5b-5.
+menu bar" below), the command `bin/fvserve` ("The command" below) and
+the session's lifetime ("The lifetime" below: a failed write, the
+signals, Ctrl+C, the stderr buffer, `resize`).
 The unit loads `fv.dlg` (and with it `fv.app`,
 `fv.dialogs`).
 
@@ -186,6 +187,7 @@ What the user does comes back as event lines (P5_DESIGN.md §5); `\-` is
 | `click` | `WIN VIEW X Y BUTTONS DOUBLE` | a mouse press nobody took: WIN the selected server window when the cell is in it, VIEW its control there; X Y in VIEW, else in WIN, else the screen's; BUTTONS FV's bits (1 left, 2 right, 4 middle), DOUBLE 0 / 1 |
 | `changed` | `WIN ID VALUE` | a value the user changed (input, check, radio, list; the value as `get` gives it), **once per burst**: checked when no key is queued (none injected, none buffered or waiting on the key fd), for every control that had the focus while the burst's events were handed out — a typed word or a paste gives one line, a slow typist one per key, a burst that moves the focus one per field. The client's own `set` / `items` give none |
 | `closed` | `WIN cmClose ID VALUE …` | the user closed a window (its close icon; Alt+F3 when the status line has `kbAltF3 cmClose`); its ids are free again — the same line as `close`'s |
+| `resize` | `W H` | the terminal was resized; written when the server sees the new size: after an event wake, or before the next command runs (a resize not yet handled is settled first, the desktop re-laid, so the command sees the new size) |
 
 **Ordering** (§5.3): lines are written in the order things happen; a
 command runs only once the UI is quiescent, so all that a command causes —
@@ -338,12 +340,13 @@ press⇥kbAltF⇥kbEnter     → command⇥\-⇥cmOpen⇥\-
 ## The loop
 
 `fv.serve.main [--fv-headless] [--fv-size WxH] [--fv-out FILE]
-[--fv-keys FILE|&N] [--fv-idle ACTIVE,QUIET]` runs one session
+[--fv-keys FILE|&N] [--fv-idle ACTIVE,QUIET] [--fv-ctrl-c int|key]` runs one session
 (P5_DESIGN.md §4): the application (`TServeApp`, no status line until `status`), the
 hello line, the loop, `bye⇥REASON`. `--fv-headless` and its flags are
 fvdlg's (frames to FILE, default `/dev/null`; keys from FILE or the fd N;
-without keys the wait is a blocking read of stdin). rc 0; 2 after a
-session error; 255 for bad options or no terminal (one line on stderr).
+without keys the wait is a blocking read of stdin); `--fv-ctrl-c` is
+"The lifetime" below. rc 0; 2 after a session error; 3 after a failed
+event write; 255 for bad options or no terminal (one line on stderr).
 
 * **One hook.** `TServeApp.GetEvent` — registered in fv.views' elision
   table, so an idle wake costs no kklass dispatch — is the event source of
@@ -373,10 +376,10 @@ session error; 255 for bad options or no terminal (one line on stderr).
   and reads nothing more; stdin's end does the same once nothing queued can
   run (the queue empty, or its head waiting in a foreign loop). Every loop
   then ends, the inner first (fv.views' end-of-input latch), and the last
-  line is `bye⇥quit`, `bye⇥eof` or `bye⇥error`. The end of the key input
-  (fv.keyboard's end-of-file flag) only moves the wait to stdin; any other
-  failure of the event source is a session error: `error⇥0⇥terminal⇥…`,
-  `bye⇥error`, rc 2.
+  line is `bye⇥quit`, `bye⇥eof` or `bye⇥error`. Headless, the end of the key
+  input (fv.keyboard's end-of-file flag) only moves the wait to stdin; on a
+  terminal it is a session error, as any other failure of the event
+  source: `error⇥0⇥terminal⇥…`, `bye⇥error`, rc 2.
 
 ## The command
 
@@ -420,11 +423,62 @@ terminal (fv.video's exit path), writes `error⇥0⇥internal⇥…` and
 |---|---|
 | 0 | `quit`, or stdin's end (`bye⇥quit` / `bye⇥eof`) |
 | 2 | a session error: a `hello` version mismatch, the terminal lost (`bye⇥error`) |
+| 3 | the event output gone: a write failed (no `bye`) |
 | 70 | the net: an internal arithmetic error (`bye⇥error`) |
+| 129 / 130 / 143 | SIGHUP / SIGINT (Ctrl+C) / SIGTERM: the terminal restored, `bye⇥signal` |
 | 255 | bad options, no terminal for the UI, stdin / stdout / `--in` / `--out` a terminal or not openable, kbool not found or not loadable (one line on stderr, no event) |
 
-A failed event write (exit 3) and the signals (130 / 143 / 129, the
-terminal restored) are stage 5b-5's.
+## The lifetime
+
+How a session ends besides `quit` and stdin's end (P5_DESIGN.md P5-11,
+§6.1):
+
+* **A failed write.** `bin/fvserve` ignores SIGPIPE, so a write to a
+  client that is gone fails instead of killing the server. The first
+  failed event write ends the session: nothing more is written (no `bye`),
+  every loop unwinds (the end-of-input latch, as for `quit`: inside nested
+  `exec`s and `dlg`s too), the terminal is restored, exit 3, and the
+  server says `fvserve: the event output is gone (a write failed)` on
+  stderr (bash's own `printf: write error` line is not shown). A write
+  that a trapped signal interrupts (EINTR: bash's traps do not restart
+  it) is retried when the signal did not end the session (`--fv-ctrl-c
+  key`'s SIGINT): the line goes out whole, or, for a line longer than the
+  pipe's atomic size (PIPE_BUF) cut by the signal, its written part may
+  come twice.
+* **Signals.** `bin/fvserve` traps INT, TERM and HUP with
+  `fv.serve._sig`; while the UI is up fv.video's handler restores the
+  terminal first and runs it as the caller's. It replays the stderr
+  buffer, writes `bye⇥signal` and the process dies of the signal: 130 /
+  143 / 129. The bye comes only after the hello and once (a signal after
+  the last `bye`, or before the hello, writes none), and never when
+  stdout is gone or the signal came during a blocked event write (the
+  bye would block too). No `result` lines are written for running
+  `exec`s. Headless the same, without a terminal. (`fv.serve.main` called from your own bash sets no traps: set
+  them as `bin/fvserve` does.)
+* **Ctrl+C** (owner decision D43 Q5 (c)): an interrupt by default, as in
+  every fv program (the server restores and exits 130; the client gets
+  SIGINT too when it is in the terminal's foreground group).
+  `--fv-ctrl-c key` makes it a key: the terminal's signal keys are off
+  (`stty -isig`, back at the restore), Ctrl+C comes as
+  `key⇥WIN⇥VIEW⇥kbCtrlC⇥\-`, and the client decides. The Cygwin-family ptys
+  (MSYS2, Cygwin: probed) send SIGINT for a typed Ctrl+C whatever the
+  terminal settings, so in this mode the server also turns a SIGINT into
+  that key (a `kill -INT` from elsewhere too); the client may still get
+  the SIGINT there. A hung client is then stopped from another window
+  (SIGTERM).
+* **The stderr buffer** (P4-6, fv.dlg's): when the server's stderr is
+  the terminal, what the server writes there while the UI is up (a
+  kklass error, fv.dlg's late refusals) is held in a private file and
+  replayed after the restore (also after a signal or the net). A file or
+  a pipe is never buffered, nor anything headless.
+* **The terminal's end.** The key input's end on a terminal is a session
+  error (rc 2, above); a hang-up is SIGHUP (129).
+* When the client dies, the server sees stdin's end at its next poll and
+  ends (`bye⇥eof` when it can still write, else exit 3) — measured on a
+  pty: 0.2–0.5 s from the client's SIGKILL to the server gone, the
+  terminal restored. In a real terminal the shell's prompt may appear in
+  that window and is then covered by the switch back from the alternate
+  screen.
 
 ## Tests
 
@@ -459,4 +513,16 @@ flood, the adaptive timeout), `tests/012_Budget.sh`
 fork-free, frames per drained batch),
 `tests/009_Guards.sh` (`bin/fvserve`: the guards before the load,
 `--help` / `--version`, `--in` / `--out` as files, fds and FIFOs, a
-headless session through the command, the net, the 3.2-safe prologue).
+headless session through the command, the net, the 3.2-safe prologue),
+`tests/006_Lifetime.sh` (the ends through the command: stdin's end, quit
+with stdin held open, quit in nested execs, a hello mismatch, stdout
+closed and a broken pipe → 3; the signals headless; a signal during a
+blocked write; one bye, none without a hello; a failed write inside
+nested execs and after a dlg; the terminal's key EOF; `resize`; the
+settle of a resize; `--fv-ctrl-c`; on a pty: the stderr buffer, the net
+and SIGTERM with the buffer replayed, Ctrl+C both ways, a bash caller's
+INT trap back after key mode), `tests/010_Pty.sh` (on a pty: a coprocess
+client, keys typed, events read, the client SIGKILLed → the server gone
+and the terminal restored, no process left; the python half is 5c-1's).
+The pty rows need util-linux script(1) (MSYS2, Cygwin, Linux; SKIP
+elsewhere); `FVSV_PTY_DIR` keeps the pty cases' folders for a look.

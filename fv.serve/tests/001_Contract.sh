@@ -92,7 +92,7 @@ if err="$(bash -n "$UNIT" 2>&1)"; then kt_test_pass "bash -n clean"; else kt_tes
 
 kt_test_start "the API of 5a-1, fv.dlg's closure loaded (fv.dlg, fv.app, fv.dialogs)"
 miss=''
-for f in fv.serve._reset fv.serve._esc fv.serve._out fv.serve._err fv.serve._hello fv.serve._take fv.serve._unesc \
+for f in fv.serve._reset fv.serve._esc fv.serve._out fv.serve._err fv.serve._hello fv.serve._take fv.serve._cut fv.serve._lf fv.serve._unesc \
     fv.serve._split fv.serve._line fv.serve._feed fv.serve._idok fv.serve._keyok fv.serve._cmdok fv.serve._num \
     fv.serve._numf fv.serve._idNew fv.serve._id fv.serve._idFree fv.serve._nf fv.serve._cmd \
     fv.serve._now fv.serve._inject fv.serve._poll fv.serve._drain fv.serve._loop fv.serve._end fv.serve._getEvent \

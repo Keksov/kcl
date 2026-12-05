@@ -18,7 +18,11 @@
 #   * THE CAP (M1): CAP and CAP + 1 characters (a CR counts; characters, not
 #     bytes), a line without LF fed in slices (the partial line never past
 #     the cap, `line-too-long` once, the next line served), 65 536 / 65 537 /
-#     70 000 characters at the real cap; the reader's TIMEOUT 0;
+#     70 000 characters at the real cap; the reader's TIMEOUT 0; the timed
+#     reads both ways (NSPLIT 0 `read -n`, 1 bash < 5.3's split read: the
+#     slices, the cap files, TIMEOUT 0 give the same; NSPLIT 0 on bash 5.3+
+#     only, where `read -t -n` keeps the LF), fv.serve._cut's cuts
+#     (the lost-LF regression), a line in BUF taken by fv.serve._poll;
 #   * THE INJECTION CORPUS (§6.3) as every field of every 5a-1 command, as an
 #     id (the id table's `unset -v`), as a key / command name: no file
 #     appears, the state does not change, a sync token comes back exactly;
@@ -226,29 +230,161 @@ fvsv_check "CAP + 1 characters at the end of input without LF: line-too-long" 'e
 
 # slices: a writer that sends lines in pieces with pauses; the reader takes
 # them with a timeout, as 5a-2's poll will (the partial line kept between
-# calls); the partial line is checked after every call
-kt_test_start "CAP=100, lines fed in slices: a line in two halves is one line; an over-long one in slices is refused once, PART never exceeds the cap and holds nothing of a line being discarded; the next line is served"
+# calls); the partial line is checked after every call. Both timed reads:
+# NSPLIT 0 (`read -n`, bash 5.3+) and 1 (the split read of bash < 5.3,
+# whose `read -t -n` can eat the LF at a timeout: fv.serve._take)
+NS0=$__FVS_NSPLIT
+# the paths run: both on bash 5.3+; on 5.1 / 5.2 the split read only (their
+# `read -t -n` eats an LF under load: forcing it would bring the flake back)
+NSL='0 1'
+if (( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 503 )); then NSL=1; fi
+for ns in $NSL; do
+    __FVS_NSPLIT=$ns
+    kt_test_start "CAP=100, lines fed in slices [NSPLIT $ns]: a line in two halves is one line; an over-long one in slices is refused once, PART never exceeds the cap and holds nothing of a line being discarded; the next line is served"
+    fv.serve._reset
+    exec {sfd}< <(printf 'sync\tab'; sleep 0.3; printf 'cd\n'; sleep 0.2
+        printf 'y%.0s' {1..70}; sleep 0.3; printf 'z%.0s' {1..70}; sleep 0.3; printf 'w%.0s' {1..70}; sleep 0.2
+        printf '\nsync\tok\n')
+    maxp=0 parts=0 n=0 rc=0 dkept=0
+    : > "$TMP/slice.ev"
+    while (( n++ < 2000 )); do
+        fv.serve._take "$sfd" 0.05; rc=$?
+        (( ${#__FVS_PART} > maxp )) && maxp=${#__FVS_PART}
+        (( __FVS_DISC && ${#__FVS_PART} )) && dkept=$(( dkept + 1 ))
+        if (( rc == 2 )); then (( ${#__FVS_PART} )) && parts=$(( parts + 1 )); continue; fi
+        (( rc == 1 )) && break
+        fv.serve._line "$REPLY" >> "$TMP/slice.ev"
+    done
+    exec {sfd}<&-
+    mapfile -t ev < "$TMP/slice.ev"
+    got=''; for l in "${ev[@]}"; do got+=${got:+|}${l//$T/⇥}; done
+    if [[ $got == 'sync⇥abcd|error⇥2⇥line-too-long⇥more than 100 characters|sync⇥ok' ]] && (( maxp <= 100 && parts >= 1 && rc == 1 && dkept == 0 )); then
+        kt_test_pass "max PART $maxp, $parts partial reads kept"
+    else kt_test_fail "got [$got] max PART $maxp partial reads $parts rc $rc kept while discarding $dkept"; fi
+done
+__FVS_NSPLIT=$NS0
+
+# tfeed FILE — fvsv_runf's events with the reader timed (fv.serve._take FD
+# 0.05, rc 2 read on), as 5a-2's poll reads, FILE through a pipe (a file is
+# never read split): a split read (NSPLIT 1) brings up to 4096 characters,
+# several lines cut from BUF
+tfeed() {
+    local l fd rc n=0
+    fv.serve._reset
+    exec {fd}< <(cat "$1")
+    : > "$TMP/tfeed.ev"
+    while (( n++ < 100000 )) && [[ -z $__FVS_QUIT ]]; do
+        rc=0
+        fv.serve._take "$fd" 0.05 || rc=$?
+        (( rc == 2 )) && continue
+        (( rc == 1 )) && break
+        fv.serve._line "$REPLY" >> "$TMP/tfeed.ev"
+    done
+    exec {fd}<&-
+    mapfile -t FVSV_EV < "$TMP/tfeed.ev"
+    FVSV_OUT=''
+    for l in "${FVSV_EV[@]}"; do FVSV_OUT+=${FVSV_OUT:+|}${l//$'\t'/⇥}; done
+}
+# both timed paths give the untimed reader's events (the cap, CR, the last
+# line without LF, NUL, UTF-8 and invalid bytes)
+for f in cap cape cap1 cap2 nul utf inv; do
+    fvsv_runf "$TMP/$f.cmds"
+    want=$FVSV_OUT
+    for ns in $NSL; do
+        __FVS_NSPLIT=$ns
+        tfeed "$TMP/$f.cmds"
+        kt_test_start "the timed reader [NSPLIT $ns] on $f.cmds (CAP=$__FVS_CAP): the untimed reader's events"
+        if [[ -n $want && $FVSV_OUT == "$want" ]]; then kt_test_pass "${FVSV_OUT:0:120}"; else kt_test_fail "got [${FVSV_OUT:0:300}] want [${want:0:300}]"; fi
+    done
+done
+__FVS_NSPLIT=$NS0
+
+# fv.serve._cut (the split read's cutter), the lost-LF regression: the LF a
+# split read brings is a byte in BUF, never one a timeout can drop; the cap
+# is checked on PART + BUF, also when it is crossed inside BUF
+# cutseq — REPLY = each fv.serve._cut until BUF is empty: "rcN:LINE" (LF
+# shown as ↵, CR as ␍) then "|PART=..|DISC=.."
+cutseq() {
+    local r='' l k=0
+    while [[ -n $__FVS_BUF ]] && (( k++ < 50 )); do
+        if fv.serve._cut; then l=${REPLY//$'\n'/↵}; r+="rc0:${l//$'\r'/␍} "; else r+='rc1 '; fi
+    done
+    REPLY="${r}PART=$__FVS_PART DISC=$__FVS_DISC"
+}
+cut1() {
+    kt_test_start "$1"
+    __FVS_PART=$2 __FVS_BUF=$3 __FVS_DISC=$4
+    cutseq
+    if [[ $REPLY == "$5" ]]; then kt_test_pass "$REPLY"; else kt_test_fail "got [$REPLY] want [$5]"; fi
+}
+__FVS_CAP=10
+cut1 "_cut: several lines in BUF, one per call (the cap's line served, CAP + 1 refused), a partial left in PART" \
+    '' $'ab\ncdef\n0123456789\n0123456789A\nxy' 0 'rc0:ab rc0:cdef rc0:0123456789 rc0:↵ rc1 PART=xy DISC=0'
+cut1 "_cut: PART + the head up to LF at the cap: served, the rest kept" \
+    '01234' $'56789\nn' 0 'rc0:0123456789 rc1 PART=n DISC=0'
+cut1 "_cut: PART + the head up to LF at CAP + 1: refused, the rest kept" \
+    '012345' $'6789A\nn' 0 'rc0:↵ rc1 PART=n DISC=0'
+cut1 "_cut: the cap crossed inside BUF without LF: DISC, PART emptied" \
+    '0123456' '789A' 0 'rc1 PART= DISC=1'
+cut1 "_cut: a discard goes on over BUF without LF (nothing kept)" \
+    '' 'zzzzzzzzzzzzzzzzzzzz' 1 'rc1 PART= DISC=1'
+cut1 "_cut: the LF ends a discard (one marker), the next line served" \
+    '' $'zz\nok\n' 1 'rc0:↵ rc0:ok PART= DISC=0'
+cut1 "_cut: an empty line, a CR kept, LF as the last byte" \
+    '' $'\na\r\n' 0 'rc0: rc0:a␍ PART= DISC=0'
+__FVS_CAP=$CAP0
+kt_test_start "_cut in UTF-8 and C: the bytes kept (é, invalid bytes, an invalid lead byte before a backslash: a UTF-8 %% changes it), the same in both locales"
+r=''
+for loc in C.UTF-8 C; do
+    __FVS_PART='' __FVS_DISC=0 __FVS_BUF=$'\303\251\377x\n\303\251y\n\\\\\346\\\\\n'
+    ( LC_ALL=$loc; cutseq; printf '%s|' "$REPLY" ) > "$TMP/cut.loc" 2>/dev/null
+    r+="$(<"$TMP/cut.loc")"
+done
+w=$'rc0:\303\251\377x rc0:\303\251y rc0:\\\\\346\\\\ PART= DISC=0|'
+if [[ $r == "$w$w" ]]; then kt_test_pass ok; else kt_test_fail "got [$r]"; fi
+__FVS_BUF='' __FVS_PART=''
+
+kt_test_start "the split read over a pipe [NSPLIT 1]: two lines and a part in one read; the line comes from BUF, the part waits in PART across timeouts, its end and the next line come together; then the end"
 fv.serve._reset
-exec {sfd}< <(printf 'sync\tab'; sleep 0.3; printf 'cd\n'; sleep 0.2
-    printf 'y%.0s' {1..70}; sleep 0.3; printf 'z%.0s' {1..70}; sleep 0.3; printf 'w%.0s' {1..70}; sleep 0.2
-    printf '\nsync\tok\n')
-maxp=0 parts=0 n=0 rc=0 dkept=0
-: > "$TMP/slice.ev"
-while (( n++ < 2000 )); do
+__FVS_NSPLIT=1
+exec {sfd}< <(printf 'sync\ta\nsync\tb'; sleep 0.3; printf 'c\nsync\td\n')
+r='' n=0
+while (( n++ < 400 )); do
     fv.serve._take "$sfd" 0.05; rc=$?
-    (( ${#__FVS_PART} > maxp )) && maxp=${#__FVS_PART}
-    (( __FVS_DISC && ${#__FVS_PART} )) && dkept=$(( dkept + 1 ))
-    if (( rc == 2 )); then (( ${#__FVS_PART} )) && parts=$(( parts + 1 )); continue; fi
-    (( rc == 1 )) && break
-    fv.serve._line "$REPLY" >> "$TMP/slice.ev"
+    if (( rc == 2 )); then [[ $r == *"rc2[$__FVS_PART] " ]] || r+="rc2[$__FVS_PART] "; continue; fi
+    if (( rc == 1 )); then r+="rc1 eof=$__FVS_EOF buf=[$__FVS_BUF]"; break; fi
+    r+="rc$rc:$REPLY "
+    if [[ -n $__FVS_BUF ]]; then r+="buf[$__FVS_BUF] "; fi
 done
 exec {sfd}<&-
-mapfile -t ev < "$TMP/slice.ev"
-got=''; for l in "${ev[@]}"; do got+=${got:+|}${l//$T/⇥}; done
-if [[ $got == 'sync⇥abcd|error⇥2⇥line-too-long⇥more than 100 characters|sync⇥ok' ]] && (( maxp <= 100 && parts >= 1 && rc == 1 && dkept == 0 )); then
-    kt_test_pass "max PART $maxp, $parts partial reads kept"
-else kt_test_fail "got [$got] max PART $maxp partial reads $parts rc $rc kept while discarding $dkept"; fi
-__FVS_CAP=$CAP0
+__FVS_NSPLIT=$NS0
+r=${r//$T/⇥} r=${r//$'\n'/↵}
+if [[ $r == 'rc0:sync⇥a buf[sync⇥b] rc2[sync⇥b] rc0:sync⇥bc buf[sync⇥d↵] rc0:sync⇥d rc1 eof=1 buf=[]' ]]; then kt_test_pass "$r"; else kt_test_fail "$r"; fi
+
+kt_test_start "a file is never read split [NSPLIT 1]: a timed take reads up to the LF, nothing ahead (the fd's offset: the next line is still there)"
+fv.serve._reset
+__FVS_NSPLIT=1
+printf 'sync\tf1\nsync\tf2\n' > "$TMP/f12.cmds"
+exec {sfd}< "$TMP/f12.cmds"
+fv.serve._take "$sfd" 0.05; rc=$?
+IFS= read -r -u "$sfd" next || next='(none)'
+exec {sfd}<&-
+s="rc$rc:${REPLY//$T/⇥} buf=[$__FVS_BUF] next=${next//$T/⇥}"
+__FVS_NSPLIT=$NS0
+fv.serve._reset
+if [[ $s == 'rc0:sync⇥f1 buf=[] next=sync⇥f2' ]]; then kt_test_pass "$s"; else kt_test_fail "$s"; fi
+
+kt_test_start "fv.serve._poll takes the lines waiting in BUF while nothing waits in the pipe (no read -t 0 in their way)"
+fv.serve._reset
+IFD0=$__FVS_IFD
+exec {sfd}< <(sleep 0.5)
+__FVS_IFD=$sfd __FVS_BUF=$'sync\tx\nsync\ty\nsync\tz'
+fv.serve._poll
+s="qt=$__FVS_QT q=${__FVS_Q[0]//$T/⇥},${__FVS_Q[1]//$T/⇥} part=[${__FVS_PART//$T/⇥}] buf=[$__FVS_BUF] more=$__FVS_MORE"
+exec {sfd}<&-
+__FVS_IFD=$IFD0
+fv.serve._reset
+if [[ $s == 'qt=2 q=sync⇥x,sync⇥y part=[sync⇥z] buf=[] more=1' ]]; then kt_test_pass "$s"; else kt_test_fail "$s"; fi
 
 kt_test_start "the real cap: 65536 characters served, 65537 and 70000 refused once each, the next line served"
 { printf 'sync\t%065531d\n' 0; printf 'sync\t%065532d\n' 0; printf 'sync\t%070000d\n' 0; printf 'sync\tok\n'; } > "$TMP/big.cmds"
@@ -258,21 +394,25 @@ if [[ ${#FVSV_EV[@]} == 4 && ${FVSV_EV[0]} == "sync${T}$z" && $FVSV_OUT == *'|er
     kt_test_pass ok
 else kt_test_fail "n ${#FVSV_EV[@]} [${FVSV_OUT:65530:200}]"; fi
 
-kt_test_start "TIMEOUT 0 (read -t 0 reads nothing): nothing waiting yet -> rc 2, no end of input, no line; a waiting line is read; the end -> rc 1"
-fv.serve._reset
-exec {sfd}< <(sleep 0.4; printf 'sync\tlate\n')
-r='' n=0 early=0
-while (( n++ < 400 )); do
-    fv.serve._take "$sfd" 0; rc=$?
-    if (( rc == 2 )); then (( __FVS_EOF )) && break; early=$(( early + 1 )); sleep 0.02; continue; fi
-    r+="rc$rc:${REPLY//$T/⇥}"
-    break
+for ns in $NSL; do
+    __FVS_NSPLIT=$ns
+    kt_test_start "TIMEOUT 0 [NSPLIT $ns] (read -t 0 reads nothing): nothing waiting yet -> rc 2, no end of input, no line; a waiting line is read; the end -> rc 1"
+    fv.serve._reset
+    exec {sfd}< <(sleep 0.4; printf 'sync\tlate\n')
+    r='' n=0 early=0
+    while (( n++ < 400 )); do
+        fv.serve._take "$sfd" 0; rc=$?
+        if (( rc == 2 )); then (( __FVS_EOF )) && break; early=$(( early + 1 )); sleep 0.02; continue; fi
+        r+="rc$rc:${REPLY//$T/⇥}"
+        break
+    done
+    fv.serve._take "$sfd" 0; rc2=$?
+    while (( rc2 == 2 && n++ < 800 )); do sleep 0.02; fv.serve._take "$sfd" 0; rc2=$?; done
+    exec {sfd}<&-
+    r+=" then rc$rc2 eof=$__FVS_EOF seq=$__FVS_SEQ"
+    if [[ $r == 'rc0:sync⇥late then rc1 eof=1 seq=0' ]] && (( early >= 1 )); then kt_test_pass "$early empty polls; $r"; else kt_test_fail "early $early: $r"; fi
 done
-fv.serve._take "$sfd" 0; rc2=$?
-while (( rc2 == 2 && n++ < 800 )); do sleep 0.02; fv.serve._take "$sfd" 0; rc2=$?; done
-exec {sfd}<&-
-r+=" then rc$rc2 eof=$__FVS_EOF seq=$__FVS_SEQ"
-if [[ $r == 'rc0:sync⇥late then rc1 eof=1 seq=0' ]] && (( early >= 1 )); then kt_test_pass "$early empty polls; $r"; else kt_test_fail "early $early: $r"; fi
+__FVS_NSPLIT=$NS0
 
 kt_test_section "002: the injection corpus (§6.3, F-P5-2)"
 CORPUS=('$(touch PWNED)' '`touch PWNED`' 'a[$(touch PWNED)]' 'x;touch PWNED' 'x|touch PWNED' 'x&&touch PWNED'

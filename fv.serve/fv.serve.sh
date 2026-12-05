@@ -15,8 +15,10 @@ kk.unit fv.serve || return $__kk_unit_rc
 # server loop, coalescing; the injected input press type click), 5b-1
 # (modal views, P5-8: exec, close of the top modal, M3's refusals), 5b-2
 # (one-command dialogs, P5-9: dlg → answer, fv.dlg.run's host mode),
-# 5b-3 (the status line and the menu bar, Q3 (b): status, menubar) and
-# 5b-4 (bin/fvserve's side: --in / --out as IFD / OFD, P5-16's net).
+# 5b-3 (the status line and the menu bar, Q3 (b): status, menubar),
+# 5b-4 (bin/fvserve's side: --in / --out as IFD / OFD, P5-16's net) and
+# 5b-5 (the lifetime, P5-11: a failed write → exit 3, the signals'
+# handler, the stderr buffer, --fv-ctrl-c, `resize`, a terminal's key EOF).
 #
 # The wire (§1, README "The wire"): a line is fields joined by one TAB, ended
 # by LF; one CR before the LF dropped (so the last field cannot end in CR);
@@ -60,6 +62,10 @@ kk.uses fv.dlg || return
 # SEQ        the number of the last line read (comments and blanks too)
 # PART       the partial line kept between reads; DISC 1 while an over-long
 #            line is discarded up to its LF; EOF 1 after the end of input
+# BUF        what a split read gave past the line it ended (NSPLIT; empty
+#            whenever EOF is 1); NSPLIT 1 = a timed read of a pipe, socket
+#            or terminal does not stop at LF (bash < 5.3, fv.serve._take; set
+#            at load, a test may set 0 / 1)
 # QUIT       '' / quit / eof / error: the session ends (the hook unwinds
 #            every loop, fv.serve._end); RC its exit status
 # F          the fields of the line being run (unescaped)
@@ -92,8 +98,17 @@ kk.uses fv.dlg || return
 #            an arithmetic error right after the hello line (P5-16's net)
 # DONE       0 while fv.serve.main runs, 1 once it returned (fv.serve._net)
 # FOK[xVERB] the verbs that run inside a foreign loop (P5-15)
+# GONE       1 after a failed event write (5b-5): nothing more is written
+# SZ         "W H" the client was last told (hello, `resize`)
+# HELLO / BYE 1 once the hello / a bye line was written (the signal handler
+#            and the net write their bye only after a hello, never twice)
+# NSIG       the server's signal handlers run (fv.serve._out's retry); INW 1
+#            while an event write is under way; NFD the fd printf's own
+#            error message goes to (2; /dev/null while fv.serve.main runs)
 declare -g __FVS_PROTO=1 __FVS_CAP=65536 __FVS_OFD=1 __FVS_SEQ=0 __FVS_PART='' __FVS_DISC=0 __FVS_EOF=0
-declare -g __FVS_QUIT='' __FVS_RC=0 __FVS_BAD='' __FVS_NV=0
+declare -g __FVS_QUIT='' __FVS_RC=0 __FVS_BAD='' __FVS_NV=0 __FVS_GONE=0 __FVS_SZ=''
+declare -g __FVS_HELLO=0 __FVS_BYE=0 __FVS_NSIG=0 __FVS_INW=0 __FVS_NFD=2
+declare -g __FVS_BUF='' __FVS_NSPLIT=$(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 503 ))
 declare -g __FVS_IFD=0 __FVS_QH=0 __FVS_QT=0 __FVS_IH=0 __FVS_IT=0 __FVS_APP='' __FVS_MORE=0 __FVS_KGONE=0 __FVS_LAST=0
 declare -g __FVS_TA=0.05 __FVS_TQ=0.25 __FVS_QAFTER=2000000 __FVS_BUDGET=20000 __FVS_BLK=0 __FVS_HB=0 __FVS_QS=0
 declare -g __FVS_NOW=${__FVS_NOW-} __FVS_XCMD=${__FVS_XCMD-} __FVS_TARITH=${__FVS_TARITH-} __FVS_DONE=1
@@ -143,7 +158,8 @@ declare -gA __FVS_VAL=() __FVS_KB=()
 fv.serve._reset() {
     fv.serve._dropAll
     __FVS_PAR=() __FVS_KIDS=() __FVS_SHOWN=()
-    __FVS_SEQ=0 __FVS_PART='' __FVS_DISC=0 __FVS_EOF=0 __FVS_QUIT='' __FVS_RC=0 __FVS_BAD='' __FVS_NV=0
+    __FVS_SEQ=0 __FVS_PART='' __FVS_DISC=0 __FVS_EOF=0 __FVS_QUIT='' __FVS_RC=0 __FVS_BAD='' __FVS_NV=0 __FVS_GONE=0
+    __FVS_BUF='' __FVS_HELLO=0 __FVS_BYE=0 __FVS_INW=0
     __FVS_F=() __FVS_ID2V=() __FVS_V2ID=() __FVS_KIND=()
     __FVS_Q=() __FVS_QH=0 __FVS_QT=0 __FVS_INJ=() __FVS_IH=0 __FVS_IT=0 __FVS_STK=() __FVS_MORE=0 __FVS_KGONE=0
     __FVS_LAST=0 __FVS_BLK=0 __FVS_HB=0 __FVS_QS=0
@@ -165,22 +181,38 @@ fv.serve._esc() {
 
 # fv.serve._out FIELD... — one event line (the fields escaped), one printf
 # to __FVS_OFD (digits only: an unquoted target, bash 5.1's declare -f
-# prints >&"FD" as &> FD); its rc (a failed write: 5b-5's exit 3).
+# prints >&"FD" as &> FD); a `bye` line sets BYE. A write a trapped signal
+# interrupted (EINTR: bash's traps have no SA_RESTART but CHLD / WINCH; NSIG
+# counts the server's handlers) is retried — a line over PIPE_BUF cut after
+# a part was written then repeats that part (accepted: rare). A write that
+# fails with no signal seen (the client is gone; SIGPIPE ignored,
+# bin/fvserve) ends the session (P5-11): GONE, RC 3, one line on stderr
+# (bash's own message goes to NFD), every loop unwinds through the hook,
+# nothing more is written (no `bye`). INW 1 while a write is under way. rc 0.
 fv.serve._out() {
-    local __fvs_l='' __fvs_f
+    local __fvs_l='' __fvs_f __fvs_n
+    if (( __FVS_GONE )); then return 0; fi
+    if [ "${1-}" = bye ]; then __FVS_BYE=1; fi
     for __fvs_f; do
         if [[ -z $__fvs_f || $__fvs_f == *[\\$'\t\n']* ]]; then fv.serve._esc "$__fvs_f"; __fvs_f=$REPLY; fi
         __fvs_l+=${__fvs_l:+$'\t'}$__fvs_f
     done
-    printf '%s\n' "$__fvs_l" >&$__FVS_OFD
+    while :; do
+        __fvs_n=$__FVS_NSIG __FVS_INW=1
+        if printf '%s\n' "$__fvs_l" 2>&$__FVS_NFD >&$__FVS_OFD; then __FVS_INW=0; return 0; fi
+        __FVS_INW=0
+        if (( __fvs_n == __FVS_NSIG )); then break; fi
+    done
+    __FVS_GONE=1 __FVS_RC=3 __FVS_QUIT=${__FVS_QUIT:-gone}
+    fv.serve._say 'the event output is gone (a write failed)'
 }
 
 # fv.serve._err CODE DETAIL — `error SEQ CODE DETAIL` for the line being run
 # (§1.5); the caller cuts an echoed field to 64 characters.
 fv.serve._err() { fv.serve._out error "$__FVS_SEQ" "$1" "${2-}"; }
 
-# fv.serve._hello — the server's hello line (§1.4).
-fv.serve._hello() { fv.serve._out hello fvserve "$__FVS_PROTO" "$FV_SCREEN_W" "$FV_SCREEN_H"; }
+# fv.serve._hello — the server's hello line (§1.4); SZ = its W H, HELLO.
+fv.serve._hello() { __FVS_SZ="$FV_SCREEN_W $FV_SCREEN_H" __FVS_HELLO=1; fv.serve._out hello fvserve "$__FVS_PROTO" "$FV_SCREEN_W" "$FV_SCREEN_H"; }
 
 # ---- reading ---------------------------------------------------------------------
 # fv.serve._take FD [TIMEOUT] — one line from FD into REPLY (its CR kept;
@@ -191,9 +223,30 @@ fv.serve._hello() { fv.serve._out hello fvserve "$__FVS_PROTO" "$FV_SCREEN_W" "$
 # last line without LF before the end of input is a line. TIMEOUT 0 (`read
 # -t 0` reads nothing): rc 2 at once when nothing waits, else the read waits
 # 0.01 s.
+# A timed read on bash < 5.3 (NSPLIT 1) does not stop at LF: bash 5.1 / 5.2
+# check the timeout once more after the loop that read the delimiter (bash
+# 5.1.16 builtins/read.def:744 CHECK_ALRM, 5.2.21 :819 check_read_timeout),
+# so under load `read -t -n` returns 142 with the LF eaten (two lines run
+# together) or with all N characters (PART over the cap). 5.3 fixed it
+# (CHANGES, 5.3: "y. Fix for checking `read' builtin timeouts after we check
+# for having read the delimiter"). The split read is `-d '' -n 4096` into
+# BUF: LF is a plain byte, stored before any check (a NUL delimiter eaten so
+# is one NUL, which a field cannot hold anyway); not -N, whose buffered
+# reads (zreadn) keep bytes a timeout cuts off where `read -t 0` and the
+# next `read -n` do not see them. fv.serve._cut takes the line out of BUF,
+# the rest is the next call's (a line in BUF comes before EOF and before
+# TIMEOUT 0's check); EOF is set with BUF empty (an end of input is read
+# twice then: a pipe or a socket gives it again; a terminal wants a second
+# ^D). The split read waits its
+# TIMEOUT unless 4096 characters come: on 5.1 / 5.2 a timed read costs its
+# timeout. Only a pipe, a socket or a terminal is read so (where a read
+# waits for a writer and the timeout fires while the line comes); a file
+# is read at once and keeps `read -n`, which stops at the LF (nothing past
+# a `quit` is read: 007 checks the fd's offset; a split read reads ahead).
 fv.serve._take() {
     local __fvs_l __fvs_rc __fvs_n
     local -a __fvs_t=()
+    if [[ -n $__FVS_BUF ]] && fv.serve._cut; then return 0; fi
     if (( __FVS_EOF )); then return 1; fi
     if [[ -n ${2-} ]]; then
         __fvs_t=(-t "$2")
@@ -202,11 +255,27 @@ fv.serve._take() {
             __fvs_t=(-t 0.01)
         fi
     fi
+    if (( __FVS_NSPLIT && ${#__fvs_t[@]} )) && [[ -p /dev/fd/$1 || -S /dev/fd/$1 || -t $1 ]]; then
+        while :; do
+            __fvs_rc=0
+            IFS= read -r "${__fvs_t[@]}" -d '' -n 4096 -u "$1" __FVS_BUF || __fvs_rc=$?
+            if fv.serve._cut; then return 0; fi
+            if (( __fvs_rc > 128 )); then return 2; fi
+            if (( ! __fvs_rc )); then continue; fi
+            __FVS_EOF=1
+            if (( __FVS_DISC )); then __FVS_DISC=0 REPLY=$'\n'; return 0; fi
+            if [[ -z $__FVS_PART ]]; then return 1; fi
+            REPLY=$__FVS_PART __FVS_PART=''
+            return 0
+        done
+    fi
     while :; do
         __fvs_n=$(( __FVS_CAP + 1 - ${#__FVS_PART} )) __fvs_l='' __fvs_rc=0
         IFS= read -r "${__fvs_t[@]}" -n "$__fvs_n" -u "$1" __fvs_l || __fvs_rc=$?
         if (( __fvs_rc > 128 )); then
-            if (( ! __FVS_DISC )); then __FVS_PART+=$__fvs_l; fi
+            # (all N characters and a timeout: bash 5.1 / 5.2, see above)
+            if (( ${#__fvs_l} == __fvs_n )); then __FVS_DISC=1 __FVS_PART=''
+            elif (( ! __FVS_DISC )); then __FVS_PART+=$__fvs_l; fi
             return 2
         fi
         if (( __fvs_rc == 0 && ${#__fvs_l} == __fvs_n )); then __FVS_DISC=1 __FVS_PART=''; continue; fi
@@ -217,6 +286,37 @@ fv.serve._take() {
         REPLY=$__fvs_l
         return 0
     done
+}
+
+# fv.serve._cut — BUF (a split read's text) cut at its first LF: the line,
+# PART before it, in REPLY ("\n" when it is over the cap or DISC was on: DISC
+# ends), the rest left in BUF, rc 0. No LF: BUF joins PART (over the cap:
+# DISC, PART emptied) or the discard, BUF emptied, rc 1. The cap counts in
+# the caller's locale (characters), the cut is fv.serve._lf's.
+fv.serve._cut() {
+    local __fvs_l
+    if fv.serve._lf; then
+        __fvs_l=$__FVS_PART$REPLY __FVS_PART=''
+        if (( __FVS_DISC || ${#__fvs_l} > __FVS_CAP )); then __FVS_DISC=0 REPLY=$'\n'; else REPLY=$__fvs_l; fi
+        return 0
+    fi
+    if (( ! __FVS_DISC )); then __FVS_PART+=$__FVS_BUF; fi
+    __FVS_BUF=''
+    if (( ${#__FVS_PART} > __FVS_CAP )); then __FVS_DISC=1 __FVS_PART=''; fi
+    return 1
+}
+
+# fv.serve._lf — BUF cut at its first LF: REPLY = the text before it, BUF =
+# the text after it, rc 0; no LF: rc 1, BUF kept. On bytes, in the C locale
+# (in UTF-8 `%%` turns an invalid lead byte before a backslash into another
+# character: Cygwin runtimes, 5.3.15; fv.serve._split's note); the head by
+# `%%`, the rest by offset (`#*LF` is quadratic in the line's length).
+fv.serve._lf() {
+    local LC_ALL=C
+    [[ $__FVS_BUF == *$'\n'* ]] || return 1
+    REPLY=${__FVS_BUF%%$'\n'*}
+    __FVS_BUF=${__FVS_BUF:${#REPLY}+1}
+    return 0
 }
 
 # fv.serve._unesc FIELD — REPLY = FIELD unescaped; rc 1 = a bad escape. The
@@ -402,7 +502,7 @@ fv.serve._cmd() {
                 if (( __fvs_x != __FVS_PROTO )); then
                     # a session error (§1.4, §1.5): `bye error`, exit 2 at the end
                     fv.serve._err version "server speaks $__FVS_PROTO"
-                    __FVS_QUIT=error __FVS_RC=2
+                    __FVS_QUIT=error; (( __FVS_GONE )) || __FVS_RC=2
                     return 0
                 fi
             fi
@@ -1270,7 +1370,8 @@ fv.serve._poll() {
             __fvs_b=0
             fv.serve._take "$__FVS_IFD" || __fvs_rc=$?
         else
-            read -r -t 0 -u "$__FVS_IFD" || break
+            # (a line may wait in BUF with nothing in the pipe)
+            [[ -n $__FVS_BUF ]] || read -r -t 0 -u "$__FVS_IFD" || break
             fv.serve._take "$__FVS_IFD" 0.01 || __fvs_rc=$?
         fi
         if (( __fvs_rc == 2 )); then __FVS_MORE=1; break; fi
@@ -1339,6 +1440,21 @@ fv.serve._settle() {
         fv.views._message "$__FVS_APP" evBroadcast cmCommandSetChanged '' || :
         FV_COMMANDSETCHANGED=0
     fi
+    fv.serve._rsz
+}
+
+# fv.serve._rsz — a resize (5b-5): a SIGWINCH not yet handled
+# (FV_VIDEO_RESIZED) re-lays the application now (fv.app's resize), so a
+# command sees the new desktop; a size the client was not told: `resize W H`.
+fv.serve._rsz() {
+    if (( FV_VIDEO_RESIZED )) && [[ -n $__FVS_APP ]]; then
+        fv.video.updateSize
+        fv.app._resize "$__FVS_APP" "$FV_SCREEN_W" "$FV_SCREEN_H"
+    fi
+    if [[ -n $__FVS_APP && "$FV_SCREEN_W $FV_SCREEN_H" != "$__FVS_SZ" ]]; then
+        __FVS_SZ="$FV_SCREEN_W $FV_SCREEN_H"
+        fv.serve._out resize "$FV_SCREEN_W" "$FV_SCREEN_H"
+    fi
     return 0
 }
 
@@ -1390,8 +1506,9 @@ fv.serve._end() {
 # while a runnable line is queued or MORE, TA while there was input in the
 # last QAFTER µs, else TQ. Once the key input ended (KGONE): evNothing,
 # after Idle; when nothing can run, a blocking read of stdin first. KGONE
-# is set by fv.keyboard's FV_KEY_EOF only: another failure of the event
-# source is a session error (`error 0 terminal`, `bye error`, rc 2). An
+# is set by fv.keyboard's FV_KEY_EOF only, headless: another failure of the
+# event source — a terminal's key EOF too (5b-5) — is a session error
+# (`error 0 terminal`, `bye error`, rc 2). After the event read: fv.serve._rsz. An
 # event handed out: fv.serve._got (the mark, the touched control); an
 # evCommand cmQuit in the server's loop: `command` now, evNothing (5b-3).
 fv.serve._getEvent() {
@@ -1448,9 +1565,10 @@ fv.serve._getEvent() {
     fi
     FV_KEY_EOF=0
     fv.app._progGetEvent "$1" "$__fvs_t" || __fvs_r=$?
-    if (( __fvs_r == 1 && FV_KEY_EOF )); then
+    fv.serve._rsz
+    if (( __fvs_r == 1 && FV_KEY_EOF )) && [ "${FV_APP_HEADLESS-}" = 1 ]; then
         # (the key input ended — fv.keyboard's flag —, not the session:
-        # TProgram latched it)
+        # TProgram latched it; a terminal's end is a session error, below)
         __FVS_KGONE=1 __FV_VW_EOF=0 __fvs_r=0
         fv.drivers.clearEvent
         FV_EV_WHAT=evNothing RESULT=evNothing
@@ -1458,7 +1576,7 @@ fv.serve._getEvent() {
         # (the event source failed, or the end latched by someone else: a
         # session error, §1.5)
         fv.serve._out error 0 terminal "the event source ended (rc $__fvs_r)"
-        __FVS_QUIT=error __FVS_RC=2
+        __FVS_QUIT=error; (( __FVS_GONE )) || __FVS_RC=2
         fv.serve._end
         return 1
     elif (( ! __fvs_r )) && ! [ "${FV_EV_WHAT:-evNothing}" = evNothing ]; then
@@ -1502,15 +1620,18 @@ fv.serve._register
 fv.serve._say() { printf 'fvserve: %s\n' "$1" >&2; }
 
 # fv.serve.main [--fv-headless] [--fv-size WxH] [--fv-out FILE]
-#     [--fv-keys FILE|&N] [--fv-idle ACTIVE,QUIET] — one session: the
+#     [--fv-keys FILE|&N] [--fv-idle ACTIVE,QUIET] [--fv-ctrl-c int|key]
+#     — one session: the
 # application (TServeApp; --fv-headless as fvdlg's: no terminal, the size
 # (80x24), the frames to FILE (/dev/null), the keys from FILE or the fd N
 # (none: the wait moves to stdin)), the hello line, the loop until `quit`,
 # stdin's end or a session error, the application closed, `bye REASON`
 # (quit / eof / error; a loop the application ended itself: quit). --fv-idle:
-# the read timeouts in seconds (0.05,0.25; each 0.01 or more). rc 0; 2 a
-# session error; 255 bad options or no terminal (one line on stderr).
-# DONE 0 while it runs (fv.serve._net). The terminal paths and signals: 5b-5.
+# the read timeouts in seconds (0.05,0.25; each 0.01 or more). --fv-ctrl-c
+# (Q5): Ctrl+C an interrupt (int, the default) or a `key` event (key). Not
+# headless: the stderr buffer (P4-6). rc 0; 2 a session error; 3 a failed
+# event write; 255 bad options or no terminal (one line on stderr). DONE 0
+# while it runs (fv.serve._net). The signals: bin/fvserve's traps (_sig).
 fv.serve.main() {
     local __fvs_r=0
     __FVS_DONE=0
@@ -1522,21 +1643,46 @@ fv.serve.main() {
 # fv.serve._net — P5-16's net: bin/fvserve's top-level line after
 # `fv.serve.main "$@"`. An arithmetic error anywhere in fv drops the rest
 # of main's line, so DONE stays 0: the terminal restored (fv.video's exit
-# path, as its traps), `error 0 internal` and `bye error` (SIGPIPE ignored,
-# a failed write ignored), exit 70. Main finished: rc its status.
+# path, as its traps), `error 0 internal` and `bye error` after a hello and
+# before any bye (SIGPIPE ignored, a failed write ignored), exit 70. Main
+# finished: rc its status.
 fv.serve._net() {
     local __fvs_r=$?
     if (( __FVS_DONE )); then return "$__fvs_r"; fi
     fv.video.doneVideo || :
+    fv.dlg._bufOff || :
     trap '' PIPE
-    { fv.serve._out error 0 internal 'an arithmetic error in fv' && fv.serve._out bye error; } 2>/dev/null || :
+    if (( __FVS_HELLO && ! __FVS_BYE )); then
+        { fv.serve._out error 0 internal 'an arithmetic error in fv' && fv.serve._out bye error; } 2>/dev/null || :
+    fi
     exit 70
 }
+
+# fv.serve._sig SIG N — bin/fvserve's INT / TERM / HUP handler (P5-11,
+# §6.1): the terminal restored (when the UI is up fv.video's handler has
+# done it and runs this one as the caller's), the stderr buffer replayed,
+# `bye signal` after a hello and before any bye (none when stdout is gone,
+# nor when the signal broke into an event write: the client is not
+# reading, a bye would block), then the process dies of SIG (status 128 +
+# N), as fv.video's handler does.
+fv.serve._sig() {
+    __FVS_NSIG=$(( __FVS_NSIG + 1 ))
+    fv.video.doneVideo || :
+    fv.dlg._bufOff || :
+    if (( __FVS_HELLO && ! __FVS_BYE && ! __FVS_INW )); then { fv.serve._out bye signal; } 2>/dev/null; fi
+    trap - EXIT "$1"
+    kill -"$1" "$BASHPID"
+    exit "$(( 128 + $2 ))"
+}
+
+# fv.serve._ctrlc — the INT trap of --fv-ctrl-c key: kbCtrlC injected (NSIG
+# counted: an event write the signal broke into is retried).
+fv.serve._ctrlc() { __FVS_NSIG=$(( __FVS_NSIG + 1 )); fv.serve._inject kbCtrlC; }
 
 # fv.serve._main — fv.serve.main's body.
 fv.serve._main() {
     local __fvs_hl=0 __fvs_kfd='' __fvs_ofd='' __fvs_x __fvs_y __fvs_t __fvs_sz __fvs_id __fvs_i __fvs_f
-    local -A __fvs_o=([size]=80x24 [out]=/dev/null [keys]=/dev/null [idle]='0.05,0.25')
+    local -A __fvs_o=([size]=80x24 [out]=/dev/null [keys]=/dev/null [idle]='0.05,0.25' [ctrl-c]=int)
     local FV_APP_HEADLESS=${FV_APP_HEADLESS-} FV_SCREEN_W=$FV_SCREEN_W FV_SCREEN_H=$FV_SCREEN_H
     local FV_VIDEO_OUT_FD=${FV_VIDEO_OUT_FD-} FV_KEY_FD=${FV_KEY_FD-}
     while (( $# )); do
@@ -1548,6 +1694,7 @@ fv.serve._main() {
         shift 2
     done
     if [[ -z $__FVS_OFD || $__FVS_OFD == *[!0123456789]* ]]; then fv.serve._say "the event fd '$__FVS_OFD' is not a number"; return 255; fi
+    if ! [ "${__fvs_o[ctrl-c]}" = int ] && ! [ "${__fvs_o[ctrl-c]}" = key ]; then fv.serve._say "--fv-ctrl-c must be int or key (got '${__fvs_o[ctrl-c]}')"; return 255; fi
     __fvs_sz=${__fvs_o[size]} __fvs_id=${__fvs_o[idle]}
     __fvs_x=${__fvs_sz%%x*} __fvs_y=${__fvs_sz#*x}
     if [[ $__fvs_sz != *x* ]] || ! fv.serve._num __fvs_x "$__fvs_x" 1 1000 W || ! fv.serve._num __fvs_y "$__fvs_y" 1 1000 H; then
@@ -1592,8 +1739,23 @@ fv.serve._main() {
     fv.serve._now
     __FVS_LAST=$REPLY
     if [[ -z ${__FV_VW_IMPL[TServeApp.GetEvent]-} ]]; then fv.serve._register; fi
+    # (printf's own message for a failed event write: fv.serve._out says its own)
+    { exec {__FVS_NFD}>/dev/null; } 2>/dev/null || __FVS_NFD=2
+    # (P4-6: the server's own stderr, when it is the terminal, held while the
+    # UI is up and replayed after the restore — fv.dlg's buffer, its EXIT trap)
+    if ! [ "$FV_APP_HEADLESS" = 1 ]; then fv.dlg._bufOn; fi
     if fv.views._newReserved '' fvsapp TServeApp; then
         __FVS_APP=$RESULT __FVS_STK=("$RESULT")
+        if [ "${__fvs_o[ctrl-c]}" = key ] && [[ -n ${FV_TTY_FD-} ]]; then
+            # (Q5 (c): Ctrl+C a key — the tty's signal keys off until the
+            # restore's stty, 0x03 read as kbCtrlC; a SIGINT anyway (the
+            # Cygwin-family ptys send one for 0x03 whatever the termios:
+            # probed) injected as kbCtrlC until doneVideo puts the caller's
+            # INT trap back; the kitty report raises none)
+            stty -isig >/dev/null 2>&1 <&$FV_TTY_FD || :   # fork: --fv-ctrl-c key, once
+            trap fv.serve._ctrlc INT
+            __FV_KB_ISIG=0
+        fi
         fv.serve._hello
         if [ "$__FVS_TARITH" = 1 ]; then __fvs_t=$(( 1 / 0 )); fi   # (the test hook)
         fv.views._virt "$__FVS_APP" Run || :
@@ -1605,6 +1767,8 @@ fv.serve._main() {
         __FVS_QUIT=error __FVS_RC=255
         fv.serve._say "no terminal (${FV_TTY:-/dev/tty})"
     fi
+    fv.dlg._bufOff
+    if (( __FVS_NFD != 2 )); then exec {__FVS_NFD}>&-; __FVS_NFD=2; fi
     __FVS_APP='' __FVS_STK=()
     if [[ -n $__fvs_kfd ]]; then exec {__fvs_kfd}<&- {__fvs_ofd}>&-; fi
     return "$__FVS_RC"

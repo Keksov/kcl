@@ -212,3 +212,87 @@ fvsv_status() {
     if [ "$1" = on ]; then __FV_VW_IMPL[TServeApp.InitStatusLine]=fv.app._progInitStatusLine
     else __FV_VW_IMPL[TServeApp.InitStatusLine]=fv.serve._noStatus; fi
 }
+
+# The pty (5b-5, 006 / 010): fv.video's fvv_pty.sh (util-linux script(1);
+# the cases run bin/fvserve on the pty, never on this terminal):
+#   fvsv_pty_init         fvv_pty sourced, FVP_ROOT; rc 1 with FVP_WHY
+#                         ("ENV: …") where there is no util-linux script(1)
+#   fvsv_pty_case NAME BODY  fvp_case with FVSV_PTY_PRE before BODY and the
+#                         wrapper's tail after the child: the server's end
+#                         awaited when BODY wrote its pid to spid (10 s; the
+#                         time to t_gone), then the wrapper's process group
+#                         empty (5 s; what is left named in the file surv —
+#                         the readers and watchdogs of the Windows runtimes
+#                         too); fvp_run's survivor check also reaps spid
+#                         (named rpidS)
+#   fvsv_pty_run NAME ACT...  fvp_run without the runner's stderr fd
+#   fvsv_pty_ok NAME [ALT]  rc 0 when fvp_restored NAME ALT and surv is
+#                         empty; else REPLY says what is wrong
+# In BODY (FVSV_PTY_PRE): FV_TTY / FV_APP_HEADLESS unset, F = bin/fvserve,
+# B = this bash; fvsv_held LINE...
+# writes LINE... then holds the server's stdin until the server ($$ after
+# an exec) is gone, writing `quit` once the file q exists (60 s at most).
+fvsv_pty_init() {
+    source "$FVSV_TESTS_DIR/../../fv.video/tests/fvv_pty.sh"
+    FVP_ROOT=${FVSV_PTY_DIR:-$FVW_TMP/pty}   # (FVSV_PTY_DIR: a folder kept for a look)
+    mkdir -p "$FVP_ROOT"
+    fvp_detect
+}
+FVSV_PTY_PRE='unset FV_TTY FV_APP_HEADLESS
+F=$(cd "${FVP_KB%/*}" && pwd)/bin/fvserve B=$BASH
+fvsv_held() {
+    local i
+    printf "%s\n" "$@"
+    for (( i = 0; i < 600; i++ )); do
+        kill -0 "$$" 2>/dev/null || return 0
+        if [[ -e $D/q ]]; then printf "quit\n"; return 0; fi
+        sleep 0.1
+    done
+}
+'
+fvsv_pty_case() {
+    local d=$FVP_ROOT/$1 w
+    fvp_case "$1" "FVP_KB='$FVP_KBOOL'
+$FVSV_PTY_PRE
+$2"
+    w=$(<"$d/wrap.sh")
+    [[ $w == *"printf '%s' \"\$?\" > rc"* ]] || { printf 'fvsv_pty_case: wrap.sh has no rc line to patch\n' >&2; return 1; }
+    w=${w/'printf '\''%s'\'' "$?" > rc'/'printf '\''%s'\'' "$?" > rc
+if [[ -s spid ]]; then cp spid rpidS; n=0; while kill -0 "$(<spid)" 2>/dev/null && (( n++ < 200 )); do sleep 0.05; done; printf "%s" "$EPOCHREALTIME" > t_gone; fi
+# (psln LINE: pid ppid pgid rest of a ps line; the Cygwin-family ps puts a
+# status letter I / S / O first for a process waiting on a tty: dropped)
+psln() {
+    local a
+    read -r a pid ppid pgid rest <<< "$1"
+    if [[ $a == [[:alpha:]] ]]; then return 0; fi
+    rest="$pgid $rest" pgid=$ppid ppid=$pid pid=$a
+    rest=${rest% }
+}
+procs() {
+    local pid ppid pgid rest g=$1 l
+    case $OSTYPE in
+        cygwin*|msys*) ps > ps.tmp 2>/dev/null ;;
+        *) ps -e -o pid= -o ppid= -o pgid= -o args= > ps.tmp 2>/dev/null ;;
+    esac
+    while IFS= read -r l; do
+        psln "$l"
+        [[ $pid == "$$" || $pid == PID || $pgid != "$g" ]] && continue
+        [[ $rest == */ps || $rest == "ps "* ]] && continue
+        printf "%s %s\n" "$pid" "$rest"
+    done < ps.tmp
+}
+PG=""
+procs x > /dev/null
+while IFS= read -r l; do psln "$l"; if [[ $pid == "$$" ]]; then PG=$pgid; fi; done < ps.tmp
+n=0
+while [[ -n $PG ]] && (( n++ < 50 )); do procs "$PG" > surv; [[ -s surv ]] || break; sleep 0.1; done'}
+    printf '%s\n' "$w" > "$d/wrap.sh"
+}
+fvsv_pty_run() { fvp_run "$@" {FVW_ERRFD}>&-; }
+fvsv_pty_ok() {
+    local bad=''
+    fvp_restored "$1" "${2:-1}" || bad=$REPLY
+    if [[ -s $FVP_ROOT/$1/surv ]]; then bad+=" left:[$(<"$FVP_ROOT/$1/surv")]"; fi
+    REPLY=$bad
+    [[ -z $bad ]]
+}
