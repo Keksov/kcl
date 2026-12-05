@@ -117,6 +117,9 @@ KCL_UNITS=(
     # fv.dialogs (P4); readonly: its FV_DLG_* exit codes are assigned once
     # per process)
     "fv.dlg||readonly|"
+    # (fv.serve: the fv protocol utility, face B (P5, in progress); on
+    # fv.dlg; no readonly globals)
+    "fv.serve|||"
 )
 
 # kclt_row ROW — split a row into KU (unit), KNS (namespaces), KFL (flags),

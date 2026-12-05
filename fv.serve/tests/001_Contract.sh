@@ -1,0 +1,190 @@
+#!/usr/bin/env bash
+# 001_Contract.sh - fv.serve follows the kcl contract (kcl README §1) and the
+# 5a-1 rules of the design (P5_DESIGN.md §6.3, §8.1 row 001): the source
+# parses; the API of the stage (the wire, the id table, the number guard,
+# hello / sync / quit) and fv.dlg's closure loaded by name; the state's
+# defaults and the range table of §6.3; the unit loads under set -eu (twice;
+# by name); the main path (the in-process driver over a command file, the id
+# table, the number guard) under set -eu; a re-source and `kk.unit --forget
+# fv.serve` + a re-source keep it working; a failing check returns under set
+# -e; nothing on stdout but event lines (and nothing at all from the load);
+# no stray globals or functions; fork-free: PATH='' over the main path and the
+# static scan (no forking construct on any code line); the safety scan (no
+# eval, no here-string, no printf format from a variable, every unset is
+# `unset -v '…'`); the frame names §4.5's loop detection relies on (5a-2)
+# exist.
+
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fvserve_testlib.sh"
+fvsv_init "$(basename "$0" .sh)" "$@"
+
+UNIT="$(cd "$FVSV_TESTS_DIR/.." && pwd)/fv.serve.sh"
+KBOOL="$(cd "$FVSV_TESTS_DIR/../../.." && pwd)/kbool.sh"
+TMP=$FVW_TMP
+T=$'\t'
+{
+    printf 'hello\nhello\t1\n# a comment\n\nsync\ta\\tb\\\\c\\nd\nsync\t\\-\nsync\tcr\r\n'
+    printf 'bogus\nsync\tbad\\q\nsync\t1\t2\nhello\t-5\n'
+    printf '%070000d\n' 0
+    printf 'quit\nsync\tafter\n'
+} > "$TMP/main.cmds"
+WANT_MAIN="hello${T}fvserve${T}1${T}80${T}24
+hello${T}fvserve${T}1${T}80${T}24
+sync${T}a\\tb\\\\c\\nd
+sync${T}\\-
+sync${T}cr
+error${T}8${T}unknown-command${T}bogus
+error${T}9${T}bad-escape${T}bad\\\\q
+error${T}10${T}bad-args${T}sync takes at most 1 fields (got 2)
+error${T}11${T}bad-number${T}VERSION -5 not in 1..999999
+error${T}12${T}line-too-long${T}more than 65536 characters"
+
+kt_test_section "001: the kcl contract"
+
+kt_test_start "the unit source parses"
+if err="$(bash -n "$UNIT" 2>&1)"; then kt_test_pass "bash -n clean"; else kt_test_fail "bash -n: $err"; fi
+
+kt_test_start "the API of 5a-1, fv.dlg's closure loaded (fv.dlg, fv.app, fv.dialogs)"
+miss=''
+for f in fv.serve._reset fv.serve._esc fv.serve._out fv.serve._err fv.serve._hello fv.serve._take fv.serve._unesc \
+    fv.serve._split fv.serve._line fv.serve._feed fv.serve._idok fv.serve._keyok fv.serve._cmdok fv.serve._num \
+    fv.serve._numf fv.serve._idNew fv.serve._id fv.serve._idFree fv.serve._nf fv.serve._cmd \
+    fv.dlg.run TApplication.new TDialog.new; do
+    declare -F "$f" >/dev/null || miss+=" $f"
+done
+if [[ -z $miss ]]; then kt_test_pass ok; else kt_test_fail "missing:$miss"; fi
+
+kt_test_start "the state's defaults: protocol 1, the cap 65536 (M1), events on fd 1, the id tables associative"
+s="$__FVS_PROTO $__FVS_CAP $__FVS_OFD $__FVS_SEQ [$__FVS_PART] $__FVS_DISC $__FVS_EOF [$__FVS_QUIT] $__FVS_RC ${__FVS_ID2V@a}${__FVS_V2ID@a}${__FVS_KIND@a}${__FVS_RANGE@a} ${__FVS_F@a}"
+if [[ $s == '1 65536 1 0 [] 0 0 [] 0 AAAA a' ]]; then kt_test_pass "$s"; else kt_test_fail "$s"; fi
+
+kt_test_start "the range table holds §6.3's rows (no range starts at 0 where fv divides: W, H, MAXLEN)"
+want='click.x=0 FV_SCREEN_W-1;click.y=0 FV_SCREEN_H-1;ctl.h=1 99;ctl.w=1 999;ctl.x=0 998;ctl.y=0 998;flags=0 15;index=0 999999;maxlen=1 65535;version=1 999999;win.h=3 FV_SCREEN_H;win.w=4 FV_SCREEN_W;win.x=0 FV_SCREEN_W-1;win.y=0 FV_SCREEN_H-1;'
+got=''
+while IFS= read -r k; do got+="$k=${__FVS_RANGE[$k]};"; done < <(printf '%s\n' "${!__FVS_RANGE[@]}" | LC_ALL=C sort)
+if [[ $got == "$want" ]]; then kt_test_pass ok; else kt_test_fail "got [$got]"; fi
+
+expect_clean() {
+    local out rc err
+    kt_test_start "$1"
+    out="$(bash -c "set -eu
+$2
+printf OK" 2>"$TMP/setu.err")"; rc=$?
+    err="$(<"$TMP/setu.err")"
+    if [[ $rc -eq 0 && $out == OK && -z $err ]]; then kt_test_pass "clean under set -eu"; else kt_test_fail "rc=$rc out='$out' stderr='$err'"; fi
+}
+# the main path: the driver over a command file (every kind of line of 5a-1),
+# the id table, the number guard, refusals in if
+MAIN="
+fv.serve._reset
+fv.serve._feed 0 < '$TMP/main.cmds' > '$TMP/main.ev'
+[[ \$__FVS_QUIT == quit && \$__FVS_SEQ == 13 ]]
+fv.serve._reset
+fv.serve._idNew a1 dialog
+[[ \$REPLY == __fvs_1 ]]
+fv.serve._id a1
+fv.serve._idFree a1
+if fv.serve._id a1 > /dev/null; then exit 9; fi
+fv.serve._numf x 5 ctl.x X
+if fv.serve._numf x -1 ctl.x X; then exit 9; fi
+fv.serve._split 'a\\tb'
+if fv.serve._split 'a\\qb'; then exit 9; fi
+fv.serve._keyok kbF5
+fv.serve._cmdok cmOK"
+
+expect_clean "the unit loads under set -eu" "export KBOOL_IMAGE=off; source '$UNIT'"
+expect_clean "loading it twice under set -eu is a no-op" "export KBOOL_IMAGE=off; source '$UNIT'; source '$UNIT'"
+expect_clean "kk.uses fv.serve by name under set -eu (fv.dlg with it)" \
+    "export KBOOL_IMAGE=off; source '$KBOOL'; kk.uses fv.serve; declare -F fv.serve._feed >/dev/null; declare -F fv.dlg.run >/dev/null"
+expect_clean "the main path under set -eu" "export KBOOL_IMAGE=off; source '$UNIT'
+$MAIN"
+
+kt_test_start "the main path's events (every line kind of 5a-1; nothing after quit)"
+ev="$(<"$TMP/main.ev")"
+if [[ $ev == "$WANT_MAIN" ]]; then kt_test_pass ok; else kt_test_fail "got [${ev//$T/⇥}]"; fi
+
+expect_clean "a re-source and kk.unit --forget + re-source keep it working" "export KBOOL_IMAGE=off
+source '$UNIT'
+source '$UNIT'
+kk.unit --forget fv.serve
+source '$UNIT'
+[[ \$__FVS_CAP == 65536 && \$__FVS_PROTO == 1 ]]
+$MAIN"
+
+kt_test_start "a failing check returns to the caller under set -e"
+out="$(bash -c "set -e
+export KBOOL_IMAGE=off
+source '$UNIT'
+if fv.serve._numf x abc win.w W; then echo got; else echo none\$?; fi
+fv.serve._id 'no id' > /dev/null || echo rc\$?
+echo end" 2>&1)"
+if [[ $out == $'none1\nrc1\nend' ]]; then kt_test_pass ok; else kt_test_fail "out='$out'"; fi
+
+kt_test_start "nothing on stdout from the load; only event lines from the driver (also inside \$( ))"
+out="$(bash -c "
+export KBOOL_IMAGE=off
+x=\$(source '$UNIT')
+source '$UNIT'
+fv.serve._reset
+y=\$(fv.serve._feed 0 < '$TMP/main.cmds')
+printf '[%s]' \"\$x\"
+printf '%s\n' \"\$y\" | while IFS= read -r l; do case \${l%%\$'\t'*} in hello|sync|error) ;; *) printf 'stray [%s]' \"\$l\" ;; esac; done" 2>&1)"
+if [[ $out == '[]' ]]; then kt_test_pass ok; else kt_test_fail "out='$out'"; fi
+
+kt_test_start "loading and using the unit leaves only its names behind (__FVS_*, fv.serve.*)"
+out="$(bash -c "
+export LC_ALL=C.UTF-8 KBOOL_IMAGE=off
+source '$KBOOL'
+kk.uses fv.dlg
+compgen -v | LC_ALL=C sort > '$TMP/v0'
+compgen -A function | LC_ALL=C sort > '$TMP/f0'
+source '$UNIT'
+$MAIN
+compgen -v | LC_ALL=C sort > '$TMP/v1'
+compgen -A function | LC_ALL=C sort > '$TMP/f1'
+" 2>&1)"
+newv="$(comm -13 "$TMP/v0" "$TMP/v1" | grep -vE '^(__FVS_[A-Z0-9]+|REPLY|x|KK_UNIT_DIR|__kk_[a-z_]+|__KK_SITE_[A-Z0-9]+)$' | tr '\n' ' ')"
+newf="$(comm -13 "$TMP/f0" "$TMP/f1" | grep -vE '^fv\.serve\..*$' | tr '\n' ' ')"
+if [[ -z $out && -z $newv && -z $newf ]]; then kt_test_pass ok; else kt_test_fail "stray vars: [$newv] functions: [$newf] output: [$out]"; fi
+
+kt_test_section "001: fork-free"
+kt_test_start "PATH='': the main path, no external command"
+out="$(bash -c "
+export KBOOL_IMAGE=off
+source '$UNIT'
+PATH=''
+$MAIN
+printf done" 2>&1)"
+if [[ $out == done ]]; then kt_test_pass ok; else kt_test_fail "out='$out'"; fi
+
+kt_test_start "the static scan: no forking construct on a code line of fv.serve.sh"
+bad='' n=0 fn=''
+while IFS= read -r l || [[ -n $l ]]; do
+    n=$(( n + 1 ))
+    if [[ $l =~ ^([A-Za-z_][A-Za-z0-9_.]*)\(\)\ \{ ]]; then fn=${BASH_REMATCH[1]}; fi
+    if fvw_forks "$l"; then bad+=" $n(${fn:-file}):[$l]"; fi
+done < "$UNIT"
+if [[ -z $bad ]] && (( n > 200 )); then kt_test_pass "$n lines clean"; else kt_test_fail "${bad:-only $n lines}"; fi
+
+kt_test_section "001: the safety rules (§6.3)"
+kt_test_start "the safety scan: no eval, no here-string (64 KiB hangs the Windows runtimes), no printf format from a variable, every unset is \`unset -v '…'\` (never \"A[\$k]\")"
+bad='' n=0
+while IFS= read -r l || [[ -n $l ]]; do
+    n=$(( n + 1 ))
+    [[ $l =~ ^[[:space:]]*(#|$) ]] && continue
+    l=${l%%[[:space:]]#*}
+    if [[ $l =~ (^|[^A-Za-z0-9_.])eval([^A-Za-z0-9_]|$) ]]; then bad+=" eval@$n"; fi
+    if [[ $l == *'<<<'* ]]; then bad+=" here-string@$n"; fi
+    if [[ $l =~ printf[[:space:]]+(-v[[:space:]]+[^[:space:]]+[[:space:]]+)?[^\'[:space:]] ]]; then bad+=" printf@$n"; fi
+    if [[ $l =~ (^|[^A-Za-z0-9_.])unset([[:space:]]|$) && ! $l =~ (^|[^A-Za-z0-9_.])unset\ -v\ \'[^\']*\'(\ \'[^\']*\')*\;?\ *(fi)?$ ]]; then bad+=" unset@$n"; fi
+done < "$UNIT"
+if [[ -z $bad ]]; then kt_test_pass "$n lines"; else kt_test_fail "$bad"; fi
+
+kt_test_start "the frame names §4.5's loop detection reads (5a-2) exist"
+miss=''
+for f in fv.views._groupExecute fv.menus._mvExecute fv.views.dragView fv.views._dragNext fv.views.mouseEvent \
+    fv.views._track fv.views._trackDrain fv.app._getEvent fv.views._virt kk._exec; do
+    declare -F "$f" >/dev/null || miss+=" $f"
+done
+if [[ -z $miss ]]; then kt_test_pass ok; else kt_test_fail "missing:$miss"; fi
+
+kt_test_log "001_Contract.sh completed"
