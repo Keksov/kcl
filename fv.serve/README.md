@@ -7,11 +7,12 @@ stdout, the UI on the terminal — so that a program in any language (a
 bash script, python) can drive Free Vision's dialogs. The command will be
 `bin/fvserve`.
 
-**Status: P5 stage 5b-1** — the wire (below), the id table, the number
+**Status: P5 stage 5b-2** — the wire (below), the id table, the number
 guard, `hello` / `sync` / `quit`, the event loop (`fv.serve.main`,
 "The loop" below), the commands that build views ("The views" below),
-the events with the injected input ("The events" below) and modal views
-("Modal views" below).
+the events with the injected input ("The events" below), modal views
+("Modal views" below) and one-command dialogs ("One-command dialogs"
+below).
 Not usable yet: the command `bin/fvserve` (5b-4) comes later.
 The unit loads `fv.dlg` (and with it `fv.app`,
 `fv.dialogs`).
@@ -88,6 +89,7 @@ later protocol 1 server added gets `bad-args` from an older server.
 | `window` `dialog` `text` `label` `input` `button` `check` `radio` `list` `items` `set` `get` `getall` `title` `enable` `focus` `show` `hide` `close` `dump` | | "The views" below |
 | `press` `type` `click` | | "The events" below |
 | `exec` | | "Modal views" below |
+| `dlg` | | "One-command dialogs" below |
 
 The server's first line is the hello line, its last `bye⇥REASON`.
 
@@ -242,6 +244,53 @@ then `refused`).
 * `quit` and stdin's end: every running `exec` writes its
   `result⇥DLG⇥cmCancel⇥…`, the innermost first, then `bye`.
 
+## One-command dialogs
+
+`dlg⇥ID⇥ARG⇥…` runs `fv.dlg.run ARG…` in the server's application
+(P5_DESIGN.md P5-9; fv.dlg's host mode — [fv.dlg's README](../fv.dlg/README.md)
+has the flags): a message box, yes / no, an input or password box, a
+menu, a checklist, a radiolist, a text file, an infobox, with fvdlg's
+argv. When it ends: `answer⇥ID⇥RC⇥TEXT⇥TAG⇥…` — fv.dlg's status (0 OK /
+Yes, 1 Cancel / No, 255 Esc, the close icon, the end of input, a
+refusal), its `RESULT` (the input
+text, a menu's tag, a checklist's answer in its output form; empty for 1
+/ 255 and the boxes) and a list's chosen tags, one field each
+(`FV_DLG_TAGS`). Example — a menu, Down, Enter:
+
+```
+dlg⇥pick⇥--menu⇥Pick⇥0⇥0⇥0⇥a⇥Apple⇥b⇥Banana
+press⇥kbDown⇥kbEnter
+                         → answer⇥pick⇥0⇥b⇥b
+```
+
+* **ARG… are fvdlg's words, passed as they are** (an empty field `\-` is an
+  empty word; nothing is evaluated): fv.dlg's parser decides what is an
+  option and what is text. The server parses them first with that parser,
+  so these never get to the screen: a malformed call and `--help` /
+  `--version` → `error⇥SEQ⇥bad-args⇥…` (fv.dlg's words); `--gauge` →
+  `refused` (the server's loop reads no percentages); `--stdout`,
+  `--stderr`, `--output-fd` → `refused` (the result is the answer line;
+  stdout is the protocol's); the terminal's options (`--fv-headless`,
+  `--fv-keys`, `--fv-size`, `--fv-out`, `--fv-times`, `--fv-screen`,
+  `--fv-mouse`, `--fv-ascii` / `--ascii-lines`) → `refused` (they are the
+  server's). Without an application (the in-process driver): `refused no
+  desktop`.
+* **ID** is checked and taken as a view's id while the dialog runs (`bad-id`,
+  `id-in-use`) and free again after its answer; it names no view.
+* fv.dlg's own refusals after that (a textbox's file missing or binary, a
+  desktop too small for the dialog): `answer⇥ID⇥255⇥\-`, fv.dlg's line on
+  the server's stderr.
+* **While it runs** the dialog's loop is foreign (P5-15, "The loop"):
+  `press type click get getall dump sync hello quit` run inside it (keys
+  go to the dialog), any other line — a second `dlg` too — waits,
+  `blocked⇥SEQ⇥VERB⇥modal`, and runs after the answer. No `key` / `command`
+  / `click` events come from the dialog. A `dlg` from inside an `exec`'d
+  dialog runs on top of it; the `exec` goes on after the answer.
+* `quit` / stdin's end while it runs: `answer⇥ID⇥255⇥\-` first, then every
+  running `exec`'s `result`, then `bye`.
+* An infobox answers at once (0) and stays on the desktop until the next
+  `dlg` (fv.dlg's host rule).
+
 ## The loop
 
 `fv.serve.main [--fv-headless] [--fv-size WxH] [--fv-out FILE]
@@ -303,6 +352,10 @@ injected input's checks),
 stdin's end inside nested execs, the critic's probes as golden outputs,
 an exec's frames; the foreign-loop rule with a menu box, a drag by keys,
 mouse tracking with a held button and a handler's modal),
+`tests/014_Dlg.sh` (`dlg`: each fv.dlg widget driven by `press` /
+`type`, the `answer` fields, the refusals, ARGV as data, the foreign
+loop, a `dlg` while a `dlg` runs, quit / stdin's end, a `dlg` inside an
+`exec`; the design's row 005b: the runner takes `NNN_*.sh` only),
 `tests/007_Loop.sh` (the loop: ordering, quiescence, quit / stdin's end,
 the server's loop depths, a blocked line over many wakes, partial lines, a
 flood, the adaptive timeout), `tests/012_Budget.sh`

@@ -12,8 +12,9 @@ kk.unit fv.serve || return $__kk_unit_rc
 # dialog text label input button check radio list items set get getall
 # title enable focus show hide close dump; one frame per drained batch)
 # 5a-4 (the events, §5: key command click changed closed, the marks per
-# server loop, coalescing; the injected input press type click) and 5b-1
-# (modal views, P5-8: exec, close of the top modal, M3's refusals).
+# server loop, coalescing; the injected input press type click), 5b-1
+# (modal views, P5-8: exec, close of the top modal, M3's refusals) and 5b-2
+# (one-command dialogs, P5-9: dlg → answer, fv.dlg.run's host mode).
 #
 # The wire (§1, README "The wire"): a line is fields joined by one TAB, ended
 # by LF; one CR before the LF dropped (so the last field cannot end in CR);
@@ -111,7 +112,8 @@ declare -gA __FVS_VERB=([xwindow]=fv.serve._win [xdialog]=fv.serve._win [xtext]=
     [xinput]=fv.serve._ctl [xbutton]=fv.serve._ctl [xcheck]=fv.serve._ctl [xradio]=fv.serve._ctl [xlist]=fv.serve._ctl
     [xitems]=fv.serve._op [xset]=fv.serve._op [xget]=fv.serve._op [xgetall]=fv.serve._op [xtitle]=fv.serve._op
     [xenable]=fv.serve._op [xfocus]=fv.serve._op [xshow]=fv.serve._op [xhide]=fv.serve._op [xclose]=fv.serve._op
-    [xdump]=fv.serve._op [xpress]=fv.serve._inp [xtype]=fv.serve._inp [xclick]=fv.serve._inp [xexec]=fv.serve._exec)
+    [xdump]=fv.serve._op [xpress]=fv.serve._inp [xtype]=fv.serve._inp [xclick]=fv.serve._inp [xexec]=fv.serve._exec
+    [xdlg]=fv.serve._dlg)
 declare -gA __FVS_NF=([text]=7 [label]=7 [list]=7 [input]=8 [button]=8 [window]=7 [dialog]=6 [dump]=0 [get]=1
     [getall]=1 [focus]=1 [show]=1 [hide]=1 [close]=1 [title]=2 [enable]=2 [set]=2 [type]=1 [click]=4 [exec]=1)
 declare -g __FVS_CC=$'\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f\x7f'
@@ -915,6 +917,52 @@ fv.serve._exec() {
     if [ "$__FVS_CLX" = "$__fvs_v" ]; then __FVS_CLX='' __fvs_n=c; fi
     if [[ -z ${__FV_VW_LIVE[$__fvs_v]-} ]]; then fv.serve._forget "$__fvs_id"
     elif [ "$__fvs_n" = c ]; then fv.serve._close "$__fvs_id" "$__fvs_v"; fi
+}
+
+# ---- the one-command dialogs (5b-2: P5-9, §2.1, §5.1) ----------------------------
+# fv.serve._dlg — `dlg ID ARGV…`: fv.dlg.run ARGV… (word for word; an empty
+# field an empty word) in the server's application — fv.dlg's host mode, its
+# modal on the desktop (in front of a running exec), a foreign `modal` loop
+# (P5-15: no marks, other verbs `blocked`) — then `answer ID RC TEXT TAG…`
+# (fv.dlg's 0 / 1 / 255, RESULT, FV_DLG_TAGS one field each). ID is checked
+# and taken as a view's while the dialog runs, freed after its answer. ARGV
+# is parsed first by fv.dlg's own parser (a friend use: its record is the
+# __fvl_* locals here), so that before any screen change a malformed call
+# and --help / --version are `bad-args` (fv.dlg's message, cut), the gauge
+# is `refused` (§1.5: the server's loop reads no percentages), and so are
+# the options of the terminal (fv.dlg's TOPT: --fv-headless, --fv-keys, …)
+# and of the result's fd (--stdout / --stderr / --output-fd: the server's
+# stdout is the protocol's). fv.dlg's refusals after the parse (a textbox's
+# file, a desktop too small): `answer ID 255 \-`, its line on the server's
+# stderr. `quit` / stdin's end meanwhile: `answer ID 255 \-` first, then
+# each exec's `result`, then `bye`.
+fv.serve._dlg() {
+    local -a __fvs_a=("${__FVS_F[@]:2}") __fvl_p=()
+    local -A __fvl_o=()
+    local __fvs_id=${__FVS_F[1]-} __fvs_k='' __fvs_r=0 __fvl_w='' __fvl_err='' __fvl_m=''
+    fv.serve._idNew "$__fvs_id" dlg || return 0
+    # (no application: fv.dlg would start its own on the terminal)
+    if [[ -z $__FVS_APP ]]; then __fvs_k='refused no desktop'
+    elif ! fv.dlg._parse "${__fvs_a[@]}"; then __fvs_k="bad-args $__fvl_err"
+    elif [[ -n $__fvl_m ]]; then __fvs_k="bad-args '$__fvl_m' is for the command (fvdlg)"
+    elif [ "$__fvl_w" = gauge ]; then __fvs_k='refused a gauge in dlg (the server reads no percentages)'
+    elif [[ -n ${__fvl_o[out]+x} ]]; then __fvs_k='refused --stdout / --stderr / --output-fd: the result is the answer line'
+    else
+        for __fvs_r in headless keys size fvout times ascii mouse screen; do   # (fv.dlg._call's list)
+            if [[ -n ${__fvl_o[$__fvs_r]+x} ]]; then __fvs_k="refused ${__FV_DL_TOPT[$__fvs_r]} belongs to the server"; break; fi
+        done
+        __fvs_r=0
+    fi
+    if [[ -n $__fvs_k ]]; then
+        fv.serve._idFree "$__fvs_id"
+        __fvs_k=${__fvs_k:0:200}
+        fv.serve._err "${__fvs_k%% *}" "${__fvs_k#* }"
+        return 0
+    fi
+    fv.dlg.run "${__fvs_a[@]}" || __fvs_r=$?
+    __fvs_a=("${FV_DLG_TAGS[@]}")
+    fv.serve._idFree "$__fvs_id"
+    fv.serve._out answer "$__fvs_id" "$__fvs_r" "$RESULT" "${__fvs_a[@]}"
 }
 
 # ---- the events and the injected input (5a-4: §5, §2.1) --------------------------
