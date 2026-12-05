@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # 012_Budget.sh - the loop's counts (P5_DESIGN.md §9.1, stage 5a-2; the
-# per-command counts of exec / the constructors are 5b-1's): a headless
+# per-command counts of exec are 5b-1's): a headless
 # session in this shell (fv.serve.main) with fv.views' counting shims
 # (kklass dispatches: kk._exec, kk._call, …):
 #   * kklass dispatches per idle wake: 0 (50 wakes of the scripted terminal
 #     with nothing to read; the hook is in __FV_VW_IMPL, P5-3);
 #   * per idle wake one driver read and one poll of stdin (no extra wake);
 #   * kklass dispatches per command: 0 for hello / sync (250 commands
-#     against none, the same session around them);
+#     against none, the same session around them); per exec (5b-1: ended
+#     by Esc, by close, nested and unwound by quit) at most 1 (measured 0),
+#     fork-free (PATH='');
 #   * wakes per second of real idle (timed reads; a laptop or a CI runner's
 #     timer: generous bounds, the counts logged): about 1 / 0.05 s while
 #     active, 1 / 0.25 s when quiet; no key input (the wait on stdin): a
@@ -69,6 +71,32 @@ kt_test_log "# calls session.0 $c0"
 kt_test_log "# calls session.250 $c250"
 kt_test_start "kklass dispatches of 200 sync + 50 hello: 0 (the same session without them: $c0)"
 if (( c250 == c0 && ${#FVSV_EV[@]} == 252 )); then kt_test_pass "$c250 = $c0"; else kt_test_fail "$c250 vs $c0, ${#FVSV_EV[@]} lines"; fi
+
+kt_test_section "012: per exec (5b-1)"
+# 10 dialogs built (the base), then each run by exec and ended by Esc, by
+# close, or left running (quit unwinds the 10, nested); measured 0
+# dispatches per exec (execView, Execute, EndModal through the elision
+# table), the bound 1 per exec; PATH='' over the sessions (fork-free)
+{ for i in $(seq 1 10); do printf 'dialog\tm%d\t\t\t20\t6\tM\n' "$i"; done; } > "$TMP/x0.cmds"
+{ cat "$TMP/x0.cmds"; printf 'quit\n'; } > "$TMP/xb.cmds"
+{ cat "$TMP/x0.cmds"; for i in $(seq 1 10); do printf 'exec\tm%d\npress\tkbEsc\n' "$i"; done; printf 'quit\n'; } > "$TMP/xe.cmds"
+{ cat "$TMP/x0.cmds"; for i in $(seq 1 10); do printf 'exec\tm%d\nclose\tm%d\n' "$i" "$i"; done; printf 'quit\n'; } > "$TMP/xc.cmds"
+{ cat "$TMP/x0.cmds"; for i in $(seq 1 10); do printf 'exec\tm%d\n' "$i"; done; printf 'quit\n'; } > "$TMP/xn.cmds"
+fvw_count_on
+for f in xb xe xc xn; do
+    FVW_CALLS=0
+    PATH='' fvsv_main "$TMP/$f.cmds"
+    printf -v "C_$f" '%s' "$FVW_CALLS"
+    printf -v "N_$f" '%s' "${#FVSV_EV[@]}"
+done
+fvw_count_off
+kt_test_log "# calls exec.base $C_xb exec.esc.10 $C_xe exec.close.10 $C_xc exec.nested.10 $C_xn"
+kt_test_start "kklass dispatches of 10 exec (ended by Esc / by close / nested, unwound by quit): at most 1 per exec over the base ($C_xb)"
+if (( C_xe - C_xb <= 10 && C_xc - C_xb <= 10 && C_xn - C_xb <= 10 && N_xe == 12 && N_xc == 22 && N_xn == 12 )); then
+    kt_test_pass "$C_xe / $C_xc / $C_xn vs $C_xb"
+else
+    kt_test_fail "$C_xe / $C_xc / $C_xn vs $C_xb; lines $N_xe / $N_xc / $N_xn"
+fi
 
 kt_test_section "012: one frame per drained batch (5a-3)"
 # 5 texts and 20 sets into a shown dialog between two syncs: each command

@@ -7,12 +7,12 @@ stdout, the UI on the terminal — so that a program in any language (a
 bash script, python) can drive Free Vision's dialogs. The command will be
 `bin/fvserve`.
 
-**Status: P5 stage 5a-4** — the wire (below), the id table, the number
+**Status: P5 stage 5b-1** — the wire (below), the id table, the number
 guard, `hello` / `sync` / `quit`, the event loop (`fv.serve.main`,
-"The loop" below), the commands that build views ("The views" below) and
-the events with the injected input ("The events" below).
-Not usable yet: `exec` (5b-1) and the command `bin/fvserve` (5b-4) come
-next.
+"The loop" below), the commands that build views ("The views" below),
+the events with the injected input ("The events" below) and modal views
+("Modal views" below).
+Not usable yet: the command `bin/fvserve` (5b-4) comes later.
 The unit loads `fv.dlg` (and with it `fv.app`,
 `fv.dialogs`).
 
@@ -87,6 +87,7 @@ later protocol 1 server added gets `bad-args` from an older server.
 | `quit` | — | the session ends: `bye⇥quit` (below) |
 | `window` `dialog` `text` `label` `input` `button` `check` `radio` `list` `items` `set` `get` `getall` `title` `enable` `focus` `show` `hide` `close` `dump` | | "The views" below |
 | `press` `type` `click` | | "The events" below |
+| `exec` | | "Modal views" below |
 
 The server's first line is the hello line, its last `bye⇥REASON`.
 
@@ -97,7 +98,8 @@ Codes so far: `bad-escape`, `line-too-long`, `unknown-command`, `bad-args`, `bad
 `bad-number` (DETAIL: the field's name and value, or the range it missed:
 `W -5 not in 4..80`), `bad-id`, `id-in-use`, `unknown-id`, `bad-kind`
 (DETAIL `VERB ID: KIND`, e.g. `items b1: button`), `bad-command`, `bad-key`,
-`refused` (DETAIL the reason), and the session error `version`. The full
+`refused` (DETAIL the reason), the modal rules' `already-modal`, `modal`,
+`not-in-modal`, `not-top-modal` (DETAIL the id), and the session error `version`. The full
 list is P5_DESIGN.md §1.5.
 
 ### Ids, names, numbers
@@ -154,7 +156,7 @@ control characters dropped from display texts (a static text keeps LF).
 | `focus` | `ID` | the control focused (its window brought up when shown); a window brought up |
 | `show` | `WIN` | inserted on the desktop (modeless), brought up; the first time, its first selectable, visible, enabled control focused |
 | `hide` | `ID` | hidden (a list with its bar) |
-| `close` | `WIN` | destroyed with its controls, their ids free again: `closed⇥WIN⇥cmClose⇥ID⇥VALUE⇥…`; a running modal: `refused` (5b-1) |
+| `close` | `WIN` | destroyed with its controls, their ids free again: `closed⇥WIN⇥cmClose⇥ID⇥VALUE⇥…`; a running modal: "Modal views" below |
 | `dump` | — | `row⇥N⇥TEXT` per screen row, then `dump⇥end` (tests) |
 
 **Values** (`set`, `value`, `values`, `closed`): an input's text; a check's
@@ -204,6 +206,41 @@ application's, each `exec`'s): what a dispatch of that loop left unhandled
 is read at that loop's next event read, so a key is reported once, and
 nothing from a menu box, a drag or mouse tracking (their keys are theirs).
 No dispatch is added per key or per idle wake.
+
+## Modal views
+
+`exec⇥DLG` runs a dialog modal (FV's `ExecView`; P5_DESIGN.md P5-8; a
+`window` is refused, `bad-kind`: only `close` or `quit` would end it): the
+keys go to it until it ends, then `result⇥DLG⇥COMMAND⇥ID⇥VALUE⇥…` (the
+command that ended it, then its controls' values as `values` gives them;
+a value the user changed is reported by `changed` first). It ends by a
+button whose command is `cmOK`, `cmCancel`, `cmYes` or `cmNo` (Enter on a
+`default` button), by Esc or its close icon (`cmCancel`); a button with
+another command comes back as `command⇥DLG⇥COMMAND⇥ID` while it goes on.
+The client's commands go on running inside the modal (they are queued and
+run by the modal's own loop), so a client can `set`, `get`, `type` or
+`press` while it runs, and `exec` again inside it (nested, 32 at most:
+then `refused`).
+
+* The first time, its first selectable control is focused (as `show`). A
+  dialog already on the desktop is brought up (and shown) for its `exec`;
+  when a nested `exec` ends, the outer modal is brought back in front.
+* **The view stays alive** after its `result`: `get` its values, `exec` it
+  again (a form that failed the client's check), `close` it at the end.
+* `close⇥DLG` of the running (top) modal ends it: `result⇥DLG⇥cmCancel⇥…`,
+  then `closed⇥DLG⇥cmClose⇥…`, both before the reply of the next command
+  (the queue waits until the modal's loop has ended).
+* While a modal runs: `exec` of a running modal → `error SEQ
+  already-modal DLG`; `show` or `hide` of it → `modal`; `close` of one that
+  is not the top → `not-top-modal`; `focus` takes only a control of the top
+  modal (else `not-in-modal`); `show` of another window puts it **behind
+  every window, not selected** (a `show` after the modal brings it up and
+  focuses it); `hide` / `close` of another window leave the modal its
+  focus (and when the window focused before the modal is gone or hidden by
+  then, the next one takes the focus after it); `set`, `get`, `items`,
+  `title`, `enable` work on any view.
+* `quit` and stdin's end: every running `exec` writes its
+  `result⇥DLG⇥cmCancel⇥…`, the innermost first, then `bye`.
 
 ## The loop
 
@@ -262,8 +299,12 @@ args, ids, kinds, every range bound, texts that look like code),
 `changed` per burst, a focus move inside a burst, a slow typist; the
 ordering rules; the marks per loop depth, none in a foreign loop; the
 injected input's checks),
+`tests/005_Modal.sh` (exec, close of a modal, the modal rules, quit /
+stdin's end inside nested execs, the critic's probes as golden outputs,
+an exec's frames; the foreign-loop rule with a menu box, a drag by keys,
+mouse tracking with a held button and a handler's modal),
 `tests/007_Loop.sh` (the loop: ordering, quiescence, quit / stdin's end,
-the foreign-loop rule with a menu box, a drag by keys, mouse tracking and
-a handler's modal, partial lines, a flood, the adaptive timeout), `tests/012_Budget.sh`
-(dispatches per idle wake and per command, wakes per second, fork-free,
-frames per drained batch).
+the server's loop depths, a blocked line over many wakes, partial lines, a
+flood, the adaptive timeout), `tests/012_Budget.sh`
+(dispatches per idle wake, per command and per exec, wakes per second,
+fork-free, frames per drained batch).

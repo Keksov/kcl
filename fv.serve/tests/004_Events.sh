@@ -25,7 +25,7 @@
 #     (a user's key between replies);
 #   * the marks (P5-6): one slot per server loop depth (the slots driven
 #     directly; the critic's dup.cmds with keys inside two execs: each key
-#     once), none in a foreign loop (a menu box, a drag by keys);
+#     once; WIN the modal), none in a foreign loop (a menu box, a drag by keys);
 #   * the injected input's checks: key names against FV's key table, `type`
 #     without control characters, `click`'s numbers and its `double`.
 
@@ -155,8 +155,12 @@ src=$(declare -f fv.serve._chg)
 eval "__t_chg${src#fv.serve._chg}"
 fv.serve._chg() { __t_chg "$@"; : > "$TMARK"; }
 # (the quit only once the burst's values were checked: no timing)
-exec {HFD}< <(printf '%s\n' "${B[@]}"; for (( i = 0; i < 3000; i++ )); do [[ -e $TMARK ]] && break; sleep 0.01; done; printf 'quit\n'; exec sleep 6)
+# (the keys file is ready at once: the building lines must be in the pipe
+# before the session starts, or a fast runner reads J o before the dialog)
+rm -f "$TMP/held.done"
+exec {HFD}< <(printf '%s\n' "${B[@]}"; : > "$TMP/held.done"; for (( i = 0; i < 3000; i++ )); do [[ -e $TMARK ]] && break; sleep 0.01; done; printf 'quit\n'; exec sleep 6)
 HPID=$!
+for (( i = 0; i < 500; i++ )); do [[ -e $TMP/held.done ]] && break; sleep 0.01; done
 fvsv_main "&$HFD" --fv-keys "$TMP/keys.txt"
 unheld
 eval "fv.serve._chg${src#fv.serve._chg}"
@@ -212,8 +216,8 @@ t_slots
 if [[ $REPLY == '[][key⇥\-⇥\-⇥kbF6⇥\-][][]' ]]; then kt_test_pass "$REPLY"; else kt_test_fail "$REPLY"; fi
 fvsv_hooks on
 case_ "dup.cmds with keys inside: F5 in the application, F6 in exec d1, F8 in exec d2 — each key once" \
-    "$H|loop⇥server⇥1⇥1|ev⇥kbF5|key⇥\-⇥\-⇥kbF5⇥\-|loop⇥server⇥1⇥2|key⇥\-⇥\-⇥kbF6⇥\-|result⇥d1⇥cmCancel|key⇥\-⇥\-⇥kbF8⇥\-|result⇥d2⇥cmCancel|sync⇥s1|$Q" \
-    "press${T}kbF5" "texec${T}d1" "press${T}kbF6${T}kbEsc" "texec${T}d2" "press${T}kbF8${T}kbEsc" "sync${T}s1" quit
+    "$H|loop⇥server⇥1⇥1|ev⇥kbF5|key⇥\-⇥\-⇥kbF5⇥\-|loop⇥server⇥1⇥2|key⇥d1⇥\-⇥kbF6⇥\-|result⇥d1⇥cmCancel|key⇥d2⇥\-⇥kbF8⇥\-|result⇥d2⇥cmCancel|sync⇥s1|$Q" \
+    "dialog${T}d1${T}${T}${T}30${T}8${T}One" "dialog${T}d2${T}${T}${T}30${T}8${T}Two" "press${T}kbF5" "exec${T}d1" "press${T}kbF6${T}kbEsc" "exec${T}d2" "press${T}kbF8${T}kbEsc" "sync${T}s1" quit
 fvsv_status on
 kt_test_start "none in a foreign loop: a menu box open (keys inside it), a drag by keys (the arrows): only the key after them"
 printf '%s\n' tmenu "press${T}kbF10" "press${T}kbDown${T}kbEsc" "press${T}kbF6" "twin${T}w1" \

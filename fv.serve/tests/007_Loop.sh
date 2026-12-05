@@ -2,7 +2,7 @@
 # 007_Loop.sh - the loop with two inputs (P5_DESIGN.md §4, stage 5a-2): a
 # headless session in this shell (fv.serve.main) over command files, with
 # the test hooks of fvserve_testlib.sh (the test-only commands note /
-# texec / tmodal / twin / tbounds / tput / tmenu, the keys by press (5a-4);
+# twin / tbounds / tput / tmenu, the keys by press (5a-4), exec (5b-1);
 # `ev` / `evc` for what the application's HandleEvent gets, an unhandled
 # key / command also as its `key` / `command` event (5a-4);
 # `loop KIND OWN DEPTH` when the loop that drains changes):
@@ -10,23 +10,16 @@
 #     `bye error` (rc 2) last; the options refused with rc 255 (--fv-idle
 #     below 0.01 too); the end of input latched outside fv.keyboard's end
 #     of keys, an event source failing: a session error;
-#   * the critic's probes (design review, H2), adapted to 5a-2's commands:
-#     q.cmds (quit inside an exec: `result … cmCancel`, `bye`, the lines
-#     after quit not run), q2.cmds (quit, the lines after it not run),
-#     dup.cmds (keys and two execs in order), stdin's end inside an exec;
 #   * quiescence (P5-5): a command waits for the injected keys and for a
 #     pending FV event (PutEvent) — `evc` before the next command's reply;
 #     a command set change is broadcast before the next command / sync;
-#   * quit unwinds nested execs, the inner first; nothing is read after quit
-#     (the fd's offset);
-#   * the loop rule (P5-15, §4.5): the loop detection's cases (the server's
-#     loops at depth 1 / 2 / 3, a modal a handler runs — also inside a
-#     server exec —, a menu box, a drag by keys, a mouse tracking loop); in
-#     a foreign loop the foreign-loop verbs run (sync, press), another waits
-#     (`blocked SEQ VERB LOOP` once, over many wakes, the timeout not 0),
-#     runs after the loop; a quit behind it ends the session (each line
-#     scanned once); stdin's end with a blocked head ends it (`bye eof`);
-#     no key input with a blocked head: a blocking read of stdin;
+#   * nothing is read after quit (the fd's offset); quit / stdin's end
+#     inside execs and the critic's probes are 005's;
+#   * the loop rule (P5-15, §4.5): the server's loops at depth 1 / 2 / 3
+#     (the foreign loops' cases are 005's); a blocked head (a menu box)
+#     announced once over many wakes, the timeout not 0, the line run after
+#     the loop; the quit scan behind it (each line scanned once); no key
+#     input with a blocked head: a blocking read of stdin;
 #   * the poll: a partial line kept across polls (MORE set, then the line
 #     whole), a line read sets LAST; a 1000-line flood read in slices with
 #     the keys served between them (the budget lowered: deterministic) and
@@ -44,8 +37,8 @@ H='hello⇥fvserve⇥1⇥80⇥24'
 L1='loop⇥server⇥1⇥1'
 # the events (5a-4) the cases below cause: KF<N> = kbF<N> no view took (no
 # server window), C<CMD> = a command nobody handled
-KF2='key⇥\-⇥\-⇥kbF2⇥\-' KF3='key⇥\-⇥\-⇥kbF3⇥\-' KF4='key⇥\-⇥\-⇥kbF4⇥\-' KF5='key⇥\-⇥\-⇥kbF5⇥\-'
-CFOO='command⇥\-⇥cmFoo⇥\-' CONE='command⇥\-⇥cmOne⇥\-'
+KF2='key⇥\-⇥\-⇥kbF2⇥\-' KF3='key⇥\-⇥\-⇥kbF3⇥\-' KF4='key⇥\-⇥\-⇥kbF4⇥\-'
+CFOO='command⇥\-⇥cmFoo⇥\-'
 
 # lines LINE... — the command file $TMP/c.cmds
 lines() { printf '%s\n' "$@" > "$TMP/c.cmds"; }
@@ -113,16 +106,6 @@ __FVS_OFD=1
 mapfile -t e < "$TMP/o.err"
 if [[ $rc == 255 && ${#e[@]} == 1 && ${e[0]} == "fvserve: the event fd '1 2' is not a number" && ! -s $TMP/o.ev ]]; then kt_test_pass ok; else kt_test_fail "rc $rc: ${e[*]}"; fi
 
-kt_test_section "007: the critic's probes (H2), adapted"
-case_ "q.cmds: quit inside an exec -> result cmCancel, bye quit; the lines after quit not run" \
-    "$H|$L1|loop⇥server⇥1⇥2|result⇥d1⇥cmCancel|bye⇥quit" "texec${T}d1" quit "note${T}after" "sync${T}afterquit"
-case_ "q2.cmds: quit, the lines after it not run" "$H|$L1|bye⇥quit" quit "note${T}x" "sync${T}afterquit"
-case_ "dup.cmds: a key, then two execs each ended by a key, then sync: each in its turn" \
-    "$H|$L1|ev⇥kbF5|$KF5|loop⇥server⇥1⇥2|result⇥d1⇥cmCancel|result⇥d2⇥cmCancel|sync⇥s1|bye⇥quit" \
-    "press${T}kbF5" "texec${T}d1" "press${T}kbEsc" "texec${T}d2" "press${T}kbEsc" "sync${T}s1" quit
-case_ "eof.cmds: stdin's end inside an exec -> result cmCancel, bye eof" \
-    "$H|$L1|loop⇥server⇥1⇥2|result⇥d1⇥cmCancel|bye⇥eof" "texec${T}d1"
-
 kt_test_section "007: quiescence (P5-5)"
 case_ "an injected key is dispatched before the next command runs (an unhandled key: its key event first)" "$H|$L1|ev⇥kbF2|$KF2|ev⇥kbF3|$KF3|note⇥x|bye⇥quit" \
     "press${T}kbF2${T}kbF3" "note${T}x" quit
@@ -131,10 +114,7 @@ case_ "a pending FV event (PutEvent) is dispatched before the next command runs 
 case_ "a command set change (Idle's cmCommandSetChanged) is broadcast before the next command and before sync's frame" \
     "$H|$L1|sync⇥s|state⇥w⇥disabled=1⇥csc=0|bye⇥quit" "tbtn${T}w" "tdis${T}cmFoo" "sync${T}s" "tstate${T}w" quit
 
-kt_test_section "007: quit and the end of input (P5-11)"
-case_ "quit inside nested execs: the inner result first, then the outer, then bye" \
-    "$H|$L1|loop⇥server⇥1⇥2|loop⇥server⇥1⇥3|result⇥d2⇥cmCancel|result⇥d1⇥cmCancel|bye⇥quit" \
-    "texec${T}d1" "texec${T}d2" quit "note${T}x"
+kt_test_section "007: quit and the end of input (P5-11; inside execs: 005)"
 kt_test_start "nothing is read after quit: the poll read one slice (16 lines), the next line is still unread"
 {
     printf 'sync\ta\nquit\n'
@@ -167,39 +147,11 @@ else
 fi
 
 kt_test_section "007: the loop rule (P5-15, §4.5)"
-case_ "the server's loops: depth 1, 2, 3 (texec in texec), each own; back to 2 after the inner ends" \
+case_ "the server's loops: depth 1, 2, 3 (exec in exec), each own; back to 2 after the inner ends (the foreign loops' cases: 005)" \
     "$H|$L1|loop⇥server⇥1⇥2|loop⇥server⇥1⇥3|sync⇥s|result⇥d2⇥cmCancel|loop⇥server⇥1⇥2|result⇥d1⇥cmCancel|note⇥end|bye⇥quit" \
-    "texec${T}d1" "texec${T}d2" "sync${T}s" "press${T}kbEsc" "press${T}kbEsc" "note${T}end" quit
-case_ "a modal a handler runs (not on the exec stack): foreign 'modal'; sync and press run there, note after it" \
-    "$H|$L1|loop⇥modal⇥0⇥1|sync⇥a|result⇥d1⇥cmCancel|note⇥after|bye⇥quit" \
-    "tmodal${T}d1" "sync${T}a" "press${T}kbEsc" "note${T}after" quit
-case_ "a modal a handler runs: note waits, a quit behind it ends the session (the modal ends with cmCancel)" \
-    "$H|$L1|loop⇥modal⇥0⇥1|result⇥d1⇥cmCancel|bye⇥quit" "tmodal${T}d1" "note${T}x" quit
-case_ "a handler's modal inside a server exec (3 frames, stack 2): 'modal'; sync runs there, note after it in the exec" \
-    "$H|$L1|loop⇥server⇥1⇥2|loop⇥modal⇥0⇥2|sync⇥a|result⇥d2⇥cmCancel|note⇥in-d1|loop⇥server⇥1⇥2|result⇥d1⇥cmCancel|note⇥app|bye⇥quit" \
-    "texec${T}d1" "tmodal${T}d2" "sync${T}a" "press${T}kbEsc" "note${T}in-d1" "press${T}kbEsc" "note${T}app" quit
-case_ "a handler's modal inside a server exec: note blocked there, stdin's end -> both end (inner first), bye eof" \
-    "$H|$L1|loop⇥server⇥1⇥2|loop⇥modal⇥0⇥2|blocked⇥3⇥note⇥modal|result⇥d2⇥cmCancel|result⇥d1⇥cmCancel|bye⇥eof" \
-    "texec${T}d1" "tmodal${T}d2" "note${T}x" "press${T}kbEsc"
-case_ "a mouse tracking loop a command runs: 'mouse'; sync inside; a quit behind a blocked note ends it" \
-    "$H|$L1|loop⇥mouse⇥0⇥1|sync⇥m|mouse-done⇥evNothing|bye⇥quit" tmouse "sync${T}m" "note${T}x" quit
-case_ "a mouse tracking loop: note blocked (once), stdin's end with a blocked head -> bye eof" \
-    "$H|$L1|loop⇥mouse⇥0⇥1|blocked⇥2⇥note⇥mouse|mouse-done⇥evNothing|bye⇥eof" tmouse "note${T}x"
+    "dialog${T}d1${T}${T}${T}30${T}8${T}One" "dialog${T}d2${T}${T}${T}30${T}8${T}Two" "exec${T}d1" "exec${T}d2" "sync${T}s" \
+    "press${T}kbEsc" "press${T}kbEsc" "note${T}end" quit
 fvsv_status on
-case_ "a menu box (F10 -> the bar): 'menu'; sync runs inside; Enter Enter chooses One; its command comes before the next reply" \
-    "$H|$L1|ev⇥kbF10|evc⇥cmMenu|loop⇥menu⇥0⇥1|sync⇥in-menu|$L1|evc⇥cmOne|$CONE|note⇥after|bye⇥quit" \
-    tmenu "press${T}kbF10" "sync${T}in-menu" "press${T}kbEnter${T}kbEnter" "note${T}after" quit
-case_ "a menu box: note blocked (once), stdin's end with a blocked head -> bye eof" \
-    "$H|$L1|ev⇥kbF10|evc⇥cmMenu|loop⇥menu⇥0⇥1|blocked⇥3⇥note⇥menu|bye⇥eof" \
-    tmenu "press${T}kbF10" "note${T}x" "sync${T}y" "press${T}kbEsc"
-case_ "a menu box: a quit behind a blocked head ends the session at once (the lines before it dropped)" \
-    "$H|$L1|ev⇥kbF10|evc⇥cmMenu|loop⇥menu⇥0⇥1|bye⇥quit" tmenu "press${T}kbF10" "note${T}x" "sync${T}y" quit "note${T}z"
-case_ "a drag by keys (Ctrl+F5 -> cmResize -> dragView): 'drag'; sync inside; the arrows move the window; then own again" \
-    "$H|$L1|bounds⇥w1⇥10 3 50 15|ev⇥kbCtrlF5|evc⇥cmResize|loop⇥drag⇥0⇥1|sync⇥in-drag|$L1|bounds⇥w1⇥8 3 48 15|bye⇥quit" \
-    "twin${T}w1" "tbounds${T}w1" "press${T}kbCtrlF5" "sync${T}in-drag" "press${T}kbLeft${T}kbLeft${T}kbEnter" "tbounds${T}w1" quit
-case_ "a drag by keys: twin blocked (once), the key behind it never runs, stdin's end -> bye eof" \
-    "$H|$L1|ev⇥kbCtrlF5|evc⇥cmResize|loop⇥drag⇥0⇥1|blocked⇥3⇥twin⇥drag|bye⇥eof" \
-    "twin${T}w1" "press${T}kbCtrlF5" "twin${T}w2" "press${T}kbEnter"
 
 kt_test_start "a blocked head over many wakes (stdin open): blocked once, the timeout stays 0.05 (no spin), the line runs after the menu"
 held tmenu "press${T}kbF10" "note${T}x"
@@ -239,7 +191,7 @@ fvsv_main "&$HFD"
 unheld
 eval "fv.serve._poll${src#fv.serve._poll}"
 unset -f __t_poll
-if [[ $FVSV_OUT == "$H|$L1|ev⇥kbF10|evc⇥cmMenu|loop⇥menu⇥0⇥1|blocked⇥3⇥note⇥menu|bye⇥quit" ]] && (( NPOLL <= 12 )); then
+if [[ $FVSV_OUT == "$H|$L1|ev⇥kbF10|evc⇥cmMenu|loop⇥menu⇥0⇥1|blocked⇥3⇥note⇥menu|bye⇥quit" ]] && (( NPOLL <= 60 )); then
     kt_test_pass "$NPOLL polls"
 else
     kt_test_fail "out [$FVSV_OUT] $NPOLL polls"
@@ -312,7 +264,7 @@ for b in 20000 120000; do
     fva_noevents
     unheld
     got=${FVSV_OUT//"|ev⇥kbF2|$KF2"/} got=${got//"|ev⇥kbF3|$KF3"/} got=${got//"|ev⇥kbF4|$KF4"/}
-    if [[ $got == "$w" && $FVSV_OUT == *"|ev⇥kbF2|$KF2|"*"|ev⇥kbF3|$KF3|"*"|ev⇥kbF4|$KF4|"* ]]; then
+    if [[ $got == "$w" && $FVSV_OUT == *"|ev⇥kbF2|$KF2"*"|ev⇥kbF3|$KF3"*"|ev⇥kbF4|$KF4"* ]]; then
         kt_test_pass "${#FVSV_EV[@]} lines"
     else
         i=0

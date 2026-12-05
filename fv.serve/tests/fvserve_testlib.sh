@@ -29,21 +29,20 @@
 #                         fv.serve._drain wrapped: `loop KIND OWN DEPTH`
 #                         each time the loop that drains changes (DEPTH =
 #                         the exec stack's size)
-#   fvsv_xcmd             the test-only commands (exec is 5b-1's: these stand
-#                         in, private to the tests; press / type / click are
-#                         the unit's since 5a-4):
+#   fvsv_xcmd             the test-only commands (private to the tests;
+#                         press / type / click are the unit's since 5a-4,
+#                         exec since 5b-1):
 #                         note TEXT    `note TEXT` (not a foreign-loop verb:
 #                                       waits in a foreign loop)
 #                         twin ID       a TWindow (10 3 50 15) on the
 #                                       desktop, selected
 #                         tbounds ID    `bounds ID AX AY BX BY`
-#                         texec ID      a TDialog run modal by the server:
-#                                       pushed on the exec stack (its mark
-#                                       slot emptied: fv.serve._mkClear),
-#                                       execView, popped (emptied again),
+#                         tmodal ID     a TDialog run modal as a handler
+#                                       would run it (execView, not on the
+#                                       exec stack: a foreign loop), then
 #                                       `result ID COMMAND`, deleted
-#                         tmodal ID     the same as a handler would run it
-#                                       (not on the stack: a foreign loop)
+#                         tdown X Y     (5b-1) a mouse press injected
+#                                       without its release (a held button)
 #                         tput CMD      an evCommand CMD put (PutEvent)
 #                         tmenu         the menu bar File > One (cmOne)
 #                         tbtn ID       a TWindow with a button (cmFoo)
@@ -172,15 +171,13 @@ fvsv_xcmd() {
         note) fv.serve._out note "$a" ;;
         twin) TWindow.new "t_$a" 10 3 50 15 "$a" 0; fv.views.insert "$FV_DESKTOP" "t_$a"; fv.views.select "t_$a" ;;
         tbounds) fv.views.getBounds "t_$a"; fv.serve._out bounds "$a" "$RESULT" ;;
-        texec|tmodal)
+        tmodal)
             TDialog.new "t_$a" 20 5 50 13 "$a"
-            # (as 5b-1's exec will: the new depth's mark slot emptied at the entry and the exit)
-            if [ "$v" = texec ]; then fv.serve._mkClear "$(( ${#__FVS_STK[@]} + 1 ))"; __FVS_STK+=("t_$a"); fi
             fv.views.execView "$FV_DESKTOP" "t_$a"
             r=$RESULT
-            if [ "$v" = texec ]; then fv.serve._mkClear "${#__FVS_STK[@]}"; unset -v '__FVS_STK[-1]'; fi
             fv.serve._out result "$a" "$r"
             "t_$a.delete" ;;
+        tdown) fv.serve._inject "evMouseDown $a ${__FVS_F[2]-} 1" ;;
         tput) fv.drivers.clearEvent; FV_EV_WHAT=evCommand FV_EV_COMMAND=$a; "$__FV_VW_PUTEVENT" ;;
         tmenu) fv.menus.menuBar sub '~F~ile' item '~O~ne' '' '' cmOne 0 end ;;
         tbtn)

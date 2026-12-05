@@ -11,8 +11,9 @@ kk.unit fv.serve || return $__kk_unit_rc
 # end, fv.serve.main), 5a-3 (the commands that build views, §2: window
 # dialog text label input button check radio list items set get getall
 # title enable focus show hide close dump; one frame per drained batch)
-# and 5a-4 (the events, §5: key command click changed closed, the marks
-# per server loop, coalescing; the injected input press type click).
+# 5a-4 (the events, §5: key command click changed closed, the marks per
+# server loop, coalescing; the injected input press type click) and 5b-1
+# (modal views, P5-8: exec, close of the top modal, M3's refusals).
 #
 # The wire (§1, README "The wire"): a line is fields joined by one TAB, ended
 # by LF; one CR before the LF dropped (so the last field cannot end in CR);
@@ -110,9 +111,9 @@ declare -gA __FVS_VERB=([xwindow]=fv.serve._win [xdialog]=fv.serve._win [xtext]=
     [xinput]=fv.serve._ctl [xbutton]=fv.serve._ctl [xcheck]=fv.serve._ctl [xradio]=fv.serve._ctl [xlist]=fv.serve._ctl
     [xitems]=fv.serve._op [xset]=fv.serve._op [xget]=fv.serve._op [xgetall]=fv.serve._op [xtitle]=fv.serve._op
     [xenable]=fv.serve._op [xfocus]=fv.serve._op [xshow]=fv.serve._op [xhide]=fv.serve._op [xclose]=fv.serve._op
-    [xdump]=fv.serve._op [xpress]=fv.serve._inp [xtype]=fv.serve._inp [xclick]=fv.serve._inp)
+    [xdump]=fv.serve._op [xpress]=fv.serve._inp [xtype]=fv.serve._inp [xclick]=fv.serve._inp [xexec]=fv.serve._exec)
 declare -gA __FVS_NF=([text]=7 [label]=7 [list]=7 [input]=8 [button]=8 [window]=7 [dialog]=6 [dump]=0 [get]=1
-    [getall]=1 [focus]=1 [show]=1 [hide]=1 [close]=1 [title]=2 [enable]=2 [set]=2 [type]=1 [click]=4)
+    [getall]=1 [focus]=1 [show]=1 [hide]=1 [close]=1 [title]=2 [enable]=2 [set]=2 [type]=1 [click]=4 [exec]=1)
 declare -g __FVS_CC=$'\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f\x7f'
 declare -g __FVS_CCL=${__FVS_CC//$'\n'/}
 # The events (5a-4, §5): MK[D] 1 = the event the server's loop at depth D
@@ -123,8 +124,10 @@ declare -g __FVS_CCL=${__FVS_CC//$'\n'/}
 # value the client last saw (made, `set`, written in `changed`). CLW / CLV:
 # the window a handed-out cmClose names and its values then (`closed` once
 # it is gone). KB[base] FV's key bases (`press`).
+# The modal views (5b-1): CLX the view a `close` ended while it ran modal
+# (its `exec` destroys it after its `result`; while set the queue stops).
 declare -ga __FVS_MK=() __FVS_CLV=()
-declare -g __FVS_TCH='' __FVS_CLW=''
+declare -g __FVS_TCH='' __FVS_CLW='' __FVS_CLX=''
 declare -gA __FVS_VAL=() __FVS_KB=()
 
 # fv.serve._reset — a new session: the reader, SEQ, the end flags, the id
@@ -137,7 +140,7 @@ fv.serve._reset() {
     __FVS_F=() __FVS_ID2V=() __FVS_V2ID=() __FVS_KIND=()
     __FVS_Q=() __FVS_QH=0 __FVS_QT=0 __FVS_INJ=() __FVS_IH=0 __FVS_IT=0 __FVS_STK=() __FVS_MORE=0 __FVS_KGONE=0
     __FVS_LAST=0 __FVS_BLK=0 __FVS_HB=0 __FVS_QS=0
-    __FVS_MK=() __FVS_TCH='' __FVS_CLW='' __FVS_CLV=() __FVS_VAL=()
+    __FVS_MK=() __FVS_TCH='' __FVS_CLW='' __FVS_CLV=() __FVS_VAL=() __FVS_CLX=''
     return 0
 }
 
@@ -539,6 +542,50 @@ fv.serve._dropAll() {
     done
 }
 
+# fv.serve._first WIN — the first time (`show`, `exec`): WIN's first
+# selectable, visible, enabled control focused.
+fv.serve._first() {
+    local -a __fvs_ws
+    local __fvs_t
+    if [[ -n ${__FVS_SHOWN[$1]-} ]]; then return 0; fi
+    __FVS_SHOWN[$1]=1
+    fv.serve._words "${__FVS_KIDS[$1]}"
+    for __fvs_t in "${__fvs_ws[@]}"; do
+        local -n __fvs_cd=${__FVS_ID2V[$__fvs_t]}_data
+        if (( (${__fvs_cd[Options]:-0} & FV_OF_SELECTABLE) && (${__fvs_cd[State]:-0} & FV_SF_VISIBLE) && !(${__fvs_cd[State]:-0} & FV_SF_DISABLED) )); then
+            fv.views.select "${__FVS_ID2V[$__fvs_t]}"
+            return 0
+        fi
+    done
+}
+
+# fv.serve._nosel V CMD ARG... — CMD run; while a server modal runs, with
+# the window V not selectable meanwhile: inserting, showing, hiding or
+# deleting a selectable window resets the desktop's Current (FV's
+# ResetCurrent: the front-most selectable one), which would take the focus
+# from the modal (execView made it not selectable).
+fv.serve._nosel() {
+    local __fvs_o
+    if (( ${#__FVS_STK[@]} < 2 )); then "${@:2}"; return; fi
+    local -n __fvs_nd=${1}_data
+    __fvs_o=${__fvs_nd[Options]:-0}
+    __fvs_nd[Options]=$(( __fvs_o & ~FV_OF_SELECTABLE ))
+    "${@:2}" || :
+    if [[ -n ${__FV_VW_LIVE[$1]-} ]]; then __fvs_nd[Options]=$__fvs_o; fi
+}
+
+# fv.serve._close WIN V — WIN (instance V) destroyed (out of its owner
+# first), its ids freed, `closed WIN cmClose ID VALUE …`.
+fv.serve._close() {
+    local -a __fvs_l
+    fv.serve._pairs "$1"
+    local -n __fvs_cd=${2}_data
+    if [[ -n ${__fvs_cd[Owner]-} ]]; then fv.serve._nosel "$2" fv.views.delete "${__fvs_cd[Owner]}" "$2"; fi
+    "$2.delete" || :
+    fv.serve._forget "$1"
+    fv.serve._out closed "$1" cmClose "${__fvs_l[@]}"
+}
+
 # fv.serve._win — `window ID X Y W H TITLE [NUMBER]` / `dialog ID X Y W H
 # TITLE`: a TWindow / TDialog, inserted by `show`; X / Y empty = centred on
 # the desktop (the screen without one).
@@ -654,7 +701,13 @@ fv.serve._ctl() {
 # (sfDisabled), `focus ID`, `show WIN` (modeless: inserted, brought up, the
 # first time its first selectable control focused), `hide ID`, `close WIN`
 # (destroyed: `closed WIN cmClose ID VALUE ...`), `dump` (`row N TEXT` per
-# screen row, then `dump end`).
+# screen row, then `dump end`). While a server modal runs (M3, 5b-1): `show`
+# / `hide` of it `modal`, of another window inserted behind every window, not
+# selected (a `show` after the modal brings it up); `focus` only of a
+# control of the top modal (`not-in-modal`); `close` of the top modal ends
+# it (fv.serve._exec destroys it after its `result`), of a lower one
+# `not-top-modal`; a window's `hide` / `close` keeps the modal's focus
+# (fv.serve._nosel).
 fv.serve._op() {
     local -a __fvs_a=("${__FVS_F[@]}") __fvs_l=() __fvs_ws=() __fvs_ix=()
     local __fvs_k=${__FVS_F[0]} __fvs_id=${__FVS_F[1]-} __fvs_v __fvs_i __fvs_n=0 __fvs_t='' __fvs_s
@@ -754,46 +807,114 @@ fv.serve._op() {
             fv.views.drawView "$__fvs_v" ;;
         focus)
             fv.serve._kind "$__fvs_id" window dialog input button check radio list || return 0
+            if (( ${#__FVS_STK[@]} > 1 )) && ! [ "${__FVS_ID2V[${__FVS_PAR[$__fvs_id]:-.}]-}" = "${__FVS_STK[-1]}" ]; then
+                fv.serve._err not-in-modal "$__fvs_id"; return 0
+            fi
             fv.views.focus "$REPLY" || : ;;
         hide)
             fv.serve._id "$__fvs_id" || return 0
-            fv.views.hide "$REPLY"
-            if [[ -n ${__FV_VW_LIVE[${REPLY}__fvbar]-} ]]; then fv.views.hide "${REPLY}__fvbar"; fi ;;
+            __fvs_v=$REPLY
+            local -n __fvs_d=${__fvs_v}_data
+            if (( ${__fvs_d[State]:-0} & FV_SF_MODAL )); then fv.serve._err modal "$__fvs_id"; return 0; fi
+            if [[ -n ${__FVS_KIDS[$__fvs_id]+x} ]]; then fv.serve._nosel "$__fvs_v" fv.views.hide "$__fvs_v"; else fv.views.hide "$__fvs_v"; fi
+            if [[ -n ${__FV_VW_LIVE[${__fvs_v}__fvbar]-} ]]; then fv.views.hide "${__fvs_v}__fvbar"; fi ;;
         show)
             fv.serve._kind "$__fvs_id" window dialog || return 0
             __fvs_v=$REPLY
             if [[ -z ${FV_DESKTOP-} ]]; then fv.serve._err refused 'no desktop'; return 0; fi
             local -n __fvs_d=${__fvs_v}_data
+            if (( ${__fvs_d[State]:-0} & FV_SF_MODAL )); then fv.serve._err modal "$__fvs_id"; return 0; fi
+            if (( ${#__FVS_STK[@]} > 1 )); then
+                # (M3: in front of the desktop's background, behind every
+                # window; not selected, the first control not focused yet)
+                local -n __fvs_dl=${FV_DESKTOP}_views __fvs_dd=${FV_DESKTOP}_data
+                __fvs_t=${__fvs_dl[0]-}
+                if ! [ "$__fvs_t" = "${__fvs_dd[Background]-}" ]; then __fvs_t=''; fi
+                if [[ -z ${__fvs_d[Owner]-} ]]; then fv.serve._nosel "$__fvs_v" fv.views.insertBefore "$FV_DESKTOP" "$__fvs_v" "$__fvs_t"; fi
+                if (( ! (${__fvs_d[State]:-0} & FV_SF_VISIBLE) )); then fv.serve._nosel "$__fvs_v" fv.views.show "$__fvs_v"; fi
+                return 0
+            fi
             if [[ -z ${__fvs_d[Owner]-} ]]; then fv.views.insert "$FV_DESKTOP" "$__fvs_v"; fi
             if (( ! (${__fvs_d[State]:-0} & FV_SF_VISIBLE) )); then fv.views.show "$__fvs_v"; fi
             fv.views.select "$__fvs_v"
-            if [[ -z ${__FVS_SHOWN[$__fvs_id]-} ]]; then
-                __FVS_SHOWN[$__fvs_id]=1
-                fv.serve._words "${__FVS_KIDS[$__fvs_id]}"
-                for __fvs_t in "${__fvs_ws[@]}"; do
-                    local -n __fvs_cd=${__FVS_ID2V[$__fvs_t]}_data
-                    if (( (${__fvs_cd[Options]:-0} & FV_OF_SELECTABLE) && (${__fvs_cd[State]:-0} & FV_SF_VISIBLE) && !(${__fvs_cd[State]:-0} & FV_SF_DISABLED) )); then
-                        fv.views.select "${__FVS_ID2V[$__fvs_t]}"
-                        break
-                    fi
-                done
-            fi ;;
+            fv.serve._first "$__fvs_id" ;;
         close)
             fv.serve._kind "$__fvs_id" window dialog || return 0
             __fvs_v=$REPLY
-            for __fvs_t in "${__FVS_STK[@]:1}"; do
-                if [ "$__fvs_t" = "$__fvs_v" ]; then fv.serve._err refused "close of a running modal view"; return 0; fi
-            done
-            fv.serve._pairs "$__fvs_id"
             local -n __fvs_d=${__fvs_v}_data
-            if [[ -n ${__fvs_d[Owner]-} ]]; then fv.views.delete "${__fvs_d[Owner]}" "$__fvs_v"; fi
-            "$__fvs_v.delete" || :
-            fv.serve._forget "$__fvs_id"
-            fv.serve._out closed "$__fvs_id" cmClose "${__fvs_l[@]}" ;;
+            if (( ${__fvs_d[State]:-0} & FV_SF_MODAL )); then
+                # (the top modal ended now, destroyed when its exec returns;
+                # the queue stops meanwhile: fv.serve._drain)
+                if (( ${#__FVS_STK[@]} < 2 )) || ! [ "${__FVS_STK[-1]}" = "$__fvs_v" ]; then fv.serve._err not-top-modal "$__fvs_id"; return 0; fi
+                __FVS_CLX=$__fvs_v
+                fv.views.endModal "$__fvs_v" cmCancel || :
+                return 0
+            fi
+            fv.serve._close "$__fvs_id" "$__fvs_v" ;;
     esac
     # (the value the client saw: no `changed` for its own `set` / `items`)
     if [[ ( $__fvs_k == set || $__fvs_k == items ) && -n ${__FVS_VAL[${__fvs_id:-.}]+x} ]]; then fv.serve._val "$__fvs_id"; __FVS_VAL[$__fvs_id]=$REPLY; fi
     return 0
+}
+
+# ---- the modal views (5b-1: P5-8, §2.1, §5.3) ------------------------------------
+# fv.serve._exec — `exec DLG`: the dialog DLG runs modal inside the command
+# (FV's execView on the desktop; the queue is global, the inner loop's hook
+# drains on; a TWindow is refused: `bad-kind`, nothing but close would end
+# it). Refused: DLG already modal (`already-modal`), 32 running
+# (`refused`), no desktop. Pushed on STK, its depth's mark slot emptied at
+# the entry and the exit (a mark its loop left must not come back at the
+# next loop of that depth); the first control focused the first time (as
+# `show`); a dialog on the desktop shown and brought up, not selected (the
+# outer modal keeps the desktop's Current for execView to restore). After
+# it: the outer modal brought back in front, or (none left) the desktop's
+# Current reset when the restored one was hidden or closed meanwhile; the
+# values checked (§5.3 rule 3), `result WIN COMMAND ID VALUE …`;
+# WIN stays alive (`exec` again works) unless `close` ended it (CLX): then
+# destroyed, `closed WIN …` (rule 5). `quit` / stdin's end: the latch ends
+# every loop, so each exec answers cmCancel, the innermost first (rule 6).
+fv.serve._exec() {
+    local -a __fvs_l=()
+    local __fvs_id=${__FVS_F[1]-} __fvs_v __fvs_r __fvs_n __fvs_r2
+    fv.serve._nf 1 || return 0
+    fv.serve._kind "$__fvs_id" dialog || return 0
+    __fvs_v=$REPLY
+    if [[ -z ${FV_DESKTOP-} ]] || (( ! ${#__FVS_STK[@]} )); then fv.serve._err refused 'no desktop'; return 0; fi
+    local -n __fvs_d=${__fvs_v}_data
+    if (( ${__fvs_d[State]:-0} & FV_SF_MODAL )); then fv.serve._err already-modal "$__fvs_id"; return 0; fi
+    if (( ${#__FVS_STK[@]} > 32 )); then fv.serve._err refused 'more than 32 modal views'; return 0; fi
+    # (not selectable meanwhile: no ResetCurrent, as fv.serve._nosel)
+    __fvs_n=${__fvs_d[Options]:-0} __fvs_d[Options]=$(( ${__fvs_d[Options]:-0} & ~FV_OF_SELECTABLE ))
+    if [[ -n ${__fvs_d[Owner]-} ]]; then fv.views.makeFirst "$__fvs_v"; fi
+    fv.views.show "$__fvs_v"
+    __fvs_d[Options]=$__fvs_n
+    fv.serve._first "$__fvs_id"
+    __fvs_n=$(( ${#__FVS_STK[@]} + 1 ))
+    fv.serve._mkClear "$__fvs_n"
+    __FVS_STK+=("$__fvs_v")
+    RESULT=''
+    fv.views.execView "$FV_DESKTOP" "$__fvs_v" || :
+    __fvs_r=${RESULT:-cmCancel}
+    fv.serve._mkClear "$__fvs_n"
+    unset -v '__FVS_STK[__fvs_n - 1]'
+    if (( ${#__FVS_STK[@]} > 1 )); then
+        # (a modal still runs: back in front — WIN may cover it; not
+        # selectable while modal, so no ResetCurrent)
+        fv.views.makeFirst "${__FVS_STK[-1]}"
+    else
+        # (the Current execView restored hidden or gone meanwhile: FV's
+        # ResetCurrent, as a hide / close without the modal does)
+        __fvs_r2="${FV_DESKTOP}_data[Current]"
+        __fvs_r2=${!__fvs_r2-}
+        __fvs_r2="${__fvs_r2:-__fvs_0}_data[State]"
+        if (( ! (${!__fvs_r2:-0} & FV_SF_VISIBLE) )); then fv.views._resetCurrent "$FV_DESKTOP"; fi
+    fi
+    fv.serve._chg
+    if [[ -n ${__FV_VW_LIVE[$__fvs_v]-} ]]; then fv.serve._pairs "$__fvs_id"; fi
+    fv.serve._out result "$__fvs_id" "$__fvs_r" "${__fvs_l[@]}"
+    if [ "$__FVS_CLX" = "$__fvs_v" ]; then __FVS_CLX='' __fvs_n=c; fi
+    if [[ -z ${__FV_VW_LIVE[$__fvs_v]-} ]]; then fv.serve._forget "$__fvs_id"
+    elif [ "$__fvs_n" = c ]; then fv.serve._close "$__fvs_id" "$__fvs_v"; fi
 }
 
 # ---- the events and the injected input (5a-4: §5, §2.1) --------------------------
@@ -1030,8 +1151,9 @@ fv.serve._poll() {
 # blank, comment and over-long lines) run: the first other line waits —
 # `blocked SEQ VERB KIND` once per line — and a `quit` line behind it ends
 # the session at once (each line scanned once: QS). HB = 1 when it stopped
-# at a blocked head. Before each line: fv.serve._settle. Re-entrant: a
-# command may run a loop whose hook drains on.
+# at a blocked head. Before each line: fv.serve._settle; after a line that
+# ended the top modal (`close`: CLX) it stops. Re-entrant: a command may
+# run a loop whose hook drains on (`exec`).
 fv.serve._drain() {
     local __fvs_l __fvs_s __fvs_v __fvs_i __fvs_hb=0
     # (the terminal update held over the batch as over one event: an
@@ -1058,6 +1180,9 @@ fv.serve._drain() {
         __FVS_QH=$(( __FVS_QH + 1 ))
         fv.serve._settle
         fv.serve._line "$__fvs_l"
+        # (a `close` ended the top modal: the queue stops until its loop
+        # has ended, so its `result` / `closed` come first, §5.3 rule 5)
+        if [[ -n $__FVS_CLX ]]; then break; fi
     done
     __FV_VW_LSU=$(( __FV_VW_LSU - 1 )) __FV_VW_EH=$(( __FV_VW_EH - 1 ))
     __FVS_HB=$__fvs_hb
@@ -1118,7 +1243,8 @@ fv.serve._end() {
 # dispatch and the burst's values (fv.serve._evts, 5a-4); stdin polled, the
 # queue drained, the frame shown; stdin's end with nothing left that can run (no
 # key or FV event pending, the queue empty or its head blocked) ends the
-# session (eof). Then the event: an injected key; else TProgram's GetEvent
+# session (eof). A `close` ended the top modal (CLX): evNothing at once, so
+# its loop ends. Then the event: an injected key; else TProgram's GetEvent
 # with the caller's TIMEOUT (fv's drains pass 0) or the adaptive one — 0
 # while a runnable line is queued or MORE, TA while there was input in the
 # last QAFTER µs, else TQ. Once the key input ended (KGONE): evNothing,
@@ -1139,6 +1265,14 @@ fv.serve._getEvent() {
         __FVS_QUIT=eof __FVS_RC=0
     fi
     if [[ -n $__FVS_QUIT ]]; then fv.serve._end; return 1; fi
+    # (keep `-n $__FVS_CLX &&` first: it short-circuits the indirect read)
+    __fvs_t="${__FVS_CLX:-__fvs_0}_data[EndState]"
+    if [[ -n $__FVS_CLX && -n ${!__fvs_t-} ]] && (( __fvs_own )); then
+        # (the top modal ended by `close`: back to its loop at once, no event)
+        fv.drivers.clearEvent
+        FV_EV_WHAT=evNothing RESULT=evNothing
+        return 0
+    fi
     if (( __FVS_IH < __FVS_IT && ! ${#__FV_DR_PEND[@]} )); then
         __fvs_t=${__FVS_INJ[__FVS_IH]}
         unset -v '__FVS_INJ[__FVS_IH]'
