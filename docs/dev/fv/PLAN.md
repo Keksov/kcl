@@ -65,6 +65,7 @@ Sources:
 | D39 | 2026-11-22 | **`--gauge` and `--textbox` in P4** (P4 Q8 = a), stage 4d with a critic. |
 | D40 | 2026-12-04 | **4d critic round 1, two owner answers.** (1) Textbox NUL bytes: a **head probe + a text / binary split** — one NUL-delimited `read -n 4096`; a NUL in the head = not a text file, refused at once (`/dev/zero` too); a regular file's rest with the fast `read -N` (later NULs dropped, not counted); a pipe's / device's rest by counted NUL-delimited reads (counted for the cap, more than 4096 refused) — instead of counting NULs in every file (1 MiB load 0.37 → 1.9 s). (2) The gauge's poll during a held key (L7): **a `TDlgApp.GetEvent` override** (FV's way), not a swap of the `__FV_VW_GETEVENT` seam; the same 0.1 s throttle; registered in the elision table. |
 | D41 | 2026-12-05 | **4e: the bench targets fixed from CI** (bench run 47495716020; owner answer to question 3 = a: the image-body split measured inside 4e). Met as designed: first frame through the image <= 0.3 s Linux (0.15 s ubuntu host), plain <= 0.8 s (0.56 s), in-process msgbox <= 14x 80x24.standin.down (12.3), session msgbox <= 9x (7.9), first call / plain ~1 (1.10). Fixed from the measurement (the design's estimates missed by 3-5%): in-process input / lists <= 19x (15.1-17.6 on all rows), session <= 13.5x (11.0-12.6). Logged: first frame -> exit, the 1 MB textbox (+0.41 s over a msgbox on Linux), the image-body parts. The body split: class tables 53% and function texts 37% of the body; a compound-array format would save ~5-13 ms per start (see kklass image_ledger). |
+| D42 | 2026-12-05 | **P5 protocol line format (O5) = (d): tab-separated fields** with `\t`, `\n` and `\\` escaped inside a field, both directions (commands on stdin, events on stdout): any language writes it with a join on TAB, bash reads it with `IFS=$'\t' read -r -a` (no `eval`, no parser; only a field holding a backslash is unescaped). Rejected: `%q` words (bash-only quoting, no safe reader without `eval`), `key=value` (everything escaped, hard to read), JSON lines (no JSON reader in bash: jq is not allowed, fpjson at P0). Owner, after a worked example of each. |
 
 ## 2. What the measurements say
 
@@ -387,7 +388,7 @@ Linux targets are set after the first native numbers.
 | O2 | P4 | **DECIDED D32/D33: compatible flags + `--fv-*` extras; `fvdlg`** — One-shot dialogs: whiptail/dialog-compatible flags (`--msgbox TEXT H W`) or own syntax? Also the command name | compatible subset: scripts can switch with one word |
 | O3 | P3 | **DECIDED D22/D23: yes, full; the bar only on request** — TMenuBar/TMenuBox in v1? | (was: yes if P2 lands within budget) |
 | O4 | P1 | **DECIDED D11 (a)** — Not a UTF-8 locale | try `C.UTF-8` locally in the unit's functions; else ASCII mode with `?` for non-ASCII |
-| O5 | P5 | Protocol line format: words with shell quoting, `key=value`, or JSON lines | words with `%q` quoting: bash reads them with `read -a`, no parser needed |
+| O5 | P5 | **DECIDED D42 (d): tab-separated fields, `\t \n \\` escaped** — Protocol line format: words with shell quoting, `key=value`, JSON lines, or tab-separated fields | (was: `%q` words — but bash cannot read them safely without `eval`) |
 | O6 | P1 | **DECIDED D10: 256 colours from v1** — Colours: FV's 16-colour palette only, or 256/true colour too | (was: 16 in v1) |
 
 ## 7. Risks

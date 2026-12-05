@@ -38,6 +38,10 @@ fv.dlg.run --infobox 'Installing…' 0 0     # returns at once; stays until the 
 fv.dlg.end
 ```
 
+A complete script to copy — host, password, a package checklist, a
+confirmation, one session, Cancel / Esc handled, headless-runnable
+(`--headless [--keys FILE]`, as the demos): [examples/setup.sh](examples/setup.sh).
+
 The command, from any script in any language (nothing is installed: put
 kbool's `bin/` on `PATH`, or call the file by its path):
 
@@ -781,6 +785,7 @@ the counters; `dbl X Y` a double click).
 | 014_Gauge | the protocol line by line (numbers, the clamp, garbage, CRLF, `XXX` blocks, PERCENT); headless runs with stdin a process substitution (Idle's poll while the keys stay open, `4` then `2⏎` = 42, CRLF, the end of stdin → 0, the keys' end not ending it, Esc during a slow writer → 255 at once, redraw only on change, ~20 polls a second, a held key — GetEvent's poll after events —, a flood read in time-budgeted slices, the keys from stdin's own pipe refused); the screen (the box, the meter's cells and colour, `--fv-ascii`, the auto size, a resize); refusals (stdin a terminal through the `_isTerm` seam — no frame written —, stdin closed, PERCENT, the host); a session; `--no-tty=default`; the command in a pipeline; on a real pty (util-linux script(1); SKIP elsewhere): stdin the terminal refused with nothing sent, a piped gauge drawn and restored, Ctrl+C → 130; every writer / key process ended |
 | 015_Textbox | the content (tabs, CR, controls as `?`, `\n` / `\Z` literal, the final newline, an empty file), the line split (empty lines, CRLF / lone CR, the split's own marker bytes), a pipe as FILE, the auto size, the keys (Down / PgDn / End / PgUp / Home / Up, Enter / Esc), Left / Right (the offset, its stops), the formatter on wide characters and past combining marks, the cap (lowered) and its default, NUL bytes (in the head of a file / a pipe, `/dev/zero`, past the head: a regular file's dropped, a pipe's counted, more than 4096 refused), a missing file / a directory, `--no-tty=default`, the command |
 | 016_Times | `--fv-times FILE`: through `bin/fvdlg` `loaded` `frame` `exit` in order with non-decreasing numbers (msgbox, menu, inputbox, Esc, the infobox's one paint, a gauge), appended across calls, an unwritable FILE harmless; refused without `--fv-headless` / in `fv.dlg.begin`; the sourced face (`frame` `exit`, a refusal before the dialog: `exit` only), the one-shot swap of `TDlgApp.GetEvent` put back after every call, a call without the flag writes nothing |
+| 017_Example | `examples/setup.sh` run headless in a fresh bash under timeout: the built-in script (rc 0, the answers line and the password's length only, nothing on stderr, frames in `--out`), key files of its own (another selection, the default marks, nothing marked), Cancel (Tab Tab Enter) / No / Esc / the end of the keys at a question → rc 1 with one line naming the step and no answers line, the password on neither stdout, stderr nor in the frames (nine stars there), `FV_APP_HEADLESS=1`, `--size`, the refusals (rc 2), `--help` |
 
 The golden table itself (the real tools' runs, the typescripts) is kept in
 the stages' scratch folders (`p4/golden`, `p4/golden2`); its rows are in
