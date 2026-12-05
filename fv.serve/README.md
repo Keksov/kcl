@@ -4,17 +4,17 @@ Part of the `fv.*` text UI ([plan](../docs/dev/fv/PLAN.md), design
 [P5_DESIGN.md](../docs/dev/fv/P5_DESIGN.md), D42 / D43): a server that
 builds fv views from command lines on stdin and writes event lines on
 stdout, the UI on the terminal — so that a program in any language (a
-bash script, python) can drive Free Vision's dialogs. The command will be
+bash script, python) can drive Free Vision's dialogs. The command is
 `bin/fvserve`.
 
-**Status: P5 stage 5b-3** — the wire (below), the id table, the number
+**Status: P5 stage 5b-4** — the wire (below), the id table, the number
 guard, `hello` / `sync` / `quit`, the event loop (`fv.serve.main`,
 "The loop" below), the commands that build views ("The views" below),
 the events with the injected input ("The events" below), modal views
 ("Modal views" below), one-command dialogs ("One-command dialogs"
-below) and the status line and the menu bar ("The status line and the
-menu bar" below).
-Not usable yet: the command `bin/fvserve` (5b-4) comes later.
+below), the status line and the menu bar ("The status line and the
+menu bar" below) and the command `bin/fvserve` ("The command" below).
+The pty half of the terminal paths, signals and a failed write come in 5b-5.
 The unit loads `fv.dlg` (and with it `fv.app`,
 `fv.dialogs`).
 
@@ -378,6 +378,54 @@ session error; 255 for bad options or no terminal (one line on stderr).
   failure of the event source is a session error: `error⇥0⇥terminal⇥…`,
   `bye⇥error`, rc 2.
 
+## The command
+
+`bin/fvserve [--in PATH|&N] [--out PATH|&N] [fv.serve.main's options]`
+(P5_DESIGN.md P5-2, P5-13, §3, §7) — what a client starts:
+`coproc FV { fvserve; }` in a bash script, `subprocess.Popen(['fvserve'],
+stdin=PIPE, stdout=PIPE)` in python, `fvserve --in ui.in --out ui.out`
+with named pipes. Commands on stdin, events on stdout, the UI on the
+terminal (`FV_TTY`, default `/dev/tty`). In order, as `bin/fvdlg`:
+
+1. the bash check in POSIX syntax (bash 3.2 / sh: one line, 255);
+2. kbool's root from the file's own path (a symlink followed);
+3. `--help` / `--version` as the first argument: printed, no load;
+4. the guards, before the load (each refusal one line on stderr, 255):
+   * no terminal for the UI — `FV_TTY` missing or not openable, `TERM`
+     empty or `dumb` unless `FVSERVE_FORCE=1`; not checked with
+     `--fv-headless` (anywhere in the line) or `FV_APP_HEADLESS=1`;
+   * `--in PATH|&N` opened first, then `--out PATH|&N` (a FIFO's open
+     waits for its peer: the client opens its ends in the same order).
+     `&N` is an inherited fd, checked by a dup (`[[ -e /dev/fd/N ]]` is
+     false for a FIFO on Git-bash, MSYS2 and Cygwin); a PATH must exist
+     (`--out` is never created; a regular file is truncated); not
+     openable → `cannot read --in 'X'` / `cannot write --out 'X'`;
+   * the protocol's input or output (stdin / stdout, or `--in` /
+     `--out`) a terminal: refused (both the protocol and the UI would
+     read it; a timed read of a console tty hangs on ConPTY);
+5. `kk.image --background fv.serve` (fvdlg's load image: the first call a
+   plain load and a short background writer, then the image), the fds
+   handed to the unit (`__FVS_IFD` / `__FVS_OFD`), then two top-level
+   lines: `fv.serve.main "$@"` and `fv.serve._net`.
+
+**The net** (P5-16): an arithmetic error anywhere in fv drops the rest of
+the top-level line it happens in, so `fv.serve.main` would stop half way
+with the terminal raw. Main clears a flag at its start and sets it at its
+end; the next line, `fv.serve._net`, finds it clear, restores the
+terminal (fv.video's exit path), writes `error⇥0⇥internal⇥…` and
+`bye⇥error` (a failed write ignored) and exits 70. The test hook
+`__FVS_TARITH=1` forces such an error right after the hello line.
+
+| status | when |
+|---|---|
+| 0 | `quit`, or stdin's end (`bye⇥quit` / `bye⇥eof`) |
+| 2 | a session error: a `hello` version mismatch, the terminal lost (`bye⇥error`) |
+| 70 | the net: an internal arithmetic error (`bye⇥error`) |
+| 255 | bad options, no terminal for the UI, stdin / stdout / `--in` / `--out` a terminal or not openable, kbool not found or not loadable (one line on stderr, no event) |
+
+A failed event write (exit 3) and the signals (130 / 143 / 129, the
+terminal restored) are stage 5b-5's.
+
 ## Tests
 
 `tests/001_Contract.sh` (the kcl contract, fork-free, the safety scan, the
@@ -408,4 +456,7 @@ cmQuit, Alt+F3, replace / remove, the checks, a menu box open →
 the server's loop depths, a blocked line over many wakes, partial lines, a
 flood, the adaptive timeout), `tests/012_Budget.sh`
 (dispatches per idle wake, per command and per exec, wakes per second,
-fork-free, frames per drained batch).
+fork-free, frames per drained batch),
+`tests/009_Guards.sh` (`bin/fvserve`: the guards before the load,
+`--help` / `--version`, `--in` / `--out` as files, fds and FIFOs, a
+headless session through the command, the net, the 3.2-safe prologue).

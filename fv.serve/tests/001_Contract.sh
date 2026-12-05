@@ -101,7 +101,7 @@ for f in fv.serve._reset fv.serve._esc fv.serve._out fv.serve._err fv.serve._hel
     fv.serve._pairs fv.serve._forget fv.serve._lfree fv.serve._dropAll fv.serve._win fv.serve._ctl fv.serve._op \
     fv.serve._kbInit fv.serve._keyname fv.serve._inp fv.serve._mkClear fv.serve._focus fv.serve._got fv.serve._evts \
     fv.serve._chg fv.serve._click fv.serve._first fv.serve._nosel fv.serve._close fv.serve._exec fv.serve._dlg \
-    fv.serve._bar fv.serve._sl fv.serve._desk fv.serve._cmdEv \
+    fv.serve._bar fv.serve._sl fv.serve._desk fv.serve._cmdEv fv.serve._main fv.serve._net \
     fv.dlg.run TApplication.new TDialog.new; do
     declare -F "$f" >/dev/null || miss+=" $f"
 done

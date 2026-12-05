@@ -14,8 +14,9 @@ kk.unit fv.serve || return $__kk_unit_rc
 # 5a-4 (the events, §5: key command click changed closed, the marks per
 # server loop, coalescing; the injected input press type click), 5b-1
 # (modal views, P5-8: exec, close of the top modal, M3's refusals), 5b-2
-# (one-command dialogs, P5-9: dlg → answer, fv.dlg.run's host mode) and
-# 5b-3 (the status line and the menu bar, Q3 (b): status, menubar).
+# (one-command dialogs, P5-9: dlg → answer, fv.dlg.run's host mode),
+# 5b-3 (the status line and the menu bar, Q3 (b): status, menubar) and
+# 5b-4 (bin/fvserve's side: --in / --out as IFD / OFD, P5-16's net).
 #
 # The wire (§1, README "The wire"): a line is fields joined by one TAB, ended
 # by LF; one CR before the LF dropped (so the last field cannot end in CR);
@@ -52,9 +53,10 @@ kk.uses fv.dlg || return
 # ---- state ----------------------------------------------------------------------
 # PROTO      the protocol major (§1.4)
 # CAP        the line cap in characters (M1; the tests lower it)
-# OFD        the fd the event lines go to (1; --out comes in 5b-4): digits
+# OFD        the fd the event lines go to (1; bin/fvserve's --out): digits
 #            only — fv.serve._out writes `>&$__FVS_OFD` unquoted (bash 5.1),
-#            the load sets 1, fv.serve.main refuses anything else (255)
+#            the load sets 1, bin/fvserve a number, fv.serve.main refuses
+#            anything else (255)
 # SEQ        the number of the last line read (comments and blanks too)
 # PART       the partial line kept between reads; DISC 1 while an over-long
 #            line is discarded up to its LF; EOF 1 after the end of input
@@ -67,7 +69,7 @@ kk.uses fv.dlg || return
 # RANGE[kind] = "LO HI": the range of a numeric field (§6.3); LO / HI are
 #            arithmetic on server globals only (FV_SCREEN_W / _H)
 # The loop (5a-2):
-# IFD        the fd the command lines come from (0; --in comes in 5b-4)
+# IFD        the fd the command lines come from (0; bin/fvserve's --in)
 # Q[]        the lines read and not yet run (as fv.serve._take gave them);
 #            QH / QT the head's and the tail's index
 # INJ[]      the injected key events "KEY|CHAR" (press / type: 5a-4); IH / IT
@@ -86,13 +88,15 @@ kk.uses fv.dlg || return
 #            a blocked head has reached (each line scanned once)
 # NOW        a test clock (fv.drivers' __FV_DR_NOW): '' = EPOCHREALTIME
 # XCMD       a test hook: a function run for a verb the unit does not know
-#            (rc 0: it took the line); '' none
+#            (rc 0: it took the line); '' none. TARITH 1: a test hook,
+#            an arithmetic error right after the hello line (P5-16's net)
+# DONE       0 while fv.serve.main runs, 1 once it returned (fv.serve._net)
 # FOK[xVERB] the verbs that run inside a foreign loop (P5-15)
 declare -g __FVS_PROTO=1 __FVS_CAP=65536 __FVS_OFD=1 __FVS_SEQ=0 __FVS_PART='' __FVS_DISC=0 __FVS_EOF=0
 declare -g __FVS_QUIT='' __FVS_RC=0 __FVS_BAD='' __FVS_NV=0
 declare -g __FVS_IFD=0 __FVS_QH=0 __FVS_QT=0 __FVS_IH=0 __FVS_IT=0 __FVS_APP='' __FVS_MORE=0 __FVS_KGONE=0 __FVS_LAST=0
 declare -g __FVS_TA=0.05 __FVS_TQ=0.25 __FVS_QAFTER=2000000 __FVS_BUDGET=20000 __FVS_BLK=0 __FVS_HB=0 __FVS_QS=0
-declare -g __FVS_NOW=${__FVS_NOW-} __FVS_XCMD=${__FVS_XCMD-}
+declare -g __FVS_NOW=${__FVS_NOW-} __FVS_XCMD=${__FVS_XCMD-} __FVS_TARITH=${__FVS_TARITH-} __FVS_DONE=1
 declare -ga __FVS_F=() __FVS_Q=() __FVS_INJ=() __FVS_STK=()
 declare -gA __FVS_FOK=([xpress]=1 [xtype]=1 [xclick]=1 [xget]=1 [xgetall]=1 [xdump]=1 [xsync]=1 [xhello]=1 [xquit]=1)
 declare -gA __FVS_ID2V=() __FVS_V2ID=() __FVS_KIND=()
@@ -1506,8 +1510,31 @@ fv.serve._say() { printf 'fvserve: %s\n' "$1" >&2; }
 # (quit / eof / error; a loop the application ended itself: quit). --fv-idle:
 # the read timeouts in seconds (0.05,0.25; each 0.01 or more). rc 0; 2 a
 # session error; 255 bad options or no terminal (one line on stderr).
-# bin/fvserve's guards are 5b-4, the terminal paths and signals 5b-5.
+# DONE 0 while it runs (fv.serve._net). The terminal paths and signals: 5b-5.
 fv.serve.main() {
+    local __fvs_r=0
+    __FVS_DONE=0
+    fv.serve._main "$@" || __fvs_r=$?
+    __FVS_DONE=1
+    return "$__fvs_r"
+}
+
+# fv.serve._net — P5-16's net: bin/fvserve's top-level line after
+# `fv.serve.main "$@"`. An arithmetic error anywhere in fv drops the rest
+# of main's line, so DONE stays 0: the terminal restored (fv.video's exit
+# path, as its traps), `error 0 internal` and `bye error` (SIGPIPE ignored,
+# a failed write ignored), exit 70. Main finished: rc its status.
+fv.serve._net() {
+    local __fvs_r=$?
+    if (( __FVS_DONE )); then return "$__fvs_r"; fi
+    fv.video.doneVideo || :
+    trap '' PIPE
+    { fv.serve._out error 0 internal 'an arithmetic error in fv' && fv.serve._out bye error; } 2>/dev/null || :
+    exit 70
+}
+
+# fv.serve._main — fv.serve.main's body.
+fv.serve._main() {
     local __fvs_hl=0 __fvs_kfd='' __fvs_ofd='' __fvs_x __fvs_y __fvs_t __fvs_sz __fvs_id __fvs_i __fvs_f
     local -A __fvs_o=([size]=80x24 [out]=/dev/null [keys]=/dev/null [idle]='0.05,0.25')
     local FV_APP_HEADLESS=${FV_APP_HEADLESS-} FV_SCREEN_W=$FV_SCREEN_W FV_SCREEN_H=$FV_SCREEN_H
@@ -1568,6 +1595,7 @@ fv.serve.main() {
     if fv.views._newReserved '' fvsapp TServeApp; then
         __FVS_APP=$RESULT __FVS_STK=("$RESULT")
         fv.serve._hello
+        if [ "$__FVS_TARITH" = 1 ]; then __fvs_t=$(( 1 / 0 )); fi   # (the test hook)
         fv.views._virt "$__FVS_APP" Run || :
         "$__FVS_APP.delete" || :
         fv.serve._dropAll
