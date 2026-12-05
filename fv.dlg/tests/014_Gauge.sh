@@ -263,11 +263,13 @@ fv.dlg._gShow() { __o_gShow; }
 
 # a resize (the scripted terminal): the box laid out again, the meter on its
 # new row H-2 and as wide as the box allows
-rz() { fvdl_snap; RZ=$FVDL_SNAP; }
+rz() { fvdl_snap; RZ=$FVDL_SNAP; : > "$TMP/rzdone"; }
 fvdl_events 'resize 60 20' 'run rz'
-# (stdin open a little longer than the scripted events: the Idle after the
-# resize finds nothing yet)
-fv.dlg.run --fv-headless --gauge 'Resize me' -1 -1 37 < <(printf '%s' "$BASHPID" > "$TMP/sp"; sleep 0.4)
+# (stdin open until the snapshot is taken, at most 5 s — a fixed 0.4 s let a
+# slow runner end the gauge before the scripted events ran: an empty box)
+rm -f -- "$TMP/rzdone"
+fv.dlg.run --fv-headless --gauge 'Resize me' -1 -1 37 < <(printf '%s' "$BASHPID" > "$TMP/sp"
+    for (( i = 0; i < 100; i++ )); do [[ -e $TMP/rzdone ]] && break; sleep 0.05; done; sleep 0.1)
 r=$? FVDL_SNAP=$RZ
 fva_noevents; __FV_VW_EOF=0
 p=$(<"$TMP/sp"); for (( i = 0; i < 100; i++ )); do kill -0 "$p" 2>/dev/null || break; sleep 0.05; done

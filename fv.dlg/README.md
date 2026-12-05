@@ -694,13 +694,23 @@ headless; design §6.1's limits):
 | Tab between Yes and No (both buttons, the default mark) | 0 | 3 | 2 / 4 |
 | msgbox with `--backtitle` | 20 | 12 | (logged) |
 
-Times: the CI bench (stage 4e, design §6.2). Laptop estimates (Git-bash
-5.3, one process; labelled estimates, not targets): `kk.uses fv.dlg` ≈
-fv.app + fv.dialogs (~0.7 s) + the unit; a headless msgbox call ~65 ms,
-inputbox ~100 ms, infobox ~58 ms; `NO_COLOR` adds ~20 ms; `--backtitle`
-~8 ms. A session saves the application's construction per dialog and, on
-a terminal, fv.video's start / stop (design §1: ~450 ms on Windows, ~65 ms
-on Linux). **Big inputs** (L2, M3; laptop, Git-bash): a list of 10 000
+Times (the CI bench, stage 4e, design §6.2; bench run 47495716020, GitHub
+runners, headless 80 × 24, medians of 5 rounds × 5 starts):
+
+| row | Linux (ubuntu host; other Linux rows) | macOS | Git-bash / MSYS2 / Cygwin | target |
+|---|---|---|---|---|
+| `bin/fvdlg` msgbox, launch → first frame, through the image | 0.15 s (0.14–0.27) | 0.20 s | 0.31 / 0.26 / 0.27 s | ≤ 0.3 s Linux ✓ |
+| the same, plain load (`KBOOL_IMAGE=off`, and the first call) | 0.56 s (0.53–0.97) | 1.0 s | 1.31 / 1.00 / 1.00 s | ≤ 0.8 s Linux ✓ (ubuntu host; alpine 5.2 0.97) |
+| first frame → exit (the key, the restore, bash's exit) | 15–35 ms per widget | | | logged |
+| textbox of a 1 MB file, first frame through the image | 0.57 s (+0.41 s over a msgbox) | 0.73 s | 0.98 / 0.79 / 0.90 s | logged |
+| the first call / the plain load (the background writer started) | 1.10 | 1.01 | 1.11 / 1.10 / 1.11 | ~1 ✓ |
+| one process, `fv.dlg.run` msgbox / inputbox / menu, × `80x24.standin.down` | 12.3 / 17.1 / 16.5 (11.3–17.6) | 10.2 / 14.7 / 14.9 | 11.7–16.5 | ≤ 14 msgbox ✓, ≤ 19 input / lists (fixed in 4e; the design's estimate was 17) |
+| the same inside a session | 7.9 / 12.1 / 12.0 (7.3–12.6) | 7.2 / 11.3 / 10.3 | 7.6–11.9 | ≤ 9 msgbox ✓, ≤ 13.5 input / lists (design's estimate 12) |
+
+In absolute terms a msgbox call inside a bash script costs ~50 ms on Linux
+(~32 ms in a session), ~80–100 ms on Windows. A session saves the
+application's construction per dialog and, on a terminal, fv.video's start /
+stop (design §1: ~450 ms on Windows, ~65 ms on Linux). **Big inputs** (L2, M3; laptop, Git-bash): a list of 10 000
 items is split by `printf` over the argv and word splitting (no loop per
 row; the list's part ~0.5–0.7 s of a ~1.5 s call, most of the rest the
 parser), its letter jumps use an index built on the first letter (a
@@ -715,8 +725,8 @@ quadratic, 40 KB took 9 s).
 
 | call | what happens | launch → return (CI, GitHub runners) |
 |---|---|---|
-| a hit (every call after the first) | the saved image of the load is sourced, the settings hooks run | Linux 0.13–0.15 s, Git-bash ~0.19 s |
-| the first call (and the first after kbool or a unit changed) | a normal load at once, then a **short-lived background process** writes the image | as the plain load: Linux ~0.6 s, Git-bash ~1.0 s (+ ~2 ms Linux / 25–45 ms Windows for the spawn) |
+| a hit (every call after the first) | the saved image of the load is sourced, the settings hooks run | Linux 0.11–0.12 s (alpine 0.16–0.21), macOS 0.15 s, Git-bash 0.25 s, MSYS2 / Cygwin 0.21 s (bench run 47495716020; I5: Git-bash ~0.19 s — runners differ) |
+| the first call (and the first after kbool or a unit changed) | a normal load at once, then a **short-lived background process** writes the image | as the plain load: Linux ~0.5 s (alpine 0.7–0.9), Git-bash ~1.3 s, MSYS2 / Cygwin ~1.0 s (+ ~2 ms Linux / 25–45 ms Windows for the spawn) |
 | `KBOOL_IMAGE=off` | always the normal load; no image, no background process | as above |
 
 The background writer is a `bash …/kkore/kimgbg.sh` that runs for a few
