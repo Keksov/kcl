@@ -56,6 +56,7 @@ printf '%s\n' \
     '  --clear --keep-tite --erase-on-exit --fb --insecure (accepted)' \
     '  --fv-palette gray|blue|cyan  --fv-ascii  --fv-mouse on|off  --fv-echo star|none' \
     '  --fv-screen alt|main  --fv-output lines|quoted|single  --no-tty=default|refuse' \
-    '  --fv-headless [--fv-keys FILE] [--fv-size WxH] [--fv-out FILE]   (tests)' \
+    '  --fv-headless [--fv-keys FILE] [--fv-size WxH] [--fv-out FILE]' \
+    '      [--fv-times FILE]   (tests, the bench)' \
     '  --help  --version'
 case $? in 0) return 0 2>/dev/null || exit 0 ;; *) return 1 2>/dev/null || exit 1 ;; esac

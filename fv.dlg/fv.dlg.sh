@@ -141,11 +141,12 @@ declare -ga __FV_DL_BUF __DLFV_TAGS __DLFV_ROWS __DLFV_MARKS __DLFV_FIRST __DLFV
 __FV_DL_BUF+=() __DLFV_TAGS+=() __DLFV_ROWS+=() __DLFV_MARKS+=() __DLFV_FIRST+=() __DLFV_NEXT+=() __DLFV_TEXT+=() __DLFV_RAW+=()
 declare -gA __FV_DL_KIND __FV_DL_LAY __FV_DL_SES __FV_DL_JUMP __FV_DL_G
 declare -g __FV_DL_SMALL=${__FV_DL_SMALL-} __FV_DL_INFO=${__FV_DL_INFO-} __FV_DL_JN=${__FV_DL_JN-}
+declare -g __FV_DL_TFILE=''   # --fv-times FILE of the running call (fv.dlg._tmark)
 declare -g __FV_DL_TXCAP=${__FV_DL_TXCAP:-1048576} __FV_DL_TXW=${__FV_DL_TXW:-0} __FV_DL_TXX=${__FV_DL_TXX:-0}
 # (dialog's --single-quoted: the characters that make a tag quoted, the
 # ones escaped inside the quotes)
 __FV_DL_QSET=$' \t[]{}?*;`~#$^&()|<>' __FV_DL_QESC=$'\'\\\n'
-declare -gA __FV_DL_TOPT=([headless]=--fv-headless [keys]=--fv-keys [size]=--fv-size [fvout]=--fv-out
+declare -gA __FV_DL_TOPT=([headless]=--fv-headless [keys]=--fv-keys [size]=--fv-size [fvout]=--fv-out [times]=--fv-times
     [ascii]='--fv-ascii / --ascii-lines' [mouse]=--fv-mouse [screen]=--fv-screen)
 declare -gA __FV_DL_OPT=(
     [--msgbox]='w msgbox 3 0' [--yesno]='w yesno 3 0' [--infobox]='w infobox 3 0'
@@ -166,7 +167,7 @@ declare -gA __FV_DL_OPT=(
     [--stdout]='o 1' [--stderr]='o 2' [--output-fd]='o v'
     [--fv-palette]='v palette' [--fv-ascii]='f ascii' [--fv-mouse]='v mouse' [--fv-echo]='v echo'
     [--fv-screen]='v screen' [--fv-output]='v output' [--no-tty]='v notty'
-    [--fv-headless]='f headless' [--fv-keys]='v keys' [--fv-size]='v size' [--fv-out]='v fvout'
+    [--fv-headless]='f headless' [--fv-keys]='v keys' [--fv-size]='v size' [--fv-out]='v fvout' [--fv-times]='v times'
     [--help]='m' [--version]='m'
     [--help-button]='x' [--extra-button]='x' [--and-widget]='x' [--item-help]='x' [--timeout]='x'
     [--calendar]='x' [--form]='x' [--fselect]='x' [--dselect]='x' [--editbox]='x' [--buildlist]='x'
@@ -496,8 +497,8 @@ fv.dlg._parse() {
             return 1
         fi
     fi
-    if [[ -z ${__fvl_o[headless]-} ]] && [[ -n ${__fvl_o[keys]+x}${__fvl_o[size]+x}${__fvl_o[fvout]+x} ]]; then
-        __fvl_err='--fv-keys, --fv-size and --fv-out are for --fv-headless'
+    if [[ -z ${__fvl_o[headless]-} ]] && [[ -n ${__fvl_o[keys]+x}${__fvl_o[size]+x}${__fvl_o[fvout]+x}${__fvl_o[times]+x} ]]; then
+        __fvl_err='--fv-keys, --fv-size, --fv-out and --fv-times are for --fv-headless'
         return 1
     fi
     return 0
@@ -1928,7 +1929,7 @@ fv.dlg._call() {
     local -a __fvl_p=() __fvl_tags=()
     local -A __fvl_o=()
     shift
-    RESULT='' FV_DLG_CMD='' FV_DLG_TAGS=()
+    RESULT='' FV_DLG_CMD='' FV_DLG_TAGS=() __FV_DL_TFILE=''
     if ! fv.dlg._parse "$@"; then fv.dlg._say "$__fvl_face" "$__fvl_err"; return 255; fi
     if [[ -n $__fvl_m ]]; then
         if [ "$__fvl_face" = run ]; then fv.dlg._say run "'$__fvl_m' is for the command (fvdlg)"; return 255; fi
@@ -1942,12 +1943,18 @@ fv.dlg._call() {
             fv.dlg._say "$__fvl_face" "refused in a subshell (BASHPID $BASHPID; the screen belongs to ${__FV_VW_OWNER-}): call it in the shell that owns the screen, the answer is in RESULT"
             return 255
         fi
-        for __fvl_k in headless keys size fvout ascii mouse screen; do
+        for __fvl_k in headless keys size fvout times ascii mouse screen; do
             [[ -n ${__fvl_o[$__fvl_k]+x} ]] || continue
             if [ "$__fvl_mode" = session ]; then __fvl_i='fv.dlg.begin (a session is running)'; else __fvl_i='the running fv application'; fi
             fv.dlg._say "$__fvl_face" "${__FV_DL_TOPT[$__fvl_k]} belongs to $__fvl_i"
             return 255
         done
+    fi
+    # (--fv-times, 4e: the marks of this call go to the file — `loaded` (the
+    # command's, when bin/fvdlg noted its time), then `frame` and `exit`)
+    if [[ -n ${__fvl_o[times]-} ]]; then
+        __FV_DL_TFILE=${__fvl_o[times]}
+        if [[ -n ${__FVDLG_T_LOADED-} ]]; then fv.dlg._tmark loaded "$__FVDLG_T_LOADED"; __FVDLG_T_LOADED=''; fi
     fi
     # (4d: what the gauge and the textbox read — refused before any screen
     # change: the gauge's stdin, the textbox's file)
@@ -2043,6 +2050,10 @@ fv.dlg._call() {
         __FV_DL_SMALL='' __FV_DL_LAY=()
         if fv.dlg._build; then
             __fvl_built=1
+            # (--fv-times: the first GetEvent of the modal loop writes `frame`
+            # — a one-shot swap of this implementation, put back by
+            # fv.dlg._appGetEventT and by fv.dlg._tend)
+            if [[ -n $__FV_DL_TFILE && $__fvl_w != infobox ]]; then __FV_VW_IMPL[TDlgApp.GetEvent]=fv.dlg._appGetEventT; fi
             if [ "$__fvl_w" = infobox ]; then
                 # (session / host: not selectable — inserted, it takes
                 # neither the desktop's current view nor the host window's
@@ -2052,6 +2063,7 @@ fv.dlg._call() {
                 if [ "$__fvl_mode" = own ]; then
                     # P4-10: one paint, no loop, the cursor on the last row
                     fv.app._firstPaint "$__fvl_app" || :
+                    if [[ -n $__FV_DL_TFILE ]]; then fv.dlg._tmark frame; fi
                     fv.video.setCursorPos 0 "$(( FV_SCREEN_H - 1 ))" || :
                     fv.video.setCursorType 1 || :
                     fv.video.updateScreen || :
@@ -2327,10 +2339,46 @@ fv.dlg._usage() {
 
 # fv.dlg.main ARG... — the command's face; returns the status (bin/fvdlg exits
 # with it)
-fv.dlg.main() { fv.dlg._call main "$@"; }
+fv.dlg.main() {
+    local __fvl_s=0
+    fv.dlg._call main "$@" || __fvl_s=$?
+    if [[ -n $__FV_DL_TFILE ]]; then fv.dlg._tend; fi
+    return "$__fvl_s"
+}
 # fv.dlg.run ARG... — the bash face: RESULT, FV_DLG_TAGS, FV_DLG_CMD, the
 # status
-fv.dlg.run() { fv.dlg._call run "$@"; }
+fv.dlg.run() {
+    local __fvl_s=0
+    fv.dlg._call run "$@" || __fvl_s=$?
+    if [[ -n $__FV_DL_TFILE ]]; then fv.dlg._tend; fi
+    return "$__fvl_s"
+}
+
+# ---- --fv-times (4e, the bench's marks; design §4.2, §6.2) -------------------------
+# fv.dlg._tmark NAME [TIME] — appends `NAME TIME` (default EPOCHREALTIME,
+# written as it is: a decimal comma stays) to the file of --fv-times; a file
+# that cannot be written is ignored. RESULT and the status are not touched
+fv.dlg._tmark() {
+    { printf '%s %s\n' "$1" "${2-$EPOCHREALTIME}" >> "$__FV_DL_TFILE"; } 2>/dev/null || :
+}
+# fv.dlg._tend — after a call that had --fv-times: `exit`, the one-shot swap
+# put back (a call that ended before its first GetEvent), the file forgotten
+fv.dlg._tend() {
+    __FV_VW_IMPL[TDlgApp.GetEvent]=fv.dlg._appGetEvent
+    fv.dlg._tmark exit
+    __FV_DL_TFILE=''
+}
+# TDlgApp.GetEvent while --fv-times is on, for the dialog's first event read
+# only: TProgram's first paint of the screen holding the dialog is done, plus
+# one key read (headless: at once, from the key file) when it returns; `frame`
+# is written then and the plain implementation put back first
+fv.dlg._appGetEventT() {
+    local __fvl_s=0
+    __FV_VW_IMPL[TDlgApp.GetEvent]=fv.dlg._appGetEvent
+    fv.dlg._appGetEvent "$@" || __fvl_s=$?
+    fv.dlg._tmark frame
+    return "$__fvl_s"
+}
 
 # fv.dlg.begin [OPTION...] — a session (design §2.2): one application and one
 # screen for the fv.dlg.run calls until fv.dlg.end (no terminal start / stop

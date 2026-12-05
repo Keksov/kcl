@@ -209,7 +209,7 @@ Where a dialog runs:
 * **In a session**: on the session's desktop; a run's `--backtitle`
   replaces the session's title text. An **infobox** returns at once and
   stays on the desktop until the next call (or `fv.dlg.end`). The terminal
-  options (`--fv-headless`, `--fv-keys`, `--fv-size`, `--fv-out`,
+  options (`--fv-headless`, `--fv-keys`, `--fv-size`, `--fv-out`, `--fv-times`,
   `--fv-ascii` / `--ascii-lines`, `--fv-mouse`, `--fv-screen`) belong to
   `fv.dlg.begin`: given to `fv.dlg.run` inside the session they are refused
   (255); `--clear`, `--keep-tite`, `--erase-on-exit` are accepted and the
@@ -521,7 +521,7 @@ flags are refused (255, one line), never ignored.
 | `--fv-screen alt\|main` | | | where the dialog draws (D34; the alternate screen by default); wins over `--keep-tite` / `--erase-on-exit` |
 | `--no-tty=default\|refuse` | | | no terminal: answer what Enter would (default) or 255 (refuse, the default); `FVDLG_NOTTY` is the command's environment twin (D36, [No terminal](#no-terminal-d36)) |
 | `--fv-output lines\|quoted\|single` | | | the checklist's answer form (D37) |
-| `--fv-headless`, `--fv-keys FILE`, `--fv-size WxH`, `--fv-out FILE` | | | no terminal: the keys from FILE (the bytes a terminal sends; the end of the file is the end of input), the frames to FILE (default `/dev/null`), the size (default 80x24, 1–1000 per side) — tests and the bench. A caller's own `FV_APP_HEADLESS=1` (with its `FV_KEY_FD`, `FV_VIDEO_OUT_FD`, `FV_SCREEN_W` / `_H`: fv.app's convention) is honoured without these flags |
+| `--fv-headless`, `--fv-keys FILE`, `--fv-size WxH`, `--fv-out FILE`, `--fv-times FILE` | | | no terminal: the keys from FILE (the bytes a terminal sends; the end of the file is the end of input), the frames to FILE (default `/dev/null`), the size (default 80x24, 1–1000 per side) — tests and the bench. A caller's own `FV_APP_HEADLESS=1` (with its `FV_KEY_FD`, `FV_VIDEO_OUT_FD`, `FV_SCREEN_W` / `_H`: fv.app's convention) is honoured without these flags. `--fv-times FILE` (with `--fv-headless` only; refused by `fv.dlg.begin`, in a session and in a host application like `--fv-keys`) appends the call's time marks as lines `NAME EPOCHREALTIME` (a decimal comma stays as the locale writes it): `loaded` (`bin/fvdlg` only: right after its load), `frame` (right after the first event read of the dialog's modal loop returned: the first paint of the screen holding the dialog is done, plus one key read, at once from the key file; an infobox: right after its one paint), `exit` (just before the call returns). Nothing is done per frame or per event; without the flag one variable test per call |
 
 **Parser rules** (P4-7, design §4.5): options anywhere before `--`, also
 after the widget's arguments (`--msgbox Hi 10 40 --title T`); the widget's
@@ -737,8 +737,15 @@ on Alpine also signals the writer alone); a caller's
 unexported variable named like one the LOAD CREATES (not a settings preset:
 those are read again by the settings hooks and hit) makes every start a
 plain load (safe, never a hit). Bench rows: the `fvdlg` suite of
-`tools/bench` (`dlg1.proc.<widget>.image`, `dlg1.proc.<widget>`,
-`fvdlg.miss`).
+`tools/bench` (design §6.2):
+per widget (`msgbox`, `menu`, `inputbox`, `gauge`, `textbox`, `textbox.1m`)
+`dlg1.proc.<widget>.image.frame` (launch → the first frame, `--fv-times`) and
+`dlg1.proc.<widget>.image` (launch → exit), the same without the image
+(`dlg1.proc.<widget>.frame`, `dlg1.proc.<widget>`), `dlg1.proc.msgbox.image.loaded`
+and `dlg1.proc.msgbox.loaded`, `dlg1.proc.load` (`kk.uses fv.dlg` alone),
+`dlg1.proc.bash` (a bare bash, the reference), `fvdlg.miss` / `fvdlg.miss.write`,
+and in one process `dlg1.80x24.<widget>.inproc` / `.session` (`msgbox`, `inputbox`,
+`menu`; ratios to the fvviews stand-in `80x24.standin.down` of the same run).
 
 ## Tests
 
@@ -763,6 +770,7 @@ the counters; `dbl X Y` a double click).
 | 013_Image | `bin/fvdlg` through `kk.image --background` (stage I5) |
 | 014_Gauge | the protocol line by line (numbers, the clamp, garbage, CRLF, `XXX` blocks, PERCENT); headless runs with stdin a process substitution (Idle's poll while the keys stay open, `4` then `2⏎` = 42, CRLF, the end of stdin → 0, the keys' end not ending it, Esc during a slow writer → 255 at once, redraw only on change, ~20 polls a second, a held key — GetEvent's poll after events —, a flood read in time-budgeted slices, the keys from stdin's own pipe refused); the screen (the box, the meter's cells and colour, `--fv-ascii`, the auto size, a resize); refusals (stdin a terminal through the `_isTerm` seam — no frame written —, stdin closed, PERCENT, the host); a session; `--no-tty=default`; the command in a pipeline; on a real pty (util-linux script(1); SKIP elsewhere): stdin the terminal refused with nothing sent, a piped gauge drawn and restored, Ctrl+C → 130; every writer / key process ended |
 | 015_Textbox | the content (tabs, CR, controls as `?`, `\n` / `\Z` literal, the final newline, an empty file), the line split (empty lines, CRLF / lone CR, the split's own marker bytes), a pipe as FILE, the auto size, the keys (Down / PgDn / End / PgUp / Home / Up, Enter / Esc), Left / Right (the offset, its stops), the formatter on wide characters and past combining marks, the cap (lowered) and its default, NUL bytes (in the head of a file / a pipe, `/dev/zero`, past the head: a regular file's dropped, a pipe's counted, more than 4096 refused), a missing file / a directory, `--no-tty=default`, the command |
+| 016_Times | `--fv-times FILE`: through `bin/fvdlg` `loaded` `frame` `exit` in order with non-decreasing numbers (msgbox, menu, inputbox, Esc, the infobox's one paint, a gauge), appended across calls, an unwritable FILE harmless; refused without `--fv-headless` / in `fv.dlg.begin`; the sourced face (`frame` `exit`, a refusal before the dialog: `exit` only), the one-shot swap of `TDlgApp.GetEvent` put back after every call, a call without the flag writes nothing |
 
 The golden table itself (the real tools' runs, the typescripts) is kept in
 the stages' scratch folders (`p4/golden`, `p4/golden2`); its rows are in

@@ -203,7 +203,7 @@ refused "option '--defaultno' takes no value" --defaultno=1 --yesno t 0 0
 refused "--output-fd needs a file descriptor number (got 'x')" --output-fd x --msgbox t 0 0
 refused "--fv-palette must be gray | blue | cyan (got 'red')" --fv-palette red --msgbox t 0 0
 refused "--fv-size must be WxH, 1..1000 each (got '80')" --fv-headless --fv-size 80 --msgbox t 0 0
-refused "--fv-keys, --fv-size and --fv-out are for --fv-headless" --fv-keys f --msgbox t 0 0
+refused "--fv-keys, --fv-size, --fv-out and --fv-times are for --fv-headless" --fv-keys f --msgbox t 0 0
 refused "'--help' is for the command (fvdlg)" --help
 refused "cannot read the key file '$TMP/none.keys'" --fv-headless --fv-keys "$TMP/none.keys" --msgbox t 0 0
 

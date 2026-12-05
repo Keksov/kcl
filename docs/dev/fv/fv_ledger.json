@@ -142,7 +142,7 @@
         {
           "id": "4e",
           "name": "budget, bench, docs",
-          "status": "planned"
+          "status": "in progress (2026-12-05): owner chose to fold the image-body split measurement into 4e (open question 3 = a); workers 4e-A (fvdlg suite: --fv-times marks loaded / frame / exit, dlg1.proc rows incl. gauge / textbox / textbox.1m, dlg1.proc.load / .bash, dlg-inproc .inproc / .session) and 4e-B (imgcases img-body: image.body.head / funcs / scalars / arrays / classes / tail / hooks / whole + .compound prototype rows with state-equality checks; bench only, no format change)"
         }
       ]
     },

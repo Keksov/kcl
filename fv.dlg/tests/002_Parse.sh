@@ -73,6 +73,7 @@ pt "--default-item (parsed now, used by the lists)" '0|msgbox|t|0|0||defitem=b;'
 pt "the fv extras" '0|passwordbox|t|0|0||echo=none;mouse=off;output=single;palette=blue;screen=main;' \
     --fv-palette blue --fv-mouse off --fv-echo none --fv-screen main --fv-output single --passwordbox t 0 0
 pt "the headless options" '0|msgbox|t|0|0||fvout=o.bin;headless=1;keys=k.bin;size=100x30;' --fv-headless --fv-keys k.bin --fv-size 100x30 --fv-out o.bin --msgbox t 0 0
+pt "--fv-times (4e)" '0|msgbox|t|0|0||headless=1;times=t.txt;' --fv-headless --fv-times t.txt --msgbox t 0 0
 pt "--help stops the parse (the command's)" '0|m:--help' --msgbox t 0 0 --help --bogus
 pt "--version" '0|m:--version' --version
 
@@ -128,7 +129,7 @@ pt "--fv-size zero" "1|--fv-size must be WxH, 1..1000 each (got '0x24')" --fv-he
 pt "--fv-size 1000x1000 (the cap) is taken" '0|msgbox|t|0|0||headless=1;size=1000x1000;' --fv-headless --fv-size 1000x1000 --msgbox t 0 0
 pt "--fv-size above 1000 per side is refused (W)" "1|--fv-size must be WxH, 1..1000 each (got '1001x24')" --fv-headless --fv-size 1001x24 --msgbox t 0 0
 pt "--fv-size above 1000 per side is refused (H, leading zeros)" "1|--fv-size must be WxH, 1..1000 each (got '80x09999')" --fv-headless --fv-size 80x09999 --msgbox t 0 0
-pt "--fv-keys without --fv-headless" "1|--fv-keys, --fv-size and --fv-out are for --fv-headless" --fv-keys k --msgbox t 0 0
+pt "--fv-keys without --fv-headless" "1|--fv-keys, --fv-size, --fv-out and --fv-times are for --fv-headless" --fv-keys k --msgbox t 0 0
 pt "an fv extra's value is one word exactly: 'gray blue' is refused (no substring)" "1|--fv-palette must be gray | blue | cyan (got 'gray blue')" --fv-palette 'gray blue' --msgbox t 0 0
 pt "an fv extra's value with a blank around it is refused" "1|--fv-mouse must be on | off (got ' off')" --fv-mouse ' off' --msgbox t 0 0
 pt "a pattern in an fv extra's value is no pattern" "1|--fv-echo must be star | none (got 's*')" --fv-echo 's*' --passwordbox t 0 0
