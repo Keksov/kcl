@@ -151,9 +151,9 @@
       "id": "P5",
       "name": "protocol utility (face B)",
       "open_items": [
-        "O5"
+        "O5 decided D42 (tab-separated fields)"
       ],
-      "status": "planned"
+      "status": "Stage 0 design rev 2 (2026-12-05): kcl/docs/dev/fv/P5_DESIGN.md — design worker (Opus) + prototype + probes, critic round 1 (H1 numbers abort the server, H2 duplicate events / quit hang in a modal, H3 commands inside foreign loops, H4 two-pipe deadlock with 4 KiB native Windows python pipes; M1-M6) fixed in rev 2 with the critic's probes re-run; findings F-P5-1 (IFS TAB collapses empty fields: D42's one-line reader is not exact), F-P5-2 (arithmetic injection), F-P5-3 (-e /dev/fd/N false for a FIFO on the Windows runtimes: fixed in fv.dlg --gauge). Awaiting owner answers Q1-Q9; then stages 5a-1..5c-3, the owner check L1 (native Windows python on a console) before 5c, and 5-L."
     },
     {
       "id": "P6",
