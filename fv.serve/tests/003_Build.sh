@@ -252,7 +252,7 @@ ck "close: closed with the values; its ids free again; a never-shown window clos
 n=0
 for k in "${!__FV_VW_LIVE[@]}"; do if [[ $k == __fvs_* ]]; then n=$(( n + 1 )); fi; done
 ck "after a session that closes nothing: no __fvs_* view, no __SVFV_* array, the tables empty" \
-    "$n $(compgen -v __SVFV_ | wc -l) ${#__FVS_ID2V[@]} ${#__FVS_KIDS[@]} ${#__FVS_PAR[@]}" '0 0 0 0 0'
+    "$n $(( $(compgen -v __SVFV_ | wc -l) )) ${#__FVS_ID2V[@]} ${#__FVS_KIDS[@]} ${#__FVS_PAR[@]}" '0 0 0 0 0'
 
 kt_test_start "dump, show without a screen (the in-process driver): refused"
 fvsv_run $'dump\nwindow\tw\t0\t0\t10\t5\tW\nshow\tw\n'

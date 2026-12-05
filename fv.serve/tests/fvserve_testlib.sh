@@ -206,7 +206,7 @@ fvsv_xcmd() {
         tlive)
             r=0
             for k in "${!__FV_VW_LIVE[@]}"; do if [[ $k == __fvs_* ]]; then r=$(( r + 1 )); fi; done
-            fv.serve._out live "$r" "$(compgen -v __SVFV_ | wc -l)" ;;
+            fv.serve._out live "$r" "$(( $(compgen -v __SVFV_ | wc -l) ))" ;;
         *) return 1 ;;
     esac
     return 0
