@@ -594,7 +594,10 @@ While a listener lives, `TMPDIR` holds one more `sh-np.*` on such a bash: the
 server shell's own reader substitution, which bash removes when the listener
 ends.
 
-* **Accept** reads the request line in ≤ 1 s ticks (partial input kept); the
+* **Accept** reads the request line in ≤ 1 s ticks (partial input kept; on
+  bash < 5.3 a byte per read, `ths._line`: there a timed `read -n` can return
+  a timeout with the LF eaten under load, and the line would run into the
+  next one); the
   moment it arrives, the **other** slot's listener is spawned (D5), so a second
   client can connect while the first request is handled. The consumed line is
   `FirstLine` with `LineConsumed` 1 — an EMPTY line too, which the parser then
@@ -793,7 +796,7 @@ the Linux lab VMs they run on socat (L2.7-N2). Case by case:
 | `001_Request.sh` | 63 | the parser: every field, headers, byte semantics, 53 raw requests → every status, 408 paths, query decoding, hostile keys, read-only fields, the transport seam, the fork-free proof; review 2026-09-30: a second Host, the fields after a later-stage status, CONSUMED, LineConsumed | replay |
 | `002_Response.sh` | 42 | the head, byte lengths, HEAD/1xx/204/304, custom headers and refusals, validation → 500, SendRedirect, Date in English/UTC, SIGPIPE | replay |
 | `003_Router.sh` | 137 | the 40-row pattern table, the argument rule, the three handler kinds, D7 DATA, D8, 404/405 + Allow, HEAD → GET, defaults, hooks, the handler contract, fork-free routing, param decoding, nested route-object dispatch (review F1), the router refusing a request whose parse ended in a status | replay |
-| `004_Server.sh` | 50 | the server over replay (codes, 500, HEAD, precedence, Active, MaxRequests, a `gone` connection not counted, a failed HEAD without a body, a consumed empty line, traps, TERM, a descendant server); real sockets: state in the server shell, bytes, 50 kB bodies, 408, D5, 8 parallel clients, busy port, no nc | replay + netcat/socat |
+| `004_Server.sh` | 55 | the server over replay (codes, 500, HEAD, precedence, Active, MaxRequests, a `gone` connection not counted, a failed HEAD without a body, a consumed empty line, traps, TERM, a descendant server); real sockets: state in the server shell, bytes, 50 kB bodies, 408, D5, 8 parallel clients, busy port, no nc; the request line in pieces (`ths._line` on a pipe: pieces, a NUL, the cap, the end; one deadline per tick; over sockets both ways, `__THS_NSPLIT` 1 / 0) | replay + netcat/socat |
 | `005_Lifecycle.sh` | 17 | what a Serve leaves (fds, traps, children, temp dir, instances), port release, TERM with a held connection, TERM while idle, the listening-only Shutdown | netcat/socat |
 | `006_Application.sh` | 40 | options, ServerClass, routes before Initialize, the DoRun mapping, OnAcceptIdle under Run, Stopping, Terminate, TERM and SIGPIPE on the app path, fact 22, Destroy, fork-free DoRun; sockets: `--port=N`, `/quit`, fact 10, TAuthServer 401/200, TERM | replay + netcat/socat |
 | `007_Hostile.sh` | 23 | response splitting at every field, hostile params/headers/queries, every parser status over `/dev/tcp`, slowloris, oversize, two `Host` headers and a leading bare LF on the wire | replay + netcat/socat |

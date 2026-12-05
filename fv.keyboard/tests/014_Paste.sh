@@ -12,7 +12,12 @@
 #     debug line), an incomplete UTF-8 sequence at the cut dropped, the key
 #     after it intact, head and tail of a cut never forge the end (F6); a
 #     NUL byte inside is dropped; pollKeyEvent peeks it;
-#     an ESC in front of the frame is a lone kbEsc, then the paste.
+#     an ESC in front of the frame is a lone kbEsc, then the paste;
+#   * the frame's reads both ways on every bash (__FV_KB_NSPLIT 1: bash
+#     < 5.3's slices; 0: the ESC reads): the end split across writes and
+#     keys after it in the same write (they stay queued), a NUL right after
+#     the end (kbCtrlSpace) and one inside, a 10 000-byte frame in two
+#     writes whose end is found at once.
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fvk_testlib.sh"
 fvk_init "$(basename "$0" .sh)" "$@"
@@ -190,5 +195,43 @@ IFS=0123456789 fv.keyboard.decode "${P0}AbC 201${P1}"
 shopt -u nocasematch
 if [[ $FV_KEY == kbPaste && $FV_KEY_CHAR == 'AbC 201' ]]; then kt_test_pass "ok"; else kt_test_fail "$FV_KEY [$FV_KEY_CHAR]"; fi
 exec {nullfd}<&-
+
+# the frame's reads both ways on every bash: __FV_KB_NSPLIT 1 (bash < 5.3:
+# `read -d ESC -t` can eat the end's ESC — slices of `-d '' -n 4096` until
+# the end is read, fv.keyboard._pspl) and 0 (5.3+: up to the next ESC, the
+# end's last bytes by `-n N -d ''`)
+kt_test_section "014: the frame's reads (split slices and the ESC reads)"
+ns0=$__FV_KB_NSPLIT
+printf -v big '%10000s' ''; big=${big// /b}
+for ns in 1 0; do
+    __FV_KB_NSPLIT=$ns
+    kt_test_start "NSPLIT $ns: the end split across writes (ESC [ 2 | 01~), keys in the same write after it stay queued: kbPaste, then x, y, Down"
+    fvk_writer "${P0}ab${E}[2" 300000 "01~xy${E}[B"
+    fv.keyboard.getKeyEvent; got="$FV_KEY:$FV_KEY_CHAR"
+    for _ in 1 2 3; do fv.keyboard.getKeyEvent 2 || break; got+="|$FV_KEY:$FV_KEY_CHAR"; done
+    fvk_done
+    if [[ $got == 'kbPaste:ab|kbChar:x|kbChar:y|kbDown:' ]]; then kt_test_pass ok; else fvk_vis "$got"; kt_test_fail "$REPLY"; fi
+
+    kt_test_start "NSPLIT $ns: a NUL right after the end (Ctrl+Space) is its own key, then the next one; a NUL inside dropped"
+    if [[ -n ${FVK_WFD-} ]]; then exec {FVK_WFD}<&-; fvk_reap; fi
+    exec {FVK_WFD}< <({ printf '\e[200~a\0b'; fvk_busy 200000; printf 'cd\e[201~\0z'; } 2>/dev/null)
+    FVK_PIDS+=("$!") FV_KEY_FD=$FVK_WFD
+    fv.keyboard.flush
+    fv.keyboard.getKeyEvent; got="$FV_KEY:$FV_KEY_CHAR"
+    for _ in 1 2; do fv.keyboard.getKeyEvent 2 || break; got+="|$FV_KEY:$FV_KEY_CHAR"; done
+    fvk_done
+    if [[ $got == 'kbPaste:abcd|kbCtrlSpace:|kbChar:z' ]]; then kt_test_pass ok; else fvk_vis "$got"; kt_test_fail "$REPLY"; fi
+
+    kt_test_start "NSPLIT $ns: a frame of 10000 bytes through a pipe in two writes (slices across it), the key after it; its end found at once (not after the paste wait, __FV_KB_PT 1 s)"
+    fvk_writer "${P0}${big:0:6000}" 100000 "${big:6000}${P1}k"
+    fvk_now; t0=$REPLY
+    __FV_KB_PT=1 fv.keyboard.getKeyEvent; a="$FV_KEY:${#FV_KEY_CHAR}"
+    fvk_now; ms=$(( (REPLY - t0) / 1000 ))
+    fv.keyboard.getKeyEvent 2; b="$FV_KEY:$FV_KEY_CHAR"
+    fvk_done
+    if [[ $a == kbPaste:10000 && $b == kbChar:k ]] && (( ms < 900 )); then kt_test_pass "$ms ms"; else kt_test_fail "$a $b in $ms ms"; fi
+done
+__FV_KB_NSPLIT=$ns0
+unset big
 
 kt_test_log "014_Paste.sh completed"

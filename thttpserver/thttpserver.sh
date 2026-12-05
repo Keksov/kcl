@@ -628,6 +628,49 @@ end
 
 # FIFOs created by one mkfifo (TNetcatTransport._newFifo)
 declare -g __THS_FIFO_BATCH=16
+# 1: a timed read does not stop at LF — bash < 5.3, Accept reads the request
+# line a byte at a time (ths._line); a test may set 0 / 1
+declare -g __THS_NSPLIT=$(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 503 ))
+
+# ths._line — Accept's read of the request line on bash < 5.3 (the caller's
+# __ths_rd, __ths_tick, __ths_acc; sets its __ths_chunk and __ths_r as the
+# one `read -n K -t TICK` of 5.3+ does: rc 0 the line ended — its LF read,
+# not kept — or 8194 bytes in all; > 128 the tick ran out, the partial in
+# __ths_chunk; 1 the end of input). bash 5.1 / 5.2 check the timeout once
+# more after the loop that read the delimiter: under load that read returns
+# 142 with the LF eaten, and the partial line joins the next one (the
+# request line and its Host header: 400). So one byte per read with `-d ''`:
+# an LF is a plain byte, kept in the variable even with rc 142; each read
+# waits what is left of the tick (one deadline per tick, as the one read;
+# a byte already waiting comes at once; no untimed read a lying `read -t 0`
+# could hang). A NUL ends a read with no byte: dropped (the LF read drops
+# it too; one lost with rc 142 is a NUL as well, in a line that is bad
+# anyway).
+ths._line() {
+    local __ths_c __ths_e __ths_l
+    if [[ $__ths_tick == 1 ]]; then __ths_l=1000000; else __ths_l=$(( 10#${__ths_tick#0.} )); fi
+    __ths_e=$(( ${EPOCHREALTIME//[!0-9]/} + __ths_l ))
+    while (( ${#__ths_acc} + ${#__ths_chunk} < 8194 )); do
+        __ths_c=''
+        __ths_r=0
+        __ths_l=$(( __ths_e - ${EPOCHREALTIME//[!0-9]/} ))
+        if (( __ths_l <= 0 )); then
+            __ths_r=142
+            return 0
+        fi
+        printf -v __ths_l '%d.%06d' $(( __ths_l / 1000000 )) $(( __ths_l % 1000000 ))
+        IFS= read -r -n 1 -d '' -t "$__ths_l" -u "$__ths_rd" __ths_c 2>/dev/null || __ths_r=$?
+        if [[ "$__ths_c" == $'\n' ]]; then
+            __ths_r=0
+            return 0
+        fi
+        __ths_chunk+="$__ths_c"
+        if (( __ths_r )) && [[ -z "$__ths_c" ]]; then
+            return 0
+        fi
+    done
+    __ths_r=0
+}
 
 TNetcatTransport.Create() {
     inherited
@@ -933,7 +976,7 @@ TNetcatTransport._state() {
 # listener stays alive), a client that connected and left, or a signal
 # (__THS_SIGNAL) · rc 2 fatal, LastError says why. A connection still open is
 # closed first. The request line is read in ≤ 1 s ticks, partial input
-# accumulated; right after it arrives the OTHER slot is spawned (D5). A
+# accumulated (bash < 5.3: a byte per read, ths._line); right after it arrives the OTHER slot is spawned (D5). A
 # pre-spawned listener that died is spawned once more; a listener spawned in
 # this call that fails is fatal at once.
 TNetcatTransport.Accept() {
@@ -1003,7 +1046,11 @@ TNetcatTransport.Accept() {
         fi
         __ths_chunk=""
         __ths_r=0
-        IFS= read -r -n $(( 8194 - ${#__ths_acc} )) -t "$__ths_tick" -u "$__ths_rd" __ths_chunk 2>/dev/null || __ths_r=$?
+        if (( __THS_NSPLIT )); then
+            ths._line
+        else
+            IFS= read -r -n $(( 8194 - ${#__ths_acc} )) -t "$__ths_tick" -u "$__ths_rd" __ths_chunk 2>/dev/null || __ths_r=$?
+        fi
         __ths_acc+="$__ths_chunk"
         "$__inst__._state" "$__ths_s"
         __ths_st="$RESULT"

@@ -836,3 +836,85 @@ EOF
         kt_test_fail "'$l_once' spawns='$spawns' stderr='$cerr'"
     fi
 fi
+
+# ===========================================================================
+kt_test_section "4. the request line in pieces (bash < 5.3: a byte per read, ths._line)"
+# ===========================================================================
+# bash 5.1 / 5.2 can return a timeout from `read -n K -t` with the LF eaten
+# (the request line then runs into the Host header: 400); Accept reads the
+# line a byte at a time there (__THS_NSPLIT 1). Both ways on every bash: the
+# request line written in three pieces 0.3 s apart (its CR and LF split),
+# the header and the blank line later still: 200 and the handler's answer.
+# First ths._line straight on a pipe (no socket: runs where no backend does),
+# driven as Accept drives it (a tick of 0.2 s, the partial kept across ticks).
+d_lines() {   # FD → REPLY = the lines (%q) and the partial left at the end
+    local LC_ALL=C __ths_rd=$1 __ths_tick=0.200000 __ths_acc='' __ths_chunk __ths_r n=0 out=''
+    while (( n++ < 100 )); do
+        __ths_chunk='' __ths_r=0
+        ths._line
+        __ths_acc+="$__ths_chunk"
+        if (( __ths_r == 0 )); then printf -v out '%s%q ' "$out" "$__ths_acc"; __ths_acc=''; continue; fi
+        if (( __ths_r > 128 )); then continue; fi
+        break
+    done
+    REPLY="$out| left [$__ths_acc] rc $__ths_r"
+}
+kt_test_start "ths._line on a pipe: a line in pieces (its CR and LF split), a NUL dropped, the 8194-byte cap, the end of input with a partial line"
+printf -v d_big '%8200s' ''; d_big="${d_big// /x}"
+exec {d_fd}< <({ printf 'GET /a HT'; sleep 0.3; printf 'TP/1.1\r'; sleep 0.3; printf '\nHost: x\r\nA\0B\n%s\ntail' "$d_big"; } 2>/dev/null)
+d_lines "$d_fd"; d_got="$REPLY"
+exec {d_fd}<&-
+d_want="$'GET /a HTTP/1.1\r' $'Host: x\r' AB ${d_big:0:8194} xxxxxx | left [tail] rc 1"
+if [[ "$d_got" == "$d_want" ]]; then kt_test_pass "ok"; else kt_test_fail "got [${d_got:0:200}…]"; fi
+
+kt_test_start "ths._line: one deadline per tick — a client dripping a byte every 0.1 s ends a 0.3 s tick on time with the bytes so far"
+exec {d_fd}< <({ for (( i = 0; i < 20; i++ )); do printf 'a'; sleep 0.1; done; } 2>/dev/null)
+d_t0=${EPOCHREALTIME//[!0-9]/}
+d_r=$( LC_ALL=C; __ths_rd=$d_fd __ths_tick=0.300000 __ths_acc='' __ths_chunk='' __ths_r=0; ths._line; printf '%s|%s' "$__ths_r" "$__ths_chunk" )
+d_ms=$(( (${EPOCHREALTIME//[!0-9]/} - d_t0) / 1000 ))
+exec {d_fd}<&-
+if [[ "$d_r" == 142\|a* ]] && (( ${#d_r} < 24 && d_ms < 1500 )); then kt_test_pass "$d_r in $d_ms ms"; else kt_test_fail "[$d_r] in $d_ms ms"; fi
+
+D_TITLES=(
+    "NSPLIT 1 (the byte reads): a request line in pieces (GET /p | id HTTP/1.0 CR | LF Host …) → 200, the route's body"
+    "NSPLIT 0 (one read per tick): the same → 200, the route's body"
+)
+SNIP_D='
+__THS_NSPLIT=$NS
+d_pid() { $2.Write "pid=$BASHPID"; }
+THttpRouter.new RT
+RT.RegisterRoute /pid GET d_pid
+S.Router = RT
+'
+# ths_pieces OUT PIECE… — a raw /dev/tcp client (ths_raw's way) that sends
+# the pieces 0.3 s apart, then reads to EOF into OUT
+ths_pieces() {
+    local out="$1" i
+    shift
+    for (( i = 0; i < 60; i++ )); do
+        RAW_RC=0
+        ( exec 3<>"/dev/tcp/127.0.0.1/$THS_PORT" || exit 7
+          for p; do printf '%s' "$p" >&3; sleep 0.3; done
+          "$KT_TIMEOUT" 30 cat <&3 >"$out" ) 2>/dev/null || RAW_RC=$?
+        if (( RAW_RC != 7 )); then return 0; fi
+        sleep 0.1
+    done
+    return 0
+}
+if ! ths_have_nc; then
+    ths_skip "${D_TITLES[@]}"
+else
+    for d_ns in 1 0; do
+        d_t="${D_TITLES[1 - d_ns]}"
+        if ! ths_start "d$d_ns" "$SNIP_D" NS="$d_ns" RT=10 IDLE_BUDGET=60; then
+            kt_test_start "$d_t"; kt_test_fail "server d$d_ns never listened: $(tr '\n' ' ' < "$THS_DIR/err" 2>/dev/null)"
+            continue
+        fi
+        ths_pieces "$TMP/d$d_ns.out" "GET /p" "id HTTP/1.0"$'\r' $'\n'"Host: x"$'\r\n' $'\r\n'
+        ths_split "$TMP/d$d_ns.out"
+        ths_finish
+        kt_test_start "$d_t"
+        if [[ $RAW_RC -eq 0 && "$THS_HEAD" == "HTTP/1.1 200 OK"* && "$THS_BODY" == pid=[0-9]* ]]; then kt_test_pass "${THS_HEAD%%$'\n'*} / $THS_BODY"
+        else kt_test_fail "rc=$RAW_RC head='${THS_HEAD%%$'\n'*}' body='${THS_BODY:0:80}' stderr='$(head -c 200 "$THS_DIR/err")'"; fi
+    done
+fi

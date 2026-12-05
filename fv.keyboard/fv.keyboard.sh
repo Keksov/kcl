@@ -89,6 +89,9 @@ declare -g __FV_KB_BUF='' __FV_KB_POS=0 __FV_KB_NULP=-1 __FV_KB_RPL=0
 declare -g __FV_KB_PK=0 __FV_KB_PKE=0 __FV_KB_PKN=0 __FV_KB_PKK='' __FV_KB_PKC='' __FV_KB_PKS='' __FV_KB_PKL=0 __FV_KB_PKB=''
 declare -g __FV_KB_T=0.02 __FV_KB_TRAW=''        # validated FV_ESC_TIMEOUT, its raw value
 declare -g __FV_KB_PT=${__FV_KB_PT:-1}           # a bracketed paste's wait per read (s)
+# (1: a timed read does not stop at its delimiter — bash < 5.3, fv.keyboard._pspl;
+# a test may set 0 / 1)
+declare -g __FV_KB_NSPLIT=$(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 503 ))
 declare -g __FV_KB_FDOK=''                       # the FV_KEY_FD value last found open
 # the kitty protocol: KITTY the flags of the last kitty reply (-1 = none
 # seen), DA1 1 = a DA1 reply seen, ONKITTY a function a reader runs on each
@@ -161,6 +164,10 @@ fv.keyboard._init
 # none: the pending NUL is next (__FV_KB_NULP), a timeout, end of file
 # (__fvk_eof=1), a closed fd (__fvk_bad=1), or a NUL just read (it becomes the
 # pending one). A read that times out may still have read a byte: it is kept.
+# bash < 5.3: rc 142 with no byte can be a NUL the read consumed as its
+# delimiter (5.1 / 5.2 check the timeout once more after the loop): it is
+# taken for a timeout, so a NUL key (Ctrl+Space) can be lost under load —
+# accepted (README, Decoding rules: NUL); fixed in 5.3.
 # (bash copies a function's body on each call: the rare cases of a read that
 # brings no byte are fv.keyboard._nobyte)
 fv.keyboard._getc() {
@@ -446,18 +453,22 @@ fv.keyboard._csi() {
 # too). The frame may come in pieces: what is queued first, then (live
 # readers) the fd into the queue — up to the next ESC, and after an ESC that
 # may begin the end the bytes the end still needs — each read waiting at most
-# __FV_KB_PT s. A frame whose end does not come in time (a timeout, the end
-# of input, decode's bytes ending inside it) ends there with the text so far
+# __FV_KB_PT s (the end's last bytes by `-n N -d ''`, not -N: zreadn's
+# buffer; a NUL ends that read early, dropped as -N dropped it). A frame
+# whose end does not come in time (a timeout, the end of input, decode's
+# bytes ending inside it) ends there with the text so far. bash < 5.3
+# (__FV_KB_NSPLIT): fv.keyboard._pspl reads instead
 fv.keyboard._paste() {
-    local __fvk_s=$__fvk_i __fvk_e=$'\e[201~' __fvk_r __fvk_x __fvk_rc __fvk_m=65536 __fvk_n __fvk_l __fvk_d=0
+    local __fvk_s=$__fvk_i __fvk_e=$'\e[201~' __fvk_r __fvk_x __fvk_rc __fvk_m=65536 __fvk_n __fvk_l __fvk_d=0 __fvk_z=-1
     if [[ -n ${FV_PASTE_MAX-} && $FV_PASTE_MAX != *[!0-9]* && ${#FV_PASTE_MAX} -le 9 ]]; then __fvk_m=$(( 10#$FV_PASTE_MAX )); fi
     __fvk_r=${__FV_KB_BUF:__fvk_s}
-    while [[ $__fvk_r != *"$__fvk_e"* ]] && (( __fvk_live )); do
+    if (( __FV_KB_NSPLIT && __fvk_live )) && [[ $__fvk_r != *"$__fvk_e"* ]]; then fv.keyboard._pspl; fi
+    while [[ $__fvk_r != *"$__fvk_e"* ]] && (( __fvk_live && ! __FV_KB_NSPLIT )); do
         __fvk_x='' __fvk_rc=0 __fvk_n=0
         for __fvk_l in 5 4 3 2 1; do
             if [[ $__fvk_r == *"${__fvk_e:0:__fvk_l}" ]]; then __fvk_n=$(( 6 - __fvk_l )); break; fi
         done
-        if (( __fvk_n )); then IFS= read -r -N "$__fvk_n" -t "$__FV_KB_PT" -u "$FV_KEY_FD" __fvk_x || __fvk_rc=$?
+        if (( __fvk_n )); then IFS= read -r -d '' -n "$__fvk_n" -t "$__FV_KB_PT" -u "$FV_KEY_FD" __fvk_x || __fvk_rc=$?
         else
             IFS= read -r -d $'\e' -t "$__FV_KB_PT" -u "$FV_KEY_FD" __fvk_x || __fvk_rc=$?
             if (( ! __fvk_rc )); then __fvk_x+=$'\e'; fi
@@ -480,12 +491,55 @@ fv.keyboard._paste() {
         __fvk_x=$__fvk_r __fvk_i=${#__FV_KB_BUF}
     fi
     if (( __FV_KB_NULP >= __fvk_s && __FV_KB_NULP < __fvk_i )); then __FV_KB_NULP=-1; fi
+    if (( __fvk_z >= __fvk_i )); then __FV_KB_NULP=$__fvk_z; fi
     if (( __fvk_d || ${#__fvk_x} > __fvk_m )); then
         kk.debug "fv.keyboard: a paste of more than $__fvk_m bytes cut to $__fvk_m (FV_PASTE_MAX)"
         __fvk_x=${__fvk_x:0:__fvk_m}
         fv.keyboard._pcut
     fi
     FV_KEY=kbPaste FV_KEY_CHAR=$__fvk_x
+}
+# fv.keyboard._pspl — fv.keyboard._paste's reads on bash < 5.3 (the caller's
+# __fvk_r __fvk_e __fvk_m __fvk_d __fvk_s __fvk_z). bash 5.1 / 5.2 check the
+# timeout once more after the loop that read the delimiter: under load
+# `read -d ESC -t` returns 142 with the end's ESC eaten (the end then reads
+# as text or as five keys; fv.serve._take's note; 5.3 fixed it). So no
+# delimiter but NUL: slices of `-d '' -n 4096 -t 0.02` (bytes are stored
+# before any check; 4096 bounds one append and what is read past the end,
+# which stays queued past __fvk_i; 0.02 s, FV_ESC_TIMEOUT's default, is
+# what a split read costs after the frame's last byte: not __FV_KB_PT,
+# which a paste would then wait whole) until the end is in __fvk_r; a frame
+# ends without its end only when no byte came for __FV_KB_PT s in all (a
+# timeout that brought bytes goes on), at the end of input or a read
+# error. A NUL ends a slice early: inside the frame dropped (as before);
+# right after a slice whose bytes hold the end, it is the next key
+# (__fvk_z: _paste makes it the pending NUL)
+fv.keyboard._pspl() {
+    local __fvk_x __fvk_rc __fvk_w __fvk_q=1000000 __fvk_f __fvk_o
+    if [[ $__FV_KB_PT =~ ^([0-9]{0,6})(\.([0-9]*))?$ && -n ${BASH_REMATCH[1]}${BASH_REMATCH[3]} ]]; then
+        __fvk_f=${BASH_REMATCH[3]}000000
+        __fvk_q=$(( 10#0${BASH_REMATCH[1]} * 1000000 + 10#${__fvk_f:0:6} ))
+    fi
+    __fvk_w=${EPOCHREALTIME/[.,]/}
+    while :; do
+        __fvk_x='' __fvk_rc=0 __fvk_o=$(( ${#__fvk_r} > 5 ? ${#__fvk_r} - 5 : 0 ))
+        IFS= read -r -d '' -n 4096 -t 0.02 -u "$FV_KEY_FD" __fvk_x || __fvk_rc=$?
+        __fvk_r+=$__fvk_x
+        if [[ -n $__fvk_x ]]; then __fvk_w=${EPOCHREALTIME/[.,]/}; fi
+        # (the end can only be in the new bytes or begin in the 5 before them)
+        if [[ ${__fvk_r:__fvk_o} == *"$__fvk_e"* ]]; then
+            if (( ! __fvk_rc && ${#__fvk_x} < 4096 )); then __fvk_z=$(( __fvk_s + ${#__fvk_r} )); fi
+            return 0
+        fi
+        # (the cap as in _paste: without the end in __fvk_r, its last 6 bytes
+        # hold whatever may begin it)
+        if (( ${#__fvk_r} > __fvk_m + 64 )); then __fvk_r=${__fvk_r:0:__fvk_m}$'\x01'${__fvk_r: -6} __fvk_d=1; fi
+        if (( __fvk_rc > 128 )); then
+            if (( ${EPOCHREALTIME/[.,]/} - __fvk_w >= __fvk_q )); then return 0; fi
+            continue
+        fi
+        if (( __fvk_rc )); then return 0; fi
+    done
 }
 # (the caller's cut paste __fvk_x: an incomplete UTF-8 sequence at its end dropped)
 fv.keyboard._pcut() {

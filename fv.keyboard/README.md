@@ -137,7 +137,11 @@ are `kbChar`).
   (`FV_KEY_SEQ` empty, `FV_KEY_LEN` 1) at its place in the byte order (bytes fed
   afterwards come after it) and ends a sequence it interrupts. Inside an X10
   report it is xterm's past-the-end coordinate and is stored as `\xff` (column
-  223, the X10 clamp, which is how `fv.mouse` reads it).
+  223, the X10 clamp, which is how `fv.mouse` reads it). **bash 5.1 / 5.2:**
+  a timed one-byte read that consumed a NUL as its delimiter can still
+  return a timeout (rc 142, no byte): the reader takes it for one, so a NUL
+  key (`kbCtrlSpace`, Alt+Ctrl+Space) can be lost under load — accepted,
+  not worked around; bash 5.3 fixed it.
 * **One byte per read, nothing read ahead:** the fd is read one byte at a time
   and only while a key needs more, so several keys in one chunk (a paste) come
   out one per call and a key split across writes is reassembled; bytes read but
@@ -153,11 +157,17 @@ are `kbChar`).
   after it. The frame may come in pieces: what is queued is taken first,
   then the fd is read up to the next ESC (and after an ESC that may begin the
   end, the bytes the end still needs) — larger reads than one byte, never
-  past the frame's end — each read waiting at most 1 s for more
+  past the frame's end (5.3+) — each read waiting at most 1 s for more
   (`__FV_KB_PT`); a read that brings bytes goes on, one that brings none, the
   end of input or decode's bytes ending inside the frame end it with the
   text so far — what of the frame comes later is read as keys (its end
-  marker alone is `kbUnknown`). A NUL inside is dropped. Through a pipe (Git-bash, MSYS2,
+  marker alone is `kbUnknown`). A NUL inside is dropped. On bash < 5.3
+  (5.1 / 5.2: a timed `read -d ESC` can return a timeout with the end's ESC
+  eaten under load; fixed in 5.3) the fd is read in slices of up to 4096
+  bytes, 0.02 s each, until the end is in: bytes past the end stay queued
+  (a NUL right after it is `kbCtrlSpace`), a frame ends without its end
+  only when no byte came for `__FV_KB_PT` in all, and a paste costs
+  ~0.02 s after its last byte. Through a pipe (Git-bash, MSYS2,
   Cygwin: D13's reader) bash reads a byte per system call: a 64 KiB paste
   takes ~1.5 s there. fv.drivers makes `kbPaste` FV's `evCommand
   cmPasteText`. An `ESC` in front of the frame is a lone `kbEsc`, then the
@@ -439,7 +449,7 @@ files, pipes; `005` uses delayed writers with generous bounds):
 | 010_CsiU | the kitty protocol's reports: the design's Russian / Greek / Hebrew / Arabic Alt+F, Alt+Shift+F, Ctrl+F, Ctrl+Alt+F, Esc; a Latin layout (AZERTY); modified Enter / Tab / Backspace / Space / Esc, keypad, F13+, Super, a release, a text field; xterm's formatOtherKeys / modifyOtherKeys; exact consumption with trailing keys; malformed reports (kbUnknown, the next key intact, no hang); the 3L review: rxvt `CSI 1;2c` arrows, Alt + shifted punctuation (kbAltChar), Ctrl + M J I H [ (legacy names), a control-code shifted field, ESC + a report (nothing left over), kitty Ctrl+C raising SIGINT from every reader under `__FV_KB_ISIG` (in a job of its own, `set -m`) and not from decode / Ctrl+Alt+C / Ctrl+Shift+C / ISIG 0 |
 | 011_Replies | the kitty and DA1 replies are no keys on every entry point, their state, the hook (readers only, once per reply), a reply alone never blocks a poll or waits twice, replies between typed keys, malformed replies; long DA1 replies (33-37 parameter bytes: Windows Terminal, xterm 525) on every reader path incl. a split within the Esc timeout before and past the 32-byte cap, long non-replies consumed exactly, 256 bytes without a final byte |
 | 012_Layouts | the tables: the design's rows (ru, gr, il, ara, ua, ge, am, th, ir), the lazy load (never on plain typing, once, rebuilt from memory), `FV_KBD_LAYOUT` and the locale (incl. the Bulgarian phonetic example), `layoutBase`, a missing file, `set -eu`, fork-free, the data file's shape; the locale's POSIX precedence and `@latin`, symbols only for a named layout (`ESC § € № × “` kbAltChar by default), Greek `Σ` on S, Latin layout names skipped quietly without the variants (`us_rus` still loads) |
-| 014_Paste | P3 3d, bracketed paste: one `kbPaste` (LEN, SEQ), newline / CR / Tab / escape sequences as text, empty and UTF-8 pastes, decode of an unended frame, the queue (keys around it), a file fd (two in a row), the frame split between the queue and the fd (the end marker too), delayed writers (two pieces, the end marker split, an ESC inside), a frame whose end never comes (`__FV_KB_PT`), one that stalls past it (its tail as keys, F7), `FV_PASTE_MAX` (the cut, the debug line, a cut UTF-8 character, 70 000 bytes from a file, head and tail of a cut never forging the end: F6), a NUL inside, pollKeyEvent, an ESC in front, nocasematch and an IFS of digits |
+| 014_Paste | P3 3d, bracketed paste: one `kbPaste` (LEN, SEQ), newline / CR / Tab / escape sequences as text, empty and UTF-8 pastes, decode of an unended frame, the queue (keys around it), a file fd (two in a row), the frame split between the queue and the fd (the end marker too), delayed writers (two pieces, the end marker split, an ESC inside), a frame whose end never comes (`__FV_KB_PT`), one that stalls past it (its tail as keys, F7), `FV_PASTE_MAX` (the cut, the debug line, a cut UTF-8 character, 70 000 bytes from a file, head and tail of a cut never forging the end: F6), a NUL inside, pollKeyEvent, an ESC in front, nocasematch and an IFS of digits; the frame's reads both ways on every bash (`__FV_KB_NSPLIT` 1: the slices of bash < 5.3, 0: the ESC reads): the end split across writes with keys after it in the same write, a NUL right after the end (`kbCtrlSpace`) and one inside, 10 000 bytes in two writes with the end found at once |
 | 013_Generator | `tools/kbdlayout/tests/selftest.sh` with this runtime's awks |
 
 Run on Git-bash 5.3.15, MSYS2 5.3.9 and Cygwin 5.2.21 (2026-11-09; P3 3L

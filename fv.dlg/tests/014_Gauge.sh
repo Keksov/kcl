@@ -24,6 +24,14 @@
 #     slices (Esc still answers at once); the keys from stdin's own pipe
 #     (--fv-keys /dev/stdin) refused; every writer / key process ended
 #     with the test;
+#   * how stdin is read: the split read (bash < 5.3, forced on every bash
+#     by __FV_DL_NSPLIT 1) — writes that split lines anywhere give only
+#     whole lines (no 1, 2, 102, XXX50 shown), the last one without LF at
+#     the end, with the keys open and without; a flood read in budgeted
+#     polls with whole lines kept for the next one; a line over 4096
+#     dropped even when it came whole; Idle's poll reads a short line a
+#     byte at a time (no slice wait); stdin a regular file: read untimed
+#     (in=file), with and without keys;
 #   * the screen: the box, the prompt from cell 2 of row 1, the meter on
 #     the row above the bottom frame (████░░░ 42%), the meter in the static
 #     text's colour, --fv-ascii (#:), the auto size (40 wide at least), a
@@ -227,6 +235,87 @@ mapfile -t e < "$TMP/r.err"
 kt_test_start "the keys from stdin's own pipe (--fv-keys /dev/stdin): 255, one line, before any screen change"
 if [[ $r == 255 && ${#e[@]} == 1 && ${e[0]} == 'fv.dlg.run: --gauge reads its percentages from stdin, which is also the key input (FV_KEY_FD '*'): give the keys another fd' && ! -s $TMP/r.out ]]; then kt_test_pass ok
 else kt_test_fail "rc $r err [${e[*]}] frame bytes $(wc -c < "$TMP/r.out")"; fi
+
+# ---- how stdin is read --------------------------------------------------------------
+# the split read (bash < 5.3: `read -t` can eat the LF, fv.dlg._gPoll's note)
+# forced on every bash (__FV_DL_NSPLIT 1): lines cut out of what the reads
+# gave, writes that split lines anywhere (`1` / `0⏎2` / `0⏎XX` / `X⏎5` /
+# `0⏎text⏎XXX⏎7` / `7` and the end); the shown percentages only those of
+# whole lines (no 1, 2, 102, 1020, XXX50 ...)
+kt_test_section "014: how stdin is read"
+w_split() { printf 1; sleep 0.3; printf '0\n2'; sleep 0.3; printf '0\nXX'; sleep 0.3; printf 'X\n5'; sleep 0.3; printf '0\nsplit text\nXXX\n7'; sleep 0.3; printf 7; }
+okframes() {   # okframes ALLOWED... — every frame in REPLY (pcts) is one of ALLOWED
+    local f a ok
+    for f in $REPLY; do
+        ok=0
+        for a; do if [[ $f == "$a" ]]; then ok=1; break; fi; done
+        (( ok )) || return 1
+    done
+    return 0
+}
+ns0=$__FV_DL_NSPLIT
+__FV_DL_NSPLIT=1
+for keys in '' k_open; do
+    grun "$keys" w_split --gauge 'Split' 0 0
+    pcts; p=$REPLY
+    kt_test_start "the split read ($([[ -n $keys ]] && echo "Idle's poll, the keys open" || echo "no keys: the 0.25 s reads")): writes that split lines -> only whole lines taken, the last one without LF at the end"
+    if [[ $G_RC == 0 && $G_CMD == cmOK && ${__FV_DL_G[in]} == split && $G_PCT == 77 && ${__FV_DL_G[text]} == 'split text' && $p == *' 77 ' && -z $G_ERR && -z $G_LEFT ]] && okframes 0 10 20 50 77; then kt_test_pass "frames: $p"
+    else kt_test_fail "rc $G_RC $G_CMD in ${__FV_DL_G[in]} pct $G_PCT text [${__FV_DL_G[text]}] frames [$p] err [$G_ERR] left [$G_LEFT]"; fi
+done
+
+# a flood with the keys open: the budget stops polls with whole lines left in
+# the buffer (more=1); they run first at the next poll, none lost: the last
+# line's percentage is the meter's, after a line over the cap (5001 digits
+# that would read as 45, dropped up to its LF even though it came whole)
+w_flood2() { local i s='' z; for (( i = 0; i < 6000; i++ )); do s+="$(( i % 101 ))"$'\n'; done; printf -v z '%04999d' 0; printf '%s12\n%s45\n' "$s" "$z"; sleep 0.2; printf '63\n'; }
+w_cap() { local z; printf -v z '%04999d' 0; printf '12\n'; sleep 0.3; printf '%s' "$z"; sleep 0.3; printf '45\n'; sleep 0.3; printf '%s46\n' "$z"; sleep 0.3; printf '33\n'; }
+grun k_open w_flood2 --gauge 'Flood' 0 0
+f1="$G_RC|$G_PCT|${__FV_DL_G[in]}|$G_LEFT|$G_POLLS"
+grun '' w_cap --gauge 'Cap' 0 0
+pcts; p=$REPLY
+kt_test_start "the split read: a flood read in budgeted polls (whole lines kept for the next poll, the last percentage reached); a line over 4096 dropped up to its LF, in pieces (45) and whole in one write (46)"
+if [[ $f1 == 0\|63\|split\|\|* && ${f1##*|} -gt 1 && $G_RC == 0 && $G_PCT == 33 && $p != *' 45 '* && $p != *' 46 '* ]]; then kt_test_pass "flood: polls ${f1##*|}; cap frames: $p"
+else kt_test_fail "flood [rc|pct|in|left|polls = $f1] cap: rc $G_RC pct $G_PCT frames [$p]"; fi
+
+# Idle's split poll with one short line waiting reads it a byte at a time
+# (3 reads, 4 probes: the last finds nothing), no 4096 slice that would wait
+# its 0.01 s (a timer tick on Windows); the poll's time: the best of 5
+gs_src=$(declare -f fv.dlg._gShow)
+fv.dlg._gShow() { :; }
+best=999999 cnt=''
+exec {sv0}<&0
+for k in 1 2 3 4 5; do
+    exec {pf}< <({ printf '42\n'; sleep 0.5; } 2>/dev/null)
+    for (( i = 0; i < 200; i++ )); do read -t 0 -u "$pf" && break; sleep 0.01; done
+    exec 0<&"$pf"
+    __FV_DL_G=([pct]=0 [spct]=0 [text]=P [ntext]=0 [blk]=0 [bpct]='' [btxt]='' [bn]=0 [part]='' [skip]=0 [eof]=0 [on]=0
+        [polls]=0 [probes]=0 [reads]=0 [more]=0 [in]='')
+    t0=${EPOCHREALTIME/[.,]/}
+    fv.dlg._gPoll 0
+    t1=${EPOCHREALTIME/[.,]/}
+    exec 0<&"$sv0" {pf}<&-
+    (( t1 - t0 < best )) && best=$(( t1 - t0 ))
+    cnt+="${__FV_DL_G[pct]}:${__FV_DL_G[reads]}:${__FV_DL_G[probes]} "
+done
+exec {sv0}<&-
+eval "$gs_src"
+kt_test_start "the split read, Idle's poll: one short line waiting is read a byte at a time (42, 3 reads, 4 probes), no slice wait (best of 5 under 8 ms)"
+if [[ $cnt == '42:3:4 42:3:4 42:3:4 42:3:4 42:3:4 ' ]] && (( best < 8000 )); then kt_test_pass "best $best us"
+else kt_test_fail "pct:reads:probes [$cnt] best $best us"; fi
+__FV_DL_NSPLIT=$ns0
+
+# stdin a regular file (every bash): read untimed (in=file), the lines and a
+# last one without LF, the keys open (Idle's poll) and without keys
+printf '10\n20\nXXX\n30\nfile text\nXXX\n40' > "$TMP/gfile"
+: > "$TMP/f.out"
+fv.dlg.run --fv-headless --fv-out "$TMP/f.out" --gauge 'File' 0 0 < "$TMP/gfile" 2>"$TMP/f.err"
+f1="$?|${__FV_DL_G[pct]}|${__FV_DL_G[text]}|${__FV_DL_G[in]}|$(<"$TMP/f.err")"
+__FV_VW_EOF=0
+fv.dlg.run --fv-headless --fv-out "$TMP/f.out" --fv-keys <(sleep 1) --gauge 'File' 0 0 < "$TMP/gfile" 2>"$TMP/f.err"
+f2="$?|${__FV_DL_G[pct]}|${__FV_DL_G[text]}|${__FV_DL_G[in]}|$(<"$TMP/f.err")"
+__FV_VW_EOF=0
+kt_test_start "stdin a regular file: read untimed (in=file), every line and the last one without LF; with and without keys"
+if [[ $f1 == '0|40|file text|file|' && $f2 == "$f1" ]]; then kt_test_pass ok; else kt_test_fail "no keys [$f1] keys [$f2]"; fi
 
 # ---- the screen ------------------------------------------------------------------
 # the snap is taken at each change shown (fv.dlg._gShow wrapped)

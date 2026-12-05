@@ -142,6 +142,9 @@ __FV_DL_BUF+=() __DLFV_TAGS+=() __DLFV_ROWS+=() __DLFV_MARKS+=() __DLFV_FIRST+=(
 declare -gA __FV_DL_KIND __FV_DL_LAY __FV_DL_SES __FV_DL_JUMP __FV_DL_G
 declare -g __FV_DL_SMALL=${__FV_DL_SMALL-} __FV_DL_INFO=${__FV_DL_INFO-} __FV_DL_JN=${__FV_DL_JN-}
 declare -g __FV_DL_TFILE=''   # --fv-times FILE of the running call (fv.dlg._tmark)
+# (1: a timed read does not stop at LF — bash < 5.3, fv.dlg._gPoll's split
+# read; a test may set 0 / 1)
+declare -g __FV_DL_NSPLIT=$(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 503 ))
 declare -g __FV_DL_TXCAP=${__FV_DL_TXCAP:-1048576} __FV_DL_TXW=${__FV_DL_TXW:-0} __FV_DL_TXX=${__FV_DL_TXX:-0}
 # (dialog's --single-quoted: the characters that make a tag quoted, the
 # ones escaped inside the quotes)
@@ -1563,7 +1566,7 @@ fv.dlg._gRun() {
     local -n __fvl_gd=${__FV_DL_LAY[gv]}_data __fvl_od=${__fvl_d}_data
     __FV_DL_G=([d]=$__fvl_d [pct]=${__fvl_gd[Pct]:-0} [spct]=${__fvl_gd[Pct]:-0} [text]=$__fvl_t [ntext]=0 [part]='' [skip]=0
         [blk]=0 [bpct]='' [btxt]='' [bn]=0 [eof]=0 [on]=1 [polls]=0 [shows]=0 [tshows]=0 [probes]=0 [reads]=0 [more]=0
-        [last]=0 [epolls]=0)
+        [last]=0 [epolls]=0 [in]='')
     if [[ -z ${__fvl_od[Owner]-} ]]; then fv.views.insert "$FV_DESKTOP" "$__fvl_d" || :; fi
     # (while on=1, TDlgApp.GetEvent polls after an event too, at most every
     # 0.1 s — a held key or a drag does not starve stdin; and does not wait
@@ -1633,11 +1636,51 @@ fv.dlg._appGetEvent() {
 # flushes `4`, later `2\n`, gives 42); a partial line longer than 4096
 # characters is dropped up to its newline. The end of stdin (or a read
 # error, taken for it): a last line without its newline counts, eof 1.
-# Counters: probes (`read -t 0`), reads (timed reads)
+# Counters: probes (`read -t 0`), reads (the reads of stdin).
+# How stdin is read (in: set at the first poll of a gauge): file — a
+# regular file never blocks: its lines are read untimed (no `-t`, nothing
+# for a timeout to race with; the probe stays); line — bash 5.3+, anything
+# else: `read -t` per line as above; split — bash < 5.3 (__FV_DL_NSPLIT),
+# anything but a regular file (a pipe, a FIFO, a socket): a timed read
+# there does not stop at LF — bash 5.1 / 5.2 check the timeout once more
+# after the loop that read the delimiter, so under load `read -t` returns
+# 142 with the LF eaten and two lines run together (10, 20 -> 1020; XXX,
+# 50 -> XXX50; fv.serve._take's note; 5.3 fixed it). So fv.dlg._gSplit
+# reads with `-d ''` (an LF is a plain byte, stored before any check; a
+# NUL ends the read, and only a NUL can be lost, which a line cannot hold;
+# not -N: zreadn's buffer) into part, and the lines are cut out of part in
+# bash (fv.dlg._gCut, the C locale): part holds the bytes read and not yet
+# run — whole lines too when the budget stopped the poll (the next poll
+# runs them before it reads; more=1). BLIND 0 reads the bytes the probe
+# finds one at a time (`-n 1 -t 0.01`: the byte comes back even with rc
+# 142; the probe again before each), up to 256 a poll, then slices of
+# `-n 4096`: a slice waits its timeout unless 4096 bytes come (on the
+# Windows runtimes the timer's tick, ~15 ms), so a few lines never pay it
+# and a flood does not pay it per byte; BLIND 1 reads slices at once. A
+# read that times out ends the poll once its lines are run; the budget is
+# also checked after a read that did not time out (a stream of NULs, no
+# lines, still ends a poll); the 4096 cap holds for every line (one not
+# yet ended, and one cut whole out of part); the end of stdin read with
+# whole lines left in part (the budget) is read again by the next poll (a
+# pipe and a socket give it again)
 fv.dlg._gPoll() {
     local __fvl_l __fvl_rc __fvl_n=0 __fvl_t=0.01 __fvl_t0=${EPOCHREALTIME/[.,]/} __fvl_m=0
+    local -a __fvl_to
     if (( $1 )); then __fvl_t=0.25; fi
     __FV_DL_G[polls]=$(( ${__FV_DL_G[polls]:-0} + 1 ))
+    if [[ -z ${__FV_DL_G[in]-} ]]; then
+        if [[ -f /dev/fd/0 ]]; then __FV_DL_G[in]=file
+        elif (( __FV_DL_NSPLIT )); then __FV_DL_G[in]=split
+        else __FV_DL_G[in]=line; fi
+    fi
+    if [[ ${__FV_DL_G[in]} == split ]]; then
+        { fv.dlg._gSplit "$1"; } 2>/dev/null
+        __FV_DL_G[more]=$__fvl_m
+        fv.dlg._gShow
+        return 0
+    fi
+    __fvl_to=(-t "$__fvl_t")
+    if [[ ${__FV_DL_G[in]} == file ]]; then __fvl_to=(); fi
     {
         while :; do
             if (( ! $1 )); then
@@ -1646,7 +1689,7 @@ fv.dlg._gPoll() {
             fi
             __fvl_l='' __fvl_rc=0
             __FV_DL_G[reads]=$(( __FV_DL_G[reads] + 1 ))
-            IFS= read -r -t "$__fvl_t" -u 0 __fvl_l || __fvl_rc=$?
+            IFS= read -r "${__fvl_to[@]}" -u 0 __fvl_l || __fvl_rc=$?
             if (( __fvl_rc > 128 )); then
                 __FV_DL_G[part]+=$__fvl_l
                 if (( ${#__FV_DL_G[part]} > 4096 )); then __FV_DL_G[part]='' __FV_DL_G[skip]=1; fi
@@ -1668,6 +1711,57 @@ fv.dlg._gPoll() {
     } 2>/dev/null
     __FV_DL_G[more]=$__fvl_m
     fv.dlg._gShow
+}
+# fv.dlg._gSplit BLIND — fv.dlg._gPoll's split read (its note; the
+# caller's __fvl_t, __fvl_t0, __fvl_n, __fvl_m): the lines in part run
+# first, then a read when part has no whole line left
+fv.dlg._gSplit() {
+    local __fvl_l __fvl_rc=0 __fvl_r=0 __fvl_b=0 __fvl_lf=1
+    while :; do
+        if (( __fvl_lf )) && fv.dlg._gCut; then
+            if (( __FV_DL_G[skip] || ${#REPLY} > 4096 )); then __FV_DL_G[skip]=0; continue; fi
+            fv.dlg._gLine "$REPLY"
+            if (( ! $1 && ++__fvl_n % 16 == 0 && ${EPOCHREALTIME/[.,]/} - __fvl_t0 >= 30000 )); then __fvl_m=1; return 0; fi
+            continue
+        fi
+        __fvl_lf=0
+        if (( ${#__FV_DL_G[part]} > 4096 )); then __FV_DL_G[part]='' __FV_DL_G[skip]=1; fi
+        if (( __fvl_rc > 128 )); then return 0; fi
+        if (( __fvl_rc )); then
+            if [[ -n ${__FV_DL_G[part]} ]] && (( ! __FV_DL_G[skip] )); then fv.dlg._gLine "${__FV_DL_G[part]}"; fi
+            __FV_DL_G[part]='' __FV_DL_G[skip]=0 __FV_DL_G[eof]=1
+            return 0
+        fi
+        if (( ! $1 && __fvl_r && ${EPOCHREALTIME/[.,]/} - __fvl_t0 >= 30000 )); then __fvl_m=1; return 0; fi
+        if (( ! $1 )); then
+            __FV_DL_G[probes]=$(( __FV_DL_G[probes] + 1 ))
+            read -t 0 -u 0 || return 0
+        fi
+        __fvl_l='' __fvl_rc=0 __fvl_r=1
+        __FV_DL_G[reads]=$(( __FV_DL_G[reads] + 1 ))
+        if (( ! $1 && __fvl_b < 256 )); then
+            # (a byte the probe found: back even with rc 142, an LF too)
+            IFS= read -r -t "$__fvl_t" -d '' -n 1 -u 0 __fvl_l || __fvl_rc=$?
+            if [[ -n $__fvl_l ]]; then
+                __fvl_rc=0 __fvl_b=$(( __fvl_b + 1 ))
+                __FV_DL_G[part]+=$__fvl_l
+                if [[ $__fvl_l == $'\n' ]]; then __fvl_lf=1; fi
+            fi
+            continue
+        fi
+        IFS= read -r -t "$__fvl_t" -d '' -n 4096 -u 0 __fvl_l || __fvl_rc=$?
+        __FV_DL_G[part]+=$__fvl_l __fvl_b=$(( __fvl_b + ${#__fvl_l} )) __fvl_lf=1
+    done
+}
+# fv.dlg._gCut — part cut at its first LF: REPLY = the text before it,
+# part = the text after it, rc 0; no LF: rc 1, part kept. On bytes, in the
+# C locale (fv.serve._lf's way: the head by `%%`, the rest by offset)
+fv.dlg._gCut() {
+    local LC_ALL=C __fvl_p=${__FV_DL_G[part]}
+    [[ $__fvl_p == *$'\n'* ]] || return 1
+    REPLY=${__fvl_p%%$'\n'*}
+    __FV_DL_G[part]=${__fvl_p:${#REPLY}+1}
+    return 0
 }
 
 # fv.dlg._gLine LINE — one line of the gauge's protocol (whiptail / dialog;
