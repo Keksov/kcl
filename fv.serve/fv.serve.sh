@@ -6,9 +6,12 @@ kk.unit fv.serve || return $__kk_unit_rc
 # kcl/docs/dev/fv/P5_DESIGN.md rev 2, owner decisions D42 / D43): a server
 # that builds fv views from command lines on stdin and writes event lines on
 # stdout, the UI on the terminal. Stages 5a-1 (the wire (§1), the id table,
-# the number guard (§6.3), `hello` / `sync` / `quit`) and 5a-2 (the loop,
+# the number guard (§6.3), `hello` / `sync` / `quit`), 5a-2 (the loop,
 # §4: TServeApp, the hook, the poll, the queue, the loop rule, the session's
-# end, fv.serve.main). The commands that build views are 5a-3 on.
+# end, fv.serve.main) and 5a-3 (the commands that build views, §2: window
+# dialog text label input button check radio list items set get getall
+# title enable focus show hide close dump; one frame per drained batch).
+# The events (key, command, changed …) are 5a-4, exec 5b-1.
 #
 # The wire (§1, README "The wire"): a line is fields joined by one TAB, ended
 # by LF; one CR before the LF dropped (so the last field cannot end in CR);
@@ -92,12 +95,32 @@ declare -gA __FVS_ID2V=() __FVS_V2ID=() __FVS_KIND=()
 declare -gA __FVS_RANGE=([win.w]='4 FV_SCREEN_W' [win.h]='3 FV_SCREEN_H' [win.x]='0 FV_SCREEN_W-1'
     [win.y]='0 FV_SCREEN_H-1' [ctl.x]='0 998' [ctl.y]='0 998' [ctl.w]='1 999' [ctl.h]='1 99'
     [maxlen]='1 65535' [flags]='0 15' [index]='0 999999' [click.x]='0 FV_SCREEN_W-1'
-    [click.y]='0 FV_SCREEN_H-1' [version]='1 999999')
+    [click.y]='0 FV_SCREEN_H-1' [version]='1 999999' [winno]='0 9' [bool]='0 1' [list.w]='2 999')
+# The views (5a-3): PAR[id] = a control's window id; KIDS[win] = its
+# controls' ids in order, space-separated (ids hold no blank); SHOWN[win] 1
+# after its first `show`. A list's items and marks: the arrays __SVFV_L<N>
+# / __SVFV_M<N> (N of its __fvs_N; fv's List / Marks refuse names that
+# start with _fv / __fv).
+# CC / CCL: the control characters dropped from display texts (C0 and DEL;
+# CCL keeps LF, a static text's new line). VERB[xVERB] = the function that
+# runs a view verb; NF[VERB] = a control verb's most fields (none: no limit).
+declare -gA __FVS_PAR=() __FVS_KIDS=() __FVS_SHOWN=()
+declare -gA __FVS_VERB=([xwindow]=fv.serve._win [xdialog]=fv.serve._win [xtext]=fv.serve._ctl [xlabel]=fv.serve._ctl
+    [xinput]=fv.serve._ctl [xbutton]=fv.serve._ctl [xcheck]=fv.serve._ctl [xradio]=fv.serve._ctl [xlist]=fv.serve._ctl
+    [xitems]=fv.serve._op [xset]=fv.serve._op [xget]=fv.serve._op [xgetall]=fv.serve._op [xtitle]=fv.serve._op
+    [xenable]=fv.serve._op [xfocus]=fv.serve._op [xshow]=fv.serve._op [xhide]=fv.serve._op [xclose]=fv.serve._op
+    [xdump]=fv.serve._op)
+declare -gA __FVS_NF=([text]=7 [label]=7 [list]=7 [input]=8 [button]=8 [window]=7 [dialog]=6 [dump]=0 [get]=1
+    [getall]=1 [focus]=1 [show]=1 [hide]=1 [close]=1 [title]=2 [enable]=2 [set]=2)
+declare -g __FVS_CC=$'\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f\x7f'
+declare -g __FVS_CCL=${__FVS_CC//$'\n'/}
 
 # fv.serve._reset — a new session: the reader, SEQ, the end flags, the id
 # table, the queues and the loop's state emptied (the cap, the fds, the
 # timeouts and the test hooks kept).
 fv.serve._reset() {
+    fv.serve._dropAll
+    __FVS_PAR=() __FVS_KIDS=() __FVS_SHOWN=()
     __FVS_SEQ=0 __FVS_PART='' __FVS_DISC=0 __FVS_EOF=0 __FVS_QUIT='' __FVS_RC=0 __FVS_BAD='' __FVS_NV=0
     __FVS_F=() __FVS_ID2V=() __FVS_V2ID=() __FVS_KIND=()
     __FVS_Q=() __FVS_QH=0 __FVS_QT=0 __FVS_INJ=() __FVS_IH=0 __FVS_IT=0 __FVS_STK=() __FVS_MORE=0 __FVS_KGONE=0
@@ -374,8 +397,384 @@ fv.serve._cmd() {
             # (the hook then unwinds every loop: fv.serve._end)
             if fv.serve._nf 0; then __FVS_QUIT=quit __FVS_RC=0; fi ;;
         *)
+            # (the views' verbs (5a-3): the table VERB, keyed as FOK)
+            __fvs_x=${__FVS_VERB[x${__FVS_F[0]}]-}
+            if [[ -n $__fvs_x ]]; then "$__fvs_x"; return 0; fi
             if [[ -n $__FVS_XCMD ]] && "$__FVS_XCMD"; then return 0; fi
             fv.serve._err unknown-command "${__FVS_F[0]:0:64}" ;;
+    esac
+    return 0
+}
+
+# ---- the views (5a-3: §2.1 - §2.3) -----------------------------------------------
+# fv.serve._mk NAME CLASS ARGS... — CLASS.new under the server's name NAME:
+# __fvs_N holds `__fv`, which fv.views keeps for framework-made views (the
+# two steps of fv.views._newReserved, whose ROLE cannot hold the `_`).
+fv.serve._mk() {
+    local __fvs_n=$1 __fvs_c=$2 __fvs_s=0
+    shift 2
+    __FV_VW_RESNAME=$__fvs_n
+    "$__fvs_c.new" "$__fvs_n" "$@" || __fvs_s=$?
+    __FV_VW_RESNAME=''
+    return "$__fvs_s"
+}
+
+# fv.serve._clean TEXT [LF] — REPLY = TEXT without control characters (with
+# LF: LF kept, a static text's new line), so that no client text switches
+# fv's formatting (TStaticText's ^C centring, ^B).
+fv.serve._clean() {
+    if [[ -n ${2-} ]]; then REPLY=${1//[$__FVS_CCL]/}; else REPLY=${1//[$__FVS_CC]/}; fi
+}
+
+# fv.serve._words TEXT — the caller's __fvs_ws = TEXT's blank-separated words
+# (globbing off).
+fv.serve._words() { local - IFS=' '; set -f; __fvs_ws=( $1 ); }
+
+# fv.serve._kind ID KIND... — REPLY = ID's instance name when ID's kind is
+# one of KIND...; else rc 1, `bad-id` / `unknown-id` / `bad-kind` written.
+fv.serve._kind() {
+    local __fvs_i=$1 __fvs_k
+    fv.serve._id "$1" || return 1
+    shift
+    for __fvs_k; do if [ "${__FVS_KIND[$__fvs_i]}" = "$__fvs_k" ]; then return 0; fi; done
+    fv.serve._err bad-kind "${__FVS_F[0]} $__fvs_i: ${__FVS_KIND[$__fvs_i]}"
+    return 1
+}
+
+# fv.serve._opt VALUE WORD N — rc 0 when the optional field N is empty or
+# WORD; else `bad-args`, rc 1.
+fv.serve._opt() {
+    if [[ -z $1 ]] || [ "$1" = "$2" ]; then return 0; fi
+    fv.serve._err bad-args "${__FVS_F[0]}: field $3 is $2 or empty"
+    return 1
+}
+
+# fv.serve._nums NAME VALUE KIND FIELD ... — fv.serve._numf per quad; the
+# first refusal: `bad-number`, rc 1.
+fv.serve._nums() {
+    while (( $# >= 4 )); do
+        if ! fv.serve._numf "$1" "$2" "$3" "$4"; then fv.serve._err bad-number "$__FVS_BAD"; return 1; fi
+        shift 4
+    done
+}
+
+# fv.serve._val ID — REPLY = the value of ID (§2.2): an input's text; a
+# check's 0 / 1 per item; a radio's index; a list's focused index, then its
+# marked ones (multi), one field, blank-separated; a text's / label's /
+# button's text.
+fv.serve._val() {
+    local __fvs_v=${__FVS_ID2V[$1]} __fvs_i __fvs_s=''
+    local -n __fvs_d=${__fvs_v}_data
+    case ${__FVS_KIND[$1]} in
+        input) fv.dialogs.getText "$__fvs_v"; REPLY=$RESULT ;;
+        check)
+            local -n __fvs_ci=${__fvs_v}_items
+            for (( __fvs_i = 0; __fvs_i < ${#__fvs_ci[@]}; __fvs_i++ )); do __fvs_s+=$(( (${__fvs_d[Value]:-0} >> __fvs_i) & 1 )); done
+            REPLY=$__fvs_s ;;
+        radio) REPLY=${__fvs_d[Value]:-0} ;;
+        list)
+            local -n __fvs_lm=__SVFV_M${__fvs_v#__fvs_}
+            REPLY=${__fvs_d[Focused]:-0}
+            for __fvs_i in "${!__fvs_lm[@]}"; do if [[ -n ${__fvs_lm[__fvs_i]} && ${__fvs_lm[__fvs_i]} != 0 ]]; then REPLY+=" $__fvs_i"; fi; done ;;
+        button) REPLY=${__fvs_d[Title]-} ;;
+        *) REPLY=${__fvs_d[Text]-} ;;
+    esac
+}
+
+# fv.serve._pairs WIN — the caller's __fvs_l = "ID VALUE" for each control of
+# WIN that has a value (input, check, radio, list), in their order.
+fv.serve._pairs() {
+    local -a __fvs_ws
+    local __fvs_q __fvs_k
+    __fvs_l=()
+    fv.serve._words "${__FVS_KIDS[$1]-}"
+    for __fvs_q in "${__fvs_ws[@]}"; do
+        __fvs_k=${__FVS_KIND[$__fvs_q]}
+        if [[ $__fvs_k != text && $__fvs_k != label && $__fvs_k != button ]]; then fv.serve._val "$__fvs_q"; __fvs_l+=("$__fvs_q" "$REPLY"); fi
+    done
+}
+
+# fv.serve._forget WIN — WIN's and its controls' entries removed (the id
+# table, PAR, KIDS, SHOWN, the lists' arrays); the views are the caller's.
+fv.serve._forget() {
+    local -a __fvs_ws
+    local __fvs_k=$1 __fvs_q
+    fv.serve._words "${__FVS_KIDS[$1]-}"
+    for __fvs_q in "${__fvs_ws[@]}"; do
+        if [ "${__FVS_KIND[$__fvs_q]-}" = list ]; then fv.serve._lfree "${__FVS_ID2V[$__fvs_q]#__fvs_}"; fi
+        unset -v '__FVS_PAR[$__fvs_q]'
+        fv.serve._idFree "$__fvs_q"
+    done
+    unset -v '__FVS_KIDS[$__fvs_k]' '__FVS_SHOWN[$__fvs_k]'
+    fv.serve._idFree "$__fvs_k"
+}
+# fv.serve._lfree N — the list arrays __SVFV_L<N> / __SVFV_M<N> removed (the
+# namerefs' targets).
+fv.serve._lfree() {
+    local -n __fvs_la=__SVFV_L$1 __fvs_lm=__SVFV_M$1
+    unset -v '__fvs_la' '__fvs_lm'
+}
+# fv.serve._dropAll — every server window destroyed when it still lives (one
+# never shown has no owner to destroy it) and forgotten.
+fv.serve._dropAll() {
+    local __fvs_q __fvs_v
+    for __fvs_q in "${!__FVS_KIDS[@]}"; do
+        __fvs_v=${__FVS_ID2V[$__fvs_q]-}
+        if [[ -n $__fvs_v && -n ${__FV_VW_LIVE[$__fvs_v]-} ]]; then "$__fvs_v.delete" || :; fi
+        fv.serve._forget "$__fvs_q"
+    done
+}
+
+# fv.serve._win — `window ID X Y W H TITLE [NUMBER]` / `dialog ID X Y W H
+# TITLE`: a TWindow / TDialog, inserted by `show`; X / Y empty = centred on
+# the desktop (the screen without one).
+fv.serve._win() {
+    local -a __fvs_a=("${__FVS_F[@]}")
+    local __fvs_x=0 __fvs_y=0 __fvs_w __fvs_h __fvs_no=0 __fvs_dw=$FV_SCREEN_W __fvs_dh=$FV_SCREEN_H __fvs_t __fvs_v
+    fv.serve._nf "${__FVS_NF[${__fvs_a[0]}]}" || return 0
+    fv.serve._nums __fvs_w "${__fvs_a[4]-}" win.w W __fvs_h "${__fvs_a[5]-}" win.h H || return 0
+    if [[ -n ${__fvs_a[2]-} ]]; then fv.serve._nums __fvs_x "${__fvs_a[2]}" win.x X || return 0; fi
+    if [[ -n ${__fvs_a[3]-} ]]; then fv.serve._nums __fvs_y "${__fvs_a[3]}" win.y Y || return 0; fi
+    if [[ -n ${__fvs_a[7]-} ]]; then fv.serve._nums __fvs_no "${__fvs_a[7]}" winno NUMBER || return 0; fi
+    if [[ -n ${FV_DESKTOP-} && -n ${__FV_VW_LIVE[$FV_DESKTOP]-} ]]; then
+        local -n __fvs_dd=${FV_DESKTOP}_data
+        __fvs_dw=${__fvs_dd[SizeX]:-0} __fvs_dh=${__fvs_dd[SizeY]:-0}
+    fi
+    if [[ -z ${__fvs_a[2]-} ]]; then __fvs_x=$(( __fvs_dw > __fvs_w ? (__fvs_dw - __fvs_w) / 2 : 0 )); fi
+    if [[ -z ${__fvs_a[3]-} ]]; then __fvs_y=$(( __fvs_dh > __fvs_h ? (__fvs_dh - __fvs_h) / 2 : 0 )); fi
+    fv.serve._clean "${__fvs_a[6]-}"
+    __fvs_t=$REPLY
+    fv.serve._idNew "${__fvs_a[1]-}" "${__fvs_a[0]}" || return 0
+    __fvs_v=$REPLY
+    if [ "${__fvs_a[0]}" = window ]; then
+        fv.serve._mk "$__fvs_v" TWindow "$__fvs_x" "$__fvs_y" "$(( __fvs_x + __fvs_w ))" "$(( __fvs_y + __fvs_h ))" "$__fvs_t" "$__fvs_no"
+    else
+        fv.serve._mk "$__fvs_v" TDialog "$__fvs_x" "$__fvs_y" "$(( __fvs_x + __fvs_w ))" "$(( __fvs_y + __fvs_h ))" "$__fvs_t"
+    fi || { fv.serve._idFree "${__fvs_a[1]}"; fv.serve._err refused "${__fvs_a[0]} ${__fvs_a[1]}"; return 0; }
+    __FVS_KIDS[${__fvs_a[1]}]=''
+}
+
+# fv.serve._ctl — a control in a window (§2.1): `text ID WIN X Y W H TEXT`,
+# `label ID WIN X Y W TEXT [LINK]`, `input ID WIN X Y W MAXLEN [VALUE]
+# [password]`, `button ID WIN X Y W LABEL [COMMAND] [default]` (2 rows: the
+# shadow), `check` / `radio ID WIN X Y W H ITEM...`, `list ID WIN X Y W H
+# [multi]` (its scroll bar the last column). X / Y inside the frame (+ 1);
+# every check before the first view is made; inserted into WIN.
+fv.serve._ctl() {
+    local -a __fvs_a=("${__FVS_F[@]}") __fvs_it=()
+    local __fvs_k=${__FVS_F[0]} __fvs_id=${__FVS_F[1]-} __fvs_p=${__FVS_F[2]-} __fvs_pv __fvs_v __fvs_x __fvs_y __fvs_w
+    local __fvs_h=1 __fvs_m=0 __fvs_l='' __fvs_c=cmOK __fvs_t='' __fvs_f __fvs_n
+    if [[ -n ${__FVS_NF[$__fvs_k]-} ]]; then fv.serve._nf "${__FVS_NF[$__fvs_k]}" || return 0; fi
+    fv.serve._kind "$__fvs_p" window dialog || return 0
+    __fvs_pv=$REPLY
+    __fvs_f=ctl.w
+    if [ "$__fvs_k" = list ]; then __fvs_f=list.w; fi
+    fv.serve._nums __fvs_x "${__fvs_a[3]-}" ctl.x X __fvs_y "${__fvs_a[4]-}" ctl.y Y __fvs_w "${__fvs_a[5]-}" $__fvs_f W || return 0
+    if [[ $__fvs_k != label && $__fvs_k != input && $__fvs_k != button ]]; then
+        fv.serve._nums __fvs_h "${__fvs_a[6]-}" ctl.h H || return 0
+    elif [ "$__fvs_k" = button ]; then __fvs_h=2; fi
+    case $__fvs_k in
+        text) fv.serve._clean "${__fvs_a[7]-}" LF; __fvs_t=$REPLY ;;
+        label)
+            fv.serve._clean "${__fvs_a[6]-}"
+            __fvs_t=$REPLY
+            if [[ -n ${__fvs_a[7]-} ]]; then
+                fv.serve._id "${__fvs_a[7]}" || return 0
+                __fvs_l=$REPLY
+                if ! [ "${__FVS_PAR[${__fvs_a[7]}]-}" = "$__fvs_p" ]; then fv.serve._err bad-kind "LINK ${__fvs_a[7]}: not a control of $__fvs_p"; return 0; fi
+            fi ;;
+        input)
+            fv.serve._nums __fvs_m "${__fvs_a[6]-}" maxlen MAXLEN || return 0
+            fv.serve._opt "${__fvs_a[8]-}" password 8 || return 0 ;;
+        button)
+            fv.serve._clean "${__fvs_a[6]-}"
+            __fvs_t=$REPLY
+            if [[ -n ${__fvs_a[7]-} ]]; then
+                if ! fv.serve._cmdok "${__fvs_a[7]}"; then fv.serve._err bad-command "${__fvs_a[7]:0:64}"; return 0; fi
+                __fvs_c=${__fvs_a[7]}
+            fi
+            fv.serve._opt "${__fvs_a[8]-}" default 8 || return 0
+            if [[ -n ${__fvs_a[8]-} ]]; then __fvs_m=$FV_BF_DEFAULT; else __fvs_m=$FV_BF_NORMAL; fi ;;
+        list) fv.serve._opt "${__fvs_a[7]-}" multi 7 || return 0 ;;
+    esac
+    if [[ $__fvs_k == check || $__fvs_k == radio ]]; then
+        for __fvs_f in "${__fvs_a[@]:7}"; do fv.serve._clean "$__fvs_f"; __fvs_it+=("$REPLY"); done
+        if [ "$__fvs_k" = check ] && (( ${#__fvs_it[@]} > 32 )); then fv.serve._err bad-args "check: at most 32 items"; return 0; fi
+    fi
+    fv.serve._idNew "$__fvs_id" "$__fvs_k" || return 0
+    __fvs_v=$REPLY __fvs_n=${REPLY#__fvs_}
+    set -- "$(( __fvs_x + 1 ))" "$(( __fvs_y + 1 ))" "$(( __fvs_x + 1 + __fvs_w ))" "$(( __fvs_y + 1 + __fvs_h ))"
+    case $__fvs_k in
+        text) fv.serve._mk "$__fvs_v" TStaticText "$@" "$__fvs_t" ;;
+        label) fv.serve._mk "$__fvs_v" TLabel "$@" "$__fvs_t" "$__fvs_l" ;;
+        input) fv.serve._mk "$__fvs_v" TInputLine "$@" "$__fvs_m" ;;
+        button) fv.serve._mk "$__fvs_v" TButton "$@" "$__fvs_t" "$__fvs_c" "$__fvs_m" ;;
+        check) fv.serve._mk "$__fvs_v" TCheckBoxes "$@" "${__fvs_it[@]}" ;;
+        radio) fv.serve._mk "$__fvs_v" TRadioButtons "$@" "${__fvs_it[@]}" ;;
+        list)
+            declare -ga "__SVFV_L$__fvs_n=()" "__SVFV_M$__fvs_n=()"
+            fv.views._newReserved "$__fvs_v" bar TScrollBar "$(( $3 - 1 ))" "$2" "$3" "$4" \
+                && fv.serve._mk "$__fvs_v" TListBox "$1" "$2" "$(( $3 - 1 ))" "$4" 1 "${__fvs_v}__fvbar" \
+                && fv.views.insert "$__fvs_pv" "${__fvs_v}__fvbar" ;;
+    esac || { fv.serve._lfree "$__fvs_n"; fv.serve._idFree "$__fvs_id"; fv.serve._err refused "$__fvs_k $__fvs_id"; return 0; }
+    fv.views.insert "$__fvs_pv" "$__fvs_v"
+    __FVS_PAR[$__fvs_id]=$__fvs_p
+    __FVS_KIDS[$__fvs_p]+=" $__fvs_id"
+    local -n __fvs_d=${__fvs_v}_data
+    case $__fvs_k in
+        input)
+            if [[ -n ${__fvs_a[8]-} ]]; then __fvs_d[PasswordChar]='*'; fi
+            if [[ -n ${__fvs_a[7]-} ]]; then fv.dialogs.setText "$__fvs_v" "${__fvs_a[7]}"; fi ;;
+        list)
+            fv.dialogs.newList "$__fvs_v" "__SVFV_L$__fvs_n"
+            if [[ -n ${__fvs_a[7]-} ]]; then __fvs_d[Marks]=__SVFV_M$__fvs_n; fi ;;
+    esac
+    return 0
+}
+
+# fv.serve._op — the commands on a view (§2.1): `items ID set|add ITEM...`
+# (a list, radio or check: replaced / appended), `set ID VALUE...` (§2.2; a
+# list's indexes as one field or several), `get ID` → `value ID VALUE`,
+# `getall WIN` → `values WIN ID VALUE ...`, `title ID TEXT`, `enable ID 0|1`
+# (sfDisabled), `focus ID`, `show WIN` (modeless: inserted, brought up, the
+# first time its first selectable control focused), `hide ID`, `close WIN`
+# (destroyed: `closed WIN cmClose ID VALUE ...`), `dump` (`row N TEXT` per
+# screen row, then `dump end`).
+fv.serve._op() {
+    local -a __fvs_a=("${__FVS_F[@]}") __fvs_l=() __fvs_ws=() __fvs_ix=()
+    local __fvs_k=${__FVS_F[0]} __fvs_id=${__FVS_F[1]-} __fvs_v __fvs_i __fvs_n=0 __fvs_t='' __fvs_s
+    # (`title` of a text, label or button: its text, as `set`)
+    __fvs_s=${__FVS_KIND[${__fvs_id:-.}]-}
+    if [[ $__fvs_k == title && ( $__fvs_s == text || $__fvs_s == label || $__fvs_s == button ) ]]; then __fvs_k=set; fi
+    # (`set` of a list: its indexes as several fields too)
+    if [[ -n ${__FVS_NF[$__fvs_k]-} ]] && ! [[ $__fvs_k == set && $__fvs_s == list ]]; then
+        fv.serve._nf "${__FVS_NF[$__fvs_k]}" || return 0
+    fi
+    case $__fvs_k in
+        dump)
+            if [[ -z $__FVS_APP ]]; then fv.serve._err refused 'no screen'; return 0; fi
+            for (( __fvs_i = 0; __fvs_i < FV_SCREEN_H; __fvs_i++ )); do
+                fv.video.getRow "$__fvs_i" || break
+                fv.serve._out row "$__fvs_i" "$RESULT"
+            done
+            fv.serve._out dump end ;;
+        get)
+            fv.serve._kind "$__fvs_id" text label input button check radio list || return 0
+            fv.serve._val "$__fvs_id"
+            fv.serve._out value "$__fvs_id" "$REPLY" ;;
+        getall)
+            fv.serve._kind "$__fvs_id" window dialog || return 0
+            fv.serve._pairs "$__fvs_id"
+            fv.serve._out values "$__fvs_id" "${__fvs_l[@]}" ;;
+        items)
+            fv.serve._kind "$__fvs_id" list radio check || return 0
+            __fvs_v=$REPLY
+            if [[ ${__fvs_a[2]-} != set && ${__fvs_a[2]-} != add ]]; then fv.serve._err bad-args "items ID set|add ITEM..."; return 0; fi
+            for __fvs_t in "${__fvs_a[@]:3}"; do fv.serve._clean "$__fvs_t"; __fvs_l+=("$REPLY"); done
+            local -n __fvs_d=${__fvs_v}_data
+            if [ "${__FVS_KIND[$__fvs_id]}" = list ]; then
+                local -n __fvs_li=__SVFV_L${__fvs_v#__fvs_} __fvs_lm=__SVFV_M${__fvs_v#__fvs_}
+                __fvs_n=${__fvs_d[Focused]:-0}
+                if [ "${__fvs_a[2]}" = set ]; then __fvs_li=("${__fvs_l[@]}") __fvs_lm=() __fvs_n=0; else __fvs_li+=("${__fvs_l[@]}"); fi
+                fv.dialogs.newList "$__fvs_v" "__SVFV_L${__fvs_v#__fvs_}"
+                if (( __fvs_n )); then fv.views.listFocusItem "$__fvs_v" "$__fvs_n"; fi
+            else
+                local -n __fvs_ci=${__fvs_v}_items
+                if [ "${__fvs_a[2]}" = add ]; then __fvs_l=("${__fvs_ci[@]}" "${__fvs_l[@]}"); fi
+                if [ "${__FVS_KIND[$__fvs_id]}" = check ] && (( ${#__fvs_l[@]} > 32 )); then fv.serve._err bad-args "check: at most 32 items"; return 0; fi
+                if (( ${__fvs_d[Value]:-0} >= ${#__fvs_l[@]} )) && [ "${__FVS_KIND[$__fvs_id]}" = radio ]; then __fvs_d[Value]=0; fi
+                fv.dialogs.setItems "$__fvs_v" "${__fvs_l[@]}"
+            fi ;;
+        set)
+            fv.serve._kind "$__fvs_id" text label input button check radio list || return 0
+            __fvs_v=$REPLY __fvs_t=${__fvs_a[2]-}
+            local -n __fvs_d=${__fvs_v}_data
+            case ${__FVS_KIND[$__fvs_id]} in
+                input) fv.dialogs.setText "$__fvs_v" "$__fvs_t" ;;
+                text) fv.serve._clean "$__fvs_t" LF; fv.dialogs.setLabel "$__fvs_v" "$REPLY" ;;
+                label) fv.serve._clean "$__fvs_t"; fv.dialogs.setLabel "$__fvs_v" "$REPLY" ;;
+                button) fv.serve._clean "$__fvs_t"; fv.dialogs.setTitle "$__fvs_v" "$REPLY" ;;
+                check)
+                    local -n __fvs_ci=${__fvs_v}_items
+                    if [[ ${#__fvs_t} -ne ${#__fvs_ci[@]} || $__fvs_t == *[!01]* ]]; then fv.serve._err bad-args "VALUE: ${#__fvs_ci[@]} digits 0 / 1"; return 0; fi
+                    for (( __fvs_i = 0; __fvs_i < ${#__fvs_t}; __fvs_i++ )); do
+                        if [ "${__fvs_t:__fvs_i:1}" = 1 ]; then __fvs_n=$(( __fvs_n | 1 << __fvs_i )); fi
+                    done
+                    __fvs_d[Value]=$__fvs_n
+                    fv.views.drawView "$__fvs_v" ;;
+                radio)
+                    local -n __fvs_ci=${__fvs_v}_items
+                    if ! fv.serve._num __fvs_n "$__fvs_t" 0 "$(( ${#__fvs_ci[@]} - 1 ))" INDEX; then fv.serve._err bad-number "$__FVS_BAD"; return 0; fi
+                    __fvs_d[Value]=$__fvs_n __fvs_d[Sel]=$__fvs_n
+                    fv.views.drawView "$__fvs_v" ;;
+                list)
+                    local -n __fvs_li=__SVFV_L${__fvs_v#__fvs_} __fvs_lm=__SVFV_M${__fvs_v#__fvs_}
+                    __fvs_s=''
+                    for __fvs_t in "${__fvs_a[@]:2}"; do __fvs_s+=" $__fvs_t"; done
+                    fv.serve._words "$__fvs_s"
+                    if (( ${#__fvs_ws[@]} < 1 )) || { [[ -z ${__fvs_d[Marks]-} ]] && (( ${#__fvs_ws[@]} > 1 )); }; then
+                        fv.serve._err bad-args "VALUE: the focused index, then the marked ones (multi)"; return 0
+                    fi
+                    for __fvs_t in "${__fvs_ws[@]}"; do
+                        if ! fv.serve._num __fvs_n "$__fvs_t" 0 "$(( ${#__fvs_li[@]} - 1 ))" INDEX; then fv.serve._err bad-number "$__FVS_BAD"; return 0; fi
+                        __fvs_ix+=("$__fvs_n")
+                    done
+                    __fvs_lm=()
+                    for __fvs_n in "${__fvs_ix[@]:1}"; do __fvs_lm[__fvs_n]=1; done
+                    fv.views.listFocusItem "$__fvs_v" "${__fvs_ix[0]}"
+                    fv.views.drawView "$__fvs_v" ;;
+            esac ;;
+        title)
+            fv.serve._kind "$__fvs_id" window dialog || return 0
+            __fvs_v=$REPLY
+            local -n __fvs_d=${__fvs_v}_data
+            fv.serve._clean "${__fvs_a[2]-}"
+            __fvs_d[Title]=$REPLY
+            if [[ -n ${__FV_VW_LIVE[${__fvs_v}__fvframe]-} ]]; then fv.views.drawView "${__fvs_v}__fvframe"; fi ;;
+        enable)
+            fv.serve._kind "$__fvs_id" text label input button check radio list || return 0
+            __fvs_v=$REPLY
+            fv.serve._nums __fvs_n "${__fvs_a[2]-}" bool ENABLE || return 0
+            fv.views.setState "$__fvs_v" "$FV_SF_DISABLED" "$(( 1 - __fvs_n ))"
+            fv.views.drawView "$__fvs_v" ;;
+        focus)
+            fv.serve._kind "$__fvs_id" window dialog input button check radio list || return 0
+            fv.views.focus "$REPLY" || : ;;
+        hide)
+            fv.serve._id "$__fvs_id" || return 0
+            fv.views.hide "$REPLY"
+            if [[ -n ${__FV_VW_LIVE[${REPLY}__fvbar]-} ]]; then fv.views.hide "${REPLY}__fvbar"; fi ;;
+        show)
+            fv.serve._kind "$__fvs_id" window dialog || return 0
+            __fvs_v=$REPLY
+            if [[ -z ${FV_DESKTOP-} ]]; then fv.serve._err refused 'no desktop'; return 0; fi
+            local -n __fvs_d=${__fvs_v}_data
+            if [[ -z ${__fvs_d[Owner]-} ]]; then fv.views.insert "$FV_DESKTOP" "$__fvs_v"; fi
+            if (( ! (${__fvs_d[State]:-0} & FV_SF_VISIBLE) )); then fv.views.show "$__fvs_v"; fi
+            fv.views.select "$__fvs_v"
+            if [[ -z ${__FVS_SHOWN[$__fvs_id]-} ]]; then
+                __FVS_SHOWN[$__fvs_id]=1
+                fv.serve._words "${__FVS_KIDS[$__fvs_id]}"
+                for __fvs_t in "${__fvs_ws[@]}"; do
+                    local -n __fvs_cd=${__FVS_ID2V[$__fvs_t]}_data
+                    if (( (${__fvs_cd[Options]:-0} & FV_OF_SELECTABLE) && (${__fvs_cd[State]:-0} & FV_SF_VISIBLE) && !(${__fvs_cd[State]:-0} & FV_SF_DISABLED) )); then
+                        fv.views.select "${__FVS_ID2V[$__fvs_t]}"
+                        break
+                    fi
+                done
+            fi ;;
+        close)
+            fv.serve._kind "$__fvs_id" window dialog || return 0
+            __fvs_v=$REPLY
+            for __fvs_t in "${__FVS_STK[@]:1}"; do
+                if [ "$__fvs_t" = "$__fvs_v" ]; then fv.serve._err refused "close of a running modal view"; return 0; fi
+            done
+            fv.serve._pairs "$__fvs_id"
+            local -n __fvs_d=${__fvs_v}_data
+            if [[ -n ${__fvs_d[Owner]-} ]]; then fv.views.delete "${__fvs_d[Owner]}" "$__fvs_v"; fi
+            "$__fvs_v.delete" || :
+            fv.serve._forget "$__fvs_id"
+            fv.serve._out closed "$__fvs_id" cmClose "${__fvs_l[@]}" ;;
     esac
     return 0
 }
@@ -432,6 +831,10 @@ fv.serve._poll() {
 # command may run a loop whose hook drains on.
 fv.serve._drain() {
     local __fvs_l __fvs_s __fvs_v __fvs_i __fvs_hb=0
+    # (the terminal update held over the batch as over one event: an
+    # EH-kind hold, so that fv.views._showNow still sends a frame for `sync`
+    # and for a loop a command runs; the hook shows the batch once after)
+    __FV_VW_LSU=$(( __FV_VW_LSU + 1 )) __FV_VW_EH=$(( __FV_VW_EH + 1 ))
     while (( __FVS_QH < __FVS_QT && __FVS_IH >= __FVS_IT && ! ${#__FV_DR_PEND[@]} )) && [[ -z $__FVS_QUIT ]]; do
         __fvs_l=${__FVS_Q[__FVS_QH]}
         __fvs_s=${__fvs_l%$'\r'}
@@ -453,6 +856,7 @@ fv.serve._drain() {
         fv.serve._settle
         fv.serve._line "$__fvs_l"
     done
+    __FV_VW_LSU=$(( __FV_VW_LSU - 1 )) __FV_VW_EH=$(( __FV_VW_EH - 1 ))
     __FVS_HB=$__fvs_hb
     return 0
 }
@@ -669,6 +1073,7 @@ fv.serve.main() {
         fv.serve._hello
         fv.views._virt "$__FVS_APP" Run || :
         "$__FVS_APP.delete" || :
+        fv.serve._dropAll
         if [[ -z $__FVS_QUIT ]]; then __FVS_QUIT=quit; fi
         fv.serve._out bye "$__FVS_QUIT"
     else

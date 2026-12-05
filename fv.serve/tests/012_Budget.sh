@@ -14,7 +14,9 @@
 #     blocking read, a few wakes per line, not a spin;
 #   * fork-free per wake: the real idle runs under PATH='' (an external
 #     command would fail on stderr, which fails the file); the static scan
-#     of 001 covers the forking constructs.
+#     of 001 covers the forking constructs;
+#   * one frame per drained batch (5a-3): 25 drawing commands between two
+#     syncs, the frames counted (fv.video.updateScreen).
 # Times (CPU per quiet 10 s, latencies) are the CI bench's (5c-3).
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fvserve_testlib.sh"
@@ -67,6 +69,26 @@ kt_test_log "# calls session.0 $c0"
 kt_test_log "# calls session.250 $c250"
 kt_test_start "kklass dispatches of 200 sync + 50 hello: 0 (the same session without them: $c0)"
 if (( c250 == c0 && ${#FVSV_EV[@]} == 252 )); then kt_test_pass "$c250 = $c0"; else kt_test_fail "$c250 vs $c0, ${#FVSV_EV[@]} lines"; fi
+
+kt_test_section "012: one frame per drained batch (5a-3)"
+# 5 texts and 20 sets into a shown dialog between two syncs: each command
+# draws, the drain holds the terminal update (as over one event), so the
+# batch costs one frame (its sync's) — 27 frames for this file without the
+# hold (measured, 5a-3). The poll reads 16 lines before its budget check,
+# so a slow runner may split the batch in two slices: at most 6 frames.
+{
+    printf 'dialog\td\t\t\t30\t9\tD\nshow\td\nsync\ta\n'
+    for i in 1 2 3 4 5; do printf 'text\tt%d\td\t1\t%d\t20\t1\tline %d\n' "$i" "$i" "$i"; done
+    for i in $(seq 1 20); do printf 'set\tt%d\tv%d\n' "$(( i % 5 + 1 ))" "$i"; done
+    printf 'sync\tb\nquit\n'
+} > "$TMP/batch.cmds"
+FR=0
+fvw_wrap FR fv.video.updateScreen
+fvsv_main "$TMP/batch.cmds"
+fvw_unwrap fv.video.updateScreen
+kt_test_log "# frames batch.25 $FR"
+kt_test_start "a batch of 25 drawing commands: at most 6 frames (27 without the hold)"
+if (( FR <= 6 )) && [[ $FVSV_OUT == 'hello⇥fvserve⇥1⇥80⇥24|sync⇥a|sync⇥b|bye⇥quit' ]]; then kt_test_pass "$FR frames"; else kt_test_fail "$FR frames, out [$FVSV_OUT]"; fi
 
 kt_test_section "012: wakes of a real idle (timed reads; smoke bounds)"
 # wakes LABEL IDLE LO HI — 1 s of idle with the key input open (a sleeping

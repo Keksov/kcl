@@ -7,10 +7,11 @@ stdout, the UI on the terminal — so that a program in any language (a
 bash script, python) can drive Free Vision's dialogs. The command will be
 `bin/fvserve`.
 
-**Status: P5 stage 5a-2** — the wire (below), the id table, the number
-guard, `hello` / `sync` / `quit`, and the event loop (`fv.serve.main`,
-"The loop" below). Not usable yet: the commands that build views (5a-3
-on), the events (5a-4) and the command `bin/fvserve` (5b-4) come next.
+**Status: P5 stage 5a-3** — the wire (below), the id table, the number
+guard, `hello` / `sync` / `quit`, the event loop (`fv.serve.main`,
+"The loop" below) and the commands that build views ("The views" below).
+Not usable yet: the events (5a-4), `exec` (5b-1) and the command
+`bin/fvserve` (5b-4) come next.
 The unit loads `fv.dlg` (and with it `fv.app`,
 `fv.dialogs`).
 
@@ -83,6 +84,7 @@ later protocol 1 server added gets `bad-args` from an older server.
 | `hello` | `[VERSION]` | the hello line `hello⇥fvserve⇥1⇥W⇥H`; a VERSION other than 1: `error SEQ version server speaks 1`, the session ends (`bye error`, exit 2) |
 | `sync` | `TOKEN` | the frame shown, then `sync⇥TOKEN`; a TOKEN ending in CR (a field cannot end in CR on the wire): `error SEQ bad-text` |
 | `quit` | — | the session ends: `bye⇥quit` (below) |
+| `window` `dialog` `text` `label` `input` `button` `check` `radio` `list` `items` `set` `get` `getall` `title` `enable` `focus` `show` `hide` `close` `dump` | | "The views" below |
 
 The server's first line is the hello line, its last `bye⇥REASON`.
 
@@ -91,8 +93,10 @@ The server's first line is the hello line, its last `bye⇥REASON`.
 `error⇥SEQ⇥CODE⇥DETAIL` — the command has no effect, the server goes on.
 Codes so far: `bad-escape`, `line-too-long`, `unknown-command`, `bad-args`, `bad-text`,
 `bad-number` (DETAIL: the field's name and value, or the range it missed:
-`W -5 not in 4..80`), `bad-id`, `id-in-use`, `unknown-id`, and the session
-error `version`. The full list is P5_DESIGN.md §1.5.
+`W -5 not in 4..80`), `bad-id`, `id-in-use`, `unknown-id`, `bad-kind`
+(DETAIL `VERB ID: KIND`, e.g. `items b1: button`), `bad-command`,
+`refused` (DETAIL the reason), and the session error `version`. The full
+list is P5_DESIGN.md §1.5.
 
 ### Ids, names, numbers
 
@@ -116,6 +120,51 @@ error `version`. The full list is P5_DESIGN.md §1.5.
   | FLAGS / an index | 0 … 15 / 0 … 999 999 |
   | `click` X / Y | 0 … screen W − 1 / 0 … screen H − 1 |
   | `hello` VERSION | 1 … 999 999 |
+  | a window's NUMBER | 0 … 9 |
+  | a list's W (with its bar) | 2 … 999 |
+  | `enable` | 0 … 1 |
+  | a radio's / list's index (`set`) | 0 … its items − 1 |
+
+## The views
+
+The client builds fv's own views (P5_DESIGN.md §2) and names each with an
+id. A window's X / Y empty = centred on the desktop; a control's X / Y are
+inside its window's frame (0 0 = the first cell inside; the server adds
+1). Every field is checked before anything is made; texts are data only,
+control characters dropped from display texts (a static text keeps LF).
+
+| command | fields | builds / does |
+|---|---|---|
+| `window` | `ID X Y W H TITLE [NUMBER]` | a `TWindow`, shown by `show` |
+| `dialog` | `ID X Y W H TITLE` | a `TDialog`, shown by `show` |
+| `text` | `ID WIN X Y W H TEXT` | a `TStaticText` (`\n` a new line; wraps) |
+| `label` | `ID WIN X Y W TEXT [LINK]` | a `TLabel` (`~h~`: its hot key focuses LINK, a control of WIN made before it) |
+| `input` | `ID WIN X Y W MAXLEN [VALUE] [password]` | a `TInputLine` (`password`: shown as `*`) |
+| `button` | `ID WIN X Y W LABEL [COMMAND] [default]` | a `TButton`, 2 rows (its shadow); COMMAND default `cmOK` |
+| `check` / `radio` | `ID WIN X Y W H ITEM…` | `TCheckBoxes` (32 items at most) / `TRadioButtons` |
+| `list` | `ID WIN X Y W H [multi]` | a `TListBox`, its `TScrollBar` the last column; `multi`: items marked (Ins) |
+| `items` | `ID set\|add ITEM…` | a list's, radio's or check's items replaced / appended (a list keeps its focus on `add`) |
+| `set` | `ID VALUE…` | the value (below); no event for it |
+| `get` | `ID` | `value⇥ID⇥VALUE` |
+| `getall` | `WIN` | `values⇥WIN⇥ID⇥VALUE⇥…` (the controls with a value, in their order) |
+| `title` | `ID TEXT` | a window's title; a text's / label's / button's text (as `set`) |
+| `enable` | `ID 0\|1` | a control's sfDisabled |
+| `focus` | `ID` | the control focused (its window brought up when shown); a window brought up |
+| `show` | `WIN` | inserted on the desktop (modeless), brought up; the first time, its first selectable, visible, enabled control focused |
+| `hide` | `ID` | hidden (a list with its bar) |
+| `close` | `WIN` | destroyed with its controls, their ids free again: `closed⇥WIN⇥cmClose⇥ID⇥VALUE⇥…`; a running modal: `refused` (5b-1) |
+| `dump` | — | `row⇥N⇥TEXT` per screen row, then `dump⇥end` (tests) |
+
+**Values** (`set`, `value`, `values`, `closed`): an input's text; a check's
+`0` / `1` per item (`101`); a radio's index; a list's focused index, then
+its marked indexes (multi), **one field**, blank-separated (`3 1 4`) — so
+`values` stays ID / VALUE pairs; `set` takes them as one field or several;
+a text's, label's or button's text (`set` / `get` only).
+
+**One frame per batch.** The commands drained in one go draw into the
+screen buffer with the terminal update held (as fv.views holds it over one
+event); the frame goes out once after the batch, or at a `sync`. 25
+drawing commands between two syncs: 3 frames instead of 27.
 
 ## The loop
 
@@ -166,7 +215,11 @@ session error; 255 for bad options or no terminal (one line on stderr).
 elision registration, a session under `set -eu` and `PATH=''`),
 `tests/002_Wire.sh` (the wire, the cap, the injection and number corpora,
 the bash and python clients of the design as round trips),
+`tests/003_Build.sh` (every building command → `dump` against the
+expected rows, coordinates, centring, `show`'s focus, values, close, bad
+args, ids, kinds, every range bound, texts that look like code),
 `tests/007_Loop.sh` (the loop: ordering, quiescence, quit / stdin's end,
 the foreign-loop rule with a menu box, a drag by keys, mouse tracking and
 a handler's modal, partial lines, a flood, the adaptive timeout), `tests/012_Budget.sh`
-(dispatches per idle wake and per command, wakes per second, fork-free).
+(dispatches per idle wake and per command, wakes per second, fork-free,
+frames per drained batch).

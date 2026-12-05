@@ -14,7 +14,10 @@
 # `unset -v '…'`); the frame names §4.5's loop detection relies on (5a-2)
 # exist. Stage 5a-2's rows: the loop's API and defaults, TServeApp's bodies
 # registered in fv.views' elision table (P5-3), a headless session
-# (fv.serve.main) under set -eu and under PATH=''.
+# (fv.serve.main) under set -eu and under PATH=''. Stage 5a-3's rows: its
+# API, the verbs table (VERB, NF; FOK unchanged), the range table's new
+# kinds, every 5a-3 verb on the main path and in a session (set -eu,
+# PATH='').
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fvserve_testlib.sh"
 fvsv_init "$(basename "$0" .sh)" "$@"
@@ -29,6 +32,15 @@ T=$'\t'
     printf '%070000d\n' 0
     printf 'quit\nsync\tafter\n'
 } > "$TMP/main.cmds"
+# 5a-3's verbs (the in-process driver: show and dump refused; a session:
+# all of them run), the window closed at the end (no list array left)
+{
+    printf 'window\tw\t0\t0\t30\t10\tW\t1\ninput\ti\tw\t0\t0\t10\t5\tv\tpassword\nlabel\tl\tw\t0\t1\t5\t~L~\ti\n'
+    printf 'check\tc\tw\t0\t2\t10\t1\ta\nradio\tr\tw\t0\t3\t10\t2\tp\tq\nlist\tm\tw\t0\t5\t10\t3\tmulti\n'
+    printf 'items\tm\tset\tx\ty\nitems\tm\tadd\tz\nitems\tr\tadd\ts\nset\tm\t1\t0\nset\tr\t1\nset\tc\t1\nset\ti\tw\n'
+    printf 'button\tb\tw\t0\t8\t8\tOK\tcmOK\tdefault\ntext\tt\tw\t12\t0\t10\t2\thi\\nho\ntitle\tw\tT\ntitle\tb\tGo\n'
+    printf 'set\tt\tyo\nenable\tb\t0\nhide\tt\nfocus\ti\nget\tm\nget\tb\ngetall\tw\nshow\tw\ndump\nclose\tw\nbogus\n'
+} > "$TMP/build.cmds"
 WANT_MAIN="hello${T}fvserve${T}1${T}80${T}24
 hello${T}fvserve${T}1${T}80${T}24
 sync${T}a\\tb\\\\c\\nd
@@ -52,6 +64,8 @@ for f in fv.serve._reset fv.serve._esc fv.serve._out fv.serve._err fv.serve._hel
     fv.serve._numf fv.serve._idNew fv.serve._id fv.serve._idFree fv.serve._nf fv.serve._cmd \
     fv.serve._now fv.serve._inject fv.serve._poll fv.serve._drain fv.serve._loop fv.serve._end fv.serve._getEvent \
     fv.serve._noStatus fv.serve._register fv.serve._say fv.serve.main TServeApp.new \
+    fv.serve._mk fv.serve._clean fv.serve._words fv.serve._kind fv.serve._opt fv.serve._nums fv.serve._val \
+    fv.serve._pairs fv.serve._forget fv.serve._lfree fv.serve._dropAll fv.serve._win fv.serve._ctl fv.serve._op \
     fv.dlg.run TApplication.new TDialog.new; do
     declare -F "$f" >/dev/null || miss+=" $f"
 done
@@ -71,11 +85,21 @@ kt_test_start "the elision registration (P5-3): TServeApp's GetEvent and InitSta
 s="${__FV_VW_IMPL[TServeApp.GetEvent]-} ${__FV_VW_IMPL[TServeApp.InitStatusLine]-} ${TServeApp_class_method_owner[GetEvent]-} ${TServeApp_class_method_owner[InitStatusLine]-} ${TServeApp_parent_class-}"
 if [[ $s == 'fv.serve._getEvent fv.serve._noStatus TServeApp TServeApp TApplication' ]]; then kt_test_pass "$s"; else kt_test_fail "$s"; fi
 
-kt_test_start "the range table holds §6.3's rows (no range starts at 0 where fv divides: W, H, MAXLEN)"
-want='click.x=0 FV_SCREEN_W-1;click.y=0 FV_SCREEN_H-1;ctl.h=1 99;ctl.w=1 999;ctl.x=0 998;ctl.y=0 998;flags=0 15;index=0 999999;maxlen=1 65535;version=1 999999;win.h=3 FV_SCREEN_H;win.w=4 FV_SCREEN_W;win.x=0 FV_SCREEN_W-1;win.y=0 FV_SCREEN_H-1;'
+kt_test_start "the range table holds §6.3's rows and 5a-3's (NUMBER, ENABLE, a list's W) (no range starts at 0 where fv divides: W, H, MAXLEN)"
+want='bool=0 1;click.x=0 FV_SCREEN_W-1;click.y=0 FV_SCREEN_H-1;ctl.h=1 99;ctl.w=1 999;ctl.x=0 998;ctl.y=0 998;flags=0 15;index=0 999999;list.w=2 999;maxlen=1 65535;version=1 999999;win.h=3 FV_SCREEN_H;win.w=4 FV_SCREEN_W;win.x=0 FV_SCREEN_W-1;win.y=0 FV_SCREEN_H-1;winno=0 9;'
 got=''
 while IFS= read -r k; do got+="$k=${__FVS_RANGE[$k]};"; done < <(printf '%s\n' "${!__FVS_RANGE[@]}" | LC_ALL=C sort)
 if [[ $got == "$want" ]]; then kt_test_pass ok; else kt_test_fail "got [$got]"; fi
+
+kt_test_start "the verbs of 5a-3 (§2.1): each in the table VERB, a function of the unit; its field count in NF (check / radio / items: no limit); none in FOK but get / getall / dump (P5-15)"
+bad=''
+for v in window dialog text label input button check radio list items set get getall title enable focus show hide close dump; do
+    f=${__FVS_VERB[x$v]-}
+    [[ -n $f ]] && declare -F "$f" >/dev/null || bad+=" verb:$v"
+    if [[ -n ${__FVS_FOK[x$v]-} && $v != get && $v != getall && $v != dump ]]; then bad+=" fok:$v"; fi
+    if [[ -z ${__FVS_NF[$v]-} && $v != check && $v != radio && $v != items ]]; then bad+=" nf:$v"; fi
+done
+if [[ -z $bad && ${#__FVS_VERB[@]} == 20 ]]; then kt_test_pass ok; else kt_test_fail "${bad:-${#__FVS_VERB[@]} verbs}"; fi
 
 expect_clean() {
     local out rc err
@@ -103,7 +127,10 @@ if fv.serve._numf x -1 ctl.x X; then exit 9; fi
 fv.serve._split 'a\\tb'
 if fv.serve._split 'a\\qb'; then exit 9; fi
 fv.serve._keyok kbF5
-fv.serve._cmdok cmOK"
+fv.serve._cmdok cmOK
+fv.serve._reset
+fv.serve._feed 0 < '$TMP/build.cmds' > '$TMP/build.ev'
+fv.serve._reset"
 
 expect_clean "the unit loads under set -eu" "export KBOOL_IMAGE=off; source '$UNIT'"
 expect_clean "loading it twice under set -eu is a no-op" "export KBOOL_IMAGE=off; source '$UNIT'; source '$UNIT'"
@@ -116,7 +143,8 @@ $MAIN"
 LOOP="
 fv.serve.main --fv-headless --fv-size 60x20 --fv-idle 0.02,0.1 < '$TMP/main.cmds' > '$TMP/loop.ev'
 [[ \$__FVS_QUIT == quit && -z \$__FVS_APP && -z \$FV_APP ]]
-if fv.serve.main --bogus 2> /dev/null; then exit 9; fi"
+if fv.serve.main --bogus 2> /dev/null; then exit 9; fi
+fv.serve.main --fv-headless --fv-size 40x12 < '$TMP/build.cmds' > '$TMP/build2.ev'"
 expect_clean "the loop's main path under set -eu (a headless session, a refused option)" "export KBOOL_IMAGE=off; source '$UNIT'
 $LOOP"
 kt_test_start "the loop's events: hello (the session's size) first, the main path's replies, bye quit last"
@@ -129,6 +157,26 @@ if [[ $ev == "$want" ]]; then kt_test_pass ok; else kt_test_fail "got [${ev//$T/
 kt_test_start "the main path's events (every line kind of 5a-1; nothing after quit)"
 ev="$(<"$TMP/main.ev")"
 if [[ $ev == "$WANT_MAIN" ]]; then kt_test_pass ok; else kt_test_fail "got [${ev//$T/⇥}]"; fi
+
+kt_test_start "5a-3's verbs on the main path (in-process: show / dump refused) and in a session (12 rows, bye eof)"
+B1="value${T}m${T}1 0
+value${T}b${T}Go
+values${T}w${T}i${T}w${T}c${T}1${T}r${T}1${T}m${T}1 0"
+B2="closed${T}w${T}cmClose${T}i${T}w${T}c${T}1${T}r${T}1${T}m${T}1 0
+error${T}28${T}unknown-command${T}bogus"
+ev="$(<"$TMP/build.ev")"
+ev2=''
+while IFS= read -r l; do if [[ $l == "row$T"* ]]; then ev2+=r; else ev2+=$l$'\n'; fi; done < "$TMP/build2.ev"
+want2="hello${T}fvserve${T}1${T}40${T}12
+$B1
+rrrrrrrrrrrrdump${T}end
+$B2
+bye${T}eof
+"
+if [[ $ev == "$B1
+error${T}25${T}refused${T}no desktop
+error${T}26${T}refused${T}no screen
+$B2" && $ev2 == "$want2" ]]; then kt_test_pass ok; else kt_test_fail "got [${ev//$T/⇥}] [${ev2//$T/⇥}]"; fi
 
 expect_clean "a re-source and kk.unit --forget + re-source keep it working" "export KBOOL_IMAGE=off
 source '$UNIT'
@@ -158,7 +206,7 @@ printf '[%s]' \"\$x\"
 printf '%s\n' \"\$y\" | while IFS= read -r l; do case \${l%%\$'\t'*} in hello|sync|error) ;; *) printf 'stray [%s]' \"\$l\" ;; esac; done" 2>&1)"
 if [[ $out == '[]' ]]; then kt_test_pass ok; else kt_test_fail "out='$out'"; fi
 
-kt_test_start "loading and using the unit leaves only its names behind (__FVS_*, fv.serve.*)"
+kt_test_start "loading and using the unit leaves only its names behind (__FVS_*, fv.serve.*; fv.views' own tables, set once a view is made; no __SVFV_* array after the close)"
 out="$(bash -c "
 export LC_ALL=C.UTF-8 KBOOL_IMAGE=off
 source '$KBOOL'
@@ -170,7 +218,7 @@ $MAIN
 compgen -v | LC_ALL=C sort > '$TMP/v1'
 compgen -A function | LC_ALL=C sort > '$TMP/f1'
 " 2>&1)"
-newv="$(comm -13 "$TMP/v0" "$TMP/v1" | grep -vE '^(__FVS_[A-Z0-9]+|REPLY|x|KK_UNIT_DIR|__kk_[a-z_]+|__KK_SITE_[A-Z0-9]+|TServeApp_[A-Za-z0-9_]+)$' | tr '\n' ' ')"
+newv="$(comm -13 "$TMP/v0" "$TMP/v1" | grep -vE '^(__FVS_[A-Z0-9]+|__FV_VW_[A-Z0-9]+|REPLY|x|KK_UNIT_DIR|__kk_[a-z_]+|__KK_SITE_[A-Z0-9]+|TServeApp_[A-Za-z0-9_]+)$' | tr '\n' ' ')"
 newf="$(comm -13 "$TMP/f0" "$TMP/f1" | grep -vE '^(fv\.serve\..*|TServeApp\.[A-Za-z_]+|__kkc\.TServeApp|__kkm\.TServeApp\.[A-Za-z]+)$' | tr '\n' ' ')"
 if [[ -z $out && -z $newv && -z $newf ]]; then kt_test_pass ok; else kt_test_fail "stray vars: [$newv] functions: [$newf] output: [$out]"; fi
 

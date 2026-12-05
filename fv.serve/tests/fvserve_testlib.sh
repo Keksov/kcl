@@ -54,6 +54,13 @@
 #                                       on the desktop), `mouse-done WHAT`
 #                         tlatch        the end of input latched as a view
 #                                       would (__FV_VW_EOF=1)
+#                         tview ID      (5a-3) `view ID "AX AY BX BY" v=1|0
+#                                       d=1|0 cur=ID own=1|''`: a server
+#                                       view's bounds, sfVisible,
+#                                       sfDisabled, its Current's id, an
+#                                       owner or none
+#                         tlive         `live N M`: the live views named
+#                                       __fvs_*, the __SVFV_* variables
 #   fvsv_status on|off    the application gets TProgram's default status
 #                         line (F10 menu, Ctrl+F5 resize ...) / none
 # fva's scripted event source (fva_events) also sets fv.keyboard's
@@ -189,6 +196,17 @@ fvsv_xcmd() {
             fv.serve._out state "$a" "disabled=$(( ${__fvsv_d[State]:-0} & FV_SF_DISABLED ? 1 : 0 ))" "csc=$FV_COMMANDSETCHANGED" ;;
         tmouse) fv.views.mouseEvent "$FV_DESKTOP" 0 || :; fv.serve._out mouse-done "${FV_EV_WHAT-}" ;;
         tlatch) __FV_VW_EOF=1 ;;
+        tview)
+            k=${__FVS_ID2V[$a]-}
+            local -n __fvsv_v="${k:-__fvsv_none}_data"
+            fv.views.getBounds "$k"
+            r=${__fvsv_v[Current]-}
+            fv.serve._out view "$a" "$RESULT" "v=$(( ${__fvsv_v[State]:-0} & FV_SF_VISIBLE ? 1 : 0 ))" \
+                "d=$(( ${__fvsv_v[State]:-0} & FV_SF_DISABLED ? 1 : 0 ))" "cur=${__FVS_V2ID[${r:-.}]-}" "own=${__fvsv_v[Owner]:+1}" ;;
+        tlive)
+            r=0
+            for k in "${!__FV_VW_LIVE[@]}"; do if [[ $k == __fvs_* ]]; then r=$(( r + 1 )); fi; done
+            fv.serve._out live "$r" "$(compgen -v __SVFV_ | wc -l)" ;;
         *) return 1 ;;
     esac
     return 0
