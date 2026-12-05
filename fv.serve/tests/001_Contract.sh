@@ -12,7 +12,9 @@
 # static scan (no forking construct on any code line); the safety scan (no
 # eval, no here-string, no printf format from a variable, every unset is
 # `unset -v '…'`); the frame names §4.5's loop detection relies on (5a-2)
-# exist.
+# exist. Stage 5a-2's rows: the loop's API and defaults, TServeApp's bodies
+# registered in fv.views' elision table (P5-3), a headless session
+# (fv.serve.main) under set -eu and under PATH=''.
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fvserve_testlib.sh"
 fvsv_init "$(basename "$0" .sh)" "$@"
@@ -48,6 +50,8 @@ miss=''
 for f in fv.serve._reset fv.serve._esc fv.serve._out fv.serve._err fv.serve._hello fv.serve._take fv.serve._unesc \
     fv.serve._split fv.serve._line fv.serve._feed fv.serve._idok fv.serve._keyok fv.serve._cmdok fv.serve._num \
     fv.serve._numf fv.serve._idNew fv.serve._id fv.serve._idFree fv.serve._nf fv.serve._cmd \
+    fv.serve._now fv.serve._inject fv.serve._poll fv.serve._drain fv.serve._loop fv.serve._end fv.serve._getEvent \
+    fv.serve._noStatus fv.serve._register fv.serve._say fv.serve.main TServeApp.new \
     fv.dlg.run TApplication.new TDialog.new; do
     declare -F "$f" >/dev/null || miss+=" $f"
 done
@@ -56,6 +60,16 @@ if [[ -z $miss ]]; then kt_test_pass ok; else kt_test_fail "missing:$miss"; fi
 kt_test_start "the state's defaults: protocol 1, the cap 65536 (M1), events on fd 1, the id tables associative"
 s="$__FVS_PROTO $__FVS_CAP $__FVS_OFD $__FVS_SEQ [$__FVS_PART] $__FVS_DISC $__FVS_EOF [$__FVS_QUIT] $__FVS_RC ${__FVS_ID2V@a}${__FVS_V2ID@a}${__FVS_KIND@a}${__FVS_RANGE@a} ${__FVS_F@a}"
 if [[ $s == '1 65536 1 0 [] 0 0 [] 0 AAAA a' ]]; then kt_test_pass "$s"; else kt_test_fail "$s"; fi
+
+kt_test_start "the loop's defaults (5a-2): stdin, the timeouts 0.05 / 0.25 after 2 s, the 20 ms budget, no test hooks, the foreign-loop verbs of P5-15"
+s="$__FVS_IFD $__FVS_TA $__FVS_TQ $__FVS_QAFTER $__FVS_BUDGET [$__FVS_NOW] [$__FVS_XCMD] ${__FVS_Q@a}${__FVS_INJ@a}${__FVS_STK@a} ${__FVS_FOK@a}${__FVS_LOOPK@a}"
+fok=''
+while IFS= read -r k; do fok+=" ${k#x}"; done < <(printf '%s\n' "${!__FVS_FOK[@]}" | LC_ALL=C sort)
+if [[ "$s|$fok" == '0 0.05 0.25 2000000 20000 [] [] aaa AA| click dump get getall hello press quit sync type' ]]; then kt_test_pass "$s|$fok"; else kt_test_fail "$s|$fok"; fi
+
+kt_test_start "the elision registration (P5-3): TServeApp's GetEvent and InitStatusLine bodies in __FV_VW_IMPL, TServeApp their owner (no dispatch per wake)"
+s="${__FV_VW_IMPL[TServeApp.GetEvent]-} ${__FV_VW_IMPL[TServeApp.InitStatusLine]-} ${TServeApp_class_method_owner[GetEvent]-} ${TServeApp_class_method_owner[InitStatusLine]-} ${TServeApp_parent_class-}"
+if [[ $s == 'fv.serve._getEvent fv.serve._noStatus TServeApp TServeApp TApplication' ]]; then kt_test_pass "$s"; else kt_test_fail "$s"; fi
 
 kt_test_start "the range table holds §6.3's rows (no range starts at 0 where fv divides: W, H, MAXLEN)"
 want='click.x=0 FV_SCREEN_W-1;click.y=0 FV_SCREEN_H-1;ctl.h=1 99;ctl.w=1 999;ctl.x=0 998;ctl.y=0 998;flags=0 15;index=0 999999;maxlen=1 65535;version=1 999999;win.h=3 FV_SCREEN_H;win.w=4 FV_SCREEN_W;win.x=0 FV_SCREEN_W-1;win.y=0 FV_SCREEN_H-1;'
@@ -97,6 +111,20 @@ expect_clean "kk.uses fv.serve by name under set -eu (fv.dlg with it)" \
     "export KBOOL_IMAGE=off; source '$KBOOL'; kk.uses fv.serve; declare -F fv.serve._feed >/dev/null; declare -F fv.dlg.run >/dev/null"
 expect_clean "the main path under set -eu" "export KBOOL_IMAGE=off; source '$UNIT'
 $MAIN"
+
+# the loop's main path: one headless session over the same file (fv.serve.main)
+LOOP="
+fv.serve.main --fv-headless --fv-size 60x20 --fv-idle 0.02,0.1 < '$TMP/main.cmds' > '$TMP/loop.ev'
+[[ \$__FVS_QUIT == quit && -z \$__FVS_APP && -z \$FV_APP ]]
+if fv.serve.main --bogus 2> /dev/null; then exit 9; fi"
+expect_clean "the loop's main path under set -eu (a headless session, a refused option)" "export KBOOL_IMAGE=off; source '$UNIT'
+$LOOP"
+kt_test_start "the loop's events: hello (the session's size) first, the main path's replies, bye quit last"
+ev="$(<"$TMP/loop.ev")"
+want="hello${T}fvserve${T}1${T}60${T}20
+${WANT_MAIN//80${T}24/60${T}20}
+bye${T}quit"
+if [[ $ev == "$want" ]]; then kt_test_pass ok; else kt_test_fail "got [${ev//$T/⇥}]"; fi
 
 kt_test_start "the main path's events (every line kind of 5a-1; nothing after quit)"
 ev="$(<"$TMP/main.ev")"
@@ -142,8 +170,8 @@ $MAIN
 compgen -v | LC_ALL=C sort > '$TMP/v1'
 compgen -A function | LC_ALL=C sort > '$TMP/f1'
 " 2>&1)"
-newv="$(comm -13 "$TMP/v0" "$TMP/v1" | grep -vE '^(__FVS_[A-Z0-9]+|REPLY|x|KK_UNIT_DIR|__kk_[a-z_]+|__KK_SITE_[A-Z0-9]+)$' | tr '\n' ' ')"
-newf="$(comm -13 "$TMP/f0" "$TMP/f1" | grep -vE '^fv\.serve\..*$' | tr '\n' ' ')"
+newv="$(comm -13 "$TMP/v0" "$TMP/v1" | grep -vE '^(__FVS_[A-Z0-9]+|REPLY|x|KK_UNIT_DIR|__kk_[a-z_]+|__KK_SITE_[A-Z0-9]+|TServeApp_[A-Za-z0-9_]+)$' | tr '\n' ' ')"
+newf="$(comm -13 "$TMP/f0" "$TMP/f1" | grep -vE '^(fv\.serve\..*|TServeApp\.[A-Za-z_]+|__kkc\.TServeApp|__kkm\.TServeApp\.[A-Za-z]+)$' | tr '\n' ' ')"
 if [[ -z $out && -z $newv && -z $newf ]]; then kt_test_pass ok; else kt_test_fail "stray vars: [$newv] functions: [$newf] output: [$out]"; fi
 
 kt_test_section "001: fork-free"
@@ -153,6 +181,7 @@ export KBOOL_IMAGE=off
 source '$UNIT'
 PATH=''
 $MAIN
+$LOOP
 printf done" 2>&1)"
 if [[ $out == done ]]; then kt_test_pass ok; else kt_test_fail "out='$out'"; fi
 

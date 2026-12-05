@@ -16,9 +16,60 @@
 #   fvsv_check TITLE WANT one test: FVSV_OUT == WANT
 #   fvsv_state            REPLY = the session state a command must not
 #                         change by accident (the id table, the end flags)
+#
+# The loop (5a-2):
+#   fvsv_main FILE [OPT...]  a headless session in this shell:
+#                         fv.serve.main --fv-headless OPT... < FILE (FILE
+#                         &N: stdin from fd N); the events as fvsv_runf's,
+#                         the rc in FVSV_RC
+#   fvsv_hooks on|off     the test hooks: __FVS_XCMD=fvsv_xcmd (the commands
+#                         below); the application's HandleEvent logs each
+#                         key / command it gets as `ev KEY` / `evc COMMAND`
+#                         (TApplication's body in __FV_VW_IMPL wrapped);
+#                         fv.serve._drain wrapped: `loop KIND OWN DEPTH`
+#                         each time the loop that drains changes (DEPTH =
+#                         the exec stack's size)
+#   fvsv_xcmd             the test-only commands (press / type are 5a-4's,
+#                         exec 5b-1's: these stand in, private to the tests):
+#                         press KEY...  keys injected (fv.serve._inject;
+#                                       a foreign-loop verb, P5-15)
+#                         note TEXT     `note TEXT` (not a foreign-loop verb:
+#                                       waits in a foreign loop)
+#                         twin ID       a TWindow (10 3 50 15) on the
+#                                       desktop, selected
+#                         tbounds ID    `bounds ID AX AY BX BY`
+#                         texec ID      a TDialog run modal by the server:
+#                                       pushed on the exec stack, execView,
+#                                       popped, `result ID COMMAND`, deleted
+#                         tmodal ID     the same as a handler would run it
+#                                       (not on the stack: a foreign loop)
+#                         tput CMD      an evCommand CMD put (PutEvent)
+#                         tmenu         the menu bar File > One (cmOne)
+#                         tbtn ID       a TWindow with a button (cmFoo)
+#                         tdis CMD      the command CMD disabled
+#                         tstate ID     `state ID disabled=0|1 csc=FLAG`
+#                                       (the button's sfDisabled, then
+#                                       FV_COMMANDSETCHANGED)
+#                         tmouse        a mouse tracking loop (mouseEvent
+#                                       on the desktop), `mouse-done WHAT`
+#                         tlatch        the end of input latched as a view
+#                                       would (__FV_VW_EOF=1)
+#   fvsv_status on|off    the application gets TProgram's default status
+#                         line (F10 menu, Ctrl+F5 resize ...) / none
+# fva's scripted event source (fva_events) also sets fv.keyboard's
+# FV_KEY_EOF when it ends, as the driver does: the hook checks that flag.
 
 FVSV_TESTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$FVSV_TESTS_DIR/../../fv.app/tests/fva_testlib.sh"
+__fvsv_src=$(declare -f fva_src)
+eval "__fvsv_fva_src${__fvsv_src#fva_src}"
+unset -v __fvsv_src
+fva_src() {
+    local r=0
+    __fvsv_fva_src "$@" || r=$?
+    FV_KEY_EOF=$(( r == 1 && FV_EV_EOF ))
+    return "$r"
+}
 
 fvsv_init() {
     local name=$1
@@ -61,4 +112,89 @@ fvsv_state() {
     REPLY="quit=$__FVS_QUIT rc=$__FVS_RC nv=$__FVS_NV ids:"
     for k in "${!__FVS_ID2V[@]}"; do REPLY+=" $k=${__FVS_ID2V[$k]}/${__FVS_KIND[$k]-}"; done
     REPLY+=" v2id:${#__FVS_V2ID[@]}"
+}
+
+fvsv_main() {
+    local f=$1 l
+    shift
+    FVSV_RC=0 FVSV_LK=''
+    if [[ $f == '&'* ]]; then fv.serve.main --fv-headless "$@" <&"${f#&}" > "$FVW_TMP/fvsv.ev" || FVSV_RC=$?
+    else fv.serve.main --fv-headless "$@" < "$f" > "$FVW_TMP/fvsv.ev" || FVSV_RC=$?; fi
+    mapfile -t FVSV_EV < "$FVW_TMP/fvsv.ev"
+    FVSV_OUT=''
+    for l in "${FVSV_EV[@]}"; do FVSV_OUT+=${FVSV_OUT:+|}${l//$'\t'/⇥}; done
+    return 0
+}
+
+fvsv_appev() {
+    case $FV_EV_WHAT in
+        evKeyDown) fv.serve._out ev "$FV_EV_KEY" ;;
+        evCommand) fv.serve._out evc "$FV_EV_COMMAND" ;;
+    esac
+    fv.app._appEvent "$@"
+}
+FVSV_LK=''
+fvsv_hooks() {
+    local src
+    if [ "$1" = on ]; then
+        __FVS_XCMD=fvsv_xcmd FVSV_LK=''
+        __FV_VW_IMPL[TApplication.HandleEvent]=fvsv_appev
+        if ! declare -F __fvsv_orig_drain >/dev/null; then
+            src=$(declare -f fv.serve._drain)
+            eval "__fvsv_orig_drain${src#fv.serve._drain}"
+            fv.serve._drain() {
+                if [[ "$2 $1 ${#__FVS_STK[@]}" != "$FVSV_LK" ]]; then FVSV_LK="$2 $1 ${#__FVS_STK[@]}"; fv.serve._out loop "$2" "$1" "${#__FVS_STK[@]}"; fi
+                __fvsv_orig_drain "$@"
+            }
+        fi
+    else
+        __FVS_XCMD=''
+        __FV_VW_IMPL[TApplication.HandleEvent]=fv.app._appEvent
+        if declare -F __fvsv_orig_drain >/dev/null; then
+            src=$(declare -f __fvsv_orig_drain)
+            eval "fv.serve._drain${src#__fvsv_orig_drain}"
+            unset -f __fvsv_orig_drain
+        fi
+    fi
+}
+
+fvsv_xcmd() {
+    local v=${__FVS_F[0]} a=${__FVS_F[1]-} k r
+    case $v in
+        press)
+            for k in "${__FVS_F[@]:1}"; do fv.serve._keyok "$k" || { fv.serve._err bad-key "$k"; return 0; }; done
+            for k in "${__FVS_F[@]:1}"; do fv.serve._inject "$k"; done ;;
+        note) fv.serve._out note "$a" ;;
+        twin) TWindow.new "t_$a" 10 3 50 15 "$a" 0; fv.views.insert "$FV_DESKTOP" "t_$a"; fv.views.select "t_$a" ;;
+        tbounds) fv.views.getBounds "t_$a"; fv.serve._out bounds "$a" "$RESULT" ;;
+        texec|tmodal)
+            TDialog.new "t_$a" 20 5 50 13 "$a"
+            if [ "$v" = texec ]; then __FVS_STK+=("t_$a"); fi
+            fv.views.execView "$FV_DESKTOP" "t_$a"
+            r=$RESULT
+            if [ "$v" = texec ]; then unset -v '__FVS_STK[-1]'; fi
+            fv.serve._out result "$a" "$r"
+            "t_$a.delete" ;;
+        tput) fv.drivers.clearEvent; FV_EV_WHAT=evCommand FV_EV_COMMAND=$a; "$__FV_VW_PUTEVENT" ;;
+        tmenu) fv.menus.menuBar sub '~F~ile' item '~O~ne' '' '' cmOne 0 end ;;
+        tbtn)
+            TWindow.new "t_$a" 5 3 40 12 "$a" 0
+            TButton.new "t_${a}b" 2 2 12 4 Foo cmFoo
+            fv.views.insert "t_$a" "t_${a}b"
+            fv.views.insert "$FV_DESKTOP" "t_$a"
+            fv.views.select "t_$a" ;;
+        tdis) fv.views.disableCommands "$a" ;;
+        tstate)
+            local -n __fvsv_d="t_${a}b_data"
+            fv.serve._out state "$a" "disabled=$(( ${__fvsv_d[State]:-0} & FV_SF_DISABLED ? 1 : 0 ))" "csc=$FV_COMMANDSETCHANGED" ;;
+        tmouse) fv.views.mouseEvent "$FV_DESKTOP" 0 || :; fv.serve._out mouse-done "${FV_EV_WHAT-}" ;;
+        tlatch) __FV_VW_EOF=1 ;;
+        *) return 1 ;;
+    esac
+    return 0
+}
+
+fvsv_status() {
+    if [ "$1" = on ]; then __FV_VW_IMPL[TServeApp.InitStatusLine]=fv.app._progInitStatusLine
+    else __FV_VW_IMPL[TServeApp.InitStatusLine]=fv.serve._noStatus; fi
 }

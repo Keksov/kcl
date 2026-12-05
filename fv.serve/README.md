@@ -7,10 +7,11 @@ stdout, the UI on the terminal — so that a program in any language (a
 bash script, python) can drive Free Vision's dialogs. The command will be
 `bin/fvserve`.
 
-**Status: P5 stage 5a-1** — the wire (below), the id table, the number
-guard, `hello` / `sync` / `quit`. Not usable yet: the event loop (5a-2),
-the commands that build views (5a-3 on) and the command `bin/fvserve`
-(5b-4) come next. The unit loads `fv.dlg` (and with it `fv.app`,
+**Status: P5 stage 5a-2** — the wire (below), the id table, the number
+guard, `hello` / `sync` / `quit`, and the event loop (`fv.serve.main`,
+"The loop" below). Not usable yet: the commands that build views (5a-3
+on), the events (5a-4) and the command `bin/fvserve` (5b-4) come next.
+The unit loads `fv.dlg` (and with it `fv.app`,
 `fv.dialogs`).
 
 ## The wire
@@ -75,15 +76,15 @@ command with more fields than it takes with `error SEQ bad-args …` (the
 command is not run) — so a newer client that sends a trailing field a
 later protocol 1 server added gets `bad-args` from an older server.
 
-### Commands of 5a-1
+### Commands so far
 
 | command | fields | answer |
 |---|---|---|
-| `hello` | `[VERSION]` | the hello line `hello⇥fvserve⇥1⇥W⇥H`; a VERSION other than 1: `error SEQ version server speaks 1`, the session ends (`bye error`, exit 2 — with the loop, 5a-2) |
-| `sync` | `TOKEN` | `sync⇥TOKEN`; a TOKEN ending in CR (a field cannot end in CR on the wire): `error SEQ bad-text` |
-| `quit` | — | the session ends (`bye quit` — with the loop) |
+| `hello` | `[VERSION]` | the hello line `hello⇥fvserve⇥1⇥W⇥H`; a VERSION other than 1: `error SEQ version server speaks 1`, the session ends (`bye error`, exit 2) |
+| `sync` | `TOKEN` | the frame shown, then `sync⇥TOKEN`; a TOKEN ending in CR (a field cannot end in CR on the wire): `error SEQ bad-text` |
+| `quit` | — | the session ends: `bye⇥quit` (below) |
 
-The server's first line is the hello line (with the loop).
+The server's first line is the hello line, its last `bye⇥REASON`.
 
 ### Errors
 
@@ -116,8 +117,56 @@ error `version`. The full list is P5_DESIGN.md §1.5.
   | `click` X / Y | 0 … screen W − 1 / 0 … screen H − 1 |
   | `hello` VERSION | 1 … 999 999 |
 
+## The loop
+
+`fv.serve.main [--fv-headless] [--fv-size WxH] [--fv-out FILE]
+[--fv-keys FILE|&N] [--fv-idle ACTIVE,QUIET]` runs one session
+(P5_DESIGN.md §4): the application (`TServeApp`, no status line), the
+hello line, the loop, `bye⇥REASON`. `--fv-headless` and its flags are
+fvdlg's (frames to FILE, default `/dev/null`; keys from FILE or the fd N;
+without keys the wait is a blocking read of stdin). rc 0; 2 after a
+session error; 255 for bad options or no terminal (one line on stderr).
+
+* **One hook.** `TServeApp.GetEvent` — registered in fv.views' elision
+  table, so an idle wake costs no kklass dispatch — is the event source of
+  every loop. Each call: which loop reads; the lines waiting on stdin read
+  into a queue (`read -t 0`, then timed reads; a partial line is kept for
+  the next poll; a flood is read in 20 ms slices so keys keep their turn);
+  the queue run; then the next key with the **adaptive timeout**: 0 while
+  a runnable line waits, 0.05 s while there was input (a line or a key) in
+  the last 2 s, 0.25 s after that (`--fv-idle`, each 0.01 s or more).
+* **Quiescence.** A command runs only when no injected key is queued and no
+  FV event is pending, and after a changed command set was broadcast (the
+  `cmCommandSetChanged` Idle would send; also before `sync`'s frame), so
+  everything a command causes is written before the next command's
+  replies.
+* **Whose loop.** Commands run only when the innermost loop is the
+  server's (the application's, or one the server's `exec` runs). Inside a
+  menu box, a drag, mouse tracking or a modal some handler runs, only
+  `press type click get getall dump sync hello quit` run; the first other
+  line waits for that loop to end and is announced once as
+  `blocked⇥SEQ⇥VERB⇥LOOP` (LOOP `menu` / `drag` / `mouse` / `modal` /
+  `other` — a loop the server does not know); a `quit` behind it ends the
+  session at once.
+* **Not supported in v1:** a `TServeApp` subclass whose `GetEvent` calls
+  `inherited` puts its own frames in the loop walk: every loop then looks
+  foreign and the queue stalls at its first command.
+* **The end.** `quit` (and a `hello` version mismatch) drops what is queued
+  and reads nothing more; stdin's end does the same once nothing queued can
+  run (the queue empty, or its head waiting in a foreign loop). Every loop
+  then ends, the inner first (fv.views' end-of-input latch), and the last
+  line is `bye⇥quit`, `bye⇥eof` or `bye⇥error`. The end of the key input
+  (fv.keyboard's end-of-file flag) only moves the wait to stdin; any other
+  failure of the event source is a session error: `error⇥0⇥terminal⇥…`,
+  `bye⇥error`, rc 2.
+
 ## Tests
 
-`tests/001_Contract.sh` (the kcl contract, fork-free, the safety scan),
+`tests/001_Contract.sh` (the kcl contract, fork-free, the safety scan, the
+elision registration, a session under `set -eu` and `PATH=''`),
 `tests/002_Wire.sh` (the wire, the cap, the injection and number corpora,
-the bash and python clients of the design as round trips).
+the bash and python clients of the design as round trips),
+`tests/007_Loop.sh` (the loop: ordering, quiescence, quit / stdin's end,
+the foreign-loop rule with a menu box, a drag by keys, mouse tracking and
+a handler's modal, partial lines, a flood, the adaptive timeout), `tests/012_Budget.sh`
+(dispatches per idle wake and per command, wakes per second, fork-free).
