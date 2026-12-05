@@ -8,10 +8,13 @@
 #     hello mismatch (2); stdout closed (EBADF) and a broken pipe (EPIPE,
 #     the reader gone before the next event): exit 3, no SIGPIPE death, one
 #     failed write only (nothing written after it), the server's one line;
+#     stdin closed: read as its end (bye eof);
 #   * signals, headless: SIGTERM / SIGHUP / SIGINT to the waiting server →
 #     143 / 129 / 130, `bye signal` last (SIGTERM inside an exec: no result
 #     line, bye signal); a signal during a blocked event write (key mode's
-#     SIGINT: the write retried, nothing lost; SIGTERM: the death, no bye);
+#     SIGINT: the write retried, nothing lost; SIGTERM: the death, no bye —
+#     also with KEEP forced, the FreeBSD / macOS rule, and its traps back
+#     after each write);
 #     one bye only (a signal after main's bye), no bye without a hello;
 #   * in this shell (fv.serve.main): a write that fails inside nested execs
 #     and right after a dlg (the event fd closed by the scripted terminal):
@@ -104,12 +107,20 @@ kt_test_start "a hello version mismatch: error, bye error, rc 2 (nothing after i
 if [[ $R_RC == 2 && $R_OUT == "$H|error⇥1⇥version⇥"*'|bye⇥error' && $R_OUT != *sync* ]]; then kt_test_pass ok; else kt_test_fail "rc $R_RC out [$R_OUT]"; fi
 
 held "sync${T}a" "sync${T}b"
-"${TO[@]}" "$BASH" "$CMD" --fv-headless <&"$HFD" >&- 2>"$TMP/r.err"
+# (stdout closed inside the timeout: uutils' timeout, a Rust program, opens
+# /dev/null on a closed fd 0-2 at its start — Ubuntu 26.04's coreutils)
+"${TO[@]}" "$BASH" -c 'exec "$0" "$@" >&-' "$BASH" "$CMD" --fv-headless <&"$HFD" 2>"$TMP/r.err"
 R_RC=$?
 unheld
 nwerr "$TMP/r.err"
 kt_test_start "stdout closed (EBADF): exit 3, one failed write (the hello; nothing written after it), no other stderr"
 if [[ $R_RC == 3 && $REPLY == 1 && $(wc -l < "$TMP/r.err") -eq 1 ]]; then kt_test_pass ok; else kt_test_fail "rc $R_RC write errors $REPLY err [$(<"$TMP/r.err")]"; fi
+
+"${TO[@]}" "$BASH" -c 'exec "$0" "$@" <&-' "$BASH" "$CMD" --fv-headless >"$TMP/r.out" 2>"$TMP/r.err"
+R_RC=$?
+lines "$TMP/r.out"
+kt_test_start "stdin closed (bin/fvserve holds it on /dev/null): read as its end — bye eof, rc 0, nothing on stderr"
+if [[ $R_RC == 0 && $R_OUT == "$H|bye⇥eof" && ! -s $TMP/r.err ]]; then kt_test_pass ok; else kt_test_fail "rc $R_RC out [$R_OUT] err [$(<"$TMP/r.err")]"; fi
 
 kt_test_start "a broken pipe (the reader gone after hello, then a command): exit 3, no SIGPIPE death (141), one line on stderr (the server's)"
 rm -f "$TMP/gone" "$TMP/p.rc" "$TMP/p.first"
@@ -127,8 +138,9 @@ kt_test_section "006: signals, headless"
 # foreground (an async child would ignore SIGINT); a background killer
 # waits for the hello line and the last LINE's reply (sync), sends SIG to
 # the server (its pid from the wrapper), SIGKILLs it after 20 s more (K_LATE
-# then 1); R_RC R_OUT
+# then 1); R_RC R_OUT. SRUN: the server's script and arguments
 printf '%s\n' 'printf "%s" "$$" > "$1"; shift; exec "$BASH" "$@"' > "$TMP/w.sh"
+SRUN=("$CMD" --fv-headless)
 sigrun() {
     local sig=$1 i kp
     shift
@@ -146,7 +158,7 @@ sigrun() {
     ) &
     kp=$!
     # (the group: the shell's own "Terminated" notice goes nowhere)
-    { "$BASH" "$TMP/w.sh" "$TMP/s.pid" "$CMD" --fv-headless <&"$HFD" >"$TMP/r.out" 2>"$TMP/r.err"; } 2>/dev/null
+    { "$BASH" "$TMP/w.sh" "$TMP/s.pid" "${SRUN[@]}" <&"$HFD" >"$TMP/r.out" 2>"$TMP/r.err"; } 2>/dev/null
     R_RC=$?
     wait "$kp"
     unheld
@@ -167,21 +179,21 @@ kt_test_start "SIGTERM inside an exec: no result line, bye signal, rc 143"
 if [[ $R_RC == 143 && $R_OUT == "$H|sync⇥w|bye⇥signal" && $K_LATE == 0 ]]; then kt_test_pass ok; else kt_test_fail "rc $R_RC out [$R_OUT] late $K_LATE"; fi
 
 kt_test_section "006: a signal during a blocked event write, the bye's guards"
-# srvc.sh PIDFILE MODE — bin/fvserve's last lines as a script of its own
-# (sourced kbool, the same traps; MODE key: --fv-ctrl-c key's INT trap,
-# fv.serve._ctrlc; dbl: a SIGTERM in the window between main's bye and
-# its end — fv.dlg._bufOff called from fv.serve._main sends it; noh: a
-# SIGTERM before the hello — fv.serve._hello sends it first); headless
+# srvc.sh PIDFILE MODE [keep] — bin/fvserve's last lines as a script of its
+# own (sourced kbool, fv.serve.traps; MODE key: --fv-ctrl-c key's INT trap,
+# fv.serve._ctrlc (INT then taken out of OWNSIG); dbl: a SIGTERM in the
+# window between main's bye and its end — fv.dlg._bufOff called from
+# fv.serve._main sends it; noh: a SIGTERM before the hello —
+# fv.serve._hello sends it first); headless. keep: KEEP 1 whatever the
+# libc (the FreeBSD / macOS rule: DFL lifts the traps during each write)
 {
     printf 'source %q || exit 90\nkk.uses fv.serve || exit 91\n' "$ROOT/kbool.sh"
     cat <<'EOF'
+if [ "${3-}" = keep ]; then __FVS_KEEP=1; fi
 __FVS_IFD=0 __FVS_OFD=1
-trap '' PIPE
-trap 'fv.serve._sig INT 2' INT
-trap 'fv.serve._sig TERM 15' TERM
-trap 'fv.serve._sig HUP 1' HUP
+fv.serve.traps
 case $2 in
-    key) trap fv.serve._ctrlc INT ;;
+    key) trap fv.serve._ctrlc INT; __FVS_OWNSIG='TERM HUP' ;;
     dbl)
         src=$(declare -f fv.dlg._bufOff); eval "__t_bo${src#fv.dlg._bufOff}"
         fv.dlg._bufOff() {
@@ -212,21 +224,33 @@ while IFS= read -r l; do n=$(( n + 1 )) last=$l; if [[ $l == key$'\t'*kbCtrlC* ]
 if [[ $rc == 0 && $n == 3003 && $nk == 1 && $last == bye$'\t'eof && ! -s $TMP/b.err ]]; then kt_test_pass ok
 else kt_test_fail "rc $rc lines $n (want 3003) keys $nk last [$last] err [$(<"$TMP/b.err")]"; fi
 
-kt_test_start "SIGTERM while an event write is blocked (the client never reads): the server dies of it (143) at once, no bye (it would block), nothing on stderr"
-rm -f "$TMP/b.pid" "$TMP/b.rc" "$TMP/r.pid"
-{ "$BASH" "$TMP/srvc.sh" "$TMP/b.pid" int < "$TMP/big.cmds" 2>"$TMP/b.err"; printf '%s' "$?" > "$TMP/b.rc"; } 2>/dev/null \
-    | { printf '%s' "$BASHPID" > "$TMP/r.pid"; exec sleep 30; } &
-bg=$!
-for (( i = 0; i < 200; i++ )); do [[ -s $TMP/b.pid ]] && break; sleep 0.05; done
-sleep 1.5
-kill -TERM "$(<"$TMP/b.pid")" 2>/dev/null
-for (( i = 0; i < 200; i++ )); do kill -0 "$(<"$TMP/b.pid")" 2>/dev/null || break; sleep 0.05; done
-hang=0
-if kill -0 "$(<"$TMP/b.pid")" 2>/dev/null; then hang=1; kill -KILL "$(<"$TMP/b.pid")" 2>/dev/null; fi
-kill "$(<"$TMP/r.pid")" 2>/dev/null
-wait "$bg" 2>/dev/null
-if [[ $hang == 0 && $(<"$TMP/b.rc") == 143 && ! -s $TMP/b.err ]]; then kt_test_pass ok
-else kt_test_fail "hang $hang rc $(<"$TMP/b.rc") err [$(<"$TMP/b.err")]"; fi
+# (KEEP forced on glibc / musl / newlib passes with the old code too — 143
+# either way, the trap's death; only where KEEP is the libc's own (FreeBSD,
+# macOS) does the first row test the default action during the write)
+for k in '' keep; do
+    kt_test_start "SIGTERM while an event write is blocked (the client never reads; KEEP ${k:+1 forced}${k:-as this libc}): the server dies of it (143) at once, no bye (it would block), nothing on stderr"
+    rm -f "$TMP/b.pid" "$TMP/b.rc" "$TMP/r.pid"
+    { "$BASH" "$TMP/srvc.sh" "$TMP/b.pid" int ${k:+"$k"} < "$TMP/big.cmds" 2>"$TMP/b.err"; printf '%s' "$?" > "$TMP/b.rc"; } 2>/dev/null \
+        | { printf '%s' "$BASHPID" > "$TMP/r.pid"; exec sleep 30; } &
+    bg=$!
+    for (( i = 0; i < 200; i++ )); do [[ -s $TMP/b.pid ]] && break; sleep 0.05; done
+    sleep 1.5
+    kill -TERM "$(<"$TMP/b.pid")" 2>/dev/null
+    for (( i = 0; i < 200; i++ )); do kill -0 "$(<"$TMP/b.pid")" 2>/dev/null || break; sleep 0.05; done
+    hang=0
+    if kill -0 "$(<"$TMP/b.pid")" 2>/dev/null; then hang=1; kill -KILL "$(<"$TMP/b.pid")" 2>/dev/null; fi
+    kill "$(<"$TMP/r.pid")" 2>/dev/null
+    wait "$bg" 2>/dev/null
+    if [[ $hang == 0 && $(<"$TMP/b.rc") == 143 && ! -s $TMP/b.err ]]; then kt_test_pass ok
+    else kt_test_fail "hang $hang rc $(<"$TMP/b.rc") err [$(<"$TMP/b.err")]"; fi
+done
+
+kt_test_start "KEEP 1 (DFL lifts the traps during each write): they are back after it — SIGTERM while the server waits: bye signal last, 143"
+SRUN=("$TMP/srvc.sh" "$TMP/x.pid" int keep)
+sigrun TERM "sync${T}w"
+SRUN=("$CMD" --fv-headless)
+if [[ $R_RC == 143 && $R_OUT == "$H|sync⇥w|bye⇥signal" && $K_LATE == 0 && ! -s $TMP/r.err ]]; then kt_test_pass ok
+else kt_test_fail "rc $R_RC out [$R_OUT] late $K_LATE err [$(<"$TMP/r.err")]"; fi
 
 printf 'sync\ta\nquit\n' > "$TMP/dq.cmds"
 { "${TO[@]}" "$BASH" "$TMP/srvc.sh" "$TMP/b.pid" dbl < "$TMP/dq.cmds" > "$TMP/r.out" 2>"$TMP/r.err"; } 2>/dev/null
@@ -241,6 +265,32 @@ kt_test_start "a signal before the hello: no bye without a hello (nothing on std
 if [[ $R_RC == 143 && -z $R_OUT ]]; then kt_test_pass ok; else kt_test_fail "rc $R_RC out [$R_OUT] err [$(<"$TMP/r.err")]"; fi
 
 kt_test_section "006: in this shell (fv.serve.main)"
+
+# t_keep KEEP N — fv.serve._out with printf stubbed: its first event write
+# fails as a write cut by N signals would (NSIG += N); REPLY = "CALLS GONE RC
+# [OUT] ERRLINES" (no libc here keeps bytes as FreeBSD's does: the rule only)
+t_keep() {
+    local k=$__FVS_KEEP
+    fv.serve._reset
+    __FVS_KEEP=$1 T_PFS=$2 T_PFN=0
+    printf() {
+        if [[ $1 == '%s\n' ]]; then
+            T_PFN=$(( T_PFN + 1 ))
+            if (( T_PFN == 1 )); then __FVS_NSIG=$(( __FVS_NSIG + T_PFS )); return 1; fi
+        fi
+        builtin printf "$@"
+    }
+    fv.serve._out sync x > "$TMP/k.out" 2> "$TMP/k.err"
+    unset -f printf
+    __FVS_KEEP=$k
+    REPLY="$T_PFN $__FVS_GONE $__FVS_RC [$(<"$TMP/k.out")] $(( $(wc -l < "$TMP/k.err") ))"
+    fv.serve._reset
+}
+t_keep 1 1; a=$REPLY
+t_keep 1 2; b=$REPLY
+t_keep 0 1; c=$REPLY
+kt_test_start "a write cut by signals: KEEP 1 and one handler — not retried (bash's flush wrote it), the session goes on; KEEP 1 and two — the line may be lost: GONE, rc 3, the one stderr line; KEEP 0 — retried"
+if [[ $a == '1 0 0 [] 0' && $b == '1 1 3 [] 1' && $c == "2 0 0 [sync${T}x] 0" ]]; then kt_test_pass ok; else kt_test_fail "[$a] [$b] [$c]"; fi
 
 # t_gone — the scripted terminal closes the event fd (1: fvsv_main's file)
 t_gone() { exec 1>&-; }

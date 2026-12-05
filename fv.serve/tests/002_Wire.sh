@@ -22,7 +22,9 @@
 #     reads both ways (NSPLIT 0 `read -n`, 1 bash < 5.3's split read: the
 #     slices, the cap files, TIMEOUT 0 give the same; NSPLIT 0 on bash 5.3+
 #     only, where `read -t -n` keeps the LF), fv.serve._cut's cuts
-#     (the lost-LF regression), a line in BUF taken by fv.serve._poll;
+#     (the lost-LF regression), a line in BUF taken by fv.serve._poll; a
+#     regular file read untimed on every bash (no -t; a pipe keeps it); a
+#     named FIFO split on NSPLIT 1 (not -p on the Windows runtimes);
 #   * THE INJECTION CORPUS (§6.3) as every field of every 5a-1 command, as an
 #     id (the id table's `unset -v`), as a key / command name: no file
 #     appears, the state does not change, a sync token comes back exactly;
@@ -373,6 +375,60 @@ s="rc$rc:${REPLY//$T/⇥} buf=[$__FVS_BUF] next=${next//$T/⇥}"
 __FVS_NSPLIT=$NS0
 fv.serve._reset
 if [[ $s == 'rc0:sync⇥f1 buf=[] next=sync⇥f2' ]]; then kt_test_pass "$s"; else kt_test_fail "$s"; fi
+
+# (`read` wrapped by a function for the takes: the flags of each read it ran)
+kt_test_start "a file is read untimed on every bash [NSPLIT 0 and 1]: a timed take (0.05 and TIMEOUT 0) gives no -t to the read of a regular file; a pipe's still has it"
+fv.serve._reset
+RDARGS=()
+read() { local __a; printf -v __a ' %s' "$@"; if [[ $__a != *' -t 0 '* ]]; then RDARGS+=("$__a "); fi; builtin read "$@"; }
+s=''
+for ns in 0 1; do
+    __FVS_NSPLIT=$ns
+    exec {sfd}< "$TMP/f12.cmds"
+    RDARGS=(); fv.serve._take "$sfd" 0.05; r1=$?; fv.serve._take "$sfd" 0; r2=$?
+    printf -v a '%s' "${RDARGS[@]}"
+    exec {sfd}<&-
+    fv.serve._reset
+    exec {sfd}< <(printf 'sync\tp\n')
+    RDARGS=(); fv.serve._take "$sfd" 0.05; r3=$?
+    printf -v b '%s' "${RDARGS[@]}"
+    exec {sfd}<&-
+    fv.serve._reset
+    s+="ns$ns:$r1$r2$r3:"
+    [[ $a == *' -t '* || $a != *'-u'* ]] && s+="file-timed[$a]" || s+=file-untimed
+    [[ $b == *' -t '* ]] && s+=",pipe-timed " || s+=",pipe-untimed[$b] "
+done
+unset -f read
+__FVS_NSPLIT=$NS0
+if [[ $s == 'ns0:000:file-untimed,pipe-timed ns1:000:file-untimed,pipe-timed ' ]]; then kt_test_pass "$s"; else kt_test_fail "$s"; fi
+
+# (a named FIFO's /dev/fd/N is neither -p nor -S nor -t on the Windows
+# runtimes: the split read is chosen by "not a regular file")
+ff=$TMP/take.fifo; rm -f -- "$ff"
+if mkfifo "$ff" 2>/dev/null; then
+    kt_test_start "a named FIFO takes the split read [NSPLIT 1] (-d '' -n 4096), \`read -n\` [NSPLIT 0]; its lines come whole"
+    read() { local __a; printf -v __a ' %s' "$@"; if [[ $__a != *' -t 0 '* ]]; then RDARGS+=("$__a "); fi; builtin read "$@"; }
+    s=''
+    for ns in 1 0; do
+        __FVS_NSPLIT=$ns
+        fv.serve._reset
+        ( printf 'sync\tq1\nsync\tq2\n' > "$ff" ) &
+        exec {sfd}< "$ff"
+        RDARGS=(); fv.serve._take "$sfd" 0.05; r1=$?; l1=$REPLY; fv.serve._take "$sfd" 0.05; r2=$?; l2=$REPLY
+        printf -v a '%s' "${RDARGS[@]}"
+        exec {sfd}<&-
+        wait
+        [[ $a == *" -d  -n 4096 "* ]] && k=split || k=line
+        s+="ns$ns:$r1$r2:$k:${l1//$T/⇥},${l2//$T/⇥} "
+    done
+    unset -f read
+    rm -f -- "$ff"
+    __FVS_NSPLIT=$NS0
+    fv.serve._reset
+    if [[ $s == 'ns1:00:split:sync⇥q1,sync⇥q2 ns0:00:line:sync⇥q1,sync⇥q2 ' ]]; then kt_test_pass "$s"; else kt_test_fail "$s"; fi
+else
+    kt_test_start "a named FIFO takes the split read"; kt_test_pass "SKIP: ENV: no mkfifo"
+fi
 
 kt_test_start "fv.serve._poll takes the lines waiting in BUF while nothing waits in the pipe (no read -t 0 in their way)"
 fv.serve._reset

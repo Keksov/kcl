@@ -231,7 +231,18 @@ fvsv_status() {
 # In BODY (FVSV_PTY_PRE): FV_TTY / FV_APP_HEADLESS unset, F = bin/fvserve,
 # B = this bash; fvsv_held LINE...
 # writes LINE... then holds the server's stdin until the server ($$ after
-# an exec) is gone, writing `quit` once the file q exists (60 s at most).
+# an exec) is gone, writing `quit` once the file q exists (60 s at most). It
+# ignores SIGINT: a typed Ctrl+C reaches the whole foreground process group,
+# the writer too, even under --fv-ctrl-c key (bash's `read -n` of the
+# terminal turns ISIG on while it waits: lib/sh/shtty.c tt_setonechar). A
+# process substitution ignores INT, but bash 5.1 / 5.2 give its children
+# (the writer's sleep) the default back (5.3 keeps them ignoring it:
+# set_signal_async_ignored): the writer ended there, stdin before `quit`
+# (bye eof). `trap ''` is inherited as ignored on every version. Test
+# plumbing only, never a client's way: the writer starts nothing that needs
+# INT, while a server started with INT ignored can never trap it (bash keeps
+# a signal ignored at its start: no kbCtrlC, no Ctrl+C death) — a client
+# catches INT instead (README, the lifetime).
 fvsv_pty_init() {
     source "$FVSV_TESTS_DIR/../../fv.video/tests/fvv_pty.sh"
     FVP_ROOT=${FVSV_PTY_DIR:-$FVW_TMP/pty}   # (FVSV_PTY_DIR: a folder kept for a look)
@@ -242,6 +253,7 @@ FVSV_PTY_PRE='unset FV_TTY FV_APP_HEADLESS
 F=$(cd "${FVP_KB%/*}" && pwd)/bin/fvserve B=$BASH
 fvsv_held() {
     local i
+    trap "" INT
     printf "%s\n" "$@"
     for (( i = 0; i < 600; i++ )); do
         kill -0 "$$" 2>/dev/null || return 0

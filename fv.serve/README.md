@@ -385,7 +385,8 @@ event write; 255 for bad options or no terminal (one line on stderr).
 
 `bin/fvserve [--in PATH|&N] [--out PATH|&N] [fv.serve.main's options]`
 (P5_DESIGN.md P5-2, P5-13, §3, §7) — what a client starts:
-`coproc FV { fvserve; }` in a bash script, `subprocess.Popen(['fvserve'],
+`coproc FV { trap - INT; exec fvserve; }` in a bash script (the coproc
+starts with SIGINT ignored: the lifetime below), `subprocess.Popen(['fvserve'],
 stdin=PIPE, stdout=PIPE)` in python, `fvserve --in ui.in --out ui.out`
 with named pipes. Commands on stdin, events on stdout, the UI on the
 terminal (`FV_TTY`, default `/dev/tty`). In order, as `bin/fvdlg`:
@@ -408,7 +409,8 @@ terminal (`FV_TTY`, default `/dev/tty`). In order, as `bin/fvdlg`:
      read it; a timed read of a console tty hangs on ConPTY);
 5. `kk.image --background fv.serve` (fvdlg's load image: the first call a
    plain load and a short background writer, then the image), the fds
-   handed to the unit (`__FVS_IFD` / `__FVS_OFD`), then two top-level
+   handed to the unit (`__FVS_IFD` / `__FVS_OFD`), `fv.serve.traps`
+   (SIGPIPE ignored, the INT / TERM / HUP traps), then two top-level
    lines: `fv.serve.main "$@"` and `fv.serve._net`.
 
 **The net** (P5-16): an arithmetic error anywhere in fv drops the rest of
@@ -444,17 +446,39 @@ How a session ends besides `quit` and stdin's end (P5_DESIGN.md P5-11,
   it) is retried when the signal did not end the session (`--fv-ctrl-c
   key`'s SIGINT): the line goes out whole, or, for a line longer than the
   pipe's atomic size (PIPE_BUF) cut by the signal, its written part may
-  come twice.
+  come twice. On FreeBSD and macOS the C library keeps the unwritten bytes
+  and bash flushes them once more right after the failed `printf` (that
+  flush waits for the client to read): there the line is not retried, it
+  has gone out once — unless a second signal cut that flush too (bash then
+  drops the rest: the line lost, or cut without its LF), which ends the
+  session as a failed write (exit 3). `bin/fvserve` started with stdout closed
+  holds fd 1 on `/dev/null` opened read-only (so no file opened later
+  takes it): the hello's write fails, exit 3 as above; a closed stdin is
+  held the same way and reads as its end (`bye⇥eof`).
 * **Signals.** `bin/fvserve` traps INT, TERM and HUP with
-  `fv.serve._sig`; while the UI is up fv.video's handler restores the
+  `fv.serve._sig` (`fv.serve.traps`, which also ignores SIGPIPE); while the UI is up fv.video's handler restores the
   terminal first and runs it as the caller's. It replays the stderr
   buffer, writes `bye⇥signal` and the process dies of the signal: 130 /
   143 / 129. The bye comes only after the hello and once (a signal after
   the last `bye`, or before the hello, writes none), and never when
   stdout is gone or the signal came during a blocked event write (the
   bye would block too). No `result` lines are written for running
-  `exec`s. Headless the same, without a terminal. (`fv.serve.main` called from your own bash sets no traps: set
-  them as `bin/fvserve` does.)
+  `exec`s. Headless the same, without a terminal. (`fv.serve.main` called
+  from your own bash sets no traps: call `fv.serve.traps` first, as
+  `bin/fvserve` does; a trap you put over one of them later takes that
+  signal out of `__FVS_OWNSIG`.) A signal ignored when the process
+  started cannot be trapped by bash at all (POSIX; trap.c): a script's
+  `coproc` or `&` child starts with SIGINT ignored, so start the server as
+  `coproc FV { trap - INT; exec fvserve; }`; otherwise its INT trap is
+  silently missing (no `kbCtrlC` in key mode, Ctrl+C never stops it in int
+  mode). On FreeBSD and macOS bash's second flush
+  (above) holds every trap until the client reads: headless, INT / TERM /
+  HUP therefore keep their default action while an event write is under
+  way — such a signal kills at once (128 + N, no bye); with the UI up the
+  server's death waits until the client reads or closes its end (the
+  terminal is restored then). A client that stops the server should close
+  the server's stdout pipe or keep reading it (Python: `communicate()`, or
+  `p.stdout.close()` before `p.terminate(); p.wait()`).
 * **Ctrl+C** (owner decision D43 Q5 (c)): an interrupt by default, as in
   every fv program (the server restores and exits 130; the client gets
   SIGINT too when it is in the terminal's foreground group).
@@ -463,9 +487,24 @@ How a session ends besides `quit` and stdin's end (P5_DESIGN.md P5-11,
   `key⇥WIN⇥VIEW⇥kbCtrlC⇥\-`, and the client decides. The Cygwin-family ptys
   (MSYS2, Cygwin: probed) send SIGINT for a typed Ctrl+C whatever the
   terminal settings, so in this mode the server also turns a SIGINT into
-  that key (a `kill -INT` from elsewhere too); the client may still get
-  the SIGINT there. A hung client is then stopped from another window
-  (SIGTERM).
+  that key (a `kill -INT` from elsewhere too). A typed Ctrl+C is a SIGINT
+  on Linux, FreeBSD and macOS too, most of the time: bash's `read -n` of
+  the terminal turns ISIG on while it waits (lib/sh/shtty.c,
+  tt_setonechar), and the server's key reads wait so. The tty sends that
+  SIGINT to its whole foreground process group: the server makes it the
+  key, but a client in the same group gets it as well — a Python client a
+  `KeyboardInterrupt`, a bash caller without an INT trap dies, a process
+  substitution's children on bash 5.1 / 5.2 die. In key mode the client
+  catches SIGINT while the session runs — catches, never ignores: an
+  ignored SIGINT is inherited by the server, which then cannot trap it
+  (above), while a caught one is reset to the default for the program the
+  client starts. Python: `signal.signal(signal.SIGINT, lambda *a: None)`
+  (or `SIG_IGN` only after the `Popen`); bash: `trap : INT`. A server in a
+  process group of its own does not help without `tcsetpgrp`: it would be
+  a background job of the terminal (SIGTTIN on its key reads) unless the
+  client makes its group the foreground one (Python 3.11
+  `process_group=0`, then `os.tcsetpgrp` while ignoring SIGTTOU). A hung
+  client is then stopped from another window (SIGTERM).
 * **The stderr buffer** (P4-6, fv.dlg's): when the server's stderr is
   the terminal, what the server writes there while the UI is up (a
   kklass error, fv.dlg's late refusals) is held in a private file and

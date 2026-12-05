@@ -46,7 +46,8 @@ else
         "button${T}ok${T}d1${T}2${T}4${T}10${T}OK${T}${T}default" "show${T}d1" "sync${T}s")
     # the client's start (both cases): the coprocess, its pid to spid,
     # hello and the dialog up to its sync (ev: every line read), then ready
-    START="coproc FV { exec \"\$B\" \"\$F\"; }
+    # (the README's coproc: SIGINT given back, a script's coproc ignores it)
+    START="coproc FV { trap - INT; exec \"\$B\" \"\$F\"; }
 sp=\$FV_PID
 printf '%s' \"\$sp\" > \"\$D/spid\"
 exec {SO}<&\"\${FV[0]}\"

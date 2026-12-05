@@ -105,9 +105,30 @@ kk.uses fv.dlg || return
 # NSIG       the server's signal handlers run (fv.serve._out's retry); INW 1
 #            while an event write is under way; NFD the fd printf's own
 #            error message goes to (2; /dev/null while fv.serve.main runs)
+# KEEP       1: this libc keeps a failed write's bytes in stdout's buffer
+#            (FreeBSD, macOS: libc stdio/fflush.c __sflush; set at load from
+#            OSTYPE, a test may set 0 / 1), and bash flushes stdout once more
+#            after every builtin before it purges it (execute_cmd.c,
+#            execute_builtin_or_function): the line of a printf a trapped
+#            signal cut goes out in that flush, which blocks until the client
+#            reads — so no retry there (fv.serve._out), and no trap of a
+#            signal can run until then. glibc, musl and newlib (Cygwin, MSYS2)
+#            drop the bytes: the line is retried; so do NetBSD and OpenBSD
+#            (4.4BSD's __sflush), and DragonFly for a write that wrote
+#            nothing (it keeps only the rest of a partial one): KEEP 0 there.
+#            OWNSIG the signals whose trap is fv.serve._sig's (set by
+#            fv.serve.traps: "INT TERM HUP"; whoever replaces one of those
+#            traps takes it out); DFL (fv.serve.main: KEEP 1, no UI up) the
+#            OWNSIG signals that keep their default action while an event
+#            write is under way: such a signal then kills at once (no bye, as
+#            during a blocked write), also in that second flush
 declare -g __FVS_PROTO=1 __FVS_CAP=65536 __FVS_OFD=1 __FVS_SEQ=0 __FVS_PART='' __FVS_DISC=0 __FVS_EOF=0
 declare -g __FVS_QUIT='' __FVS_RC=0 __FVS_BAD='' __FVS_NV=0 __FVS_GONE=0 __FVS_SZ=''
 declare -g __FVS_HELLO=0 __FVS_BYE=0 __FVS_NSIG=0 __FVS_INW=0 __FVS_NFD=2
+declare -g __FVS_OWNSIG=${__FVS_OWNSIG-}
+declare -ga __FVS_DFL=()
+declare -g __FVS_KEEP=0
+if [[ $OSTYPE == freebsd* || $OSTYPE == darwin* ]]; then __FVS_KEEP=1; fi
 declare -g __FVS_BUF='' __FVS_NSPLIT=$(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 503 ))
 declare -g __FVS_IFD=0 __FVS_QH=0 __FVS_QT=0 __FVS_IH=0 __FVS_IT=0 __FVS_APP='' __FVS_MORE=0 __FVS_KGONE=0 __FVS_LAST=0
 declare -g __FVS_TA=0.05 __FVS_TQ=0.25 __FVS_QAFTER=2000000 __FVS_BUDGET=20000 __FVS_BLK=0 __FVS_HB=0 __FVS_QS=0
@@ -184,13 +205,22 @@ fv.serve._esc() {
 # prints >&"FD" as &> FD); a `bye` line sets BYE. A write a trapped signal
 # interrupted (EINTR: bash's traps have no SA_RESTART but CHLD / WINCH; NSIG
 # counts the server's handlers) is retried — a line over PIPE_BUF cut after
-# a part was written then repeats that part (accepted: rare). A write that
-# fails with no signal seen (the client is gone; SIGPIPE ignored,
+# a part was written then repeats that part (accepted: rare); where KEEP is
+# 1 bash's own flush after the printf has written the line (its unwritten
+# rest): not retried — unless a second handler ran (NSIG 2 or more past
+# the start): that flush may have been cut too, and bash purges what it
+# kept (the line lost, or cut without its LF), so the session ends as for
+# a failed write. DFL's signals keep their default action during the
+# printf (KEEP's flush would hold their traps until the client reads); one
+# that came a moment before `trap -` and is still pending then meets the
+# default (bash's two `run_pending_traps: bad value` warnings; accepted:
+# a window of microseconds). A
+# write that fails with no signal seen (the client is gone; SIGPIPE ignored,
 # bin/fvserve) ends the session (P5-11): GONE, RC 3, one line on stderr
 # (bash's own message goes to NFD), every loop unwinds through the hook,
 # nothing more is written (no `bye`). INW 1 while a write is under way. rc 0.
 fv.serve._out() {
-    local __fvs_l='' __fvs_f __fvs_n
+    local __fvs_l='' __fvs_f __fvs_n __fvs_r
     if (( __FVS_GONE )); then return 0; fi
     if [ "${1-}" = bye ]; then __FVS_BYE=1; fi
     for __fvs_f; do
@@ -198,10 +228,17 @@ fv.serve._out() {
         __fvs_l+=${__fvs_l:+$'\t'}$__fvs_f
     done
     while :; do
-        __fvs_n=$__FVS_NSIG __FVS_INW=1
-        if printf '%s\n' "$__fvs_l" 2>&$__FVS_NFD >&$__FVS_OFD; then __FVS_INW=0; return 0; fi
+        __fvs_n=$__FVS_NSIG __FVS_INW=1 __fvs_r=0
+        if (( ${#__FVS_DFL[@]} )); then trap - "${__FVS_DFL[@]}"; fi
+        printf '%s\n' "$__fvs_l" 2>&$__FVS_NFD >&$__FVS_OFD || __fvs_r=1
+        if (( ${#__FVS_DFL[@]} )); then fv.serve._traps "${__FVS_DFL[@]}"; fi
         __FVS_INW=0
+        if (( ! __fvs_r )); then return 0; fi
         if (( __fvs_n == __FVS_NSIG )); then break; fi
+        if (( __FVS_KEEP )); then
+            if (( __FVS_NSIG - __fvs_n >= 2 )); then break; fi
+            return 0
+        fi
     done
     __FVS_GONE=1 __FVS_RC=3 __FVS_QUIT=${__FVS_QUIT:-gone}
     fv.serve._say 'the event output is gone (a write failed)'
@@ -239,10 +276,14 @@ fv.serve._hello() { __FVS_SZ="$FV_SCREEN_W $FV_SCREEN_H" __FVS_HELLO=1; fv.serve
 # twice then: a pipe or a socket gives it again; a terminal wants a second
 # ^D). The split read waits its
 # TIMEOUT unless 4096 characters come: on 5.1 / 5.2 a timed read costs its
-# timeout. Only a pipe, a socket or a terminal is read so (where a read
-# waits for a writer and the timeout fires while the line comes); a file
+# timeout. Everything but a regular file is read so (a pipe, a FIFO, a
+# socket, a terminal: where a read waits for a writer and the timeout
+# fires while the line comes; not `-p || -S || -t`: a named FIFO's
+# /dev/fd/N is none of them on Git-bash, MSYS2 and Cygwin); a regular file
 # is read at once and keeps `read -n`, which stops at the LF (nothing past
-# a `quit` is read: 007 checks the fd's offset; a split read reads ahead).
+# a `quit` is read: 007 checks the fd's offset; a split read reads ahead),
+# untimed on every bash: a regular file never blocks, and a timed read of
+# it could still lose its LF on 5.1 / 5.2 (TIMEOUT 0 reads with 0.01 s).
 fv.serve._take() {
     local __fvs_l __fvs_rc __fvs_n
     local -a __fvs_t=()
@@ -255,7 +296,7 @@ fv.serve._take() {
             __fvs_t=(-t 0.01)
         fi
     fi
-    if (( __FVS_NSPLIT && ${#__fvs_t[@]} )) && [[ -p /dev/fd/$1 || -S /dev/fd/$1 || -t $1 ]]; then
+    if (( __FVS_NSPLIT && ${#__fvs_t[@]} )) && [[ ! -f /dev/fd/$1 ]]; then
         while :; do
             __fvs_rc=0
             IFS= read -r "${__fvs_t[@]}" -d '' -n 4096 -u "$1" __FVS_BUF || __fvs_rc=$?
@@ -269,6 +310,7 @@ fv.serve._take() {
             return 0
         done
     fi
+    if (( ${#__fvs_t[@]} )) && [[ -f /dev/fd/$1 ]]; then __fvs_t=(); fi
     while :; do
         __fvs_n=$(( __FVS_CAP + 1 - ${#__FVS_PART} )) __fvs_l='' __fvs_rc=0
         IFS= read -r "${__fvs_t[@]}" -n "$__fvs_n" -u "$1" __fvs_l || __fvs_rc=$?
@@ -1679,12 +1721,38 @@ fv.serve._sig() {
 # counted: an event write the signal broke into is retried).
 fv.serve._ctrlc() { __FVS_NSIG=$(( __FVS_NSIG + 1 )); fv.serve._inject kbCtrlC; }
 
+# fv.serve.traps — the server's signal set-up (P5-11), bin/fvserve's: SIGPIPE
+# ignored (a write to a gone client fails: exit 3), INT / TERM / HUP trapped
+# with fv.serve._sig, OWNSIG = those three. A bash of your own that runs
+# fv.serve.main calls it the same way. A signal the process got ignored at
+# its start stays ignored (bash cannot trap it: README). rc 0.
+fv.serve.traps() {
+    trap '' PIPE
+    fv.serve._traps INT TERM HUP
+    __FVS_OWNSIG='INT TERM HUP'
+}
+
+# fv.serve._traps SIG... — fv.serve._sig's trap for each SIG of INT TERM HUP
+# (the one place of their texts: fv.serve.traps, and fv.serve._out after a
+# write for DFL's).
+fv.serve._traps() {
+    local __fvs_s
+    for __fvs_s; do
+        case $__fvs_s in
+            INT) trap 'fv.serve._sig INT 2' INT ;;
+            TERM) trap 'fv.serve._sig TERM 15' TERM ;;
+            HUP) trap 'fv.serve._sig HUP 1' HUP ;;
+        esac
+    done
+}
+
 # fv.serve._main — fv.serve.main's body.
 fv.serve._main() {
     local __fvs_hl=0 __fvs_kfd='' __fvs_ofd='' __fvs_x __fvs_y __fvs_t __fvs_sz __fvs_id __fvs_i __fvs_f
     local -A __fvs_o=([size]=80x24 [out]=/dev/null [keys]=/dev/null [idle]='0.05,0.25' [ctrl-c]=int)
     local FV_APP_HEADLESS=${FV_APP_HEADLESS-} FV_SCREEN_W=$FV_SCREEN_W FV_SCREEN_H=$FV_SCREEN_H
     local FV_VIDEO_OUT_FD=${FV_VIDEO_OUT_FD-} FV_KEY_FD=${FV_KEY_FD-}
+    local -a __FVS_DFL=()
     while (( $# )); do
         if [ "$1" = --fv-headless ]; then __fvs_hl=1; shift; continue; fi
         __fvs_t=${1#--fv-}
@@ -1734,6 +1802,14 @@ fv.serve._main() {
         fi
         FV_APP_HEADLESS=1 FV_SCREEN_W=$__fvs_x FV_SCREEN_H=$__fvs_y FV_VIDEO_OUT_FD=$__fvs_ofd FV_KEY_FD=$__fvs_kfd
     fi
+    # (KEEP: a signal during a blocked event write kills by its default
+    # action — no UI to restore; with the UI up fv.video's traps chain ours
+    # and the signal waits for the client to read or close)
+    if (( __FVS_KEEP )) && [ "$FV_APP_HEADLESS" = 1 ]; then
+        for __fvs_t in INT TERM HUP; do
+            if [[ " $__FVS_OWNSIG " == *" $__fvs_t "* ]]; then __FVS_DFL+=("$__fvs_t"); fi
+        done
+    fi
     fv.serve._reset
     __FVS_TA=${__fvs_id%%,*} __FVS_TQ=${__fvs_id#*,}
     fv.serve._now
@@ -1750,8 +1826,10 @@ fv.serve._main() {
             # (Q5 (c): Ctrl+C a key — the tty's signal keys off until the
             # restore's stty, 0x03 read as kbCtrlC; a SIGINT anyway (the
             # Cygwin-family ptys send one for 0x03 whatever the termios:
-            # probed) injected as kbCtrlC until doneVideo puts the caller's
-            # INT trap back; the kitty report raises none)
+            # probed; elsewhere bash's `read -n` of the terminal sets ISIG
+            # while it waits, shtty.c tt_setonechar: the whole foreground
+            # group gets it, README) injected as kbCtrlC until doneVideo puts
+            # the caller's INT trap back; the kitty report raises none)
             stty -isig >/dev/null 2>&1 <&$FV_TTY_FD || :   # fork: --fv-ctrl-c key, once
             trap fv.serve._ctrlc INT
             __FV_KB_ISIG=0
