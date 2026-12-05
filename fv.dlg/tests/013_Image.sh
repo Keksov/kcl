@@ -205,6 +205,9 @@ if [[ $r == 0 && $a == first && ! -s $TMP/m.err && $BG_O == "$O" && $BG_P == "$P
 else kt_test_fail "rc=$r out=[$a] err=[$(head -c 300 "$TMP/m.err")] marker=[$BG_O $BG_P] was [$O $P] us=$us"; fi
 n=1200
 while (( n-- > 0 )) && [[ -e $M ]]; do sleep 0.1; done
+# (the writer removes its marker, then exits: give the pid up to 5 s to go —
+# macOS CI saw it still alive right after the marker went)
+for (( n = 50; n > 0; n-- )); do kill -0 "$P" 2>/dev/null || break; sleep 0.1; done
 kill -0 "$P" 2>/dev/null; alive=$?
 img_nonce
 kt_test_start "the writer ended by itself (marker gone, pid gone) and left the image; the next start would hit"
