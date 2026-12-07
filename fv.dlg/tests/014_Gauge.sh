@@ -373,8 +373,14 @@ else kt_test_fail "rc $r box [$b] meter at [$m]"; fi
 ff=$TMP/g.fifo; rm -f -- "$ff"
 if mkfifo "$ff" 2>/dev/null; then
     FVDL_SNAP=''
-    fv.dlg._gShow() { __o_gShow; fvdl_snap; }
-    ( printf '64\n' > "$ff" ) &
+    # (the writer keeps its end open until the gauge has drawn, at most 10 s:
+    # on macOS a writer that opened, wrote and closed before the reader's
+    # blocked open woke left that open waiting for good — CI timeouts, found
+    # by the gate's hang.txt; the bytes stay in the pipe after the close)
+    rm -f -- "$TMP/ffshown"
+    fv.dlg._gShow() { __o_gShow; fvdl_snap; : > "$TMP/ffshown"; }
+    ( exec 3>"$ff"; printf '64\n' >&3
+      for (( i = 0; i < 200; i++ )); do [[ -e $TMP/ffshown ]] && break; sleep 0.05; done ) &
     fv.dlg.run --fv-headless --gauge 'From a FIFO' 6 40 < "$ff" 2>"$TMP/ff.err"
     r=$?
     fv.dlg._gShow() { __o_gShow; }
