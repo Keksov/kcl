@@ -21,7 +21,11 @@
 #     the loop; the quit scan behind it (each line scanned once); no key
 #     input with a blocked head: a blocking read of stdin;
 #   * the poll: a partial line kept across polls (MORE set, then the line
-#     whole), a line read sets LAST; a 1000-line flood read in slices with
+#     whole); D45 (the take stubbed, a test clock): a timed take that ran
+#     out with data waiting taken again, each line taken buying one retry
+#     past the budget, with no line taken the retries ending with the budget
+#     (once at any rate), a part with nothing behind it not retried; a line
+#     read sets LAST; a 1000-line flood read in slices with
 #     the keys served between them (the budget lowered: deterministic) and
 #     with the budget 20 / 120 ms (stdin open, a quit once all ran: every
 #     reply in order, every key served, whatever the runner's speed);
@@ -58,7 +62,7 @@ held() {
     # (the writer marks the end of its write: waiting for the first byte only
     # let a slow runner read the lines in parts — extra 0 timeouts)
     rm -f "$TMP/held.done"
-    exec {HFD}< <(if (( $# )); then printf '%s\n' "$@"; fi; : > "$TMP/held.done"; exec sleep 5)
+    exec {HFD}< <(if (( $# )); then printf '%s\n' "$@"; fi; : > "$TMP/held.done"; exec sleep 30)
     HPID=$!
     if (( $# )); then
         for (( i = 0; i < 500; i++ )); do [[ -e $TMP/held.done ]] && break; sleep 0.01; done
@@ -129,7 +133,7 @@ exec {qfd}<&-
 if [[ $FVSV_OUT == "$H|$L1|sync⇥a|bye⇥quit" && $next == "sync${T}L15" ]]; then kt_test_pass "next [$next]"; else kt_test_fail "out [$FVSV_OUT] next [$next]"; fi
 kt_test_start "the end of input latched by someone else (not fv.keyboard's end of keys), an event source failing (rc 2): a session error, bye error, rc 2"
 held "tlatch"
-fva_events nothing nothing
+fvsv_events 1 nothing nothing
 fvsv_main "&$HFD"
 o1="$FVSV_OUT rc $FVSV_RC"
 unheld
@@ -156,7 +160,7 @@ fvsv_status on
 kt_test_start "a blocked head over many wakes (stdin open): blocked once, the timeout stays 0.05 (no spin), the line runs after the menu"
 held tmenu "press${T}kbF10" "note${T}x"
 __FVS_NOW=1000.000000
-fva_events nothing nothing nothing 'key kbEsc' 'run t_quit' nothing
+fvsv_events 3 nothing nothing nothing 'key kbEsc' 'run t_quit' nothing
 fvsv_main "&$HFD"
 to=$FVA_TO
 fva_noevents
@@ -180,17 +184,27 @@ fv.serve._drain 0 menu > "$TMP/scan.ev"
 r2="$__FVS_QS ${__FVS_QUIT:--}"
 fv.serve._reset
 if [[ "$r1|$r2" == '3 1 -|3 quit' ]]; then kt_test_pass ok; else kt_test_fail "[$r1] [$r2]"; fi
-kt_test_start "no key input (the keys at their end) and a blocked head: the wait is a blocking read of stdin (a few polls, no spin), the quit written 0.3 s later ends it"
+kt_test_start "no key input (the keys at their end) and a blocked head: the wait is a blocking read of stdin (a few polls, no spin), the quit written 0.3 s after the blocked line ends it"
 NPOLL=0
 src=$(declare -f fv.serve._poll)
 eval "__t_poll${src#fv.serve._poll}"
 fv.serve._poll() { NPOLL=$(( NPOLL + 1 )); __t_poll "$@"; }
-exec {HFD}< <(printf '%s\n' tmenu "press${T}kbF10" "note${T}x"; sleep 0.3; printf 'quit\n'; exec sleep 5)
+# (the quit 0.3 s after the blocked line, not after the writer's start: a
+# slow start would read it with the rest — a quit behind the blocked head
+# ends the session at once, no blocked line)
+BMARK=$TMP/blocked.mark
+rm -f "$BMARK"
+src2=$(declare -f fv.serve._out)
+eval "__t_out${src2#fv.serve._out}"
+fv.serve._out() { local r=0; __t_out "$@" || r=$?; if [ "${1-}" = blocked ]; then : > "$BMARK"; fi; return "$r"; }
+exec {HFD}< <(printf '%s\n' tmenu "press${T}kbF10" "note${T}x"; for (( i = 0; i < 3000; i++ )); do [[ -e $BMARK ]] && break; sleep 0.01; done
+    sleep 0.3; printf 'quit\n'; exec sleep 5)
 HPID=$!
 fvsv_main "&$HFD"
 unheld
 eval "fv.serve._poll${src#fv.serve._poll}"
-unset -f __t_poll
+eval "fv.serve._out${src2#fv.serve._out}"
+unset -f __t_poll __t_out
 if [[ $FVSV_OUT == "$H|$L1|ev⇥kbF10|evc⇥cmMenu|loop⇥menu⇥0⇥1|blocked⇥3⇥note⇥menu|bye⇥quit" ]] && (( NPOLL <= 60 )); then
     kt_test_pass "$NPOLL polls"
 else
@@ -234,6 +248,76 @@ if (( ok && seen )) && [[ ${st[-1]-} == 'more=0 qt=2 part=[]' \
 else
     kt_test_fail "${p[*]//$T/⇥}"
 fi
+
+# (D45) the timed take stubbed (t_take): TOUT timed takes give rc 2 and read
+# nothing (the 0.01 s ran out with the line still in the pipe), each costing
+# TSTEP µs of the test clock (TNOW); the others read untimed (the lines are
+# there: no timing; TALT 1: every other timed take reads, as a loaded reader
+# whose line ran out and is taken whole by the retry); NTAKE counts the takes
+src=$(declare -f fv.serve._take)
+eval "__t_take${src#fv.serve._take}"
+NTAKE=0 TOUT=0 TSTEP=0 TNOW=0 TALT=0 TSKIP=0
+t_clock() { printf -v __FVS_NOW '%d.%06d' $(( TNOW / 1000000 )) $(( TNOW % 1000000 )); }
+t_take() {
+    NTAKE=$(( NTAKE + 1 ))
+    if (( $# > 1 && TOUT > 0 && ! TSKIP )); then
+        TOUT=$(( TOUT - 1 )) TNOW=$(( TNOW + TSTEP )) TSKIP=$TALT
+        t_clock
+        return 2
+    fi
+    TSKIP=0
+    __t_take "$1"
+}
+# t_dpoll TOUT TSTEP [TALT] — one poll of HFD with the stub, from the clock 1000 s;
+# REPLY = "n=NTAKE qt=QT more=MORE"
+t_dpoll() {
+    fv.serve._reset
+    NTAKE=0 TOUT=$1 TSTEP=$2 TALT=${3-0} TSKIP=0 TNOW=1000000000
+    t_clock
+    fv.serve._poll
+    REPLY="n=$NTAKE qt=$__FVS_QT more=$__FVS_MORE"
+}
+IFD0=$__FVS_IFD
+fv.serve._take() { t_take "$@"; }
+held "sync${T}a" "sync${T}b"
+__FVS_IFD=$HFD
+t_dpoll 1 10000; r1="$REPLY ${__FVS_Q[0]-}|${__FVS_Q[1]-}"
+unheld
+held "sync${T}a" "sync${T}b" "sync${T}c"
+__FVS_IFD=$HFD
+t_dpoll 1000 30000 1; r5=$REPLY
+unheld
+held "sync${T}x"
+__FVS_IFD=$HFD
+t_dpoll 1000 5000; r2=$REPLY
+__FVS_BUDGET=0
+t_dpoll 1000 0; r3=$REPLY
+__FVS_BUDGET=20000
+unheld
+eval "fv.serve._take${src#fv.serve._take}"
+unset -f __t_take
+# (the real take, the clock standing still — the budget never runs out: the
+# poll ends only because nothing waits behind the part)
+exec {pfd}< <(printf 'sync\tpa'; exec sleep 5)
+ppid=$!
+for (( i = 0; i < 500; i++ )); do read -r -t 0 -u "$pfd" && break; sleep 0.01; done
+__FVS_IFD=$pfd
+fv.serve._reset
+__FVS_NOW=1000.000000
+fv.serve._poll
+r4="qt=$__FVS_QT more=$__FVS_MORE part=[${__FVS_PART//$T/⇥}]"
+exec {pfd}<&-
+kill "$ppid" 2>/dev/null
+__FVS_NOW='' __FVS_IFD=$IFD0
+fv.serve._reset
+kt_test_start "D45: a timed take that ran out with data still waiting is taken again: the lines queued in that poll, MORE clear"
+if [[ $r1 == "n=3 qt=2 more=0 sync${T}a|sync${T}b" ]]; then kt_test_pass "${r1//$T/⇥}"; else kt_test_fail "${r1//$T/⇥}"; fi
+kt_test_start "D45: each line taken buys one retry, past the budget (every line's first take runs out, 30 ms each): the 3 lines in one poll, MORE clear"
+if [[ $r5 == 'n=6 qt=3 more=0' ]]; then kt_test_pass "$r5"; else kt_test_fail "$r5"; fi
+kt_test_start "D45: no line taken, the retries end with the budget (20 ms, 5 ms per take: 4 takes), MORE set; with the budget 0 once only (2 takes)"
+if [[ $r2 == 'n=4 qt=0 more=1' && $r3 == 'n=2 qt=0 more=1' ]]; then kt_test_pass "[$r2] [$r3]"; else kt_test_fail "[$r2] [$r3]"; fi
+kt_test_start "D45: a part with nothing behind it (no LF yet) is not retried, even with budget left: kept, MORE set"
+if [[ $r4 == 'qt=0 more=1 part=[sync⇥pa]' ]]; then kt_test_pass "$r4"; else kt_test_fail "$r4"; fi
 
 kt_test_start "a line read sets LAST (the clock), lines read in order"
 printf 'sync\ta\nsync\tb\n' > "$TMP/l.cmds"

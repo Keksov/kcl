@@ -196,7 +196,10 @@ with a default button → `command⇥d⇥cmOK⇥ok`) — comes before the next
 command's reply; a window's `changed` comes before its `command` /
 `closed` of the same dispatch; `sync⇥T` (which checks the values first)
 comes after everything the commands before it caused. Keys, the mouse and
-resizes of the user can come between any two replies.
+resizes of the user can come between any two replies. In practice the lines
+a client has already written go first (a slow read of a line already in the
+pipe is retried before a key's turn), but a client must not rely on it
+across a pause: a key typed meanwhile can come before its next command.
 
 **Injected input** (tests, a client that drives the UI; in the foreign-loop
 list, "The loop" below):

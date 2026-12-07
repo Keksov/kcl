@@ -41,12 +41,13 @@ case_() {
     fvsv_check "$t" "$w"
 }
 # held / unheld / hcase — stdin held open after LINE... (the writer's end
-# mark awaited), the scripted terminal EVS (its 'run t_quit' ends the session)
+# mark awaited), the scripted terminal EVS once the lines are read (fvsv_events:
+# the gate; its 'run t_quit' ends the session)
 HFD='' HPID=''
 held() {
     local i
     rm -f "$TMP/held.done"
-    exec {HFD}< <(printf '%s\n' "$@"; : > "$TMP/held.done"; exec sleep 6)
+    exec {HFD}< <(printf '%s\n' "$@"; : > "$TMP/held.done"; exec sleep 30)
     HPID=$!
     for (( i = 0; i < 500; i++ )); do [[ -e $TMP/held.done ]] && break; sleep 0.01; done
 }
@@ -61,7 +62,7 @@ hcase() {
     local t=$1 w=$2
     shift 2
     held "$@"
-    fva_events "${EVS[@]}"
+    fvsv_events $# "${EVS[@]}"
     fvsv_main "&$HFD"
     fva_noevents
     unheld

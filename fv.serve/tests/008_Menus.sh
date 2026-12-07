@@ -60,7 +60,7 @@ HFD='' HPID=''
 held() {
     local i
     rm -f "$TMP/held.done"
-    exec {HFD}< <(printf '%s\n' "$@"; : > "$TMP/held.done"; exec sleep 6)
+    exec {HFD}< <(printf '%s\n' "$@"; : > "$TMP/held.done"; exec sleep 30)
     HPID=$!
     for (( i = 0; i < 500; i++ )); do [[ -e $TMP/held.done ]] && break; sleep 0.01; done
 }
@@ -145,7 +145,7 @@ case_ "menubar blocked (once), stdin's end with it blocked → bye eof" \
     "$H|blocked⇥3⇥menubar⇥menu|bye⇥eof" "$MB" "press${T}kbAltF" "menubar" "press${T}kbEsc"
 kt_test_start "status blocked (once), run after the box closed (the terminal's Enter chose Open: its command first)"
 held "$MB" "press${T}kbAltF" "$SL" "trow${T}23"
-fva_events nothing nothing nothing 'key kbEnter' nothing 'run t_quit' nothing
+fvsv_events 4 nothing nothing nothing 'key kbEnter' nothing 'run t_quit' nothing
 fvsv_main "&$HFD"
 fva_noevents
 unheld

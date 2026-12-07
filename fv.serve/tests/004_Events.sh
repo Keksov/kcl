@@ -22,7 +22,8 @@
 #     its consequences: Enter on a default button → `command` first), 3
 #     (`changed` before that window's `command` / `closed` of the same
 #     dispatch, keys still waiting), 4 (`sync` after everything before it), 7
-#     (a user's key between replies);
+#     (a user's key between replies); D45: a timed take of lines already
+#     in the pipe that runs out is taken again (the first key finds them run);
 #   * the marks (P5-6): one slot per server loop depth (the slots driven
 #     directly; the critic's dup.cmds with keys inside two execs: each key
 #     once; WIN the modal), none in a foreign loop (a menu box, a drag by keys);
@@ -70,7 +71,7 @@ HFD='' HPID=''
 held() {
     local i
     rm -f "$TMP/held.done"
-    exec {HFD}< <(printf '%s\n' "$@"; : > "$TMP/held.done"; exec sleep 6)
+    exec {HFD}< <(printf '%s\n' "$@"; : > "$TMP/held.done"; exec sleep 30)
     HPID=$!
     for (( i = 0; i < 500; i++ )); do [[ -e $TMP/held.done ]] && break; sleep 0.01; done
 }
@@ -80,24 +81,17 @@ unheld() {
     HFD='' HPID=''
 }
 t_quit() { __FVS_QUIT=quit; }
-# t_gate — the scripted terminal's gate (a `run` spec): evNothing (a
-# `nothing` put back, the gate behind it) until the server has run GATE
-# lines (SEQ; at most 3000 rounds). A key handed out before the client's
-# lines are read is the protocol's (§5.3 rule 7: a user's event comes at
-# any time), but it finds no window: in the pipe is not enough, a poll's
-# timed take of a line already there times out under load (0.01 s; MORE:
-# the key's turn first)
-GATE=0 GATEN=0
-t_gate() { if (( __FVS_SEQ < GATE && GATEN++ < 3000 )); then FVA_Q=(nothing 'run t_gate' "${FVA_Q[@]}"); fi; }
+# (the scripted terminal's gate, t_gate / fvsv_events: the test lib's: a key
+# handed out before the client's lines are read is the protocol's — §5.3
+# rule 7 — but it finds no window)
 # scr TITLE WANT SPEC... — the dialog d on a held stdin, then the scripted
-# terminal: SPEC... once the dialog is up (t_gate), then the session's end
+# terminal: SPEC... once the dialog is up (the gate), then the session's end
 # (t_quit)
 scr() {
     local t=$1 w=$2
     shift 2
     held "${B[@]}"
-    GATE=${#B[@]} GATEN=0
-    fva_events 'run t_gate' nothing "$@" 'run t_quit' nothing
+    fvsv_events ${#B[@]} nothing "$@" 'run t_quit' nothing
     fvsv_main "&$HFD"
     fva_noevents
     unheld
@@ -207,13 +201,27 @@ scr "rule 3: changed before that window's closed, with keys still waiting (z, th
 fast off
 kt_test_start "rule 7: a user's key between two replies (the scripted terminal between two commands)"
 held "${B[@]}" "sync${T}a"
-GATE=$(( ${#B[@]} + 1 )) GATEN=0
-fva_events 'run t_gate' 'key kbF7' 'run t_more' nothing 'run t_quit' nothing
+fvsv_events $(( ${#B[@]} + 1 )) 'key kbF7' 'run t_more' nothing 'run t_quit' nothing
 t_more() { __FVS_Q[__FVS_QT]="sync${T}b" __FVS_QT=$(( __FVS_QT + 1 )); }
 fvsv_main "&$HFD"
 fva_noevents
 unheld
 if [[ $FVSV_OUT == "$H|sync⇥a|key⇥d⇥u⇥kbF7⇥\-|sync⇥b|$Q" ]]; then kt_test_pass ok; else kt_test_fail "got [$FVSV_OUT]"; fi
+kt_test_start "D45: the first timed take of the dialog's lines runs out with them in the pipe: taken again, the terminal's first key (no gate) finds the dialog"
+# (the take stubbed: the first timed take gives rc 2 and reads nothing — the
+# 0.01 s ran out under load —, the others read untimed: the lines are there)
+src=$(declare -f fv.serve._take)
+eval "__t_take${src#fv.serve._take}"
+TOUT=1
+fv.serve._take() { if (( $# > 1 && TOUT > 0 )); then TOUT=$(( TOUT - 1 )); return 2; fi; __t_take "$1"; }
+held "${B[@]}"
+fva_events 'key kbF5' 'run t_quit' nothing
+fvsv_main "&$HFD"
+fva_noevents
+unheld
+eval "fv.serve._take${src#fv.serve._take}"
+unset -f __t_take
+if [[ $FVSV_OUT == "$H|key⇥d⇥u⇥kbF5⇥\-|$Q" && $TOUT == 0 ]]; then kt_test_pass ok; else kt_test_fail "got [$FVSV_OUT] tout $TOUT"; fi
 
 kt_test_section "004: the marks (P5-6)"
 kt_test_start "one slot per server loop depth: a mark of depth 2 is not read at depth 1, it is at depth 2; mkClear empties it; a foreign loop sets none"

@@ -254,9 +254,11 @@ fv.serve._hello() { __FVS_SZ="$FV_SCREEN_W $FV_SCREEN_H" __FVS_HELLO=1; fv.serve
 # ---- reading ---------------------------------------------------------------------
 # fv.serve._take FD [TIMEOUT] — one line from FD into REPLY (its CR kept;
 # "\n" = a line over the cap, discarded). rc 0 a line; 1 the end of input
-# (nothing more); 2 TIMEOUT ran out with the line incomplete (kept in PART).
-# Every read is `-n CAP + 1 - ${#PART}` characters (M1): a read that fills
-# it found no LF within the cap, so the line is discarded up to its LF. A
+# (nothing more); 2 TIMEOUT ran out with the line incomplete (kept in PART:
+# every byte read so far, on both paths below, so a caller may take again —
+# fv.serve._poll does, D45). Every read is `-n CAP + 1 - ${#PART}`
+# characters (M1): a read that fills it found no LF within the cap, so the
+# line is discarded up to its LF. A
 # last line without LF before the end of input is a line. TIMEOUT 0 (`read
 # -t 0` reads nothing): rc 2 at once when nothing waits, else the read waits
 # 0.01 s.
@@ -1398,11 +1400,21 @@ fv.serve._inject() { __FVS_INJ[__FVS_IT]="$1|${2-}" __FVS_IT=$(( __FVS_IT + 1 ))
 # fv.dlg's _gPoll made general): `read -t 0` (nothing waits: done), then
 # fv.serve._take with 0.01 s per line; a read that times out keeps its part
 # (PART) and sets MORE; every 16 lines the time budget (spent: MORE — a flood
-# is read in slices, the keys keep their turn). BLOCK 1: the first read
-# waits (no key input: the wait is on stdin). Nothing is read after stdin's
-# end or the session's end. Lines read: LAST.
+# is read in slices, the keys keep their turn). A read that times out while
+# `read -t 0` still sees data is taken again (D45: under load the 0.01 s
+# runs out on a line already in the pipe, and a key would go first) — while
+# the poll's retries are at most its lines taken + 1, or within the budget.
+# Not the budget alone: under load a reader with every line there takes
+# them slower than the budget (5 lines in 57 ms at 24 busy loops, 16 cores:
+# 004's key-first race barely moved, 16 of 40 rounds, 0 of 42 so). A
+# writer that trickles a line still costs at most the budget and one take
+# (0.01 s) more; each whole line buys one retry, and the slice's 16 lines
+# bound those. A part with nothing behind it (no LF yet) is not retried
+# (the timed-out read took what was there, PART keeps it). BLOCK 1: the
+# first read waits (no key input: the wait is on stdin). Nothing is read
+# after stdin's end or the session's end. Lines read: LAST.
 fv.serve._poll() {
-    local __fvs_b=${1-0} __fvs_n=0 __fvs_t0 __fvs_rc
+    local __fvs_b=${1-0} __fvs_n=0 __fvs_t0 __fvs_rc __fvs_r=0
     __FVS_MORE=0
     fv.serve._now
     __fvs_t0=$REPLY
@@ -1416,7 +1428,15 @@ fv.serve._poll() {
             [[ -n $__FVS_BUF ]] || read -r -t 0 -u "$__FVS_IFD" || break
             fv.serve._take "$__FVS_IFD" 0.01 || __fvs_rc=$?
         fi
-        if (( __fvs_rc == 2 )); then __FVS_MORE=1; break; fi
+        if (( __fvs_rc == 2 )); then
+            # (D45: data still waiting — the take ran out on a line already
+            # there: again, while the retries are at most the lines taken +
+            # 1, or within the budget)
+            fv.serve._now
+            if (( __fvs_r++ <= __fvs_n || REPLY - __fvs_t0 < __FVS_BUDGET )) && read -r -t 0 -u "$__FVS_IFD"; then continue; fi
+            __FVS_MORE=1
+            break
+        fi
         if (( __fvs_rc )); then break; fi
         __FVS_Q[__FVS_QT]=$REPLY __FVS_QT=$(( __FVS_QT + 1 )) __fvs_n=$(( __fvs_n + 1 ))
         if (( __fvs_n % 16 == 0 )); then

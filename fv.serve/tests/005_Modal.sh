@@ -56,7 +56,7 @@ HFD='' HPID=''
 held() {
     local i
     rm -f "$TMP/held.done"
-    exec {HFD}< <(printf '%s\n' "$@"; : > "$TMP/held.done"; exec sleep 6)
+    exec {HFD}< <(printf '%s\n' "$@"; : > "$TMP/held.done"; exec sleep 30)
     HPID=$!
     for (( i = 0; i < 500; i++ )); do [[ -e $TMP/held.done ]] && break; sleep 0.01; done
 }
@@ -67,13 +67,14 @@ unheld() {
 }
 t_quit() { __FVS_QUIT=quit; }
 # hcase TITLE WANT LINE... — the same with stdin held open and the scripted
-# terminal EVS (its 'run t_quit' ends the session)
+# terminal EVS once the lines are read (fvsv_events: the gate; its 'run t_quit'
+# ends the session)
 EVS=()
 hcase() {
     local t=$1 w=$2
     shift 2
     held "$@"
-    fva_events "${EVS[@]}"
+    fvsv_events $# "${EVS[@]}"
     fvsv_main "&$HFD"
     fva_noevents
     unheld

@@ -213,6 +213,37 @@ fvsv_status() {
     else __FV_VW_IMPL[TServeApp.InitStatusLine]=fv.serve._noStatus; fi
 }
 
+# The scripted terminal's gate: for a session on a held stdin, whose first
+# spec must find the client's lines already read (and run, up to a blocked
+# head). A line already in the pipe is no line read: a poll's timed take of
+# it can time out under load (0.01 s; MORE set), and the terminal's key then
+# has its turn first — the protocol allows it (P5_DESIGN.md §5.3 rule 7: a
+# user's event comes at any time; the poll's retry, D45, makes it rare, not
+# impossible: it has a budget), a test must not assume otherwise; nor can
+# fixed leading `nothing` specs or a sleep stand in for the lines' reading.
+#   fvsv_events N SPEC...  fva_events with a gate in front: `run t_gate`
+#                         puts back an evNothing (and itself behind it)
+#                         until the server has read N lines (QT) and run
+#                         what it can of them (none queued, or the head
+#                         blocked: HB); at most 3000 rounds. The rounds put
+#                         back are not counted in FVA_N / FVA_TO: when the
+#                         lines come at once the session is the same as
+#                         without the gate. N = the lines held (the ones a
+#                         spec queues later, as 004's t_more, not counted)
+FVSV_GATE=0 FVSV_GATEN=0
+t_gate() {
+    if (( (__FVS_QT < FVSV_GATE || (__FVS_QH < __FVS_QT && ! __FVS_HB)) && FVSV_GATEN++ < 3000 )); then
+        FVA_Q=(nothing 'run t_gate' "${FVA_Q[@]}") FVA_N=$(( FVA_N - 1 ))
+        FVA_TO=${FVA_TO%/}
+        FVA_TO=${FVA_TO%"${FVA_TO##*/}"}
+    fi
+}
+fvsv_events() {
+    FVSV_GATE=$1 FVSV_GATEN=0
+    shift
+    fva_events 'run t_gate' "$@"
+}
+
 # The pty (5b-5, 006 / 010): fv.video's fvv_pty.sh (util-linux script(1);
 # the cases run bin/fvserve on the pty, never on this terminal):
 #   fvsv_pty_init         fvv_pty sourced, FVP_ROOT; rc 1 with FVP_WHY

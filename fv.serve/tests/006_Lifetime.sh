@@ -296,12 +296,12 @@ if [[ $a == '1 0 0 [] 0' && $b == '1 1 3 [] 1' && $c == "2 0 0 [sync${T}x] 0" ]]
 t_gone() { exec 1>&-; }
 t_tty() { FV_APP_HEADLESS=0; }
 t_quit() { __FVS_QUIT=quit; }
-# hrun LINE... — a session on held stdin with the scripted terminal EVS,
-# stderr to $TMP/h.err
+# hrun LINE... — a session on held stdin with the scripted terminal EVS once
+# the lines are read (fvsv_events: the gate), stderr to $TMP/h.err
 EVS=()
 hrun() {
     held "$@"
-    fva_events "${EVS[@]}"
+    fvsv_events $# "${EVS[@]}"
     fvsv_main "&$HFD" 2>"$TMP/h.err"
     fva_noevents
     __FV_VW_EOF=0

@@ -530,8 +530,13 @@ The poll is fv.dlg's `_gPoll` made general: `read -t 0 -u 0` (nothing waits → 
 read -r -n $(( CAP + 1 - ${#PART} )) -t 0.01` per line (M1); a timed-out read keeps its partial
 text for the next poll (a writer that flushes `se` and later `t⇥a⇥b⏎` gives one line) and sets
 `more` (the next read does not wait: the rest is usually already in the pipe); every 16 lines a
-20 ms budget check (a flood is drained in slices, keys keep their turn; `more` again). Measured
-(`part_probe.sh`, a line in two halves 0.5 s apart): the reply 1–3 ms after the second half
+20 ms budget check (a flood is drained in slices, keys keep their turn; `more` again). A read that
+timed out while `read -t 0` still sees data is taken again while the poll's retries are at most its
+lines taken + 1, or within the budget (D45: under load the 0.01 s ran out on lines already in the
+pipe and a key went first; the budget alone was too short for a loaded reader, whose lines all
+waited; a line trickled in costs at most the budget and one more take, each whole line buys one
+retry and the 16-line slice bounds them; §5.3 rule 7 still allows a key first across a pause).
+Measured (`part_probe.sh`, a line in two halves 0.5 s apart): the reply 1–3 ms after the second half
 headless, 16–49 ms with a key fd (the idle wait, as for any line). End of file → P5-11. After
 `quit` the poll reads nothing more.
 
