@@ -300,7 +300,12 @@ done
 exec {sv0}<&-
 eval "$gs_src"
 kt_test_start "the split read, Idle's poll: one short line waiting is read a byte at a time (42, 3 reads, 4 probes), no slice wait (best of 5 under 8 ms)"
-if [[ $cnt == '42:3:4 42:3:4 42:3:4 42:3:4 42:3:4 ' ]] && (( best < 8000 )); then kt_test_pass "best $best us"
+# (a run may also give 0:1:1: under load the timed read of a byte already
+# waiting can time out — the poll ends, the next one reads the line; CI
+# MSYS2 once in 5. Every run one of the two, at least one the full read)
+cok=1
+for k in $cnt; do [[ $k == 42:3:4 || $k == 0:1:1 ]] || cok=0; done
+if (( cok )) && [[ $cnt == *42:3:4* ]] && (( best < 8000 )); then kt_test_pass "best $best us"
 else kt_test_fail "pct:reads:probes [$cnt] best $best us"; fi
 __FV_DL_NSPLIT=$ns0
 
