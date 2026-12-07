@@ -338,7 +338,8 @@ press⇥kbAltF⇥kbEnter     → command⇥\-⇥cmOpen⇥\-
   cmMenu` in the status line) the loop is foreign: `status` / `menubar`
   wait (`blocked⇥SEQ⇥VERB⇥menu`) and run after it closed.
 * The status line works in the application's loop: inside an `exec`'d
-  dialog its keys are plain keys (fv.app routes no event to it there).
+  dialog its keys are plain keys (fv.app routes no event to it there, as
+  Free Vision; only Turbo Vision routes them).
 
 ## The loop
 
