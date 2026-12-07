@@ -349,15 +349,30 @@ __FVS_BUF='' __FVS_PART=''
 kt_test_start "the split read over a pipe [NSPLIT 1]: two lines and a part in one read; the line comes from BUF, the part waits in PART across timeouts, its end and the next line come together; then the end"
 fv.serve._reset
 __FVS_NSPLIT=1
-exec {sfd}< <(printf 'sync\ta\nsync\tb'; sleep 0.3; printf 'c\nsync\td\n')
-r='' n=0
+# (each piece where no deadline can cut it: a timed read takes a byte at a
+# time and checks its deadline after each, so a piece that comes just
+# before one is split anywhere — a slow runner gave rc2[sync⇥bc]. The first
+# piece is in the pipe before the first take, whose read ends at its 0.5 s
+# with the writer still there; the second is written once two timeouts
+# kept the part, and its take waits up to 5 s: its read ends at the
+# writer's end)
+rm -f "$TMP/w1" "$TMP/r1"
+exec {sfd}< <(printf 'sync\ta\nsync\tb'; : > "$TMP/w1"; for (( i = 0; i < 3000; i++ )); do [[ -e $TMP/r1 ]] && break; sleep 0.01; done; printf 'c\nsync\td\n')
+for (( i = 0; i < 500; i++ )); do [[ -e $TMP/w1 ]] && break; sleep 0.01; done
+r='' n=0 n2=0 to=0.5
 while (( n++ < 400 )); do
-    fv.serve._take "$sfd" 0.05; rc=$?
-    if (( rc == 2 )); then [[ $r == *"rc2[$__FVS_PART] " ]] || r+="rc2[$__FVS_PART] "; continue; fi
+    fv.serve._take "$sfd" "$to"; rc=$?
+    if (( rc == 2 )); then
+        [[ $r == *"rc2[$__FVS_PART] " ]] || r+="rc2[$__FVS_PART] "
+        if (( ++n2 == 2 )); then : > "$TMP/r1"; to=5; fi
+        continue
+    fi
     if (( rc == 1 )); then r+="rc1 eof=$__FVS_EOF buf=[$__FVS_BUF]"; break; fi
     r+="rc$rc:$REPLY "
     if [[ -n $__FVS_BUF ]]; then r+="buf[$__FVS_BUF] "; fi
+    if (( ! n2 )); then to=0.05; fi
 done
+: > "$TMP/r1"
 exec {sfd}<&-
 __FVS_NSPLIT=$NS0
 r=${r//$T/⇥} r=${r//$'\n'/↵}

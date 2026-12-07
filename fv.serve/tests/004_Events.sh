@@ -2,7 +2,7 @@
 # 004_Events.sh - the events out (P5_DESIGN.md §5, P5-6, Q6 / Q7, stage
 # 5a-4): headless sessions in this shell (fv.serve.main) over command files,
 # the input injected by press / type / click, by the scripted terminal
-# (fva_events) and by a key file (--fv-keys):
+# (fva_events) and by a key fd (--fv-keys &N):
 #   * `key WIN VIEW KEY CHAR` for a key no view took (Q6: a handled key, Tab
 #     or a character into an input, writes none), the focused control; none
 #     without a server window (`\-`); an Alt + letter carries its character;
@@ -14,7 +14,7 @@
 #     selects it and writes nothing;
 #   * `changed WIN ID VALUE` (Q7): input, check, radio, list; once per burst
 #     (`type bob`: one), a slow typist one per key, a burst that moves the
-#     focus reports every field (a key file on the key fd; the scripted
+#     focus reports every field (a burst on the key fd; the scripted
 #     terminal with keys waiting); the client's `set` / `items` none;
 #   * `closed WIN cmClose ID VALUE …` by the user (the close icon; Alt+F3
 #     with a status line), its ids freed;
@@ -80,13 +80,24 @@ unheld() {
     HFD='' HPID=''
 }
 t_quit() { __FVS_QUIT=quit; }
+# t_gate — the scripted terminal's gate (a `run` spec): evNothing (a
+# `nothing` put back, the gate behind it) until the server has run GATE
+# lines (SEQ; at most 3000 rounds). A key handed out before the client's
+# lines are read is the protocol's (§5.3 rule 7: a user's event comes at
+# any time), but it finds no window: in the pipe is not enough, a poll's
+# timed take of a line already there times out under load (0.01 s; MORE:
+# the key's turn first)
+GATE=0 GATEN=0
+t_gate() { if (( __FVS_SEQ < GATE && GATEN++ < 3000 )); then FVA_Q=(nothing 'run t_gate' "${FVA_Q[@]}"); fi; }
 # scr TITLE WANT SPEC... — the dialog d on a held stdin, then the scripted
-# terminal: SPEC..., then the session's end (t_quit)
+# terminal: SPEC... once the dialog is up (t_gate), then the session's end
+# (t_quit)
 scr() {
     local t=$1 w=$2
     shift 2
     held "${B[@]}"
-    fva_events nothing "$@" 'run t_quit' nothing
+    GATE=${#B[@]} GATEN=0
+    fva_events 'run t_gate' nothing "$@" 'run t_quit' nothing
     fvsv_main "&$HFD"
     fva_noevents
     unheld
@@ -147,24 +158,31 @@ fast on
 scr "a fast burst that moves the focus (J o Tab s, the keys waiting): every touched field, in order" \
     "$H|changed⇥d⇥u⇥Jo|changed⇥d⇥p⇥s|$Q" 'key kbChar J' 'key kbChar o' 'key kbTab' 'key kbChar s'
 fast off
-kt_test_start "a burst from a key file (John Tab secret on the key fd): one changed per field, after the last key"
-printf 'John\tsecret' > "$TMP/keys.txt"
-TMARK=$TMP/chg.mark
-rm -f "$TMARK"
+kt_test_start "a burst on the key fd (John Tab secret, one write once the dialog is up): one changed per field, after the last key"
+TMARK=$TMP/chg.mark DMARK=$TMP/dlg.mark
+rm -f "$TMARK" "$DMARK"
 src=$(declare -f fv.serve._chg)
 eval "__t_chg${src#fv.serve._chg}"
 fv.serve._chg() { __t_chg "$@"; : > "$TMARK"; }
-# (the quit only once the burst's values were checked: no timing)
-# (the keys file is ready at once: the building lines must be in the pipe
-# before the session starts, or a fast runner reads J o before the dialog)
-rm -f "$TMP/held.done"
-exec {HFD}< <(printf '%s\n' "${B[@]}"; : > "$TMP/held.done"; for (( i = 0; i < 3000; i++ )); do [[ -e $TMARK ]] && break; sleep 0.01; done; printf 'quit\n'; exec sleep 6)
+src2=$(declare -f fv.serve._line)
+eval "__t_line${src2#fv.serve._line}"
+fv.serve._line() { __t_line "$@"; if (( __FVS_SEQ == ${#B[@]} )); then : > "$DMARK"; fi; }
+# (the keys written once the building lines have run, all in one write —
+# in the pipe before the session starts is not enough: a poll's timed take
+# can time out under load and the keys' turn comes first, t_gate's note;
+# the key fd's end after them, as a file's; the quit only once the burst's
+# values were checked: no timing)
+exec {KFD}< <(for (( i = 0; i < 3000; i++ )); do [[ -e $DMARK ]] && break; sleep 0.01; done; printf 'John\tsecret')
+KPID=$!
+exec {HFD}< <(printf '%s\n' "${B[@]}"; for (( i = 0; i < 3000; i++ )); do [[ -e $TMARK ]] && break; sleep 0.01; done; printf 'quit\n'; exec sleep 6)
 HPID=$!
-for (( i = 0; i < 500; i++ )); do [[ -e $TMP/held.done ]] && break; sleep 0.01; done
-fvsv_main "&$HFD" --fv-keys "$TMP/keys.txt"
+fvsv_main "&$HFD" --fv-keys "&$KFD"
 unheld
+exec {KFD}<&-
+kill "$KPID" 2>/dev/null
 eval "fv.serve._chg${src#fv.serve._chg}"
-unset -f __t_chg
+eval "fv.serve._line${src2#fv.serve._line}"
+unset -f __t_chg __t_line
 if [[ $FVSV_OUT == "$H|changed⇥d⇥u⇥John|changed⇥d⇥p⇥secret|$Q" ]]; then kt_test_pass ok; else kt_test_fail "got [$FVSV_OUT]"; fi
 
 kt_test_section "004: closed by the user"
@@ -189,7 +207,8 @@ scr "rule 3: changed before that window's closed, with keys still waiting (z, th
 fast off
 kt_test_start "rule 7: a user's key between two replies (the scripted terminal between two commands)"
 held "${B[@]}" "sync${T}a"
-fva_events 'key kbF7' 'run t_more' nothing 'run t_quit' nothing
+GATE=$(( ${#B[@]} + 1 )) GATEN=0
+fva_events 'run t_gate' 'key kbF7' 'run t_more' nothing 'run t_quit' nothing
 t_more() { __FVS_Q[__FVS_QT]="sync${T}b" __FVS_QT=$(( __FVS_QT + 1 )); }
 fvsv_main "&$HFD"
 fva_noevents
