@@ -11,7 +11,9 @@
 # failing call returns under set -e; nothing on stdout from the bash face
 # (also inside $( )); no stray globals or functions after the main path;
 # fork-free: PATH='' over the main path and the static scan (the only
-# forking lines are P4-6's buffer, marked `# fork: P4-6`); the refusals'
+# forking lines are P4-6's buffer, marked `# fork: P4-6`, and the five
+# HS64 reads of a big text from printf, `else … < <(printf …); fi   #
+# fork: HS64`, the else of a length guard); the refusals'
 # words (one line on stderr, rc 255, nothing made); L5: each override's
 # body in fv.views' __FV_VW_IMPL, each override owned by its class, a lost
 # registration back with the next dialog.
@@ -161,15 +163,22 @@ $MAIN
 printf done" 2>&1)"
 if [[ $out == done ]]; then kt_test_pass ok; else kt_test_fail "out='$out'"; fi
 
-kt_test_start "the static scan: no forking construct on a code line of fv.dlg.sh but P4-6's (marked)"
-bad='' n=0 fn='' marked=0
+kt_test_start "the static scan: no forking construct on a code line of fv.dlg.sh but P4-6's and HS64's (marked)"
+bad='' n=0 fn='' marked=0 hs=0
 while IFS= read -r l || [[ -n $l ]]; do
     n=$(( n + 1 ))
     if [[ $l =~ ^([A-Za-z_][A-Za-z0-9_.]*)\(\)\ \{ ]]; then fn=${BASH_REMATCH[1]}; fi
     if [[ $l == *'# fork: P4-6'* ]]; then marked=$(( marked + 1 )); continue; fi
+    # (HS64: the else of a length guard, a big text read from printf)
+    if [[ $l == *'# fork: HS64'* ]]; then
+        hs=$(( hs + 1 ))
+        t=${l#"${l%%[![:space:]]*}"}
+        if [[ $t != 'else '*" < <(printf '%s\n' \""*'"); fi   # fork: HS64' ]]; then bad+=" $n(${fn:-file}):[$l]"; fi
+        continue
+    fi
     if fvw_forks "$l"; then bad+=" $n(${fn:-file}):[$l]"; fi
 done < "$UNIT"
-if [[ -z $bad ]] && (( n > 300 && marked >= 1 )); then kt_test_pass "$n lines clean, $marked marked"; else kt_test_fail "${bad:-only $n lines, $marked marked}"; fi
+if [[ -z $bad ]] && (( n > 300 && marked >= 1 && hs == 5 )); then kt_test_pass "$n lines clean, $marked marked P4-6, $hs HS64"; else kt_test_fail "${bad:-only $n lines, $marked marked, $hs HS64}"; fi
 
 kt_test_section "001: the refusals' words"
 # refused WANT ARG... : rc 255, exactly one stderr line WANT, RESULT '', no view made

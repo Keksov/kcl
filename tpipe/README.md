@@ -164,6 +164,13 @@ rc 1 + `lastRc` 127, exactly like any other failing producer.
 **`--` absent** → the producer is **stdin** (`TPipe.each cb < file`,
 `TPipe.each cb <<< "$s"`, or the left-hand side of a pipe under `lastpipe`).
 
+> **Big `$s`: no here-string.** On Git-bash, MSYS2 and Cygwin a here-string (or
+> an unquoted here-doc) whose payload, its added newline included, is 65537 to
+> 65664 *bytes* (64 KiB + 1..128) hangs bash itself — before TPipe reads a line
+> (measured 2026-12-08; smaller and bigger payloads work). For data that may be
+> that big write `TPipe.each cb < <(printf '%s\n' "$s")` (the same lines, the
+> same added newline; one fork) or read it from a file.
+
 **stdin passes through untouched, both ways.** The process substitution inherits
 the caller's stdin, so a producer given no file operand (`-- grep needle`,
 `-- cat`, `-- sort`) reads whatever the *caller's* stdin is — including the pipe

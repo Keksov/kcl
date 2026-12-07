@@ -65,8 +65,10 @@ kk.unit fv.dlg || return $__kk_unit_rc
 # (the list's arrays `__DLFV_*`: fv.views refuses List / Marks names that
 # start with _fv / __fv); fork-free on every path but P4-6's buffer (one
 # `rm`, one `trap -p`, in a subshell fv.video._drop's one `trap -p`; only
-# when a buffer is made); set -eu clean; names compared with `[ "$a" = "$b"
-# ]` (nocasematch), character classes as lists (no ranges). Friend uses
+# when a buffer is made) and a text of 16384 characters or more (HS64: read
+# from printf, not a here-string, fv.dlg._wrap); set -eu clean; names
+# compared with `[ "$a" = "$b" ]` (nocasematch), character classes as lists
+# (no ranges). Friend uses
 # (the same framework): fv.views' __FV_VW_LIVE, __FV_VW_OWNER, __FV_VW_C2A,
 # _newReserved, _showNow, _message, _lvEvent / _lvSelectItem (TDlgList's and
 # TDlgText's inherited bodies) and its elision table __FV_VW_IMPL (TDlgList,
@@ -528,8 +530,10 @@ fv.dlg._fit() {
     local __fvl_l __fvl_w=0 __fvl_n=0 __fvl_x __fvl_c __fvl_ww __fvl_a
     local -a __fvl_ls=() __fvl_lw=() __fvl_wd=()
     local IFS=' '
-    # (every line, empty ones too: "a\n" is two rows)
-    mapfile -t __fvl_ls <<< "$1"
+    # (every line, empty ones too: "a\n" is two rows; a big text through
+    # printf: the here-string band, see fv.dlg._wrap)
+    if (( ${#1} < 16384 )); then mapfile -t __fvl_ls <<< "$1"
+    else mapfile -t __fvl_ls < <(printf '%s\n' "$1"); fi   # fork: HS64
     for __fvl_l in "${__fvl_ls[@]}"; do
         fv.video.strWidth "$__fvl_l" || RESULT=${#__fvl_l}
         __fvl_lw+=("$RESULT")
@@ -542,7 +546,8 @@ fv.dlg._fit() {
     __fvl_tw=$2 __fvl_th=0
     for (( __fvl_n = 0; __fvl_n < ${#__fvl_ls[@]}; __fvl_n++ )); do
         if (( __fvl_lw[__fvl_n] < __fvl_tw )); then __fvl_th=$(( __fvl_th + 1 )); continue; fi
-        read -r -a __fvl_wd <<< "${__fvl_ls[__fvl_n]}"
+        if (( ${#__fvl_ls[__fvl_n]} < 16384 )); then read -r -a __fvl_wd <<< "${__fvl_ls[__fvl_n]}"
+        else read -r -a __fvl_wd < <(printf '%s\n' "${__fvl_ls[__fvl_n]}"); fi   # fork: HS64
         __fvl_c=0 __fvl_th=$(( __fvl_th + 1 )) __fvl_a=0
         # (a printable ASCII line: characters = cells, no call per word)
         if [[ ${__fvl_ls[__fvl_n]} != $__FV_VS_PNA ]]; then __fvl_a=1; fi
@@ -571,12 +576,17 @@ fv.dlg._fit() {
 # blanks; a token is the blanks before a word and the word), a printable
 # ASCII line counts characters, a long word is cut in blocks
 # (fv.dlg._wcut) — no expansion of the whole line per token (bash copies
-# a variable's whole value on every expansion)
+# a variable's whole value on every expansion). HS64: a here-string whose
+# payload with its newline is 65537..65664 bytes hangs bash on Git-bash,
+# MSYS2 and Cygwin; a text, line or token of 16384 characters or more (4
+# bytes each at most: 64 KiB) is read from printf instead (one fork; the
+# same added newline)
 fv.dlg._wrap() {
     local __fvl_l __fvl_f __fvl_tk __fvl_cur __fvl_cw __fvl_tw __fvl_n __fvl_pb __fvl_a __fvl_i __fvl_k
     local -a __fvl_ls=() __fvl_fs=()
     __fvl_wl=()
-    mapfile -t __fvl_ls <<< "$1"
+    if (( ${#1} < 16384 )); then mapfile -t __fvl_ls <<< "$1"
+    else mapfile -t __fvl_ls < <(printf '%s\n' "$1"); fi   # fork: HS64
     for __fvl_l in "${__fvl_ls[@]}"; do
         # (fewer characters than W: the cells decide; W or more characters
         # take the token walk, which gives a line that fits one row anyway)
@@ -586,7 +596,8 @@ fv.dlg._wrap() {
         fi
         __fvl_a=0
         if [[ $__fvl_l != $__FV_VS_PNA ]]; then __fvl_a=1; fi
-        mapfile -t -d ' ' __fvl_fs <<< "$__fvl_l"
+        if (( ${#__fvl_l} < 16384 )); then mapfile -t -d ' ' __fvl_fs <<< "$__fvl_l"
+        else mapfile -t -d ' ' __fvl_fs < <(printf '%s\n' "$__fvl_l"); fi   # fork: HS64
         __fvl_fs[-1]=${__fvl_fs[-1]%$'\n'}
         __fvl_cur='' __fvl_cw=0 __fvl_n=${#__fvl_wl[@]} __fvl_pb='' __fvl_k=${#__fvl_fs[@]}
         for (( __fvl_i = 0; __fvl_i <= __fvl_k; __fvl_i++ )); do
@@ -620,28 +631,34 @@ fv.dlg._wrap() {
 # expands a piece, not the whole token — bash copies a variable's whole
 # value on every expansion); other text walked by fv.video.clusters (the
 # cells as the writes cut them: a cluster is never split), 1024 characters
-# at a time, the last cluster carried into the next block (it may grow)
+# at a time, the last cluster carried into the next block (it may grow). A
+# token of 16384 characters or more read from printf (HS64, fv.dlg._wrap)
 fv.dlg._wcut() {
     local __fvl_t=$__fvl_cur __fvl_bk __fvl_j __fvl_e=0 __fvl_q=''
     local -a _fvdl_cl=() _fvdl_cw=()
+    if (( $2 )) && (( ${#__fvl_t} <= 2048 )); then
+        while (( __fvl_cw >= $1 )); do
+            __fvl_wl+=("${__fvl_cur:0:$1}")
+            __fvl_cur=${__fvl_cur:$1} __fvl_cw=$(( __fvl_cw - $1 ))
+        done
+        return 0
+    fi
+    __fvl_cur='' __fvl_cw=0
+    if (( ${#__fvl_t} < 16384 )); then fv.dlg._wcutIn "$1" "$2" <<< "$__fvl_t"
+    else fv.dlg._wcutIn "$1" "$2" < <(printf '%s\n' "$__fvl_t"); fi   # fork: HS64
+    return 0
+}
+# fv.dlg._wcutIn W ASCII — _wcut's walk (its locals) over the token on stdin
+fv.dlg._wcutIn() {
     if (( $2 )); then
-        if (( ${#__fvl_t} <= 2048 )); then
-            while (( __fvl_cw >= $1 )); do
-                __fvl_wl+=("${__fvl_cur:0:$1}")
-                __fvl_cur=${__fvl_cur:$1} __fvl_cw=$(( __fvl_cw - $1 ))
-            done
-            return 0
-        fi
-        __fvl_cur='' __fvl_cw=0
-        # (the here-string's newline ends the last piece: dropped)
+        # (the input's newline ends the last piece: dropped)
         while IFS= read -r -N "$1" __fvl_bk || [[ -n $__fvl_bk ]]; do
             __fvl_bk=${__fvl_bk%$'\n'}
             if (( ${#__fvl_bk} >= $1 )); then __fvl_wl+=("$__fvl_bk"); else __fvl_cur=$__fvl_bk __fvl_cw=${#__fvl_bk}; fi
             __fvl_bk=''
-        done <<< "$__fvl_t"
+        done
         return 0
     fi
-    __fvl_cur='' __fvl_cw=0
     while (( ! __fvl_e )); do
         if ! IFS= read -r -N 1024 __fvl_bk; then __fvl_e=1; fi
         __fvl_bk=$__fvl_q${__fvl_bk%$'\n'}
@@ -654,7 +671,7 @@ fv.dlg._wcut() {
             if (( __fvl_cw + _fvdl_cw[__fvl_j] > $1 && __fvl_cw > 0 )); then __fvl_wl+=("$__fvl_cur"); __fvl_cur='' __fvl_cw=0; fi
             __fvl_cur+=${_fvdl_cl[__fvl_j]} __fvl_cw=$(( __fvl_cw + _fvdl_cw[__fvl_j] ))
         done
-    done <<< "$__fvl_t"
+    done
     if (( __fvl_cw >= $1 )); then __fvl_wl+=("$__fvl_cur"); __fvl_cur='' __fvl_cw=0; fi
     return 0
 }
