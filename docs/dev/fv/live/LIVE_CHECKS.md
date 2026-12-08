@@ -118,6 +118,39 @@ one dialog; after it ends, `echo "rc=$?"` shows the exit status.
 
 ---
 
+## Automatic run
+
+`livedrive.ps1` (next to this file) drives steps 1-27 itself. It types with SendInput through
+autodrive's guarded wrapper (`tools/termcheck/autodrive.ps1`, dot-sourced), clicks the computed
+cells, takes screenshots and judges each step from the files the typed lines write. Step 28 is
+always SKIP. Run it from the repo root in pwsh 7:
+
+```
+pwsh -File kcl\docs\dev\fv\live\livedrive.ps1                          # dry run (default): the plan, no window, no input
+pwsh -File kcl\docs\dev\fv\live\livedrive.ps1 -Live -Steps 1-10 -Terminals wt -MaxMinutes 8
+pwsh -File kcl\docs\dev\fv\live\livedrive.ps1 -Live -Steps 27 -Terminals conhost -Term xterm-256color
+pwsh -File kcl\docs\dev\fv\live\livedrive.ps1 -Restore kcl\docs\dev\fv\live\runs\STAMP   # after a crash
+pwsh -NoProfile -File kcl\docs\dev\fv\live\livedrive.Tests.ps1         # tests of the pure parts
+```
+
+* `-Steps` takes a list or ranges (`8,14`, `16-26`). `-Terminals` is any of `wt,conhost,mintty`;
+  steps whose window is left out are SKIP. `-MaxMinutes` caps the run (default 20; short runs per
+  part are better).
+* `-Term NAME` sets TERM in every shell window first (`set` in cmd, `export` in bash). It is not
+  part of the checklist: use it only for a labelled second pass. The windows get a desktop-like
+  environment: autodrive's `Invoke-WithScrubbedEnv` removes TERM, NO_COLOR and the variables
+  the calling session added.
+* Do a dry run before each live run. **Hands off** the mouse and keyboard while it runs: a mouse
+  move, a held key, or **Right Shift + Right Ctrl** aborts the run (exit 3). The layout, NumLock /
+  CapsLock and the clipboard are put back, and the windows it opened are closed.
+* Step 14 stops only the l1_client python it started, by pid. Step 26 needs the Russian layout
+  (otherwise SKIP).
+* Results go to `runs/STAMP/results.md` (not committed), with the screenshots and `driver.log`.
+  "needs a look" lists the PNGs to judge by eye (15, 22, 23, 24). The L1 rows for P5_DESIGN.md
+  §3.2 come at the end. The first full run is [RESULTS_2026-12-08.md](RESULTS_2026-12-08.md).
+
+---
+
 ## What happens with the results
 
 Part 1 fills the table in P5_DESIGN.md §3.2 ("which python reaches the terminal") and decides the
