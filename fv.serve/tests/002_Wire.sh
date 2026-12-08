@@ -427,9 +427,16 @@ if mkfifo "$ff" 2>/dev/null; then
     for ns in 1 0; do
         __FVS_NSPLIT=$ns
         fv.serve._reset
-        ( printf 'sync\tq1\nsync\tq2\n' > "$ff" ) &
+        # (the writer keeps its end open until both takes are done, at most
+        # 10 s: on macOS a writer that opened, wrote and closed before the
+        # reader's blocked open woke left that open waiting for good — a CI
+        # 900 s TIMEOUT, found by the gate's hang.txt; as in fv.dlg 014)
+        rm -f -- "$TMP/fftaken"
+        ( exec 3>"$ff"; printf 'sync\tq1\nsync\tq2\n' >&3
+          for (( i = 0; i < 200; i++ )); do [[ -e $TMP/fftaken ]] && break; sleep 0.05; done ) &
         exec {sfd}< "$ff"
         RDARGS=(); fv.serve._take "$sfd" 0.05; r1=$?; l1=$REPLY; fv.serve._take "$sfd" 0.05; r2=$?; l2=$REPLY
+        : > "$TMP/fftaken"
         printf -v a '%s' "${RDARGS[@]}"
         exec {sfd}<&-
         wait
