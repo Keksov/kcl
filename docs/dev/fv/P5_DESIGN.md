@@ -461,7 +461,10 @@ client sees EOF, and the server sees the client's death as stdin's end (§0.1 it
   | MSYS2 python3 → MSYS2 bash, MSYS2 pty | **works** (`/dev/pty0`) | **works**: `hello` 100×30 in 557 ms, `sync`, `bye`, `stty -g` equal, one `?1049h` |
   | native Windows python 3.13 → MSYS2 bash, MSYS2 pty | **no** ("No such device or address": the Cygwin-family runtime finds no controlling terminal across a native process) | exits 255 "no terminal" before `hello`; opening the pty **by name** works but `stty` cannot set raw mode on it |
   | native Windows python → Cygwin bash, Cygwin pty | **no** (the same) | the same |
-  | native Windows python → Git-bash / Cygwin bash in a **console** (Windows Terminal, conhost: ConPTY) | not probed: needs a live console | owner check **L1** (§10.3), before 5c |
+  | native Windows python 3.13 → Git-bash / MSYS2 bash / Cygwin bash in **Windows Terminal** (Command Prompt tab, ConPTY) | **works** (owner check L1, 2026-12-08, live/RESULTS_2026-12-08.md) | **works**: dialog, keys, mouse, exit 0, clean screen, full log. Ctrl+C: the terminal is restored, and python dies too (KeyboardInterrupt). A kill of python by pid: the terminal is restored at once. A resize is reported |
+  | native Windows python 3.13 → Git-bash in **conhost** (TERM unset: the client sets xterm-256color) | **works** (L1) | **works** in 5 of 6 runs; 1 run read a mouse click as Esc + `[`. The MSYS runtime hands an SGR report over one byte per read, and under CPU load a gap passes FV_ESC_TIMEOUT's 0.02 s (RESULTS finding A; 0.1 s fixed it in the probe) |
+  | native Windows python 3.13 → Git-bash, Git's **mintty** | **no** (L1, as above) | exits 255 "no terminal (/dev/tty)" |
+  | MSYS2 python3 → MSYS2 bash in **Git's** mintty (another runtime's pty) | **no** (L1) | exits 255 "no terminal (/dev/tty)"; mixed runtimes, so it says nothing about the MSYS2-pty row above |
 
   mintty (Git-bash's default window) is a pty like script(1)'s, so native python under mintty is
   the "no" row. `fvclient.py` turns the server's 255 before `hello` into an error that names the
