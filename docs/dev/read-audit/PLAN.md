@@ -1,0 +1,187 @@
+# kcl read audit: two bash `read` bugs in a UTF-8 locale
+
+Status: R0 in progress, 2026-12-10 (plan of 2026-12-09; owner decisions in §5).
+
+## 1. The bugs
+
+Both were found in fv.serve P5 5c-1 and fixed there (fv.serve._take reads in
+the C locale; see fv/P5_DESIGN.md §9.2).
+
+**Bug 1, lead byte + LF.** In a UTF-8 locale, `read` takes a lone UTF-8 lead
+byte followed by LF as one bad character. The LF is then not the delimiter,
+and the read runs on into the next line.
+- Hits plain `read`, `read -n` and `read -t`.
+- CI readprobe (run 48335799363): every bash 5.1 and 5.2 has it (Linux glibc,
+  musl, Cygwin); every 5.3 is fine.
+- Example: a Latin-1 file `name=Jos\xe9\nrole=admin\n` read with
+  `while IFS= read -r l` gives ONE line `name=Jos\xe9\nrole=admin`, because
+  0xE9 is a UTF-8 lead byte.
+
+**Bug 2, timed read mid-character.** A timed `read` that times out inside a
+multibyte character loses the bytes after the first one.
+- Happens on 5.3 too (Git-bash 5.3.15).
+- Example: a writer sends `e2 82`, pauses longer than `-t`, then sends `ac`.
+  The reader gets `e2 ac`; the 0x82 is gone.
+
+**The fix for both** is to run the read in the C locale: an `LC_ALL=C` prefix
+on the `read`, or a `local LC_ALL=C` in a scope that runs no caller code. The
+bytes delivered are the same as before. Only the delimiter search and the
+`-n`/`-N` counts change, and the counts then count bytes, not characters.
+
+## 2. Scope
+
+- In scope: the unit files of kcl (`kcl/<unit>/*.sh`), not their tests,
+  examples, benches or docs/dev repros.
+- Out of scope unless the owner adds it (decision D1): kbool core (kklass,
+  kk.*) and ktests.
+- A call site counts when it reads text that can hold non-ASCII bytes: a
+  user file, command output, network or terminal input. Reads of /proc,
+  of a tool's ASCII protocol, or of kcl's own strings are listed and marked
+  safe, with the reason.
+
+## 3. Preliminary inventory (from grep, 2026-12-09)
+
+Unit files with `read`/`mapfile` calls: fv.dlg 25, tpipe 21, fv.serve 14,
+thttpserver 13, fv.keyboard 13, tfile 12, fv.video 11, thttpmessage 9,
+math 8, tinifile 2, then one each in tutil, tsed, tdictionary,
+tcustomapplication, fv.views and fv.drivers.
+
+Classes:
+- **A**: safe. The source is ASCII, or the read already runs in C.
+- **B**: bug 1. An untimed line read of arbitrary text in the caller's locale.
+- **C**: bugs 1 and 2. A timed read of arbitrary text in the caller's locale.
+- **D**: counts characters on purpose. A switch to C would change behaviour;
+  keep it, and show that neither bug applies.
+- **?**: depends on a probe in R0.
+
+| Site | Form | Source | Class |
+|---|---|---|---|
+| tpipe.sh:1422, 1498, 1531, 1561 (each and the other sinks) | `read -d DELIM` loop | command output | **B** |
+| tpipe.sh:1473 | `mapfile -d DELIM` | command output | ? (mapfile) |
+| tinifile.sh:443 `_load` | `read` loop | user ini file | **B** |
+| tsed.sh:653 | `read` of line 1 | user sed script | **B** (low: the `#n` check only) |
+| tfile.sh:155, 1015 | `read -d ''` whole file (5.1/5.2 path) | user file | ? (lead byte at EOF) |
+| tfile.sh:992 readAllLines fallback | `mapfile -t` | user file | ? (mapfile) |
+| tfile.sh:204 fast path | `read -N max`, Cygwin/MSYS2 5.3 only | user file | A (5.3, untimed) |
+| tfile.sh:239 | `read -N 4096` under `local LC_ALL=C` | user file | A |
+| fv.dlg.sh:1709 (gauge, line mode) | timed `read` | stdin | **C** if the locale is the caller's |
+| fv.dlg.sh:1761, 1769 (gauge, split mode) | timed `read -d '' -n` | stdin | **C** if the locale is the caller's |
+| fv.dlg.sh:982 | `read -N 65536` copy of its own temp file | own output | ? (untimed `-N`) |
+| fv.dlg.sh:549, 599 | `read -a`, `mapfile -d ' '` on a here-string | dialog text | ? (lead byte before the here-string LF) |
+| fv.dlg.sh:655, 663 `_wcutIn` | `read -N W` | dialog text | **D** (W characters by design; untimed, no delimiter) |
+| fv.dlg.sh:1945–1966 | split reads under `local LC_ALL=C` | file | A |
+| fv.dlg.sh:404, 926, 2295 | own strings, own temp file, a drain | own | A |
+| thttpmessage.sh:149 `_readLine`, 584 body | timed `-n` / `-d '' -n` | network | A if every caller pins C (header says so); R1 checks each caller |
+| thttpserver.sh:662, 906, 1052 | timed reads | network | A (906, 1052 sit in `local LC_ALL=C` scopes); R1 checks 662 |
+| thttpserver.sh:946, 1406 | `read` loop | nc / socat stderr | A (ASCII tool messages); R1 confirms |
+| fv.keyboard, fv.video readers, fv.serve | reads under `local LC_ALL=C` | terminal, wire | A |
+| tpipe /proc and `enable` reads, tutil:47, math, tcustomapplication:799, tdictionary:613, tfile:727, thttpserver:1244, fv.video:138 | ASCII sources or own strings | — | A |
+
+## 4. Stages
+
+Each stage: worker → my review → commit (kcl first, then the kbool bump),
+push to perf, CI. Locally run only the changed unit's tests, plus the whole
+kcl/tests when a unit changes.
+
+### R0. Probe matrix on CI
+
+Extend `.github/ci/readprobe.sh`; it stays a diagnostic that never fails.
+One line per CI row. Each input runs through each form.
+
+Inputs:
+1. lead byte + LF (`a\xc3\nb\n`, `a\xe2\x82\nb\n`);
+2. lead byte + the custom delimiter (`-d ''` with NUL, `-d ,`);
+3. a lone lead byte at EOF;
+4. a 3-byte character split across two writes with a pause, read timed and
+   untimed.
+
+Forms:
+- plain `read`, `-n`, `-N`, `-t`, `-d X`;
+- `mapfile -t`, `mapfile -d X`;
+- `read -a <<< "$s"`;
+- `LC_ALL=C read` as the control.
+
+Output: which forms have which bug on which bash. This settles every "?"
+row in §3.
+
+### R1. Inventory and classification
+
+A worker (Sonnet, linted card) fills §3 completely for every call site in
+the unit files. Per site it records:
+- the form, and whether the read is timed;
+- the source of the text;
+- the locale in force at the read: a `local LC_ALL=C` in the function, a
+  caller's scope (named), or the caller's locale;
+- what the code does with counts (`${#v}` checks, `-n` caps);
+- the class, with the R0 row that decides it.
+
+Output: §3 rewritten as the final table, with one regression case per B/C
+row.
+
+### R2. Fixes, one group per worker
+
+Every fix comes with a regression row in the unit's tests:
+- bug 1: a Latin-1 or lead-byte line must not merge with the next;
+- bug 2: a writer that pauses mid-character must not lose bytes. The row
+  uses a bounded wait loop (as fv.serve 002 `takew` does) so that loaded
+  runners do not flake.
+
+Groups:
+1. **tpipe sinks.** `LC_ALL=C` prefix on each `read`, so the callback still
+   runs in the caller's locale. Cost: two setlocale calls per record. A
+   tpipe bench row on CI compares before and after. `mapfile -d` only if R0
+   shows it is hit.
+2. **tinifile `_load`, tsed line 1, tfile fallbacks** (the last only if R0
+   hits them). `_load` runs no caller code, so a `local LC_ALL=C` in its read
+   loop is enough.
+3. **fv.dlg gauge readers.** Their partial-line cap is `${#part} > 4096` in
+   characters: apply fv.serve's rule (C-locale reads, SLACK on partial
+   lines, an exact check on the whole line).
+4. **Leftovers** from R1 (thttp callers that do not pin C, if any).
+
+Under a caller LC_ALL that bash cannot restore (fv.video L-1, kcl README
+§1.6), a `local LC_ALL` warns on scope exit. Fixes use the prefix form or
+an existing pinned scope, and R2 checks one row under such a locale.
+
+### R3. Guard
+
+1. Add a rule to kcl README §1.6: a read of arbitrary text runs in the C
+   locale.
+2. If the owner agrees (decision D2), add a lint to kcl/tests (next to
+   002_Bash51Hazards). It flags a `read`/`mapfile` in a unit file that is
+   neither in C nor on an allowlist with a reason.
+
+### R4. Close
+
+- Ledger entries and a PLAN status line.
+- Update the memory note bash-read-utf8-lead-lf.
+- Archive this plan to docs/dev/archive/ when done.
+
+## 5. Owner decisions (2026-12-10)
+
+- **D1, scope: kcl only.** kbool core and ktests get a separate pass later.
+- **D2, lint: yes.** R3 adds the README rule and the kcl/tests lint.
+
+## 6. Results
+
+### R0, local run (2026-12-10)
+
+`.github/ci/readprobe.sh` now prints two lines, lead-LF and mid-char (forms
+listed in its header). It takes about 5 s.
+
+- **Git-bash 5.3.15.** lead-LF: all ok. mid-char: tline, tn, tn1 and tN all
+  LOST when the pause falls after two bytes of the euro sign (e2 82 | ac).
+  Every form is ok when the pause falls after one byte (e2 | 82 ac). The
+  untimed read and the C control are ok.
+- **Cygwin 5.2.21.** lead-LF: plain, n, t and dcomma MERGED. dNUL, mapfile,
+  mapNUL, here, eofd, eofl, N and the C control are ok. mid-char: the same as
+  5.3.
+
+So far, then:
+- `read -d ''` (whole file), `mapfile` (with LF or NUL), untimed `-N` and a
+  read that hits EOF are not hit by bug 1.
+- A `-d X` with a printable delimiter is hit.
+- The `here` row only covers the here-string's own trailing LF. A
+  multi-line here-string read line by line is the plain form.
+
+The CI run gives the full matrix.
