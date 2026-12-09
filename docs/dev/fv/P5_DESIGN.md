@@ -902,6 +902,12 @@ The latency rows are wall time dominated by the poll interval and the runner's t
 absolute targets with generous limits in the tests (×2–3, PLAN §5.2); the work rows use the
 stand-in ratio as P3 / P4 do. Interleaving and the same-run stand-in as fvdlg's suite.
 
+**Fixed from CI (5c-3, bench run of kbool f688f6f, 2026-12-09; the numbers in fv.serve README
+"Cost")**: every proposal held on the seven CI Linux rows but two. `srv.cmd.frame.active` is
+**median ≤ 50 ms** (four Linux rows had 42–46 ms: the ½-poll estimate was low); `srv.idle.cpu` is
+**≤ 120 ms per 10 s** (Linux 40–80 ms). The others as proposed: start 100–244 ms, frame quiet
+100–150 ms, key 0.46–0.54×, batch 0.44–0.48×, nop 0.09–0.11×, python sync 0.58 ms.
+
 ---
 
 ## 10. Units, files, examples (question 9)

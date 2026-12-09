@@ -688,25 +688,27 @@ a blocking read, no wake.
 
 **Times**: the `fvserve` bench suite (`tools/bench`, its README "The
 fvserve suite"; headless, the server as a coprocess). The targets are for
-CI Linux (the Windows runtimes as ratios to the stand-in, D20); **they are
-proposals, fixed from CI** (the CI column comes from the bench run of
-stage 5c-3).
+CI Linux (the Windows runtimes as ratios to the stand-in, D20), fixed from
+the bench run of stage 5c-3 (2026-12-09, kbool f688f6f, ROUNDS 5): the CI
+Linux column is the range of the seven Linux rows' medians (ubuntu host,
+ubuntu 22.04, debian 13, fedora 44, alpine bash 5.1 / 5.2 / 5.3).
 
-| row | what | target (proposal, fixed from CI) | CI Linux |
-|---|---|---|---|
-| `srv.start.hello` | launch → `hello`, through the load image | ≤ 0.3 s | — |
-| `srv.cmd.frame.active` | `set` of a text + `sync` → its reply, the key input open, the server active (½ the 0.05 s poll + the work) | median ≤ 40 ms | — |
-| `srv.cmd.frame.quiet` | the same after 3 s of quiet (the 0.25 s poll) | median ≤ 160 ms (logged) | — |
-| `srv.key.event` | a key into the key pipe → its `key` line | ≤ 2× `80x24.standin.down` | — |
-| `srv.batch.1000` | 1000 `set` + `sync` in one write, per command | ≤ 0.6× `80x24.standin.down` | — |
-| `srv.cmd.nop` | 1000 `sync` in one write, per command (the parse + dispatch floor) | logged | — |
-| `srv.idle.cpu` | the server's CPU per 10 s of quiet, the key input open | ≤ 150 ms (1.5 % of a core) | — |
-| `srv.python.sync` | `fvclient.py`: `sync` → its reply (rows with a python 3.8+) | logged | — |
+| row | what | target | CI Linux | macOS / Windows (Git-bash, MSYS2, Cygwin) |
+|---|---|---|---|---|
+| `srv.start.hello` | launch → `hello`, through the load image | ≤ 0.3 s | 100–244 ms | 198 / 180, 297, 316 ms |
+| `srv.cmd.frame.active` | `set` of a text + `sync` → its reply, the key input open, the server active (½ the 0.05 s poll + the work) | median ≤ 50 ms (proposed 40: four Linux rows had 42–46) | 30–46 ms | 66 / 34, 34, 48 ms |
+| `srv.cmd.frame.quiet` | the same after 3 s of quiet (the 0.25 s poll) | median ≤ 160 ms (the max logged) | 100–150 ms | 141 / 123, 93, 155 ms |
+| `srv.key.event` | a key into the key pipe → its `key` line | ≤ 2× `80x24.standin.down` | 0.46–0.54× (1.6–3.6 ms) | 0.90× / 1.85×, 1.87×, 1.95× |
+| `srv.batch.1000` | 1000 `set` + `sync` in one write, per command | ≤ 0.6× `80x24.standin.down` | 0.44–0.48× (1.4–3.1 ms) | 0.60× / 0.56×, 0.65×, 0.57× |
+| `srv.cmd.nop` | 1000 `sync` in one write, per command (the parse + dispatch floor) | logged | 0.09–0.11× (0.28–0.67 ms) | 0.14× / 0.17×, 0.22×, 0.17× |
+| `srv.idle.cpu` | the server's CPU per 10 s of quiet, the key input open | ≤ 120 ms (1.2 % of a core; proposed 150) | 40–80 ms | 69 / 15 (a 15.6 ms tick: 0–250), 79, 126 ms |
+| `srv.python.sync` | `fvclient.py`: `sync` → its reply (rows with a python 3.8+) | logged | 0.58 ms (ubuntu host; the containers have none) | 1.00 / 1.37 ms (Git-bash's native python; MSYS2, Cygwin: none on CI) |
 
 The latency rows are wall time, dominated by the poll interval and the
 runner's timer: absolute targets (the tests' limits are ×2–3 of them);
 the work rows are ratios to fv.views' list stand-in of the same run, as
-for P3 and P4.
+for P3 and P4. The Windows key latency is the runtimes' pipe and timer
+tick (about 1.9× the stand-in on all three), not the server's work.
 
 ## Tests
 
