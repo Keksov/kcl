@@ -94,7 +94,7 @@ printf -v __TPIPE_CR '\r'
 # UTF-8 lead byte and the delimiter after it as one character, so the record
 # runs on into the next one (`printf 'a\xc3\nb\n'` was ONE record; a Latin-1
 # `é` is such a byte). Every 5.1 / 5.2 does it, no 5.3 does (kcl
-# docs/dev/read-audit, R0). There the sinks read under an `LC_ALL=C` prefix
+# docs/dev/archive/read-audit, R0). There the sinks read under an `LC_ALL=C` prefix
 # when tpipe._rdc says so; on 5.3 they never test it (owner decision: no cost
 # where the bug is absent). A NUL delimiter is not hit. The sinks have no
 # timed read, so the timed-read bug of the same audit does not apply.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ReadLocale — static check of kcl's unit files for `read` calls that bash's
-# UTF-8 `read` bugs can hit (the read audit, kcl docs/dev/read-audit, R3;
+# UTF-8 `read` bugs can hit (the read audit, kcl docs/dev/archive/read-audit, R3;
 # README §1.6 "reads of arbitrary text run in the C locale"):
 #   bug 1  bash 5.1 / 5.2: a lone UTF-8 lead byte and the delimiter after it
 #          are taken as one character, so the line runs on into the next
@@ -32,7 +32,7 @@ kt_test_init "ReadLocale" "$SCRIPT_DIR" "$@"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 # "FILE FUNCTION" -> the reason the reads there are safe without the C
-# locale (from the audit's R1 table, docs/dev/read-audit/R1_TABLE.md)
+# locale (from the audit's R1 table, docs/dev/archive/read-audit/R1_TABLE.md)
 declare -A ALLOW=(
     ['fv.dlg/fv.dlg.sh fv.dlg._bufOn']="fvdlg's own one-line temp file (an ASCII mode word)"
     ['fv.dlg/fv.dlg.sh fv.dlg._fit']="IFS word split of one dialog line from a here-string: bug 1 is about the delimiter, not IFS splits, and the here-string's own LF is not hit (R0)"

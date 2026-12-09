@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 008_ReadLocale.sh — the read audit (kcl docs/dev/read-audit, R2 group 1).
+# 008_ReadLocale.sh — the read audit (kcl docs/dev/archive/read-audit, R2 group 1).
 #
 # In a UTF-8 locale every bash 5.1 / 5.2 `read` takes a lone UTF-8 lead byte
 # and the delimiter after it as ONE character, so the record runs on into the

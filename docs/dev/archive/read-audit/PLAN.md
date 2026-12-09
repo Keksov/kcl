@@ -1,6 +1,6 @@
 # kcl read audit: two bash `read` bugs in a UTF-8 locale
 
-Status: R0–R3 done, 2026-12-10; the tpipe bench on CI (old vs new kcl) running, then R4 (close).
+Status: CLOSED 2026-12-10 (R0–R4). Archived: docs/dev/archive/read-audit/.
 
 ## 1. The bugs
 
@@ -332,3 +332,46 @@ the four records came back as one. Results:
 - Proved by a planted `while IFS= read -r l` in tstopwatch: one failure
   naming the file, the line and the function.
 - Current result: 3/3.
+
+### R2 group 1, the CI measurement (bench run 48420347591, kbool 3ff0ee0)
+
+`tools/bench` suite `tpipe`, sides `old` (kcl 5c6e45c, before the tpipe
+change) and `cur` (kcl 3525690). Microseconds per record, N = 20000, median
+of 5. Ratios are cur/old.
+
+| Row | bash | `tp.each` | `tp.count` | prefix alone (`tp.bare.C - tp.bare`) |
+|---|---|---|---|---|
+| alpine 5.1 | 5.1.16 | 21.7 → 29.1 (1.34) | 13.8 → 21.4 (1.55) | 7.3 |
+| ubuntu 22.04 | 5.1.16 | 21.0 → 32.1 (1.53) | 14.3 → 24.9 (1.74) | 10.6 |
+| alpine 5.2 | 5.2.37 | 18.4 → 25.0 (1.36) | 9.9 → 16.5 (1.67) | 6.5 |
+| debian 13 | 5.2.37 | 11.4 → 17.1 (1.50) | 7.6 → 13.3 (1.75) | 5.5 |
+| cygwin | 5.2.21 | 403 → 432 (1.07) | 382 → 425 (1.11) | 63 |
+| alpine 5.3 | 5.3.20 | 16.5 → 16.5 (1.00) | 9.1 → 9.1 (1.00) | — |
+| fedora 44 | 5.3.9 | 19.5 → 19.5 (1.00) | 12.3 → 12.4 (1.01) | — |
+| ubuntu host | 5.3.9 | 18.3 → 18.2 (0.99) | 11.2 → 11.2 (1.00) | — |
+| macos (brew) | 5.3.20 | 23.7 → 25.9 (1.09) | 17.6 → 17.8 (1.01) | — |
+| git-bash | 5.3.15 | 426 → 442 (1.04) | 374 → 376 (1.01) | — |
+| msys2 | 5.3.20 | 298 → 286 (0.96) | 252 → 244 (0.97) | — |
+
+On bash 5.1 and 5.2 the fix costs what the prefix itself costs: 5.5–10.6 µs
+per record on Linux and about 30–40 µs on Cygwin. That is 1.3–1.5× for
+`each` and 1.5–1.75× for `count` on Linux, and 1.07–1.11× on Cygwin, where
+a record already costs about 400 µs.
+
+On bash 5.3 the code path is the old one, and the rows are within noise
+(0.96–1.04). macOS `each` at 1.09 sits beside a `count` of 1.01 on the same
+path, so it is noise, not cost.
+
+## 7. Closed (2026-12-10)
+
+Fixed units:
+- tinifile `_load`: mapfile;
+- tpipe sinks: a prefix on 5.1/5.2;
+- fv.dlg gauge: C-locale reads, slack.
+
+Guarded by the README §1.6 rule and `kcl/tests/016_ReadLocale.sh`. CI is
+green on 16 rows for every change. Open items, all outside this plan:
+- fv ledger RA-1: fv.dlg ends with 255 under a readonly UTF-8 `LC_ALL`;
+- fv ledger RA-2: fv.serve tests lose `$'\r'` in a compound assignment on
+  MSYS/Cygwin;
+- the owner's D1: a separate pass over kbool core and ktests later.

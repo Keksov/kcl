@@ -680,7 +680,7 @@ Reading the table:
   caller's locale); 5.3 has no such bug and reads as before. Not under a
   readonly `LC_ALL` or one whose name setlocale rejects: there the prefix
   would print a message on every record, so the old read stays. A NUL
-  delimiter (`-0`) was never hit (kcl `docs/dev/read-audit`; `008_ReadLocale.sh`).
+  delimiter (`-0`) was never hit (kcl `docs/dev/archive/read-audit`; `008_ReadLocale.sh`).
 * **TPipe never times a producer out.** `-- cat`, `-- sleep 30`, `-- ssh host
   tail -f` block in `read` until the producer writes or exits. `timeout(1)` in
   the argv (`-- timeout 5 cmd`) is the tool; it exists on every target and ends

@@ -435,7 +435,7 @@ TIniFile._fill() {
 # Fork-free read with mapfile, which keeps a last line that has no final
 # newline. It is not `while read`: in a UTF-8 locale, bash 5.1 / 5.2 `read`
 # takes a lone lead byte and the LF after it as one character, so a Latin-1
-# line `name=Jos\xe9` swallowed the next line (kcl docs/dev/read-audit,
+# line `name=Jos\xe9` swallowed the next line (kcl docs/dev/archive/read-audit,
 # R0); mapfile is not hit. A NUL ends its line (`read` dropped it and kept
 # the rest). One trailing CR is stripped per line (Windows reality), through
 # a variable: in a compound assignment, MSYS / Cygwin bashes drop the CR of

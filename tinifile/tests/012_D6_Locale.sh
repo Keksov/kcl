@@ -77,7 +77,7 @@ printf '%s' \"\$RESULT\"
 U.delete" 2>&1)"
 [[ "$out" == "2" ]] && kt_test_pass "ASCII case is locale-independent" || kt_test_fail "got '$out'"
 
-# The read audit (kcl docs/dev/read-audit, R2): in a UTF-8 locale a bash
+# The read audit (kcl docs/dev/archive/read-audit, R2): in a UTF-8 locale a bash
 # 5.1 / 5.2 `read` took a lone lead byte (Latin-1 é = \xe9, or a cut \xc3)
 # and the LF after it as one character, so the next line vanished into the
 # value. The runner's LC_ALL=C.UTF-8 is the locale that showed it.

@@ -468,7 +468,7 @@ the L3.5-8 critic's should-fix items (the fd guard, builtins by name).
 | 007.set-e-producer | count | an inherited `set -e` ends the producer after one record: `lastRc` 1 recovered | contract | why a trap and not a trailing statement (measured: a `set -eu` caller lost the status that way) |
 | 007.open-failed | count | a process whose pipe could not be opened does not retry: plain form, `lastRc` 127, still no pipe | boundary | the "tried" flag |
 
-## 008_ReadLocale.sh — the read audit (kcl docs/dev/read-audit, R2 group 1) — 10 cases
+## 008_ReadLocale.sh — the read audit (kcl docs/dev/archive/read-audit, R2 group 1) — 10 cases
 
 On bash < 5.3 in a UTF-8 locale a `read` took a lone lead byte and the LF
 after it as one character and merged records; the sinks now read under an

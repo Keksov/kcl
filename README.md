@@ -203,7 +203,7 @@ A unit that deliberately needs byte semantics (a lexer, a byte-exact file
 reader) pins `LC_ALL=C` **locally**, around the smallest possible region.
 
 **A `read` of arbitrary text runs in the C locale.** In a UTF-8 locale, bash's
-`read` has two bugs (the read audit, `docs/dev/read-audit/PLAN.md`):
+`read` has two bugs (the read audit, `docs/dev/archive/read-audit/PLAN.md`):
 
 1. Every bash 5.1 / 5.2 takes a lone UTF-8 lead byte and the delimiter after
    it as one character, so the line runs on into the next. A Latin-1 `é`
