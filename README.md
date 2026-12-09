@@ -202,6 +202,38 @@ fi
 A unit that deliberately needs byte semantics (a lexer, a byte-exact file
 reader) pins `LC_ALL=C` **locally**, around the smallest possible region.
 
+**A `read` of arbitrary text runs in the C locale.** In a UTF-8 locale, bash's
+`read` has two bugs (the read audit, `docs/dev/read-audit/PLAN.md`):
+
+1. Every bash 5.1 / 5.2 takes a lone UTF-8 lead byte and the delimiter after
+   it as one character, so the line runs on into the next. A Latin-1 `é`
+   (`\xe9`) is such a byte. This hits `read` with an LF or another printable
+   delimiter, timed or not. It does not hit:
+   - `-d ''`;
+   - `-N`;
+   - a read that ends at EOF;
+   - IFS word splits;
+   - `mapfile` with any delimiter.
+2. On every bash, a timed `read` that times out inside a multibyte character
+   loses the bytes after its first.
+
+The fix for both is an `LC_ALL=C` prefix on the `read`, or a
+`local LC_ALL=C` in a function that runs no caller code. The bytes delivered
+are the same as before, but `-n` / `-N` then count bytes. A line cap meant
+in characters keeps a slack of 2 on a partial line and makes an exact check
+on the whole line (`fv.serve._take`). Where a callback runs inside the read
+loop, use the prefix, so the callback keeps the caller's locale. Use
+`mapfile` where it fits; it needs neither.
+
+`tests/016_ReadLocale.sh` checks every `read` in the unit files. A read
+passes when one of these holds:
+- it has the prefix;
+- its function pins `local LC_ALL=C`;
+- it is untimed and reads with `-d ''` or `-N`;
+- it is a `-t 0` probe;
+- its function is on the test's `ALLOW` list, with the reason (an ASCII
+  source, a caller that pins C, a value never used).
+
 ### 1.7 Output arrays
 
 A member that returns a sequence takes the **name** of a caller array and writes
@@ -484,6 +516,9 @@ keep their own concerns and totals:
   census of file-scope `X.name` functions against the classes, the unit name
   and the row's namespaces, the lint, `--optional` only with its flag, every
   cross-unit reference inside the `kk.uses` closure, rows ↔ stubs.
+* `016_ReadLocale.sh` — the §1.6 read rule. Every `read` in a unit file is in
+  the C locale, untimed with `-d ''`/`-N`, a `-t 0` probe, or in a function on
+  its `ALLOW` list with the reason. A stale `ALLOW` entry fails too.
 * `NNN_<UNIT>.sh` — one runtime stub per row (101–107, 201–204, 301–305,
   401–408, 501–505: the migration groups; 601–611 the dotted `fv.*` units,
   whose `UNIT.*` functions the censuses count as the unit's own — kk.unit

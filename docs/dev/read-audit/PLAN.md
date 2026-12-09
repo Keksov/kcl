@@ -1,6 +1,6 @@
 # kcl read audit: two bash `read` bugs in a UTF-8 locale
 
-Status: R0, R1, R2 done (groups 1 tpipe, 2 tinifile, 3 fv.dlg gauge), 2026-12-10; R3 (README rule + lint) next.
+Status: R0–R3 done, 2026-12-10; the tpipe bench on CI (old vs new kcl) running, then R4 (close).
 
 ## 1. The bugs
 
@@ -313,3 +313,22 @@ the four records came back as one. Results:
 - the tpipe suite passes 249/249 on Git-bash 5.3 and on Cygwin 5.2,
   005_Bench gates included;
 - kcl/tests passes 530/530.
+
+### R3, guard (2026-12-10)
+
+- kcl README §1.6 has the rule: a `read` of arbitrary text runs in the C
+  locale. It explains the two bugs, the fix, and the slack rule for a line
+  cap in characters, and recommends mapfile where it fits.
+- `tests/016_ReadLocale.sh` is the lint. It finds every `read` command in
+  the unit files and passes it when one of these holds:
+  - P: an `LC_ALL=C` prefix;
+  - L: the function pins `local LC_ALL=C`;
+  - N: untimed with `-d ''` or `-N`;
+  - Z: a `-t 0` probe;
+  - A: the function is on the `ALLOW` list (39 entries, each with its
+    reason from R1_TABLE).
+- A stale `ALLOW` entry fails too. The pattern is checked against its own
+  samples.
+- Proved by a planted `while IFS= read -r l` in tstopwatch: one failure
+  naming the file, the line and the function.
+- Current result: 3/3.
