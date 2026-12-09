@@ -710,7 +710,10 @@ fv_read() {                                # EV = the next event's fields
     for i in "${!EV[@]}"; do [[ ${EV[i]} == *\\* ]] && fv_unesc "${EV[i]}" && EV[i]=$REPLY; done
     return 0
 }
-BV=('' 'a b' $'\t' $'\n' '\' 'C:\data' '\-' '&' 'x\ty' $'a\rb' '%s%n' 'é€' ' lead' 'trail ' '-' '#hash' '\\t' $'\t\t' '$(touch PWNED)')
+# (the CR value is built outside the ( ): MSYS / Cygwin bashes drop the CR of a literal
+# $'\r' inside a compound assignment, so $'a\rb' there was ab, fv ledger RA-2)
+CR=$'\r'
+BV=('' 'a b' $'\t' $'\n' '\' 'C:\data' '\-' '&' 'x\ty' "a${CR}b" '%s%n' 'é€' ' lead' 'trail ' '-' '#hash' '\\t' $'\t\t' '$(touch PWNED)')
 exec {cfd}> "$TMP/bash.cmds"
 FV=(-1 "$cfd")
 for v in "${BV[@]}"; do fv_send sync "$v"; done
@@ -721,6 +724,7 @@ fv.serve._feed 0 < "$TMP/bash.cmds" > "$TMP/bash.ev"
 exec {efd}< "$TMP/bash.ev"
 FV=("$efd" -1)
 bad='' i=0
+(( ${#BV[9]} == 3 )) || bad+=" [BV[9] lost its CR: ${#BV[9]} characters]"
 while fv_read; do
     if (( i < ${#BV[@]} )); then
         [[ ${#EV[@]} == 2 && ${EV[0]} == sync && ${EV[1]} == "${BV[i]}" ]] || { printf -v q '%q' "${BV[i]}"; bad+=" $q:[${EV[*]}]"; }

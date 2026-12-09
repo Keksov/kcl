@@ -327,7 +327,10 @@ source "$EX/fvclient.sh"
 # the server through a wrapper: under timeout (120 s), its stderr to sh.err
 printf 'exec %s %q %q "$@" 2>> %q\n' "${TO[*]:+${TO[*]} 120}" "$BASH" "$CMD" "$TMP/sh.err" > "$TMP/fvs.sh"
 FVSERVE=$TMP/fvs.sh FVSERVE_BASH=$BASH
-BV=('' 'a b' $'\t' $'\n' '\' 'C:\data' '\-' '&' 'x\ty' $'a\rb' '%s%n' 'é€' ' lead' 'trail ' '-' '#hash' '\\t' $'\t\t' '$(touch PWNED)')
+# (the CR value is built outside the ( ): MSYS / Cygwin bashes drop the CR of a literal
+# $'\r' inside a compound assignment, so $'a\rb' there was ab, fv ledger RA-2)
+CR=$'\r'
+BV=('' 'a b' $'\t' $'\n' '\' 'C:\data' '\-' '&' 'x\ty' "a${CR}b" '%s%n' 'é€' ' lead' 'trail ' '-' '#hash' '\\t' $'\t\t' '$(touch PWNED)')
 # invalid UTF-8 (fvclient.sh reads bytes): a lead byte last in the line (bash 5.1 / 5.2's
 # UTF-8 read ran two events together), before a backslash, a lone 0xff
 BV+=($'\303' $'a\342\202' $'\363\\' $'\377x')
@@ -335,6 +338,7 @@ BV+=($'\303' $'a\342\202' $'\363\\' $'\377x')
 same() { local LC_ALL=C; [[ $1 == "$2" ]]; }
 : > "$TMP/sh.err"
 bad=''
+(( ${#BV[9]} == 3 )) || bad+=" [BV[9] lost its CR: ${#BV[9]} characters]"
 if fv_start --fv-headless; then
     [[ ${FV_HELLO[*]} == 'hello fvserve 1 80 24' ]] || bad+=" hello:[${FV_HELLO[*]}]"
     fv_send dialog d '' '' 40 10 Login
