@@ -1,6 +1,6 @@
 # kcl read audit: two bash `read` bugs in a UTF-8 locale
 
-Status: R0 in progress, 2026-12-10 (plan of 2026-12-09; owner decisions in §5).
+Status: R0 done, R1 next, 2026-12-10 (plan of 2026-12-09; owner decisions in §5).
 
 ## 1. The bugs
 
@@ -56,18 +56,18 @@ Classes:
 
 | Site | Form | Source | Class |
 |---|---|---|---|
-| tpipe.sh:1422, 1498, 1531, 1561 (each and the other sinks) | `read -d DELIM` loop | command output | **B** |
-| tpipe.sh:1473 | `mapfile -d DELIM` | command output | ? (mapfile) |
+| tpipe.sh:1422, 1498, 1531, 1561 (each and the other sinks) | `read -d DELIM` loop | command output | **B** (DELIM LF or printable; NUL is not hit) |
+| tpipe.sh:1473 | `mapfile -d DELIM` | command output | A (R0: mapfile is not hit) |
 | tinifile.sh:443 `_load` | `read` loop | user ini file | **B** |
 | tsed.sh:653 | `read` of line 1 | user sed script | **B** (low: the `#n` check only) |
-| tfile.sh:155, 1015 | `read -d ''` whole file (5.1/5.2 path) | user file | ? (lead byte at EOF) |
-| tfile.sh:992 readAllLines fallback | `mapfile -t` | user file | ? (mapfile) |
+| tfile.sh:155, 1015 | `read -d ''` whole file (5.1/5.2 path) | user file | A (R0: `-d ''` and EOF are not hit) |
+| tfile.sh:992 readAllLines fallback | `mapfile -t` | user file | A (R0: mapfile is not hit) |
 | tfile.sh:204 fast path | `read -N max`, Cygwin/MSYS2 5.3 only | user file | A (5.3, untimed) |
 | tfile.sh:239 | `read -N 4096` under `local LC_ALL=C` | user file | A |
 | fv.dlg.sh:1709 (gauge, line mode) | timed `read` | stdin | **C** if the locale is the caller's |
 | fv.dlg.sh:1761, 1769 (gauge, split mode) | timed `read -d '' -n` | stdin | **C** if the locale is the caller's |
-| fv.dlg.sh:982 | `read -N 65536` copy of its own temp file | own output | ? (untimed `-N`) |
-| fv.dlg.sh:549, 599 | `read -a`, `mapfile -d ' '` on a here-string | dialog text | ? (lead byte before the here-string LF) |
+| fv.dlg.sh:982 | `read -N 65536` copy of its own temp file | own output | A (R0: untimed `-N` is not hit) |
+| fv.dlg.sh:549, 599 | `read -a`, `mapfile -d ' '` on a here-string | dialog text | A (R0: the here-string LF, mapfile and IFS splits are not hit) |
 | fv.dlg.sh:655, 663 `_wcutIn` | `read -N W` | dialog text | **D** (W characters by design; untimed, no delimiter) |
 | fv.dlg.sh:1945–1966 | split reads under `local LC_ALL=C` | file | A |
 | fv.dlg.sh:404, 926, 2295 | own strings, own temp file, a drain | own | A |
@@ -184,4 +184,34 @@ So far, then:
 - The `here` row only covers the here-string's own trailing LF. A
   multi-line here-string read line by line is the plain form.
 
-The CI run gives the full matrix.
+### R0, CI matrix (run 48405723895, kbool 8f9ab47, 15 rows)
+
+The result is the same on every row of the same bash line, whatever the
+runtime (glibc, musl, Cygwin, MSYS2, Git-bash, FreeBSD, macOS).
+
+| bash | Rows | lead-LF | mid-char (e2 82 \| ac) |
+|---|---|---|---|
+| 5.1.16 | alpine 5.1, ubuntu 22.04 | plain, n, t, dcomma MERGED; the rest ok | tline, tn, tn1, tN LOST |
+| 5.2.21 / 5.2.37 | alpine 5.2, debian 13, ubuntu 24.04, cygwin | the same as 5.1 | the same |
+| 5.3.9 / 5.3.15 / 5.3.20 | alpine 5.3, fedora 44, ubuntu host, freebsd ×2, macos ×2, git-bash, msys2 | all ok | the same |
+
+On every bash, the untimed read and the LC_ALL=C control are ok in both lines.
+A pause after one byte (e2 | 82 ac) is ok in every form.
+
+A local check on Git-bash 5.3.15 and Cygwin 5.2.21, with a lead byte before a
+space or a comma inside a line, finds no fault in any of these:
+- `mapfile -d ' '`;
+- `read -a` and `read x y` word splits;
+- `IFS=, read -a`;
+- the word split of an unquoted variable.
+
+Bug 1 is about where `read` stops, not about IFS splitting.
+
+**Conclusions:**
+1. Bug 1 hits only `read` whose delimiter is LF or another printable byte
+   (`-d ,`), on bash 5.1 and 5.2. Not hit: `-d ''`, mapfile with any
+   delimiter, `-N`, a read that ends at EOF, and IFS splits.
+2. Bug 2 hits every timed read of multibyte text on every bash. The fix is
+   the C locale, or no timeout.
+3. In §3, every "?" row is now A. tpipe's sinks are B when the delimiter is
+   LF or printable; with `-d ''` (NUL records) they are not hit.
