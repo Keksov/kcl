@@ -46,6 +46,12 @@ try {
 } finally {
     [ConProbe]::Detach()
     foreach ($lp in $loadP) { if (Get-Process -Id $lp.Id -ErrorAction SilentlyContinue) { Stop-Process -Id $lp.Id -Force } }
+    # the conhost's client tree first (Git's bash.exe wrapper -> usr/bin/bash): a stopped conhost
+    # alone left raw.sh running without its console (2026-12-09)
+    foreach ($c in @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$hostPid")) {
+        foreach ($g in @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($c.ProcessId)")) { Stop-Process -Id $g.ProcessId -Force -ErrorAction SilentlyContinue }
+        Stop-Process -Id $c.ProcessId -Force -ErrorAction SilentlyContinue
+    }
     if (Get-Process -Id $hostPid -ErrorAction SilentlyContinue) { Stop-Process -Id $hostPid -Force; "stopped conhost $hostPid" }
 }
 $sent | Set-Content (Join-Path $out 'sent.txt')
