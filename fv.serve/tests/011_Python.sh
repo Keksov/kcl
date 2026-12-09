@@ -2,7 +2,7 @@
 # 011_Python.sh - the clients in kcl/fv.serve/examples (P5_DESIGN.md §1.6,
 # §1.7, §5.4 R-FLOW, Q8, Q9; §8 row 011; stage 5c-1), headless only:
 #   * fvclient.py, where a python 3.8+ runs (python3, else python: a version
-#     check written to a file and run as `python -I check.py`, never -c or
+#     check written to a file and run as `python -I pycheck.py`, never -c or
 #     stdin; none → every python row `SKIP: ENV: no python 3.8+`). Native
 #     Windows python gets Windows paths (cygpath -w). One script, a line per
 #     row: the hello and the size; round trips of awkward values (sync, get);
@@ -34,16 +34,10 @@ TO=()
 if kt_need_timeout; then TO=("$KT_TIMEOUT" -k 5); fi
 
 # ---- the python side ----
-PY='' PYNT=''
-printf 'import os, sys\nprint("ok", os.name) if sys.version_info >= (3, 8) else print("old")\n' > "$TMP/check.py"
-for p in python3 python; do
-    type -P "$p" >/dev/null 2>&1 || continue
-    r=$(cd "$TMP" && "${TO[@]}" ${TO:+30} "$p" -I check.py 2>/dev/null) || continue
-    r=${r%$'\r'}
-    if [[ $r == 'ok '* ]]; then PY=$p; [[ $r == 'ok nt' ]] && PYNT=1; break; fi
-done
-# path P -> REPLY: P as this python takes it
-path() { if [[ -n $PYNT ]]; then REPLY=$(cygpath -w "$1"); else REPLY=$1; fi; }
+# (the finder: fvsv_python, shared with 010 and 013)
+fvsv_python || :
+PY=$FVSV_PY
+path() { fvsv_pypath "$1"; }
 
 cat > "$TMP/fake.sh" <<'EOF'
 # a stand-in server: bad (a line with a bad escape between good ones), term

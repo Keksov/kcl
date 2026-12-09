@@ -66,6 +66,18 @@
 # fva's scripted event source (fva_events) also sets fv.keyboard's
 # FV_KEY_EOF when it ends, as the driver does: the hook checks that flag.
 
+#
+# The python clients (5c, 010 / 011 / 013):
+#   fvsv_python           FVSV_PY = a python 3.8+ (python3, else python: a
+#                         version check written to a file and run as
+#                         `python -I pycheck.py`, never -c or stdin; 30 s
+#                         under timeout), FVSV_PYNT=1 for a native Windows
+#                         python (os.name nt); rc 1 and FVSV_PY '' when none.
+#                         FVSV_PYTHON (the names tried, default
+#                         `python3 python`; `none`: none) for a check by hand
+#   fvsv_pypath P         REPLY = the path P as FVSV_PY takes it (cygpath -w
+#                         for a native Windows python)
+
 FVSV_TESTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$FVSV_TESTS_DIR/../../fv.app/tests/fva_testlib.sh"
 __fvsv_src=$(declare -f fva_src)
@@ -92,6 +104,24 @@ fvsv_init() {
     t=$(trap -p EXIT)
     eval "set -- $t"
     trap "fvw_errcheck; ${3-}" EXIT
+}
+
+fvsv_python() {
+    local p r to=()
+    FVSV_PY='' FVSV_PYNT=''
+    if kt_need_timeout; then to=("$KT_TIMEOUT" -k 5 30); fi
+    printf 'import os, sys\nprint("ok", os.name) if sys.version_info >= (3, 8) else print("old")\n' > "$FVW_TMP/pycheck.py"
+    for p in ${FVSV_PYTHON:-python3 python}; do
+        type -P "$p" >/dev/null 2>&1 || continue
+        r=$(cd "$FVW_TMP" && "${to[@]}" "$p" -I pycheck.py 2>/dev/null) || continue
+        r=${r%$'\r'}
+        if [[ $r == 'ok '* ]]; then FVSV_PY=$p; [[ $r == 'ok nt' ]] && FVSV_PYNT=1; return 0; fi
+    done
+    return 1
+}
+
+fvsv_pypath() {
+    if [[ -n $FVSV_PYNT ]]; then REPLY=$(cygpath -w "$1"); else REPLY=$1; fi
 }
 
 fvsv_runf() {

@@ -7,7 +7,7 @@ stdout, the UI on the terminal — so that a program in any language (a
 bash script, python) can drive Free Vision's dialogs. The command is
 `bin/fvserve`.
 
-**Status: P5 stage 5c-1** — the wire (below), the id table, the number
+**Status: P5 stage 5c-2** — the wire (below), the id table, the number
 guard, `hello` / `sync` / `quit`, the event loop (`fv.serve.main`,
 "The loop" below), the commands that build views ("The views" below),
 the events with the injected input ("The events" below), modal views
@@ -15,8 +15,9 @@ the events with the injected input ("The events" below), modal views
 below), the status line and the menu bar ("The status line and the
 menu bar" below), the command `bin/fvserve` ("The command" below) and
 the session's lifetime ("The lifetime" below: a failed write, the
-signals, Ctrl+C, the stderr buffer, `resize`) and the client helpers for
-bash and python ("Clients" below). The unit loads `fv.dlg` (and with it `fv.app`,
+signals, Ctrl+C, the stderr buffer, `resize`), the client helpers for
+bash and python ("Clients" below) and the example form in both
+("Examples" below). The unit loads `fv.dlg` (and with it `fv.app`,
 `fv.dialogs`).
 
 ## The wire
@@ -564,6 +565,54 @@ a batch passes `FV_BATCH_MAX`, 16 384 bytes). A write-only client:
 `fvserve < cmds > /dev/null`. Test 011 shows the hang (a naive client, a
 10 s watchdog) and both helpers passing the same burst.
 
+## Examples
+
+`examples/form.sh` (on `fvclient.sh`) and `examples/form.py` (on
+`fvclient.py`) build the same "new user" form (P5_DESIGN.md §10.2, Q8):
+a name, a password (`input … password`), a role (`radio`: User / Admin /
+Guest), a check box ("Send a welcome mail"), OK (`default`) / Cancel.
+
+```
+bash examples/form.sh            python3 examples/form.py
+  → user=bob role=admin mail=yes password=6 chars     (status 0)
+  → cancelled                                         (Cancel / Esc: status 1)
+```
+
+* The form runs by `exec`; the client checks the answer itself: OK with an
+  empty name shows a `dlg` message box, then `focus name` and `exec` again
+  (the dialog stays alive after its `result`); at the end it is `close`d.
+  The password itself is never printed, only its length.
+* The server's failure: a line on stderr and its status (255: no terminal
+  for the UI, or a bad option; 2 when there is no status above 1 to give;
+  python: 255 for `FvNoTerminal`, else 2).
+* Extra arguments go to `fvserve` (`--fv-headless`, `--fv-size WxH`);
+  `FVSERVE` / `FVSERVE_BASH` as for the helpers (default kbool's
+  `bin/fvserve` next to the example).
+* **Where `form.py` gets a terminal**: Linux, macOS, MSYS2's or Cygwin's
+  python3 on their own terminals; native Windows python in Windows Terminal
+  or conhost, not under mintty (Git-bash's window): use MSYS2's python3
+  there. Elsewhere `FvNoTerminal` says so (owner check L1, §3.2).
+* **The test hook** (a real form needs none): `FVFORM_SCRIPT` names a file
+  of command lines as on the wire (TAB between fields), one block per
+  `exec` / `dlg`, blocks split by an empty line; each block is sent right
+  after its `exec` / `dlg` — the keys a user would type, for
+  `--fv-headless` runs (test 013):
+
+  ```
+  press⇥kbEnter                 (exec 1: OK with the name empty)
+
+  press⇥kbEnter                 (the message box)
+
+  type⇥bob                      (exec 2)
+  press⇥kbTab
+  type⇥s3cret
+  press⇥kbTab⇥kbDown⇥kbTab
+  type⇥␣                        (␣ a blank: the check box on)
+  press⇥kbEnter
+  ```
+
+  → `user=bob role=admin mail=yes password=6 chars`.
+
 ## Tests
 
 `tests/001_Contract.sh` (the kcl contract, fork-free, the safety scan, the
@@ -607,11 +656,17 @@ settle of a resize; `--fv-ctrl-c`; on a pty: the stderr buffer, the net
 and SIGTERM with the buffer replayed, Ctrl+C both ways, a bash caller's
 INT trap back after key mode), `tests/010_Pty.sh` (on a pty: a coprocess
 client, keys typed, events read, the client SIGKILLed → the server gone
-and the terminal restored, no process left; the python half is still a
-SKIP row), `tests/011_Python.sh` (the clients of "Clients": fvclient.py
-where a python 3.8+ runs — round trips, invalid UTF-8, bad escapes,
-`TERM`, `FvNoTerminal`, `wait()`, the R-FLOW deadlock of a naive client
-and the threaded client passing it; else SKIP: ENV —, and fvclient.sh on
-every row).
+and the terminal restored, no process left; the same four rows through
+fvclient.py where a python 3.8+ runs that is not a native Windows one —
+MSYS2's python3 runs them —, else SKIP: ENV), `tests/011_Python.sh` (the
+clients of "Clients": fvclient.py where a python 3.8+ runs — round trips,
+invalid UTF-8, bad escapes, `TERM`, `FvNoTerminal`, `wait()`, the R-FLOW
+deadlock of a naive client and the threaded client passing it; else SKIP:
+ENV —, and fvclient.sh on every row), `tests/013_Example.sh` ("Examples":
+form.sh and form.py headless through `FVFORM_SCRIPT` — an empty name, the
+message box, the name typed, OK: the exact line, status 0; Cancel and Esc:
+`cancelled`, status 1; the role, check box and password length in the
+line; no terminal: 255; the bash and python outputs identical; the python
+rows SKIP: ENV without a python 3.8+).
 The pty rows need util-linux script(1) (MSYS2, Cygwin, Linux; SKIP
 elsewhere); `FVSV_PTY_DIR` keeps the pty cases' folders for a look.

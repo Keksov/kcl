@@ -835,7 +835,7 @@ within fvdlg's (≤ 0.3 s through the image on CI Linux).
 | 007_Loop | 5a-2 | the poll: partial lines across polls (`more` set), a 1000-line flood (keys still served between slices), the adaptive timeout's switch (a clock hook, as fv.drivers' `__FV_DR_NOW`), the loop detection's unit cases (§4.5) |
 | 008_Menus | 5b-3 | `status`, `menubar` → `command` events (with Q3 (b)); `menubar` while a menu is open → `blocked` |
 | 009_Guards | 5b-4 | `bin/fvserve`: the 3.2 prologue, stdin / stdout a terminal refused before the load (a pty in 010), no terminal, `--in` / `--out` with FIFOs (F-P5-3) and `&N` |
-| 010_Pty | 5b-5 | script(1) (util-linux; BSD `script` → SKIP ENV, as fvv_pty): a coprocess client, keys typed, events read, `stty -g` equal, one `?1049h` / `?1049l`, the client SIGKILLed → restored within 2 s, no survivor (pids recorded); latency logged; where python3 exists, the same through `fvclient.py` (M4's matrix) |
+| 010_Pty | 5b-5 | script(1) (util-linux; BSD `script` → SKIP ENV, as fvv_pty): a coprocess client, keys typed, events read, `stty -g` equal, one `?1049h` / `?1049l`, the client SIGKILLed → restored within 2 s, no survivor (pids recorded); latency logged; where python3 exists, the same through `fvclient.py` (M4's matrix; 5c-2: four rows, the client a python 3.8+ exec'd in the pty; a native Windows python `os.name == nt` cannot reach the pty: SKIP ENV — MSYS2's python3 runs them) |
 | 011_Python | 5c-1 | the python client (§8.2): the round trips, invalid UTF-8 kept (surrogateescape), bad escapes → `ValueError`; **the deadlock case** (H4): the naive burst under a 10 s watchdog (the server killed, "deadlock as documented"), the threaded client's burst passes; the "no terminal" error of Q8 (the server's 255 before `hello`) |
 | 012_Budget | 5a-2 / 5b-1 | §9.1's counts |
 | 013_Example | 5c-2 | the examples run headless (§10) |
@@ -863,7 +863,7 @@ before each row's gate — ci.yml's ubuntu host, macOS, FreeBSD, Git-bash and MS
 first CI run's lines.) **How 011 skips**: it looks for `python3`, then `python`, writes a version check to
 a file and runs `python -I check.py` (3.8 or later; never `-c`), and on failure records every case as
 `kt_test_pass "SKIP: ENV: no python 3.8+"` (fvv_skip's form), so the row stays green and the log says
-why.
+why. (5c-2: the finder is `fvsv_python` in `fvserve_testlib.sh`, shared by 010, 011 and 013; `FVSV_PYTHON=none` shows the SKIP path by hand.)
 
 ### 8.3 Locally
 
@@ -928,7 +928,7 @@ check box, OK / Cancel — with `exec`, validate in the client (an empty name �
 then `exec` again: an `exec` that ends leaves the dialog alive, P5-8), and print the result; the
 form is `close`d at the end. Both run headless (`--fv-headless` + a scripted `press` / `type`
 prelude) for test 013; the python one SKIPs like 011. `form.py`'s header says where it reaches a
-terminal (§3.2's table, after L1). The two-panel viewer stays in P6.
+terminal (§3.2's table, after L1). The two-panel viewer stays in P6. (5c-2: the prelude is one hook both examples share, `FVFORM_SCRIPT` — a file of wire lines, one block per `exec` / `dlg`, sent right after it; the output line is `user=NAME role=ROLE mail=yes|no password=N chars`, status 0, `cancelled` status 1; the server's failure its status, 255 for no terminal.)
 
 ### 10.3 Stage split (Stage 1), in order
 
