@@ -325,7 +325,7 @@ the four records came back as one. Results:
   - L: the function pins `local LC_ALL=C`;
   - N: untimed with `-d ''` or `-N`;
   - Z: a `-t 0` probe;
-  - A: the function is on the `ALLOW` list (39 entries, each with its
+  - A: the function is on the `ALLOW` list (38 entries, each with its
     reason from R1_TABLE).
 - A stale `ALLOW` entry fails too. The pattern is checked against its own
   samples.
