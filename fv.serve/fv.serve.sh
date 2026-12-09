@@ -256,10 +256,13 @@ fv.serve._hello() { __FVS_SZ="$FV_SCREEN_W $FV_SCREEN_H" __FVS_HELLO=1; fv.serve
 # "\n" = a line over the cap, discarded). rc 0 a line; 1 the end of input
 # (nothing more); 2 TIMEOUT ran out with the line incomplete (kept in PART:
 # every byte read so far, on both paths below, so a caller may take again —
-# fv.serve._poll does, D45). Every read is `-n CAP + 1 - ${#PART}`
+# fv.serve._poll does, D45). Every read is `-n CAP + 3 - ${#PART}`
 # characters (M1): a read that fills it found no LF within the cap, so the
-# line is discarded up to its LF (bash < 5.3 reads bytes untimed, with a
-# SLACK of 2 and the whole line checked: fv.serve._readb). A
+# line is discarded up to its LF. SLACK: PART alone is discarded only past
+# CAP + 2 and a whole line is checked against CAP. A read that ends inside
+# a character (a timeout; bash < 5.3's untimed read in bytes,
+# fv.serve._readb) leaves its 2 or 3 bytes in PART, which ${#PART} counts
+# as 2 or 3 characters: a line at the cap was refused under load (CI). A
 # last line without LF before the end of input is a line. TIMEOUT 0 (`read
 # -t 0` reads nothing): rc 2 at once when nothing waits, else the read waits
 # 0.01 s.
@@ -278,7 +281,7 @@ fv.serve._hello() { __FVS_SZ="$FV_SCREEN_W $FV_SCREEN_H" __FVS_HELLO=1; fv.serve
 # TIMEOUT 0's check); EOF is set with BUF empty (an end of input is read
 # twice then: a pipe or a socket gives it again; a terminal wants a second
 # ^D). The split read waits its
-# TIMEOUT unless 4096 characters come: on 5.1 / 5.2 a timed read costs its
+# TIMEOUT unless 4096 bytes come: on 5.1 / 5.2 a timed read costs its
 # timeout. Everything but a regular file is read so (a pipe, a FIFO, a
 # socket, a terminal: where a read waits for a writer and the timeout
 # fires while the line comes; not `-p || -S || -t`: a named FIFO's
@@ -288,7 +291,7 @@ fv.serve._hello() { __FVS_SZ="$FV_SCREEN_W $FV_SCREEN_H" __FVS_HELLO=1; fv.serve
 # untimed on every bash: a regular file never blocks, and a timed read of
 # it could still lose its LF on 5.1 / 5.2 (TIMEOUT 0 reads with 0.01 s).
 fv.serve._take() {
-    local __fvs_l __fvs_rc __fvs_n __fvs_f __fvs_s
+    local __fvs_l __fvs_rc __fvs_n __fvs_f
     local -a __fvs_t=()
     if [[ -n $__FVS_BUF ]] && fv.serve._cut; then return 0; fi
     if (( __FVS_EOF )); then return 1; fi
@@ -302,34 +305,30 @@ fv.serve._take() {
     if (( __FVS_NSPLIT && ${#__fvs_t[@]} )) && [[ ! -f /dev/fd/$1 ]]; then
         while :; do
             __fvs_rc=0
-            IFS= read -r "${__fvs_t[@]}" -d '' -n 4096 -u "$1" __FVS_BUF || __fvs_rc=$?
+            LC_ALL=C IFS= read -r "${__fvs_t[@]}" -d '' -n 4096 -u "$1" __FVS_BUF || __fvs_rc=$?
             if fv.serve._cut; then return 0; fi
             if (( __fvs_rc > 128 )); then return 2; fi
             if (( ! __fvs_rc )); then continue; fi
             __FVS_EOF=1
             if (( __FVS_DISC )); then __FVS_DISC=0 REPLY=$'\n'; return 0; fi
             if [[ -z $__FVS_PART ]]; then return 1; fi
+            if (( ${#__FVS_PART} > __FVS_CAP )); then __FVS_PART='' REPLY=$'\n'; return 0; fi
             REPLY=$__FVS_PART __FVS_PART=''
             return 0
         done
     fi
     if (( ${#__fvs_t[@]} )) && [[ -f /dev/fd/$1 ]]; then __fvs_t=(); fi
-    __fvs_s=$(( __FVS_NSPLIT * 2 ))
     while :; do
-        __fvs_n=$(( __FVS_CAP + 1 + __fvs_s - ${#__FVS_PART} )) __fvs_l='' __fvs_rc=0
-        if (( __FVS_NSPLIT )); then fv.serve._readb "$1"
-        else
-            IFS= read -r "${__fvs_t[@]}" -n "$__fvs_n" -u "$1" __fvs_l || __fvs_rc=$?
-            __fvs_f=$(( ${#__fvs_l} == __fvs_n ))
-        fi
+        __fvs_n=$(( __FVS_CAP + 3 - ${#__FVS_PART} )) __fvs_l='' __fvs_rc=0
+        fv.serve._readb "$1"
         if (( __fvs_f && ! __FVS_DISC )); then
             # (N read, no LF yet: PART keeps them; over the cap (+ SLACK):
             # discarded up to the LF)
             __FVS_PART+=$__fvs_l
-            if (( ${#__FVS_PART} > __FVS_CAP + __fvs_s )); then __FVS_DISC=1 __FVS_PART=''; fi
+            if (( ${#__FVS_PART} > __FVS_CAP + 2 )); then __FVS_DISC=1 __FVS_PART=''; fi
         fi
         if (( __fvs_rc > 128 )); then
-            # (all N characters and a timeout: bash 5.1 / 5.2, see above)
+            # (all N bytes and a timeout: bash 5.1 / 5.2, see above)
             if (( ! __fvs_f && ! __FVS_DISC )); then __FVS_PART+=$__fvs_l; fi
             return 2
         fi
@@ -338,31 +337,31 @@ fv.serve._take() {
         __fvs_l=$__FVS_PART$__fvs_l __FVS_PART=''
         if (( __FVS_DISC )); then __FVS_DISC=0 REPLY=$'\n'; return 0; fi
         if (( __fvs_rc )) && [[ -z $__fvs_l ]]; then return 1; fi
-        if (( __fvs_s && ${#__fvs_l} > __FVS_CAP )); then REPLY=$'\n'; return 0; fi
+        if (( ${#__fvs_l} > __FVS_CAP )); then REPLY=$'\n'; return 0; fi
         REPLY=$__fvs_l
         return 0
     done
 }
 
-# fv.serve._readb FD — bash < 5.3's untimed read for fv.serve._take: up to N
-# (__fvs_n) bytes in the C locale into __fvs_l, rc in __fvs_rc, __fvs_f 1 =
-# all N (no LF yet). In UTF-8, bash 5.1 / 5.2's `read -n` takes the bytes
-# after a lead byte into its character until one cannot continue it — the
-# LF too, unchecked: `sync<TAB>\303<LF>sync...` reads on as one line (5.3 is
-# fine; probed on Cygwin 5.2.21). In C a byte is a character. The cap still
-# counts characters (the caller's locale): a read in bytes may end inside a
-# character, whose 2 or 3 bytes ${#PART} counts as 2 or 3 — so a full read
-# discards only past CAP + 2 (SLACK, __fvs_s) and the whole line is checked
-# against CAP when its LF comes.
+# fv.serve._readb FD — fv.serve._take's line read: up to N (__fvs_n) bytes,
+# timed by __fvs_t, in the C locale into __fvs_l, rc in __fvs_rc, __fvs_f 1
+# = all N (no LF yet). Every read of fv.serve._take is in C (the split read
+# too): in UTF-8 bash's `read` decodes characters and (a) on 5.1 / 5.2 takes
+# the bytes after a lone lead byte into its character until one cannot
+# continue it — the LF too: `sync<TAB>\303<LF>sync...` reads on as one line
+# (every 5.1 / 5.2 on CI: .github/ci/readprobe.sh); (b) a timed read that
+# times out inside a character loses the bytes after its first (5.3 too:
+# e2 82, a pause, ac read as e2 ac). In C a byte is a character; the cap
+# still counts characters (the caller's locale): SLACK, fv.serve._take's note.
 fv.serve._readb() {
     local LC_ALL=C
-    IFS= read -r -n "$__fvs_n" -u "$1" __fvs_l || __fvs_rc=$?
+    IFS= read -r "${__fvs_t[@]}" -n "$__fvs_n" -u "$1" __fvs_l || __fvs_rc=$?
     __fvs_f=$(( ${#__fvs_l} == __fvs_n ))
 }
 
 # fv.serve._cut — BUF (a split read's text) cut at its first LF: the line,
 # PART before it, in REPLY ("\n" when it is over the cap or DISC was on: DISC
-# ends), the rest left in BUF, rc 0. No LF: BUF joins PART (over the cap:
+# ends), the rest left in BUF, rc 0. No LF: BUF joins PART (past CAP + 2:
 # DISC, PART emptied) or the discard, BUF emptied, rc 1. The cap counts in
 # the caller's locale (characters), the cut is fv.serve._lf's.
 fv.serve._cut() {
@@ -374,7 +373,7 @@ fv.serve._cut() {
     fi
     if (( ! __FVS_DISC )); then __FVS_PART+=$__FVS_BUF; fi
     __FVS_BUF=''
-    if (( ${#__FVS_PART} > __FVS_CAP )); then __FVS_DISC=1 __FVS_PART=''; fi
+    if (( ${#__FVS_PART} > __FVS_CAP + 2 )); then __FVS_DISC=1 __FVS_PART=''; fi
     return 1
 }
 

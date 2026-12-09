@@ -265,7 +265,7 @@ NSL='0 1'
 if (( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 503 )); then NSL=1; fi
 for ns in $NSL; do
     __FVS_NSPLIT=$ns
-    kt_test_start "CAP=100, lines fed in slices [NSPLIT $ns]: a line in two halves is one line; an over-long one in slices is refused once, PART never exceeds the cap and holds nothing of a line being discarded; the next line is served"
+    kt_test_start "CAP=100, lines fed in slices [NSPLIT $ns]: a line in two halves is one line; an over-long one in slices is refused once, PART never exceeds the cap + 2 (SLACK) and holds nothing of a line being discarded; the next line is served"
     fv.serve._reset
     exec {sfd}< <(printf 'sync\tab'; sleep 0.3; printf 'cd\n'; sleep 0.2
         printf 'y%.0s' {1..70}; sleep 0.3; printf 'z%.0s' {1..70}; sleep 0.3; printf 'w%.0s' {1..70}; sleep 0.2
@@ -283,9 +283,32 @@ for ns in $NSL; do
     exec {sfd}<&-
     mapfile -t ev < "$TMP/slice.ev"
     got=''; for l in "${ev[@]}"; do got+=${got:+|}${l//$T/⇥}; done
-    if [[ $got == 'sync⇥abcd|error⇥2⇥line-too-long⇥more than 100 characters|sync⇥ok' ]] && (( maxp <= 100 && parts >= 1 && rc == 1 && dkept == 0 )); then
+    if [[ $got == 'sync⇥abcd|error⇥2⇥line-too-long⇥more than 100 characters|sync⇥ok' ]] && (( maxp <= 102 && parts >= 1 && rc == 1 && dkept == 0 )); then
         kt_test_pass "max PART $maxp, $parts partial reads kept"
     else kt_test_fail "got [$got] max PART $maxp partial reads $parts rc $rc kept while discarding $dkept"; fi
+done
+# a slice that ends inside a character: 'sync⇥' + 94 € + 2 of the last €'s 3
+# bytes, a pause, its last byte + LF: 100 characters, served (PART held 101
+# by ${#}: refused under load before SLACK — CI, Git-bash and Cygwin)
+c94=$(printf '€%.0s' {1..94})
+for ns in $NSL; do
+    __FVS_NSPLIT=$ns
+    kt_test_start "CAP=100, a slice ends inside a 3-byte character at the cap [NSPLIT $ns]: the 100-character line served, then the next"
+    fv.serve._reset
+    exec {sfd}< <(printf 'sync\t%s\342\202' "$c94"; sleep 0.4; printf '\254\nsync\tok\n')
+    n=0 rc=0 parts=0
+    : > "$TMP/slice.ev"
+    while (( n++ < 2000 )); do
+        fv.serve._take "$sfd" 0.05; rc=$?
+        if (( rc == 2 )); then (( ${#__FVS_PART} )) && parts=$(( parts + 1 )); continue; fi
+        (( rc == 1 )) && break
+        fv.serve._line "$REPLY" >> "$TMP/slice.ev"
+    done
+    exec {sfd}<&-
+    mapfile -t ev < "$TMP/slice.ev"
+    got=''; for l in "${ev[@]}"; do got+=${got:+|}${l//$T/⇥}; done
+    if [[ $got == "sync⇥$c94€|sync⇥ok" ]] && (( rc == 1 )); then kt_test_pass "$parts partial reads kept"
+    else kt_test_fail "got [${got:0:300}] rc $rc partial reads $parts"; fi
 done
 __FVS_NSPLIT=$NS0
 
@@ -364,8 +387,10 @@ cut1 "_cut: PART + the head up to LF at the cap: served, the rest kept" \
     '01234' $'56789\nn' 0 'rc0:0123456789 rc1 PART=n DISC=0'
 cut1 "_cut: PART + the head up to LF at CAP + 1: refused, the rest kept" \
     '012345' $'6789A\nn' 0 'rc0:↵ rc1 PART=n DISC=0'
-cut1 "_cut: the cap crossed inside BUF without LF: DISC, PART emptied" \
-    '0123456' '789A' 0 'rc1 PART= DISC=1'
+cut1 "_cut: PART + BUF without LF at CAP + 2: kept (SLACK: a character cut by a read may count as 3)" \
+    '0123456' '789AB' 0 'rc1 PART=0123456789AB DISC=0'
+cut1 "_cut: past CAP + 2 inside BUF without LF: DISC, PART emptied" \
+    '0123456' '789ABC' 0 'rc1 PART= DISC=1'
 cut1 "_cut: a discard goes on over BUF without LF (nothing kept)" \
     '' 'zzzzzzzzzzzzzzzzzzzz' 1 'rc1 PART= DISC=1'
 cut1 "_cut: the LF ends a discard (one marker), the next line served" \
@@ -429,6 +454,10 @@ __FVS_NSPLIT=$NS0
 fv.serve._reset
 if [[ $s == 'rc0:sync⇥f1 buf=[] next=sync⇥f2' ]]; then kt_test_pass "$s"; else kt_test_fail "$s"; fi
 
+# takew FD — fv.serve._take FD 0.05 again while it times out (rc 2: a loaded
+# runner's writer may come late; CI FreeBSD), 5 s at most
+takew() { local k r; for (( k = 0; k < 100; k++ )); do fv.serve._take "$1" 0.05; r=$?; (( r == 2 )) || return $r; done; return 2; }
+
 # (`read` wrapped by a function for the takes: the flags of each read it ran)
 kt_test_start "a file is read untimed on every bash [NSPLIT 0 and 1]: a timed take (0.05 and TIMEOUT 0) gives no -t to the read of a regular file; a pipe's still has it"
 fv.serve._reset
@@ -443,7 +472,7 @@ for ns in 0 1; do
     exec {sfd}<&-
     fv.serve._reset
     exec {sfd}< <(printf 'sync\tp\n')
-    RDARGS=(); fv.serve._take "$sfd" 0.05; r3=$?
+    RDARGS=(); takew "$sfd"; r3=$?
     printf -v b '%s' "${RDARGS[@]}"
     exec {sfd}<&-
     fv.serve._reset
@@ -473,7 +502,7 @@ if mkfifo "$ff" 2>/dev/null; then
         ( exec 3>"$ff"; printf 'sync\tq1\nsync\tq2\n' >&3
           for (( i = 0; i < 200; i++ )); do [[ -e $TMP/fftaken ]] && break; sleep 0.05; done ) &
         exec {sfd}< "$ff"
-        RDARGS=(); fv.serve._take "$sfd" 0.05; r1=$?; l1=$REPLY; fv.serve._take "$sfd" 0.05; r2=$?; l2=$REPLY
+        RDARGS=(); takew "$sfd"; r1=$?; l1=$REPLY; takew "$sfd"; r2=$?; l2=$REPLY
         : > "$TMP/fftaken"
         printf -v a '%s' "${RDARGS[@]}"
         exec {sfd}<&-
