@@ -1,6 +1,6 @@
 # kcl read audit: two bash `read` bugs in a UTF-8 locale
 
-Status: R0, R1 and R2 group 2 (tinifile) done, 2026-12-10; R2 group 1 (tpipe) waits for the owner, group 3 (fv.dlg gauge) next.
+Status: R0, R1, R2 groups 2 (tinifile) and 3 (fv.dlg gauge) done, 2026-12-10; R2 group 1 (tpipe) waits for the owner (prefix on every bash or only on 5.1/5.2), then R3.
 
 ## 1. The bugs
 
@@ -257,3 +257,36 @@ Test 012_D6_Locale has two new rows: a Latin-1 line, and a cut `\xc3`
 before CRLF. They fail on the old code on Cygwin 5.2. The whole tinifile
 suite passes 193/193 on Git-bash 5.3 and on Cygwin 5.2, and kcl/tests
 passes 530/530.
+
+### R2 group 3, fv.dlg gauge (2026-12-10)
+
+The three gauge reads (`_gPoll`, and `_gSplit` with `-n 1` and `-n 4096`)
+carry an `LC_ALL=C` prefix. `_gLine` and `_gShow` stay in the call's UTF-8
+locale.
+
+The cap stays in characters, as the README promises:
+- a partial line is dropped only past 4096 + 2 (SLACK);
+- a whole line is checked exactly at 4096, and so is the last line without
+  LF at the end of stdin, which before went through the partial rule;
+- line mode still has no whole-line cap, as the README documents.
+
+014_Gauge has 13 new rows:
+- bug 2: a euro sign split by a 0.7 s pause, on the split and line reads;
+- bug 1: a regular-file stdin;
+- the cap at the boundary, on split and line;
+- a readonly `LC_ALL=C`.
+
+They fail on the old code where the bug exists (Git-bash 5.3: bug 2;
+Cygwin 5.2: bugs 1 and 2). Results:
+- fv.dlg suite on Git-bash: 804/804;
+- fv.dlg suite on Cygwin 5.2: 801/802. The one failure is an old timing row
+  ("gauge ends at stdin's end", 2444 ms against a 2300 ms limit) under an
+  8-worker load; 014 alone passes 60/60 twice;
+- kcl/tests: 530/530.
+
+Finding outside this audit, for the fv ledger: under a readonly UTF-8
+`LC_ALL` (`readonly LC_ALL=C.UTF-8`), `fv.dlg.run` ends with 255 and no
+message before it reads anything, for any widget (a msgbox too). The cause
+is not traced. Under a readonly `LC_ALL=C` the gauge works; the prefix's
+"readonly variable" message goes to the existing `2>/dev/null` around the
+read loops.

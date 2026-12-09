@@ -1651,9 +1651,32 @@ fv.dlg._appGetEvent() {
 # 0.25` at once. A read that times out keeps what it got: the partial line
 # is kept across polls (fv.keyboard's partial-read rule: a writer that
 # flushes `4`, later `2\n`, gives 42); a partial line longer than 4096
-# characters is dropped up to its newline. The end of stdin (or a read
+# characters is dropped up to its newline (SLACK: a partial line is dropped
+# past 4098, see the C locale paragraph below). The end of stdin (or a read
 # error, taken for it): a last line without its newline counts, eof 1.
 # Counters: probes (`read -t 0`), reads (the reads of stdin).
+# Every read of stdin is in the C locale (an `LC_ALL=C` prefix on the
+# `read`, not a `local`: fv.dlg._gLine and _gShow run inside the loops and
+# stay in the call's UTF-8 locale): in UTF-8 bash's `read` decodes characters
+# and (a) on 5.1 / 5.2 takes the bytes after a lone UTF-8 lead byte into its
+# character until one cannot continue it — the LF too: a prompt line that
+# ends in `\303` runs on into the next protocol line (the untimed regular
+# file mode, every 5.1 / 5.2: .github/ci/readprobe.sh); (b) a timed read that
+# times out inside a character loses the bytes after its first (5.3 too:
+# `e2 82`, a pause, `ac` reads as `e2 ac`). In C a byte is a character, so
+# `-n 1` and `-n 4096` count BYTES, and a read can end inside a character;
+# the cap still counts characters (the caller's locale; README): SLACK — a
+# partial line (the part kept across polls and reads) holds at most 2 bytes
+# of such a cut character, which `${#part}` counts as 2 characters where the
+# whole character is 1, so a partial line is dropped only past 4096 + 2, and
+# the exact check (4096) is made on a whole line, the last line without LF
+# at the end of stdin included (fv.serve._take's rule). A caller whose
+# LC_ALL is readonly: fv.dlg is not usable under a readonly UTF-8 one (the
+# call ends 255 before it reads anything, whatever the widget), and under a
+# readonly LC_ALL=C fv.video._g cannot swap the locale (it warns on its own);
+# the prefix then fails with "LC_ALL: readonly variable" but the read runs
+# in the caller's locale (C: bytes, as wanted), and the message goes to the
+# `2>/dev/null` that wraps every read loop below (no guard needed)
 # How stdin is read (in: set at the first poll of a gauge): file — a
 # regular file never blocks: its lines are read untimed (no `-t`, nothing
 # for a timeout to race with; the probe stays); line — bash 5.3+, anything
@@ -1706,10 +1729,11 @@ fv.dlg._gPoll() {
             fi
             __fvl_l='' __fvl_rc=0
             __FV_DL_G[reads]=$(( __FV_DL_G[reads] + 1 ))
-            IFS= read -r "${__fvl_to[@]}" -u 0 __fvl_l || __fvl_rc=$?
+            LC_ALL=C IFS= read -r "${__fvl_to[@]}" -u 0 __fvl_l || __fvl_rc=$?
             if (( __fvl_rc > 128 )); then
                 __FV_DL_G[part]+=$__fvl_l
-                if (( ${#__FV_DL_G[part]} > 4096 )); then __FV_DL_G[part]='' __FV_DL_G[skip]=1; fi
+                # (SLACK 2: part may end inside a character, the note above)
+                if (( ${#__FV_DL_G[part]} > 4098 )); then __FV_DL_G[part]='' __FV_DL_G[skip]=1; fi
                 break
             fi
             __fvl_l=${__FV_DL_G[part]}$__fvl_l __FV_DL_G[part]=''
@@ -1742,10 +1766,12 @@ fv.dlg._gSplit() {
             continue
         fi
         __fvl_lf=0
-        if (( ${#__FV_DL_G[part]} > 4096 )); then __FV_DL_G[part]='' __FV_DL_G[skip]=1; fi
+        # (part is a partial line while the read goes on: SLACK 2, the note
+        # at fv.dlg._gPoll; at the end of stdin it is a whole line: exact)
+        if (( ! __fvl_rc || __fvl_rc > 128 )) && (( ${#__FV_DL_G[part]} > 4098 )); then __FV_DL_G[part]='' __FV_DL_G[skip]=1; fi
         if (( __fvl_rc > 128 )); then return 0; fi
         if (( __fvl_rc )); then
-            if [[ -n ${__FV_DL_G[part]} ]] && (( ! __FV_DL_G[skip] )); then fv.dlg._gLine "${__FV_DL_G[part]}"; fi
+            if [[ -n ${__FV_DL_G[part]} ]] && (( ! __FV_DL_G[skip] && ${#__FV_DL_G[part]} <= 4096 )); then fv.dlg._gLine "${__FV_DL_G[part]}"; fi
             __FV_DL_G[part]='' __FV_DL_G[skip]=0 __FV_DL_G[eof]=1
             return 0
         fi
@@ -1758,7 +1784,7 @@ fv.dlg._gSplit() {
         __FV_DL_G[reads]=$(( __FV_DL_G[reads] + 1 ))
         if (( ! $1 && __fvl_b < 256 )); then
             # (a byte the probe found: back even with rc 142, an LF too)
-            IFS= read -r -t "$__fvl_t" -d '' -n 1 -u 0 __fvl_l || __fvl_rc=$?
+            LC_ALL=C IFS= read -r -t "$__fvl_t" -d '' -n 1 -u 0 __fvl_l || __fvl_rc=$?
             if [[ -n $__fvl_l ]]; then
                 __fvl_rc=0 __fvl_b=$(( __fvl_b + 1 ))
                 __FV_DL_G[part]+=$__fvl_l
@@ -1766,7 +1792,8 @@ fv.dlg._gSplit() {
             fi
             continue
         fi
-        IFS= read -r -t "$__fvl_t" -d '' -n 4096 -u 0 __fvl_l || __fvl_rc=$?
+        LC_ALL=C IFS= read -r -t "$__fvl_t" -d '' -n 4096 -u 0 __fvl_l || __fvl_rc=$?
+        # (__fvl_b only gates the 256-byte phase: past it, characters are enough)
         __FV_DL_G[part]+=$__fvl_l __fvl_b=$(( __fvl_b + ${#__fvl_l} )) __fvl_lf=1
     done
 }

@@ -322,6 +322,139 @@ __FV_VW_EOF=0
 kt_test_start "stdin a regular file: read untimed (in=file), every line and the last one without LF; with and without keys"
 if [[ $f1 == '0|40|file text|file|' && $f2 == "$f1" ]]; then kt_test_pass ok; else kt_test_fail "no keys [$f1] keys [$f2]"; fi
 
+# ---- the reads of stdin are in the C locale -----------------------------------------
+# (the read audit, R2 group 3: bash's `read` in UTF-8 (a) on 5.1 / 5.2 takes a
+# lone lead byte + LF as one bad character and runs on into the next line,
+# (b) a timed read that times out inside a character loses the bytes after
+# its first — 5.3 too. The reads are `LC_ALL=C read`; -n counts bytes; the cap
+# of 4096 stays in characters: SLACK 2 on a partial line, exact on a whole one)
+kt_test_section "014: the reads of stdin in the C locale"
+eu=$'\xe2\x82\xac'
+ns1=$__FV_DL_NSPLIT
+nsl=1
+(( ! ns1 )) && nsl='1 0'
+# (a euro sign split `e2 82 | ac` by a pause of 0.7 s, longer than every poll
+# timeout: if no poll falls inside the pause the row passes the same; the
+# writer ends, so the gauge ends at stdin's end)
+w_euro() { printf 'XXX\n50\nEuro \342\202'; sleep 0.7; printf '\254\nXXX\n'; sleep 0.2; }
+for ns in $nsl; do
+    __FV_DL_NSPLIT=$ns
+    for keys in '' k_open; do
+        grun "$keys" w_euro --gauge 'Euro' 0 0
+        pcts; p=$REPLY
+        kt_test_start "a euro sign split by a pause (e2 82 | ac) in the prompt keeps its bytes: $([[ $ns == 1 ]] && echo 'the split read' || echo 'the line read'), $([[ -n $keys ]] && echo "Idle's poll" || echo 'the 0.25 s reads')"
+        if [[ $G_RC == 0 && $G_PCT == 50 && ${__FV_DL_G[text]} == "Euro $eu" && -z $G_ERR && -z $G_LEFT ]]; then kt_test_pass "frames: $p"
+        else
+            printf -v bytes '%s' "$(printf '%s' "${__FV_DL_G[text]}" | od -An -tx1 | tr -d ' \n')"
+            kt_test_fail "rc $G_RC pct $G_PCT text bytes [$bytes] err [$G_ERR] left [$G_LEFT]"
+        fi
+    done
+done
+__FV_DL_NSPLIT=$ns1
+
+# stdin a regular file (the untimed `file` mode): a prompt line ends in a lone
+# lead byte (\303) before its LF; no merge with the next protocol line (bash
+# 5.1 / 5.2 ran 'Z\303⏎42' and 'foo\303⏎XXX' together)
+printf '10\nZ\303\n42\nXXX\n15\nfoo\303\nXXX\n77\n' > "$TMP/glead"
+: > "$TMP/f.out"
+fv.dlg.run --fv-headless --fv-out "$TMP/f.out" --gauge 'Lead' 0 0 < "$TMP/glead" 2>"$TMP/f.err"
+f1="$?|${__FV_DL_G[pct]}|${__FV_DL_G[in]}"; ftext=${__FV_DL_G[text]}
+__FV_VW_EOF=0
+kt_test_start "stdin a regular file, a line ends in a lone lead byte (\\303) before LF: no merge with the next line (42, then the block closed: 77 and the prompt 'foo\\303')"
+if [[ $f1 == '0|77|file' && $ftext == $'foo\303' && ! -s $TMP/f.err ]]; then kt_test_pass ok
+else printf -v bytes '%s' "$(printf '%s' "$ftext" | od -An -tx1 | tr -d ' \n')"; kt_test_fail "[$f1] text bytes [$bytes] err [$(head -c 200 "$TMP/f.err")]"; fi
+
+# the cap in characters, bytes read cut anywhere: fv.dlg._gPoll's state fed
+# from a pipe, the lines it finds recorded (fv.dlg._gLine stubbed: the length
+# in characters : the last character); BLIND 1, so the split read's slices
+# are the first 4096 bytes, the next 4096, ... and the cut falls where the
+# row puts it. The writer's pause is longer than the 0.25 s read: a partial
+# line is kept across polls; a poll after the pause reads on, same result
+gl_src=$(declare -f fv.dlg._gLine); gsh_src=$(declare -f fv.dlg._gShow)
+fv.dlg._gShow() { :; }
+fv.dlg._gLine() { GL+="${#1}:${1: -1} "; }
+# mkrep VAR N CHAR — VAR = CHAR N times
+mkrep() { local s; printf -v s '%*s' "$2" ''; printf -v "$1" '%s' "${s//' '/$3}"; }
+# gcap MODE WRITER — REPLY = the lines gcap's poll loop found (at most 40 polls)
+gcap() {
+    local pf sv i
+    GL=''
+    __FV_DL_G=([pct]=0 [spct]=0 [text]=P [ntext]=0 [blk]=0 [bpct]='' [btxt]='' [bn]=0 [part]='' [skip]=0 [eof]=0 [on]=0
+        [polls]=0 [probes]=0 [reads]=0 [more]=0 [in]=$1)
+    exec {sv}<&0
+    exec {pf}< <("$2" 2>/dev/null)
+    exec 0<&"$pf"
+    for (( i = 0; i < 40; i++ )); do
+        fv.dlg._gPoll 1
+        (( __FV_DL_G[eof] )) && break
+    done
+    exec 0<&"$sv" {pf}<&- {sv}<&-
+    REPLY=$GL
+}
+mkrep FA 4094 f; mkrep FB 4093 f; mkrep XA 4095 x; mkrep XB 4096 x
+mkrep E4096 4096 "$eu"; mkrep E4097 4097 "$eu"
+# (the filler line + LF is 4095 / 4094 bytes: the euro sign's 2nd byte is byte
+# 8192 of the stream, the end of the second 4096-byte slice)
+w_s1() { printf '%s\n%s\342\202' "$FA" "$XA"; sleep 0.4; printf '\254\nok\n'; }
+w_s2() { printf '%s\n%s\342\202' "$FB" "$XB"; sleep 0.4; printf '\254\nok\n'; }
+w_s3() { printf '%s\n%s\342\202' "$FA" "$XA"; sleep 0.4; printf '\254'; }
+w_s4() { printf '%s\n%s\342\202' "$FB" "$XB"; sleep 0.4; printf '\254'; }
+w_s5() { printf '%s\nok\n' "$E4096"; }
+w_s6() { printf '%s\nok\n' "$E4097"; }
+w_l1() { printf '%s\342\202' "$XB"; sleep 0.4; printf '\254\nok\n'; }
+__FV_DL_NSPLIT=1
+gcap split w_s1; r1=$REPLY
+gcap split w_s2; r2=$REPLY
+gcap split w_s3; r3=$REPLY
+gcap split w_s4; r4=$REPLY
+gcap split w_s5; r5=$REPLY
+gcap split w_s6; r6=$REPLY
+__FV_DL_NSPLIT=$ns1
+kt_test_start "the split read, the cap in characters: a line of 4095 x + a euro sign (4096 characters, a slice ends inside the euro sign: the partial line held 4097) is served, then the next line"
+if [[ $r1 == "4094:f 4096:€ 2:k " ]]; then kt_test_pass ok; else kt_test_fail "got [$r1]"; fi
+kt_test_start "the split read: 4096 x + a euro sign (4097 characters, the partial line 4098 at the cut) is dropped, the next line served"
+if [[ $r2 == "4093:f 2:k " ]]; then kt_test_pass ok; else kt_test_fail "got [$r2]"; fi
+kt_test_start "the split read: the last line without LF at stdin's end, 4096 characters ending in a euro sign cut at a slice: served (exact check on a whole line)"
+if [[ $r3 == "4094:f 4096:€ " ]]; then kt_test_pass ok; else kt_test_fail "got [$r3]"; fi
+kt_test_start "the split read: the last line without LF, 4097 characters: dropped"
+if [[ $r4 == "4093:f " ]]; then kt_test_pass ok; else kt_test_fail "got [$r4]"; fi
+kt_test_start "the split read: a line of 4096 euro signs (12288 bytes, slices cut it inside a character): served; one of 4097 dropped (the cap counts characters, not bytes)"
+if [[ $r5 == "4096:€ 2:k " && $r6 == "2:k " ]]; then kt_test_pass ok; else kt_test_fail "4096: [$r5] 4097: [$r6]"; fi
+
+# the line read (bash 5.3+: the split read is used on 5.1 / 5.2): 4096 x + the
+# first two bytes of a euro sign, a pause, the last byte: the partial line
+# (4098 characters by ${#}) is kept, the whole line served
+kt_test_start "the line read: 4096 x + e2 82, a pause, ac + LF: the partial line is kept (SLACK), the line is 4097 characters, the next line served"
+if (( ns1 )); then kt_test_pass "SKIP: ENV: bash < 5.3 (the line read is not used there)"
+else
+    gcap line w_l1
+    if [[ $REPLY == "4097:€ 2:k " ]]; then kt_test_pass ok; else kt_test_fail "got [$REPLY]"; fi
+fi
+eval "$gl_src"; eval "$gsh_src"
+__FV_DL_G=()
+
+# a caller whose LC_ALL is readonly (LC_ALL=C: the call runs in the C locale,
+# fv.video._g cannot swap it): the prefix on the reads fails with "LC_ALL:
+# readonly variable" — the message goes to the 2>/dev/null of the read
+# loops; the gauge still reads (a child shell; fv.video's own warnings go to
+# its stderr, not fv.dlg.sh's). Under a readonly UTF-8 LC_ALL fv.dlg ends 255
+# for every widget, before the gauge reads anything: nothing to check here
+cat > "$TMP/ro.sh" <<'EOF'
+export KBOOL_IMAGE=off
+readonly LC_ALL=C
+source "$1" || exit 9
+if [[ $2 == split ]]; then __FV_DL_NSPLIT=1; fi
+fv.dlg.run --fv-headless --fv-out /dev/null --gauge 'Ro' 0 0 < <(printf '10\n'; sleep 0.2; printf '40\nXXX\n50\nhello\nXXX\n'; sleep 0.2)
+echo "rc=$? pct=${__FV_DL_G[pct]} text=${__FV_DL_G[text]}"
+EOF
+for mode in native split; do
+    out=$("$BASH" "$TMP/ro.sh" "$FVDL_TESTS_DIR/../fv.dlg.sh" "$mode" 2>"$TMP/ro.err")
+    err=$(<"$TMP/ro.err")
+    kt_test_start "a readonly LC_ALL=C caller ($mode read): the gauge reads its percentages (rc 0, 50, the prompt), no 'readonly variable' message from fv.dlg.sh"
+    if [[ $out == 'rc=0 pct=50 text=hello' && $err != *fv.dlg.sh*readonly* ]]; then kt_test_pass ok
+    else kt_test_fail "out [$out] err [$(head -c 300 <<< "$err")]"; fi
+done
+
 # ---- the screen ------------------------------------------------------------------
 # the snap is taken at each change shown (fv.dlg._gShow wrapped)
 src=$(declare -f fv.dlg._gShow)
