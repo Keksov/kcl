@@ -4,7 +4,7 @@
 2026-11-22) except the deferred speed stages 3v-2…3v-5 (owner, 2026-11-21); **P4 in progress**
 (design [`P4_DESIGN.md`](P4_DESIGN.md), owner answers D32–D39 2026-11-22; stages 4a-1 → 4a-2 →
 4b → 4b-L → image plan → 4d → 4e). **P5** (face B, `bin/fvserve`; design [`P5_DESIGN.md`](P5_DESIGN.md),
-D43): stages 5a-1 … 5c-3 done (2026-12-09); the owner's live check 5-L left. **Ledger:** [`fv_ledger.json`](fv_ledger.json)
+D43): stages 5a-1 … 5c-3 done (2026-12-09); the live check 5-L done 2026-12-10 ([`live/RESULTS_2026-12-10.md`](live/RESULTS_2026-12-10.md): 17 OK, 2 conhost FAIL, Linux SKIP; open findings L5-C/D/E in the ledger). **Ledger:** [`fv_ledger.json`](fv_ledger.json)
 (single source of truth for status).
 
 Owner request (2026-11-07): a set of windowing classes that other scripts can use, with

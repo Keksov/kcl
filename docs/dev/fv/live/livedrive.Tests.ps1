@@ -24,14 +24,14 @@ function Throws([scriptblock]$b) { try { & $b; $false } catch { $true } }
 . $driver -LibraryOnly
 Ok 'the wrapper is in dry mode after loading (Live = false)' (-not [TcAuto.Inj]::Live)
 if ([TcAuto.Inj]::Live) { Write-Output 'refusing to go on with Live set'; exit 1 }
-Ok 'the driver keeps its own parameters apart from autodrive''s' ($script:LD.Steps -eq '1-28' -and $script:LD.MaxMinutes -eq 20 -and -not $script:LD.Live)
+Ok 'the driver keeps its own parameters apart from autodrive''s' ($script:LD.Steps -eq '1-48' -and $script:LD.MaxMinutes -eq 20 -and -not $script:LD.Live)
 
 # ---- step selection ---------------------------------------------------------------------------
 $s = ConvertFrom-StepSpec '1-8,16-20'
 Ok "steps '1-8,16-20' -> 13 steps in order ($($s -join ','))" (($s -join ',') -eq '1,2,3,4,5,6,7,8,16,17,18,19,20')
 Ok "steps '20, 3,3 ,1-2' -> sorted, unique" (((ConvertFrom-StepSpec '20, 3,3 ,1-2') -join ',') -eq '1,2,3,20')
 Ok 'steps: a backwards range is refused' (Throws { ConvertFrom-StepSpec '5-3' })
-Ok 'steps: 0 and 29 are refused' ((Throws { ConvertFrom-StepSpec '0' }) -and (Throws { ConvertFrom-StepSpec '27-29' }))
+Ok 'steps: 0 and 49 are refused, 48 is the last' ((Throws { ConvertFrom-StepSpec '0' }) -and (Throws { ConvertFrom-StepSpec '47-49' }) -and ((ConvertFrom-StepSpec '46-48') -join ',') -eq '46,47,48')
 Ok 'steps: a word is refused' (Throws { ConvertFrom-StepSpec 'all' })
 Ok 'steps: an empty list is refused' (Throws { ConvertFrom-StepSpec ' , ' })
 
@@ -59,6 +59,18 @@ Ok 'Ctrl+C passes (dry: recorded in the plan)' (-not (Throws { Send-LdBatch (Get
 Ok 'Alt is refused by the wrapper (not in the allow-list)' (Throws { Send-LdBatch (New-KeyBatch @('LAlt') 'L_X') })
 Ok 'F4 is refused by the wrapper' (Throws { Send-LdBatch (New-KeyBatch @() 'F4') })
 Ok 'the Win key is refused by the wrapper' (Throws { Send-LdBatch (New-KeyBatch @() 'LWin') })
+Ok 'F10 and Alt+H are refused outside the client units (base allow-list)' ((Throws { Send-LdBatch (Get-NamedKeyBatch 'F10') }) -and (Throws { Send-LdBatch (Get-NamedKeyBatch 'Alt+H') }))
+$l5 = Get-LdAllowedVks -L5
+$extra = @($l5 | Where-Object { $vks -notcontains $_ } | Sort-Object)
+Ok "the client units' allow-list adds exactly Left Alt, F2, F10 ($(($extra | ForEach-Object { '0x{0:X2}' -f $_ }) -join ' '))" (($extra -join ',') -eq (@(0x71, 0x79, 0xA4) -join ','))
+Use-LdAllowList 'l5'
+[TcAuto.Inj]::Plan.Clear()
+Ok 'client units: F10, F2, Alt+H, Alt+X pass (dry)' (-not (Throws { foreach ($k in 'F10', 'F2', 'Alt+H', 'Alt+X') { Send-LdBatch (Get-NamedKeyBatch $k) } }) -and [TcAuto.Inj]::Plan.Count -eq 4)
+Ok 'client units: Alt with another letter is refused by the driver' (Throws { Send-LdBatch (New-KeyBatch @('LAlt') 'L_A') })
+Ok 'client units: Alt+Tab, Alt+Esc, Alt+Space are refused by the wrapper' ((Throws { Send-LdBatch (New-KeyBatch @('LAlt') 'Tab') }) -and (Throws { Send-LdBatch (New-KeyBatch @('LAlt') 'Esc') }) -and (Throws { Send-LdBatch (New-KeyBatch @('LAlt') 'Space') }))
+Ok 'client units: F4 (so Alt+F4) and F1 stay refused' ((Throws { Send-LdBatch (New-KeyBatch @() 'F4') }) -and (Throws { Send-LdBatch (New-KeyBatch @('LAlt') 'F4') }) -and (Throws { Send-LdBatch (New-KeyBatch @() 'F1') }))
+Use-LdAllowList 'base'
+Ok 'back to the base allow-list: F10 refused again' (Throws { Send-LdBatch (Get-NamedKeyBatch 'F10') })
 Ok 'nothing is left held after the refusals' ([TcAuto.Inj]::Held.Count -eq 0)
 [TcAuto.Inj]::Plan.Clear()
 
@@ -109,6 +121,72 @@ Ok 'headless fvserve 97x29: a click on the computed OK cell ends the dialog (com
 $menuErr = Get-Content -Raw (Join-Path $scratch 'menu.err') -ErrorAction SilentlyContinue
 Ok 'headless fvdlg --menu 97x29: clicks on the computed item 2 and OK cells answer 2' ($menuErr -eq '2' -and ($out -join ' ') -match 'menu rc=0') (($out -join ' ') + " [$menuErr]")
 
+# Part 3: the form's and the client's cells
+$g = Get-FormCells 120 30
+Ok 'form cells on 120x30: Admin 52,14, the check box 52,17, OK 55,19' (($g.Admin -join ',') -eq '52,14' -and ($g.Check -join ',') -eq '52,17' -and ($g.Ok -join ',') -eq '55,19')
+$g = Get-FormCells 123 32
+Ok 'form cells on 123x32 (after the resize step; odd sizes round down): Admin 53,15, OK 56,20' (($g.Admin -join ',') -eq '53,15' -and ($g.Ok -join ',') -eq '56,20')
+$g = Get-L5Cells 120 30
+Ok 'client cells: File 2,0, New 4,2, F5 Mark 13 on the last row, the title 26,4 -> 38,8, in2 at its new place 32,13' (($g.File -join ',') -eq '2,0' -and ($g.New -join ',') -eq '4,2' -and ($g.Mark -join ',') -eq '13,29' -and ($g.Title -join ',') -eq '26,4' -and ($g.DragTo -join ',') -eq '38,8' -and ($g.In2Moved -join ',') -eq '32,13' -and ($g.WinMoved -join ',') -eq '18,8')
+Ok 'client cells: the status row follows the height (80x24: row 23)' (((Get-L5Cells 80 24).Mark -join ',') -eq '13,23')
+$p = Get-DragPath @(26, 4) @(38, 8) 3
+Ok "drag path 26,4 -> 38,8 in 3 moves: $(($p | ForEach-Object { $_ -join ',' }) -join ' ')" ((($p | ForEach-Object { $_ -join ',' }) -join ' ') -eq '26,4 30,5 34,7 38,8')
+
+# the form's cells against form.sh, headless (its test hook): a click on Admin and on OK
+$fc = Get-FormCells 97 29
+$fs = Join-Path $scratch 'form.script'
+Write-LfFile $fs "press`tkbEnter`n`npress`tkbEnter`n`ntype`tbob`npress`tkbTab`ntype`ts3cret`nclick`t$($fc.Admin[0])`t$($fc.Admin[1])`npress`tkbTab`ntype`t `nclick`t$($fc.Ok[0])`t$($fc.Ok[1])`n"
+$probe = Join-Path $scratch 'form.sh'
+Write-LfFile $probe @"
+#!/bin/bash
+cd '$repoPosix' || exit 1
+FVFORM_SCRIPT="`$1" timeout 120 bash kcl/fv.serve/examples/form.sh --fv-headless --fv-size 97x29
+echo "form rc=`$?"
+"@
+$out = & $script:GitBash $probe $fs 2>&1
+Ok 'headless form.sh 97x29: the clicks on the computed Admin and OK cells give the main path''s line' (($out -join '|') -eq "$($script:FormLine.main)|form rc=0") ($out -join '|')
+
+# the client's cells against l5_client.sh, headless: its keys and mouse through the real decoder
+# (an SGR report per click, a press / motion / release drag), delayed so the bar and the line exist
+$c5 = Get-L5Cells 100 30
+$sgr = { param($b, $cell, $end) "`$E[<$b;$($cell[0] + 1);$($cell[1] + 1)$end" }
+$dp = Get-DragPath $c5.Title $c5.DragTo 3
+$drag = (@((& $sgr 0 $dp[0] 'M')) + @(1..3 | ForEach-Object { & $sgr 32 $dp[$_] 'M' }) + @((& $sgr 0 $dp[3] 'm')) | ForEach-Object { "printf '%s' `"$_`"; sleep 0.2" }) -join '; '
+$l5log = Join-Path $scratch 'l5.log'
+$probe = Join-Path $scratch 'l5.sh'
+Write-LfFile $probe @"
+#!/bin/bash
+cd '$repoPosix/kcl/docs/dev/fv/live' || exit 1
+E=`$'\e'
+keys() {
+    sleep 3
+    printf '%s' "`${E}[21~"; sleep 0.3; printf '%s' "`${E}[C"; sleep 0.3; printf '%s' "`${E}[D"; sleep 0.3
+    printf '%s' "`${E}[B"; sleep 0.3; printf '%s' "`${E}[B"; sleep 0.3; printf '\r'; sleep 0.8
+    printf '%s' "`${E}h"; sleep 0.3; printf '\r'; sleep 0.8
+    printf '%s' "$(& $sgr 0 $c5.File 'M')$(& $sgr 0 $c5.File 'm')"; sleep 0.5; printf '%s' "$(& $sgr 0 $c5.New 'M')$(& $sgr 0 $c5.New 'm')"; sleep 0.8
+    printf '%s' "`${E}OQ"; sleep 0.8
+    printf '%s' "$(& $sgr 0 $c5.Mark 'M')$(& $sgr 0 $c5.Mark 'm')"; sleep 0.8
+    $drag; sleep 0.8
+    printf '%s' "$(& $sgr 0 $c5.In2Moved 'M')$(& $sgr 0 $c5.In2Moved 'm')"; sleep 0.5; printf moved; sleep 1.5
+    printf '%s' "`${E}x"; sleep 3
+}
+L5_LOG="`$1" timeout 90 bash l5_client.sh --fv-headless --fv-size 100x30 --fv-keys <(keys)
+echo "client rc=`$?"
+"@
+$out = & $script:GitBash $probe (ConvertTo-PosixPath $l5log '/') 2>&1
+$ll = Get-L5Lines (Get-Content -Raw $l5log -ErrorAction SilentlyContinue)
+$cmds = @($ll | Where-Object { $_ -like "command`t*" } | ForEach-Object { ($_ -split "`t")[2] }) -join ','
+Ok "headless l5_client 100x30: F10 / Alt+H / the clicks / F2 / F5 Mark / Alt+X give their commands in order ($cmds)" ($cmds -eq 'cmOpen,cmAbout,cmNew,cmSave,cmMark,cmQuit' -and ($out -join ' ') -match 'client rc=0' -and $ll[-1] -eq "bye`tquit") ($out -join ' ')
+$before = Get-L5WindowPos (Get-L5DumpAfter $ll "^hello`t")
+$after = Get-L5WindowPos (Get-L5DumpAfter $ll "^changed`tw1`t")
+Ok "headless l5_client: the drag moved w1 from $($before -join ',') to $($after -join ','), the click on in2 there took the typing" (($before -join ',') -eq ($c5.Win -join ',') -and ($after -join ',') -eq ($c5.WinMoved -join ',') -and @($ll | Where-Object { $_ -eq "changed`tw1`tin2`tmoved" }).Count -eq 1)
+
+# the log parsing on a made-up log
+$fake = @("hello`tfvserve`t1`t80`t24", "row`t0`t File", "row`t4`t      $([char]0x2554)$([char]0x2550)[x] Drag me", "dump`tend", "changed`tw1`tin2`tm", "row`t0`t File", "dump`tend", "changed`tw1`tin2`tmoved", "row`t8`t                  $([char]0x2554)== Drag me ==", "row`t9`t x", "dump`tend")
+Ok 'log parsing: the window before (6,4) and after the last changed (18,8)' (((Get-L5WindowPos (Get-L5DumpAfter $fake "^hello`t")) -join ',') -eq '6,4' -and ((Get-L5WindowPos (Get-L5DumpAfter $fake "^changed`tw1`t")) -join ',') -eq '18,8')
+Ok 'log parsing: no window in a dump without its title -> none; no matching line -> no dump' ($null -eq (Get-L5WindowPos (Get-L5DumpAfter $fake "^changed`tw1`tin2`tm$")) -and $null -eq (Get-L5DumpAfter $fake '^nothing'))
+Ok 'log parsing: CR and empty lines are dropped' ((Get-L5Lines "a`r`n`nb`n").Count -eq 2)
+
 # ---- units and their actions ------------------------------------------------------------------
 $units = Get-Units
 $sel = Select-Units $units (ConvertFrom-StepSpec '3') @('wt', 'conhost', 'mintty')
@@ -122,8 +200,16 @@ $want = @('02', '07', '08', '09', '10', '11', '12', '13', '14', '15', '16', '17'
 Ok "all steps: every unit in checklist order ($($sel.Run -join ','))" (($sel.Run -join ',') -eq ($want -join ','))
 Ok 'step 13 is skipped only when MSYS2 python3 is missing' (((Test-Path 'C:\bin\msys64\usr\bin\python3.exe') -and $sel.Run -contains '13') -or (-not (Test-Path 'C:\bin\msys64\usr\bin\python3.exe') -and $sel.Skip[13] -match 'python3'))
 
+$sel = Select-Units $units (ConvertFrom-StepSpec '29-48') @('wt', 'conhost', 'mintty', 'msys2')
+$want = @('F29w', 'C41w', 'P34w', 'F29c', 'C41c', 'P34c', 'F29m', 'P39m', 'C41m', 'P40s') | Where-Object { -not (Get-UnitPrecheck $_) }
+Ok "steps 29-48: the Part 3 units, grouped by window ($($sel.Run -join ',')); 48 skipped" (($sel.Run -join ',') -eq ($want -join ',') -and $sel.Skip[48] -match 'optional')
+$sel = Select-Units $units (ConvertFrom-StepSpec '40') @('wt', 'conhost', 'mintty')
+Ok 'step 40 needs the msys2 terminal (MSYS2''s own mintty)' ($sel.Run.Count -eq 0 -and $sel.Skip[40] -match 'not in -Terminals')
+Ok 'the client units run with the l5 allow-list, the others with the base one' ($units['C41w'].Keys -eq 'l5' -and $units['C41m'].Keys -eq 'l5' -and $units['F29w'].Keys -eq 'base' -and $units['16'].Keys -eq 'base')
+
 $script:RunDir = Join-Path $scratch 'run'
-$knownOps = @('reset', 'type', 'keys', 'sleep', 'rm', 'baseline', 'wait-file', 'wait-l1', 'wait-up', 'size', 'shot', 'click', 'resize', 'wait-log', 'l1-snap', 'kill-l1', 'wait-gone', 'layout', 'copy', 'probe')
+$knownOps = @('reset', 'type', 'keys', 'sleep', 'rm', 'baseline', 'wait-file', 'wait-l1', 'wait-up', 'size', 'shot', 'click', 'resize', 'wait-log', 'l1-snap', 'kill-l1', 'wait-gone', 'layout', 'copy', 'probe',
+    'mark', 'drag', 'diff', 'snap', 'kill-client', 'wait-end')
 $problems = @()
 foreach ($id in $units.Keys) {
     $acts = Get-UnitActions $id
@@ -134,11 +220,31 @@ foreach ($id in $units.Keys) {
         if ($a.Op -eq 'type') { try { [void](ConvertTo-KeyBatches $a.Text ([bool]$a.Uni)) } catch { $problems += "${id}: cannot type '$($a.Text)'" } }
         if ($a.Op -eq 'type' -and $a.Uni -and $id -ne '24') { $problems += "${id}: a Unicode batch outside step 24" }
         if ($a.Op -eq 'type' -and $a.Text -match 'taskkill|/IM ') { $problems += "${id}: types a taskkill" }
-        if ($a.Op -eq 'keys') { foreach ($k in $a.Press) { if (-not $script:NamedKeys.ContainsKey($k)) { $problems += "${id}: unknown key $k" } } }
+        if ($a.Op -eq 'keys') {
+            foreach ($k in $a.Press) {
+                if ($script:L5Keys.ContainsKey($k)) { if ($units[$id].Keys -ne 'l5') { $problems += "${id}: the client key $k outside a client unit" } }
+                elseif (-not $script:NamedKeys.ContainsKey($k)) { $problems += "${id}: unknown key $k" }
+            }
+        }
+        if ($a.Op -eq 'kill-client' -and -not $a.Pattern) { $problems += "${id}: kill-client without a pattern" }
         if ($a.Op -in 'rm', 'copy' -and $a.Path -and -not ($a.Path.StartsWith($script:RunDir) -or $a.Path -eq $script:L1Log)) { $problems += "${id}: rm outside the run folder: $($a.Path)" }
     }
 }
-Ok 'every unit: starts with reset, known ops and keys, typeable text, Unicode only in 24, no taskkill, rm only in the run folder' ($problems.Count -eq 0) ($problems -join '; ')
+Ok 'every unit: starts with reset, known ops and keys (client keys only in client units), typeable text, Unicode only in 24, no taskkill, rm only in the run folder' ($problems.Count -eq 0) ($problems -join '; ')
+$t = ((Get-UnitActions 'F29w') | Where-Object { $_.Op -eq 'type' -and $_.Text -like '*form.sh*' } | Select-Object -First 1).Text
+Ok 'unit F29w types form.sh with size, stdout, stderr and rc into the run folder' ($t -eq "stty size > `$R/size_F29w-main.txt; bash kcl/fv.serve/examples/form.sh > `$R/form_F29w-main.out 2> `$R/form_F29w-main.err; echo `"rc=`$?`" > `$R/rc_F29w-main.txt") $t
+$t = @((Get-UnitActions 'P34w') | Where-Object { $_.Op -eq 'type' -and $_.Text -like '*form.py*' })
+Ok 'unit P34w: five runs of native python form.py from the live folder (cmd), stderr left on the console (finding C)' ($t.Count -eq 5 -and $t[0].Text -eq 'python -I ..\..\..\..\fv.serve\examples\form.py > %R%\form_P34w-main.out') $t[0].Text
+$script:SelSteps = @(31)
+$a = Get-UnitActions 'F29w'
+Ok '-Steps 31: unit F29w builds only its resize run' (@($a | Where-Object { $_.Op -eq 'reset' }).Count -eq 1 -and $a[0].Tag -eq 'F29w-resize')
+$a = Get-UnitActions 'C41w'
+Ok '-Steps 31 still gives a client unit its start and Alt+X (no other part)' (@($a | Where-Object { $_.Op -eq 'keys' -and ($_.Press -join '') -eq 'Alt+X' }).Count -eq 1 -and @($a | Where-Object { $_.Op -eq 'mark' }).Count -eq 1)
+$script:SelSteps = @(1..48)
+$a = Get-UnitActions 'C41w'
+Ok 'unit C41w: F10, Alt+H, clicks on File / New / F5 Mark, F2, a drag, a click on in2 at its new place, Alt+X' ((@($a | Where-Object { $_.Op -in 'keys', 'click', 'drag' } | ForEach-Object { $_.Op -eq 'keys' ? ($_.Press -join '+') : ($_.Op -eq 'drag' ? "drag:$($_.From)" : $_.Target) } | Where-Object { $_ -notin 'Enter', 'Esc+Esc', 'Ctrl+C' }) -join ' ') -eq 'F10 Right+Left+Down Down+Enter Alt+H l5.file l5.new F2 l5.mark drag:l5.title l5.in2moved Alt+X') (@($a | Where-Object { $_.Op -in 'keys', 'click', 'drag' } | ForEach-Object { $_.Op -eq 'keys' ? ($_.Press -join '+') : $_.Target }) -join ' ')
+$a = Get-UnitActions 'P34c'
+Ok 'unit P34c: the kill run stops the client by kill-client (pattern form.py), never by image name' (@($a | Where-Object { $_.Op -eq 'kill-client' -and $_.Tag -eq 'P34c-kill' -and $_.Pattern -eq 'form\.py' }).Count -ge 1)
 $a02 = Get-UnitActions '02'
 Ok 'unit 02 clicks the field, then OK, then waits for the exit line' ((@($a02 | Where-Object { $_.Op -eq 'click' } | ForEach-Object Target) -join ',') -eq 'l1.field,l1.ok')
 Ok 'unit 02 types its python line with stdout to the run folder' (@($a02 | Where-Object { $_.Op -eq 'type' -and $_.Text -eq 'python l1_client.py > %R%\l1_02.out' }).Count -eq 1)
@@ -223,6 +329,44 @@ $ctx.Rec['23'] = New-Rec; [void]$ctx.Rec['23'].Flags.Add('probe')
 Write-LfFile (Join-Path $rd 'loop_23.txt') ((1..5 | ForEach-Object { "s $_ $(100 + $_).000000`ne $_ 0 $(100 + $_).500000" }) -join "`n")
 $res = Get-StepResults $ctx @(23) ([System.Collections.Generic.SortedDictionary[int, object]]::new())
 Ok 'judge: 23 with five clean calls needs a look, with the call and gap times' ($res[23].Status -eq 'LOOK' -and $res[23].Seen -match 'calls ended: 5/5' -and $res[23].Seen -match 'ms: 500 500 500 500 500' -and $res[23].Seen -match 'between calls ms: 500 500 500 500') $res[23].Seen
+# Part 3's judges
+$none = [System.Collections.Generic.SortedDictionary[int, object]]::new()
+$r = New-Rec; [void]$r.Flags.Add('probe'); $r.Shots['stepF29w-main_after'] = @{ File = 'a.png'; Ink = 0.03; Sat = 0 }; $r.Data['diff:stepF29w-main_msgbox'] = 0.08
+$ctx.Rec['F29w-main'] = $r
+Write-LfFile (Join-Path $rd 'form_F29w-main.out') "$($script:FormLine.main)`n"; Write-LfFile (Join-Path $rd 'rc_F29w-main.txt') "rc=0`n"
+$r = New-Rec; [void]$r.Flags.Add('probe'); $r.Shots['stepF29c-main_after'] = @{ File = 'a.png'; Ink = 0.03; Sat = 0 }; $r.Data['diff:stepF29c-main_msgbox'] = 0.002
+$ctx.Rec['F29c-main'] = $r
+Write-LfFile (Join-Path $rd 'form_F29c-main.out') "$($script:FormLine.main)`n"; Write-LfFile (Join-Path $rd 'rc_F29c-main.txt') "rc=0`n"
+$res = Get-StepResults $ctx @(29) $none
+Ok 'judge 29: WT right needs a look (the masked password), conhost without a message box fails, per terminal' ($res[29].Status -eq 'FAIL' -and $res[29].Seen -match '^WT: LOOK' -and $res[29].Seen -match 'conhost: FAIL \(no message box seen') $res[29].Seen
+$ctx.Rec.Remove('F29c-main')
+$res = Get-StepResults $ctx @(29) $none
+Ok 'judge 29: only the terminals that ran are listed' ($res[29].Status -eq 'LOOK' -and $res[29].Seen -notmatch 'conhost|mintty') $res[29].Seen
+$r = New-Rec; [void]$r.Flags.Add('probe'); $ctx.Rec['P34w-ctrlc'] = $r
+Write-LfFile (Join-Path $rd 'rc_P34w-ctrlc.txt') "rc=2`n"; Write-LfFile (Join-Path $rd 'form_P34w-ctrlc.err') "form.py: fvserve ended (exit 130)`n"
+$res = Get-StepResults $ctx @(37) $none
+Ok 'judge 37: Ctrl+C with rc 2 fails, says rc=2 (want 130) and shows stderr' ($res[37].Status -eq 'FAIL' -and $res[37].Seen -match 'rc=2 \(want 130\)' -and $res[37].Seen -match 'exit 130') $res[37].Seen
+$r = New-Rec; foreach ($f in 'probe', 'killed') { [void]$r.Flags.Add($f) }; $r.Data.GoneMs = 700; $r.Data.Desc = @(@{ Pid = 1; Name = 'bash' }); $r.Shots['stepF29m-kill_after1s'] = @{ File = 'b.png'; Ink = 0.05; Sat = 0 }
+$ctx.Rec['F29m-kill'] = $r; Write-LfFile (Join-Path $rd 'rc_F29m-kill.txt') "rc=1`n"
+$res = Get-StepResults $ctx @(33) $none
+Ok 'judge 33: a kill with the processes gone and the screen clean after 1 s is OK' ($res[33].Status -eq 'OK' -and $res[33].Seen -match '^mintty: OK' -and $res[33].Seen -match 'within 700 ms') $res[33].Seen
+[void]$r.Flags.Add('shellgone')
+$res = Get-StepResults $ctx @(33) $none
+Ok 'judge 33: the window''s shell ending with the client fails the step' ($res[33].Status -eq 'FAIL' -and $res[33].Seen -match 'shell ended too') $res[33].Seen
+[void]$r.Flags.Remove('shellgone')
+$ctx.UnitErrors['F29m'] = 'LD-WINDOW-GONE: the terminal window closed'; $ctx.UnitErrTag['F29m'] = 'F29m-ctrlc'
+$res = Get-StepResults $ctx @(33) $none
+Ok 'judge: a driver error in an earlier run of the unit does not fail a later one''s evidence by itself' ($res[33].Status -eq 'OK') $res[33].Seen
+$ctx.UnitErrTag['F29m'] = 'F29m-kill'
+$res = Get-StepResults $ctx @(33) $none
+Ok 'judge: a driver error in the run itself fails it and is named' ($res[33].Status -eq 'FAIL' -and $res[33].Seen -match 'LD-WINDOW-GONE') $res[33].Seen
+$ctx.UnitErrors.Remove('F29m')
+$ctx.Rec['C41w'] = New-Rec; [void]$ctx.Rec['C41w'].Flags.Add('probe'); $ctx.Rec['C41w'].Shots['stepC41w_after'] = @{ File = 'c.png'; Ink = 0.02; Sat = 0 }
+$ok5 = @("hello`tfvserve`t1`t120`t30", "row`t4`t      $([char]0x2554)= Drag me", 'dump	end', "command`t\-`tcmOpen`t\-", "changed`tw1`tin2`tmoved", "row`t8`t                  $([char]0x2554)= Drag me", 'dump	end', "command`t\-`tcmQuit`t\-", "bye`tquit")
+Write-LfFile (Join-Path $rd 'l5_C41w.log') (($ok5 -join "`n") + "`n"); Write-LfFile (Join-Path $rd 'rc_C41w.txt') "rc=0`n"
+[void]$ctx.Rec['C41w'].Flags.Add('menumode-42')
+$res = Get-StepResults $ctx @(41, 42, 43, 46, 47) $none
+Ok 'judge 41-47 from the log: cmOpen OK, 42 failed by the window''s menu mode, 43 without cmNew fails, 46 moved OK, 47 OK' ($res[41].Status -eq 'OK' -and $res[42].Status -eq 'FAIL' -and $res[42].Seen -match 'menu mode' -and $res[43].Status -eq 'FAIL' -and $res[46].Status -eq 'OK' -and $res[47].Status -eq 'OK') (($res.Keys | ForEach-Object { "$_ $($res[$_].Status) $($res[$_].Seen)" }) -join ' || ')
 $skip = [System.Collections.Generic.SortedDictionary[int, object]]::new(); $skip[28] = 'optional'
 $res = Get-StepResults $ctx @(19, 28) $skip
 Write-LdResults $ctx $res (Join-Path $rd 'results.md') @('# test')
@@ -236,15 +380,18 @@ Ok 'dry run: rc 0' ($LASTEXITCODE -eq 0) ($txt.Substring(0, [math]::Min(600, $tx
 Ok 'dry run: says no window and no input' ($txt -match 'DRY RUN: no window is opened and no input is sent')
 Ok 'dry run: every batch passed the wrapper' ($txt -match 'dry run done: \d+ units, \d+ SendInput batches, all passed')
 Ok 'dry run: the launch commands are printed (wt, conhost, mintty)' ($txt -match 'wt\.exe -w new new-tab -p "\{0caa0dad-35be-5f56-a8ff-afceeeaa6101\}" --title LD-NONCE' -and $txt -match 'conhost\.exe cmd\.exe /k title LD-NONCE' -and $txt -match 'mintty\.exe -h never -t LD-NONCE')
-Ok 'dry run: no Alt, no Win key in the plan' ($txt -notmatch 'LAlt|LWin|RWin')
-Ok 'dry run: step 28 skipped' ($txt -match 'step 28: SKIP')
+Ok 'dry run: no Win key in the plan; Left Alt only with H or X' ($txt -notmatch 'LWin|RWin' -and @([regex]::Matches($txt, '\+LAlt\(vk=0xA4,sc=0x38\) \+L_(\w)') | Where-Object { $_.Groups[1].Value -notin 'H', 'X' }).Count -eq 0 -and $txt -match '\+LAlt')
+Ok 'dry run: steps 28 and 48 skipped' ($txt -match 'step 28: SKIP' -and $txt -match 'step 48: SKIP')
+$out = & pwsh -NoProfile -File $driver -Steps 1-40 2>&1
+$txt = $out -join "`n"
+Ok 'dry run -Steps 1-40: no Alt, no function key in the plan (no client unit)' ($LASTEXITCODE -eq 0 -and $txt -notmatch 'LAlt|\+F\d+\(' -and $txt -match '=== unit P40s ') ($txt.Substring(0, [math]::Min(400, $txt.Length)))
 $out = & pwsh -NoProfile -File $driver -Steps 16-20 -Terminals wt 2>&1
 $txt = $out -join "`n"
 Ok 'dry run -Steps 16-20 -Terminals wt: only units 16-20, one Git Bash tab' ($LASTEXITCODE -eq 0 -and $txt -match '=== unit 16 ' -and $txt -match '=== unit 20 ' -and $txt -notmatch '=== unit 02 ' -and $txt -notmatch '=== unit 21 ' -and ([regex]::Matches($txt, '== open ')).Count -eq 1)
 $out = & pwsh -NoProfile -File $driver -Steps 16 -Term 'x;rm' 2>&1
 Ok 'a -Term that is not a terminal name is refused' ($LASTEXITCODE -ne 0 -and ($out -join ' ') -match 'not a terminal name')
-$out = & pwsh -NoProfile -File $driver -Steps 30 2>&1
-Ok 'a bad -Steps fails before anything runs' ($LASTEXITCODE -ne 0 -and ($out -join ' ') -match 'outside 1-28')
+$out = & pwsh -NoProfile -File $driver -Steps 49 2>&1
+Ok 'a bad -Steps fails before anything runs' ($LASTEXITCODE -ne 0 -and ($out -join ' ') -match 'outside 1-48')
 
 Remove-Item -Recurse -Force $scratch
 Write-Output "== $script:pass PASS, $script:fail FAIL =="

@@ -1,8 +1,9 @@
 <#
 .SYNOPSIS
     livedrive.ps1 -- runs the owner live checks of LIVE_CHECKS.md (Part 1 = P5 L1, fvserve
-    under native Windows python; Part 2 = P4 4b-L, fvdlg by hand) in real terminal windows
-    with real keyboard and mouse input, and writes the results in the checklist's numbering.
+    under native Windows python; Part 2 = P4 4b-L, fvdlg by hand; Part 3 = P5 5-L, the examples
+    form.sh / form.py and the 5-L client l5_client.sh) in real terminal windows with real
+    keyboard and mouse input, and writes the results in the checklist's numbering.
     LIVE_CHECKS.md, section "Automatic run".
 
 .DESCRIPTION
@@ -19,21 +20,24 @@
     mouse points only inside the client area; NumLock / CapsLock, the keyboard layout and the
     clipboard saved (state.json) and put back (-Restore RUNDIR after a crash), the emergency
     release on Ctrl+C / process exit. On top of it this driver refuses Ctrl with any key but C.
+    Part 3's client units (steps 41-47, the menus and the status line) widen the allow-list for
+    their own run only: Left Alt (with H or X only: this driver refuses any other Alt key), F2
+    and F10; after F10 / Alt the window's menu mode is checked and left with Esc.
 
-    pwsh -File kcl\docs\dev\fv\live\livedrive.ps1                          # dry run, steps 1-28
+    pwsh -File kcl\docs\dev\fv\live\livedrive.ps1                          # dry run, steps 1-48
     pwsh -File kcl\docs\dev\fv\live\livedrive.ps1 -Steps 1-8,16-20         # dry run, some steps
     pwsh -File kcl\docs\dev\fv\live\livedrive.ps1 -Live -Steps 16-26       # the real run
     pwsh -File kcl\docs\dev\fv\live\livedrive.ps1 -Restore RUNDIR          # put back locks, layout, clipboard
 
     Results: kcl\docs\dev\fv\live\runs\<stamp>\results.md (step -> OK / FAIL / SKIP / needs a
     look), driver.log, the PNG screenshots and the evidence files (l1_*.out, step*_events.log,
-    rc_*.txt, dlg_*.err, echo_*.txt). runs/ is not committed.
+    rc_*.txt, dlg_*.err, echo_*.txt, form_*.out, l5_*.log). runs/ is not committed.
 #>
 [CmdletBinding()]
 param(
-    [string]$Steps = '1-28',
-    # wt, conhost, mintty: a step whose window is not listed is skipped
-    [string[]]$Terminals = @('wt', 'conhost', 'mintty'),
+    [string]$Steps = '1-48',
+    # wt, conhost, mintty (Git's), msys2 (MSYS2's own mintty): a step whose window is not listed is skipped
+    [string[]]$Terminals = @('wt', 'conhost', 'mintty', 'msys2'),
     [ValidateRange(1, 60)][int]$MaxMinutes = 20,
     [string]$OutDir = '',
     [string]$Restore = '',
@@ -159,10 +163,16 @@ $script:NamedKeys = @{
     Enter = @{ Mods = @(); Key = 'Enter' }; Tab = @{ Mods = @(); Key = 'Tab' }; Esc = @{ Mods = @(); Key = 'Esc' }
     Space = @{ Mods = @(); Key = 'Space' }; Down = @{ Mods = @(); Key = 'Down' }; Up = @{ Mods = @(); Key = 'Up' }
     'Ctrl+C' = @{ Mods = @('LCtrl'); Key = 'L_C' }; PhysY = @{ Mods = @(); Key = 'L_Y' }
+    Left = @{ Mods = @(); Key = 'Left' }; Right = @{ Mods = @(); Key = 'Right' }
+}
+# the keys of Part 3's client units only (allowed while such a unit runs: Use-LdAllowList l5)
+$script:L5Keys = @{
+    F2 = @{ Mods = @(); Key = 'F2' }; F10 = @{ Mods = @(); Key = 'F10' }
+    'Alt+H' = @{ Mods = @('LAlt'); Key = 'L_H' }; 'Alt+X' = @{ Mods = @('LAlt'); Key = 'L_X' }
 }
 
 function Get-NamedKeyBatch([string]$name) {
-    $d = $script:NamedKeys[$name]
+    $d = $script:NamedKeys[$name] ?? $script:L5Keys[$name]
     if (-not $d) { throw "no named key '$name'" }
     New-KeyBatch $d.Mods $d.Key
 }
@@ -185,30 +195,43 @@ function ConvertTo-KeyBatches([string]$text, [bool]$uni = $false) {
 }
 
 # the wrapper's allow-list for this driver: the typing keys, the named keys, Left Shift, Left Ctrl
-# and CapsLock (turned off for the run). No Alt, no Win, no function key, no NumLock.
-function Get-LdAllowedVks {
+# and CapsLock (turned off for the run). No Alt, no Win, no function key, no NumLock. -L5 (Part 3's
+# client units only): also Left Alt, F2 and F10 (Send-LdBatch lets Alt pass with H or X only)
+function Get-LdAllowedVks([switch]$L5) {
     $names = [System.Collections.Generic.HashSet[string]]::new()
     foreach ($v in $script:CharMap.Values) { [void]$names.Add($v.Key) }
     foreach ($v in $script:NamedKeys.Values) { [void]$names.Add($v.Key); foreach ($m in $v.Mods) { [void]$names.Add($m) } }
     foreach ($n in 'LShift', 'LCtrl', 'CapsLock') { [void]$names.Add($n) }
+    if ($L5) { foreach ($v in $script:L5Keys.Values) { [void]$names.Add($v.Key); foreach ($m in $v.Mods) { [void]$names.Add($m) } } }
     , [uint16[]]@($names | ForEach-Object { $script:KeyDefs[$_][0] } | Sort-Object -Unique)
 }
-[TcAuto.Inj]::SetAllowed((Get-LdAllowedVks))
+# Use-LdAllowList base|l5: the allow-list of the wrapper for what runs next
+function Use-LdAllowList([string]$which) {
+    $script:LdAllow = $which
+    [TcAuto.Inj]::SetAllowed(($which -eq 'l5' ? (Get-LdAllowedVks -L5) : (Get-LdAllowedVks)))
+}
+Use-LdAllowList 'base'
 
 # every batch goes through here: Ctrl only with C (the one Ctrl combination the checklist
-# needs), then the shared wrapper (its checks; in live mode its guard before the batch)
+# needs), Alt only with H or X (the client's Help menu and its Quit key), then the shared wrapper
+# (its checks: Alt+Tab, Alt+Esc, Alt+Space, Alt+F4 refused; in live mode its guard before the batch)
 function Send-LdBatch($batch) {
     $downs = @($batch | Where-Object { $_.Kind -eq 'key' -and -not $_.Up })
     if (@($downs | Where-Object { $_.Vk -eq 0xA2 }).Count) {
         $others = @($downs | Where-Object { $_.Vk -ne 0xA2 })
         if ($others.Count -ne 1 -or $others[0].Vk -ne 0x43) { throw 'refused: Left Ctrl with a key other than C' }
     }
+    if (@($downs | Where-Object { $_.Vk -eq 0xA4 }).Count) {
+        $others = @($downs | Where-Object { $_.Vk -ne 0xA4 })
+        if ($others.Count -ne 1 -or $others[0].Vk -notin 0x48, 0x58) { throw 'refused: Left Alt with a key other than H or X' }
+    }
     [TcAuto.Inj]::Send($batch)
     Sync-InjLog
 }
 
 # ---- steps, terminals, geometry (pure) ------------------------------------------------------------
-# ConvertFrom-StepSpec '1-8,16-20' -> sorted unique step numbers (1..28)
+$script:LastStep = 48
+# ConvertFrom-StepSpec '1-8,16-20' -> sorted unique step numbers (1..48)
 function ConvertFrom-StepSpec([string]$spec) {
     $set = [System.Collections.Generic.SortedSet[int]]::new()
     foreach ($p in ($spec -split '[,\s]+')) {
@@ -220,12 +243,12 @@ function ConvertFrom-StepSpec([string]$spec) {
         } elseif ($p -match '^\d+$') { [void]$set.Add([int]$p) }
         else { throw "-Steps: '$p' is not N or N-M" }
     }
-    foreach ($i in $set) { if ($i -lt 1 -or $i -gt 28) { throw "-Steps: $i is outside 1-28" } }
+    foreach ($i in $set) { if ($i -lt 1 -or $i -gt $script:LastStep) { throw "-Steps: $i is outside 1-$script:LastStep" } }
     if ($set.Count -eq 0) { throw '-Steps: no step given' }
     , [int[]]@($set)
 }
 
-$script:AllLdTerminals = @('wt', 'conhost', 'mintty')
+$script:AllLdTerminals = @('wt', 'conhost', 'mintty', 'msys2')
 
 # the L1 client's dialog (l1_client.py): 46x10 centred on the desktop; a control's X / Y are inside
 # the frame (fvserve adds 1): the input line at (2,3) w 40, OK at (2,6) w 12. Cells to click:
@@ -243,9 +266,38 @@ function Get-MenuCells([int]$w, [int]$h) {
     @{ Item2 = @(($x0 + 6), ($y0 + 4)); Ok = @(($x0 + 18), ($y0 + 12)) }
 }
 
+# examples/form.sh and form.py: the dialog 48x15 centred on the desktop (no bar, no status line);
+# a control's X / Y are inside the frame (fvserve adds 1): the name at (13,1), the password (13,3),
+# the radio at (13,5) (Admin its second row), the check box (13,9), OK (13,11) w 10. Cells to click:
+# Admin's third cell, the check box's third, OK's sixth (checked headless: the tests)
+function Get-FormCells([int]$w, [int]$h) {
+    $dx = [int][math]::Floor(($w - 48) / 2); $dy = [int][math]::Floor(($h - 15) / 2)
+    @{ Name = @(($dx + 15), ($dy + 2)); Admin = @(($dx + 16), ($dy + 7)); Check = @(($dx + 16), ($dy + 10)); Ok = @(($dx + 19), ($dy + 12)) }
+}
+
+# l5_client.sh: the bar on row 0 (' File  Help': File from column 1), File's box below it (New on
+# row 2), the status line on the last row (' F2 Save  F5 Mark  ...': F5 Mark columns 10-16), the
+# window w1 at screen 6,4 (40x9: its title row 4, in2's field from column 17 on row 9). The drag
+# takes the title at column 26 and moves it by 12 columns, 4 rows: w1 at 18,8, in2 at row 13.
+# Only the status row depends on the screen size (checked headless: the tests).
+$script:L5Drag = @(12, 4)
+function Get-L5Cells([int]$w, [int]$h) {
+    @{ File = @(2, 0); New = @(4, 2); Mark = @(13, ($h - 1)); Title = @(26, 4); DragTo = @((26 + $script:L5Drag[0]), (4 + $script:L5Drag[1]))
+        In2 = @(20, 9); In2Moved = @((20 + $script:L5Drag[0]), (9 + $script:L5Drag[1])); Win = @(6, 4); WinMoved = @((6 + $script:L5Drag[0]), (4 + $script:L5Drag[1])) }
+}
+
+# Get-DragPath FROM TO N: the cells of a drag, FROM, N-1 cells between, TO (rounded, in order)
+function Get-DragPath($from, $to, [int]$n) {
+    $out = [System.Collections.Generic.List[object]]::new()
+    for ($k = 0; $k -le $n; $k++) {
+        $out.Add(@([int][math]::Round($from[0] + ($to[0] - $from[0]) * $k / $n), [int][math]::Round($from[1] + ($to[1] - $from[1]) * $k / $n)))
+    }
+    , $out.ToArray()
+}
+
 # a cell's screen pixel: autodrive's first-guess grid (client rectangle, the terminal's padding,
 # the screen size in cells); its termcheck runs found it within 0.5 px of the calibrated grid
-$script:GridTerm = @{ wt = 'wt'; conhost = 'conhost'; mintty = 'mintty-git' }
+$script:GridTerm = @{ wt = 'wt'; conhost = 'conhost'; mintty = 'mintty-git'; msys2 = 'msys2' }
 function Get-CellPoint($client, [int]$cols, [int]$rows, [string]$terminal, [double]$scale, [int]$col, [int]$row) {
     $g = Get-InitialGrids $client $cols $rows $script:GridTerm[$terminal] $scale
     @{ X = (Get-Pixel $g.X $col); Y = (Get-Pixel $g.Y $row); Cw = $g.X.Cell; Ch = $g.Y.Cell }
@@ -268,6 +320,7 @@ function Get-SessionSpecs {
         'conhost-bash' = @{ Terminal = 'conhost'; Shell = 'bash'; Dir = $repo; Class = 'ConsoleWindowClass'; Inner = 'C:\bin\Git\bin\bash.exe'; What = 'conhost, cmd, then C:\bin\Git\bin\bash.exe' }
         'mintty-live'  = @{ Terminal = 'mintty'; Shell = 'bash'; Dir = $live; Class = 'mintty'; Inner = $null; What = 'mintty (Git Bash window)' }
         'mintty-repo'  = @{ Terminal = 'mintty'; Shell = 'bash'; Dir = $repo; Class = 'mintty'; Inner = $null; What = 'mintty (Git Bash window)' }
+        'msys2-repo'   = @{ Terminal = 'msys2'; Shell = 'bash'; Dir = $repo; Class = 'mintty'; Inner = $null; What = 'MSYS2''s own mintty (MSYS2 bash)' }
     }
 }
 $script:SessionSpecs = Get-SessionSpecs
@@ -285,6 +338,7 @@ function Get-SessionLaunch([string]$name, [string]$nonce) {
         }
         'conhost' { return @{ Exe = 'conhost.exe'; Args = "cmd.exe /k title $title"; Msystem = $null } }
         'mintty' { return @{ Exe = 'C:\bin\Git\usr\bin\mintty.exe'; Args = "-h never -t $title -e /usr/bin/bash --login -i"; Msystem = 'UCRT64' } }
+        'msys2' { return @{ Exe = 'C:\bin\msys64\usr\bin\mintty.exe'; Args = "-h never -t $title -e /usr/bin/bash --login -i"; Msystem = 'MSYS' } }
     }
     throw "no launch for session '$name'"
 }
@@ -319,7 +373,7 @@ function Get-RunPath([string]$name) { Join-Path $script:RunDir $name }
 # ---- the units: what is driven (one unit can answer several steps) -------------------------------
 function Get-Units {
     $u = [ordered]@{}
-    $add = { param($id, $steps, $session) $u[$id] = @{ Id = $id; Steps = @($steps); Session = $session; Terminal = $script:SessionSpecs[$session].Terminal } }
+    $add = { param($id, $steps, $session, $keys = 'base') $u[$id] = @{ Id = $id; Steps = @($steps); Session = $session; Terminal = $script:SessionSpecs[$session].Terminal; Keys = $keys } }
     & $add '02' @(1, 2, 3, 4, 5, 6) 'wt-cmd'
     & $add '07' @(7) 'wt-cmd'
     & $add '08' @(8) 'wt-cmd'
@@ -333,6 +387,19 @@ function Get-Units {
     foreach ($n in 16..26) { & $add ([string]$n) @($n) 'wt-bash' }
     & $add '27m' @(27) 'mintty-repo'
     & $add '27c' @(27) 'conhost-bash'
+    # Part 3 (5-L), grouped by window: F = form.sh (29-33), P = form.py (34-38; 39 native python in
+    # Git's mintty; 40 MSYS2's python3 in MSYS2's mintty), C = the client (41-47); w / c / m / s =
+    # Windows Terminal, conhost, Git's mintty, MSYS2's mintty
+    & $add 'F29w' @(29, 30, 31, 32, 33) 'wt-bash'
+    & $add 'C41w' @(41, 42, 43, 44, 45, 46, 47) 'wt-bash' 'l5'
+    & $add 'P34w' @(34, 35, 36, 37, 38) 'wt-cmd'
+    & $add 'F29c' @(29, 30, 31, 32, 33) 'conhost-bash'
+    & $add 'C41c' @(41, 42, 43, 44, 45, 46, 47) 'conhost-bash' 'l5'
+    & $add 'P34c' @(34, 35, 36, 37, 38) 'conhost-cmd'
+    & $add 'F29m' @(29, 30, 31, 32, 33) 'mintty-repo'
+    & $add 'P39m' @(39) 'mintty-repo'
+    & $add 'C41m' @(41, 42, 43, 44, 45, 46, 47) 'mintty-repo' 'l5'
+    & $add 'P40s' @(40) 'msys2-repo'
     $u
 }
 
@@ -340,6 +407,7 @@ function Get-Units {
 function Get-UnitPrecheck([string]$id) {
     switch ($id) {
         '13' { if (-not (Test-Path -LiteralPath 'C:\bin\msys64\usr\bin\python3.exe')) { return 'no MSYS2 python3 (C:\bin\msys64\usr\bin\python3.exe)' } }
+        'P40s' { foreach ($f in 'C:\bin\msys64\usr\bin\python3.exe', 'C:\bin\msys64\usr\bin\mintty.exe') { if (-not (Test-Path -LiteralPath $f)) { return "no $f" } } }
         '26' { if ((Get-LayoutHkl 0x0419) -eq [IntPtr]::Zero) { return 'no Russian keyboard layout installed' } }
     }
     $null
@@ -358,7 +426,7 @@ function Select-Units($units, [int[]]$steps, [string[]]$terms) {
         $run.Add($id)
     }
     foreach ($s in $steps) {
-        if ($s -eq 28) { $skip[28] = 'optional (a Linux terminal over ssh): not automated'; continue }
+        if ($s -in 28, 48) { $skip[$s] = 'optional (a Linux terminal over ssh): not automated'; continue }
         if ($skip.ContainsKey($s)) { continue }
         $has = $false
         foreach ($id in $run) { if ($units[$id].Steps -contains $s) { $has = $true } }
@@ -370,7 +438,7 @@ function Select-Units($units, [int[]]$steps, [string[]]$terms) {
 # ---- the actions of a unit (pure: built from the run folder only) ---------------------------------
 # an action: @{ Op; Tag; If = flags that must be set ('!x': must not be) ; ...op fields }
 # every field an action may carry, $null when not given (strict mode: a missing key is an error)
-$script:ActionFields = @('If', 'Text', 'Enter', 'Uni', 'Press', 'Ms', 'Path', 'Pattern', 'Timeout', 'OnTimeout', 'Out', 'Name', 'Target', 'Cols', 'Rows', 'From', 'To', 'Shell', 'Cmd', 'Stop')
+$script:ActionFields = @('If', 'Text', 'Enter', 'Uni', 'Press', 'Ms', 'Path', 'Pattern', 'Timeout', 'OnTimeout', 'Out', 'Name', 'Target', 'Cols', 'Rows', 'From', 'To', 'Shell', 'Cmd', 'Stop', 'Keep')
 function A([string]$op, [string]$tag, [hashtable]$f = @{}) {
     $a = @{ Op = $op; Tag = $tag }
     foreach ($k in $script:ActionFields) { $a[$k] = $null }
@@ -550,6 +618,12 @@ function Get-UnitActions([string]$id) {
         '^14$' { return New-LifetimeActions }
         '^15$' { return New-ResizeL1Actions }
         '^27([mc])$' { return New-RepeatActions $Matches[1] }
+        '^F29[wcm]$' { return New-FormUnitActions $id 'sh' 'bash' 29 }
+        '^P34w$' { return New-FormUnitActions $id 'py-cmd' 'cmd' 34 }
+        '^P34c$' { return New-FormUnitActions $id 'py-cmd' 'cmd' 34 }
+        '^P39m$' { return New-FormActions "$id-nohello" 'py-native' 'bash' 'nohello' }
+        '^P40s$' { return New-FormActions "$id-main" 'py-msys2' 'bash' 'main' }
+        '^C41[wcm]$' { return New-ClientActions $id }
         default { return New-Part2Actions $id 'bash' $id }
     }
 }
@@ -601,6 +675,227 @@ function New-RepeatActions([string]$which) {
     , $l.ToArray()
 }
 
+# ---- Part 3 (5-L): the examples' form and the client --------------------------------------------
+$script:SelSteps = @(1..48)        # the steps of this run (Invoke-LdMain): a unit builds only theirs
+$script:FormVariants = @('main', 'esc', 'resize', 'ctrlc', 'kill')     # steps FIRST .. FIRST+4
+$script:FormLine = @{ main = 'user=bob role=admin mail=yes password=6 chars'; resize = 'user=amy role=user mail=no password=0 chars'; esc = 'cancelled' }
+$script:FormPy = '..\..\..\..\fv.serve\examples\form.py'        # from the live folder (cmd windows)
+
+# the form runs of a unit: one per selected step FIRST .. FIRST+4
+function New-FormUnitActions([string]$unit, [string]$kind, [string]$shell, [int]$first) {
+    $l = [System.Collections.Generic.List[object]]::new()
+    for ($k = 0; $k -lt $script:FormVariants.Count; $k++) {
+        if ($script:SelSteps -notcontains ($first + $k)) { continue }
+        foreach ($x in (New-FormActions "$unit-$($script:FormVariants[$k])" $kind $shell $script:FormVariants[$k])) { $l.Add($x) }
+    }
+    , $l.ToArray()
+}
+
+# one run of the form (KIND sh = bash form.sh; py-cmd = native python in cmd; py-native = native
+# python in a bash window; py-msys2 = MSYS2's python3) and what is done while it is up (VARIANT):
+#   main    Enter with the name empty (the message box), Enter, bob, Tab, s3cret (masked), a click
+#           on Admin, Tab, Space (the check box), Enter (OK) -> the line, rc 0
+#   esc     Esc -> cancelled, rc 1
+#   resize  the window grown by 3 columns, 2 rows; amy typed; a click on OK at its new place -> rc 0
+#   ctrlc   Ctrl+C -> the terminal restored, rc 130
+#   kill    the client process stopped by its pid -> fvserve ends, the terminal restored
+#   nohello no form expected (native python in mintty): rc 255, "no terminal" on stderr
+# Evidence: size_T.txt, form_T.out / .err, rc_T.txt, the screenshots stepT_*.png, echo_T.txt.
+function New-FormActions([string]$tag, [string]$kind, [string]$shell, [string]$variant) {
+    $l = [System.Collections.Generic.List[object]]::new()
+    $tp = { param($n) Get-TypedPath $shell $n }
+    $size = Get-RunPath "size_$tag.txt"; $rc = Get-RunPath "rc_$tag.txt"
+    $isCmd = $shell -eq 'cmd'
+    $pat = $kind -eq 'sh' ? 'form\.sh' : 'form\.py'
+    $up = @('!ended', '!noup')
+    $add = { param($op, $f = @{}) if (-not $f.ContainsKey('If')) { $f.If = $up }; $l.Add((A $op $tag $f)) }
+    $l.Add((A reset $tag))
+    foreach ($f in "size_$tag.txt", "rc_$tag.txt", "form_$tag.out", "form_$tag.err") { $l.Add((A rm $tag @{ Path = (Get-RunPath $f) })) }
+    $l.Add((A type $tag @{ Text = ($isCmd ? 'cls' : 'clear'); Enter = $true; Cmd = $true }))
+    $l.Add((A snap $tag @{ Pattern = $pat }))
+    # native python in cmd: stderr stays on the console. It is the one console handle fvserve's bash
+    # inherits (stdin / stdout are python's pipes); with 2> FILE the MSYS runtime finds no terminal
+    # (exit 255 "no terminal": RESULTS_2026-12-10.md finding C)
+    $redir = $kind -eq 'py-cmd' ? "> $(& $tp "form_$tag.out")" : "> $(& $tp "form_$tag.out") 2> $(& $tp "form_$tag.err")"
+    $prog = switch ($kind) {
+        'sh' { 'bash kcl/fv.serve/examples/form.sh' }
+        'py-native' { 'python -I kcl/fv.serve/examples/form.py' }
+        'py-msys2' { '/usr/bin/python3 kcl/fv.serve/examples/form.py' }
+        'py-cmd' { "python -I $script:FormPy" }
+        default { throw "no form kind '$kind'" }
+    }
+    if ($isCmd) {
+        # cmd has no stty: l5_size.py writes the console window's size; the status comes after
+        # python has ended (cmd expands %errorlevel% when it reads the line)
+        $l.Add((A type $tag @{ Text = "python -I l5_size.py $(& $tp "size_$tag.txt")"; Enter = $true; Cmd = $true }))
+        $l.Add((A wait-file $tag @{ Path = $size; Pattern = '\d+ \d+'; Timeout = 15; OnTimeout = 'nosize' }))
+        $l.Add((A type $tag @{ Text = "$prog $redir"; Enter = $false; Cmd = $true }))
+    } elseif ($variant -eq 'ctrlc') {
+        # an interactive bash drops the rest of a line whose command died of SIGINT: PROMPT_COMMAND
+        $l.Add((A type $tag @{ Text = "PROMPT_COMMAND='echo `"rc=`$?`" > $(& $tp "rc_$tag.txt"); unset PROMPT_COMMAND'; stty size > $(& $tp "size_$tag.txt"); $prog $redir"; Enter = $false; Cmd = $true }))
+    } else {
+        $l.Add((A type $tag @{ Text = "stty size > $(& $tp "size_$tag.txt"); $prog $redir; echo `"rc=`$?`" > $(& $tp "rc_$tag.txt")"; Enter = $false; Cmd = $true }))
+    }
+    $l.Add((A baseline $tag))
+    $l.Add((A keys $tag @{ Press = @('Enter') }))
+    if (-not $isCmd) { $l.Add((A wait-file $tag @{ Path = $size; Pattern = '\d+ \d+'; Timeout = 15; OnTimeout = 'nosize'; Stop = $rc })) }
+    $l.Add((A size $tag @{ Path = $size }))
+    if ($variant -eq 'nohello') {
+        $l.Add((A wait-file $tag @{ Path = $rc; Pattern = 'rc='; Timeout = 30; OnTimeout = 'hung' }))
+    } else {
+        $l.Add((A wait-up $tag @{ Timeout = 25; Stop = ($isCmd ? $null : $rc) }))
+        & $add shot @{ Name = "step${tag}_form"; Keep = $true }
+        switch ($variant) {
+            'main' {
+                & $add sleep @{ Ms = 400 }
+                & $add keys @{ Press = @('Enter') }                   # OK with the name empty
+                & $add sleep @{ Ms = 1200 }
+                & $add shot @{ Name = "step${tag}_msgbox"; Keep = $true }
+                & $add diff @{ From = "step${tag}_form"; To = "step${tag}_msgbox" }
+                & $add keys @{ Press = @('Enter') }                   # the message box closed
+                & $add sleep @{ Ms = 1000 }
+                & $add type @{ Text = 'bob'; Enter = $false }
+                & $add keys @{ Press = @('Tab') }
+                & $add type @{ Text = 's3cret'; Enter = $false }
+                & $add sleep @{ Ms = 600 }
+                & $add shot @{ Name = "step${tag}_typed" }
+                & $add click @{ Target = 'form.admin' }
+                & $add sleep @{ Ms = 600 }
+                & $add shot @{ Name = "step${tag}_admin" }
+                & $add keys @{ Press = @('Tab', 'Space') }
+                & $add sleep @{ Ms = 600 }
+                & $add shot @{ Name = "step${tag}_checked" }
+                & $add keys @{ Press = @('Enter') }
+            }
+            'esc' { & $add sleep @{ Ms = 500 }; & $add keys @{ Press = @('Esc') } }
+            'resize' {
+                & $add resize @{ Cols = 3; Rows = 2 }
+                & $add sleep @{ Ms = 1800 }
+                & $add shot @{ Name = "step${tag}_resized" }
+                & $add type @{ Text = 'amy'; Enter = $false }
+                & $add sleep @{ Ms = 500 }
+                & $add click @{ Target = 'form.ok' }
+                if ($isCmd) { & $add wait-end @{ Pattern = $pat; Timeout = 6; OnTimeout = 'clickmissed' } }
+                else { & $add wait-file @{ Path = $rc; Pattern = 'rc='; Timeout = 6; OnTimeout = 'clickmissed' } }
+                & $add keys @{ If = @('clickmissed'); Press = @('Enter') }
+            }
+            'ctrlc' { & $add sleep @{ Ms = 600 }; & $add keys @{ Press = @('Ctrl+C') } }
+            'kill' {
+                & $add sleep @{ Ms = 600 }
+                & $add kill-client @{ Pattern = $pat }
+                & $add sleep @{ If = @('killed'); Ms = 1000 }
+                & $add shot @{ If = @('killed'); Name = "step${tag}_after1s" }
+                & $add wait-gone @{ If = @('killed'); Timeout = 8 }
+                if ($isCmd) {
+                    # one bare Enter first: a fresh cmd prompt, or the window closing on the first input (finding E)
+                    & $add keys @{ If = @('killed'); Press = @('Enter') }
+                    & $add sleep @{ If = @('killed'); Ms = 800 }
+                    & $add shot @{ If = @('killed'); Name = "step${tag}_enter" }
+                }
+            }
+            default { throw "no form variant '$variant'" }
+        }
+        if ($isCmd) {
+            $l.Add((A wait-end $tag @{ Pattern = $pat; Timeout = 20; OnTimeout = 'hung' }))
+            $l.Add((A kill-client $tag @{ If = @('hung'); Pattern = $pat }))
+            $l.Add((A wait-end $tag @{ If = @('hung'); Pattern = $pat; Timeout = 8; OnTimeout = 'broken' }))
+            $l.Add((A type $tag @{ If = @('!broken'); Text = "echo rc=%errorlevel% > $(& $tp "rc_$tag.txt")"; Enter = $true; Cmd = $true }))
+            $l.Add((A wait-file $tag @{ If = @('!broken'); Path = $rc; Pattern = 'rc='; Timeout = 6; OnTimeout = 'norc' }))
+        } else {
+            $l.Add((A wait-file $tag @{ Path = $rc; Pattern = 'rc='; Timeout = 20; OnTimeout = 'hung' }))
+            $l.Add((A keys $tag @{ If = @('hung'); Press = @('Ctrl+C') }))
+            $l.Add((A wait-file $tag @{ If = @('hung'); Path = $rc; Pattern = 'rc='; Timeout = 6; OnTimeout = 'broken' }))
+        }
+    }
+    $l.Add((A sleep $tag @{ Ms = 600 }))
+    $l.Add((A shot $tag @{ Name = "step${tag}_after" }))
+    $l.Add((A probe $tag @{ If = @('!broken'); Shell = $shell }))
+    if ($variant -eq 'resize') { $l.Add((A resize $tag @{ If = @('resized'); Cols = -3; Rows = -2 })) }
+    , $l.ToArray()
+}
+
+# the 5-L client (l5_client.sh) in a bash window: started with its log in the run folder, then one
+# part per selected step 41-46, then Alt+X (step 47: always, it ends the client). Each part waits
+# for its event in the log (l5_T.log); a menu left open after a missed part is closed with Esc.
+#   41 F10, Right, Left, Down (File's box), Down (Open), Enter -> command \- cmOpen \-
+#   42 Alt+H (Help's box), Enter (About)                       -> command \- cmAbout \-
+#   43 a click on File in the bar, a click on New in its box   -> command \- cmNew \-
+#   44 F2 (the status line's key)                              -> command \- cmSave \-
+#   45 a click on 'F5 Mark' in the status line                 -> command \- cmMark \-
+#   46 w1 dragged by its title (12 columns, 4 rows), a click on in2 at its new place, 'moved'
+#      typed -> changed w1 in2 moved, and the dump after it shows w1 at its new place
+#   47 Alt+X -> command \- cmQuit \-, bye quit, rc 0, the terminal clean
+function New-ClientActions([string]$tag) {
+    $l = [System.Collections.Generic.List[object]]::new()
+    $shell = 'bash'
+    $tp = { param($n) Get-TypedPath $shell $n }
+    $log = Get-RunPath "l5_$tag.log"; $rc = Get-RunPath "rc_$tag.txt"
+    $on = @('!nohello')
+    $add = { param($op, $f = @{}) if (-not $f.ContainsKey('If')) { $f.If = $on }; $l.Add((A $op $tag $f)) }
+    $cmdWait = { param($cm, $step) & $add wait-log @{ Path = $log; Pattern = "(?m)^command`t\\-`t$cm`t"; Timeout = 6; OnTimeout = "no$step" }; & $add keys @{ If = @('!nohello', "no$step"); Press = @('Esc', 'Esc') } }
+    $l.Add((A reset $tag))
+    foreach ($f in "l5_$tag.log", "l5_$tag.out", "l5_$tag.err", "rc_$tag.txt") { $l.Add((A rm $tag @{ Path = (Get-RunPath $f) })) }
+    $l.Add((A type $tag @{ Text = 'clear'; Enter = $true; Cmd = $true }))
+    $l.Add((A type $tag @{ Text = "L5_LOG=$(& $tp "l5_$tag.log") bash kcl/docs/dev/fv/live/l5_client.sh > $(& $tp "l5_$tag.out") 2> $(& $tp "l5_$tag.err"); echo `"rc=`$?`" > $(& $tp "rc_$tag.txt")"; Enter = $false; Cmd = $true }))
+    $l.Add((A baseline $tag))
+    $l.Add((A keys $tag @{ Press = @('Enter') }))
+    $l.Add((A wait-log $tag @{ Path = $log; Pattern = "(?m)^hello`tfvserve`t\d+`t(\d+)`t(\d+)"; Timeout = 30; OnTimeout = 'nohello'; Stop = $rc }))
+    & $add wait-log @{ Path = $log; Pattern = "(?m)^dump`tend"; Timeout = 10; OnTimeout = 'nodump' }
+    & $add sleep @{ Ms = 800 }
+    & $add shot @{ Name = "step${tag}_start" }
+    $sel = { param($n) $script:SelSteps -contains $n }
+    if (& $sel 41) {
+        & $add mark @{ Name = '41' }
+        & $add keys @{ Press = @('F10') }
+        & $add sleep @{ Ms = 400 }
+        & $add shot @{ Name = "step${tag}_41bar" }
+        & $add keys @{ Press = @('Right', 'Left', 'Down') }
+        & $add sleep @{ Ms = 500 }
+        & $add shot @{ Name = "step${tag}_41box" }
+        & $add keys @{ Press = @('Down', 'Enter') }
+        & $cmdWait 'cmOpen' 41
+    }
+    if (& $sel 42) {
+        & $add mark @{ Name = '42' }
+        & $add keys @{ Press = @('Alt+H') }
+        & $add sleep @{ Ms = 500 }
+        & $add shot @{ Name = "step${tag}_42help" }
+        & $add keys @{ Press = @('Enter') }
+        & $cmdWait 'cmAbout' 42
+    }
+    if (& $sel 43) {
+        & $add mark @{ Name = '43' }
+        & $add click @{ Target = 'l5.file' }
+        & $add sleep @{ Ms = 600 }
+        & $add shot @{ Name = "step${tag}_43file" }
+        & $add click @{ Target = 'l5.new' }
+        & $cmdWait 'cmNew' 43
+    }
+    if (& $sel 44) { & $add mark @{ Name = '44' }; & $add keys @{ Press = @('F2') }; & $cmdWait 'cmSave' 44 }
+    if (& $sel 45) { & $add mark @{ Name = '45' }; & $add click @{ Target = 'l5.mark' }; & $cmdWait 'cmMark' 45 }
+    if (& $sel 46) {
+        & $add mark @{ Name = '46' }
+        & $add drag @{ From = 'l5.title'; To = 'l5.dragto' }
+        & $add sleep @{ Ms = 800 }
+        & $add shot @{ Name = "step${tag}_46moved" }
+        & $add click @{ Target = 'l5.in2moved' }
+        & $add sleep @{ Ms = 400 }
+        & $add type @{ Text = 'moved'; Enter = $false }
+        & $add wait-log @{ Path = $log; Pattern = "(?m)^changed`tw1`t\w+`tmoved$"; Timeout = 6; OnTimeout = 'no46' }
+        & $add sleep @{ Ms = 1200 }                     # the client's dump after that event
+        & $add shot @{ Name = "step${tag}_46typed" }
+    }
+    & $add mark @{ Name = '47' }
+    & $add keys @{ Press = @('Alt+X') }
+    $l.Add((A wait-file $tag @{ Path = $rc; Pattern = 'rc='; Timeout = 15; OnTimeout = 'hung' }))
+    $l.Add((A keys $tag @{ If = @('hung'); Press = @('Ctrl+C') }))
+    $l.Add((A wait-file $tag @{ If = @('hung'); Path = $rc; Pattern = 'rc='; Timeout = 6; OnTimeout = 'broken' }))
+    $l.Add((A sleep $tag @{ Ms = 600 }))
+    $l.Add((A shot $tag @{ Name = "step${tag}_after" }))
+    $l.Add((A probe $tag @{ If = @('!broken'); Shell = $shell }))
+    , $l.ToArray()
+}
+
 # ---- the run context and the executor --------------------------------------------------------------
 function New-Rec { @{ Flags = [System.Collections.Generic.HashSet[string]]::new(); Notes = [System.Collections.Generic.List[string]]::new(); Shots = [ordered]@{}; Data = @{ Pre = @(); Since = $null; Desc = @(); KillAt = $null; GoneMs = $null; Size = $null } } }
 
@@ -608,7 +903,7 @@ function New-LdContext([bool]$live, [string]$runDir, [int]$maxMinutes) {
     @{ Live = $live; RunDir = $runDir; Session = $null; Cols = 120; Rows = 30; Rec = [ordered]@{}; Base = $null
         Deadline = [DateTime]::UtcNow.AddMinutes($maxMinutes); Opened = [System.Collections.Generic.List[object]]::new()
         UnitErrors = [ordered]@{}; Plan = [System.Collections.Generic.List[string]]::new(); Sent = [System.Collections.Generic.List[string]]::new()
-        UsHkl = [IntPtr]::Zero; RuHkl = [IntPtr]::Zero }
+        UsHkl = [IntPtr]::Zero; RuHkl = [IntPtr]::Zero; UnitErrTag = @{}; CurTag = $null }
 }
 
 function Add-Plan($ctx, [string]$s) { $ctx.Plan.Add($s) }
@@ -793,18 +1088,85 @@ function Invoke-Type($ctx, [string]$text, [bool]$enter, [bool]$uni = $false, [bo
     }
 }
 
-function Invoke-Key($ctx, [string]$name) {
+function Invoke-Key($ctx, [string]$name, $rec = $null) {
     $b = Get-NamedKeyBatch $name
     if (-not $ctx.Live) {
         Send-LdBatch $b
         foreach ($p in [TcAuto.Inj]::Plan) { $ctx.Sent.Add($p) }
         Add-Plan $ctx "  key ${name}: $([TcAuto.Inj]::Describe($b))"
+        if ($script:L5Keys.ContainsKey($name)) { Add-Plan $ctx '  (the window''s menu mode checked: left with Esc when it is on)' }
         [TcAuto.Inj]::Plan.Clear()
         return
     }
     Write-DLog "key $name"
     Send-LdBatch $b
     [TcAuto.Inj]::AllowFrontRecovery = $false
+    # F10 / Alt can put a Win32 window into its menu mode: then the key went to the window, not the
+    # program; Esc leaves it (at most twice), the part is marked
+    if ($script:L5Keys.ContainsKey($name)) {
+        Start-Sleep -Milliseconds 200
+        $h = $ctx.Session.Win.Hwnd
+        for ($k = 0; $k -lt 2 -and [TcAuto.W]::InMenuMode($h); $k++) {
+            Write-DLog "the window is in menu mode after $name; Esc"
+            if ($rec) { [void]$rec.Flags.Add("menumode-$($rec.Data.Part)"); $rec.Notes.Add("the window went into its menu mode after $name (left with Esc)") }
+            Send-LdBatch (New-KeyBatch @() 'Esc')
+            Start-Sleep -Milliseconds 150
+        }
+        if ([TcAuto.W]::InMenuMode($h)) { throw [TcAuto.AbortException]::new("the window stays in menu mode after $name") }
+    }
+}
+
+# the client processes of a step: matching PATTERN (command line), started since the snapshot and
+# not running before it, from one Win32_Process snapshot
+function Get-StepClients($all, $rec, [string]$pattern) {
+    $pre = @($rec.Data.Pre); $since = $rec.Data.Since
+    @($all | Where-Object { $_.CommandLine -and $_.CommandLine -match $pattern -and $pre -notcontains [int]$_.ProcessId -and $_.CreationDate -ge $since })
+}
+
+# the root of the step's client processes (its parent is not one of them): the client a user would
+# start; @{ Root; Parent (text); Why } (Why set when there is not exactly one, or its parent is a
+# running process other than a shell this run started). A parent that is gone is accepted: the
+# Cygwin-family runtimes start an exec'd program from a forked process that then ends (the root is
+# still one this step started: matching, new since the snapshot)
+function Find-StepClientRoot($all, $rec, [string]$pattern) {
+    $mine = Get-StepClients $all $rec $pattern
+    $ids = @($mine | ForEach-Object { [int]$_.ProcessId })
+    $roots = @($mine | Where-Object { $ids -notcontains [int]$_.ParentProcessId })
+    if ($roots.Count -ne 1) { return @{ Root = $null; Parent = $null; Why = "$($roots.Count) client processes of this step match /$pattern/ ($(($mine | ForEach-Object { "$($_.Name) $($_.ProcessId)" }) -join ', '))" } }
+    $root = $roots[0]
+    $par = @($all | Where-Object { $_.ProcessId -eq $root.ParentProcessId })
+    if ($par.Count -eq 0) { return @{ Root = $root; Parent = "pid $($root.ParentProcessId), gone"; Why = $null } }
+    if ($par[0].Name -notmatch '^(bash|cmd)\.exe$' -or $par[0].CreationDate -lt $script:RunT0) {
+        return @{ Root = $null; Parent = $null; Why = "the parent of $($root.Name) $($root.ProcessId) is $($par[0].Name) $($par[0].ProcessId) (started $($par[0].CreationDate.ToString('HH:mm:ss'))): not a shell this run started" }
+    }
+    @{ Root = $root; Parent = "$($par[0].Name) $($par[0].ProcessId)"; ParentRec = (ConvertTo-ProcRec $par[0]); Why = $null }
+}
+$script:RunT0 = [DateTime]::MaxValue
+$script:ServerPattern = 'bin[/\\]fvserve'
+
+# Invoke-Drag: the left button down on FROM, the moves (each a batch of its own: the wrapper checks
+# every point is over the client area), up on TO
+function Invoke-Drag($ctx, $rec, [string]$from, [string]$to) {
+    $a = Get-TargetCell $ctx $from; $b = Get-TargetCell $ctx $to
+    $path = Get-DragPath $a $b 3
+    $g = Get-ClickGeometry $ctx
+    $pts = @($path | ForEach-Object { Get-CellPoint $g.Client $ctx.Cols $ctx.Rows $g.Terminal $g.Scale $_[0] $_[1] })
+    $what = "drag $from cell $($a[0]),$($a[1]) -> $to cell $($b[0]),$($b[1]) of $($ctx.Cols)x$($ctx.Rows) via $(($path | ForEach-Object { "$($_[0]),$($_[1])" }) -join ' ') (pixels $(($pts | ForEach-Object { "$($_.X),$($_.Y)" }) -join ' '))"
+    if ($rec) { $rec.Notes.Add($what) }
+    $batches = [System.Collections.Generic.List[object]]::new()
+    $batches.Add(@((New-MouseEv move $pts[0].X $pts[0].Y)))
+    $batches.Add(@((New-MouseEv down 1)))
+    for ($k = 1; $k -lt $pts.Count; $k++) { $batches.Add(@((New-MouseEv move $pts[$k].X $pts[$k].Y))) }
+    $batches.Add(@((New-MouseEv up 1)))
+    if (-not $ctx.Live) {
+        foreach ($bt in $batches) { Send-LdBatch $bt }
+        foreach ($p in [TcAuto.Inj]::Plan) { $ctx.Sent.Add($p) }
+        Add-Plan $ctx "  $what"
+        [TcAuto.Inj]::Plan.Clear()
+        return
+    }
+    Write-DLog $what
+    foreach ($bt in $batches) { Send-LdBatch $bt; Wait-Ms $ctx 150 }
 }
 
 # the client rectangle, scale and terminal of the window (dry: a made-up 120x30 screen of 9x18 cells)
@@ -816,14 +1178,27 @@ function Get-ClickGeometry($ctx) {
     @{ Client = $fake; Scale = 1.0; Terminal = $t }
 }
 
-function Invoke-Click($ctx, $rec, [string]$target) {
-    $cells = switch ($target) {
-        'l1.field' { (Get-L1Cells $ctx.Cols $ctx.Rows).Field }
-        'l1.ok' { (Get-L1Cells $ctx.Cols $ctx.Rows).Ok }
-        'menu.item2' { (Get-MenuCells $ctx.Cols $ctx.Rows).Item2 }
-        'menu.ok' { (Get-MenuCells $ctx.Cols $ctx.Rows).Ok }
-        default { throw "no click target '$target'" }
+# a click target -> its cell on the current screen size
+function Get-TargetCell($ctx, [string]$target) {
+    switch ($target) {
+        'l1.field' { return (Get-L1Cells $ctx.Cols $ctx.Rows).Field }
+        'l1.ok' { return (Get-L1Cells $ctx.Cols $ctx.Rows).Ok }
+        'menu.item2' { return (Get-MenuCells $ctx.Cols $ctx.Rows).Item2 }
+        'menu.ok' { return (Get-MenuCells $ctx.Cols $ctx.Rows).Ok }
+        'form.admin' { return (Get-FormCells $ctx.Cols $ctx.Rows).Admin }
+        'form.ok' { return (Get-FormCells $ctx.Cols $ctx.Rows).Ok }
+        'l5.file' { return (Get-L5Cells $ctx.Cols $ctx.Rows).File }
+        'l5.new' { return (Get-L5Cells $ctx.Cols $ctx.Rows).New }
+        'l5.mark' { return (Get-L5Cells $ctx.Cols $ctx.Rows).Mark }
+        'l5.title' { return (Get-L5Cells $ctx.Cols $ctx.Rows).Title }
+        'l5.dragto' { return (Get-L5Cells $ctx.Cols $ctx.Rows).DragTo }
+        'l5.in2moved' { return (Get-L5Cells $ctx.Cols $ctx.Rows).In2Moved }
     }
+    throw "no click target '$target'"
+}
+
+function Invoke-Click($ctx, $rec, [string]$target) {
+    $cells = Get-TargetCell $ctx $target
     $g = Get-ClickGeometry $ctx
     $pt = Get-CellPoint $g.Client $ctx.Cols $ctx.Rows $g.Terminal $g.Scale $cells[0] $cells[1]
     $what = "click $target cell $($cells[0]),$($cells[1]) of $($ctx.Cols)x$($ctx.Rows) -> pixel $($pt.X),$($pt.Y)"
@@ -867,9 +1242,52 @@ function Invoke-LdAction($ctx, $a) {
     $live = $ctx.Live
     $leaf = { param($p) Split-Path -Leaf $p }
     switch ($a.Op) {
-        'reset' { $ctx.Rec[$a.Tag] = New-Rec; if (-not $live) { Add-Plan $ctx "-- [$($a.Tag)]" } }
+        'reset' { $ctx.Rec[$a.Tag] = New-Rec; $ctx.CurTag = $a.Tag; if (-not $live) { Add-Plan $ctx "-- [$($a.Tag)]" } }
         'type' { Invoke-Type $ctx $a.Text ([bool]$a.Enter) ([bool]$a.Uni) ([bool]$a.Cmd) }
-        'keys' { foreach ($k in $a.Press) { Invoke-Key $ctx $k; Wait-Ms $ctx 150 } }
+        'keys' { foreach ($k in $a.Press) { Invoke-Key $ctx $k $rec; Wait-Ms $ctx 150 } }
+        'mark' { $rec.Data.Part = $a.Name; if (-not $live) { Add-Plan $ctx "  -- part: step $($a.Name)" } else { Write-DLog "[$($a.Tag)] step $($a.Name)" } }
+        'drag' { Invoke-Drag $ctx $rec $a.From $a.To }
+        'diff' {
+            if (-not $live) { Add-Plan $ctx "  compare the screenshots $($a.From) and $($a.To)"; return }
+            $x = $rec.Data["px:$($a.From)"]; $y = $rec.Data["px:$($a.To)"]
+            if ($x -and $y) { $rec.Data["diff:$($a.To)"] = [TcLive.Pix]::Diff($x, $y); Write-DLog ("[$($a.Tag)] $($a.From) -> $($a.To): {0:P1} changed" -f $rec.Data["diff:$($a.To)"]) }
+            $rec.Data.Remove("px:$($a.From)"); $rec.Data.Remove("px:$($a.To)")
+        }
+        'snap' {
+            if (-not $live) { Add-Plan $ctx "  (note the processes matching /$($a.Pattern)/ already running: never touched)"; return }
+            $all = @(Get-CimInstance Win32_Process)
+            $rec.Data.Pre = @($all | Where-Object { $_.CommandLine -and $_.CommandLine -match $a.Pattern } | ForEach-Object { [int]$_.ProcessId })
+            $rec.Data.PreSrv = @($all | Where-Object { $_.CommandLine -and $_.CommandLine -match $script:ServerPattern } | ForEach-Object { [int]$_.ProcessId })
+            $rec.Data.Since = (Get-Date).AddSeconds(-2)
+        }
+        'kill-client' {
+            if (-not $live) { Add-Plan $ctx "  stop the client this step started (/$($a.Pattern)/, the root of its processes, its parent a shell of this run) by its pid; never by image name"; return }
+            $all = @(Get-CimInstance Win32_Process)
+            $f = Find-StepClientRoot $all $rec $a.Pattern
+            if (-not $f.Root) { $rec.Notes.Add("kill: $($f.Why); nothing stopped"); Write-DLog "[$($a.Tag)] kill: $($f.Why); nothing stopped"; return }
+            $cl = ConvertTo-ProcRec $f.Root
+            # its Windows descendants, and the fvserve processes this step started (on the
+            # Cygwin-family runtimes a coproc's exec'd program is no Windows child of the client)
+            $srv = @($all | Where-Object { $_.CommandLine -and $_.CommandLine -match $script:ServerPattern -and @($rec.Data.PreSrv) -notcontains [int]$_.ProcessId -and $_.CreationDate -ge $rec.Data.Since })
+            $tree = @{}
+            foreach ($p in @((Get-Descendants $all ([int]$f.Root.ProcessId)) | ForEach-Object { $_ }) + $srv) { $tree[[int]$p.ProcessId] = $p }
+            $desc = @($tree.Values | ForEach-Object { ConvertTo-ProcRec $_ } | Where-Object { $_ })
+            $rec.Data.Desc = $desc
+            $rec.Data.Shell = $f.ContainsKey('ParentRec') ? $f.ParentRec : $null     # checked after (wait-gone): the window's shell must live on
+            if ($cl -and (Test-SameProcess $cl)) {
+                Stop-Process -Id $cl.Pid -Force
+                $rec.Data.KillAt = [DateTime]::UtcNow
+                [void]$rec.Flags.Add('killed')
+                $rec.Notes.Add("stopped $($cl.Name) pid $($cl.Pid) (parent $($f.Parent)); its children: $(($desc | ForEach-Object { "$($_.Name) $($_.Pid)" }) -join ', ')")
+                Write-DLog "[$($a.Tag)] stopped $($cl.Name) pid $($cl.Pid) ($($cl.Cmd)); children $(($desc | ForEach-Object { "$($_.Name):$($_.Pid)" }) -join ' ')"
+            }
+        }
+        'wait-end' {
+            if (-not $live) { Add-Plan $ctx "  wait until the step's client (/$($a.Pattern)/) has ended (<= $($a.Timeout) s$($a.OnTimeout ? ", else flag $($a.OnTimeout)" : ''))"; return }
+            $pat = $a.Pattern; $r0 = $rec
+            $ok = Wait-Until $ctx $a.Timeout { @(Get-StepClients @(Get-CimInstance Win32_Process) $r0 $pat).Count -eq 0 }
+            if (-not $ok) { if ($a.OnTimeout) { [void]$rec.Flags.Add($a.OnTimeout) }; $rec.Notes.Add("the client /$pat/ still ran after $($a.Timeout) s"); Write-DLog "[$($a.Tag)] the client still runs after $($a.Timeout) s" }
+        }
         'sleep' { Wait-Ms $ctx $a.Ms }
         'rm' { if ($live) { Remove-Item -LiteralPath $a.Path -ErrorAction SilentlyContinue } }
         'baseline' { if ($live) { $ctx.Base = Get-ClientShot $ctx.Session.Win.Hwnd } else { Add-Plan $ctx '  (screen baseline captured)' } }
@@ -925,16 +1343,22 @@ function Invoke-LdAction($ctx, $a) {
             if ($s) {
                 $from = Get-TextAreaOffset $ctx.Session.Spec.Terminal (Get-Scale $ctx.Session.Win.Hwnd) $s.W $s.H
                 $rec.Shots[$a.Name] = @{ File = "$($a.Name).png"; Ink = [TcLive.Pix]::Ink($s.Bytes, $from); Sat = [TcLive.Pix]::Sat($s.Bytes, $from) }
+                if ($a.Keep) { $rec.Data["px:$($a.Name)"] = $s.Bytes }      # for a later diff (then dropped)
                 Write-DLog ("[$($a.Tag)] screenshot $($a.Name).png (ink {0:P0}, colour {1:P1})" -f $rec.Shots[$a.Name].Ink, $rec.Shots[$a.Name].Sat)
             }
         }
         'click' { Invoke-Click $ctx $rec $a.Target }
         'resize' { Invoke-Resize $ctx $rec $a.Cols $a.Rows }
         'wait-log' {
-            if (-not $live) { Add-Plan $ctx "  wait for /$($a.Pattern)/ in l1_events.log (<= $($a.Timeout) s)"; return }
-            $log = $script:L1Log; $pat = $a.Pattern
-            $state = @{ M = $null }
-            $ok = Wait-Until $ctx $a.Timeout { $t = Read-Shared $log; if ($t -and $t -match $pat) { $state.M = $Matches; return $true }; $false }
+            $log = $a.Path ? $a.Path : $script:L1Log; $pat = $a.Pattern; $stop = $a.Stop
+            if (-not $live) { Add-Plan $ctx "  wait for /$($a.Pattern)/ in $(& $leaf $log) (<= $($a.Timeout) s$($a.OnTimeout ? ", else flag $($a.OnTimeout)" : ''))"; return }
+            $state = @{ M = $null; Stopped = $false }
+            $ok = Wait-Until $ctx $a.Timeout {
+                $t = Read-Shared $log; if ($t -and $t -match $pat) { $state.M = $Matches; return $true }
+                if ($stop -and [System.IO.File]::Exists($stop)) { $state.Stopped = $true; return $true }
+                $false
+            }
+            if ($ok -and $state.Stopped) { $ok = $false; $rec.Notes.Add("$(& $leaf $stop) came before /$pat/: the program ended") }
             if ($ok) {
                 if ($state.M.Count -ge 3) { $ctx.Cols = [int]$state.M[1]; $ctx.Rows = [int]$state.M[2] }
                 $rec.Notes.Add("log: $($state.M[0])")
@@ -978,6 +1402,14 @@ function Invoke-LdAction($ctx, $a) {
                 $left = @($desc | Where-Object { Test-SameProcess $_ })
                 $rec.Notes.Add("still running $($a.Timeout) s after the kill: $(($left | ForEach-Object { "$($_.Name) $($_.Pid)" }) -join ', '); stopped by pid")
                 foreach ($p in $left) { Stop-Process -Id $p.Pid -Force -ErrorAction SilentlyContinue }
+            }
+            $sh = $rec.Data.Contains('Shell') ? $rec.Data.Shell : $null
+            if ($sh) {
+                # watch the shell for 4 s with no input, so an end on its own is told apart from one the next typed line causes
+                $died = Wait-Until $ctx 4 { -not (Test-SameProcess $sh) }
+                $ms = $rec.Data.KillAt ? [int]([DateTime]::UtcNow - $rec.Data.KillAt).TotalMilliseconds : -1
+                if (-not $died) { $rec.Notes.Add("the window's shell $($sh.Name) $($sh.Pid) still runs 4 s on") }
+                else { [void]$rec.Flags.Add('shellgone'); $rec.Notes.Add("the window's shell $($sh.Name) $($sh.Pid) ENDED by itself $ms ms after the kill, before any input"); Write-DLog "[$($a.Tag)] the shell $($sh.Name) $($sh.Pid) ended $ms ms after the kill (no input sent)" }
             }
         }
         'layout' {
@@ -1130,7 +1562,12 @@ function Invoke-Unit($ctx, [string]$id, $units) {
         if ($ctx.Session -and ($ctx.Session.Name -ne $un.Session -or $ctx.Session.Broken)) { Close-Session $ctx (-not $ctx.Session.Broken) }
         if (-not $ctx.Session) { Open-Session $ctx $un.Session }
         $before = @($ctx.Rec.Keys)
-        foreach ($a in (Get-UnitActions $id)) { Invoke-LdAction $ctx $a }
+        # Part 3's client units: Left Alt, F2, F10 allowed for this unit only
+        try {
+            Use-LdAllowList $un.Keys
+            if ($un.Keys -ne 'base' -and -not $ctx.Live) { Add-Plan $ctx "  (allow-list: + Left Alt (with H or X only), F2, F10 for this unit)" }
+            foreach ($a in (Get-UnitActions $id)) { Invoke-LdAction $ctx $a }
+        } finally { Use-LdAllowList 'base' }
         # only this unit's records: an earlier broken window was already replaced
         foreach ($k in @($ctx.Rec.Keys)) { if ($before -notcontains $k -and $ctx.Rec[$k].Flags.Contains('broken')) { $ctx.Session.Broken = $true } }
     } catch {
@@ -1139,6 +1576,7 @@ function Invoke-Unit($ctx, [string]$id, $units) {
         if ($ex) { throw $ex }
         $msg = $_.Exception.Message
         $ctx.UnitErrors[$id] = $msg
+        $ctx.UnitErrTag[$id] = $ctx.CurTag
         Write-DLog "unit ${id}: $msg$($msg -match '^LD-' ? '' : " at $($_.InvocationInfo.PositionMessage)")"
         if ($ctx.Session) { $ctx.Session.Broken = $true; Close-Session $ctx $false }
     }
@@ -1147,7 +1585,7 @@ function Invoke-Unit($ctx, [string]$id, $units) {
 # ---- judging ------------------------------------------------------------------------------------
 function New-Res([string]$status, [string]$seen) { @{ Status = $status; Seen = $seen } }
 function Get-RunText($ctx, [string]$name) { Read-Shared (Join-Path $ctx.RunDir $name) }
-function Get-Rc($ctx, [string]$tag) { $t = Get-RunText $ctx "rc_$tag.txt"; if ($t -and $t -match 'rc=(\d+)') { [int]$Matches[1] } else { $null } }
+function Get-Rc($ctx, [string]$tag) { $t = Get-RunText $ctx "rc_$tag.txt"; if ($t -and $t -match 'rc=(-?\d+)') { [int]$Matches[1] } else { $null } }
 function Format-Shot($rec, [string]$name) {
     if (-not $rec -or -not $rec.Shots.Contains($name)) { return "$name.png (missing)" }
     $s = $rec.Shots[$name]
@@ -1368,7 +1806,167 @@ function Get-StepResult($ctx, [int]$n, $err) {
             }
             New-Res $st ($parts -join ' ### ')
         }
+        { $_ -ge 29 -and $_ -le 33 } { Join-Terminals $ctx @('F29w', 'F29c', 'F29m') $script:FormVariants[$n - 29] $err }
+        { $_ -ge 34 -and $_ -le 38 } { Join-Terminals $ctx @('P34w', 'P34c') $script:FormVariants[$n - 34] $err }
+        39 { Join-Terminals $ctx @('P39m') 'nohello' $err }
+        40 { Join-Terminals $ctx @('P40s') 'main' $err }
+        { $_ -ge 41 -and $_ -le 47 } { Join-Terminals $ctx @('C41w', 'C41c', 'C41m') ([string]$n) $err }
     }
+}
+
+# ---- Part 3's judges ------------------------------------------------------------------------------
+$script:UnitLabel = @{ w = 'WT'; c = 'conhost'; m = 'mintty'; s = 'MSYS2 mintty' }
+
+# one row from the units of several terminals (the ones that ran): FAIL if one failed, else needs a
+# look if one does, else OK; the seen text per terminal
+function Join-Terminals($ctx, [string[]]$units, [string]$what, $err) {
+    $parts = @(); $sts = @()
+    foreach ($u in $units) {
+        $tag = $u -like 'C41*' ? $u : "$u-$what"
+        $ran = $ctx.Rec.Contains($tag) -or $ctx.UnitErrors.Contains($u)
+        if (-not $ran) { continue }
+        $x = if ($ctx.Rec.Contains($tag)) {
+            try { ($u -like 'C41*') ? (Get-ClientCheck $ctx $u ([int]$what)) : (Get-FormCheck $ctx $tag $what) }
+            catch { New-Res 'FAIL' "driver: judge error: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))" }
+        } else { New-Res 'FAIL' "not run$(& $err $u)" }
+        # a driver error fails the run it happened in (and the ones never reached), not the runs before it
+        if ($ctx.UnitErrors.Contains($u) -and ($u -like 'C41*' -or $ctx.UnitErrTag[$u] -eq $tag) -and $x.Seen -notmatch '\(driver: ') { $x = New-Res 'FAIL' "$($x.Seen)$(& $err $u)" }
+        $sts += $x.Status
+        $parts += "$($script:UnitLabel[[string]$u[-1]]): $($x.Status) ($($x.Seen))"
+    }
+    if (-not $parts.Count) { return New-Res 'FAIL' 'not run' }
+    $st = ($sts -contains 'FAIL') ? 'FAIL' : (($sts -contains 'LOOK') ? 'LOOK' : 'OK')
+    New-Res $st ($parts -join ' ### ')
+}
+
+# one run of the form (New-FormActions) against what its variant wants
+function Get-FormCheck($ctx, [string]$tag, [string]$variant) {
+    $r = $ctx.Rec[$tag]
+    $out = ((Get-RunText $ctx "form_$tag.out") ?? '').Trim()
+    $err = ((Get-RunText $ctx "form_$tag.err") ?? '').Trim() -replace '\s+', ' '
+    $rc = Get-Rc $ctx $tag
+    $ink = Get-Ink $r "step${tag}_after"
+    $bad = @(); $info = @()
+    if ($r.Flags.Contains('noup')) { $bad += 'the form was not seen on the screen' }
+    if ($r.Flags.Contains('ended')) { $bad += 'the form ended at once' }
+    if ($r.Flags.Contains('hung')) { $bad += 'it did not end by itself (Ctrl+C / a kill ended it)' }
+    switch ($variant) {
+        'main' {
+            if ($out -ne $script:FormLine.main) { $bad += "stdout [$out] (want [$($script:FormLine.main)])" }
+            if ($rc -ne 0) { $bad += "rc=$($rc ?? 'none') (want 0)" }
+            $md = $r.Data["diff:step${tag}_msgbox"]
+            if ($null -ne $md) { $info += ("the message box changed {0:P1} of the screen" -f $md); if ($md -lt 0.01) { $bad += 'no message box seen after Enter with the name empty' } }
+            $info += "needs a look (the password masked, Admin and the check box marked): $(Format-Shot $r "step${tag}_msgbox"), $(Format-Shot $r "step${tag}_typed"), $(Format-Shot $r "step${tag}_checked")"
+        }
+        'esc' {
+            if ($out -ne 'cancelled') { $bad += "stdout [$out] (want [cancelled])" }
+            if ($rc -ne 1) { $bad += "rc=$($rc ?? 'none') (want 1)" }
+        }
+        'resize' {
+            if ($out -ne $script:FormLine.resize) { $bad += "stdout [$out] (want [$($script:FormLine.resize)])" }
+            if ($rc -ne 0) { $bad += "rc=$($rc ?? 'none') (want 0)" }
+            if ($r.Flags.Contains('clickmissed')) { $bad += 'the click on OK at its new place did not end the form (Enter did)' }
+            $info += "needs a look (a clean redraw): $(Format-Shot $r "step${tag}_form") -> $(Format-Shot $r "step${tag}_resized")"
+        }
+        'ctrlc' {
+            if ($rc -ne 130) { $bad += "rc=$($rc ?? 'none') (want 130)" }
+            if ($out) { $info += "stdout [$out]" }
+        }
+        'kill' {
+            if (-not $r.Flags.Contains('killed')) { $bad += 'the client was not stopped' }
+            if ($r.Flags.Contains('lingered')) { $bad += 'processes of the client lingered (stopped by pid)' }
+            if ($r.Flags.Contains('killed') -and -not @($r.Data.Desc).Count) { $bad += 'no fvserve process of this step was found to watch' }
+            if ($r.Flags.Contains('shellgone')) { $bad += 'the window''s shell ended too (the window closed)' }
+            $ink1 = Get-Ink $r "step${tag}_after1s"
+            if ($null -ne $ink1 -and $ink1 -ge $script:CleanInk) { $bad += ("1 s after the kill the screen still had {0:P0} ink" -f $ink1) }
+            $info += "rc=$($rc ?? 'none')"
+            if ($null -ne $r.Data.GoneMs) { $info += "its processes ended within $($r.Data.GoneMs) ms" }
+            $info += "1 s after: $(Format-Shot $r "step${tag}_after1s")"
+        }
+        'nohello' {
+            if ($rc -ne 255) { $bad += "rc=$($rc ?? 'none') (want 255)" }
+            if ($err -notmatch 'no terminal') { $bad += "stderr without 'no terminal'" }
+        }
+    }
+    if (-not $r.Flags.Contains('probe')) { $bad += 'no echo probe (the shell did not read the next line)' }
+    if ($null -ne $ink -and $ink -ge $script:CleanInk) { $bad += ("the screen after had {0:P0} ink (the form left?)" -f $ink) }
+    $notes = @($r.Notes | Where-Object { $_ -like 'click *' -or $_ -like 'window resized*' -or $_ -like 'stopped *' -or $_ -like 'kill:*' -or $_ -like 'still running*' -or $_ -like "the window's shell*" })
+    $txt = "stdout [$out], rc=$($rc ?? 'none')" + ($err ? ", stderr [$($err.Substring(0, [math]::Min(200, $err.Length)))]" : '') + ($info.Count ? "; $($info -join '; ')" : '') + ($notes.Count ? "; $($notes -join '; ')" : '') + "; $(Format-Shot $r "step${tag}_after")"
+    if ($bad.Count) { return New-Res 'FAIL' "$($bad -join '; '); $txt" }
+    New-Res ($variant -in 'main', 'resize' ? 'LOOK' : 'OK') $txt
+}
+
+# the client's log: its lines (CR and empty lines dropped)
+function Get-L5Lines([string]$text) { @(($text ?? '') -split "`n" | ForEach-Object { $_.TrimEnd("`r") } | Where-Object { $_ }) }
+
+# the dump the client asked for after the last line matching PATTERN: row number -> text ($null: none)
+function Get-L5DumpAfter($lines, [string]$pattern) {
+    $i = -1
+    for ($k = 0; $k -lt $lines.Count; $k++) { if ($lines[$k] -match $pattern) { $i = $k } }
+    if ($i -lt 0) { return $null }
+    $rows = @{}
+    for ($k = $i + 1; $k -lt $lines.Count; $k++) {
+        if ($lines[$k] -match "^row`t(\d+)`t(.*)$") { $rows[[int]$Matches[1]] = $Matches[2]; continue }
+        if ($lines[$k] -match "^dump`tend") { if ($rows.Count) { return $rows } }
+    }
+    $null
+}
+
+# where w1 is in a dump: @(X, Y) of its top-left corner (the row with its title), $null when not there
+function Get-L5WindowPos($rows) {
+    if (-not $rows) { return $null }
+    foreach ($y in ($rows.Keys | Sort-Object)) {
+        $t = $rows[$y]
+        if ($t.Contains('Drag me')) { $x = $t.IndexOf([char]0x2554); if ($x -ge 0) { return @($x, [int]$y) } }
+    }
+    $null
+}
+
+# one step of the client unit UNIT from its log, flags and shots
+function Get-ClientCheck($ctx, [string]$unit, [int]$step) {
+    $r = $ctx.Rec[$unit]
+    $lines = Get-L5Lines (Get-RunText $ctx "l5_$unit.log")
+    $hello = @($lines | Where-Object { $_ -like "hello`t*" } | Select-Object -First 1)
+    if (-not $hello) {
+        $e = ((Get-RunText $ctx "l5_$unit.err") ?? '').Trim() -replace '\s+', ' '
+        return New-Res 'FAIL' "the client did not start: rc=$((Get-Rc $ctx $unit) ?? 'none'), stderr [$e]; $(Format-Shot $r "step${unit}_after")"
+    }
+    $has = { param($cm) @($lines | Where-Object { $_ -match "^command`t\\-`t$cm`t" }).Count -gt 0 }
+    $mm = $r.Flags.Contains("menumode-$step")
+    $one = {
+        param($cm, $how, $shots)
+        $ok = (& $has $cm) -and -not $mm -and -not $r.Flags.Contains("no$step")
+        $clicks = @($r.Notes | Where-Object { $_ -like 'click *' -and (($step -eq 43 -and ($_ -like '*l5.file*' -or $_ -like '*l5.new*')) -or ($step -eq 45 -and $_ -like '*l5.mark*')) })
+        $txt = "$how -> " + ((& $has $cm) ? "command \- $cm \-" : "no 'command \- $cm' in the log") + ($mm ? '; the WINDOW went into its menu mode (left with Esc)' : '') + (($clicks.Count -and ($step -in @(43, 45))) ? "; $($clicks -join '; ')" : '') + ($shots ? "; $shots" : '')
+        New-Res ($ok ? 'OK' : 'FAIL') $txt
+    }
+    switch ($step) {
+        41 { return & $one 'cmOpen' 'F10, Right, Left, Down, Down, Enter' "$(Format-Shot $r "step${unit}_41bar"), $(Format-Shot $r "step${unit}_41box")" }
+        42 { return & $one 'cmAbout' 'Alt+H, Enter' (Format-Shot $r "step${unit}_42help") }
+        43 { return & $one 'cmNew' 'a click on File, a click on New' (Format-Shot $r "step${unit}_43file") }
+        44 { return & $one 'cmSave' 'F2' '' }
+        45 { return & $one 'cmMark' "a click on 'F5 Mark'" '' }
+        46 {
+            $cells = Get-L5Cells 80 24
+            $before = Get-L5WindowPos (Get-L5DumpAfter $lines "^hello`t")
+            $ch = @($lines | Where-Object { $_ -match "^changed`tw1`t\w+`t" })
+            $last = $ch.Count ? $ch[-1] : $null
+            $after = Get-L5WindowPos (Get-L5DumpAfter $lines "^changed`tw1`t")
+            $drag = @($r.Notes | Where-Object { $_ -like 'drag *' }) -join '; '
+            $txt = "w1 before $(($before ?? @('?')) -join ','), after $(($after ?? @('?')) -join ',') (want $($cells.WinMoved -join ',')); last changed: $(($last ?? 'none') -replace "`t", ' '); $drag; $(Format-Shot $r "step${unit}_46moved")"
+            $ok = $before -and $after -and ($after -join ',') -eq ($cells.WinMoved -join ',') -and ($before -join ',') -eq ($cells.Win -join ',') -and $last -eq "changed`tw1`tin2`tmoved"
+            return New-Res ($ok ? 'OK' : 'FAIL') $txt
+        }
+        47 {
+            $rc = Get-Rc $ctx $unit
+            $out = ((Get-RunText $ctx "l5_$unit.out") ?? '').Trim()
+            $ink = Get-Ink $r "step${unit}_after"
+            $bye = @($lines | Where-Object { $_ -like "bye`t*" }) -join ' '
+            $ok = (& $has 'cmQuit') -and $bye -eq "bye`tquit" -and $rc -eq 0 -and $r.Flags.Contains('probe') -and $null -ne $ink -and $ink -lt $script:CleanInk -and -not $r.Flags.Contains('hung')
+            return New-Res ($ok ? 'OK' : 'FAIL') ("Alt+X -> $((& $has 'cmQuit') ? 'command \- cmQuit \-' : 'no cmQuit'), $($bye -replace "`t", ' '), rc=$($rc ?? 'none'), stdout [$out], echo probe $($r.Flags.Contains('probe') ? 'ok' : 'MISSING')$($r.Flags.Contains('menumode-47') ? '; the WINDOW went into its menu mode' : ''); $(Format-Shot $r "step${unit}_after")")
+        }
+    }
+    New-Res 'FAIL' "no judge for step $step"
 }
 
 function Write-LdResults($ctx, $res, [string]$path, [string[]]$head) {
@@ -1412,6 +2010,7 @@ function Invoke-LdMain {
     $terms = ConvertTo-ListParam $script:LD.Terminals $script:AllLdTerminals 'Terminals'
     if ($terms.Count -eq 0) { throw '-Terminals: none given' }
     $units = Get-Units
+    $script:SelSteps = $steps
     $sel = Select-Units $units $steps $terms
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $root = $script:LD.OutDir ? [System.IO.Path]::GetFullPath($script:LD.OutDir) : (Join-Path $script:LiveDir "runs\$stamp")
@@ -1461,6 +2060,7 @@ function Invoke-LdMain {
         try { $clip = Get-Clipboard -Raw; $clipSaved = $true } catch { Write-DLog "WARN clipboard not readable: $_" }
         Save-RunState $root $locks $hkl0 $clip $clipSaved
         [TcAuto.Inj]::InstallHandlers()
+        $script:RunT0 = [DateTime]::Now.AddSeconds(-2)     # a client's parent shell must be younger
         [TcAuto.Inj]::Live = $true
         [TcAuto.Inj]::ResetCursorRef()
         foreach ($id in $sel.Run) { Invoke-Unit $ctx $id $units }
