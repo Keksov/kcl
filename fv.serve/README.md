@@ -7,7 +7,7 @@ stdout, the UI on the terminal — so that a program in any language (a
 bash script, python) can drive Free Vision's dialogs. The command is
 `bin/fvserve`.
 
-**Status: P5 stage 5c-2** — the wire (below), the id table, the number
+**Status: P5 stage 5c-3** — the wire (below), the id table, the number
 guard, `hello` / `sync` / `quit`, the event loop (`fv.serve.main`,
 "The loop" below), the commands that build views ("The views" below),
 the events with the injected input ("The events" below), modal views
@@ -16,9 +16,10 @@ below), the status line and the menu bar ("The status line and the
 menu bar" below), the command `bin/fvserve` ("The command" below) and
 the session's lifetime ("The lifetime" below: a failed write, the
 signals, Ctrl+C, the stderr buffer, `resize`), the client helpers for
-bash and python ("Clients" below) and the example form in both
-("Examples" below). The unit loads `fv.dlg` (and with it `fv.app`,
-`fv.dialogs`).
+bash and python ("Clients" below), the example form in both
+("Examples" below), the process model ("The process model" below) and
+the bench rows ("Cost" below). The unit loads `fv.dlg` (and with it
+`fv.app`, `fv.dialogs`).
 
 ## The wire
 
@@ -100,6 +101,29 @@ later protocol 1 server added gets `bad-args` from an older server.
 | `status` `menubar` | | "The status line and the menu bar" below |
 
 The server's first line is the hello line, its last `bye⇥REASON`.
+
+### Events so far
+
+Every line the server writes (P5_DESIGN.md §5.1); the sections below
+have the details.
+
+| event | fields | written |
+|---|---|---|
+| `hello` | `fvserve⇥1⇥W⇥H` | first, once (and as the reply to `hello`) |
+| `sync` | `TOKEN` | the reply to `sync`, after everything the commands before it caused, the frame shown |
+| `value` / `values` | `ID⇥VALUE` / `WIN⇥ID⇥VALUE⇥…` | the replies to `get` / `getall` ("The views") |
+| `row`, `dump⇥end` | `N⇥TEXT` | the reply to `dump`, one per screen row |
+| `key` | `WIN⇥VIEW⇥KEY⇥CHAR` | a key no view took ("The events") |
+| `command` | `WIN⇥COMMAND⇥SOURCE` | a command nobody handled: a button, a menu item, a status key |
+| `click` | `WIN⇥VIEW⇥X⇥Y⇥BUTTONS⇥DOUBLE` | a mouse press nobody took |
+| `changed` | `WIN⇥ID⇥VALUE` | a value the user changed, once per burst |
+| `result` | `DLG⇥COMMAND⇥ID⇥VALUE⇥…` | an `exec` ended ("Modal views") |
+| `closed` | `WIN⇥cmClose⇥ID⇥VALUE⇥…` | a window destroyed (`close`, its close icon, Alt+F3) |
+| `answer` | `ID⇥RC⇥TEXT⇥TAG⇥…` | a `dlg` ended ("One-command dialogs") |
+| `blocked` | `SEQ⇥VERB⇥LOOP` | line SEQ waits for a foreign loop to end, once ("The loop") |
+| `resize` | `W⇥H` | the terminal was resized |
+| `error` | `SEQ⇥CODE⇥DETAIL` | a command refused (below); `error⇥0⇥…` a session error |
+| `bye` | `quit` \| `eof` \| `error` \| `signal` | last, once ("The lifetime"; none when the event output is gone) |
 
 ### Errors
 
@@ -528,6 +552,45 @@ How a session ends besides `quit` and stdin's end (P5_DESIGN.md P5-11,
   that window and is then covered by the switch back from the alternate
   screen.
 
+## The process model
+
+Where things go (P5_DESIGN.md §3):
+
+| fd | the server's use |
+|---|---|
+| stdin (or `--in`) | the commands — must not be a terminal |
+| stdout (or `--out`) | the events — must not be a terminal |
+| stderr | the server's messages; held and replayed after the restore when it is the terminal ("The lifetime") |
+| `FV_TTY` (default `/dev/tty`) | the UI: drawing and keys (fv.video; on the Cygwin-family runtimes through its reader process) |
+
+* fv.video's reader and watchdog close every other fd, so the client's
+  pipes reach their end exactly when the server exits, and the server
+  sees the client's death as stdin's end.
+* **bash** starts it from a **script** (`coproc`, "The command"): the
+  coprocess stays in the terminal's foreground process group and may read
+  the terminal. At an interactive prompt a coprocess is a background job:
+  it stops (SIGTTOU) at its first `stty`, as `fvdlg … &` does.
+* **python**: `subprocess.Popen` with pipes (the same process group);
+  binary pipes recommended, text pipes work (the CR of CR LF is dropped);
+  the events read on a thread (R-FLOW, "Clients").
+* **Which python reaches the terminal** (probed on ptys; Windows: owner
+  check L1, 2026-12-08):
+
+  | client | the UI |
+  |---|---|
+  | Linux / macOS python | works |
+  | MSYS2's (Cygwin's) python3 on a pty of its own runtime | works |
+  | native Windows python in Windows Terminal or conhost (Git-bash, MSYS2 or Cygwin bash) | works (conhost sets no `TERM`: `fvclient.py` gives the server `xterm-256color`) |
+  | native Windows python under mintty (Git-bash's window), or on any Cygwin-family pty | no controlling terminal across the native process: exit 255 "no terminal" before `hello` (`FvNoTerminal`) |
+  | MSYS2's python3 under Git's mintty (another runtime's pty) | the same, 255 |
+
+* **Headless** (tests, CI, the bench): `--fv-headless [--fv-size WxH]
+  [--fv-out FILE]`, the keys from `press` / `type` / `click`, or `--fv-keys
+  FILE|&N` through the real decoder; with no key source the server waits
+  on stdin with a blocking read.
+* **The client must not write to the terminal while the UI runs** (it
+  would land on the screen); the server holds only its own stderr.
+
 ## Clients
 
 Two helpers in `examples/` (P5_DESIGN.md §1.6, §1.7), copied or sourced by
@@ -612,6 +675,38 @@ bash examples/form.sh            python3 examples/form.py
   ```
 
   → `user=bob role=admin mail=yes password=6 chars`.
+
+## Cost
+
+P5_DESIGN.md §9. **Counts** (test 012, fixed): no kklass dispatch per
+idle wake (the hook is in fv.views' elision table), none added per key,
+none per `sync` / `hello`, at most 1 per `exec` (measured 0); no fork per
+command, key or wake; one frame per drained batch (25 drawing commands: at
+most a few frames, 27 without the hold). Idle on a terminal: about 20 wakes
+a second while active (0.05 s), 4 when quiet (0.25 s); without a key source
+a blocking read, no wake.
+
+**Times**: the `fvserve` bench suite (`tools/bench`, its README "The
+fvserve suite"; headless, the server as a coprocess). The targets are for
+CI Linux (the Windows runtimes as ratios to the stand-in, D20); **they are
+proposals, fixed from CI** (the CI column comes from the bench run of
+stage 5c-3).
+
+| row | what | target (proposal, fixed from CI) | CI Linux |
+|---|---|---|---|
+| `srv.start.hello` | launch → `hello`, through the load image | ≤ 0.3 s | — |
+| `srv.cmd.frame.active` | `set` of a text + `sync` → its reply, the key input open, the server active (½ the 0.05 s poll + the work) | median ≤ 40 ms | — |
+| `srv.cmd.frame.quiet` | the same after 3 s of quiet (the 0.25 s poll) | median ≤ 160 ms (logged) | — |
+| `srv.key.event` | a key into the key pipe → its `key` line | ≤ 2× `80x24.standin.down` | — |
+| `srv.batch.1000` | 1000 `set` + `sync` in one write, per command | ≤ 0.6× `80x24.standin.down` | — |
+| `srv.cmd.nop` | 1000 `sync` in one write, per command (the parse + dispatch floor) | logged | — |
+| `srv.idle.cpu` | the server's CPU per 10 s of quiet, the key input open | ≤ 150 ms (1.5 % of a core) | — |
+| `srv.python.sync` | `fvclient.py`: `sync` → its reply (rows with a python 3.8+) | logged | — |
+
+The latency rows are wall time, dominated by the poll interval and the
+runner's timer: absolute targets (the tests' limits are ×2–3 of them);
+the work rows are ratios to fv.views' list stand-in of the same run, as
+for P3 and P4.
 
 ## Tests
 
