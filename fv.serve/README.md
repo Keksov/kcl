@@ -7,7 +7,7 @@ stdout, the UI on the terminal — so that a program in any language (a
 bash script, python) can drive Free Vision's dialogs. The command is
 `bin/fvserve`.
 
-**Status: P5 stage 5b-5** — the wire (below), the id table, the number
+**Status: P5 stage 5c-1** — the wire (below), the id table, the number
 guard, `hello` / `sync` / `quit`, the event loop (`fv.serve.main`,
 "The loop" below), the commands that build views ("The views" below),
 the events with the injected input ("The events" below), modal views
@@ -15,8 +15,8 @@ the events with the injected input ("The events" below), modal views
 below), the status line and the menu bar ("The status line and the
 menu bar" below), the command `bin/fvserve` ("The command" below) and
 the session's lifetime ("The lifetime" below: a failed write, the
-signals, Ctrl+C, the stderr buffer, `resize`).
-The unit loads `fv.dlg` (and with it `fv.app`,
+signals, Ctrl+C, the stderr buffer, `resize`) and the client helpers for
+bash and python ("Clients" below). The unit loads `fv.dlg` (and with it `fv.app`,
 `fv.dialogs`).
 
 ## The wire
@@ -55,11 +55,15 @@ One protocol in both directions (P5_DESIGN.md §1).
   as `?`). NUL bytes are dropped (bash cannot hold them). A bash limit: an
   invalid UTF-8 lead byte followed by the byte 0x01 may lose that 0x01
   (`read -n` in a UTF-8 locale drops it); valid UTF-8 is never affected.
-* **Note for bash clients** (5c-1's `fvclient.sh`): §1.6's one-line reader
-  `IFS=$'\t' read -r -a` keeps every field (none is empty on the wire), but
-  after an invalid UTF-8 lead byte a following byte 0x01 or 0x7f may be
-  lost or changed — the same bash limit; a client that must pass arbitrary
-  bytes reads in the C locale.
+  A line whose last byte before the LF is a lone lead byte is one line
+  (bash 5.2's `read` in UTF-8 takes that LF into the character and reads
+  on: the server reads such lines in bytes on bash < 5.3).
+* **Note for bash clients**: §1.6's one-line reader `IFS=$'\t' read -r -a`
+  keeps every field (none is empty on the wire), but in a UTF-8 locale
+  bash 5.2 runs two events together after a lone lead byte, and after an
+  invalid lead byte a following byte 0x01 or 0x7f may be lost or changed.
+  A client that must pass arbitrary bytes reads in the C locale, as
+  `examples/fvclient.sh` does ("Clients" below).
 * **The line cap**: a command line is at most **65 536 characters** before
   its LF (a CR before the LF counts). bash counts characters in a UTF-8
   locale, so that is at most 256 KiB of bytes. A longer line is discarded up
@@ -523,6 +527,43 @@ How a session ends besides `quit` and stdin's end (P5_DESIGN.md P5-11,
   that window and is then covered by the switch back from the alternate
   screen.
 
+## Clients
+
+Two helpers in `examples/` (P5_DESIGN.md §1.6, §1.7), copied or sourced by
+a client; neither needs kbool itself, only `bin/fvserve`:
+
+* **`examples/fvclient.sh`** (bash 4.4+, `source` it): `fv_start [ARG…]`
+  (the server as `coproc FV { trap - INT; exec fvserve ARG…; }`, its hello in
+  `FV_HELLO`; rc 1 and `FV_RC` when it ends first), `fv_send FIELD…` (one
+  escaped command line), `fv_batch` (ends a batch: `sync`, the lines up to its
+  answer appended to `FV_EVENTS`), `fv_read` (`EV` = the next event's
+  fields), `fv_split LINE`, `fv_unesc FIELD`, `fv_stop` (`quit`, the rest of
+  the events, the status in `FV_RC`). `FVSERVE` names the command (default
+  `fvserve` on `PATH`), `FVSERVE_BASH` the bash that runs it.
+* **`examples/fvclient.py`** (python 3.8+, the standard library):
+  `FvClient(args=(), bash=None, fvserve=None, env=None, timeout=60)` starts
+  the server and reads its hello (`hello`, `size`); `send(*fields)`,
+  `send_raw(bytes)`, `wait(kind=None, timeout=10)` → `(event, the events
+  before it)` (`kind` a name, a tuple or `None`; `TimeoutError` keeps the
+  events for the next call), `close()` → the status; a `with` block closes.
+  Events are read on a thread from the first line; fields are `str`, bytes
+  that are not UTF-8 come and go as surrogate escapes. `TERM` unset or empty
+  becomes `xterm-256color`. **`FvNoTerminal`** when the server exits 255
+  before its hello: no terminal for the UI (or a bad option). Native Windows
+  python gets the terminal in Windows Terminal or conhost, not under mintty
+  (Git-bash's window): use MSYS2's python3 there. On Windows the default
+  bash is Git's `usr/bin/bash.exe` (`FVSERVE_BASH` or `bash=` override).
+
+**Rule R-FLOW** (P5_DESIGN.md §5.4, Q9): the server blocks on a full event
+pipe and then stops reading, so a client that writes a long burst before it
+reads hangs with it (native Windows python's pipes hold 4 KiB, the others
+64 KiB). A client reads events concurrently with its writes (a thread, an
+event loop: `fvclient.py`), or sends one batch, then reads up to that
+batch's `sync` before the next (`fv_batch`; `fv_send` syncs by itself when
+a batch passes `FV_BATCH_MAX`, 16 384 bytes). A write-only client:
+`fvserve < cmds > /dev/null`. Test 011 shows the hang (a naive client, a
+10 s watchdog) and both helpers passing the same burst.
+
 ## Tests
 
 `tests/001_Contract.sh` (the kcl contract, fork-free, the safety scan, the
@@ -566,6 +607,11 @@ settle of a resize; `--fv-ctrl-c`; on a pty: the stderr buffer, the net
 and SIGTERM with the buffer replayed, Ctrl+C both ways, a bash caller's
 INT trap back after key mode), `tests/010_Pty.sh` (on a pty: a coprocess
 client, keys typed, events read, the client SIGKILLed → the server gone
-and the terminal restored, no process left; the python half is 5c-1's).
+and the terminal restored, no process left; the python half is still a
+SKIP row), `tests/011_Python.sh` (the clients of "Clients": fvclient.py
+where a python 3.8+ runs — round trips, invalid UTF-8, bad escapes,
+`TERM`, `FvNoTerminal`, `wait()`, the R-FLOW deadlock of a naive client
+and the threaded client passing it; else SKIP: ENV —, and fvclient.sh on
+every row).
 The pty rows need util-linux script(1) (MSYS2, Cygwin, Linux; SKIP
 elsewhere); `FVSV_PTY_DIR` keeps the pty cases' folders for a look.

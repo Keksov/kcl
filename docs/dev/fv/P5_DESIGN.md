@@ -704,7 +704,7 @@ sends one batch at a time and reads up to that batch's `sync` before the next.* 
 with nothing. `fvclient.py` reads on a thread from the first line; `fvclient.sh`'s `fv_batch` sends
 a batch then `sync` and reads to it. Test 011 runs the naive burst under a 10 s timeout and expects
 the threaded client to pass and the naive one to be detected (the test kills the server and records
-"deadlock as documented"); 002 checks `fv_batch`. A write-only client: `fvserve < cmds > /dev/null`.
+"deadlock as documented"); 011 checks `fv_batch` too (stage 5c-1). A write-only client: `fvserve < cmds > /dev/null`.
 
 Q9 asks whether the server should instead never block (a spool) — with the costs.
 
@@ -857,7 +857,10 @@ Test files are command files (`*.cmds`) with their expected events (`*.events`),
 | Windows: MSYS2 (`path-type: minimal`, no python package), Cygwin (git netcat openssl) | no | SKIP |
 
 (From ci.yml and the images' contents as known; stage 5c-1 adds a one-line probe to the CI log and
-fixes the table.) **How 011 skips**: it looks for `python3`, then `python`, writes a version check to
+fixes the table: `.github/ci/pyprobe.sh` prints `python probe: python3=PATH (VERSION) python=…`
+before each row's gate — ci.yml's ubuntu host, macOS, FreeBSD, Git-bash and MSYS2 steps,
+`linux.sh` for the containers, `cygwin.sh` — and the table above is to be checked against the
+first CI run's lines.) **How 011 skips**: it looks for `python3`, then `python`, writes a version check to
 a file and runs `python -I check.py` (3.8 or later; never `-c`), and on failure records every case as
 `kt_test_pass "SKIP: ENV: no python 3.8+"` (fvv_skip's form), so the row stays green and the log says
 why.

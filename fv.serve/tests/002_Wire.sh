@@ -229,6 +229,29 @@ fvsv_check "CAP characters at the end of input without LF: served" "sync⇥$x95"
 printf 'sync\t%s' "$x96" > "$TMP/cap2.cmds"
 fvsv_runf "$TMP/cap2.cmds"
 fvsv_check "CAP + 1 characters at the end of input without LF: line-too-long" 'error⇥1⇥line-too-long⇥more than 100 characters'
+# 3- and 4-byte characters at the cap: bash < 5.3 reads bytes (fv.serve._readb),
+# a read may end inside a character
+c95=$(printf '€%.0s' {1..95}) d95=$(printf '\360\237\230\200%.0s' {1..95})
+{ printf 'sync\t%s\n' "$c95" "${c95}€" "$c95"; printf 'sync\t%s€\n' "${c95:1}"; } > "$TMP/cap3.cmds"
+fvsv_runf "$TMP/cap3.cmds"
+fvsv_check "the cap counts characters (3-byte €): 95 after 'sync⇥' served (290 bytes), 96 refused, 95 again served, 95 ending in € served" \
+    "sync⇥$c95|error⇥2⇥line-too-long⇥more than 100 characters|sync⇥$c95|sync⇥$c95"
+# (a 4-byte character is 2 in ${#} where wchar_t is UTF-16: the Windows
+# runtimes; M of them fill the line to 100 at most, X pads to 100 / 101)
+d1=$'\360\237\230\200' w=${#d1}
+m=$(( 95 / ${#d1} )) d95=''
+for (( i = 0; i < m; i++ )); do d95+=$d1; done
+printf -v x0 '%*s' $(( 95 - m * w )) ''; x0=${x0// /x}
+{ printf 'sync\t%s\n' "$d95" "${d95}${x0}x" "${x0}${d95}"; } > "$TMP/cap4.cmds"
+fvsv_runf "$TMP/cap4.cmds"
+fvsv_check "the cap counts characters (4-byte, ${#d1} in \${#}): $m after 'sync⇥' served ($(( 5 + 4 * m )) bytes), one character more refused, padded to 100 ending in one served" \
+    "sync⇥$d95|error⇥2⇥line-too-long⇥more than 100 characters|sync⇥${x0}${d95}"
+# a field ending in a lead byte right before the LF: bash 5.1 / 5.2's UTF-8
+# `read -n` took the LF into the character and read on into the next line
+printf 'sync\t\303\nsync\ta\342\202\nsync\t\360\237\230\nsync\t\303\r\nsync\tok\n\303' > "$TMP/lead.cmds"
+LEADW=$'sync⇥\303|sync⇥a\342\202|sync⇥\360\237\230|sync⇥\303|sync⇥ok|error⇥6⇥unknown-command⇥\303'
+fvsv_runf "$TMP/lead.cmds"
+fvsv_check "a lead byte (of 2, 3, 4 bytes) last before the LF, before CR LF, last in the input: each line its own" "$LEADW"
 
 # slices: a writer that sends lines in pieces with pauses; the reader takes
 # them with a timeout, as 5a-2's poll will (the partial line kept between
@@ -266,18 +289,19 @@ for ns in $NSL; do
 done
 __FVS_NSPLIT=$NS0
 
-# tfeed FILE — fvsv_runf's events with the reader timed (fv.serve._take FD
+# tfeed FILE [TIMEOUT] — fvsv_runf's events with the reader timed (fv.serve._take FD
 # 0.05, rc 2 read on), as 5a-2's poll reads, FILE through a pipe (a file is
 # never read split): a split read (NSPLIT 1) brings up to 4096 characters,
-# several lines cut from BUF
+# several lines cut from BUF. TIMEOUT '': untimed (`read -n`; bash < 5.3:
+# fv.serve._readb)
 tfeed() {
-    local l fd rc n=0
+    local l fd rc n=0 to=${2-0.05}
     fv.serve._reset
     exec {fd}< <(cat "$1")
     : > "$TMP/tfeed.ev"
     while (( n++ < 100000 )) && [[ -z $__FVS_QUIT ]]; do
         rc=0
-        fv.serve._take "$fd" 0.05 || rc=$?
+        fv.serve._take "$fd" ${to:+"$to"} || rc=$?
         (( rc == 2 )) && continue
         (( rc == 1 )) && break
         fv.serve._line "$REPLY" >> "$TMP/tfeed.ev"
@@ -289,7 +313,7 @@ tfeed() {
 }
 # both timed paths give the untimed reader's events (the cap, CR, the last
 # line without LF, NUL, UTF-8 and invalid bytes)
-for f in cap cape cap1 cap2 nul utf inv; do
+for f in cap cape cap1 cap2 cap3 cap4 lead nul utf inv; do
     fvsv_runf "$TMP/$f.cmds"
     want=$FVSV_OUT
     for ns in $NSL; do
@@ -298,6 +322,20 @@ for f in cap cape cap1 cap2 nul utf inv; do
         kt_test_start "the timed reader [NSPLIT $ns] on $f.cmds (CAP=$__FVS_CAP): the untimed reader's events"
         if [[ -n $want && $FVSV_OUT == "$want" ]]; then kt_test_pass "${FVSV_OUT:0:120}"; else kt_test_fail "got [${FVSV_OUT:0:300}] want [${want:0:300}]"; fi
     done
+done
+# the untimed reader in bytes (fv.serve._readb, NSPLIT 1) also on bash 5.3+
+# (NSPLIT forced), over a file and a pipe: the same events
+for f in cap cape cap1 cap2 cap3 cap4 lead nul utf inv; do
+    __FVS_NSPLIT=$NS0
+    fvsv_runf "$TMP/$f.cmds"
+    want=$FVSV_OUT
+    __FVS_NSPLIT=1
+    fvsv_runf "$TMP/$f.cmds"
+    got=$FVSV_OUT
+    tfeed "$TMP/$f.cmds" ''
+    kt_test_start "the untimed reader [NSPLIT 1: bytes] on $f.cmds, a file and a pipe (CAP=$__FVS_CAP): the events of NSPLIT $NS0"
+    if [[ -n $want && $got == "$want" && $FVSV_OUT == "$want" ]]; then kt_test_pass "${FVSV_OUT:0:120}"
+    else kt_test_fail "file [${got:0:300}] pipe [${FVSV_OUT:0:300}] want [${want:0:300}]"; fi
 done
 __FVS_NSPLIT=$NS0
 
