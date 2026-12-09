@@ -22,10 +22,11 @@ kk.unit fv.keyboard || return $__kk_unit_rc
 # key), FV_KEY_BASE (the base-layout key: the US key at that position, one
 # lower-case ASCII character, '' when not known), FV_KEY_SEQ (raw bytes),
 # FV_KEY_LEN (bytes consumed), FV_KEY_EOF (1 = rc 1 came from end of file),
-# RESULT = FV_KEY. In: FV_KEY_FD (default 0), FV_ESC_TIMEOUT (seconds a
-# sequence's next byte is awaited, default 0.02), FV_KBD_LAYOUT (layouts that
-# win in the tables, a comma list), FV_PASTE_MAX (the bytes a bracketed
-# paste keeps, default 65536).
+# RESULT = FV_KEY. In: FV_KEY_FD (default 0), FV_ESC_TIMEOUT (seconds the
+# byte after an ESC is awaited, default 0.02, 0.1 on a Windows console of the
+# Cygwin family; every later byte of a started sequence waits at least 0.1),
+# FV_KBD_LAYOUT (layouts that win in the tables, a comma list), FV_PASTE_MAX
+# (the bytes a bracketed paste keeps, default 65536).
 #
 # Layout-independent keys (design P3 §14): the kitty keyboard protocol's
 # CSI u reports (flags 1|4) are decoded, the name from the typed key when it
@@ -87,12 +88,17 @@ declare -g FV_KEY='' FV_KEY_CHAR='' FV_KEY_SEQ='' FV_KEY_LEN=0 FV_KEY_EOF=0 FV_K
 # nul, values)
 declare -g __FV_KB_BUF='' __FV_KB_POS=0 __FV_KB_NULP=-1 __FV_KB_RPL=0
 declare -g __FV_KB_PK=0 __FV_KB_PKE=0 __FV_KB_PKN=0 __FV_KB_PKK='' __FV_KB_PKC='' __FV_KB_PKS='' __FV_KB_PKL=0 __FV_KB_PKB=''
-declare -g __FV_KB_T=0.02 __FV_KB_TRAW=''        # validated FV_ESC_TIMEOUT, its raw value
+# the waits (fv.keyboard._waits): T the byte after an ESC (FV_ESC_TIMEOUT
+# validated, else the default), TS every later byte of a started sequence,
+# TRAW the FV_ESC_TIMEOUT they were made for; CONS 1 = the keys come from a
+# Windows console of the Cygwin family (fv.keyboard._cons), CTTY where that
+# console's name is read (a test may point it at a file)
+declare -g __FV_KB_T=0.02 __FV_KB_TS=0.1 __FV_KB_TRAW='' __FV_KB_CONS=0 __FV_KB_CTTY=${__FV_KB_CTTY:-/proc/self/ctty}
 declare -g __FV_KB_PT=${__FV_KB_PT:-1}           # a bracketed paste's wait per read (s)
 # (1: a timed read does not stop at its delimiter — bash < 5.3, fv.keyboard._pspl;
 # a test may set 0 / 1)
 declare -g __FV_KB_NSPLIT=$(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 503 ))
-declare -g __FV_KB_FDOK=''                       # the FV_KEY_FD value last found open
+declare -g __FV_KB_FDOK=''                       # "FV_KEY_FD/FV_TTY_FD" last checked (the fd found open)
 # the kitty protocol: KITTY the flags of the last kitty reply (-1 = none
 # seen), DA1 1 = a DA1 reply seen, ONKITTY a function a reader runs on each
 # kitty reply (fv.video.initVideo sets it: the push; kept across a reload)
@@ -246,7 +252,11 @@ fv.keyboard._parse() {
 }
 
 # after an ESC: Esc, Alt+key, a CSI / SS3 sequence, or Alt+sequence (ESC ESC [).
-# rc 1 = a reply (no key): the caller's __fvk_end past it, __FV_KB_RPL=1
+# rc 1 = a reply (no key): the caller's __fvk_end past it, __FV_KB_RPL=1.
+# The byte after the ESC, and the one after ESC ESC (Alt+Esc, or two Esc keys:
+# no sequence has started yet), wait __FV_KB_T; from ESC [ / ESC O / a UTF-8
+# lead byte on a sequence has started and every byte waits __FV_KB_TS
+# (fv.keyboard._waits)
 fv.keyboard._esc() {
     if ! fv.keyboard._getc "$__FV_KB_T"; then FV_KEY=kbEsc; return 0; fi
     case $__fvk_c in
@@ -379,10 +389,10 @@ fv.keyboard._lload() {
 # takes the rest (a long DA1 reply).
 fv.keyboard._csi() {
     local __fvk_p='' __fvk_v='' __fvk_a __fvk_m __fvk_f __fvk_k
-    if ! fv.keyboard._getc "$__FV_KB_T"; then FV_KEY=kbAltLftBrack; return 0; fi
+    if ! fv.keyboard._getc "$__FV_KB_TS"; then FV_KEY=kbAltLftBrack; return 0; fi
     if [[ $__fvk_c == M ]]; then
         for __fvk_k in 1 2 3; do
-            if fv.keyboard._getc "$__FV_KB_T"; then continue; fi
+            if fv.keyboard._getc "$__FV_KB_TS"; then continue; fi
             if (( __FV_KB_NULP == __fvk_i )); then
                 # xterm's past-the-end coordinate is a NUL: kept as \xff, the clamp
                 __FV_KB_BUF=${__FV_KB_BUF:0:__fvk_i}$'\xff'${__FV_KB_BUF:__fvk_i}
@@ -396,7 +406,7 @@ fv.keyboard._csi() {
         return 0
     fi
     if [[ $__fvk_c == '[' ]]; then
-        if ! fv.keyboard._getc "$__FV_KB_T"; then FV_KEY=kbUnknown; return 0; fi
+        if ! fv.keyboard._getc "$__FV_KB_TS"; then FV_KEY=kbUnknown; return 0; fi
         if [[ $__fvk_c == [A-E] ]]; then __fvk_v="[$__fvk_c" __fvk_base=${__FV_KB_CSI[$__fvk_v]}; return 0; fi
         if [[ $__fvk_c != [\ -~] ]]; then __fvk_i=$(( __fvk_i - 1 )); fi
         FV_KEY=kbUnknown
@@ -406,7 +416,7 @@ fv.keyboard._csi() {
         if [[ $__fvk_c == '$' && -n $__fvk_p && $__fvk_p != *[!0-9]* ]]; then break; fi
         __fvk_p+=$__fvk_c
         if (( ${#__fvk_p} > 32 )); then fv.keyboard._csilong; return 0; fi
-        if ! fv.keyboard._getc "$__FV_KB_T"; then FV_KEY=kbUnknown; return 0; fi
+        if ! fv.keyboard._getc "$__FV_KB_TS"; then FV_KEY=kbUnknown; return 0; fi
     done
     if [[ $__fvk_c != [@-~] && $__fvk_c != '$' ]]; then
         __fvk_i=$(( __fvk_i - 1 ))
@@ -506,8 +516,10 @@ fv.keyboard._paste() {
 # as text or as five keys; fv.serve._take's note; 5.3 fixed it). So no
 # delimiter but NUL: slices of `-d '' -n 4096 -t 0.02` (bytes are stored
 # before any check; 4096 bounds one append and what is read past the end,
-# which stays queued past __fvk_i; 0.02 s, FV_ESC_TIMEOUT's default, is
-# what a split read costs after the frame's last byte: not __FV_KB_PT,
+# which stays queued past __fvk_i; 0.02 s, FV_ESC_TIMEOUT's default off a
+# Windows console — a fixed slice, not __FV_KB_T: a slice that times out
+# ends nothing, so a console's slower bytes cut no frame — is what a split
+# read costs after the frame's last byte: not __FV_KB_PT,
 # which a paste would then wait whole) until the end is in __fvk_r; a frame
 # ends without its end only when no byte came for __FV_KB_PT s in all (a
 # timeout that brought bytes goes on), at the end of input or a read
@@ -567,7 +579,7 @@ fv.keyboard._pcut() {
 # byte outside the grammar ends it unread; a timeout or 256 bytes without a
 # final byte give kbUnknown there
 fv.keyboard._csilong() {
-    while fv.keyboard._getc "$__FV_KB_T"; do
+    while fv.keyboard._getc "$__FV_KB_TS"; do
         if [[ $__fvk_c == [@-~] ]]; then
             __fvk_p+=$__fvk_c __fvk_f=$__fvk_c
             if [[ $__fvk_p == '?'*[uc] ]]; then fv.keyboard._reply; else FV_KEY=kbUnknown; fi
@@ -751,11 +763,11 @@ fv.keyboard._u8() {
 # the modifier read as in a CSI
 fv.keyboard._ss3() {
     local __fvk_p='' __fvk_v __fvk_m
-    if ! fv.keyboard._getc "$__FV_KB_T"; then FV_KEY=kbAltO; return 0; fi
+    if ! fv.keyboard._getc "$__FV_KB_TS"; then FV_KEY=kbAltO; return 0; fi
     while [[ $__fvk_c == [0-9] || $__fvk_c == ';' ]]; do
         __fvk_p+=$__fvk_c
         if (( ${#__fvk_p} > 32 )); then FV_KEY=kbUnknown; return 0; fi
-        if ! fv.keyboard._getc "$__FV_KB_T"; then FV_KEY=kbUnknown; return 0; fi
+        if ! fv.keyboard._getc "$__FV_KB_TS"; then FV_KEY=kbUnknown; return 0; fi
     done
     __fvk_v=${__FV_KB_SS3[$__fvk_c]-}
     if [[ -z $__fvk_v ]]; then
@@ -791,7 +803,7 @@ fv.keyboard._utf8() {
     elif [[ $__fvk_c == [$'\xf1'-$'\xf3'] ]]; then __fvk_n=3
     else FV_KEY=kbUnknown; return 0; fi
     while (( __fvk_n > 0 )); do
-        if ! fv.keyboard._getc "$__FV_KB_T"; then FV_KEY=kbUnknown; return 0; fi
+        if ! fv.keyboard._getc "$__FV_KB_TS"; then FV_KEY=kbUnknown; return 0; fi
         # shellcheck disable=SC2053  # the pattern is the point
         if [[ $__fvk_c != $__fvk_q ]]; then
             __fvk_i=$(( __fvk_i - 1 )) FV_KEY=kbUnknown
@@ -820,27 +832,77 @@ fv.keyboard._secs() {
     [[ -n $1 && $1 != *[!0-9.]* && $1 != *.*.* && $1 != . && $1 != *.???????* && ${#1} -le 13 ]]
 }
 
-# the checks of a reader call: FV_KEY_FD is a number, FV_ESC_TIMEOUT cached.
+# the checks of a reader call: FV_KEY_FD is a number, the waits cached.
 # An fd is open when /dev/fd/N exists (bash stats it, emulating /dev/fd where
 # the OS has none); `{ true <&N; } 2>/dev/null` would be fooled, because bash
-# saves fd 2 on the lowest free fd >= 10 for the redirection
+# saves fd 2 on the lowest free fd >= 10 for the redirection. The console
+# check (fv.keyboard._cons) runs with it, once per FV_KEY_FD / FV_TTY_FD pair
 fv.keyboard._ready() {
-    if [[ $FV_KEY_FD != "$__FV_KB_FDOK" ]]; then        # checked once per value
+    if [[ $FV_KEY_FD/${FV_TTY_FD-} != "$__FV_KB_FDOK" ]]; then   # checked once per value
         if [[ -z $FV_KEY_FD || $FV_KEY_FD == *[!0-9]* || ${#FV_KEY_FD} -gt 4 ]] \
            || [[ ! -e /dev/fd/$FV_KEY_FD ]]; then
             kk.debug "Error: fv.keyboard: FV_KEY_FD '$FV_KEY_FD' is not an open file descriptor"
             RESULT=''
             return 2
         fi
-        __FV_KB_FDOK=$FV_KEY_FD
+        __FV_KB_FDOK=$FV_KEY_FD/${FV_TTY_FD-}
+        fv.keyboard._cons
+        # (a bad FV_ESC_TIMEOUT already reported is not reported again)
+        if [[ ${FV_ESC_TIMEOUT-} == "$__FV_KB_TRAW" ]]; then fv.keyboard._waits quiet; return 0; fi
     fi
     if [[ ${FV_ESC_TIMEOUT-} == "$__FV_KB_TRAW" ]]; then return 0; fi
-    __FV_KB_TRAW=${FV_ESC_TIMEOUT-} __FV_KB_T=0.02
+    __FV_KB_TRAW=${FV_ESC_TIMEOUT-}
+    fv.keyboard._waits
+}
+
+# fv.keyboard._waits [quiet] — the waits from FV_ESC_TIMEOUT (__FV_KB_TRAW)
+# and __FV_KB_CONS (live check L1, RESULTS_2026-12-08 finding A).
+# __FV_KB_T, the byte after an ESC: FV_ESC_TIMEOUT when it is a positive
+# number of seconds, else 0.02 — 0.1 on a Windows console of the Cygwin
+# family, where the MSYS runtime hands bash what conhost queued whole one
+# byte per read, ~1 ms apart idle and past 20 ms under CPU load (the cost: a
+# lone Esc reads 0.1 s late there). __FV_KB_TS, every later byte of a
+# started sequence (ESC [, ESC O, a UTF-8 lead byte): max(0.1, __FV_KB_T) on
+# every platform. A started sequence is certain, so the longer wait costs
+# nothing unless the sender stops inside it (ESC [ alone then reads as
+# kbAltLftBrack, a cut sequence as kbUnknown, 0.1 s late)
+fv.keyboard._waits() {
+    local __fvk_s __fvk_f=000000
+    __FV_KB_T=0.02
+    if (( __FV_KB_CONS )); then __FV_KB_T=0.1; fi
     if fv.keyboard._secs "$__FV_KB_TRAW" && [[ $__FV_KB_TRAW == *[1-9]* ]]; then
         __FV_KB_T=$__FV_KB_TRAW
-    elif [[ -n $__FV_KB_TRAW ]]; then
-        kk.debug "Error: fv.keyboard: FV_ESC_TIMEOUT '$__FV_KB_TRAW' is not a positive number of seconds (at most 6 decimals); using 0.02"
+    elif [[ -n $__FV_KB_TRAW && -z ${1-} ]]; then
+        kk.debug "Error: fv.keyboard: FV_ESC_TIMEOUT '$__FV_KB_TRAW' is not a positive number of seconds (at most 6 decimals); using $__FV_KB_T"
     fi
+    __FV_KB_TS=0.1 __fvk_s=${__FV_KB_T%%.*}
+    if [[ $__FV_KB_T == *.* ]]; then __fvk_f=${__FV_KB_T#*.}000000; fi
+    # (more than 6 integer digits: far above 0.1, and kept out of the arithmetic)
+    if (( ${#__fvk_s} > 6 || 10#0$__fvk_s * 1000000 + 10#${__fvk_f:0:6} > 100000 )); then __FV_KB_TS=$__FV_KB_T; fi
+}
+
+# fv.keyboard._cons — __FV_KB_CONS = 1 when the keys come from a Windows
+# console under the Cygwin family (Git-bash, MSYS2, Cygwin in conhost, and in
+# a Windows Terminal tab: ConPTY's console reads the same, one byte per read;
+# both are /dev/consN there, a pty such as mintty's is /dev/ptyN): the key
+# fd, or when it is no terminal fv.video's terminal FV_TTY_FD (its reader's
+# pipe on these runtimes, D13, carries that terminal's bytes and their gaps),
+# is a terminal, and the controlling terminal's name (/proc/self/ctty) is
+# /dev/cons*. Fork-free (a test, one read of a file); the name is the
+# controlling terminal's, which is what fv.video opens unless FV_TTY names
+# another one
+fv.keyboard._cons() {
+    local __fvk_n=''
+    __FV_KB_CONS=0
+    if ! fv.keyboard._tty "$FV_KEY_FD" && ! fv.keyboard._tty "${FV_TTY_FD-}"; then return 0; fi
+    if [[ ! -r $__FV_KB_CTTY ]]; then return 0; fi
+    IFS= read -r __fvk_n 2>/dev/null < "$__FV_KB_CTTY" || :
+    if [[ $__fvk_n == /dev/cons* ]]; then __FV_KB_CONS=1; fi
+}
+# fv.keyboard._tty FD — rc 0 when FD is an fd number open on a terminal (a
+# function: a test without a terminal stands in for it)
+fv.keyboard._tty() {
+    [[ -n $1 && $1 != *[!0-9]* && -t $1 ]]
 }
 
 # consume the decoded key: __fvk_end / __fvk_nul of the caller's frame
