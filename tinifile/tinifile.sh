@@ -432,22 +432,25 @@ TIniFile._fill() {
 }
 
 # Load the instance's file into storage (S1: missing file -> empty, rc 0).
-# Fork-free read: while IFS= read -r || [[ -n ]] handles a missing final
-# newline; one trailing CR stripped per line (Windows reality); UTF-8 BOM
-# stripped from line 1 (tolerated, never written).
+# Fork-free read with mapfile, which keeps a last line that has no final
+# newline. It is not `while read`: in a UTF-8 locale, bash 5.1 / 5.2 `read`
+# takes a lone lead byte and the LF after it as one character, so a Latin-1
+# line `name=Jos\xe9` swallowed the next line (kcl docs/dev/read-audit,
+# R0); mapfile is not hit. A NUL ends its line (`read` dropped it and kept
+# the rest). One trailing CR is stripped per line (Windows reality), through
+# a variable: in a compound assignment, MSYS / Cygwin bashes drop the CR of
+# a literal $'\r' (kklass tests/131). A UTF-8 BOM is stripped from line 1
+# (tolerated, never written).
 TIniFile._load() {
     local __tif_fn="${file_name//\\//}"        # T12, same rule as _updateNow
     [[ -z "$__tif_fn" || ! -f "$__tif_fn" ]] && return 0
     local -a __tif_raw=()
-    local __tif_line __tif_first=1
-    while IFS= read -r __tif_line || [[ -n "$__tif_line" ]]; do
-        __tif_line="${__tif_line%$'\r'}"
-        if (( __tif_first )); then
-            __tif_line="${__tif_line#$'\xef\xbb\xbf'}"
-            __tif_first=0
-        fi
-        __tif_raw+=( "$__tif_line" )
-    done < "$__tif_fn"
+    local __tif_cr=$'\r'
+    mapfile -t __tif_raw < "$__tif_fn"
+    __tif_raw=( "${__tif_raw[@]%"$__tif_cr"}" )
+    if (( ${#__tif_raw[@]} )); then
+        __tif_raw[0]=${__tif_raw[0]#$'\xef\xbb\xbf'}
+    fi
     TIniFile._fill __tif_raw
 }
 

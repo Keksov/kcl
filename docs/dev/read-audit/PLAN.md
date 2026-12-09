@@ -1,6 +1,6 @@
 # kcl read audit: two bash `read` bugs in a UTF-8 locale
 
-Status: R0 done, R1 next, 2026-12-10 (plan of 2026-12-09; owner decisions in §5).
+Status: R0, R1 and R2 group 2 (tinifile) done, 2026-12-10; R2 group 1 (tpipe) waits for the owner, group 3 (fv.dlg gauge) next.
 
 ## 1. The bugs
 
@@ -215,3 +215,45 @@ Bug 1 is about where `read` stops, not about IFS splitting.
    the C locale, or no timeout.
 3. In §3, every "?" row is now A. tpipe's sinks are B when the delimiter is
    LF or printable; with `-d ''` (NUL records) they are not hit.
+
+### R1, inventory (2026-12-10)
+
+The full table is in R1_TABLE.md: 86 call sites in the unit files.
+- A: 76
+- B: 5
+- C: 3
+- D: 2
+
+It supersedes the preliminary table in §3. Changes from §3:
+- tsed.sh:653 is A. Its only use is `== "#n"`, and a `#n` line cannot end
+  in a lead byte.
+- fv.dlg 1761 and 1769 are "C (bug 2)" only, because they are `-d ''` reads.
+  1709 is C: bug 2 on pipes (line mode on 5.3 and later), and bug 1 only in
+  the untimed regular-file mode on 5.1/5.2.
+- The gauge always runs in a UTF-8 locale, because `fv.dlg._call` enforces
+  it.
+- Every thttp read is in a pinned C scope, and every caller was checked.
+- New edge: under a caller's `readonly LC_ALL`, the prefix form prints
+  "LC_ALL: readonly variable" on every read but still runs, and
+  `local LC_ALL=C` fails with rc 1. tfile._linesFast already guards this
+  with `${LC_ALL@a}`.
+
+The B/C rows, with probes on the real units (Cygwin 5.2.21, LC_ALL=C.UTF-8):
+- `TPipe.count -- printf 'a\xc3\nb\nc\n'` gives 2, not 3.
+- `each` gets the record `a\xc3\nb`.
+- A Latin-1 ini file loses its `role` key.
+
+### R2 group 2, tinifile (2026-12-10)
+
+`TIniFile._load` now reads with `mapfile -t`, which bug 1 does not hit; no
+locale switch is needed, and a readonly LC_ALL does not matter. The CR is
+stripped through a variable, because MSYS and Cygwin bashes drop a literal
+`$'\r'` inside a compound assignment. A probe shows it on Git-bash 5.3.15
+and MSYS2 5.3.9: `a=( $'y\r' )` gives `y`. kklass tests/131 already notes
+it. One behaviour change: a NUL now ends its line, where `read` dropped the
+NUL and kept the rest.
+
+Test 012_D6_Locale has two new rows: a Latin-1 line, and a cut `\xc3`
+before CRLF. They fail on the old code on Cygwin 5.2. The whole tinifile
+suite passes 193/193 on Git-bash 5.3 and on Cygwin 5.2, and kcl/tests
+passes 530/530.

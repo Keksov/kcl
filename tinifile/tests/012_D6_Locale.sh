@@ -77,4 +77,28 @@ printf '%s' \"\$RESULT\"
 U.delete" 2>&1)"
 [[ "$out" == "2" ]] && kt_test_pass "ASCII case is locale-independent" || kt_test_fail "got '$out'"
 
+# The read audit (kcl docs/dev/read-audit, R2): in a UTF-8 locale a bash
+# 5.1 / 5.2 `read` took a lone lead byte (Latin-1 é = \xe9, or a cut \xc3)
+# and the LF after it as one character, so the next line vanished into the
+# value. The runner's LC_ALL=C.UTF-8 is the locale that showed it.
+printf '[main]\nname=Jos\xe9\nrole=admin\ncut=a\xc3\r\nlast=1\r\n' > "$D/latin1.ini"
+
+kt_test_start "read audit: a Latin-1 line does not swallow the next line"
+TMemIniFile.new L1 "$D/latin1.ini"
+L1.ReadString main role MISS
+r1=$RESULT
+L1.ReadString main last MISS
+r2=$RESULT
+[[ "$r1" == admin && "$r2" == 1 ]] && kt_test_pass "role=admin, last=1" \
+    || kt_test_fail "role='$r1' last='$r2' (want admin, 1)"
+
+kt_test_start "read audit: the Latin-1 values are byte-exact, CR stripped"
+L1.ReadString main name MISS
+r1=$RESULT
+L1.ReadString main cut MISS
+r2=$RESULT
+L1.delete
+[[ "$r1" == $'Jos\xe9' && "$r2" == $'a\xc3' ]] && kt_test_pass "name and cut exact" \
+    || kt_test_fail "name=$(printf %q "$r1") cut=$(printf %q "$r2")"
+
 kt_test_log "012_D6_Locale.sh completed"
