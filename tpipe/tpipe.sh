@@ -90,6 +90,48 @@ declare -g TPIPE_INDEX=0
 declare -g __TPIPE_CR
 printf -v __TPIPE_CR '\r'
 
+# __TPIPE_RDC — 1 on bash < 5.3, whose `read` in a UTF-8 locale takes a lone
+# UTF-8 lead byte and the delimiter after it as one character, so the record
+# runs on into the next one (`printf 'a\xc3\nb\n'` was ONE record; a Latin-1
+# `é` is such a byte). Every 5.1 / 5.2 does it, no 5.3 does (kcl
+# docs/dev/read-audit, R0). There the sinks read under an `LC_ALL=C` prefix
+# when tpipe._rdc says so; on 5.3 they never test it (owner decision: no cost
+# where the bug is absent). A NUL delimiter is not hit. The sinks have no
+# timed read, so the timed-read bug of the same audit does not apply.
+# __TPIPE_LCOK caches tpipe._rdc's test per LC_ALL value (1 a setlocale
+# takes it, 0 it is rejected).
+declare -g __TPIPE_RDC=$(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 503 ))
+declare -gA __TPIPE_LCOK=()
+
+# tpipe._rdc — rc 0 when a sink must read under the `LC_ALL=C` prefix (called
+# once per sink call, on bash < 5.3 only). Not when:
+#   * the locale is not UTF-8 (the bug needs multibyte characters);
+#   * LC_ALL is readonly (the prefix would print "readonly variable" on every
+#     record);
+#   * LC_ALL holds a name setlocale rejects (bash then runs in what LANG /
+#     LC_* give, and putting the rejected name back after each prefixed read
+#     warns and leaves the C locale behind). Tested once per value in a
+#     subshell, so the caller's own locale is never touched.
+# An empty LC_ALL needs no test. Left alone: an empty LC_ALL with a rejected
+# LANG or LC_* name (bash warns for those already).
+tpipe._rdc() {
+    local __tpi_s=$'\303\251' __tpi_k
+    (( ${#__tpi_s} == 1 )) || return 1
+    case ${LC_ALL@a} in
+        *r*) return 1 ;;
+    esac
+    [[ -z ${LC_ALL-} ]] && return 0
+    __tpi_k=${__TPIPE_LCOK[$LC_ALL]-}
+    if [[ -z $__tpi_k ]]; then
+        __tpi_k=0
+        if ( __tpi_v=$LC_ALL; LC_ALL=C; { LC_ALL=$__tpi_v; } 2>/dev/null; (( ${#__tpi_s} == 1 )) ); then
+            __tpi_k=1
+        fi
+        __TPIPE_LCOK[$LC_ALL]=$__tpi_k
+    fi
+    (( __tpi_k ))
+}
+
 # __TPIPE_PT — the process-table source of the tree stop (tpipe._ptScan), probed
 # once per process on the FIRST stop and never at load time, so a run that never
 # stops pays nothing for it:
@@ -1419,21 +1461,38 @@ TPipe.each() {
         # option word (`${d:+-d ''}`) is split by the CALLER's IFS, which with
         # IFS=':' silently turned the NUL delimiter into a space (measured).
         # Zero forks per record; the only fork per call is the producer.
-        while IFS= read -r -d "$__tpi_d" -u "$__tpi_fd" __tpi_line || [[ -n "$__tpi_line" ]]; do
-            if [[ -n "$__tpi_crlf" ]]; then
-                __tpi_line="${__tpi_line%"$__TPIPE_CR"}"
-            fi
-            __tpi_n=$(( __tpi_n + 1 ))
-            TPIPE_INDEX=$__tpi_n
-            # The callback runs in THIS frame: it sees and may mutate its own
-            # object, globals and the caller's arrays. Its exit status is
-            # DISCARDED (D2) — a predicate callback legitimately answers 1 and
-            # must not tear the stream down.
-            "$__tpi_cb" "$__tpi_line" || :
-            if (( __TPIPE_STOP )); then
-                break
-            fi
-        done
+        # Bash < 5.3 in a UTF-8 locale: the same loop under an `LC_ALL=C`
+        # prefix on the read (__TPIPE_RDC); a prefix, not a `local`, because
+        # the callback runs in this frame, in the caller's locale.
+        if (( __TPIPE_RDC )) && [[ -n $__tpi_d ]] && { tpipe._rdc; } 2>/dev/null; then
+            while LC_ALL=C IFS= read -r -d "$__tpi_d" -u "$__tpi_fd" __tpi_line || [[ -n "$__tpi_line" ]]; do
+                if [[ -n "$__tpi_crlf" ]]; then
+                    __tpi_line="${__tpi_line%"$__TPIPE_CR"}"
+                fi
+                __tpi_n=$(( __tpi_n + 1 ))
+                TPIPE_INDEX=$__tpi_n
+                "$__tpi_cb" "$__tpi_line" || :
+                if (( __TPIPE_STOP )); then
+                    break
+                fi
+            done
+        else
+            while IFS= read -r -d "$__tpi_d" -u "$__tpi_fd" __tpi_line || [[ -n "$__tpi_line" ]]; do
+                if [[ -n "$__tpi_crlf" ]]; then
+                    __tpi_line="${__tpi_line%"$__TPIPE_CR"}"
+                fi
+                __tpi_n=$(( __tpi_n + 1 ))
+                TPIPE_INDEX=$__tpi_n
+                # The callback runs in THIS frame: it sees and may mutate its
+                # own object, globals and the caller's arrays. Its exit status
+                # is DISCARDED (D2) — a predicate callback legitimately answers
+                # 1 and must not tear the stream down.
+                "$__tpi_cb" "$__tpi_line" || :
+                if (( __TPIPE_STOP )); then
+                    break
+                fi
+            done
+        fi
         tpipe._close "$__TPIPE_STOP"
         # D6 final Q7: `each` NEVER prints. Its stdout belongs to the callback,
         # so `x=$(TPipe.each fmt -- cmd)` must be exactly what `fmt` wrote and
@@ -1494,23 +1553,38 @@ TPipe.toList() {
           __tpi_sf='' __tpi_rc=0 __tpi_add='' __tpi_line='' __tpi_n=0
     if tpipe._open toList tpipe._isAddable "$@"; then
         __tpi_add="$__tpi_op.Add"
-        # The `each` loop with `INST.Add` in the callback's place (PLAN §2.2).
-        while IFS= read -r -d "$__tpi_d" -u "$__tpi_fd" __tpi_line || [[ -n "$__tpi_line" ]]; do
-            if [[ -n "$__tpi_crlf" ]]; then
-                __tpi_line="${__tpi_line%"$__TPIPE_CR"}"
-            fi
-            __tpi_n=$(( __tpi_n + 1 ))
-            TPIPE_INDEX=$__tpi_n
-            # `.Add`'s exit status is IGNORED: THashSet.Add answers 1 for a
-            # duplicate and TStringList.Add under `dupError` does too, and
-            # neither is a stream error. RESULT therefore counts the records
-            # OFFERED, not the ones the list chose to keep. Without the `|| :`
-            # a rejecting Add would abort a `set -e` caller.
-            "$__tpi_add" "$__tpi_line" || :
-            if (( __TPIPE_STOP )); then
-                break
-            fi
-        done
+        # The `each` loop with `INST.Add` in the callback's place (PLAN §2.2),
+        # the bash < 5.3 prefix included (`.Add` runs in this frame too).
+        if (( __TPIPE_RDC )) && [[ -n $__tpi_d ]] && { tpipe._rdc; } 2>/dev/null; then
+            while LC_ALL=C IFS= read -r -d "$__tpi_d" -u "$__tpi_fd" __tpi_line || [[ -n "$__tpi_line" ]]; do
+                if [[ -n "$__tpi_crlf" ]]; then
+                    __tpi_line="${__tpi_line%"$__TPIPE_CR"}"
+                fi
+                __tpi_n=$(( __tpi_n + 1 ))
+                TPIPE_INDEX=$__tpi_n
+                "$__tpi_add" "$__tpi_line" || :
+                if (( __TPIPE_STOP )); then
+                    break
+                fi
+            done
+        else
+            while IFS= read -r -d "$__tpi_d" -u "$__tpi_fd" __tpi_line || [[ -n "$__tpi_line" ]]; do
+                if [[ -n "$__tpi_crlf" ]]; then
+                    __tpi_line="${__tpi_line%"$__TPIPE_CR"}"
+                fi
+                __tpi_n=$(( __tpi_n + 1 ))
+                TPIPE_INDEX=$__tpi_n
+                # `.Add`'s exit status is IGNORED: THashSet.Add answers 1 for a
+                # duplicate and TStringList.Add under `dupError` does too, and
+                # neither is a stream error. RESULT therefore counts the
+                # records OFFERED, not the ones the list chose to keep. Without
+                # the `|| :` a rejecting Add would abort a `set -e` caller.
+                "$__tpi_add" "$__tpi_line" || :
+                if (( __TPIPE_STOP )); then
+                    break
+                fi
+            done
+        fi
         tpipe._close "$__TPIPE_STOP"
         tpipe._ret "$__tpi_n" "$__tpi_rc"
     else
@@ -1528,7 +1602,12 @@ TPipe.first() {
         # legitimately EMPTY arrives with read rc 0 — which is exactly what
         # separates "an empty record" (rc 0, RESULT='') from "no record at all"
         # (rc 1, RESULT='').
-        if IFS= read -r -d "$__tpi_d" -u "$__tpi_fd" __tpi_line || [[ -n "$__tpi_line" ]]; then
+        # (bash < 5.3 in UTF-8: under the `LC_ALL=C` prefix, __TPIPE_RDC)
+        if (( __TPIPE_RDC )) && [[ -n $__tpi_d ]] && { tpipe._rdc; } 2>/dev/null; then
+            if LC_ALL=C IFS= read -r -d "$__tpi_d" -u "$__tpi_fd" __tpi_line || [[ -n "$__tpi_line" ]]; then
+                __tpi_got=1
+            fi
+        elif IFS= read -r -d "$__tpi_d" -u "$__tpi_fd" __tpi_line || [[ -n "$__tpi_line" ]]; then
             __tpi_got=1
         fi
         if [[ -n "$__tpi_crlf" ]]; then
@@ -1558,9 +1637,17 @@ TPipe.count() {
         # No callback, so nothing can request a stop and nothing reads the record
         # but the counter. `-c` is accepted for surface symmetry and is a no-op
         # here: stripping a CR cannot change how many records there are.
-        while IFS= read -r -d "$__tpi_d" -u "$__tpi_fd" __tpi_line || [[ -n "$__tpi_line" ]]; do
-            __tpi_n=$(( __tpi_n + 1 ))
-        done
+        # (bash < 5.3 in UTF-8: under the `LC_ALL=C` prefix, __TPIPE_RDC; no
+        # caller code runs here, but one rule for every sink)
+        if (( __TPIPE_RDC )) && [[ -n $__tpi_d ]] && { tpipe._rdc; } 2>/dev/null; then
+            while LC_ALL=C IFS= read -r -d "$__tpi_d" -u "$__tpi_fd" __tpi_line || [[ -n "$__tpi_line" ]]; do
+                __tpi_n=$(( __tpi_n + 1 ))
+            done
+        else
+            while IFS= read -r -d "$__tpi_d" -u "$__tpi_fd" __tpi_line || [[ -n "$__tpi_line" ]]; do
+                __tpi_n=$(( __tpi_n + 1 ))
+            done
+        fi
         tpipe._close 0
         tpipe._ret "$__tpi_n" "$__tpi_rc"
     else

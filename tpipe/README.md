@@ -672,6 +672,15 @@ Reading the table:
 * **A record containing a NUL byte cannot be delivered.** No bash variable can
   hold one (`a\0b` arrives as `ab`) — the same carve-out `tfile` documents. `-0`
   is about the *delimiter*, not about NULs inside a record.
+* **A record ending in a lone UTF-8 lead byte (bash 5.1 / 5.2).** In a UTF-8
+  locale every 5.1 / 5.2 `read` takes such a byte (a Latin-1 `é` = `\xe9`, a
+  cut `\xc3`) and the delimiter after it as one character, so the record ran
+  on into the next. On bash < 5.3 the sinks read under an `LC_ALL=C` prefix
+  (the bytes delivered are the same; the callback and `.Add` still run in the
+  caller's locale); 5.3 has no such bug and reads as before. Not under a
+  readonly `LC_ALL` or one whose name setlocale rejects: there the prefix
+  would print a message on every record, so the old read stays. A NUL
+  delimiter (`-0`) was never hit (kcl `docs/dev/read-audit`; `008_ReadLocale.sh`).
 * **TPipe never times a producer out.** `-- cat`, `-- sleep 30`, `-- ssh host
   tail -f` block in `read` until the producer writes or exits. `timeout(1)` in
   the argv (`-- timeout 5 cmd`) is the tool; it exists on every target and ends
@@ -762,7 +771,7 @@ bash kcl/tpipe/tests/tests.sh                  # 5.2.37
 PATH="/c/bin/msys64/usr/bin:$PATH" /c/bin/msys64/usr/bin/bash.exe kcl/tpipe/tests/tests.sh
 ```
 
-**237 checks**, green on bash 5.2.37 and on 5.3.9, in the default threaded mode
+**249 checks**, green on bash 5.2.37 and on 5.3.9, in the default threaded mode
 and under `--mode single`. Every case is indexed in
 [TEST_COVERAGE_NOTES.md](../docs/dev/tpipe/TEST_COVERAGE_NOTES.md).
 
@@ -775,5 +784,6 @@ and under `--mode single`. Every case is indexed in
 | `005_Bench.sh` | 6 | the `PLAN.md` §2.6 gates as assertions with ceilings 3× looser than the measured values (the runner is threaded ×8), the `first`-on-`yes` latency in a child under `timeout`, and zero forks per record for every sink |
 | `006_TreeStop.sh` | 15 | DL13, the tree stop (§5): a depth-3 tree with background jobs through `first`, `each` + `stop` and a `toList` whose `.Add` stops — every recorded descendant gone, `lastRc` 143, nothing on stderr and the caller's stderr intact after the stop; a TPipe nested in the producer; ten stops racing a fork made right after the record; a `TERM`-ignoring subtree `SIGKILL`ed after the 1 s grace; a job the callback started survives; the EOF path stops nothing; `set -m` off and on (the same answer) and `set -euf`; the full-table `linux` backend (N/A where it is not the alternative), the `ps` backend (N/A where `ps -o` is missing) and the no-table fallback |
 | `007_StatusPipe.sh` | 32 | launch L3.5-8 and L34-F1, the status pipe (§4): on exactly on Linux with /proc; with a `wait` function standing in for the bash race (127 plus the "not a child" line) a function and a builtin producer get their own rc back through `count`, `toArray`, `each` and `toList` with nothing on stderr, a real status from `wait` (0, 143) is kept, a real 127 and an `exit 4` stay themselves; an external producer gets its rc back the same way through `count`, `toArray`, `each`, `toList` and `first`; the stop path recovers it for a function and for an external producer, an infinite function or external producer ended by the stop keeps 141/143 (the external one is gone afterwards), and an external producer keeps the exec'd form's stop semantics: reaped (gone, not a zombie) right after the stop, a slow `TERM` handler finishes and its own code is `lastRc`, a `TERM`-ignoring one blocks the stop until it ends; only a tagged `__TPST` report line counts (a record flushed in front of it is dropped); 200 calls leave the pipe drained and the queue empty; an inner sink that drains the outer line keeps it for the outer close; a TPipe inside the producer; a `$( )` opens its own pipe; `set -eu` and `IFS=':'`; the claim rule itself (-1, 256, 127 take the report, a real 3 stays); the script's own file on our fd number after or during a call stays intact and a new pipe is opened, a producer redirecting that number gets no line in its log; user functions `printf`/`enable` change nothing; a producer with its own EXIT trap keeps wait's 127 with one `kk.debug` line; an inherited `set -e` exit is reported; a failed open is not retried. N/A off Linux |
+| `008_ReadLocale.sh` | 10 | the read audit: records ending in a lone lead byte (`\xc3`, `\xe2\x82`, a Latin-1 `\xe9`) come back byte-exact, none merged, through `each`, `toList`, `first`, `count`, `toArray` and `-c`; the callback and `.Add` run in the caller's UTF-8 locale and its `LC_ALL` is unchanged; a readonly `LC_ALL` and a rejected one over a UTF-8 `LANG` print nothing on any record and keep the caller's locale |
 
 The exact numbers come from `bench.sh`, run by hand — §6.

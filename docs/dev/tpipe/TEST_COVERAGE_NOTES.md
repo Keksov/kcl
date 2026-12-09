@@ -468,6 +468,27 @@ the L3.5-8 critic's should-fix items (the fd guard, builtins by name).
 | 007.set-e-producer | count | an inherited `set -e` ends the producer after one record: `lastRc` 1 recovered | contract | why a trap and not a trailing statement (measured: a `set -eu` caller lost the status that way) |
 | 007.open-failed | count | a process whose pipe could not be opened does not retry: plain form, `lastRc` 127, still no pipe | boundary | the "tried" flag |
 
+## 008_ReadLocale.sh — the read audit (kcl docs/dev/read-audit, R2 group 1) — 10 cases
+
+On bash < 5.3 in a UTF-8 locale a `read` took a lone lead byte and the LF
+after it as one character and merged records; the sinks now read under an
+`LC_ALL=C` prefix there (tpipe._rdc, once per call). On 5.3 the rows pass
+with the plain read. Proved red on the old tpipe on Cygwin 5.2.21 (the four
+records came back as one).
+
+| Case | Sink | What | Kind |
+|---|---|---|---|
+| 008.each | each | `a\303`, `b\342\202`, `Jos\351`, `last`: 4 records byte-exact | regression |
+| 008.toList | toList | the same through a kklass `.Add` | regression |
+| 008.first | first | the first record alone, `a\303` | regression |
+| 008.count | count | 4 | regression |
+| 008.toArray | toArray | mapfile, never hit: 4 records (control) | control |
+| 008.each-c | each `-c` | a lead byte before CRLF: CR stripped, 2 records | boundary |
+| 008.caller-locale | each, toList | the callback and `.Add` see `${#é}` = 1 (the caller's UTF-8) | contract |
+| 008.locale-after | — | the caller's `LC_ALL` and character semantics unchanged after the calls | contract |
+| 008.readonly | count, each, first | a child under a readonly `LC_ALL=C.UTF-8`: nothing on stderr, `${#é}` 1, 4 records on 5.3 | boundary |
+| 008.rejected | count, each, first | a child with a rejected `LC_ALL` over a UTF-8 `LANG`: no setlocale warning from the calls, `${#é}` 1, 4 records on 5.3 | boundary |
+
 ---
 
 ## What is pinned where — the F-list index

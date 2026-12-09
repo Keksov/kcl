@@ -1,6 +1,6 @@
 # kcl read audit: two bash `read` bugs in a UTF-8 locale
 
-Status: R0, R1, R2 groups 2 (tinifile) and 3 (fv.dlg gauge) done, 2026-12-10; R2 group 1 (tpipe) waits for the owner (prefix on every bash or only on 5.1/5.2), then R3.
+Status: R0, R1, R2 done (groups 1 tpipe, 2 tinifile, 3 fv.dlg gauge), 2026-12-10; R3 (README rule + lint) next.
 
 ## 1. The bugs
 
@@ -290,3 +290,26 @@ message before it reads anything, for any widget (a msgbox too). The cause
 is not traced. Under a readonly `LC_ALL=C` the gauge works; the prefix's
 "readonly variable" message goes to the existing `2>/dev/null` around the
 read loops.
+
+### R2 group 1, tpipe (2026-12-10, owner: option (b), the prefix only on bash 5.1/5.2)
+
+On bash < 5.3 (`__TPIPE_RDC`) `each`, `toList`, `first` and `count` read
+under an `LC_ALL=C` prefix when `tpipe._rdc` says so. It decides once per
+call; the prefix is used only if:
+- the locale is UTF-8;
+- `LC_ALL` is not readonly;
+- `LC_ALL` is empty, or holds a name setlocale takes (tested once per value
+  in a subshell and cached in `__TPIPE_LCOK`).
+
+The delimiter must not be NUL. On 5.3 the sinks run their old loop and
+never test anything. Each sink has two loop headers.
+
+Probe (Cygwin 5.2.21): a rejected `LC_ALL` over a UTF-8 `LANG` makes every
+prefixed read warn "setlocale: LC_ALL: cannot change locale", and after
+the loop the locale is C. Hence the subshell test.
+
+The new test 008_ReadLocale has 10 rows. On the old tpipe on Cygwin 5.2,
+the four records came back as one. Results:
+- the tpipe suite passes 249/249 on Git-bash 5.3 and on Cygwin 5.2,
+  005_Bench gates included;
+- kcl/tests passes 530/530.
