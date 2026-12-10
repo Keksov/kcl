@@ -1086,6 +1086,46 @@ fv.video._g1() {
     "$@"
 }
 
+# fv.video._gu FUNC ARGS — FUNC ARGS where every `local LC_ALL` restores the
+# locale it found (L-2): the entry points of a unit whose own C scopes and
+# `LC_ALL=C read` prefixes run in a UTF-8 caller's locale as it is (fv.dlg,
+# fv.serve; a session runs many such scopes, and fv.video._g leaves a UTF-8
+# caller alone). FUNC runs as it is for a caller whose locale every restore
+# brings back: a readonly LC_ALL (RA-1: nothing swaps it), LC_ALL C, POSIX,
+# the UTF-8 locale or a value a restore takes (fv.video._lcknown); LC_ALL
+# empty in a non-UTF-8 caller (a failed restore leaves C there) or in a
+# UTF-8 one whose test scope comes back (fv.video._lcrt). Any other gets
+# LC_ALL = the locale of its probe (the UTF-8 locale, else C) for the call:
+# a rejected value swapped by hand and put back over that locale (silently;
+# the name leaves it in place), LC_ALL empty in a scope of it (fv.video._g1:
+# a failed restore leaves it). __fvv_gu (local) stops the second round of an
+# entry point that runs itself through it; compares by `[ = ]` (before any
+# nocasematch guard).
+fv.video._gu() {
+    local __fvv_gu=1 __fvv_rc=0 __fvv_pe=${#__FV_VS_P}${#__FV_VS_B} __fvv_sv=${LC_ALL-} __fvv_x=C
+    if [[ $__fvv_pe == 11 && -n $__FV_VS_LOC ]]; then __fvv_x=$__FV_VS_LOC; fi
+    if [[ ${LC_ALL[@]@a} == *r* ]]; then "$@" || __fvv_rc=$?
+    elif [[ -n $__fvv_sv ]]; then
+        if [ "$__fvv_sv" = C ] || [ "$__fvv_sv" = POSIX ] || [ "$__fvv_sv" = "$__FV_VS_LOC" ] || fv.video._lcknown; then
+            "$@" || __fvv_rc=$?
+        else
+            LC_ALL=$__fvv_x
+            "$@" || __fvv_rc=$?
+            { LC_ALL=$__fvv_x; LC_ALL=$__fvv_sv; } 2>/dev/null
+        fi
+    elif [ "$__fvv_x" != C ] && ! fv.video._lcrt; then fv.video._g1 "$@" || __fvv_rc=$?
+    else "$@" || __fvv_rc=$?
+    fi
+    return "$__fvv_rc"
+}
+# fv.video._lcrt — rc 0 when a restore comes back to this UTF-8 caller's
+# locale (LC_ALL empty): a scope of C, the probe after it; rc 1 leaves C
+# (fv.video._gu's scope of the UTF-8 locale follows)
+fv.video._lcrt() {
+    fv.video._lcx 0
+    [[ ${#__FV_VS_P}${#__FV_VS_B} == 11 ]]
+}
+
 # fv.video._num VALUE — __fvv_v = VALUE when it is an integer (an optional
 # '-', 1-7 digits, leading zeros decimal); rc 2 otherwise
 fv.video._num() {

@@ -67,8 +67,10 @@ fv.histlist._load
 # historyAdd: digits (1-9 of them), else 65536. A smaller value set later
 # drops the oldest strings at the next historyAdd (its default, 65536 when
 # unset or empty, is set by the settings hook above)
-# the probe: one character in a UTF-8 caller, two bytes in a C-locale one
-declare -g __FV_HL_P=$'\xd0\xb6'
+# the probe: one character in a UTF-8 caller, two bytes in a C-locale one;
+# U8L a UTF-8 locale name for fv.histlist._bytes ('' = not looked for yet,
+# - = none; found by a call only)
+declare -g __FV_HL_P=$'\xd0\xb6' __FV_HL_U8L=''
 
 # fv.histlist._bad CALLER MSG — a malformed call: RESULT='', a debug line, rc 2
 fv.histlist._bad() {
@@ -92,10 +94,49 @@ fv.histlist._size() {
     if (( __fvh_b >= 16384 )); then __fvh_sz=$(( __fvh_sz + 1 )); fi
     if (( __fvh_b >= 2097152 )); then __fvh_sz=$(( __fvh_sz + 1 )); fi
 }
-# (a non-ASCII text in a UTF-8 caller: its bytes, the caller's __fvh_b)
+# (a non-ASCII text in a UTF-8 caller: its bytes, the caller's __fvh_b, in
+# the C locale; a readonly LC_ALL as it is, RA-1). A caller locale bash
+# cannot restore (L-2: a rejected name in LC_ALL, or with LC_ALL empty in
+# LANG / an LC_*; bash keeps the C of the scope just left and, for LC_ALL,
+# warns) is kept: a set LC_ALL is swapped to C by hand and put back
+# silently, an empty one gets a scope of C (fv.histlist._b1, no warning);
+# when the caller's probe is no longer UTF-8 after that, the UTF-8 locale
+# (fv.histlist._lcu8) goes first — a scope of it with LC_ALL empty, by hand
+# before the name otherwise — and the failed restore leaves it in place
 fv.histlist._bytes() {
-    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
-    __fvh_b=${#1}
+    local __fvh_ls=${LC_ALL-}
+    if [[ ${LC_ALL[@]@a} == *r* ]]; then __fvh_b=${#1}; return 0; fi
+    if [[ -n $__fvh_ls ]]; then
+        LC_ALL=C
+        __fvh_b=${#1}
+        { LC_ALL=$__fvh_ls; } 2>/dev/null
+    else fv.histlist._b1 C "$1"; fi
+    if (( ${#__FV_HL_P} == 1 )) || ! fv.histlist._lcu8 2>/dev/null; then return 0; fi
+    if [[ -n $__fvh_ls ]]; then { LC_ALL=$__FV_HL_U8L; LC_ALL=$__fvh_ls; } 2>/dev/null
+    else fv.histlist._b1 "$__FV_HL_U8L"; fi
+}
+# fv.histlist._b1 NAME [TEXT] — a scope of LC_ALL=NAME (with TEXT: its
+# length there in the caller's __fvh_b)
+fv.histlist._b1() {
+    local LC_ALL=$1
+    if (( $# > 1 )); then __fvh_b=${#2}; fi
+}
+# fv.histlist._lcu8 — __FV_HL_U8L = a locale name that gives UTF-8 (rc 1:
+# none), as fv.keyboard._lcu8: the caller's LC_CTYPE and LANG, fv.video's UTF-8
+# locale when loaded, C.UTF-8, C.utf8, en_US.UTF-8, en_US.utf8; once,
+# silently (its scope's restore warns under a rejected caller LC_ALL: call
+# it with 2>/dev/null)
+fv.histlist._lcu8() {
+    if [[ -n $__FV_HL_U8L ]]; then [[ $__FV_HL_U8L != - ]]; return; fi
+    # (both probes, U+0436 U+2500: a legacy CJK locale counts the first alone)
+    local __fvh_n __fvh_pb=$'\xd0\xb6\xe2\x94\x80' LC_ALL=C
+    __FV_HL_U8L=-
+    for __fvh_n in "${LC_CTYPE-}" "${LANG-}" "${__FV_VS_LOC-}" C.UTF-8 C.utf8 en_US.UTF-8 en_US.utf8; do
+        if [[ -z $__fvh_n ]]; then continue; fi
+        { LC_ALL=$__fvh_n; } 2>/dev/null
+        if (( ${#__fvh_pb} == 2 )); then __FV_HL_U8L=$__fvh_n; return 0; fi
+    done
+    return 1
 }
 # fv.histlist._drop ID K — string K of list ID (- = its oldest) out of the
 # store (its record freed, its sequence number forgotten; the lists compacted)

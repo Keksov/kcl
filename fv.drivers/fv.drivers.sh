@@ -184,13 +184,14 @@ fv.drivers._mouse() {
 # One event: a pasted newline is never kbEnter
 fv.drivers._paste() {
     local __fvd_b=0
-    fv.drivers._blen 2>/dev/null
+    fv.keyboard._inC fv.drivers._blen
     FV_EV_WHAT=evCommand FV_EV_COMMAND=cmPasteText FV_EV_INFO=$FV_KEY_CHAR FV_EV_ID=$__fvd_b __FV_DR_AA=0
 }
-# (the caller's __fvd_b = FV_KEY_CHAR's bytes; C locale in this scope, its
-# restore's warning for a caller LC_ALL the C library rejects silenced)
+# (the caller's __fvd_b = FV_KEY_CHAR's bytes; run in the C locale by
+# fv.keyboard._inC, which keeps the caller's locale as fv.keyboard's entry
+# points keep it: a readonly LC_ALL as it is, RA-1; a caller locale bash
+# cannot restore put back silently, L-2)
 fv.drivers._blen() {
-    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
     __fvd_b=${#FV_KEY_CHAR}
 }
 

@@ -68,6 +68,26 @@ For Free Vision's `TEvent`: buttons 1/3/2 are `mbLeftButton`/`mbRightButton`/
   reports of ASCII bytes decode the same (`tests/006`); under a readonly
   UTF-8 `LC_ALL` an X10 byte ≥ 0x80 (a column or row past 94) does not
   (bash slices characters there), so the report is refused.
+* A caller locale bash cannot restore (L-2: the caller's `LC_ALL` names a
+  locale setlocale rejects, or with `LC_ALL` empty its `LANG` or
+  `LC_CTYPE` does, or with `LANG` empty too any exported `LC_*` does;
+  bash then keeps the C of the scope after a `local LC_ALL` and, for a
+  non-empty `LC_ALL`, warns): `decode` takes its local pin only for
+  `LC_ALL=C` or a caller its cache `__FV_MS_LOK` knows as restored by it
+  (keyed as fv.keyboard's: the probe, `LC_ALL`, `LANG` — or, for an empty
+  `LANG`, `${X[@]@A}` of the twelve `LC_*` categories — and `LC_CTYPE`;
+  one `[[ ]]` per call, no fork); any other caller runs it again through
+  `fv.mouse._lc`, fv.keyboard's way (its README, L-2; own copy, the unit
+  loads no other): the caller's locale back, silently. The same fields;
+  the caller's probe after each call the one before, `LC_ALL`'s value and
+  export state kept (`tests/007`). Limits as fv.keyboard's: no UTF-8
+  locale at all, or a non-UTF-8 multibyte shell, still ends in C; an
+  abort (Ctrl+C, an arithmetic error) inside a hand swap leaves
+  `LC_ALL=C`, still exported if it was; a good `LANG` with a rejected
+  `LC_CTYPE` assigned in the shell ends in `LANG`'s locale; a valid
+  `LC_ALL` neither C nor UTF-8 takes the slow path on every call; the
+  repair's UTF-8 locale is found once per process (`LC_NUMERIC` /
+  `LC_COLLATE` may become its).
 
 Cost (Git-bash 5.3.15, median of 5 × 500, 2026-11-09 under outside load): `decode`
 of an SGR press 0.15 ms, of an X10 press 0.14 ms (the code before the P0a fix
@@ -77,16 +97,22 @@ round, same run: 0.15 and 0.14). No path forks (`tests/004`).
 
 §1; deviations: **plain functions, not a class**; **the answer of `decode` is
 the `FV_MOUSE_*` globals** (`RESULT` = `FV_MOUSE_WHAT`; the byte table is
-`__FV_MS_ORD`); **`enable` and
+`__FV_MS_ORD`, the locale cache `__FV_MS_PB` / `_LOK` / `_U8L`); **`enable` and
 `disable` print by definition** — their output is the terminal command, to the
 fd the caller names — and leave it in `RESULT` as well.
 
 ## Tests
 
-`bash kcl/fv.mouse/tests/tests.sh` — 114 tests, no terminal: `001_Decode`
+`bash kcl/fv.mouse/tests/tests.sh` — 129 tests, no terminal: `001_Decode`
 (SGR and X10 tables, reports handed over by `fv.keyboard`), `002_Malformed`,
 `003_EnableDisable`, `004_ZeroFork`, `005_Contract`, `006_ReadonlyLocale`
 (RA-1: SGR and ASCII X10 reports under a readonly `LC_ALL`, C.UTF-8 and C,
-and a readonly unset one, decode as under the same locale not readonly). Run on Git-bash 5.3.15,
+and a readonly unset one, decode as under the same locale not readonly),
+`007_CallerLocale` (L-2: every caller kind of fv.keyboard's 017 — a rejected
+`LC_ALL` or `LANG`, plain, exported, `set -u`, nocasematch, readonly C —
+gives the fields of a plain UTF-8 caller, no message, the probe kept after
+every call, `LC_ALL`'s value and export state kept; and a locale variable
+changed between calls: a rejected `LC_MESSAGES` set, exported, unset, a
+rejected `LC_TIME` exported, under `LC_CTYPE=C.UTF-8` alone). Run on Git-bash 5.3.15,
 MSYS2 5.3.9 and Cygwin 5.2.21 (2026-11-09; 006 on Git-bash 5.3.15 and
-Cygwin 5.2.21, 2026-12-10).
+Cygwin 5.2.21, 2026-12-10; 007 on Git-bash 5.3.15 and Cygwin 5.2, 2026-12-10).

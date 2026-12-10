@@ -681,7 +681,20 @@ cannot be swapped: the call runs in that locale as it is, with no message
 and no abort — a readonly UTF-8 one as a UTF-8 caller (fv.video's and
 fv.keyboard's limits for that case: their READMEs), a readonly C one in C
 with the screen in ASCII mode (the letter jumps compare bytes there); the
-stdin reads of `--gauge` then run in that locale too (`tests/014`). A call's terminal settings
+stdin reads of `--gauge` then run in that locale too (`tests/014`). A
+caller locale bash cannot restore (L-2: its `LC_ALL`, or with `LC_ALL`
+empty its `LANG` / an `LC_*`, names a locale setlocale rejects, so each
+of the unit's own C scopes and `LC_ALL=C` read prefixes would warn on its
+restore and leave C behind, a UTF-8 caller running as it is): the same
+entry points run first through `fv.video._gu`, which gives such a caller
+an `LC_ALL` every restore takes for the call (the UTF-8 locale, else C:
+the one of its probe) and puts the caller's back silently; any other
+caller runs as before (`tests/019`, `LC_ALL`'s value and export state
+kept). Limits: a hand swap is not unwound by an abort — an interactive
+Ctrl+C, or an abort such as an arithmetic error, inside a call (or a
+session) of a caller whose `LC_ALL` is a rejected name leaves `LC_ALL` set
+to the session's locale (the UTF-8 one, else C), still exported if it
+was; the other limits are fv.video's (its README, L-1 and L-2). A call's terminal settings
 (`FV_APP_HEADLESS`, `FV_SCREEN_W/H`, `FV_VIDEO_OUT_FD`, `FV_KEY_FD`,
 `FV_ASCII`, `FV_VIDEO_ASCII`, `FV_KBD_PROTO`) are locals of the call (they
 start as the caller's: its `FV_APP_HEADLESS=1` is honoured); a session's

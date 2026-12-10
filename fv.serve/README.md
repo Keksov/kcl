@@ -66,6 +66,19 @@ One protocol in both directions (P5_DESIGN.md §1).
   message; under a readonly UTF-8 `LC_ALL` the two bash limits above come
   back (and a timed read that ends inside a character can lose its last
   bytes). Sessions of valid UTF-8 are not affected (`tests/001`).
+* **A caller locale bash cannot restore** (L-2; the sourced face, or a
+  command started with a rejected `LC_ALL`: its `LC_ALL`, or with `LC_ALL`
+  empty its `LANG` / an `LC_*`, names a locale setlocale rejects): the
+  server's C scopes and its split read's `LC_ALL=C` prefix would warn on
+  each restore and leave C behind. `fv.serve.main` runs the session
+  through `fv.video._gu`, which gives such a caller an `LC_ALL` every
+  restore takes (the UTF-8 locale, else C: the one of its probe) and puts
+  the caller's back silently after it; the same events, no message,
+  `LC_ALL`'s value and export state kept (`tests/015`). Limit: an abort
+  inside the session (an interactive Ctrl+C in the sourced face, an
+  arithmetic error) under a rejected `LC_ALL` leaves `LC_ALL` set to the
+  session's locale, still exported if it was; the others are fv.video's
+  (its README, L-1 and L-2).
 * **Note for bash clients**: §1.6's one-line reader `IFS=$'\t' read -r -a`
   keeps every field (none is empty on the wire), but in a UTF-8 locale
   bash 5.2 runs two events together after a lone lead byte, and after an
@@ -757,6 +770,12 @@ mouse tracking with a held button and a handler's modal),
 `type`, the `answer` fields, the refusals, ARGV as data, the foreign
 loop, a `dlg` while a `dlg` runs, quit / stdin's end, a `dlg` inside an
 `exec`; the design's row 005b: the runner takes `NNN_*.sh` only),
+`tests/015_CallerLocale.sh` (L-2: the sourced face under every caller
+kind of a locale bash cannot restore — a rejected `LC_ALL` over a UTF-8
+`LANG` or a C shell, plain and exported, a rejected `LANG` in a UTF-8 /
+C shell, `set -u`, readonly C — and the plain ones: the events of a
+plain UTF-8 caller in the native and the split read, no message, the
+caller's probe kept),
 `tests/008_Menus.sh` (`status` / `menubar`: the rows, the desktop's
 bounds, windows keeping theirs, keys / clicks / menu items → `command`,
 cmQuit, Alt+F3, replace / remove, the checks, a menu box open →

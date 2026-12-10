@@ -63,7 +63,8 @@ sequence, and a lone ESC costs one Esc timeout even through them.
 The unit's internal state is `__FV_KB_*` (and the tables' `__FV_KL_*`, once
 they are loaded); it defines nothing else. A caller's
 `shopt -s nocasematch` is cleared for each call and restored afterwards, and the
-caller's locale is untouched (`LC_ALL=C` is local to each call).
+caller's locale is untouched (`LC_ALL=C` is local to each call; a caller
+locale bash cannot restore is put back by hand, L-2 below).
 
 ## Key names
 
@@ -190,6 +191,46 @@ first-byte wait everywhere.
   be taken as its final byte (Alt + a letter and the digit tests use
   explicit lists and are not affected). A byte decoder that works without the C locale
   would be a redesign (fv ledger RA-1).
+* **A caller locale bash cannot restore** (L-2): when the caller's `LC_ALL`
+  names a locale setlocale rejects — or, with `LC_ALL` empty, `LANG` or
+  `LC_CTYPE` does, or, with `LANG` empty too, any *exported* `LC_*` does
+  (that restore runs `setlocale(LC_ALL, "")` over the environment) — bash
+  cannot put it back after a `local LC_ALL`: the C of the
+  scope stays (a UTF-8 shell is left in C) and, for a non-empty `LC_ALL`,
+  bash warns on each restore. The entry points take the local pin only
+  for `LC_ALL=C` or a caller the cache `__FV_KB_LOK` knows as restored by
+  it. The key is the probe, `LC_ALL`, `LANG` and `LC_CTYPE`; for an empty
+  `LANG`, `${X[@]@A}` (attributes and value, so an `export` counts) of all
+  twelve glibc `LC_*` categories stands in `LANG`'s place, expanded only
+  then (`${LANG:-…}`), so a caller with a `LANG` pays nothing for it — one
+  `[[ ]]` per call over the readonly test, no fork; any other caller runs
+  the call again through `fv.keyboard._lc`: `LC_ALL` empty in a scope of C
+  whose end is checked (a UTF-8 probe lost → a scope of a UTF-8 locale
+  whose restore fails the same way puts it back), a set `LC_ALL` swapped
+  to C by hand and put back silently (a rejected name over a UTF-8 shell:
+  the UTF-8 locale first, which the name leaves in place). The UTF-8
+  locale is the first that works of the caller's `LC_CTYPE`, `LANG`,
+  fv.video's (when loaded), C.UTF-8, C.utf8, en_US.UTF-8, en_US.utf8.
+  The keys are the same; no message; the caller's probe after each call
+  is the one before, and `LC_ALL`'s value and export state are kept
+  (`tests/017`, also under `set -u` / `set -e` and with a locale variable
+  changed between calls). Limits:
+  * without any UTF-8 locale, or in a non-UTF-8 multibyte shell (eucJP
+    ...), such a caller still ends in C (silently);
+  * a hand swap is not unwound by an abort: an interactive Ctrl+C, or an
+    abort such as an arithmetic error, during `getKeyEvent` or `decode`
+    in a caller whose `LC_ALL` is a rejected name leaves `LC_ALL=C`, still
+    exported if it was;
+  * `LC_ALL` empty, a good `LANG` and a rejected `LC_CTYPE` assigned in the
+    shell: the repair scope's UTF-8 is overwritten by `LANG`'s locale when
+    it ends (bash applies `LANG`, then fails on `LC_CTYPE`), the same as
+    fv.video's L-1 limit (c);
+  * a valid `LC_ALL` that is neither C nor UTF-8 (en_US.ISO-8859-1, eucJP)
+    is never cached as restorable, so it takes `fv.keyboard._lc` on every
+    key (right, only slower);
+  * the UTF-8 locale used for a repair is found once per process: its
+    probe matches, but categories such as `LC_NUMERIC` / `LC_COLLATE` may
+    end up as that locale's rather than the caller's.
 * **NUL** cannot live in a bash string: a NUL read from the fd is `kbCtrlSpace`
   (`FV_KEY_SEQ` empty, `FV_KEY_LEN` 1) at its place in the byte order (bytes fed
   afterwards come after it) and ends a sequence it interrupts. Inside an X10
@@ -490,7 +531,7 @@ code; `tests/012`: the tables' load, variants and lookups under `PATH=''`).
 
 ## Tests
 
-`bash kcl/fv.keyboard/tests/tests.sh` — 672 tests (Git-bash, 2026-12-10), no terminal (here-strings,
+`bash kcl/fv.keyboard/tests/tests.sh` — 690 tests (Git-bash, 2026-12-10), no terminal (here-strings,
 files, pipes; `005` uses delayed writers with generous bounds):
 
 | file | what |
@@ -510,6 +551,7 @@ files, pipes; `005` uses delayed writers with generous bounds):
 | 014_Paste | P3 3d, bracketed paste: one `kbPaste` (LEN, SEQ), newline / CR / Tab / escape sequences as text, empty and UTF-8 pastes, decode of an unended frame, the queue (keys around it), a file fd (two in a row), the frame split between the queue and the fd (the end marker too), delayed writers (two pieces, the end marker split, an ESC inside), a frame whose end never comes (`__FV_KB_PT`), one that stalls past it (its tail as keys, F7), `FV_PASTE_MAX` (the cut, the debug line, a cut UTF-8 character, 70 000 bytes from a file, head and tail of a cut never forging the end: F6), a NUL inside, pollKeyEvent, an ESC in front, nocasematch and an IFS of digits; the frame's reads both ways on every bash (`__FV_KB_NSPLIT` 1: the slices of bash < 5.3, 0: the ESC reads): the end split across writes with keys after it in the same write, a NUL right after the end (`kbCtrlSpace`) and one inside, 10 000 bytes in two writes with the end found at once |
 | 015_EscWaits | the two waits (L1 finding A): an arrow, an SGR mouse report, a kitty CSI u, an SS3 key and a UTF-8 character dripped a byte per 40 ms are one key each; a sequence whose sender stops (`kbUnknown` after the in-sequence wait); a lone Esc off a console (0.02 s) and on one (0.1 s; ESC then `[A` 40 ms later is `kbUp`); `FV_ESC_TIMEOUT` on and off a console (the in-sequence wait follows it above 0.1); the console check through its seams (`fv.keyboard._tty`, `__FV_KB_CTTY`): pty / empty / missing names, `FV_TTY_FD` when the key fd is no terminal, once per fd pair, the real check on pipes, `PATH=''` |
 | 016_ReadonlyLocale | RA-1, a readonly `LC_ALL` (C.UTF-8, C; a child shell each): decode and the fd reader give the keys, characters, sequences and bases of the same `LC_ALL` not readonly for an arrow, F5, Alt+x, Ctrl+Left, ж, €, an SGR report, Alt+ф (kbAltA), a CSI u key; the same for a readonly unset `LC_ALL` (LC_CTYPE C.UTF-8 / C); Alt+é under a readonly en_US.UTF-8 with `globasciiranges` off stays kbAltChar; no 'readonly variable' line |
+| 017_CallerLocale | L-2, a caller locale bash cannot restore (a child shell each): `LC_ALL` empty with `LANG` C.UTF-8 / C, `LC_ALL` C / C.UTF-8, a rejected `LC_ALL` over a UTF-8 `LANG` (plain, exported) and over a C shell, a rejected `LANG` with the shell in UTF-8 / in C, the same under `set -u` and nocasematch, a rejected `LC_ALL` under `set -e`, a readonly `LC_ALL` C / C.UTF-8: decode (each key twice: learnt, then cached), the fd reader and its poll, pollKeyEvent, layoutBase, decode in `$( )` give the keys of a plain UTF-8 caller (bytes), nothing on stderr, the caller's probe after every call the one before, `LC_ALL`'s value and export state kept; then a locale variable changed between calls under `LC_CTYPE=C.UTF-8` alone (a rejected `LC_MESSAGES` set, exported, unset, a rejected `LC_TIME` exported): the probe kept every call (the cache key sees each change) |
 | 013_Generator | `tools/kbdlayout/tests/selftest.sh` with this runtime's awks |
 
 Run on Git-bash 5.3.15, MSYS2 5.3.9 and Cygwin 5.2.21 (2026-11-09; P3 3L

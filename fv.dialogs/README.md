@@ -291,7 +291,9 @@ cluster strings, `NAME_cw` their cells (1 or 2), both from
 characters, ZWJ sequences, flags, VS16, combining marks, Cygwin-family
 characters past U+FFFF, ASCII mode (under a readonly UTF-8 `LC_ALL`,
 fv.video's limits for that case: its README, RA-1; the regional-indicator
-test runs in that locale as it is, with no message). `CurPos FirstPos SelStart SelEnd` and
+test runs in that locale as it is, with no message; it looks at bytes in
+fv.video._inc's C scope, so a caller locale bash cannot restore is kept —
+no warning, the caller's locale back: L-2, `tests/025`; the limits are fv.video's, its README L-1 / L-2). `CurPos FirstPos SelStart SelEnd` and
 `MaxLen` count clusters. A printable ASCII character typed in insert mode
 between two ASCII clusters takes a fast path (no fv.video call); after any
 other edit the clusters around it are split again (one `fv.video.clusters`
@@ -631,3 +633,4 @@ the scene, the modal run (`fvg_run`) and the scripted `char` / `alt` keys.
 | 022_Clipboard | Ctrl+Ins (FV_CLIPBOARD + the OSC 52 bytes), Shift+Del, Shift+Ins / cmPaste, cmPasteText (control characters dropped, over a selection, overwrite, MaxLen, non-ASCII == fv.video's split), a paste in a modal dialog never pressing the default button, password mode refusing copy and cut, an unselected line taking nothing; a 20 000-character paste / `setText` (Cyrillic, mixed CJK / ZWJ / flags) into `MaxLen` 255 / 253: its first clusters, under 1 s (F1) |
 | 023_HistoryState | (3h) the history path with `PATH=''` (the reference answers); the same scene under IFS default / `\x1f` / empty, nocasematch, extglob, a C locale, set -u and all at once (answers and state kept; the windows made under the setup); 100 open / close cycles leave no view, array or function and no table grows; a subclass overriding every virtual with `inherited` == the built-in; overrides of `InitHistoryWindow` (a window class of yours) and `RecordHistory` used |
 | 024_Demo | (3g) `examples/widgets.sh --headless`: the built-in script (rc 0, no stderr; the final screen's menu bar, panels, renamed file and status line; the frames hold the dialog's values, the masked password, the result and the About box), `--keys` (a rename), a key file without Alt+X, `--size`, `FV_APP_HEADLESS=1`, the refusals (rc 2). The live mode is never run here |
+| 025_CallerLocale | L-2, a caller locale bash cannot restore (a child shell each: `LC_ALL` empty with `LANG` C.UTF-8 / C, `LC_ALL` C / C.UTF-8, a rejected `LC_ALL` over a UTF-8 `LANG`, plain and exported, and over a C shell, a rejected `LANG` with the shell in UTF-8 / in C, the same under `set -u`, a readonly `LC_ALL=C`): the regional-indicator test (`_ilRI`: an indicator and a flag pair yes, ж / é / an emoji / ASCII no, twice each) answers as for a plain UTF-8 caller, nothing on stderr, the caller's probe after every call the one before |

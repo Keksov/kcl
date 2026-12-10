@@ -4099,7 +4099,11 @@ fv.views.commandEnabled() {
 # SetCommands with the complement): the pair saves and restores a set
 fv.views.getCommands() {
     if (( $# )); then fv.views._bad "${FUNCNAME#fv.views.}" 'no arguments'; return; fi
-    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
+    # (the sort in fv.video._inc's C scope: a caller locale bash cannot
+    # restore is kept, L-2)
+    fv.video._inc fv.views._getCmds
+}
+fv.views._getCmds() {
     local -a __fvw_a=()
     local __fvw_n __fvw_i
     for __fvw_n in "${!__FV_VW_CMDOFF[@]}"; do

@@ -1749,7 +1749,9 @@ fv.serve._say() { printf 'fvserve: %s\n' "$1" >&2; }
 fv.serve.main() {
     local __fvs_r=0
     __FVS_DONE=0
-    fv.serve._main "$@" || __fvs_r=$?
+    # (L-2: the session in a locale every `local LC_ALL` and LC_ALL=C read
+    # prefix restores — fv.video._gu; the caller's put back after it)
+    fv.video._gu fv.serve._main "$@" || __fvs_r=$?
     __FVS_DONE=1
     return "$__fvs_r"
 }

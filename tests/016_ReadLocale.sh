@@ -12,7 +12,9 @@
 #   P  an `LC_ALL=C` prefix on the read itself;
 #   L  its function sets `local ... LC_ALL=C` on an earlier line (also
 #      behind the readonly guard `if [[ ${LC_ALL[@]@a} != *r* ]];
-#      then local LC_ALL=C; fi`, RA-1: a readonly LC_ALL cannot be pinned);
+#      then local LC_ALL=C; fi`, RA-1: a readonly LC_ALL cannot be pinned;
+#      and in the L-2 guard's `elif [[ ... ]]; then local LC_ALL=C`,
+#      whose other branch runs the function again with LC_ALL=C);
 #   N  it is untimed (no `-t`, no array-expanded options) and reads with
 #      `-d ''` or `-N` (neither is hit by bug 1, R0);
 #   Z  a `read -t 0` probe (it reads nothing);
@@ -43,7 +45,7 @@ declare -A ALLOW=(
     ['fv.dlg/fv.dlg.sh fv.dlg._fit']="IFS word split of one dialog line from a here-string: bug 1 is about the delimiter, not IFS splits, and the here-string's own LF is not hit (R0)"
     ['fv.dlg/fv.dlg.sh fv.dlg._parse']="the widget kind string of fvdlg's own table (ASCII words)"
     ['fv.keyboard/fv.keyboard.sh fv.keyboard._cons']="/proc/self/ctty, a device path"
-    ['fv.keyboard/fv.keyboard.sh fv.keyboard._getc']="every route comes through fv.keyboard._parse from getKeyEvent, pollKeyEvent or decode, each with local LC_ALL=C"
+    ['fv.keyboard/fv.keyboard.sh fv.keyboard._getc']="every route comes through fv.keyboard._parse from getKeyEvent, pollKeyEvent or decode, each with local LC_ALL=C (or, for a caller locale bash cannot restore, LC_ALL=C set by fv.keyboard._lc before the entry point runs again: L-2)"
     ['fv.keyboard/fv.keyboard.sh fv.keyboard._paste']="reached only from _csi <- _parse, under the entry points' local LC_ALL=C"
     ['fv.keyboard/fv.keyboard.sh fv.keyboard._pspl']="reached only from _paste, under the entry points' local LC_ALL=C"
     ['fv.video/fv.video.sh fv.video._alive']="/proc/PID/stat (numbers)"
@@ -97,6 +99,8 @@ rd_kind() {
 # the scan: FLAG = "file fn" -> the first flagged line; SEEN = the sites
 declare -A FLAG=()
 NSITE=0
+# a line that pins the C locale for the rest of its function (rule L)
+PIN_RE='(^|[[:space:]])local[[:space:]]([^#]*[[:space:]])?LC_ALL=C([[:space:];]|$)'
 # the head of a readonly-only branch (rule R)
 RO_IF='^[[:space:]]*if[[:space:]]+\[\[[[:space:]]+\$\{LC_ALL\[@\]@a\}[[:space:]]+==[[:space:]]+\*r\*[[:space:]]+\]\];[[:space:]]+then[[:space:]]*$'
 scan() {
@@ -111,7 +115,7 @@ scan() {
             fi
             [[ $line =~ ^[[:space:]]*# ]] && continue
             [[ $line =~ ^[[:space:]]*property[[:space:]] ]] && continue
-            if [[ $line =~ (^|[[:space:]])local[[:space:]]([^#]*[[:space:]])?LC_ALL=C([[:space:];]|$) ]]; then
+            if [[ $line =~ $PIN_RE ]]; then
                 pinned=1
             fi
             if [[ $line =~ $RO_IF ]]; then rog=$n; fi
@@ -141,6 +145,15 @@ rd_kind "IFS= read -r -d '' -n 9 -t 2 -u 3 v"; [[ -z $R ]] || bad+=" [a timed -d
 rd_kind "IFS= read -r -d '' v < f"; [[ $R == N ]] || bad+=" [an untimed -d '' not seen]"
 rd_kind 'IFS= read -r "${to[@]}" -u 0 l'; [[ -z $R ]] || bad+=" [array options taken as untimed]"
 s='            if [[ ${LC_ALL[@]@a} == *r* ]]; then'; [[ $s =~ $RO_IF ]] || bad+=" [the readonly branch head not seen]"
+for s in '    local LC_ALL=C' '    local IFS= x LC_ALL=C' '    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi' \
+         '    elif [[ ${LC_ALL-} == C || ${__X_LOK[${#__X_PB}/${LC_ALL-}]-} == 1 ]]; then local LC_ALL=C' \
+         '    elif [[ ${LC_ALL-} == C || ${__X_LOK[${#P}/${LANG:-${LC_CTYPE[@]@A}${LC_TIME[@]@A}}/${LC_CTYPE-}]-} == 1 ]]; then local LC_ALL=C' \
+         '    elif [ "${LC_ALL-}" = C ] || [[ ${__X_LOK[k]-} == 1 ]]; then local LC_ALL=C'; do
+    [[ $s =~ $PIN_RE ]] || bad+=" [a pin not seen: $s]"
+done
+for s in '    local LC_ALL=C.UTF-8' '    local LC_ALL=$1' '    LC_ALL=C' '    local LC_ALL=Cx'; do
+    if [[ $s =~ $PIN_RE ]]; then bad+=" [taken as a pin: $s]"; fi
+done
 for s in '    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi' '    if [[ ${LC_ALL[@]@a} == *r* ]]; then x; fi'; do
     if [[ $s =~ $RO_IF ]]; then bad+=" [taken as a readonly branch head: $s]"; fi
 done

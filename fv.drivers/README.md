@@ -55,7 +55,7 @@ fv.drivers.getEvent; do …; done < <(…)` when the loop needs an input of its 
 | `FV_EV_WHAT` | `evNothing evKeyDown evMouseDown evMouseUp evMouseMove evMouseAuto evMouseWheel evCommand evBroadcast` (`evCommand` from `getEvent` only as `cmResizeApp` and `cmPasteText`; `evBroadcast` only from `putEvent`) |
 | `FV_EV_KEY`, `FV_EV_CHAR` | `evKeyDown`: fv.keyboard's `FV_KEY` (`kbUp`, `kbChar`, `kbUnknown` …) and `FV_KEY_CHAR`; the raw bytes stay in `FV_KEY_SEQ` |
 | `FV_EV_COMMAND` | `evCommand` / `evBroadcast`: a command **name** (`cmResizeApp`, `cmQuit`, …), not a number |
-| `FV_EV_ID`, `FV_EV_INFO` | the message fields (`cmResizeApp`: width and height; `cmPasteText`: the text's length in bytes and the text — counted under a local `LC_ALL=C`, which a readonly `LC_ALL` does not allow (RA-1): then counted in that locale as it is, with no message, so a readonly UTF-8 one gives characters); `''` otherwise |
+| `FV_EV_ID`, `FV_EV_INFO` | the message fields (`cmResizeApp`: width and height; `cmPasteText`: the text's length in bytes and the text — counted in the C locale through `fv.keyboard._inC`, which keeps a caller locale bash cannot restore as fv.keyboard's entry points do (L-2: no message, the caller's locale back; fv.keyboard's L-2 limits apply, an abort inside its hand swap among them) and cannot pin a readonly `LC_ALL` (RA-1): then counted in that locale as it is, with no message, so a readonly UTF-8 one gives characters); `''` otherwise |
 | `FV_EV_MOUSE_X`, `FV_EV_MOUSE_Y` | the cell, 0-based (`evMouseAuto`: the last report's) |
 | `FV_EV_MOUSE_BUTTONS` | the FV mask of the buttons **held after the event**: `mbLeftButton` 1, `mbRightButton` 2, `mbMiddleButton` 4 (FPC Mouse: "the button state after the button was released") |
 | `FV_EV_MOUSE_MODS` | fv.mouse's modifiers: 1 Shift, 2 Alt, 4 Ctrl |
@@ -194,7 +194,7 @@ The application layer is complete for P2: [`fv.views`](../fv.views/README.md),
 
 ## Tests
 
-`bash kcl/fv.drivers/tests/tests.sh` — 184 tests (Git-bash, 2026-11-22); all but `005` run without a
+`bash kcl/fv.drivers/tests/tests.sh` — 197 tests (Git-bash, 2026-12-10); all but `005` run without a
 terminal (bytes on a file or pipe fd, `FV_KEY_FD` set directly).
 
 | file | what |
@@ -210,6 +210,7 @@ terminal (bytes on a file or pipe fd, `FV_KEY_FD` set directly).
 | 009_Auto | P3 3a-2, `evMouseAuto` through `__FV_DR_NOW` (idle reads stubbed): the delay (inclusive), the rate on its schedule (a late caller gets one), the last report's cell and modifiers, every ending condition (a release, a second button's release, a key, a buttonless move, an X10 release; a new press or a wheel with a button held restarts the delay; a drag or a wheel alone never arms it), the read cut to the time left, the period's floor of 0.01 s (a tiny `FV_IDLE_TIMEOUT`; a drain at one instant ends after one), the wall clock going back (a small step changes nothing, a big one: due one period from the new time, the read's timeout cut to it), `FV_REPEAT_DELAY` / `FV_IDLE_TIMEOUT` and a bad value, `initEvents` / `doneEvents`, FV's constants (fv.views' `FV_EM_MOUSEAUTO` = `$0008`), `fv.views.mouseEvent` without the bit skipping them, the real clock on a live pipe (the first not before 0.44 s) |
 | 011_Paste | P3 3d, bracketed paste: fv.keyboard's `kbPaste` → one `evCommand cmPasteText` (text in `FV_EV_INFO`, its length in bytes in `FV_EV_ID` under any locale), a pasted LF / CR never an Enter event, the key after it, UTF-8, `putEvent`, the end of evMouseAuto's held state |
 | 010_Base | P3 3L, `FV_EV_BASE`: copied from `FV_KEY_BASE` (kitty reports, legacy ESC + non-ASCII through the tables), `''` without one, cleared by mouse / resize / `evNothing` / `evMouseAuto` / `clearEvent`, carried by `putEvent`; replies are no events (the key after them; a reply alone on a live pipe: `evNothing` at once, no block), the reply hook run once from `getEvent` |
+| 012_CallerLocale | L-2, a caller locale bash cannot restore (a child shell each: `LC_ALL` empty with `LANG` C.UTF-8 / C, `LC_ALL` C / C.UTF-8, a rejected `LC_ALL` over a UTF-8 `LANG`, plain and exported, and over a C shell, a rejected `LANG` with the shell in UTF-8 / in C, the same under `set -u`, a readonly `LC_ALL=C`): `getEvent` over two pastes (`FV_EV_ID` 7 and 6 bytes), keys and a mouse press gives the events of a plain UTF-8 caller, nothing on stderr, the caller's probe after every call the one before |
 
 Run on Git-bash 5.3.15, MSYS2 5.3.9, Cygwin 5.2.21 and Debian (bash 5.1.16 and
 5.2.37) in the lab VM (2026-11-09); 005 SKIPs on Git-bash only. P3 stage 3a-2

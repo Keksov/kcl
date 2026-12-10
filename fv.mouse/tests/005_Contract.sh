@@ -2,8 +2,9 @@
 # 005_Contract.sh - the kcl-wide contract for fv.mouse (kcl/README.md §1):
 # source integrity; loads, re-loads, loads by name and runs its main path
 # under `set -eu`; a reload after `kk.unit --forget` is clean; a failing call
-# returns to the caller from `if` / `||`; using it leaves only FV_MOUSE_*, __FV_MS_ORD,
-# RESULT and fv.mouse.* behind (and does not need fv.keyboard).
+# returns to the caller from `if` / `||`; using it leaves only FV_MOUSE_*,
+# __FV_MS_ORD, the locale cache (__FV_MS_PB, _LOK, _U8L), RESULT and
+# fv.mouse.* behind (and does not need fv.keyboard).
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../../../ktests/ktest.sh"
@@ -59,7 +60,7 @@ fv.mouse.enable '' any0 >/dev/null || echo rc\$?
 echo end" 2>&1)"
 if [[ $out == $'none\nrc2\nend' ]]; then kt_test_pass "ok"; else kt_test_fail "out='$out'"; fi
 
-kt_test_start "loading and using the unit leaves only FV_MOUSE_*, __FV_MS_ORD, RESULT and fv.mouse.* behind"
+kt_test_start "loading and using the unit leaves only FV_MOUSE_*, __FV_MS_ORD and the locale cache (__FV_MS_PB, _LOK, _U8L), RESULT and fv.mouse.* behind"
 out="$(bash -c "
 export LC_ALL=C.UTF-8
 source '$KBOOL'
@@ -75,7 +76,7 @@ fv.mouse.enable x
 compgen -v | LC_ALL=C sort > '$TMP/v1'
 compgen -A function | LC_ALL=C sort > '$TMP/f1'
 " 2>&1)"
-newv="$(comm -13 "$TMP/v0" "$TMP/v1" | grep -vE '^(FV_MOUSE_(WHAT|BUTTON|X|Y|MODS)|__FV_MS_ORD|RESULT|KK_UNIT_DIR)$' | tr '\n' ' ')"
+newv="$(comm -13 "$TMP/v0" "$TMP/v1" | grep -vE '^(FV_MOUSE_(WHAT|BUTTON|X|Y|MODS)|__FV_MS_(ORD|PB|LOK|U8L)|RESULT|KK_UNIT_DIR)$' | tr '\n' ' ')"
 newf="$(comm -13 "$TMP/f0" "$TMP/f1" | grep -v '^fv\.mouse\.' | tr '\n' ' ')"
 if [[ -z $out && -z $newv && -z $newf ]]; then kt_test_pass "ok"; else kt_test_fail "stray vars: [$newv] functions: [$newf] output: [$out]"; fi
 

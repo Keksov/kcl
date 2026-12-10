@@ -2057,6 +2057,10 @@ fv.dlg._untab() {
 # FACE main: the result printed to O[out] (default 2), P4-6's buffer (own
 # mode), --help / --version; run: printed only to an asked fd
 fv.dlg._call() {
+    # (L-2: a caller locale bash cannot restore gets one that restores for
+    # the call first — this unit's C scopes and LC_ALL=C read prefixes run
+    # in a UTF-8 caller's locale as it is; fv.video._gu)
+    if [[ -z ${__fvv_gu-} ]]; then fv.video._gu "$FUNCNAME" "$@"; return; fi
     # (D11, M2: a caller whose locale is not UTF-8, or with nocasematch, or
     # without globasciiranges, runs the whole call through fv.video._g — a
     # UTF-8 locale of its own, the caller's state and locale put back by
@@ -2537,7 +2541,8 @@ fv.dlg._appGetEventT() {
 # already running (fv.dlg.run uses it: no session needed), a dialog option,
 # no terminal
 fv.dlg.begin() {
-    # (D11, M2: as fv.dlg._call)
+    # (L-2, D11, M2: as fv.dlg._call)
+    if [[ -z ${__fvv_gu-} ]]; then fv.video._gu "$FUNCNAME" "$@"; return; fi
     if [[ ( $BASHOPTS == *nocasematch* || $BASHOPTS != *globasciiranges* || ${#__FV_VS_PB} != 2 ) && -z ${__fvv_g-} ]]; then fv.video._g "$FUNCNAME" "$@"; return; fi
     local IFS=$' \t\n' __fvl_w='' __fvl_err='' __fvl_m='' __fvl_k __fvl_v __fvl_kfd='' __fvl_ofd='' __fvl_x __fvl_y
     local __fvl_main=0 __fvl_clr=0

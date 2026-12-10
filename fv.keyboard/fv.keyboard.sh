@@ -53,6 +53,18 @@ kk.unit fv.keyboard || return $__kk_unit_rc
 # A readonly LC_ALL cannot be pinned (RA-1: bash refuses the `local` with
 # "readonly variable"): the entry points test ${LC_ALL[@]@a} and then
 # run in the locale as it is (UTF-8: characters; README, Decoding rules).
+# A caller locale bash cannot restore (L-2: LC_ALL naming a locale setlocale
+# rejects; with LC_ALL empty, LANG or LC_CTYPE naming one; with LANG empty
+# too, any EXPORTED LC_* naming one, as that restore runs setlocale(LC_ALL,
+# "") over the environment; bash then keeps the C of the scope just left
+# and, for a non-empty LC_ALL, warns): the `local` pin is taken only for
+# LC_ALL C or a caller the cache __FV_KB_LOK knows as restored by it (one
+# [[ ]] per call); any other caller goes through fv.keyboard._lc once per
+# call, which runs the entry point in C and puts the caller's locale back
+# silently (and fills the cache). The key: the probe, LC_ALL, LANG, LC_CTYPE;
+# for an empty LANG, in LANG's place, ${X[@]@A} of all twelve glibc LC_*
+# categories (attributes and value: an export changes it), expanded only
+# then (${LANG:-...}), so a caller with a LANG pays nothing for it.
 
 # the layout the locale names: the locale's character type decides as POSIX
 # says (the first of LC_ALL, LC_CTYPE, LANG that is set and not empty), its
@@ -125,6 +137,13 @@ declare -gA __FV_KB_CTRL=() __FV_KB_CSI=() __FV_KB_SS3=() __FV_KB_ALT=() __FV_KB
 # (no overlong form, no surrogate, nothing above U+10FFFF)
 declare -g __FV_KB_U8=$'[\x80-\xbf]' __FV_KB_UE0=$'[\xa0-\xbf]' __FV_KB_UED=$'[\x80-\x9f]'
 declare -g __FV_KB_UF0=$'[\x90-\xbf]' __FV_KB_UF4=$'[\x80-\x8f]'
+# the caller's locale (L-2, fv.keyboard._lc): PB the probe (U+0436 U+2500: 2
+# characters in a UTF-8 locale, 5 in C); LOK["${#PB}/LC_ALL/LANG/LC_CTYPE"]
+# 1 = an entry point's `local LC_ALL=C` restores that caller's locale, 0 = it
+# does not; U8L a UTF-8 locale name ('' = not looked for yet, - = none).
+# Filled by calls only (a load image holds them empty)
+declare -g __FV_KB_PB=$'\xd0\xb6\xe2\x94\x80' __FV_KB_U8L=''
+declare -gA __FV_KB_LOK=()
 
 fv.keyboard._init() {
     local i c h L=ABCDEFGHIJKLMNOPQRSTUVWXYZ
@@ -937,10 +956,87 @@ fv.keyboard._nc() {
     return "$__fvk_r"
 }
 
+# fv.keyboard._lc FUNC ARGS — an entry point FUNC run again in the C locale
+# for a caller __FV_KB_LOK does not know as one a `local LC_ALL` restores
+# (L-2; the probe is ${#__FV_KB_PB}, taken before):
+#   * LC_ALL empty: FUNC in a scope of C (fv.keyboard._lc1; that restore
+#     warns of nothing). The probe after it differs (a UTF-8 shell under a
+#     missing LANG / LC_*: the C stayed) -> a scope of the UTF-8 locale,
+#     whose restore fails the same way, puts it back; LOK 0. Else LOK 1;
+#   * LC_ALL set: swapped to C by hand, FUNC run, the value put back
+#     silently; the probe differs (a name setlocale rejects, in a UTF-8
+#     shell) -> the UTF-8 locale first, then the name, which leaves it in
+#     place; LOK 0. LOK 1 only for a name that surely took (a UTF-8 probe,
+#     POSIX); 0 else: each call swaps by hand, right either way.
+# A UTF-8 locale comes from fv.keyboard._lcu8; without one, and in a non-UTF-8
+# multibyte shell (eucJP ...), the shell ends in C as it did before.
+fv.keyboard._lc() {
+    local __fvk_lcr=0 __fvk_lcp=${#__FV_KB_PB} __fvk_lcs=${LC_ALL-} __fvk_lcc=0
+    local __fvk_lck=$__fvk_lcp/$__fvk_lcs/${LANG:-${LC_CTYPE[@]@A}${LC_NUMERIC[@]@A}${LC_TIME[@]@A}${LC_COLLATE[@]@A}${LC_MONETARY[@]@A}${LC_MESSAGES[@]@A}${LC_PAPER[@]@A}${LC_NAME[@]@A}${LC_ADDRESS[@]@A}${LC_TELEPHONE[@]@A}${LC_MEASUREMENT[@]@A}${LC_IDENTIFICATION[@]@A}}/${LC_CTYPE-}
+    if [[ -z $__fvk_lcs ]]; then
+        fv.keyboard._lc1 C "$@" || __fvk_lcr=$?
+        if [[ ${#__FV_KB_PB} == "$__fvk_lcp" ]]; then __fvk_lcc=1
+        elif [[ $__fvk_lcp == 2 ]] && fv.keyboard._lcu8; then fv.keyboard._lc1 "$__FV_KB_U8L" :
+        fi
+    else
+        LC_ALL=C
+        "$@" || __fvk_lcr=$?
+        # (a name known as rejected in a UTF-8 shell: straight over the
+        # UTF-8 locale; any other: put back, then looked at)
+        if [[ $__fvk_lcp == 2 && ${__FV_KB_LOK[$__fvk_lck]-} == 0 ]] && fv.keyboard._lcu8; then
+            { LC_ALL=$__FV_KB_U8L; LC_ALL=$__fvk_lcs; } 2>/dev/null
+            return "$__fvk_lcr"
+        fi
+        { LC_ALL=$__fvk_lcs; } 2>/dev/null
+        if [[ ${#__FV_KB_PB} != "$__fvk_lcp" ]]; then
+            if [[ $__fvk_lcp == 2 ]] && fv.keyboard._lcu8 2>/dev/null; then { LC_ALL=$__FV_KB_U8L; LC_ALL=$__fvk_lcs; } 2>/dev/null; fi
+        elif [[ $__fvk_lcp == 2 ]] || [ "$__fvk_lcs" = POSIX ]; then __fvk_lcc=1
+        fi
+    fi
+    __FV_KB_LOK[$__fvk_lck]=$__fvk_lcc
+    return "$__fvk_lcr"
+}
+# fv.keyboard._lc1 NAME FUNC ARGS — FUNC ARGS in a scope of LC_ALL=NAME
+fv.keyboard._lc1() {
+    local LC_ALL=$1
+    shift
+    "$@"
+}
+# fv.keyboard._lcu8 — __FV_KB_U8L = a locale name that gives UTF-8, rc 1 when
+# there is none: the first of the caller's LC_CTYPE and LANG, fv.video's
+# UTF-8 locale when that unit is loaded, C.UTF-8, C.utf8, en_US.UTF-8,
+# en_US.utf8. Looked for once, silently; its own scope's restore warns where
+# the caller's LC_ALL is a rejected name (call it with 2>/dev/null there)
+fv.keyboard._lcu8() {
+    if [[ -n $__FV_KB_U8L ]]; then [[ $__FV_KB_U8L != - ]]; return; fi
+    local __fvk_n LC_ALL=C
+    __FV_KB_U8L=-
+    for __fvk_n in "${LC_CTYPE-}" "${LANG-}" "${__FV_VS_LOC-}" C.UTF-8 C.utf8 en_US.UTF-8 en_US.utf8; do
+        if [[ -z $__fvk_n ]]; then continue; fi
+        { LC_ALL=$__fvk_n; } 2>/dev/null
+        if (( ${#__FV_KB_PB} == 2 )); then __FV_KB_U8L=$__fvk_n; return 0; fi
+    done
+    return 1
+}
+# fv.keyboard._inC FUNC ARGS — FUNC ARGS in the C locale with the caller's
+# locale kept as the entry points keep it (a friend's helper: fv.drivers):
+# a readonly LC_ALL as it is (RA-1), a known caller in a scope of C, any
+# other through fv.keyboard._lc. (`[ = ]`: a caller's nocasematch cannot
+# widen it)
+fv.keyboard._inC() {
+    if [[ ${LC_ALL[@]@a} == *r* ]]; then "$@"
+    elif [ "${LC_ALL-}" = C ] || [[ ${__FV_KB_LOK[${#__FV_KB_PB}/${LC_ALL-}/${LANG:-${LC_CTYPE[@]@A}${LC_NUMERIC[@]@A}${LC_TIME[@]@A}${LC_COLLATE[@]@A}${LC_MONETARY[@]@A}${LC_MESSAGES[@]@A}${LC_PAPER[@]@A}${LC_NAME[@]@A}${LC_ADDRESS[@]@A}${LC_TELEPHONE[@]@A}${LC_MEASUREMENT[@]@A}${LC_IDENTIFICATION[@]@A}}/${LC_CTYPE-}]-} == 1 ]]; then
+        local LC_ALL=C
+        "$@"
+    else fv.keyboard._lc "$@"; fi
+}
+
 fv.keyboard.getKeyEvent() {
     if [[ $BASHOPTS == *nocasematch* ]]; then fv.keyboard._nc fv.keyboard.getKeyEvent "$@"; return; fi
     local __fvk_end=0 __fvk_nul=0 __fvk_live=1 __fvk_eof=0 __fvk_bad=0 __fvk_t=''
-    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
+    if [[ ${LC_ALL[@]@a} == *r* ]]; then :
+    elif [[ ${LC_ALL-} == C || ${__FV_KB_LOK[${#__FV_KB_PB}/${LC_ALL-}/${LANG:-${LC_CTYPE[@]@A}${LC_NUMERIC[@]@A}${LC_TIME[@]@A}${LC_COLLATE[@]@A}${LC_MONETARY[@]@A}${LC_MESSAGES[@]@A}${LC_PAPER[@]@A}${LC_NAME[@]@A}${LC_ADDRESS[@]@A}${LC_TELEPHONE[@]@A}${LC_MEASUREMENT[@]@A}${LC_IDENTIFICATION[@]@A}}/${LC_CTYPE-}]-} == 1 ]]; then local LC_ALL=C
+    else fv.keyboard._lc fv.keyboard.getKeyEvent "$@"; return; fi
     FV_KEY_EOF=0
     if (( __FV_KB_PK )); then
         FV_KEY=$__FV_KB_PKK FV_KEY_CHAR=$__FV_KB_PKC FV_KEY_SEQ=$__FV_KB_PKS FV_KEY_LEN=$__FV_KB_PKL
@@ -991,7 +1087,9 @@ fv.keyboard._again() {
 fv.keyboard.pollKeyEvent() {
     if [[ $BASHOPTS == *nocasematch* ]]; then fv.keyboard._nc fv.keyboard.pollKeyEvent "$@"; return; fi
     local __fvk_end=0 __fvk_nul=0 __fvk_live=1 __fvk_eof=0 __fvk_bad=0
-    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
+    if [[ ${LC_ALL[@]@a} == *r* ]]; then :
+    elif [[ ${LC_ALL-} == C || ${__FV_KB_LOK[${#__FV_KB_PB}/${LC_ALL-}/${LANG:-${LC_CTYPE[@]@A}${LC_NUMERIC[@]@A}${LC_TIME[@]@A}${LC_COLLATE[@]@A}${LC_MONETARY[@]@A}${LC_MESSAGES[@]@A}${LC_PAPER[@]@A}${LC_NAME[@]@A}${LC_ADDRESS[@]@A}${LC_TELEPHONE[@]@A}${LC_MEASUREMENT[@]@A}${LC_IDENTIFICATION[@]@A}}/${LC_CTYPE-}]-} == 1 ]]; then local LC_ALL=C
+    else fv.keyboard._lc fv.keyboard.pollKeyEvent "$@"; return; fi
     FV_KEY_EOF=0
     if (( __FV_KB_PK )); then
         FV_KEY=$__FV_KB_PKK FV_KEY_CHAR=$__FV_KB_PKC FV_KEY_SEQ=$__FV_KB_PKS FV_KEY_LEN=$__FV_KB_PKL
@@ -1017,8 +1115,10 @@ fv.keyboard.pollKeyEvent() {
 
 fv.keyboard.decode() {
     if [[ $BASHOPTS == *nocasematch* ]]; then fv.keyboard._nc fv.keyboard.decode "$@"; return; fi
+    if [[ ${LC_ALL[@]@a} == *r* ]]; then :
+    elif [[ ${LC_ALL-} == C || ${__FV_KB_LOK[${#__FV_KB_PB}/${LC_ALL-}/${LANG:-${LC_CTYPE[@]@A}${LC_NUMERIC[@]@A}${LC_TIME[@]@A}${LC_COLLATE[@]@A}${LC_MONETARY[@]@A}${LC_MESSAGES[@]@A}${LC_PAPER[@]@A}${LC_NAME[@]@A}${LC_ADDRESS[@]@A}${LC_TELEPHONE[@]@A}${LC_MEASUREMENT[@]@A}${LC_IDENTIFICATION[@]@A}}/${LC_CTYPE-}]-} == 1 ]]; then local LC_ALL=C
+    else fv.keyboard._lc fv.keyboard.decode "$@"; return; fi
     local __FV_KB_BUF=${1-} __FV_KB_POS=0 __FV_KB_NULP=-1
-    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
     local __fvk_end=0 __fvk_nul=0 __fvk_live=0 __fvk_eof=0 __fvk_bad=0
     if ! fv.keyboard._parse '' && ! fv.keyboard._dskip; then fv.keyboard._none; return; fi
     RESULT=$FV_KEY
@@ -1056,7 +1156,10 @@ fv.keyboard.layoutBase() {
         RESULT=''
         return 2
     fi
-    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
+    # (no nocasematch guard here: `[ = ]`, which it cannot widen)
+    if [[ ${LC_ALL[@]@a} == *r* ]]; then :
+    elif [ "${LC_ALL-}" = C ] || [[ ${__FV_KB_LOK[${#__FV_KB_PB}/${LC_ALL-}/${LANG:-${LC_CTYPE[@]@A}${LC_NUMERIC[@]@A}${LC_TIME[@]@A}${LC_COLLATE[@]@A}${LC_MONETARY[@]@A}${LC_MESSAGES[@]@A}${LC_PAPER[@]@A}${LC_NAME[@]@A}${LC_ADDRESS[@]@A}${LC_TELEPHONE[@]@A}${LC_MEASUREMENT[@]@A}${LC_IDENTIFICATION[@]@A}}/${LC_CTYPE-}]-} == 1 ]]; then local LC_ALL=C
+    else fv.keyboard._lc fv.keyboard.layoutBase "$@"; return; fi
     if (( ! __FV_KB_LTOK )) || [[ ${FV_KBD_LAYOUT-} != "$__FV_KB_LRAW" ]]; then fv.keyboard._lload; fi
     RESULT=${__FV_KB_LT[$1]-}
     if (( BASH_SUBSHELL > 0 )); then printf '%s' "$RESULT"; fi

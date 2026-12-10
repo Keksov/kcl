@@ -30,6 +30,13 @@ declare -g FV_MOUSE_WHAT='' FV_MOUSE_BUTTON=0 FV_MOUSE_X=0 FV_MOUSE_Y=0 FV_MOUSE
 # byte -> value for the X10 bytes 32-255, built once: `printf %d "'c"` goes
 # through mbtowc, and musl's C locale maps 0x80-0xFF to U+DF80...
 declare -gA __FV_MS_ORD=()
+# the caller's locale (L-2, fv.mouse._lc; fv.keyboard's way, own copy: the
+# unit loads no other): PB the probe (2 characters in a UTF-8 locale, 5 in
+# C); LOK["${#PB}/LC_ALL/LANG/LC_CTYPE"] 1 = decode's `local LC_ALL=C`
+# restores that caller's locale, 0 = it does not; U8L a UTF-8 locale name
+# ('' = not looked for yet, - = none). Filled by calls only
+declare -g __FV_MS_PB=$'\xd0\xb6\xe2\x94\x80' __FV_MS_U8L=''
+declare -gA __FV_MS_LOK=()
 
 fv.mouse._init() {
     local i h c
@@ -69,10 +76,75 @@ fv.mouse._nc() {
     return "$__fvm_rc"
 }
 
+# A caller locale bash cannot restore (L-2: LC_ALL naming a locale setlocale
+# rejects; with LC_ALL empty, LANG or LC_CTYPE naming one; with LANG empty
+# too, any EXPORTED LC_* naming one, as that restore runs setlocale(LC_ALL,
+# "") over the environment; bash then keeps the C of the scope just left
+# and, for a non-empty LC_ALL, warns): decode takes its `local LC_ALL=C`
+# only for LC_ALL C or a caller __FV_MS_LOK knows as restored by it (one
+# [[ ]] per call; the key as fv.keyboard's: the probe, LC_ALL, LANG or, for
+# an empty LANG, ${X[@]@A} of the twelve LC_* categories, LC_CTYPE); any
+# other caller runs it again
+# through fv.mouse._lc, as fv.keyboard._lc does (that note):
+#   * LC_ALL empty: decode in a scope of C (fv.mouse._lc1, no warning); a
+#     changed probe -> a scope of the UTF-8 locale puts it back, LOK 0; else
+#     LOK 1;
+#   * LC_ALL set: swapped to C by hand and put back silently; a changed
+#     probe -> the UTF-8 locale first, then the name; LOK 1 only for a name
+#     that surely took (a UTF-8 probe, POSIX).
+fv.mouse._lc() {
+    local __fvm_lcr=0 __fvm_lcp=${#__FV_MS_PB} __fvm_lcs=${LC_ALL-} __fvm_lcc=0
+    local __fvm_lck=$__fvm_lcp/$__fvm_lcs/${LANG:-${LC_CTYPE[@]@A}${LC_NUMERIC[@]@A}${LC_TIME[@]@A}${LC_COLLATE[@]@A}${LC_MONETARY[@]@A}${LC_MESSAGES[@]@A}${LC_PAPER[@]@A}${LC_NAME[@]@A}${LC_ADDRESS[@]@A}${LC_TELEPHONE[@]@A}${LC_MEASUREMENT[@]@A}${LC_IDENTIFICATION[@]@A}}/${LC_CTYPE-}
+    if [[ -z $__fvm_lcs ]]; then
+        fv.mouse._lc1 C "$@" || __fvm_lcr=$?
+        if [[ ${#__FV_MS_PB} == "$__fvm_lcp" ]]; then __fvm_lcc=1
+        elif [[ $__fvm_lcp == 2 ]] && fv.mouse._lcu8; then fv.mouse._lc1 "$__FV_MS_U8L" :
+        fi
+    else
+        LC_ALL=C
+        "$@" || __fvm_lcr=$?
+        # (a name known as rejected in a UTF-8 shell: straight over the
+        # UTF-8 locale; any other: put back, then looked at)
+        if [[ $__fvm_lcp == 2 && ${__FV_MS_LOK[$__fvm_lck]-} == 0 ]] && fv.mouse._lcu8; then
+            { LC_ALL=$__FV_MS_U8L; LC_ALL=$__fvm_lcs; } 2>/dev/null
+            return "$__fvm_lcr"
+        fi
+        { LC_ALL=$__fvm_lcs; } 2>/dev/null
+        if [[ ${#__FV_MS_PB} != "$__fvm_lcp" ]]; then
+            if [[ $__fvm_lcp == 2 ]] && fv.mouse._lcu8 2>/dev/null; then { LC_ALL=$__FV_MS_U8L; LC_ALL=$__fvm_lcs; } 2>/dev/null; fi
+        elif [[ $__fvm_lcp == 2 ]] || [ "$__fvm_lcs" = POSIX ]; then __fvm_lcc=1
+        fi
+    fi
+    __FV_MS_LOK[$__fvm_lck]=$__fvm_lcc
+    return "$__fvm_lcr"
+}
+# fv.mouse._lc1 NAME FUNC ARGS — FUNC ARGS in a scope of LC_ALL=NAME
+fv.mouse._lc1() {
+    local LC_ALL=$1
+    shift
+    "$@"
+}
+# fv.mouse._lcu8 — __FV_MS_U8L = a locale name that gives UTF-8 (rc 1: none),
+# as fv.keyboard._lcu8: the caller's LC_CTYPE and LANG, fv.video's UTF-8 locale
+# when loaded, C.UTF-8, C.utf8, en_US.UTF-8, en_US.utf8; once, silently
+fv.mouse._lcu8() {
+    if [[ -n $__FV_MS_U8L ]]; then [[ $__FV_MS_U8L != - ]]; return; fi
+    local __fvm_n LC_ALL=C
+    __FV_MS_U8L=-
+    for __fvm_n in "${LC_CTYPE-}" "${LANG-}" "${__FV_VS_LOC-}" C.UTF-8 C.utf8 en_US.UTF-8 en_US.utf8; do
+        if [[ -z $__fvm_n ]]; then continue; fi
+        { LC_ALL=$__fvm_n; } 2>/dev/null
+        if (( ${#__FV_MS_PB} == 2 )); then __FV_MS_U8L=$__fvm_n; return 0; fi
+    done
+    return 1
+}
+
 fv.mouse.decode() {
     if [[ $BASHOPTS == *nocasematch* ]]; then fv.mouse._nc fv.mouse.decode "$@"; return; fi
+    if [[ ${LC_ALL[@]@a} == *r* ]]; then :
+    elif [[ ${LC_ALL-} == C || ${__FV_MS_LOK[${#__FV_MS_PB}/${LC_ALL-}/${LANG:-${LC_CTYPE[@]@A}${LC_NUMERIC[@]@A}${LC_TIME[@]@A}${LC_COLLATE[@]@A}${LC_MONETARY[@]@A}${LC_MESSAGES[@]@A}${LC_PAPER[@]@A}${LC_NAME[@]@A}${LC_ADDRESS[@]@A}${LC_TELEPHONE[@]@A}${LC_MEASUREMENT[@]@A}${LC_IDENTIFICATION[@]@A}}/${LC_CTYPE-}]-} == 1 ]]; then local LC_ALL=C
+    else fv.mouse._lc fv.mouse.decode "$@"; return; fi
     local __fvm_r=${1-} __fvm_b __fvm_x __fvm_y __fvm_t
-    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
     FV_MOUSE_WHAT='' FV_MOUSE_BUTTON=0 FV_MOUSE_X=0 FV_MOUSE_Y=0 FV_MOUSE_MODS=0
     case $__fvm_r in
         $'\e[<'*[Mm])

@@ -2257,11 +2257,17 @@ fv.dialogs._ilSplit() {
 }
 # fv.dialogs._ilRI S — rc 0 when the cluster S holds a regional indicator
 # (U+1F1E6 .. U+1F1FF: the bytes F0 9F 87 A6..BF; bytes in the C locale, so
-# that a character past U+FFFF reads alike on every runtime)
+# that a character past U+FFFF reads alike on every runtime). The C scope
+# is fv.video._inc's: a caller locale bash cannot restore (L-2) is kept
 fv.dialogs._ilRI() {
     [[ $1 == *[![:ascii:]]* ]] || return 1
-    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
-    [[ $1 == *$'\xf0\x9f\x87'[$'\xa6'-$'\xbf']* ]]
+    local __fvg_ri=$1 __fvg_rr=1
+    fv.video._inc fv.dialogs._ilRI1
+    return "$__fvg_rr"
+}
+# (_ilRI's test, its locals __fvg_ri / __fvg_rr; in the C locale)
+fv.dialogs._ilRI1() {
+    if [[ $__fvg_ri == *$'\xf0\x9f\x87'[$'\xa6'-$'\xbf']* ]]; then __fvg_rr=0; fi
 }
 
 # (Ctrl+Ins / Shift+Del over the caller's locals: the selection to

@@ -518,6 +518,37 @@ Internal state is `__FV_VS_*`.
   uninstalled name in the shell, the caller stays in UTF-8 after the load
   (bash's own restore applies `LANG` and then fails, so no restore can put
   it back to C).
+* **The same for other units** (L-2): units whose own C scopes or
+  `LC_ALL=C` read prefixes run in a UTF-8 caller's locale use fv.video's
+  helpers as friends: `fv.video._inc FUNC` (FUNC in a C scope, the caller's
+  locale kept as `_san` keeps it: fv.views' `getCommands`, fv.dialogs'
+  regional-indicator test) and `fv.video._gu FUNC ARGS` for a whole call or
+  session (fv.dlg's entry points, `fv.serve.main`): FUNC runs as it is for a
+  caller whose locale every restore brings back (a readonly `LC_ALL`;
+  `LC_ALL` C, POSIX, the UTF-8 locale or a value a restore takes; `LC_ALL`
+  empty in a non-UTF-8 caller, or in a UTF-8 one whose test scope of C
+  comes back); any other caller gets `LC_ALL` = the locale of its probe
+  (the UTF-8 one, else C) for the call — a rejected value swapped by hand
+  and put back silently over that locale, an empty one in a scope of it —
+  so every nested scope restores (`tests/028`, `LC_ALL`'s value and export
+  state kept). fv.keyboard, fv.mouse and
+  fv.histlist, which do not load fv.video, carry small copies of their own
+  (their READMEs, L-2). Limits of L-1 and L-2 alike: (d) a hand swap is not
+  unwound by an abort — an interactive Ctrl+C, or an abort such as an
+  arithmetic error, inside a swapped call (a `_gu`-wrapped fv.dlg call or
+  fv.serve session, fv.keyboard's `getKeyEvent`, fv.mouse's `decode`,
+  fv.histlist's byte count) of a caller whose `LC_ALL` is a rejected name
+  leaves `LC_ALL` = C or the session's UTF-8 locale, still exported if it
+  was; (e) limit (c) above holds for the repair scopes too: with `LC_ALL`
+  empty, a good `LANG` and a rejected `LC_CTYPE` switched in the shell,
+  the repair's UTF-8 is overwritten by `LANG`'s locale (`fv.video._lcx`
+  and the units' copies alike); (f) the UTF-8 locale a repair uses is
+  found once per process — its probe matches the caller's, but
+  `LC_NUMERIC` / `LC_COLLATE` may become its; and in fv.keyboard and
+  fv.mouse a valid `LC_ALL` that is neither C nor UTF-8 (en_US.ISO-8859-1,
+  eucJP) is never cached as restorable, so it takes the slow path on every
+  key (right, only slower). This unit's own cache `__FV_VS_LOK` holds only
+  non-empty `LC_ALL` values, whose restore reads no other variable.
 * **A readonly `LC_ALL`** (RA-1): bash refuses every change of it — a
   `local LC_ALL` fails with "readonly variable", a plain assignment aborts
   the whole command up to the nearest top-level one or `eval`. The unit then
@@ -1163,7 +1194,7 @@ the owner.
 
 ## Tests
 
-`bash kcl/fv.video/tests/tests.sh` — 591 tests (Git-bash, 2026-11-22). `initVideo` runs only under
+`bash kcl/fv.video/tests/tests.sh` — 625 tests (Git-bash, 2026-12-10). `initVideo` runs only under
 `script(1)`'s pty (the harness is `tests/fvv_pty.sh`, shared with
 fv.drivers), never on the terminal the tests were started from; without a
 util-linux `script` in the runtime (Git-bash, BSD, macOS) those cases pass as
@@ -1198,6 +1229,7 @@ util-linux `script` in the runtime (Git-bash, BSD, macOS) those cases pass as
 | 026_CursorPaste | P3 3d: DECSCUSR on a shape change only (underline / block, hidden and shown again, forced frames, a new screen, the VT model's `VT_SHP`), the restore's `?2004l` and `ESC [ 0 SP q` (only after a shape), a noalt restore's last-row move (alt: none), OSC 52 with RFC 4648's vectors, UTF-8 and raw bytes, the 3072 / 96-byte pieces against a byte-at-a-time reference, the `FV_PASTE_MAX` cap (an incomplete UTF-8 sequence dropped), 128 KB in under 3 s (F3), the refusals; on a pty: `?2004h` at init, `?2004l` + `ESC [ 0 SP q` on doneVideo, exit 3, an error under `set -e`, SIGTERM, Ctrl+C; a typed paste = one `cmPasteText` (its newline no Enter), also split in two pieces. `fvv_pty`'s restore check now holds `?2004l` for every pty test |
 | 024_KbdProto | P3 3L, the keyboard protocol: `_kproto` per `FV_KBD_PROTO` value (auto / empty / kitty / off / a bad one + its debug line; `__FV_KB_ISIG` set for every value), `_kpush` on a fake state (once; nothing with the TUI off, in a subshell, without a fd). `script(1)`: auto without a reply (the query after `?1049h`, no push, no pop), auto + a kitty reply typed twice (one push after it, the pop before `?1049l`, the reply no key), a DA1 reply only (no push), kitty (push at once, no query), kitty + noalt, off (nothing), a bad value (as auto); the pop on `exit` without doneVideo (3), SIGTERM after a reply-driven push (143), Ctrl+C (130); a late reply after doneVideo and a push from a subshell push nothing, after doneVideo the report `CSI 99;5u` is the key `kbCtrlC`; Ctrl+C typed as that report under the push (no 0x03): SIGINT all the same, popped, restored, 130 |
 | 027_ReadonlyLocale | RA-1, a readonly `LC_ALL` (a child shell each): readonly C.UTF-8 = the same mode, cells, widths, rc and frame as the same `LC_ALL` not readonly (box drawing in the frame); readonly C = ASCII mode, the cells of a C caller without a UTF-8 locale, a pure-ASCII frame; the unit loaded first and `LC_ALL` made readonly after (C, C.UTF-8, en_US.UTF-8 taken or rejected): the mode follows the locale at `initScreen`; a readonly empty `LC_ALL` in a UTF-8 shell; a readonly unset `LC_ALL` (`readonly LC_ALL`, a caller's `local -r LC_ALL`) with LC_CTYPE C.UTF-8 / C; never an abort or a 'readonly variable' line |
+| 028_CallerLocale | L-2, `fv.video._gu` (a child shell each: `LC_ALL` empty with `LANG` C.UTF-8 / C, `LC_ALL` C / C.UTF-8 / POSIX, a rejected `LC_ALL` over a UTF-8 `LANG`, plain and exported, and over a C shell, a rejected `LANG` with the shell in UTF-8 / in C, the same under `set -u` and nocasematch, a readonly `LC_ALL` C / C.UTF-8): a scene with C scopes (one nested) and an `LC_ALL=C` read prefix, run through `_gu` and as an entry point that runs itself through it, sees the caller's probe outside the scopes and C inside (a readonly UTF-8 one: as it is), reads its line, passes its rc on; the caller's probe after each call the one before; nothing on stderr |
 
 Run on Git-bash 5.3.15 (pty cases SKIP), MSYS2 5.3.9, Cygwin 5.2.21 and Debian
 (bash 5.1.16 and 5.2.37, util-linux script 2.41.5) in the lab VM (2026-11-09; the

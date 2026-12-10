@@ -63,7 +63,22 @@ a local `LC_ALL=C` (kcl README §1.6); a C-locale caller's strings are its
 bytes already. Under a readonly `LC_ALL` (RA-1) that local cannot be made:
 the count is taken as it is, with no message — under a readonly UTF-8 one it
 counts characters, so a non-ASCII string's record is reckoned smaller than
-FV_UNICODE's.
+FV_UNICODE's. A caller locale bash cannot restore (L-2: its `LC_ALL`, or
+with `LC_ALL` empty its `LANG` / an `LC_*`, names a locale setlocale
+rejects — a plain `local LC_ALL` would leave C behind and, for `LC_ALL`,
+warn): a set `LC_ALL` is swapped to C by hand and put back silently, an
+empty one gets a scope of C whose end is checked; a caller probe that is
+no longer UTF-8 after it is put back over a UTF-8 locale (the first that
+works of the caller's `LC_CTYPE`, `LANG`, fv.video's, C.UTF-8, C.utf8,
+en_US.UTF-8, en_US.utf8), which the failed restore leaves in place
+(`005`, `LC_ALL`'s value and export state kept too). Limits: without any
+UTF-8 locale such a caller still ends in C; an abort inside the hand swap
+(an interactive Ctrl+C, an arithmetic error) leaves `LC_ALL=C`, still
+exported if it was; with `LC_ALL` empty, a good `LANG` and a rejected
+`LC_CTYPE` assigned in the shell, the repair's UTF-8 is overwritten by
+`LANG`'s locale (fv.video's L-1 limit (c)); the repair's UTF-8 locale is
+found once per process (its probe matches; `LC_NUMERIC` / `LC_COLLATE`
+may become its).
 
 The store lives in the process (FV keeps it in memory too) and survives a
 re-source of the unit and `kk.unit --forget` + re-source; it is not saved.
@@ -96,6 +111,7 @@ is not supported (as in fv.views / fv.dialogs). The state:
 | `__FV_HL_Q<ID>` | their sequence numbers, in the same order |
 | `__FV_HL_ID[S]`, `__FV_HL_SZ[S]` | the list and the record size of the string with sequence number S (sparse; element 0 a sentinel) |
 | `__FV_HL_SEQ`, `__FV_HL_LO`, `__FV_HL_USED` | the next sequence number, the oldest one that may still be live, the bytes in use |
+| `__FV_HL_P`, `__FV_HL_U8L` | the locale probe (`ж`: one character in a UTF-8 caller); a UTF-8 locale name for L-2 repairs (`''` = not looked for yet, `-` = none; found by a call) |
 
 fv.dialogs' THistoryViewer reads `__FV_HL_T<ID>` (a friend use, read only).
 
@@ -110,3 +126,4 @@ model of FV's block and fv.video's fork scanner.
 | 002_Store | newest first, a repeat moves to the front, the newest again, `''`, ids 0 / 255 / `007`, past the end (rc 1), byte-exact strings, case under nocasematch, clearHistory, the refusals (rc 2 + a debug line), RESULT kept |
 | 003_Cap | record sizes (ASCII, Cyrillic, CJK, emoji; 127 / 128 and 16 383 / 16 384 bytes), the store's oldest strings dropped across lists, a moved string young again, the newest re-added young, an oversized string not added, `FV_HISTORY_SIZE` (not digits, lowered later); 300 seeded adds against FV's model (two caps, and in a C-locale caller); the bookkeeping |
 | 004_CallerState | `PATH=''`; the static fork scan; IFS default / `\x1f` / empty, nocasematch, extglob, set -u (answers and state kept); a C-locale caller (bytes, its locale kept); the byte count's local `LC_ALL=C` leaves a UTF-8 caller's locale |
+| 005_CallerLocale | L-2, a caller locale bash cannot restore (a child shell each: `LC_ALL` empty with `LANG` C.UTF-8 / C, `LC_ALL` C / C.UTF-8, a rejected `LC_ALL` over a UTF-8 `LANG`, plain and exported, and over a C shell, a rejected `LANG` with the shell in UTF-8 / in C, the same under `set -u`, a readonly `LC_ALL=C`): ASCII, Cyrillic, CJK and emoji adds under a 40-byte store give the lists and bytes of a plain UTF-8 caller, nothing on stderr, the caller's probe after every add the one before |
