@@ -59,6 +59,11 @@
 #                                       view's bounds, sfVisible,
 #                                       sfDisabled, its Current's id, an
 #                                       owner or none
+#                         tpal ID       `pal ID FIELD SYM err=0|1`: a dialog's
+#                                       Palette field (a control: none), its
+#                                       first palette entry's fv.video
+#                                       symbol (fv.views.getColor 1), err=1
+#                                       when that is FV's ErrorAttr symbol
 #                         tlive         `live N M`: the live views named
 #                                       __fvs_*, the __SVFV_* variables
 #   fvsv_status on|off    the application gets TProgram's default status
@@ -229,6 +234,11 @@ fvsv_xcmd() {
             r=${__fvsv_v[Current]-}
             fv.serve._out view "$a" "$RESULT" "v=$(( ${__fvsv_v[State]:-0} & FV_SF_VISIBLE ? 1 : 0 ))" \
                 "d=$(( ${__fvsv_v[State]:-0} & FV_SF_DISABLED ? 1 : 0 ))" "cur=${__FVS_V2ID[${r:-.}]-}" "own=${__fvsv_v[Owner]:+1}" ;;
+        tpal)
+            k=${__FVS_ID2V[$a]-}
+            local -n __fvsv_p="${k:-__fvsv_none}_data"
+            fv.views.getColor "$k" 1
+            fv.serve._out pal "$a" "${__fvsv_p[Palette]-}" "$RESULT" "err=$([[ $RESULT == "$__FV_VW_ERRSYM" ]] && echo 1 || echo 0)" ;;
         tlive)
             r=0
             for k in "${!__FV_VW_LIVE[@]}"; do if [[ $k == __fvs_* ]]; then r=$(( r + 1 )); fi; done

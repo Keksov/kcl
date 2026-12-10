@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # l5_client.sh -- the 5-L live check client (P5_DESIGN.md §10.3, LIVE_CHECKS.md Part 3): what the
-# examples do not show -- a menu bar, a status line, a modeless window to drag by its title. On
+# examples do not show -- a menu bar, a status line, a modeless blue dialog to drag by its title. On
 # examples/fvclient.sh; bin/fvserve does the UI on the terminal.
 #
 #     bash l5_client.sh [FVSERVE ARG...]       # e.g. --fv-headless --fv-size 100x30 --fv-keys F
@@ -9,10 +9,10 @@
 #
 #     File  Help                              File: New, Open (F3), a line, Quit (Alt-X)
 #     ...                                     Help: About
-#        +-[x]------ Drag me ------+          window w1 at desktop 6 3 (screen 6 4), 40x9;
-#        |  First   [in1         ] |          labels at x 2, inputs in1 (10,1) and in2 (10,4),
-#        |                         |          26 wide
-#        |                         |
+#        +-[x]------ Drag me ------+          dialog w1, blue (dpBlueDialog: labels and inputs get the
+#        |  First   [in1         ] |          dialog colours, not a TWindow's) at desktop 6 3 (screen
+#        |                         |          6 4), 40x9; labels at x 2, inputs in1 (10,1) and in2
+#        |                         |          (10,4), 26 wide; Esc posts `command ... cmCancel`
 #        |  Second  [in2         ] |
 #        +-------------------------+
 #     F2 Save  F5 Mark  F10 Menu  Alt-X Quit
@@ -41,7 +41,7 @@ logl "$(IFS=$'\t'; printf '%s' "${FV_HELLO[*]}")"
 fv_send menubar sub '~F~ile' item '~N~ew' '' '' cmNew 0 item '~O~pen' F3 kbF3 cmOpen 0 line \
     item '~Q~uit' Alt-X '' cmQuit 0 end sub '~H~elp' item '~A~bout' '' '' cmAbout 0 end
 fv_send status '~F2~ Save' kbF2 cmSave '~F5~ Mark' kbF5 cmMark '~F10~ Menu' kbF10 cmMenu '~Alt-X~ Quit' kbAltX cmQuit
-fv_send window w1 6 3 40 9 'Drag me'
+fv_send dialog w1 6 3 40 9 'Drag me' blue
 fv_send input in1 w1 10 1 26 40
 fv_send label l1 w1 2 1 7 First in1
 fv_send input in2 w1 10 4 26 40

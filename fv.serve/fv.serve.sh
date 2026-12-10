@@ -9,7 +9,7 @@ kk.unit fv.serve || return $__kk_unit_rc
 # the number guard (§6.3), `hello` / `sync` / `quit`), 5a-2 (the loop,
 # §4: TServeApp, the hook, the poll, the queue, the loop rule, the session's
 # end, fv.serve.main), 5a-3 (the commands that build views, §2: window
-# dialog text label input button check radio list items set get getall
+# dialog [PALETTE: blue cyan gray] text label input button check radio list items set get getall
 # title enable focus show hide close dump; one frame per drained batch)
 # 5a-4 (the events, §5: key command click changed closed, the marks per
 # server loop, coalescing; the injected input press type click), 5b-1
@@ -155,7 +155,7 @@ declare -gA __FVS_VERB=([xwindow]=fv.serve._win [xdialog]=fv.serve._win [xtext]=
     [xenable]=fv.serve._op [xfocus]=fv.serve._op [xshow]=fv.serve._op [xhide]=fv.serve._op [xclose]=fv.serve._op
     [xdump]=fv.serve._op [xpress]=fv.serve._inp [xtype]=fv.serve._inp [xclick]=fv.serve._inp [xexec]=fv.serve._exec
     [xdlg]=fv.serve._dlg [xstatus]=fv.serve._bar [xmenubar]=fv.serve._bar)
-declare -gA __FVS_NF=([text]=7 [label]=7 [list]=7 [input]=8 [button]=8 [window]=7 [dialog]=6 [dump]=0 [get]=1
+declare -gA __FVS_NF=([text]=7 [label]=7 [list]=7 [input]=8 [button]=8 [window]=7 [dialog]=7 [dump]=0 [get]=1
     [getall]=1 [focus]=1 [show]=1 [hide]=1 [close]=1 [title]=2 [enable]=2 [set]=2 [type]=1 [click]=4 [exec]=1)
 declare -g __FVS_CC=$'\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f\x7f'
 declare -g __FVS_CCL=${__FVS_CC//$'\n'/}
@@ -765,16 +765,30 @@ fv.serve._close() {
 }
 
 # fv.serve._win — `window ID X Y W H TITLE [NUMBER]` / `dialog ID X Y W H
-# TITLE`: a TWindow / TDialog, inserted by `show`; X / Y empty = centred on
-# the desktop (the screen without one).
+# TITLE [PALETTE]`: a TWindow / TDialog, inserted by `show`; X / Y empty =
+# centred on the desktop (the screen without one). PALETTE (a dialog's only):
+# `blue` / `cyan` / `gray` = FV's dpBlueDialog / dpCyanDialog / dpGrayDialog
+# (TDialog's Palette field); empty or absent = gray; any other word:
+# `bad-args`, nothing made. A window's controls get TWindow's palette (FV).
 fv.serve._win() {
     local -a __fvs_a=("${__FVS_F[@]}")
-    local __fvs_x=0 __fvs_y=0 __fvs_w __fvs_h __fvs_no=0 __fvs_dw=$FV_SCREEN_W __fvs_dh=$FV_SCREEN_H __fvs_t __fvs_v
+    local __fvs_x=0 __fvs_y=0 __fvs_w __fvs_h __fvs_no=0 __fvs_dw=$FV_SCREEN_W __fvs_dh=$FV_SCREEN_H __fvs_t __fvs_v __fvs_pl=$FV_DP_GRAYDIALOG
     fv.serve._nf "${__FVS_NF[${__fvs_a[0]}]}" || return 0
     fv.serve._nums __fvs_w "${__fvs_a[4]-}" win.w W __fvs_h "${__fvs_a[5]-}" win.h H || return 0
     if [[ -n ${__fvs_a[2]-} ]]; then fv.serve._nums __fvs_x "${__fvs_a[2]}" win.x X || return 0; fi
     if [[ -n ${__fvs_a[3]-} ]]; then fv.serve._nums __fvs_y "${__fvs_a[3]}" win.y Y || return 0; fi
-    if [[ -n ${__fvs_a[7]-} ]]; then fv.serve._nums __fvs_no "${__fvs_a[7]}" winno NUMBER || return 0; fi
+    if [[ -n ${__fvs_a[7]-} ]]; then
+        if [ "${__fvs_a[0]}" = window ]; then
+            fv.serve._nums __fvs_no "${__fvs_a[7]}" winno NUMBER || return 0
+        else
+            case ${__fvs_a[7]} in
+                blue) __fvs_pl=$FV_DP_BLUEDIALOG ;;
+                cyan) __fvs_pl=$FV_DP_CYANDIALOG ;;
+                gray) ;;
+                *) fv.serve._err bad-args 'dialog: field 7 is blue, cyan, gray or empty'; return 0 ;;
+            esac
+        fi
+    fi
     if [[ -n ${FV_DESKTOP-} && -n ${__FV_VW_LIVE[$FV_DESKTOP]-} ]]; then
         local -n __fvs_dd=${FV_DESKTOP}_data
         __fvs_dw=${__fvs_dd[SizeX]:-0} __fvs_dh=${__fvs_dd[SizeY]:-0}
@@ -790,6 +804,11 @@ fv.serve._win() {
     else
         fv.serve._mk "$__fvs_v" TDialog "$__fvs_x" "$__fvs_y" "$(( __fvs_x + __fvs_w ))" "$(( __fvs_y + __fvs_h ))" "$__fvs_t"
     fi || { fv.serve._idFree "${__fvs_a[1]}"; fv.serve._err refused "${__fvs_a[0]} ${__fvs_a[1]}"; return 0; }
+    if (( __fvs_pl != FV_DP_GRAYDIALOG )); then
+        local -n __fvs_wd=${__fvs_v}_data
+        __fvs_wd[Palette]=$__fvs_pl
+        fv.views.resetPalette "$__fvs_v" || :
+    fi
     __FVS_KIDS[${__fvs_a[1]}]=''
 }
 

@@ -174,7 +174,7 @@ control characters dropped from display texts (a static text keeps LF).
 | command | fields | builds / does |
 |---|---|---|
 | `window` | `ID X Y W H TITLE [NUMBER]` | a `TWindow`, shown by `show` |
-| `dialog` | `ID X Y W H TITLE` | a `TDialog`, shown by `show` |
+| `dialog` | `ID X Y W H TITLE [PALETTE]` | a `TDialog`, grey, shown by `show`; PALETTE `blue` / `cyan` / `gray` (empty or absent: `gray`; another word: `bad-args`) |
 | `text` | `ID WIN X Y W H TEXT` | a `TStaticText` (`\n` a new line; wraps) |
 | `label` | `ID WIN X Y W TEXT [LINK]` | a `TLabel` (`~h~`: its hot key focuses LINK, a control of WIN made before it) |
 | `input` | `ID WIN X Y W MAXLEN [VALUE] [password]` | a `TInputLine` (`password`: shown as `*`) |
@@ -192,6 +192,12 @@ control characters dropped from display texts (a static text keeps LF).
 | `hide` | `ID` | hidden (a list with its bar) |
 | `close` | `WIN` | destroyed with its controls, their ids free again: `closed⇥WIN⇥cmClose⇥ID⇥VALUE⇥…`; a running modal: "Modal views" below |
 | `dump` | — | `row⇥N⇥TEXT` per screen row, then `dump⇥end` (tests) |
+
+**Dialog controls in a `window`.** A label, input, button, check, radio or
+list in a `window` is drawn as Free Vision draws it there: TWindow's palette
+has no entries for them, so they get scroller colours or FV's error colour
+(a grey box for a label, pink for an input line). Put them in a `dialog`
+(PALETTE `blue` for a blue look); `text` is fine in a window.
 
 **Values** (`set`, `value`, `values`, `closed`): an input's text; a check's
 `0` / `1` per item (`101`); a radio's index; a list's focused index, then

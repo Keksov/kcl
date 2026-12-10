@@ -172,6 +172,53 @@ ck "show: the first selectable control (b1 disabled: b2); focus; hide; shown aga
     "${OUT//|dump/}" 'view⇥d2⇥0 0 20 6⇥v=1⇥d=0⇥cur=b2⇥own=1|view⇥d2⇥0 0 20 6⇥v=1⇥d=0⇥cur=b1⇥own=1|view⇥d2⇥0 0 20 6⇥v=0⇥d=0⇥cur=b1⇥own=1|view⇥d2⇥0 0 20 6⇥v=1⇥d=0⇥cur=b1⇥own=1|view⇥b2⇥11 3 19 5⇥v=0⇥d=0⇥cur=⇥own=1'
 ck "show of a shown window brings it up (row 0: d3's frame over d2's inactive one, then d2's)" "${DUMP[0]:0:20} ${DUMP[1]:0:20}" '╔═[■]════╗ ────────┐ ╔═[■]═══ A ════════╗'
 
+kt_test_section "003: dialog PALETTE (blue / cyan / gray)"
+# the four dialogs hold a label and an input; wb is a window (TWindow's
+# palette has no entries for them: FV's scroller / error colours)
+L dialog db 0 0 20 6 B blue
+L label lb db 0 0 8 Lab
+L input ib db 0 1 8 5
+L dialog dc 0 0 20 6 C cyan
+L label lc dc 0 0 8 Lab
+L dialog dg 0 0 20 6 G gray
+L label lg dg 0 0 8 Lab
+L input ig dg 0 1 8 5
+L dialog dd 0 0 20 6 D
+L label ld dd 0 0 8 Lab
+L dialog de 0 0 20 6 E ''
+L label le de 0 0 8 Lab
+L window wb 0 0 20 6 W
+L label lw wb 0 0 8 Lab
+L input iw wb 0 1 8 5
+L tpal db
+L tpal lb
+L tpal ib
+L tpal dc
+L tpal lc
+L tpal dg
+L tpal lg
+L tpal ig
+L tpal dd
+L tpal ld
+L tpal de
+L tpal le
+L tpal wb
+L tpal lw
+L tpal iw
+go
+declare -A PS=() PE=() PF=()
+for l in "${FVSV_EV[@]}"; do
+    case $l in "pal${T}"*) IFS=$T read -r _ k f s e <<< "$l"; PS[$k]=$s PF[$k]=$f PE[$k]=$e ;; esac
+done
+ck "the Palette field: blue 0, cyan 1, gray 2; absent and empty = gray (2)" "${PF[db]-} ${PF[dc]-} ${PF[dg]-} ${PF[dd]-} ${PF[de]-}" '0 1 2 2 2'
+ck "a blue dialog's label and input are drawn in other colours than a gray one's (the palette is applied before the first draw)" \
+    "$([[ ${PS[lb]} != "${PS[lg]}" && ${PS[ib]} != "${PS[ig]}" ]] && echo differ || echo same)" differ
+ck "a cyan dialog's label differs from a blue and from a gray one's" \
+    "$([[ ${PS[lc]} != "${PS[lb]}" && ${PS[lc]} != "${PS[lg]}" ]] && echo differ || echo same)" differ
+ck "an absent / empty PALETTE = gray: the same colours as 'gray'" "$([[ ${PS[ld]} == "${PS[lg]}" && ${PS[le]} == "${PS[lg]}" ]] && echo same || echo differ)" same
+ck "a label and an input in a blue (and cyan, gray) dialog are not drawn with ErrorAttr" "${PE[lb]-} ${PE[ib]-} ${PE[lc]-} ${PE[lg]-} ${PE[ig]-}" 'err=0 err=0 err=0 err=0 err=0'
+ck "in a window (FV-faithful): the input falls to ErrorAttr, as the README warns" "${PE[iw]-}" 'err=1'
+
 kt_test_section "003: values (§2.2), items, title, enable"
 L window w 0 0 40 12 W
 L input i w 0 0 10 5
@@ -294,7 +341,7 @@ A=() # (LINE WANT) pairs
 a() { local w=$1; shift; j "$@"; A+=("$REPLY" "$w"); }
 a 'error⇥@⇥bad-args⇥text takes at most 7 fields (got 8)' text t W 0 0 5 1 hi extra
 a 'error⇥@⇥bad-args⇥window takes at most 7 fields (got 8)' window w 0 0 10 5 T 1 extra
-a 'error⇥@⇥bad-args⇥dialog takes at most 6 fields (got 7)' dialog d 0 0 10 5 T extra
+a 'error⇥@⇥bad-args⇥dialog takes at most 7 fields (got 8)' dialog d 0 0 10 5 T gray extra
 a 'error⇥@⇥bad-args⇥input takes at most 8 fields (got 9)' input x W 0 0 5 5 v password extra
 a 'error⇥@⇥bad-args⇥button takes at most 8 fields (got 9)' button x W 0 0 5 OK cmOK default extra
 a 'error⇥@⇥bad-args⇥label takes at most 7 fields (got 8)' label x W 0 0 5 L i extra
@@ -317,6 +364,13 @@ a 'error⇥@⇥bad-args⇥check: at most 32 items' items c add 4 5 6 7 8 9 10 11
 a 'error⇥@⇥bad-command⇥ok' button x W 0 0 5 OK ok
 a '' check x W 0 0 5 3 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32
 ek "bad args: field counts per verb, the optional words, value shapes, 32 check items at most, a bad command name" "${A[@]}"
+A=()
+a 'error⇥@⇥bad-args⇥dialog: field 7 is blue, cyan, gray or empty' dialog d 0 0 10 5 T red
+a 'error⇥@⇥bad-args⇥dialog: field 7 is blue, cyan, gray or empty' dialog d 0 0 10 5 T 1
+a 'error⇥@⇥bad-args⇥dialog: field 7 is blue, cyan, gray or empty' dialog d 0 0 10 5 T Blue
+a 'error⇥@⇥bad-args⇥dialog takes at most 7 fields (got 8)' dialog d 0 0 10 5 T blue extra
+a '' dialog d 0 0 10 5 T blue
+ek "a bad PALETTE (a word, a number, another case) or a field too many: refused, nothing made, the id still free (the last line makes it)" "${A[@]}"
 A=()
 a 'error⇥@⇥unknown-id⇥nope' text x nope 0 0 5 1 t
 a 'error⇥@⇥bad-id⇥9a' text x 9a 0 0 5 1 t

@@ -349,7 +349,7 @@ are sizes.
 | `sync` | `TOKEN` | values flushed, the frame shown | `sync TOKEN` |
 | `quit` | — | P5-11 | `bye quit` |
 | `window` | `ID X Y W H TITLE [NUMBER]` | `TWindow` (FV's blue window; move, resize, zoom, close icon) | — |
-| `dialog` | `ID X Y W H TITLE` | `TDialog` (grey) | — |
+| `dialog` | `ID X Y W H TITLE [PALETTE]` | `TDialog` (grey; PALETTE `blue` / `cyan` / `gray`, added 2026-12-10, owner) | — |
 | `text` | `ID PARENT X Y W H TEXT` | `TStaticText` (`\n` = a new line; wraps) | — |
 | `label` | `ID PARENT X Y W TEXT LINK` | `TLabel` (`~h~` hot key focuses LINK) | — |
 | `input` | `ID PARENT X Y W MAXLEN [VALUE] [password]` | `TInputLine` (+ `PasswordChar *`) | — |

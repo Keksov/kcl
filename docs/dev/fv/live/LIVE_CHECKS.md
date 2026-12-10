@@ -132,7 +132,7 @@ back after it). On OK the example prints one line such as
 
 The 5-L client `kcl/docs/dev/fv/live/l5_client.sh` shows a menu bar (**File**: New, Open F3,
 Quit Alt-X; **Help**: About), a status line (**F2 Save**, **F5 Mark**, **F10 Menu**,
-**Alt-X Quit**) and a window **Drag me** with two input lines, *First* and *Second*. It writes
+**Alt-X Quit**) and a blue dialog **Drag me** (modeless; Esc on it gives `command … cmCancel`) with two input lines, *First* and *Second*. It writes
 every line the server sends to `l5_events.log` next to itself and ends on Quit.
 
 To stop a client "from another window" (steps 33 and 38): open a second WT tab with the
