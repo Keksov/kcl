@@ -60,7 +60,10 @@ length in ULEB128 (1 below 128, 2 below 16 384, …) + 2; the empty store uses
 strings of the whole store**, whatever their list, and only as many as
 needed. The byte count of a non-ASCII string in a UTF-8 caller is taken under
 a local `LC_ALL=C` (kcl README §1.6); a C-locale caller's strings are its
-bytes already.
+bytes already. Under a readonly `LC_ALL` (RA-1) that local cannot be made:
+the count is taken as it is, with no message — under a readonly UTF-8 one it
+counts characters, so a non-ASCII string's record is reckoned smaller than
+FV_UNICODE's.
 
 The store lives in the process (FV keeps it in memory too) and survives a
 re-source of the unit and `kk.unit --forget` + re-source; it is not saved.

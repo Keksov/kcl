@@ -10,10 +10,15 @@
 #
 # A `read` passes when one of these holds:
 #   P  an `LC_ALL=C` prefix on the read itself;
-#   L  its function sets `local ... LC_ALL=C` on an earlier line;
+#   L  its function sets `local ... LC_ALL=C` on an earlier line (also
+#      behind the readonly guard `if [[ ${LC_ALL[@]@a} != *r* ]];
+#      then local LC_ALL=C; fi`, RA-1: a readonly LC_ALL cannot be pinned);
 #   N  it is untimed (no `-t`, no array-expanded options) and reads with
 #      `-d ''` or `-N` (neither is hit by bug 1, R0);
 #   Z  a `read -t 0` probe (it reads nothing);
+#   R  it is the first line of an `if [[ ${LC_ALL[@]@a} == *r* ]]; then`
+#      branch (RA-1: only a readonly LC_ALL takes it, and the C locale
+#      cannot be had there; the other branch is checked as any read);
 #   A  its function is on the ALLOW list below, with the reason.
 # mapfile / readarray are never hit (R0) and are not checked.
 #
@@ -92,11 +97,13 @@ rd_kind() {
 # the scan: FLAG = "file fn" -> the first flagged line; SEEN = the sites
 declare -A FLAG=()
 NSITE=0
+# the head of a readonly-only branch (rule R)
+RO_IF='^[[:space:]]*if[[:space:]]+\[\[[[:space:]]+\$\{LC_ALL\[@\]@a\}[[:space:]]+==[[:space:]]+\*r\*[[:space:]]+\]\];[[:space:]]+then[[:space:]]*$'
 scan() {
-    local f rel line n fn pinned
+    local f rel line n fn pinned rog
     while IFS= read -r -d '' f; do
         rel=${f#"$ROOT"/}
-        n=0 fn='' pinned=0
+        n=0 fn='' pinned=0 rog=-9
         while IFS= read -r line || [[ -n $line ]]; do
             n=$(( n + 1 ))
             if [[ $line =~ ^([A-Za-z_][A-Za-z0-9_.:-]*)\(\)[[:space:]]*\{ ]]; then
@@ -104,14 +111,16 @@ scan() {
             fi
             [[ $line =~ ^[[:space:]]*# ]] && continue
             [[ $line =~ ^[[:space:]]*property[[:space:]] ]] && continue
-            if [[ $line =~ (^|[[:space:]])local[[:space:]]([^#]*[[:space:]])?LC_ALL=C([[:space:]]|$) ]]; then
+            if [[ $line =~ (^|[[:space:]])local[[:space:]]([^#]*[[:space:]])?LC_ALL=C([[:space:];]|$) ]]; then
                 pinned=1
             fi
+            if [[ $line =~ $RO_IF ]]; then rog=$n; fi
             [[ $line =~ $RD_PAT ]] || continue
             NSITE=$(( NSITE + 1 ))
             rd_kind "$line"
             [[ -n $R ]] && continue
             (( pinned )) && continue
+            (( rog == n - 1 )) && continue
             [[ -n ${FLAG["$rel $fn"]+x} ]] || FLAG["$rel $fn"]="$rel:$n: ${line#"${line%%[![:space:]]*}"}"
         done < "$f"
     done < <(find "$ROOT" -mindepth 2 -maxdepth 2 -name '*.sh' ! -name bench.sh ! -path "$ROOT/tests/*" -print0 | LC_ALL=C sort -z)
@@ -131,6 +140,10 @@ rd_kind 'read -t 0 -u 3 || break'; [[ $R == Z ]] || bad+=" [probe not seen]"
 rd_kind "IFS= read -r -d '' -n 9 -t 2 -u 3 v"; [[ -z $R ]] || bad+=" [a timed -d '' taken as safe]"
 rd_kind "IFS= read -r -d '' v < f"; [[ $R == N ]] || bad+=" [an untimed -d '' not seen]"
 rd_kind 'IFS= read -r "${to[@]}" -u 0 l'; [[ -z $R ]] || bad+=" [array options taken as untimed]"
+s='            if [[ ${LC_ALL[@]@a} == *r* ]]; then'; [[ $s =~ $RO_IF ]] || bad+=" [the readonly branch head not seen]"
+for s in '    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi' '    if [[ ${LC_ALL[@]@a} == *r* ]]; then x; fi'; do
+    if [[ $s =~ $RO_IF ]]; then bad+=" [taken as a readonly branch head: $s]"; fi
+done
 if [[ -z $bad ]]; then kt_test_pass "samples ok"; else kt_test_fail "${bad# }"; fi
 
 scan

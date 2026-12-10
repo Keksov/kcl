@@ -1615,7 +1615,7 @@ fv.dlg._appIdle() {
 # gauge's dialog with cmOK
 fv.dlg._gTick() {
     fv.dlg._gPoll 0
-    __FV_DL_G[last]=${EPOCHREALTIME/[.,]/}
+    __FV_DL_G[last]=${EPOCHREALTIME//[!0123456789]/}
     if (( __FV_DL_G[eof] )) && [[ -n ${__FV_VW_LIVE[${__FV_DL_G[d]}]-} ]]; then fv.views.endModal "${__FV_DL_G[d]}" cmOK || :; fi
 }
 # TDlgApp.GetEvent [TIMEOUT] (func) — TProgram's (fv.app._progGetEvent);
@@ -1632,7 +1632,7 @@ fv.dlg._appGetEvent() {
     else fv.app._progGetEvent "$@" || __fvl_r=$?; fi
     (( ! __fvl_r )) || return "$__fvl_r"
     if [ "${FV_EV_WHAT:-evNothing}" = evNothing ] || (( ! ${__FV_DL_G[on]:-0} || ${__FV_DL_G[eof]:-0} )); then return 0; fi
-    if (( ${EPOCHREALTIME/[.,]/} - ${__FV_DL_G[last]:-0} < 100000 )); then return 0; fi
+    if (( ${EPOCHREALTIME//[!0123456789]/} - ${__FV_DL_G[last]:-0} < 100000 )); then return 0; fi
     # (the poll draws only: the event's FV_EV_* stay as they are)
     __fvl_rr=${RESULT-}
     __FV_DL_G[epolls]=$(( ${__FV_DL_G[epolls]:-0} + 1 ))
@@ -1671,12 +1671,11 @@ fv.dlg._appGetEvent() {
 # whole character is 1, so a partial line is dropped only past 4096 + 2, and
 # the exact check (4096) is made on a whole line, the last line without LF
 # at the end of stdin included (fv.serve._take's rule). A caller whose
-# LC_ALL is readonly: fv.dlg is not usable under a readonly UTF-8 one (the
-# call ends 255 before it reads anything, whatever the widget), and under a
-# readonly LC_ALL=C fv.video._g cannot swap the locale (it warns on its own);
-# the prefix then fails with "LC_ALL: readonly variable" but the read runs
-# in the caller's locale (C: bytes, as wanted), and the message goes to the
-# `2>/dev/null` that wraps every read loop below (no guard needed)
+# LC_ALL is readonly (RA-1): no unit swaps it (fv.video._g runs the call in
+# it as it is); the prefix then fails with "LC_ALL: readonly variable" but
+# the read runs in the caller's locale (C: bytes, as wanted; UTF-8: the two
+# bash limits above come back), and the message goes to the `2>/dev/null`
+# that wraps every read loop below (no guard needed)
 # How stdin is read (in: set at the first poll of a gauge): file — a
 # regular file never blocks: its lines are read untimed (no `-t`, nothing
 # for a timeout to race with; the probe stays); line — bash 5.3+, anything
@@ -1704,7 +1703,7 @@ fv.dlg._appGetEvent() {
 # whole lines left in part (the budget) is read again by the next poll (a
 # pipe and a socket give it again)
 fv.dlg._gPoll() {
-    local __fvl_l __fvl_rc __fvl_n=0 __fvl_t=0.01 __fvl_t0=${EPOCHREALTIME/[.,]/} __fvl_m=0
+    local __fvl_l __fvl_rc __fvl_n=0 __fvl_t=0.01 __fvl_t0=${EPOCHREALTIME//[!0123456789]/} __fvl_m=0
     local -a __fvl_to
     if (( $1 )); then __fvl_t=0.25; fi
     __FV_DL_G[polls]=$(( ${__FV_DL_G[polls]:-0} + 1 ))
@@ -1747,7 +1746,7 @@ fv.dlg._gPoll() {
                 break
             fi
             fv.dlg._gLine "$__fvl_l"
-            if (( ! $1 && ++__fvl_n % 16 == 0 && ${EPOCHREALTIME/[.,]/} - __fvl_t0 >= 30000 )); then __fvl_m=1; break; fi
+            if (( ! $1 && ++__fvl_n % 16 == 0 && ${EPOCHREALTIME//[!0123456789]/} - __fvl_t0 >= 30000 )); then __fvl_m=1; break; fi
         done
     } 2>/dev/null
     __FV_DL_G[more]=$__fvl_m
@@ -1762,7 +1761,7 @@ fv.dlg._gSplit() {
         if (( __fvl_lf )) && fv.dlg._gCut; then
             if (( __FV_DL_G[skip] || ${#REPLY} > 4096 )); then __FV_DL_G[skip]=0; continue; fi
             fv.dlg._gLine "$REPLY"
-            if (( ! $1 && ++__fvl_n % 16 == 0 && ${EPOCHREALTIME/[.,]/} - __fvl_t0 >= 30000 )); then __fvl_m=1; return 0; fi
+            if (( ! $1 && ++__fvl_n % 16 == 0 && ${EPOCHREALTIME//[!0123456789]/} - __fvl_t0 >= 30000 )); then __fvl_m=1; return 0; fi
             continue
         fi
         __fvl_lf=0
@@ -1775,7 +1774,7 @@ fv.dlg._gSplit() {
             __FV_DL_G[part]='' __FV_DL_G[skip]=0 __FV_DL_G[eof]=1
             return 0
         fi
-        if (( ! $1 && __fvl_r && ${EPOCHREALTIME/[.,]/} - __fvl_t0 >= 30000 )); then __fvl_m=1; return 0; fi
+        if (( ! $1 && __fvl_r && ${EPOCHREALTIME//[!0123456789]/} - __fvl_t0 >= 30000 )); then __fvl_m=1; return 0; fi
         if (( ! $1 )); then
             __FV_DL_G[probes]=$(( __FV_DL_G[probes] + 1 ))
             read -t 0 -u 0 || return 0
@@ -1801,7 +1800,8 @@ fv.dlg._gSplit() {
 # part = the text after it, rc 0; no LF: rc 1, part kept. On bytes, in the
 # C locale (fv.serve._lf's way: the head by `%%`, the rest by offset)
 fv.dlg._gCut() {
-    local LC_ALL=C __fvl_p=${__FV_DL_G[part]}
+    local __fvl_p=${__FV_DL_G[part]}
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
     [[ $__fvl_p == *$'\n'* ]] || return 1
     REPLY=${__fvl_p%%$'\n'*}
     __FV_DL_G[part]=${__fvl_p:${#REPLY}+1}
@@ -1967,7 +1967,8 @@ fv.dlg._txFmt() {
 # a regular file with one `read -N` (fast; its NULs dropped, not counted:
 # a finite file, the read ends); a pipe or a device by fv.dlg._fnul
 fv.dlg._fread() {
-    local LC_ALL=C __fvl_rc=0 __fvl_g=''
+    local __fvl_rc=0 __fvl_g=''
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
     __fvl_s='' __fvl_n=0 __fvl_z=0
     IFS= read -r -d '' -n 4096 -u "$__fvl_fd" __fvl_s || __fvl_rc=$?
     __fvl_n=${#__fvl_s}
@@ -2006,7 +2007,8 @@ fv.dlg._fnul() {
 fv.dlg._flines() {
     # (the characters in variables, quoted where they are used: a $'...'
     # inside these expansions came out empty in a loaded unit on Git-bash)
-    local - LC_ALL=C __fvl_x=$__fvl_s __fvl_n=$'\n' __fvl_m=$'\x1e' __fvl_r=$'\r'
+    local - __fvl_x=$__fvl_s __fvl_n=$'\n' __fvl_m=$'\x1e' __fvl_r=$'\r'
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
     if [[ $__fvl_x == *"$__fvl_m"* ]]; then __fvl_x=${__fvl_x//"$__fvl_m"/?}; fi
     __fvl_x=${__fvl_x%"$__fvl_n"}
     if [[ $__fvl_x == *"$__fvl_n$__fvl_n"* ]]; then

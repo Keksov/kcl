@@ -1527,7 +1527,9 @@ application).
   an `ofTopSelect` view already in front makes it `Current` (FV's
   `MakeFirst` is a no-op there and leaves another view Current); commands
   are names and the set kept is the disabled one (`getCommands` /
-  `setCommands` work on it); `Valid` answers by its rc; the end-of-input
+  `setCommands` work on it; `getCommands` sorts in C order under a local
+  `LC_ALL=C`, which a readonly `LC_ALL` does not allow — RA-1 — so there it
+  sorts by that locale's collation, with no message); `Valid` answers by its rc; the end-of-input
   latch and the owner-process rule are additions; `execView` puts G's
   `Current` back (LeaveSelect) before it removes a P it inserted (FV removes
   P first), so G gets a `cmReleasedFocus` for P without a matching

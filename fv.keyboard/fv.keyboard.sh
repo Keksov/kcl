@@ -50,6 +50,9 @@ kk.unit fv.keyboard || return $__kk_unit_rc
 # byte (a bracketed paste reads its frame in larger pieces, never past its
 # end), so nothing is read ahead of the key being decoded; bytes read but not
 # used (a malformed sequence cut by the next ESC) stay queued for the next key.
+# A readonly LC_ALL cannot be pinned (RA-1: bash refuses the `local` with
+# "readonly variable"): the entry points test ${LC_ALL[@]@a} and then
+# run in the locale as it is (UTF-8: characters; README, Decoding rules).
 
 # the layout the locale names: the locale's character type decides as POSIX
 # says (the first of LC_ALL, LC_CTYPE, LANG that is set and not empty), its
@@ -277,15 +280,20 @@ fv.keyboard._esc() {
             # of it: what decoding it set is dropped, it is read again
             if [[ -z $FV_KEY ]]; then __fvk_mod=$(( __fvk_mod | 2 ))
             else __fvk_i=$(( __FV_KB_POS + 1 )) FV_KEY=kbEsc FV_KEY_CHAR='' FV_KEY_BASE='' __FV_KB_SIG=0; fi ;;
-        [a-z]) FV_KEY=kbAlt${__fvk_c^} FV_KEY_CHAR=$__fvk_c ;;
-        [A-Z0-9]) FV_KEY=kbAlt$__fvk_c FV_KEY_CHAR=$__fvk_c ;;
+        # (lists, not ranges: a readonly UTF-8 LC_ALL with globasciiranges
+        # off would let a range collate é into a-z — RA-1)
+        [abcdefghijklmnopqrstuvwxyz]) FV_KEY=kbAlt${__fvk_c^} FV_KEY_CHAR=$__fvk_c ;;
+        [ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789]) FV_KEY=kbAlt$__fvk_c FV_KEY_CHAR=$__fvk_c ;;
         *)
             if [[ -n ${__FV_KB_CTRL[$__fvk_c]+x} ]]; then
                 __fvk_base=${__FV_KB_CTRL[$__fvk_c]} __fvk_mod=2
             elif [[ -n ${__FV_KB_ALT[$__fvk_c]+x} ]]; then
                 FV_KEY=kbAlt${__FV_KB_ALT[$__fvk_c]} FV_KEY_CHAR=$__fvk_c
             elif [[ $__fvk_c == [[:print:]] ]]; then
+                # (a non-ASCII one: a whole character, a readonly UTF-8
+                # LC_ALL's read — RA-1; in C a printable byte is ASCII)
                 FV_KEY=kbAltChar FV_KEY_CHAR=$__fvk_c
+                if [[ $__fvk_c != [[:ascii:]] ]]; then fv.keyboard._lalt; fi
             else
                 fv.keyboard._utf8
                 if [[ $FV_KEY == kbChar ]]; then FV_KEY=kbAltChar; fv.keyboard._lalt
@@ -407,7 +415,7 @@ fv.keyboard._csi() {
     fi
     if [[ $__fvk_c == '[' ]]; then
         if ! fv.keyboard._getc "$__FV_KB_TS"; then FV_KEY=kbUnknown; return 0; fi
-        if [[ $__fvk_c == [A-E] ]]; then __fvk_v="[$__fvk_c" __fvk_base=${__FV_KB_CSI[$__fvk_v]}; return 0; fi
+        if [[ $__fvk_c == [ABCDE] ]]; then __fvk_v="[$__fvk_c" __fvk_base=${__FV_KB_CSI[$__fvk_v]}; return 0; fi
         if [[ $__fvk_c != [\ -~] ]]; then __fvk_i=$(( __fvk_i - 1 )); fi
         FV_KEY=kbUnknown
         return 0
@@ -532,12 +540,12 @@ fv.keyboard._pspl() {
         __fvk_f=${BASH_REMATCH[3]}000000
         __fvk_q=$(( 10#0${BASH_REMATCH[1]} * 1000000 + 10#${__fvk_f:0:6} ))
     fi
-    __fvk_w=${EPOCHREALTIME/[.,]/}
+    __fvk_w=${EPOCHREALTIME//[!0123456789]/}
     while :; do
         __fvk_x='' __fvk_rc=0 __fvk_o=$(( ${#__fvk_r} > 5 ? ${#__fvk_r} - 5 : 0 ))
         IFS= read -r -d '' -n 4096 -t 0.02 -u "$FV_KEY_FD" __fvk_x || __fvk_rc=$?
         __fvk_r+=$__fvk_x
-        if [[ -n $__fvk_x ]]; then __fvk_w=${EPOCHREALTIME/[.,]/}; fi
+        if [[ -n $__fvk_x ]]; then __fvk_w=${EPOCHREALTIME//[!0123456789]/}; fi
         # (the end can only be in the new bytes or begin in the 5 before them)
         if [[ ${__fvk_r:__fvk_o} == *"$__fvk_e"* ]]; then
             if (( ! __fvk_rc && ${#__fvk_x} < 4096 )); then __fvk_z=$(( __fvk_s + ${#__fvk_r} )); fi
@@ -547,7 +555,7 @@ fv.keyboard._pspl() {
         # hold whatever may begin it)
         if (( ${#__fvk_r} > __fvk_m + 64 )); then __fvk_r=${__fvk_r:0:__fvk_m}$'\x01'${__fvk_r: -6} __fvk_d=1; fi
         if (( __fvk_rc > 128 )); then
-            if (( ${EPOCHREALTIME/[.,]/} - __fvk_w >= __fvk_q )); then return 0; fi
+            if (( ${EPOCHREALTIME//[!0123456789]/} - __fvk_w >= __fvk_q )); then return 0; fi
             continue
         fi
         if (( __fvk_rc )); then return 0; fi
@@ -764,7 +772,7 @@ fv.keyboard._u8() {
 fv.keyboard._ss3() {
     local __fvk_p='' __fvk_v __fvk_m
     if ! fv.keyboard._getc "$__FV_KB_TS"; then FV_KEY=kbAltO; return 0; fi
-    while [[ $__fvk_c == [0-9] || $__fvk_c == ';' ]]; do
+    while [[ $__fvk_c == [0123456789] || $__fvk_c == ';' ]]; do
         __fvk_p+=$__fvk_c
         if (( ${#__fvk_p} > 32 )); then FV_KEY=kbUnknown; return 0; fi
         if ! fv.keyboard._getc "$__FV_KB_TS"; then FV_KEY=kbUnknown; return 0; fi
@@ -931,7 +939,8 @@ fv.keyboard._nc() {
 
 fv.keyboard.getKeyEvent() {
     if [[ $BASHOPTS == *nocasematch* ]]; then fv.keyboard._nc fv.keyboard.getKeyEvent "$@"; return; fi
-    local LC_ALL=C __fvk_end=0 __fvk_nul=0 __fvk_live=1 __fvk_eof=0 __fvk_bad=0 __fvk_t=''
+    local __fvk_end=0 __fvk_nul=0 __fvk_live=1 __fvk_eof=0 __fvk_bad=0 __fvk_t=''
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
     FV_KEY_EOF=0
     if (( __FV_KB_PK )); then
         FV_KEY=$__FV_KB_PKK FV_KEY_CHAR=$__FV_KB_PKC FV_KEY_SEQ=$__FV_KB_PKS FV_KEY_LEN=$__FV_KB_PKL
@@ -981,7 +990,8 @@ fv.keyboard._again() {
 
 fv.keyboard.pollKeyEvent() {
     if [[ $BASHOPTS == *nocasematch* ]]; then fv.keyboard._nc fv.keyboard.pollKeyEvent "$@"; return; fi
-    local LC_ALL=C __fvk_end=0 __fvk_nul=0 __fvk_live=1 __fvk_eof=0 __fvk_bad=0
+    local __fvk_end=0 __fvk_nul=0 __fvk_live=1 __fvk_eof=0 __fvk_bad=0
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
     FV_KEY_EOF=0
     if (( __FV_KB_PK )); then
         FV_KEY=$__FV_KB_PKK FV_KEY_CHAR=$__FV_KB_PKC FV_KEY_SEQ=$__FV_KB_PKS FV_KEY_LEN=$__FV_KB_PKL
@@ -1007,7 +1017,8 @@ fv.keyboard.pollKeyEvent() {
 
 fv.keyboard.decode() {
     if [[ $BASHOPTS == *nocasematch* ]]; then fv.keyboard._nc fv.keyboard.decode "$@"; return; fi
-    local LC_ALL=C __FV_KB_BUF=${1-} __FV_KB_POS=0 __FV_KB_NULP=-1
+    local __FV_KB_BUF=${1-} __FV_KB_POS=0 __FV_KB_NULP=-1
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
     local __fvk_end=0 __fvk_nul=0 __fvk_live=0 __fvk_eof=0 __fvk_bad=0
     if ! fv.keyboard._parse '' && ! fv.keyboard._dskip; then fv.keyboard._none; return; fi
     RESULT=$FV_KEY
@@ -1045,7 +1056,7 @@ fv.keyboard.layoutBase() {
         RESULT=''
         return 2
     fi
-    local LC_ALL=C
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
     if (( ! __FV_KB_LTOK )) || [[ ${FV_KBD_LAYOUT-} != "$__FV_KB_LRAW" ]]; then fv.keyboard._lload; fi
     RESULT=${__FV_KB_LT[$1]-}
     if (( BASH_SUBSHELL > 0 )); then printf '%s' "$RESULT"; fi

@@ -71,7 +71,8 @@ fv.mouse._nc() {
 
 fv.mouse.decode() {
     if [[ $BASHOPTS == *nocasematch* ]]; then fv.mouse._nc fv.mouse.decode "$@"; return; fi
-    local LC_ALL=C __fvm_r=${1-} __fvm_b __fvm_x __fvm_y __fvm_t
+    local __fvm_r=${1-} __fvm_b __fvm_x __fvm_y __fvm_t
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
     FV_MOUSE_WHAT='' FV_MOUSE_BUTTON=0 FV_MOUSE_X=0 FV_MOUSE_Y=0 FV_MOUSE_MODS=0
     case $__fvm_r in
         $'\e[<'*[Mm])

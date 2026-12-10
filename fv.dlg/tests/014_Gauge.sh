@@ -40,6 +40,9 @@
 #     255 and one line before any screen change (no frame written); stdin
 #     closed: 255; the host application: refused; a session: works;
 #     --no-tty=default without a terminal: stdin read to its end, rc 0;
+#   * a readonly LC_ALL (C, C.UTF-8; RA-1): the gauge reads in both read
+#     modes, a msgbox answers Enter, an inputbox gives back a UTF-8 answer,
+#     no 'readonly variable' line from the units;
 #   * the command bin/fvdlg in a pipeline: `printf ... | fvdlg --gauge`;
 #   * on a real pty (MSYS2 / Cygwin / Linux; util-linux script(1), ENV
 #     elsewhere): stdin the terminal -> 255 + one line and nothing sent to
@@ -433,25 +436,51 @@ fi
 eval "$gl_src"; eval "$gsh_src"
 __FV_DL_G=()
 
-# a caller whose LC_ALL is readonly (LC_ALL=C: the call runs in the C locale,
-# fv.video._g cannot swap it): the prefix on the reads fails with "LC_ALL:
-# readonly variable" — the message goes to the 2>/dev/null of the read
-# loops; the gauge still reads (a child shell; fv.video's own warnings go to
-# its stderr, not fv.dlg.sh's). Under a readonly UTF-8 LC_ALL fv.dlg ends 255
-# for every widget, before the gauge reads anything: nothing to check here
+# a caller whose LC_ALL is readonly (RA-1; a child shell each: readonly
+# does not cross exec): no unit can swap the locale, each uses it as it is.
+# Under readonly C the reads run in C (bytes, as wanted) and the screen is
+# in ASCII mode; under readonly C.UTF-8 the reads run in UTF-8 and the
+# screen in the UTF-8 mode. The gauge reads its percentages and prompt in
+# both read modes; a msgbox answers Enter with rc 0; an inputbox gives back
+# a typed UTF-8 answer; no 'readonly variable' line on stderr. Also a
+# readonly LC_ALL that is unset (`readonly LC_ALL`: the locale from
+# LC_CTYPE, UTF-8 or C)
 cat > "$TMP/ro.sh" <<'EOF'
 export KBOOL_IMAGE=off
-readonly LC_ALL=C
+readonly LC_ALL=$3
 source "$1" || exit 9
 if [[ $2 == split ]]; then __FV_DL_NSPLIT=1; fi
 fv.dlg.run --fv-headless --fv-out /dev/null --gauge 'Ro' 0 0 < <(printf '10\n'; sleep 0.2; printf '40\nXXX\n50\nhello\nXXX\n'; sleep 0.2)
 echo "rc=$? pct=${__FV_DL_G[pct]} text=${__FV_DL_G[text]}"
 EOF
-for mode in native split; do
-    out=$("$BASH" "$TMP/ro.sh" "$FVDL_TESTS_DIR/../fv.dlg.sh" "$mode" 2>"$TMP/ro.err")
+for L in C C.UTF-8; do
+    for mode in native split; do
+        out=$("$BASH" "$TMP/ro.sh" "$FVDL_TESTS_DIR/../fv.dlg.sh" "$mode" "$L" 2>"$TMP/ro.err")
+        err=$(<"$TMP/ro.err")
+        kt_test_start "a readonly LC_ALL=$L caller ($mode read): the gauge reads its percentages (rc 0, 50, the prompt), no 'readonly variable' message"
+        if [[ $out == 'rc=0 pct=50 text=hello' && $err != *readonly* ]]; then kt_test_pass ok
+        else kt_test_fail "out [$out] err [$(head -c 300 <<< "$err")]"; fi
+    done
+done
+cat > "$TMP/ro2.sh" <<'EOF'
+export KBOOL_IMAGE=off
+case $2 in
+    unset:*) unset LC_ALL; export LC_CTYPE=${2#unset:}; readonly LC_ALL ;;
+    *) readonly LC_ALL=$2 ;;
+esac
+source "$1" || exit 9
+printf '\r' > "$3/ro_k1"
+fv.dlg.run --fv-headless --fv-keys "$3/ro_k1" --fv-out /dev/null --msgbox 'Hi' 6 30
+printf 'msgbox rc=%s|' "$?"
+printf '\xd0\x96\xe2\x82\xac\r' > "$3/ro_k2"
+fv.dlg.run --fv-headless --fv-keys "$3/ro_k2" --fv-out /dev/null --inputbox 'Name:' 8 40 init
+printf 'inputbox rc=%s [%s]' "$?" "$RESULT"
+EOF
+for L in C.UTF-8 C unset:C.UTF-8 unset:C; do
+    out=$("$BASH" "$TMP/ro2.sh" "$FVDL_TESTS_DIR/../fv.dlg.sh" "$L" "$TMP" 2>"$TMP/ro.err")
     err=$(<"$TMP/ro.err")
-    kt_test_start "a readonly LC_ALL=C caller ($mode read): the gauge reads its percentages (rc 0, 50, the prompt), no 'readonly variable' message from fv.dlg.sh"
-    if [[ $out == 'rc=0 pct=50 text=hello' && $err != *fv.dlg.sh*readonly* ]]; then kt_test_pass ok
+    kt_test_start "a readonly LC_ALL=$L caller: a msgbox answers Enter (rc 0), an inputbox gives back the typed 'Ж€' (rc 0); no 'readonly variable' message"
+    if [[ $out == 'msgbox rc=0|inputbox rc=0 [Ж€]' && $err != *readonly* ]]; then kt_test_pass ok
     else kt_test_fail "out [$out] err [$(head -c 300 <<< "$err")]"; fi
 done
 

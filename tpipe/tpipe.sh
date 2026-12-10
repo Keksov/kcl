@@ -117,7 +117,7 @@ declare -gA __TPIPE_LCOK=()
 tpipe._rdc() {
     local __tpi_s=$'\303\251' __tpi_k
     (( ${#__tpi_s} == 1 )) || return 1
-    case ${LC_ALL@a} in
+    case ${LC_ALL[@]@a} in
         *r*) return 1 ;;
     esac
     [[ -z ${LC_ALL-} ]] && return 0

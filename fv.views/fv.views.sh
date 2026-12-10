@@ -4099,7 +4099,7 @@ fv.views.commandEnabled() {
 # SetCommands with the complement): the pair saves and restores a set
 fv.views.getCommands() {
     if (( $# )); then fv.views._bad "${FUNCNAME#fv.views.}" 'no arguments'; return; fi
-    local LC_ALL=C
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
     local -a __fvw_a=()
     local __fvw_n __fvw_i
     for __fvw_n in "${!__FV_VW_CMDOFF[@]}"; do

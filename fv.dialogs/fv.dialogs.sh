@@ -2260,7 +2260,7 @@ fv.dialogs._ilSplit() {
 # that a character past U+FFFF reads alike on every runtime)
 fv.dialogs._ilRI() {
     [[ $1 == *[![:ascii:]]* ]] || return 1
-    local LC_ALL=C
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
     [[ $1 == *$'\xf0\x9f\x87'[$'\xa6'-$'\xbf']* ]]
 }
 

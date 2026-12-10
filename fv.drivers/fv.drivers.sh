@@ -124,8 +124,8 @@ fv.drivers.putEvent() {
 # triple the next press is single again
 fv.drivers._click() {
     local __fvd_t=${__FV_DR_NOW:-$EPOCHREALTIME} __fvd_s __fvd_f
-    __fvd_s=${__fvd_t%%[.,]*} __fvd_f=${__fvd_t#*[.,]}
-    if [[ $__fvd_t != *[.,]* ]]; then __fvd_f=''; fi
+    __fvd_s=${__fvd_t%%[!0123456789]*} __fvd_f=${__fvd_t##*[!0123456789]}
+    if [[ $__fvd_t != *[!0123456789]* ]]; then __fvd_f=''; fi
     __fvd_f+=000000
     __fvd_t=$(( 10#${__fvd_s:-0} * 1000000 + 10#${__fvd_f:0:6} ))
     if (( $1 == __FV_DR_DB && FV_EV_MOUSE_X == __FV_DR_DX && FV_EV_MOUSE_Y == __FV_DR_DY )) \
@@ -190,7 +190,7 @@ fv.drivers._paste() {
 # (the caller's __fvd_b = FV_KEY_CHAR's bytes; C locale in this scope, its
 # restore's warning for a caller LC_ALL the C library rejects silenced)
 fv.drivers._blen() {
-    local LC_ALL=C
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
     __fvd_b=${#FV_KEY_CHAR}
 }
 
@@ -198,8 +198,8 @@ fv.drivers._blen() {
 # EPOCHREALTIME) in microseconds
 fv.drivers._now() {
     local __fvd_c=${__FV_DR_NOW:-$EPOCHREALTIME} __fvd_s __fvd_f
-    __fvd_s=${__fvd_c%%[.,]*} __fvd_f=${__fvd_c#*[.,]}
-    if [[ $__fvd_c != *[.,]* ]]; then __fvd_f=''; fi
+    __fvd_s=${__fvd_c%%[!0123456789]*} __fvd_f=${__fvd_c##*[!0123456789]}
+    if [[ $__fvd_c != *[!0123456789]* ]]; then __fvd_f=''; fi
     __fvd_f+=000000
     __fvd_n=$(( 10#${__fvd_s:-0} * 1000000 + 10#${__fvd_f:0:6} ))
 }

@@ -195,4 +195,24 @@ else
     kt_test_fail "child='$CHILD' (want count/each 4 on 5.3, \${#é} 1) stderr='$CERR'"
 fi
 
+kt_test_start "set -u, LC_ALL unset, LC_CTYPE=C.UTF-8: the sinks run (no unbound-variable exit), 4 records each"
+child 'set -u; unset LC_ALL; export LC_CTYPE=C.UTF-8'
+IFS='|' read -r c n f l <<< "$CHILD"
+if [[ "$c" == 4 && "$n" == 4 && "$l" == 1 && -z "$CERR" ]]; then
+    kt_test_pass "count=$c each=$n, no stderr, \${#é}=1"
+else
+    kt_test_fail "child='$CHILD' (want 4|4|..|1) stderr='$CERR'"
+fi
+
+kt_test_start "set -u, LC_ALL readonly but unset, LC_CTYPE=C.UTF-8: no message, no exit, the locale kept"
+child 'set -u; unset LC_ALL; readonly LC_ALL; export LC_CTYPE=C.UTF-8'
+IFS='|' read -r c n f l <<< "$CHILD"
+ok=1
+if (( B53 )) && [[ "$c" != 4 || "$n" != 4 ]]; then ok=0; fi
+if [[ -n "$CHILD" && -z "$CERR" && $ok == 1 && "$l" == 1 ]]; then
+    kt_test_pass "count=$c each=$n, no stderr, \${#é}=1"
+else
+    kt_test_fail "child='$CHILD' (want count/each 4 on 5.3, \${#é} 1) stderr='$CERR'"
+fi
+
 kt_test_log "008_ReadLocale.sh completed"

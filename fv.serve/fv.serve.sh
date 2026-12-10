@@ -305,7 +305,12 @@ fv.serve._take() {
     if (( __FVS_NSPLIT && ${#__fvs_t[@]} )) && [[ ! -f /dev/fd/$1 ]]; then
         while :; do
             __fvs_rc=0
-            LC_ALL=C IFS= read -r "${__fvs_t[@]}" -d '' -n 4096 -u "$1" __FVS_BUF || __fvs_rc=$?
+            # (a readonly LC_ALL: no prefix, it would only warn — RA-1)
+            if [[ ${LC_ALL[@]@a} == *r* ]]; then
+                IFS= read -r "${__fvs_t[@]}" -d '' -n 4096 -u "$1" __FVS_BUF || __fvs_rc=$?
+            else
+                LC_ALL=C IFS= read -r "${__fvs_t[@]}" -d '' -n 4096 -u "$1" __FVS_BUF || __fvs_rc=$?
+            fi
             if fv.serve._cut; then return 0; fi
             if (( __fvs_rc > 128 )); then return 2; fi
             if (( ! __fvs_rc )); then continue; fi
@@ -354,7 +359,7 @@ fv.serve._take() {
 # e2 82, a pause, ac read as e2 ac). In C a byte is a character; the cap
 # still counts characters (the caller's locale): SLACK, fv.serve._take's note.
 fv.serve._readb() {
-    local LC_ALL=C
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
     IFS= read -r "${__fvs_t[@]}" -n "$__fvs_n" -u "$1" __fvs_l || __fvs_rc=$?
     __fvs_f=$(( ${#__fvs_l} == __fvs_n ))
 }
@@ -383,7 +388,7 @@ fv.serve._cut() {
 # character: Cygwin runtimes, 5.3.15; fv.serve._split's note); the head by
 # `%%`, the rest by offset (`#*LF` is quadratic in the line's length).
 fv.serve._lf() {
-    local LC_ALL=C
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
     [[ $__FVS_BUF == *$'\n'* ]] || return 1
     REPLY=${__FVS_BUF%%$'\n'*}
     __FVS_BUF=${__FVS_BUF:${#REPLY}+1}
@@ -430,7 +435,8 @@ fv.serve._unesc() {
 # invalid byte before a backslash). rc 1 = a bad escape, REPLY the field as
 # written.
 fv.serve._split() {
-    local - IFS=$'\t' LC_ALL=C __fvs_s __fvs_i
+    local - IFS=$'\t' __fvs_s __fvs_i
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
     set -f
     __fvs_s=x${1//$'\t'/$'\t'x}
     __FVS_F=( $__fvs_s )
@@ -1435,7 +1441,7 @@ fv.serve._click() {
 
 # ---- the loop (§4) ---------------------------------------------------------------
 # fv.serve._now — REPLY = the clock in µs (__FVS_NOW, else EPOCHREALTIME).
-fv.serve._now() { REPLY=${__FVS_NOW:-$EPOCHREALTIME}; REPLY=$(( 10#${REPLY/[.,]/} )); }
+fv.serve._now() { REPLY=${__FVS_NOW:-$EPOCHREALTIME}; REPLY=$(( 10#${REPLY//[!0123456789]/} )); }
 
 # fv.serve._inject KEY [CHAR] — one key event queued for the event source
 # (press / type; a click's two: "evMouseDown X Y BUTTONS [1]", "evMouseUp X

@@ -55,7 +55,7 @@ fv.drivers.getEvent; do …; done < <(…)` when the loop needs an input of its 
 | `FV_EV_WHAT` | `evNothing evKeyDown evMouseDown evMouseUp evMouseMove evMouseAuto evMouseWheel evCommand evBroadcast` (`evCommand` from `getEvent` only as `cmResizeApp` and `cmPasteText`; `evBroadcast` only from `putEvent`) |
 | `FV_EV_KEY`, `FV_EV_CHAR` | `evKeyDown`: fv.keyboard's `FV_KEY` (`kbUp`, `kbChar`, `kbUnknown` …) and `FV_KEY_CHAR`; the raw bytes stay in `FV_KEY_SEQ` |
 | `FV_EV_COMMAND` | `evCommand` / `evBroadcast`: a command **name** (`cmResizeApp`, `cmQuit`, …), not a number |
-| `FV_EV_ID`, `FV_EV_INFO` | the message fields (`cmResizeApp`: width and height; `cmPasteText`: the text's length in bytes and the text); `''` otherwise |
+| `FV_EV_ID`, `FV_EV_INFO` | the message fields (`cmResizeApp`: width and height; `cmPasteText`: the text's length in bytes and the text — counted under a local `LC_ALL=C`, which a readonly `LC_ALL` does not allow (RA-1): then counted in that locale as it is, with no message, so a readonly UTF-8 one gives characters); `''` otherwise |
 | `FV_EV_MOUSE_X`, `FV_EV_MOUSE_Y` | the cell, 0-based (`evMouseAuto`: the last report's) |
 | `FV_EV_MOUSE_BUTTONS` | the FV mask of the buttons **held after the event**: `mbLeftButton` 1, `mbRightButton` 2, `mbMiddleButton` 4 (FPC Mouse: "the button state after the button was released") |
 | `FV_EV_MOUSE_MODS` | fv.mouse's modifiers: 1 Shift, 2 Alt, 4 Ctrl |

@@ -168,6 +168,28 @@ first-byte wait everywhere.
 * **Bytes, not characters:** every entry point pins `LC_ALL=C` locally (kcl
   README §1.6) and clears `nocasematch` for the call, so neither the caller's
   locale nor its shell options change an answer.
+* **A readonly `LC_ALL`** (RA-1): bash refuses the local pin (a `local
+  LC_ALL` there fails with "readonly variable"), so the entry points use the
+  locale as it is, with no message (a fork-free `${LC_ALL[@]@a}` test per
+  call; it also sees a readonly `LC_ALL` that is unset). Readonly C: bytes, as above. Readonly UTF-8: the fd is read and the
+  queue sliced by characters; keys, `FV_KEY_CHAR`, `FV_KEY_SEQ` and
+  `FV_KEY_BASE` are those of any caller for named keys and CSI / SS3
+  sequences, Alt + ASCII, CSI u, SGR mouse reports, characters of the Basic
+  Multilingual Plane and Alt + one of them (the layout tables) (`tests/016`).
+  What differs there: `FV_KEY_LEN` counts characters (`ж` 1, not 2) and so
+  does `FV_PASTE_MAX`; an X10 mouse report with a byte past 0x7F (a column
+  or row past 94) is misread (its three bytes are taken as characters, which
+  can swallow the key after it; fv.mouse refuses it); invalid or cut
+  UTF-8 is cut where bash's own decoding cuts it, not by the strict rule
+  above; on the Cygwin-family runtimes (Git-bash, MSYS2, Cygwin) a character
+  past U+FFFF (an emoji) is two `kbUnknown` (bash holds it as two UTF-16
+  halves); a timed read that ends inside a character can lose its last bytes
+  (bash's own bug, 5.3 too); with `globasciiranges` off too (bash's
+  default is on), the CSI grammar's byte ranges (`[ -~]`, `[@-~]`) collate
+  in that locale, so a non-ASCII character inside a malformed sequence can
+  be taken as its final byte (Alt + a letter and the digit tests use
+  explicit lists and are not affected). A byte decoder that works without the C locale
+  would be a redesign (fv ledger RA-1).
 * **NUL** cannot live in a bash string: a NUL read from the fd is `kbCtrlSpace`
   (`FV_KEY_SEQ` empty, `FV_KEY_LEN` 1) at its place in the byte order (bytes fed
   afterwards come after it) and ends a sequence it interrupts. Inside an X10
@@ -468,7 +490,7 @@ code; `tests/012`: the tables' load, variants and lookups under `PATH=''`).
 
 ## Tests
 
-`bash kcl/fv.keyboard/tests/tests.sh` — 666 tests (Git-bash, 2026-12-09), no terminal (here-strings,
+`bash kcl/fv.keyboard/tests/tests.sh` — 672 tests (Git-bash, 2026-12-10), no terminal (here-strings,
 files, pipes; `005` uses delayed writers with generous bounds):
 
 | file | what |
@@ -487,6 +509,7 @@ files, pipes; `005` uses delayed writers with generous bounds):
 | 012_Layouts | the tables: the design's rows (ru, gr, il, ara, ua, ge, am, th, ir), the lazy load (never on plain typing, once, rebuilt from memory), `FV_KBD_LAYOUT` and the locale (incl. the Bulgarian phonetic example), `layoutBase`, a missing file, `set -eu`, fork-free, the data file's shape; the locale's POSIX precedence and `@latin`, symbols only for a named layout (`ESC § € № × “` kbAltChar by default), Greek `Σ` on S, Latin layout names skipped quietly without the variants (`us_rus` still loads) |
 | 014_Paste | P3 3d, bracketed paste: one `kbPaste` (LEN, SEQ), newline / CR / Tab / escape sequences as text, empty and UTF-8 pastes, decode of an unended frame, the queue (keys around it), a file fd (two in a row), the frame split between the queue and the fd (the end marker too), delayed writers (two pieces, the end marker split, an ESC inside), a frame whose end never comes (`__FV_KB_PT`), one that stalls past it (its tail as keys, F7), `FV_PASTE_MAX` (the cut, the debug line, a cut UTF-8 character, 70 000 bytes from a file, head and tail of a cut never forging the end: F6), a NUL inside, pollKeyEvent, an ESC in front, nocasematch and an IFS of digits; the frame's reads both ways on every bash (`__FV_KB_NSPLIT` 1: the slices of bash < 5.3, 0: the ESC reads): the end split across writes with keys after it in the same write, a NUL right after the end (`kbCtrlSpace`) and one inside, 10 000 bytes in two writes with the end found at once |
 | 015_EscWaits | the two waits (L1 finding A): an arrow, an SGR mouse report, a kitty CSI u, an SS3 key and a UTF-8 character dripped a byte per 40 ms are one key each; a sequence whose sender stops (`kbUnknown` after the in-sequence wait); a lone Esc off a console (0.02 s) and on one (0.1 s; ESC then `[A` 40 ms later is `kbUp`); `FV_ESC_TIMEOUT` on and off a console (the in-sequence wait follows it above 0.1); the console check through its seams (`fv.keyboard._tty`, `__FV_KB_CTTY`): pty / empty / missing names, `FV_TTY_FD` when the key fd is no terminal, once per fd pair, the real check on pipes, `PATH=''` |
+| 016_ReadonlyLocale | RA-1, a readonly `LC_ALL` (C.UTF-8, C; a child shell each): decode and the fd reader give the keys, characters, sequences and bases of the same `LC_ALL` not readonly for an arrow, F5, Alt+x, Ctrl+Left, ж, €, an SGR report, Alt+ф (kbAltA), a CSI u key; the same for a readonly unset `LC_ALL` (LC_CTYPE C.UTF-8 / C); Alt+é under a readonly en_US.UTF-8 with `globasciiranges` off stays kbAltChar; no 'readonly variable' line |
 | 013_Generator | `tools/kbdlayout/tests/selftest.sh` with this runtime's awks |
 
 Run on Git-bash 5.3.15, MSYS2 5.3.9 and Cygwin 5.2.21 (2026-11-09; P3 3L

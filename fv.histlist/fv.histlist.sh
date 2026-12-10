@@ -94,7 +94,7 @@ fv.histlist._size() {
 }
 # (a non-ASCII text in a UTF-8 caller: its bytes, the caller's __fvh_b)
 fv.histlist._bytes() {
-    local LC_ALL=C
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
     __fvh_b=${#1}
 }
 # fv.histlist._drop ID K — string K of list ID (- = its oldest) out of the

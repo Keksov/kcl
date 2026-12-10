@@ -225,7 +225,7 @@ tfile._linesFast() {
     tfile._fastOk || return 1
     local -
     set +u -f
-    case ${LC_ALL@a} in
+    case ${LC_ALL[@]@a} in
         *r*) return 1 ;;
     esac
     local LC_ALL=C __tf_c __tf_s __tf_e=0 __tf_g=0 __tf_n=0 IFS=$'\n'

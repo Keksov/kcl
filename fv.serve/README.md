@@ -60,6 +60,12 @@ One protocol in both directions (P5_DESIGN.md §1).
   A line whose last byte before the LF is a lone lead byte is one line
   (bash 5.2's `read` in UTF-8 takes that LF into the character and reads
   on: the server reads such lines in bytes on bash < 5.3).
+* **A readonly `LC_ALL`** (RA-1; possible only for the sourced face
+  `fv.serve.main`: readonly does not cross the command's exec): the reads
+  cannot be put in the C locale and run in the locale as it is, with no
+  message; under a readonly UTF-8 `LC_ALL` the two bash limits above come
+  back (and a timed read that ends inside a character can lose its last
+  bytes). Sessions of valid UTF-8 are not affected (`tests/001`).
 * **Note for bash clients**: §1.6's one-line reader `IFS=$'\t' read -r -a`
   keeps every field (none is empty on the wire), but in a UTF-8 locale
   bash 5.2 runs two events together after a lone lead byte, and after an
@@ -731,7 +737,8 @@ tick (about 1.9× the stand-in on all three), not the server's work.
 ## Tests
 
 `tests/001_Contract.sh` (the kcl contract, fork-free, the safety scan, the
-elision registration, a session under `set -eu` and `PATH=''`),
+elision registration, a session under `set -eu` and `PATH=''`, the sourced
+face under a readonly `LC_ALL`, the split read's readonly branch),
 `tests/002_Wire.sh` (the wire, the cap, the injection and number corpora,
 the bash and python clients of the design as round trips),
 `tests/003_Build.sh` (every building command → `dump` against the

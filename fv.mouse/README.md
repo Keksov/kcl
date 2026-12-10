@@ -63,6 +63,11 @@ For Free Vision's `TEvent`: buttons 1/3/2 are `mbLeftButton`/`mbRightButton`/
   for the call: X10 bytes ≥ 0x80 are bytes, and `M` is never read as `m`. X10
   byte values come from a byte → value table built once at load (`printf %d
   "'c"` goes through mbtowc, and musl's C locale maps 0x80–0xFF to U+DF80…).
+* A readonly `LC_ALL` (RA-1) cannot be pinned (bash refuses the `local`):
+  `decode` runs in the locale as it is, with no message. SGR reports and X10
+  reports of ASCII bytes decode the same (`tests/006`); under a readonly
+  UTF-8 `LC_ALL` an X10 byte ≥ 0x80 (a column or row past 94) does not
+  (bash slices characters there), so the report is refused.
 
 Cost (Git-bash 5.3.15, median of 5 × 500, 2026-11-09 under outside load): `decode`
 of an SGR press 0.15 ms, of an X10 press 0.14 ms (the code before the P0a fix
@@ -78,7 +83,10 @@ fd the caller names — and leave it in `RESULT` as well.
 
 ## Tests
 
-`bash kcl/fv.mouse/tests/tests.sh` — 104 tests, no terminal: `001_Decode`
+`bash kcl/fv.mouse/tests/tests.sh` — 114 tests, no terminal: `001_Decode`
 (SGR and X10 tables, reports handed over by `fv.keyboard`), `002_Malformed`,
-`003_EnableDisable`, `004_ZeroFork`, `005_Contract`. Run on Git-bash 5.3.15,
-MSYS2 5.3.9 and Cygwin 5.2.21 (2026-11-09).
+`003_EnableDisable`, `004_ZeroFork`, `005_Contract`, `006_ReadonlyLocale`
+(RA-1: SGR and ASCII X10 reports under a readonly `LC_ALL`, C.UTF-8 and C,
+and a readonly unset one, decode as under the same locale not readonly). Run on Git-bash 5.3.15,
+MSYS2 5.3.9 and Cygwin 5.2.21 (2026-11-09; 006 on Git-bash 5.3.15 and
+Cygwin 5.2.21, 2026-12-10).

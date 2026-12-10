@@ -518,6 +518,29 @@ Internal state is `__FV_VS_*`.
   uninstalled name in the shell, the caller stays in UTF-8 after the load
   (bash's own restore applies `LANG` and then fails, so no restore can put
   it back to C).
+* **A readonly `LC_ALL`** (RA-1): bash refuses every change of it — a
+  `local LC_ALL` fails with "readonly variable", a plain assignment aborts
+  the whole command up to the nearest top-level one or `eval`. The unit then
+  touches it nowhere (no swap, no byte scope, no L-1 probe; the test
+  `${LC_ALL[@]@a}` is fork-free and also sees a readonly `LC_ALL` that is
+  unset — `readonly LC_ALL`, a caller's `local -r LC_ALL` —, where the
+  locale comes from `LC_CTYPE` / `LANG` and cannot be overridden either)
+  and uses the locale as it is:
+  `initScreen` picks the UTF-8 mode when it is UTF-8 (`__FV_VS_LOC` its
+  name), else the ASCII mode — also when the unit was loaded before `LC_ALL`
+  became readonly. No "readonly variable" line, no abort (`tests/027`).
+  Under a readonly UTF-8 `LC_ALL` the byte scopes run in UTF-8; valid text
+  of the Basic Multilingual Plane gets the cells, widths and frame of a
+  caller whose `LC_ALL` is not readonly (box drawing, Cyrillic, CJK, Latin-1,
+  combining marks, VS16; invalid bytes and controls `?`). What stays wrong
+  there (probed on Git-bash 5.3): an invalid byte right before a multibyte
+  character takes that character into its `?` (`\xff↑` → `?`, not `?↑`);
+  characters past U+FFFF on the Cygwin-family runtimes (Git-bash, MSYS2,
+  Cygwin hold them as two UTF-16 halves; the walk needs bytes there) —
+  emoji, flags, skin tones, ZWJ sequences — come out as broken cells;
+  `setClipboard`'s base64 (OSC 52) takes code points for bytes, so its
+  non-ASCII text arrives wrong. A correct byte layer for that case needs a
+  redesign (fv ledger RA-1).
 * **The mode is decided per screen, never per call** (`initScreen`, and
   once at load): UTF-8 mode needs a named UTF-8 locale for the calls of a
   non-UTF-8 caller, so when the load found none but `initScreen` runs in a
@@ -1174,6 +1197,7 @@ util-linux `script` in the runtime (Git-bash, BSD, macOS) those cases pass as
 | 025_WidePaths | P3 stage 3v-1: the batch entries `_wrows` (with its helper `_wrw`) / `_wrb1` / `_wrowsu` against kcl c3ed3a2's (kept verbatim in the test, swapped in for the reference run: the `_putw` path) — 200 seeded random scenes (rows with and without wide cells, wide pairs at every edge, marker / emoji rows, Cyrillic, controls, invalid UTF-8, five clip kinds incl. edges on wide pairs, cuts, pads, refused rows, ASCII mode, fresh / warm texts, narrow rows over plain-wide rows), each written, shown, written again from the cache and shown: CH AT WIDE X XV WNEW DX, OCH OAT OXV, XSEQ, the cache answers, rc / RESULT and both frames' bytes equal, fewer `_putw` calls asserted; again with the 5.1 loop (`__FV_VS_AMP=0`) and `patsub_replacement` off; an edge sweep (W 1..10, X 0..4, pairs of the text and the row at both parities, a clip at the write); a narrow sweep (one `_wrows` of N 1..10 at X 0..4 into CJK rows at both parities, no earlier write at X, `WNEW` cleared before) and a narrow write over every pair (`WIDE` 0, `WNEW` 1, the damage); the calls (a fresh CJK page: one `_wfb`, no `_putw`; cached: no `_wrx`; a narrow page beside it: `_wrw` and `_wrw5` but no `_putw`; an emoji page: one `_putw` per row; with `__FV_VS_AMP=0` and with `patsub_replacement` off: one `_wfb`, the loop `_wfbl` per row, never over the rows joined); 19 caller setups (a caller IFS holding `\x01` before the screen and around the writes, `unset IFS` under `set -u`); the four single-row writes of fresh wide texts and `initScreen` (the palette built afresh) under such an IFS; `PATH=''` |
 | 026_CursorPaste | P3 3d: DECSCUSR on a shape change only (underline / block, hidden and shown again, forced frames, a new screen, the VT model's `VT_SHP`), the restore's `?2004l` and `ESC [ 0 SP q` (only after a shape), a noalt restore's last-row move (alt: none), OSC 52 with RFC 4648's vectors, UTF-8 and raw bytes, the 3072 / 96-byte pieces against a byte-at-a-time reference, the `FV_PASTE_MAX` cap (an incomplete UTF-8 sequence dropped), 128 KB in under 3 s (F3), the refusals; on a pty: `?2004h` at init, `?2004l` + `ESC [ 0 SP q` on doneVideo, exit 3, an error under `set -e`, SIGTERM, Ctrl+C; a typed paste = one `cmPasteText` (its newline no Enter), also split in two pieces. `fvv_pty`'s restore check now holds `?2004l` for every pty test |
 | 024_KbdProto | P3 3L, the keyboard protocol: `_kproto` per `FV_KBD_PROTO` value (auto / empty / kitty / off / a bad one + its debug line; `__FV_KB_ISIG` set for every value), `_kpush` on a fake state (once; nothing with the TUI off, in a subshell, without a fd). `script(1)`: auto without a reply (the query after `?1049h`, no push, no pop), auto + a kitty reply typed twice (one push after it, the pop before `?1049l`, the reply no key), a DA1 reply only (no push), kitty (push at once, no query), kitty + noalt, off (nothing), a bad value (as auto); the pop on `exit` without doneVideo (3), SIGTERM after a reply-driven push (143), Ctrl+C (130); a late reply after doneVideo and a push from a subshell push nothing, after doneVideo the report `CSI 99;5u` is the key `kbCtrlC`; Ctrl+C typed as that report under the push (no 0x03): SIGINT all the same, popped, restored, 130 |
+| 027_ReadonlyLocale | RA-1, a readonly `LC_ALL` (a child shell each): readonly C.UTF-8 = the same mode, cells, widths, rc and frame as the same `LC_ALL` not readonly (box drawing in the frame); readonly C = ASCII mode, the cells of a C caller without a UTF-8 locale, a pure-ASCII frame; the unit loaded first and `LC_ALL` made readonly after (C, C.UTF-8, en_US.UTF-8 taken or rejected): the mode follows the locale at `initScreen`; a readonly empty `LC_ALL` in a UTF-8 shell; a readonly unset `LC_ALL` (`readonly LC_ALL`, a caller's `local -r LC_ALL`) with LC_CTYPE C.UTF-8 / C; never an abort or a 'readonly variable' line |
 
 Run on Git-bash 5.3.15 (pty cases SKIP), MSYS2 5.3.9, Cygwin 5.2.21 and Debian
 (bash 5.1.16 and 5.2.37, util-linux script 2.41.5) in the lab VM (2026-11-09; the

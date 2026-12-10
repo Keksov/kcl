@@ -25,7 +25,11 @@
 # fv.dlg's friend names, a dlg answered and a gauge refused in a session
 # under set -eu and PATH=''. Stage 5b-3's rows: status / menubar in VERB
 # (not in FOK, no NF), fv.menus' friend names, a status key and a menu key
-# in a session under set -eu and PATH=''.
+# in a session under set -eu and PATH=''. RA-1: the sourced face
+# (fv.serve.main) under a readonly LC_ALL (C.UTF-8, C) gives the same
+# session, with no 'readonly variable' line; the split read forced under a
+# readonly C.UTF-8 (its own branch) reads a piped session in two pieces
+# with a UTF-8 field.
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fvserve_testlib.sh"
 fvsv_init "$(basename "$0" .sh)" "$@"
@@ -219,6 +223,26 @@ want="hello${T}fvserve${T}1${T}60${T}20
 ${WANT_MAIN//80${T}24/60${T}20}
 bye${T}quit"
 if [[ $ev == "$want" ]]; then kt_test_pass ok; else kt_test_fail "got [${ev//$T/⇥}]"; fi
+
+# a readonly LC_ALL (RA-1): the command's environment cannot carry one
+# (readonly does not cross exec), the sourced face can: fv.serve.main in a
+# child shell that makes LC_ALL readonly itself gives the same session
+for L in C.UTF-8 C; do
+    "$BASH" -c "readonly LC_ALL=$L; export KBOOL_IMAGE=off; source '$UNIT'
+fv.serve.main --fv-headless --fv-size 60x20 --fv-idle 0.02,0.1 < '$TMP/main.cmds' > '$TMP/ro.ev'" 2> "$TMP/ro.err"
+    rc=$? ev="$(<"$TMP/ro.ev")" err="$(<"$TMP/ro.err")"
+    kt_test_start "the sourced face under a readonly LC_ALL=$L: the session's events as above, rc 0, no 'readonly variable' line"
+    if [[ $rc == 0 && $ev == "$want" && $err != *readonly* ]]; then kt_test_pass ok
+    else kt_test_fail "rc=$rc err [${err:0:300}] got [${ev//$T/⇥}]"; fi
+done
+# the split read (bash < 5.3, forced here) has a branch of its own for a
+# readonly LC_ALL (no prefix): a pipe in two pieces with a UTF-8 field
+"$BASH" -c "readonly LC_ALL=C.UTF-8; export KBOOL_IMAGE=off; source '$UNIT'; __FVS_NSPLIT=1
+fv.serve.main --fv-headless --fv-size 40x12 --fv-idle 0.02,0.1 < <(printf 'sync\ta\n'; sleep 0.2; printf 'sync\t\xd0\x96\xe2\x82\xac\nquit\n') > '$TMP/ro2.ev'" 2> "$TMP/ro.err"
+rc=$? ev="$(<"$TMP/ro2.ev")" err="$(<"$TMP/ro.err")"
+kt_test_start "the sourced face under a readonly LC_ALL=C.UTF-8, the split read forced: a piped session in two pieces, a field 'Ж€' echoed whole, rc 0, no 'readonly variable' line"
+if [[ $rc == 0 && $ev == "hello${T}fvserve${T}1${T}40${T}12"$'\n'"sync${T}a"$'\n'"sync${T}Ж€"$'\n'"bye${T}quit" && $err != *readonly* ]]; then kt_test_pass ok
+else kt_test_fail "rc=$rc err [${err:0:300}] got [${ev//$T/⇥}]"; fi
 
 kt_test_start "the main path's events (every line kind of 5a-1; nothing after quit)"
 ev="$(<"$TMP/main.ev")"

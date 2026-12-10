@@ -161,9 +161,10 @@ fv.video._drain() {
     if [[ ${#__FV_VS_P}${#__FV_VS_B} != "$__fvv_pe" ]]; then fv.video._lcx "$__fvv_pe" 2>/dev/null; fi
 }
 fv.video._drain1() {
-    local LC_ALL=C __fvv_c='' __fvv_n=0 __fvv_t0=${EPOCHREALTIME//[.,]/} __fvv_t
+    local __fvv_c='' __fvv_n=0 __fvv_t0=${EPOCHREALTIME//[!0123456789]/} __fvv_t
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
     while (( __fvv_n < 65536 )) && IFS= read -r -n1 -d '' -t 0.05 -u "$1" __fvv_c 2>/dev/null; do
-        __fvv_n=$(( __fvv_n + 1 )) __fvv_t=${EPOCHREALTIME//[.,]/}
+        __fvv_n=$(( __fvv_n + 1 )) __fvv_t=${EPOCHREALTIME//[!0123456789]/}
         if (( __fvv_t - __fvv_t0 > 300000 )); then break; fi
     done
 }
@@ -239,7 +240,8 @@ fv.video._mine() {
 fv.video._reader() {
     set +efuvx +o pipefail; trap - ERR DEBUG RETURN
     shopt -u failglob nullglob 2>/dev/null
-    local LC_ALL=C IFS= __fvv_c='' __fvv_r=0 __fvv_t0=${EPOCHREALTIME//[.,]/} __fvv_t
+    local IFS= __fvv_c='' __fvv_r=0 __fvv_t0=${EPOCHREALTIME//[!0123456789]/} __fvv_t
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
     exec 2>/dev/null </dev/null
     trap '' INT QUIT TSTP WINCH
     trap - HUP TERM PIPE
@@ -251,7 +253,7 @@ fv.video._reader() {
         elif (( __fvv_r == 0 )); then printf '\0' || exit 0
         else exit 0                                         # end of file, read error
         fi
-        __fvv_t=${EPOCHREALTIME//[.,]/}
+        __fvv_t=${EPOCHREALTIME//[!0123456789]/}
         if (( __fvv_t - __fvv_t0 >= $3 )); then
             kill -0 "$2" 2>/dev/null || exit 0
             __fvv_t0=$__fvv_t
@@ -272,7 +274,8 @@ fv.video._reader() {
 fv.video._watchdog() {
     set +efuvx +o pipefail; trap - ERR DEBUG RETURN
     shopt -u failglob nullglob 2>/dev/null
-    local LC_ALL=C IFS= __fvv_c='' __fvv_r=0
+    local IFS= __fvv_c='' __fvv_r=0
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
     exec 1>/dev/null 2>/dev/null
     trap '' INT QUIT TSTP WINCH
     trap - HUP TERM PIPE
@@ -301,8 +304,8 @@ fv.video._wdstop() {
     if [[ -n $__fvv_pp && $__fvv_pp != "$1" && $__fvv_pp != 1 ]]; then return 0; fi
     if [[ -r /proc/$2/winpid ]]; then IFS= read -r __fvv_w 2>/dev/null < "/proc/$2/winpid" || __fvv_w=''; fi
     kill -KILL "$2" 2>/dev/null || :
-    __fvv_e=$(( ${EPOCHREALTIME//[.,]/} + 100000 ))
-    while fv.video._alive "$2" && (( ${EPOCHREALTIME//[.,]/} < __fvv_e )); do :; done
+    __fvv_e=$(( ${EPOCHREALTIME//[!0123456789]/} + 100000 ))
+    while fv.video._alive "$2" && (( ${EPOCHREALTIME//[!0123456789]/} < __fvv_e )); do :; done
     if fv.video._alive "$2" && [[ -n $__fvv_w && $__fvv_w != *[!0-9]* ]]; then
         MSYS2_ARG_CONV_EXCL='*' taskkill /F /PID "$__fvv_w" >/dev/null 2>&1 || :
     fi
@@ -375,8 +378,8 @@ fv.video._rabort() {
 # = 1 when it no longer runs (_alive), 2 at end of file on FD (the reader has
 # exited)
 fv.video._rwait() {
-    local __fvv_c='' __fvv_r __fvv_e=$(( ${EPOCHREALTIME//[.,]/} + $3 ))
-    while (( ${EPOCHREALTIME//[.,]/} < __fvv_e )); do
+    local __fvv_c='' __fvv_r __fvv_e=$(( ${EPOCHREALTIME//[!0123456789]/} + $3 ))
+    while (( ${EPOCHREALTIME//[!0123456789]/} < __fvv_e )); do
         if ! fv.video._alive "$1"; then __fvv_g=1; return 0; fi
         __fvv_r=0
         IFS= read -r -d '' -n 4096 -t 0.02 -u "$2" __fvv_c 2>/dev/null || __fvv_r=$?
@@ -861,6 +864,9 @@ declare -g __FV_VS_CPAL='' __FV_VS_CSG16='' __FV_VS_CSG256=''
 # semantics (silent: bash's setlocale warning goes to /dev/null; a name that
 # fails leaves the C locale in place, so the test cannot be fooled)
 fv.video._locok() {
+    # (a readonly LC_ALL cannot be swapped: the name is not tried, the
+    # locale in force answers — RA-1, below)
+    if [[ ${LC_ALL[@]@a} == *r* ]]; then (( ${#__FV_VS_P} == 1 && ${#__FV_VS_B} == 1 )); return; fi
     local LC_ALL=C
     { LC_ALL=$1; } 2>/dev/null
     (( ${#__FV_VS_P} == 1 && ${#__FV_VS_B} == 1 ))
@@ -886,12 +892,26 @@ fv.video._locok() {
 # no locale and checks nothing. A UTF-8 shell under a rejected LC_ALL
 # (assigned over a UTF-8 one; on macOS also a shell started with it) runs the
 # byte scopes of a text-cache miss (_san1, the byte walk) with stderr off.
+#
+# A readonly LC_ALL (RA-1): bash refuses to change it — a `local LC_ALL`
+# fails with "readonly variable", a plain assignment aborts the whole
+# command up to the nearest top-level one or eval. So no scope of fv.video
+# touches it then (the test: ${LC_ALL[@]@a} holds r — also for a readonly
+# LC_ALL that is unset, `readonly LC_ALL` or a caller's `local -r LC_ALL`,
+# which ${LC_ALL@a} would not see; then the locale comes from LC_CTYPE /
+# LANG and fv cannot override it either): the locale in force is used as it
+# is — a UTF-8 one gives the UTF-8 mode (__FV_VS_LOC its
+# name), any other the ASCII mode (fv.video._mode, decided at initScreen);
+# the entry guard (fv.video._g) runs the call without a swap, the byte
+# scopes (_san1, _bytes, the byte walk, _wrb1, _b64, _inc1, _drain1, the
+# reader) run in that locale, and nothing L-1 restores can fail.
 
 # fv.video._lcx PE — a scope of the locale of the probe PE (11: the UTF-8
 # locale, else C) and nothing else: called where bash failed to restore the
 # caller's locale, it fails again and leaves that locale (2>/dev/null at the
 # call: a rejected LC_ALL warns)
 fv.video._lcx() {
+    if [[ ${LC_ALL[@]@a} == *r* ]]; then return 0; fi
     if [[ $1 == 11 && -n $__FV_VS_LOC ]]; then local LC_ALL=$__FV_VS_LOC; else local LC_ALL=C; fi
 }
 
@@ -903,6 +923,7 @@ fv.video._lcx() {
 # told). Call it with 2>/dev/null; for a rejected NAME that is the caller's
 # LC_ALL the caller's locale is left to be put back (fv.video._gx).
 fv.video._lcok() {
+    if [[ ${LC_ALL[@]@a} == *r* ]]; then return 1; fi
     local LC_ALL=C
     { LC_ALL=$1; } 2>/dev/null
     if (( ${#__FV_VS_P} == 1 )) || [[ $'\xe9' == [[:alpha:]] ]]; then return 0; fi
@@ -914,8 +935,10 @@ fv.video._lcok() {
 
 # fv.video._lcknown — rc 0 when the caller's LC_ALL (non-empty) is a value a
 # `local LC_ALL` restores (cached in __FV_VS_LOK); one that cannot be told
-# counts as not (a swap by hand is right either way)
+# counts as not (a swap by hand is right either way). A readonly LC_ALL:
+# rc 0, nothing cached (no scope of fv.video swaps it, none can fail)
 fv.video._lcknown() {
+    if [[ ${LC_ALL[@]@a} == *r* ]]; then return 0; fi
     local __fvv_k=${__FV_VS_LOK[$LC_ALL]-}
     if [[ -z $__fvv_k ]]; then
         __fvv_k=0
@@ -934,6 +957,11 @@ fv.video._findloc() {
     local -a __fvv_l=()
     __FV_VS_LOC=''
     if [[ -n $__fvv_o ]] && (( ${#__FV_VS_P} == 1 && ${#__FV_VS_B} == 1 )); then __fvv_l=("$__fvv_o"); fi
+    # (a readonly LC_ALL: the locale in force, by name, when it is UTF-8; RA-1)
+    if [[ ${LC_ALL[@]@a} == *r* ]]; then
+        if (( ${#__fvv_l[@]} )); then __FV_VS_LOC=$__fvv_o __fvv_r=0; fi
+        return "$__fvv_r"
+    fi
     local LC_ALL=C
     for __fvv_n in "${__fvv_l[@]}" "${__FV_VS_LOCS[@]}"; do
         if fv.video._locok "$__fvv_n"; then __FV_VS_LOC=$__fvv_n __fvv_r=0; break; fi
@@ -957,6 +985,13 @@ fv.video._mode() {
     FV_VIDEO_ASCII=0
     fv.video._tcclear
     if [[ ${FV_ASCII-} == 1 ]]; then FV_VIDEO_ASCII=1; return 0; fi
+    # a readonly LC_ALL (RA-1): its locale as it is — UTF-8 (LOC its name
+    # when the load found none) or the ASCII mode, whatever LOC holds
+    if [[ ${LC_ALL[@]@a} == *r* ]]; then
+        if [[ ${#__FV_VS_P}${#__FV_VS_B} != 11 || -z $__fvv_n$__FV_VS_LOC ]]; then FV_VIDEO_ASCII=1
+        elif [[ -z $__FV_VS_LOC ]]; then __FV_VS_LOC=$__fvv_n; fi
+        return 0
+    fi
     if [[ -n $__FV_VS_LOC ]]; then return 0; fi
     if [[ ${#__FV_VS_P}${#__FV_VS_B} == 11 && -n $__fvv_n ]] && fv.video._locok "$__fvv_n" 2>/dev/null; then __FV_VS_LOC=$__fvv_n
     else FV_VIDEO_ASCII=1; fi
@@ -1000,7 +1035,8 @@ kk.settings fv.video._settings LC_CTYPE FV_SCREEN_W FV_SCREEN_H FV_VIDEO_ON FV_V
 # quoted: bash 5.2 misreads an unquoted IFS holding \x01 and more in [[ ]]),
 # all put back on every return path. An entry point runs itself through it when the
 # caller's state needs it; __fvv_g stops the second round. nocasematch goes off first (the name compares are
-# case-sensitive). The locale (L-1): LC_ALL C, or a value a restore takes
+# case-sensitive). The locale (L-1): a readonly LC_ALL -> no swap at all
+# (RA-1, the note after fv.video._locok); LC_ALL C, or a value a restore takes
 # (__FV_VS_LOK) -> a `local LC_ALL` here; every other caller in
 # fv.video._gx (kept apart: bash copies a function body on each call, so
 # this one stays short).
@@ -1008,7 +1044,7 @@ fv.video._g() {
     local __fvv_g=1 __fvv_rc=0 __fvv_nc=0 __fvv_ga=0 IFS=
     if [[ $BASHOPTS == *nocasematch* ]]; then __fvv_nc=1; shopt -u nocasematch; fi
     if [[ $BASHOPTS != *globasciiranges* ]]; then __fvv_ga=1; shopt -s globasciiranges; fi
-    if [[ ${#__FV_VS_P}${#__FV_VS_B} == 11 ]]; then "$@" || __fvv_rc=$?
+    if [[ ${#__FV_VS_P}${#__FV_VS_B} == 11 || ${LC_ALL[@]@a} == *r* ]]; then "$@" || __fvv_rc=$?
     elif [[ ${LC_ALL-} == C || ${__FV_VS_LOK[${LC_ALL:-.}]-} == 1 ]]; then
         local LC_ALL=${__FV_VS_LOC:-C}
         "$@" || __fvv_rc=$?
@@ -1100,7 +1136,8 @@ fv.video._amap() {
 # C locale gives a byte >= 0x80 as 0xDF00 + the byte (glibc, BSD and Cygwin
 # give the byte)
 fv.video._bytes() {
-    local LC_ALL=C __fvv_o='' __fvv_q __fvv_c __fvv_n __fvv_b __fvv_v __fvv_p
+    local __fvv_o='' __fvv_q __fvv_c __fvv_n __fvv_b __fvv_v __fvv_p
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
     if (( ! $1 && ! ${#__FV_VS_AMAP[@]} )); then fv.video._amap; fi
     while [[ $__fvv_t == *[![:ascii:]]* ]]; do
         __fvv_q=${__fvv_t%%[![:ascii:]]*}
@@ -1150,7 +1187,7 @@ fv.video._san() {
     if [[ ${#__FV_VS_P}${#__FV_VS_B} != "$__fvv_pe" ]]; then fv.video._lcx "$__fvv_pe" 2>/dev/null; fi
 }
 fv.video._san1() {
-    local LC_ALL=C
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
     __fvv_f=1
     if [[ $__fvv_t == *[[:cntrl:]]* ]]; then __fvv_t=${__fvv_t//[[:cntrl:]]/"?"}; fi
     fv.video._san2
@@ -1339,7 +1376,7 @@ fv.video._walk1() {
     # printf %d of a half leaves the conversion state broken for the next
     # one: a text with such characters is walked on bytes there
     if (( __fvv_a4 && ${#__fvv_e} == 2 )); then __fvv_bm=1; fi
-    if (( __fvv_bm )); then local LC_ALL=C; fi
+    if (( __fvv_bm )) && [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
     # the text is consumed from the front: ${t:i:1} walks i characters in a
     # UTF-8 locale, ${t:0:1} and ${t:1} do not
     while [[ -n $__fvv_r ]]; do
@@ -2019,7 +2056,8 @@ fv.video._wrb() {
 # check, the narrow and plain wide ones cached; __fvv_mc = the sanitised
 # rows, __fvv_mw[i] = the walk's 4-byte flag for a row that needs the walk
 fv.video._wrb1() {
-    local LC_ALL=C - IFS=$__FV_VS_US __fvv_t='' __fvv_j __fvv_f=1 __fvv_a4=0 __fvv_u=0 __fvv_s __fvv_p __fvv_wb=0
+    local - IFS=$__FV_VS_US __fvv_t='' __fvv_j __fvv_f=1 __fvv_a4=0 __fvv_u=0 __fvv_s __fvv_p __fvv_wb=0
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
     if [[ $__fvv_pe == 11 ]] && (( ! FV_VIDEO_ASCII )); then __fvv_u=1; fi
     for __fvv_j in "${!__fvv_tt[@]}"; do
         if (( __fvv_j < __fvv_k )); then continue; fi
@@ -2684,7 +2722,8 @@ fv.video.setClipboard() {
 # 96-byte pieces, each byte by byte (F3: one slice of the whole per byte was
 # quadratic, 128 KB 48 s); one printf per three bytes
 fv.video._b64() {
-    local LC_ALL=C __fvv_t=$1 __fvv_m=65536 __fvv_c __fvv_e __fvv_o __fvv_i __fvv_n __fvv_v __fvv_r __fvv_x __fvv_y __fvv_z
+    local __fvv_t=$1 __fvv_m=65536 __fvv_c __fvv_e __fvv_o __fvv_i __fvv_n __fvv_v __fvv_r __fvv_x __fvv_y __fvv_z
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
     local __fvv_k=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/
     __fvv_b=''
     if [[ -n ${FV_PASTE_MAX-} && $FV_PASTE_MAX != *[!0123456789]* && ${#FV_PASTE_MAX} -le 9 ]]; then __fvv_m=$(( 10#$FV_PASTE_MAX )); fi
@@ -2877,7 +2916,7 @@ fv.video._inc() {
     if [[ ${#__FV_VS_P}${#__FV_VS_B} != "$__fvv_pe" ]]; then fv.video._lcx "$__fvv_pe" 2>/dev/null; fi
 }
 fv.video._inc1() {
-    local LC_ALL=C
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
     "$1"
 }
 # fv.video._roww — updateScreen's body for a row with wide cells (its

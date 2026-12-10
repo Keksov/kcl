@@ -289,7 +289,9 @@ The text is kept as **clusters** (design P3-5, §4.1): `NAME_cl` holds the
 cluster strings, `NAME_cw` their cells (1 or 2), both from
 `fv.video.clusters`, so the line and the screen agree cell for cell — wide
 characters, ZWJ sequences, flags, VS16, combining marks, Cygwin-family
-characters past U+FFFF, ASCII mode. `CurPos FirstPos SelStart SelEnd` and
+characters past U+FFFF, ASCII mode (under a readonly UTF-8 `LC_ALL`,
+fv.video's limits for that case: its README, RA-1; the regional-indicator
+test runs in that locale as it is, with no message). `CurPos FirstPos SelStart SelEnd` and
 `MaxLen` count clusters. A printable ASCII character typed in insert mode
 between two ASCII clusters takes a fast path (no fv.video call); after any
 other edit the clusters around it are split again (one `fv.video.clusters`
