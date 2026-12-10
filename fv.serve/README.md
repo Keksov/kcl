@@ -580,7 +580,7 @@ Where things go (P5_DESIGN.md §3):
   |---|---|
   | Linux / macOS python | works |
   | MSYS2's (Cygwin's) python3 on a pty of its own runtime | works |
-  | native Windows python in Windows Terminal or conhost (Git-bash, MSYS2 or Cygwin bash) | works (conhost sets no `TERM`: `fvclient.py` gives the server `xterm-256color`) |
+  | native Windows python in Windows Terminal or conhost (Git-bash, MSYS2 or Cygwin bash) | works, with stderr left on the console (the server's stdin and stdout are pipes, so stderr is the only console handle bash inherits: with `2> file` it exits 255 "no terminal"); conhost sets no `TERM`: `fvclient.py` gives the server `xterm-256color` |
   | native Windows python under mintty (Git-bash's window), or on any Cygwin-family pty | no controlling terminal across the native process: exit 255 "no terminal" before `hello` (`FvNoTerminal`) |
   | MSYS2's python3 under Git's mintty (another runtime's pty) | the same, 255 |
 
@@ -614,8 +614,12 @@ a client; neither needs kbool itself, only `bin/fvserve`:
   that are not UTF-8 come and go as surrogate escapes. `TERM` unset or empty
   becomes `xterm-256color`. **`FvNoTerminal`** when the server exits 255
   before its hello: no terminal for the UI (or a bad option). Native Windows
-  python gets the terminal in Windows Terminal or conhost, not under mintty
-  (Git-bash's window): use MSYS2's python3 there. On Windows the default
+  python gets the terminal in Windows Terminal or conhost with its stderr
+  left on the console (no `2> file`), not under mintty
+  (Git-bash's window): use MSYS2's python3 there. A server killed by SIGINT
+  (Ctrl+C in the terminal) ends `wait()` (and a start before the hello) with
+  `KeyboardInterrupt`, not `FvError`: python's `-SIGINT` status, or 512 on
+  Windows (the Cygwin-family runtime's report to a native parent). On Windows the default
   bash is Git's `usr/bin/bash.exe` (`FVSERVE_BASH` or `bash=` override).
 
 **Rule R-FLOW** (P5_DESIGN.md §5.4, Q9): the server blocks on a full event
@@ -653,8 +657,10 @@ bash examples/form.sh            python3 examples/form.py
   `bin/fvserve` next to the example).
 * **Where `form.py` gets a terminal**: Linux, macOS, MSYS2's or Cygwin's
   python3 on their own terminals; native Windows python in Windows Terminal
-  or conhost, not under mintty (Git-bash's window): use MSYS2's python3
-  there. Elsewhere `FvNoTerminal` says so (owner check L1, §3.2).
+  or conhost with stderr left on the console (no `2> file`), not under
+  mintty (Git-bash's window): use MSYS2's python3 there. Elsewhere
+  `FvNoTerminal` says so (owner check L1, §3.2). Ctrl+C ends it with 130
+  (`KeyboardInterrupt`, also when only the server got the SIGINT).
 * **The test hook** (a real form needs none): `FVFORM_SCRIPT` names a file
   of command lines as on the wire (TAB between fields), one block per
   `exec` / `dlg`, blocks split by an empty line; each block is sent right

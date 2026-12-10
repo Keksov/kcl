@@ -11,7 +11,9 @@
 #     events after it kept; TERM defaulted when unset or empty, kept when set;
 #     the server's 255 before hello → FvNoTerminal naming the ways out (and
 #     its one stderr line is about the tty, not TERM), another early end →
-#     FvError; wait()'s timeout keeping the events, the end of the server;
+#     FvError (naming also the stderr clause); a stand-in killed by SIGINT, after its
+#     hello or before it → KeyboardInterrupt (python's -2, native Windows python's
+#     512), one that exits 3 → FvError "exit 3"; wait()'s timeout keeping the events, the end of the server;
 #     THE DEADLOCK (H4): a naive client writes the burst (a 1000-character
 #     text, 2500 `get` of it) before it reads: no progress for 3 s after 10 s
 #     → "deadlock as documented", only its own server killed; the threaded
@@ -41,9 +43,14 @@ path() { fvsv_pypath "$1"; }
 
 cat > "$TMP/fake.sh" <<'EOF'
 # a stand-in server: bad (a line with a bad escape between good ones), term
-# (the TERM it got), exit2 (exit 2 before any hello)
+# (the TERM it got), exit2 (exit 2 before any hello), sigint0 (killed by SIGINT before any
+# hello), sigint (hello, then killed by SIGINT), exit3 (hello, then exit 3)
 [[ $1 == exit2 ]] && exit 2
-printf 'hello\tfvserve\t1\t80\t24\nterm\t%s\n' "${TERM:-\\-}"
+[[ $1 == sigint0 ]] && { trap - INT; kill -INT $$; sleep 30; exit 9; }
+printf 'hello\tfvserve\t1\t80\t24\n'
+[[ $1 == sigint ]] && { trap - INT; kill -INT $$; sleep 30; exit 9; }
+[[ $1 == exit3 ]] && exit 3
+printf 'term\t%s\n' "${TERM:-\\-}"
 [[ $1 == bad ]] && printf 'value\tx\tC:\\data\nafter\tok\n'
 while IFS= read -r l; do [[ $l == quit ]] && break; done
 printf 'bye\tquit\n'
@@ -166,7 +173,8 @@ def r_noterm():
         return False, 'FvNoTerminal for exit 2'
     except FvError as e:
         m2 = str(e)
-    ok = all(w in m for w in ('255', 'Windows Terminal', 'conhost', 'mintty', 'MSYS2')) and 'exit 2' in m2
+    ok = all(w in m for w in ('255', 'Windows Terminal', 'conhost', 'mintty', 'MSYS2', 'stderr', '2> file')) \
+        and 'exit 2' in m2
     return ok, m2 + ' | ' + m
 
 
@@ -199,6 +207,42 @@ def r_wait():
             bad.append('after the end %r' % (ev,))
     rc = c.close()
     return not bad and rc == 0 and 0.4 < dt < 5, 'timeout %.2f s, rc %s %s' % (dt, rc, ' '.join(bad))
+
+
+def r_sigint():
+    bad = []
+    c = client(['sigint'], fvserve=FAKE)               # hello, then killed by SIGINT
+    for n in ('first', 'second'):                      # the end stays queued for the next wait
+        try:
+            c.wait('never', timeout=15)
+            bad.append('the %s wait() returned' % n)
+        except KeyboardInterrupt:
+            pass
+        except Exception as e:
+            bad.append('the %s wait() raised %s: %s' % (n, type(e).__name__, e))
+    rc = c.close()
+    try:                                               # killed by SIGINT before any hello
+        client(['sigint0'], fvserve=FAKE).close()
+        bad.append('no exception before the hello')
+    except KeyboardInterrupt:
+        pass
+    except Exception as e:
+        bad.append('before the hello: %s: %s' % (type(e).__name__, e))
+    return not bad, 'KeyboardInterrupt from wait() (twice) and before the hello; python saw rc %s %s' % (
+        rc, ' '.join(bad))
+
+
+def r_exit3():
+    c = client(['exit3'], fvserve=FAKE)
+    try:
+        c.wait('never', timeout=15)
+        return False, 'wait() returned'
+    except KeyboardInterrupt:
+        return False, 'KeyboardInterrupt for exit 3'
+    except FvError as e:
+        m = str(e)
+    c.close()
+    return m == 'fvserve ended (exit 3)', m
 
 
 # the burst of H4 (P5_DESIGN.md 5.4): a text of 1000 characters with a 64-character id, then N
@@ -282,7 +326,8 @@ def r_close():
     return ev == ['bye', 'quit'] and rc == 0, '%r rc %s' % (ev, rc)
 
 
-for f in (r_start, r_trips, r_bytes, r_esc, r_term, r_noterm, r_wait, r_naive, r_threaded, r_close):
+for f in (r_start, r_trips, r_bytes, r_esc, r_term, r_noterm, r_wait, r_naive, r_threaded, r_close,
+          r_sigint, r_exit3):
     case(f)
 print('python %s %s' % (sys.version.split()[0], sys.platform), flush=True)
 EOF
@@ -293,11 +338,13 @@ TITLES=(
     "fvclient.py: invalid UTF-8 kept both ways (surrogateescape: lone bytes 0xff 0xfe 0x80 0xc3 0xe9 0xf0 among valid text; a lead byte last in the line)"
     "fvclient.py: unesc raises ValueError for every bad escape (\\q, a lone \\, \\- inside a field, the one of CR); esc/unesc round trip; wait() raises it for a line with one, the next event kept"
     "fvclient.py: TERM xterm-256color when unset or empty (the server's environment), kept when set"
-    "fvclient.py: the server's 255 before hello (no terminal) → FvNoTerminal naming Windows Terminal / conhost / mintty / MSYS2; exit 2 before hello → FvError; the server's one stderr line names the tty"
+    "fvclient.py: the server's 255 before hello (no terminal) → FvNoTerminal naming Windows Terminal / conhost (stderr on the console, no 2> file) / mintty / MSYS2; exit 2 before hello → FvError; the server's one stderr line names the tty"
     "fvclient.py: wait(): TimeoutError keeps the events taken; a tuple of kinds; the end of the server → FvError, the events before it kept (bye quit)"
     "fvclient.py: THE DEADLOCK (H4, §5.4): a naive client writing the 2500-get burst before reading stalls (10 s watchdog, 3 s without progress) — deadlock as documented, its server killed"
     "fvclient.py: the threaded client's same burst passes: 2500 values then sync (R-FLOW)"
     "fvclient.py: quit → bye quit, the with block's close(): status 0"
+    "fvclient.py: a server killed by SIGINT (a stand-in: -2 on POSIX, 512 on native Windows python) → KeyboardInterrupt from wait() (the end stays queued) and from the start before its hello"
+    "fvclient.py: a server that exits 3 after its hello → FvError 'fvserve ended (exit 3)', no KeyboardInterrupt"
 )
 if [[ -z $PY ]]; then
     for t in "${TITLES[@]}"; do kt_test_start "$t"; kt_test_pass "SKIP: ENV: no python 3.8+"; done

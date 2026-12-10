@@ -16,8 +16,12 @@ are not UTF-8 arrive as surrogate escapes and are sent back unchanged.
 
 Where the UI gets a terminal: Linux, macOS, MSYS2's or Cygwin's python3 on
 their own terminals; native Windows python in Windows Terminal or conhost, not
-under mintty (Git-bash's window): use MSYS2's python3 there. Elsewhere fvserve
-exits 255 before its hello: FvNoTerminal. Tests, CI: args=['--fv-headless'].
+under mintty (Git-bash's window): use MSYS2's python3 there. Native Windows
+python gives the server pipes for stdin and stdout, so its stderr is the one
+console handle left: keep stderr on the console (no `2> file`). Elsewhere
+fvserve exits 255 before its hello: FvNoTerminal. Tests, CI: args=['--fv-headless'].
+A server killed by SIGINT (Ctrl+C in the terminal) ends wait() with
+KeyboardInterrupt, not FvError.
 The server: FVSERVE (default kbool's bin/fvserve next to this file, else
 fvserve on PATH), run by FVSERVE_BASH (default bash; native Windows python:
 Git's usr/bin/bash.exe) -- the environment or the parameters fvserve=, bash=.
@@ -25,6 +29,7 @@ Git's usr/bin/bash.exe) -- the environment or the parameters fvserve=, bash=.
 import os
 import queue
 import shutil
+import signal
 import subprocess
 import threading
 import time
@@ -32,8 +37,15 @@ import time
 _UN = {'t': '\t', 'n': '\n', '\\': '\\'}
 NO_TERMINAL = ('fvserve exited 255 before its hello: no terminal for its UI, or a bad option '
                '(its own line is on stderr). On Windows native python gets the terminal in '
-               'Windows Terminal or conhost, not under mintty (Git-bash\'s window): use '
+               'Windows Terminal or conhost (its stderr must stay on the console, no '
+               '`2> file`), not under mintty (Git-bash\'s window): use '
                'MSYS2\'s python3 there. Tests and CI: --fv-headless.')
+
+
+def _sigint(rc):
+    """True when the server's status says it was killed by SIGINT: -SIGINT (python's report on
+    POSIX), 512 = 2 << 8 on Windows (the Cygwin-family runtime's report to a native parent)."""
+    return rc == -signal.SIGINT or (os.name == 'nt' and rc == 512)
 
 
 class FvError(Exception):
@@ -115,6 +127,8 @@ class FvClient:
         rc = self.close(5)
         if ev is None and rc == 255:
             raise FvNoTerminal(NO_TERMINAL)
+        if ev is None and _sigint(rc):        # Ctrl+C while the server starts: as in wait()
+            raise KeyboardInterrupt
         why = ev if isinstance(ev, str) else 'no hello: %r' % (ev,) if ev else 'ended before its hello'
         raise FvError('fvserve %s (exit %s)' % (why, rc))
 
@@ -144,8 +158,9 @@ class FvClient:
 
     def wait(self, kind=None, timeout=10.0):
         """(the next event named KIND -- a str, a tuple, None: any --, the events before it).
-        TimeoutError after TIMEOUT s (None: no limit), FvError when the server ends first,
-        ValueError for a line with a bad escape; the events taken are kept for the next wait."""
+        TimeoutError after TIMEOUT s (None: no limit), FvError when the server ends first
+        (KeyboardInterrupt when it was killed by SIGINT), ValueError for a line with a bad
+        escape; the events taken are kept for the next wait."""
         kinds = (kind,) if isinstance(kind, str) else kind
         end = None if timeout is None else time.monotonic() + timeout
         before = []
@@ -162,6 +177,8 @@ class FvClient:
                     rc = self.proc.wait(2)
                 except subprocess.TimeoutExpired:
                     rc = 'not yet'
+                if _sigint(rc):               # Ctrl+C in conhost: python got no SIGINT itself
+                    raise KeyboardInterrupt
                 raise FvError('fvserve ended (exit %s)' % rc)
             if isinstance(ev, ValueError):
                 self._back[:0] = before
