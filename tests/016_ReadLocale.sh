@@ -4,7 +4,9 @@
 # README §1.6 "reads of arbitrary text run in the C locale"):
 #   bug 1  bash 5.1 / 5.2: a lone UTF-8 lead byte and the delimiter after it
 #          are taken as one character, so the line runs on into the next
-#          (a `read` whose delimiter is LF or another printable byte);
+#          (a `read` whose delimiter is LF or another printable byte); the
+#          last line too: rc 1 and the LF kept in the value when IFS holds
+#          no LF (here-strings; kbool docs/dev/read-audit-core §1.3);
 #   bug 2  every bash: a timed read that times out inside a multibyte
 #          character loses the bytes after its first.
 #

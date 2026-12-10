@@ -211,9 +211,16 @@ reader) pins `LC_ALL=C` **locally**, around the smallest possible region.
    delimiter, timed or not. It does not hit:
    - `-d ''`;
    - `-N`;
-   - a read that ends at EOF;
+   - a read that ends at EOF right after the lead byte (no delimiter follows);
    - IFS word splits;
    - `mapfile` with any delimiter.
+
+   The **last line is hit too** when its delimiter follows the lead byte (the
+   kbool core read audit, `docs/dev/read-audit-core/PLAN.md` §1.3): the read
+   returns 1, so a plain `while read` loop drops that line, and the LF stays in
+   the value when IFS holds no LF. That covers every here-string and
+   `< <(printf '%s\n' …)`, e.g. `IFS=: read -r a b <<< "1:Jos"$'\xe9'` gives
+   `b=Jos\xe9` plus an LF on 5.1 / 5.2.
 2. On every bash, a timed `read` that times out inside a multibyte character
    loses the bytes after its first.
 
