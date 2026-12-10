@@ -550,7 +550,13 @@ How a session ends besides `quit` and stdin's end (P5_DESIGN.md P5-11,
   pty: 0.2–0.5 s from the client's SIGKILL to the server gone, the
   terminal restored. In a real terminal the shell's prompt may appear in
   that window and is then covered by the switch back from the alternate
-  screen.
+  screen. In the inbox conhost (Windows 11 10.0.26100) with cmd.exe as
+  the shell this crashes conhost: cmd has started its line read in the
+  alternate buffer, and after the switch back the next key ends conhost
+  (0xC0000005); the window closes. A conhost defect (shown without fvserve:
+  any process leaving the alternate screen under a pending cmd read); the
+  server cannot avoid it after an outside kill. Windows Terminal is not
+  affected.
 
 ## The process model
 
