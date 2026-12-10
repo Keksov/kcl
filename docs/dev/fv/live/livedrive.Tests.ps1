@@ -206,6 +206,19 @@ Ok "steps 29-48: the Part 3 units, grouped by window ($($sel.Run -join ',')); 48
 $sel = Select-Units $units (ConvertFrom-StepSpec '40') @('wt', 'conhost', 'mintty')
 Ok 'step 40 needs the msys2 terminal (MSYS2''s own mintty)' ($sel.Run.Count -eq 0 -and $sel.Skip[40] -match 'not in -Terminals')
 Ok 'the client units run with the l5 allow-list, the others with the base one' ($units['C41w'].Keys -eq 'l5' -and $units['C41m'].Keys -eq 'l5' -and $units['F29w'].Keys -eq 'base' -and $units['16'].Keys -eq 'base')
+$sshOk = -not (Get-UnitPrecheck 'F29s')
+$sel = Select-Units $units (ConvertFrom-StepSpec '29-33,41-47') @('ssh')
+Ok "-Terminals ssh, steps 29-33,41-47: the units F29s and C41s in the ssh tab ($($sel.Run -join ','))" ((-not $sshOk) -or (($sel.Run -join ',') -eq 'F29s,C41s' -and $sel.Skip.Count -eq 0 -and $units['F29s'].Session -eq 'wt-ssh' -and $units['C41s'].Keys -eq 'l5' -and $units['F29s'].Keys -eq 'base'))
+$sel = Select-Units $units (ConvertFrom-StepSpec '48') @('ssh')
+Ok '-Steps 48 -Terminals ssh: both ssh units, 48 not skipped' ((-not $sshOk) -or (($sel.Run -join ',') -eq 'F29s,C41s' -and -not $sel.Skip.ContainsKey(48)))
+$sel = Select-Units $units (ConvertFrom-StepSpec '29,48') @('wt')
+Ok 'without -Terminals ssh: 48 skipped (optional, says how to run it), 29 runs in WT only' (($sel.Run -join ',') -eq 'F29w' -and $sel.Skip[48] -match 'optional' -and $sel.Skip[48] -match '-Terminals ssh')
+$sel = Select-Units $units (ConvertFrom-StepSpec '29-48') @('wt', 'conhost', 'mintty', 'msys2', 'ssh')
+Ok 'all terminals, steps 29-48: the ssh units last' ((-not $sshOk) -or ($sel.Run -join ',') -match ',P40s,F29s,C41s$') ($sel.Run -join ',')
+Ok 'the default -Terminals leave ssh out (it needs the VM)' ($script:LD.Terminals -notcontains 'ssh' -and $script:AllLdTerminals -contains 'ssh')
+$script:SelSteps = @(48)
+Ok '-Steps 48: the ssh units build all their parts, the local ones none' ((Test-LdStep 31 'F29s') -and (Test-LdStep 44 'C41s') -and -not (Test-LdStep 31 'F29w'))
+$script:SelSteps = @(1..48)
 
 $script:RunDir = Join-Path $scratch 'run'
 $knownOps = @('reset', 'type', 'keys', 'sleep', 'rm', 'baseline', 'wait-file', 'wait-l1', 'wait-up', 'size', 'shot', 'click', 'resize', 'wait-log', 'l1-snap', 'kill-l1', 'wait-gone', 'layout', 'copy', 'probe',
@@ -243,6 +256,13 @@ Ok '-Steps 31 still gives a client unit its start and Alt+X (no other part)' (@(
 $script:SelSteps = @(1..48)
 $a = Get-UnitActions 'C41w'
 Ok 'unit C41w: F10, Alt+H, clicks on File / New / F5 Mark, F2, a drag, a click on in2 at its new place, Alt+X' ((@($a | Where-Object { $_.Op -in 'keys', 'click', 'drag' } | ForEach-Object { $_.Op -eq 'keys' ? ($_.Press -join '+') : ($_.Op -eq 'drag' ? "drag:$($_.From)" : $_.Target) } | Where-Object { $_ -notin 'Enter', 'Esc+Esc', 'Ctrl+C' }) -join ' ') -eq 'F10 Right+Left+Down Down+Enter Alt+H l5.file l5.new F2 l5.mark drag:l5.title l5.in2moved Alt+X') (@($a | Where-Object { $_.Op -in 'keys', 'click', 'drag' } | ForEach-Object { $_.Op -eq 'keys' ? ($_.Press -join '+') : $_.Target }) -join ' ')
+$script:RunDir = Join-Path $scratch 'run'
+$script:SelSteps = @(48)
+$a = Get-UnitActions 'F29s'
+Ok '-Steps 48: unit F29s builds the five form runs with $R paths (the remote folder), the kill by kill-client (form.sh)' ((@($a | Where-Object { $_.Op -eq 'reset' } | ForEach-Object Tag) -join ',') -eq 'F29s-main,F29s-esc,F29s-resize,F29s-ctrlc,F29s-kill' -and @($a | Where-Object { $_.Op -eq 'type' -and $_.Text -eq "stty size > `$R/size_F29s-main.txt; bash kcl/fv.serve/examples/form.sh > `$R/form_F29s-main.out 2> `$R/form_F29s-main.err; echo `"rc=`$?`" > `$R/rc_F29s-main.txt" }).Count -eq 1 -and @($a | Where-Object { $_.Op -eq 'kill-client' -and $_.Tag -eq 'F29s-kill' -and $_.Pattern -eq 'form\.sh' }).Count -eq 1)
+$a = Get-UnitActions 'C41s'
+Ok '-Steps 48: unit C41s has all seven parts and the client line' (@($a | Where-Object { $_.Op -eq 'mark' }).Count -eq 7 -and @($a | Where-Object { $_.Op -eq 'type' -and $_.Text -like 'L5_LOG=$R/l5_C41s.log bash kcl/docs/dev/fv/live/l5_client.sh *' }).Count -eq 1)
+$script:SelSteps = @(1..48)
 $a = Get-UnitActions 'P34c'
 Ok 'unit P34c: the kill run stops the client by kill-client (pattern form.py), never by image name' (@($a | Where-Object { $_.Op -eq 'kill-client' -and $_.Tag -eq 'P34c-kill' -and $_.Pattern -eq 'form\.py' }).Count -ge 1)
 $a02 = Get-UnitActions '02'
@@ -272,6 +292,49 @@ Ok 'Windows Terminal launch: a new window, the Git Bash profile, the nonce title
 Ok 'Windows Terminal launch for cmd: the Command Prompt profile' ((Get-SessionLaunch 'wt-cmd' 'N1').Args -match '-p "\{0caa0dad-35be-5f56-a8ff-afceeeaa6101\}"')
 $l = Get-SessionLaunch 'mintty-repo' 'N2'
 Ok 'mintty launch: Git''s mintty, a login bash, the window closes with it' ($l.Exe -eq 'C:\bin\Git\usr\bin\mintty.exe' -and $l.Args -eq '-h never -t LD-N2 -e /usr/bin/bash --login -i' -and $l.Msystem -eq 'UCRT64')
+
+# ---- step 48: the ssh tab (the lab VM), its units, the remote run folder ----------------------
+$c = $script:LdSshCfg
+Ok "the ssh of vmlab.sh: Windows' OpenSSH, kb-ubuntu's port and user from vms.conf ($($c.Port), $($c.User)), the lab key and known hosts" ($c.Exe -like '*\System32\OpenSSH\ssh.exe' -and $c.Port -eq '2221' -and $c.User -eq 'kb' -and $c.Key -like '*\.ssh\kbool_vmlab' -and $c.Known -like '*\.ssh\kbool_vmlab_known_hosts')
+$sa = Get-LdSshArgs -Tty
+$wantOpts = "-i $($c.Key) -p 2221 -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$($c.Known) kb@127.0.0.1"
+Ok 'ssh arguments: vmlab''s options (BatchMode: no password prompt; accept-new as vmlab), -t for the tab' (($sa -join ' ') -eq "-t $wantOpts") ($sa -join ' ')
+$sa = Get-LdSshArgs -remoteCmd 'echo x'
+Ok 'ssh arguments for a command: -n, the command last as one argument' ($sa[0] -eq '-n' -and $sa[-1] -eq 'echo x' -and (($sa[1..($sa.Count - 2)]) -join ' ') -eq $wantOpts)
+$l = Get-SessionLaunch 'wt-ssh' 'N3'
+Ok 'ssh launch: a new WT window, the Git Bash profile''s look, the nonce title, ssh -t to kb@127.0.0.1 as the command line, no ; in the arguments' ($l.Exe -eq 'wt.exe' -and $l.Args -match '^-w new new-tab -p "\{2ece5bfe-50ed-5f3a-ab87-5cd4baafed2b\}" --title LD-N3 --suppressApplicationTitle -d "[^"]+" \S+\\OpenSSH\\ssh\.exe -t -i ' -and $l.Args.EndsWith(' kb@127.0.0.1') -and $l.Args -notmatch ';' -and $l.Msystem -eq $null) $l.Args
+Ok 'the ssh session: terminal ssh (WT''s grid), bash, remote; the local ones are not remote' ($script:SessionSpecs['wt-ssh'].Remote -and $script:SessionSpecs['wt-ssh'].Terminal -eq 'ssh' -and $script:GridTerm['ssh'] -eq 'wt' -and -not $script:SessionSpecs['wt-bash'].Remote -and -not $script:SessionSpecs['conhost-cmd'].Remote)
+Ok 'the remote run folder: ~/ldrun/STAMP; a run folder name that is not a plain word is refused' ((Get-RemoteRunDir 'C:\x\runs\20261210-120000') -eq '~/ldrun/20261210-120000' -and (Throws { Get-RemoteRunDir 'C:\x\my run' }))
+$bl = (Get-SetupLines 'wt-ssh' 'C:\x\runs\20261210-120000')
+Ok 'setup line of the ssh tab: a plain prompt, cd ~/kbool, R = the remote folder (made), the shell''s pid, TERM / bash / locale recorded, ready' ($bl.Count -eq 1 -and $bl[0] -eq "PS1='`$ '; unset PROMPT_COMMAND; cd ~/kbool; R=~/ldrun/20261210-120000; mkdir -p `$R; echo `$`$ > `$R/shell.pid; echo `"TERM=[`$TERM] BASH=[`$BASH_VERSION] LANG=[`$LANG] LC_ALL=[`${LC_ALL-}]`" > `$R/env_wt-ssh.txt; echo READY > `$R/ready_wt-ssh.txt") $bl[0]
+Ok 'setup line of the ssh tab with -Term: export TERM before the record' ((Get-SetupLines 'wt-ssh' 'C:\x\r1' 'xterm-256color')[0] -match '; export TERM=xterm-256color; echo "TERM=')
+Ok 'the dump command: ld_remote.sh from the synced tree, the remote folder, the names to remove first' ((Get-RemoteDumpCmd '~/ldrun/S1') -eq 'bash ~/kbool/kcl/docs/dev/fv/live/ld_remote.sh dump ~/ldrun/S1' -and (Get-RemoteDumpCmd '~/ldrun/S1' @('rc_a.txt', 'size_a.txt')) -eq 'bash ~/kbool/kcl/docs/dev/fv/live/ld_remote.sh dump ~/ldrun/S1 rc_a.txt size_a.txt')
+Ok 'the kill command: ld_remote.sh kill, the folder, the tag, the pattern quoted for the remote shell' ((Get-RemoteKillCmd '~/ldrun/S1' 'F29s-kill' 'form\.sh') -eq "bash ~/kbool/kcl/docs/dev/fv/live/ld_remote.sh kill ~/ldrun/S1 F29s-kill 'form\.sh'")
+$d = ConvertFrom-RemoteDump "F a.txt`nYWJj`nF b.log`n`nEND`n"
+Ok 'dump parsing: name -> bytes (an empty file too); END required; NODIR = no files' ($d.Count -eq 2 -and [System.Text.Encoding]::ASCII.GetString($d['a.txt']) -eq 'abc' -and $d['b.log'].Length -eq 0 -and $null -eq (ConvertFrom-RemoteDump "F a.txt`nYWJj`n") -and (ConvertFrom-RemoteDump "NODIR`n").Count -eq 0)
+Ok 'dump parsing: a name with a path or odd characters is ignored' ((ConvertFrom-RemoteDump "F ../x`nYWJj`nF a b`nYWJj`nEND").Count -eq 0)
+# ld_remote.sh dump against a real folder (Git-bash: the same bash / base64 code the VM runs)
+$rdir = Join-Path $scratch 'remote'
+New-Item -ItemType Directory -Force -Path $rdir | Out-Null
+Write-LfFile (Join-Path $rdir 'rc_x.txt') "rc=0`n"; Write-LfFile (Join-Path $rdir 'old.txt') "gone`n"
+[System.IO.File]::WriteAllBytes((Join-Path $rdir 'l5_x.log'), [System.Text.Encoding]::UTF8.GetBytes("row`t4`t$([char]0x2554) Drag me`n"))
+$helper = Join-Path $here 'ld_remote.sh'
+$dumpOut = (& $script:GitBash $helper dump (ConvertTo-PosixPath $rdir '/') old.txt '../escape' 2>&1) -join "`n"
+$d = ConvertFrom-RemoteDump $dumpOut
+Ok "ld_remote.sh dump: every file byte for byte (UTF-8 kept), the named old file removed first ($(@($d.Keys) -join ','))" ($d.Count -eq 2 -and [System.Text.Encoding]::UTF8.GetString($d['l5_x.log']) -eq "row`t4`t$([char]0x2554) Drag me`n" -and [System.Text.Encoding]::ASCII.GetString($d['rc_x.txt']) -eq "rc=0`n" -and -not (Test-Path (Join-Path $rdir 'old.txt'))) $dumpOut
+Ok 'ld_remote.sh dump of a missing folder: NODIR, rc 0' (((& $script:GitBash $helper dump (ConvertTo-PosixPath (Join-Path $scratch 'nothere') '/') 2>&1) -join '') -eq 'NODIR' -and $LASTEXITCODE -eq 0)
+$o = & $script:GitBash $helper kill (ConvertTo-PosixPath $rdir '/') '../x' 'p' 2>&1
+Ok 'ld_remote.sh kill refuses a tag with a path (rc 2)' ($LASTEXITCODE -eq 2) ($o -join ' ')
+# a step's rm while an ssh tab is open: queued for the remote folder; the mirror stays off without one
+$script:RunDir = Join-Path $scratch 'run'
+$script:LdRemote = New-LdRemote '~/ldrun/T'
+$script:LdRemote.Have['rc_a.txt'] = 'x'
+Remove-RunFile (Join-Path $script:RunDir 'rc_a.txt'); Remove-RunFile (Join-Path $scratch 'elsewhere.txt')
+Ok 'rm with an ssh tab open: the run-folder name queued for the remote side (forgotten here), others not' ((@($script:LdRemote.Rm) -join ',') -eq 'rc_a.txt' -and -not $script:LdRemote.Have.ContainsKey('rc_a.txt'))
+$script:LdRemote.Active = $false
+Ok 'no remote dump while no ssh tab is open (Read-Shared / Test-RunFile stay local)' ($null -eq (Read-Shared (Join-Path $script:RunDir 'none.txt')) -and -not (Test-RunFile (Join-Path $script:RunDir 'none.txt')) -and $script:LdRemote.Calls -eq 0)
+$script:LdRemote = $null
+Ok 'Test-InRunDir: inside the run folder only (not a sibling with the same prefix)' ((Test-InRunDir (Join-Path $script:RunDir 'a.txt')) -and -not (Test-InRunDir ($script:RunDir + 'x\a.txt')) -and -not (Test-InRunDir 'C:\a.txt'))
 
 # ---- flags ------------------------------------------------------------------------------------
 $rec = New-Rec; [void]$rec.Flags.Add('dialog')
@@ -367,6 +430,16 @@ Write-LfFile (Join-Path $rd 'l5_C41w.log') (($ok5 -join "`n") + "`n"); Write-LfF
 [void]$ctx.Rec['C41w'].Flags.Add('menumode-42')
 $res = Get-StepResults $ctx @(41, 42, 43, 46, 47) $none
 Ok 'judge 41-47 from the log: cmOpen OK, 42 failed by the window''s menu mode, 43 without cmNew fails, 46 moved OK, 47 OK' ($res[41].Status -eq 'OK' -and $res[42].Status -eq 'FAIL' -and $res[42].Seen -match 'menu mode' -and $res[43].Status -eq 'FAIL' -and $res[46].Status -eq 'OK' -and $res[47].Status -eq 'OK') (($res.Keys | ForEach-Object { "$_ $($res[$_].Status) $($res[$_].Seen)" }) -join ' || ')
+# step 48: the ssh units' evidence (mirrored into the run folder) through the same judges
+$r = New-Rec; foreach ($f in 'probe', 'killed') { [void]$r.Flags.Add($f) }; $r.Data.GoneMs = 40; $r.Data.Desc = @(@{ Pid = 7; Name = 'remote' }); $r.Shots['stepF29s-kill_after1s'] = @{ File = 'k.png'; Ink = 0.03; Sat = 0 }
+$ctx.Rec['F29s-kill'] = $r; Write-LfFile (Join-Path $rd 'rc_F29s-kill.txt') "rc=143`n"
+$ctx.Rec['C41s'] = $ctx.Rec['C41w']; Copy-Item (Join-Path $rd 'l5_C41w.log') (Join-Path $rd 'l5_C41s.log'); Copy-Item (Join-Path $rd 'rc_C41w.txt') (Join-Path $rd 'rc_C41s.txt')
+$res = Get-StepResults $ctx @(33, 41, 48) $none
+Ok 'judge 33 / 41: the ssh tab is listed as its own terminal' ($res[33].Seen -match 'ssh \(WT, Linux bash\): OK' -and $res[41].Seen -match 'ssh \(WT, Linux bash\): OK') "$($res[33].Seen) || $($res[41].Seen)"
+Ok 'judge 48: one part per ssh step that ran (33, 41-47 here), FAIL when one failed (42: menu mode, 43: no cmNew)' ($res[48].Status -eq 'FAIL' -and $res[48].Seen -match '^ssh to kb-ubuntu' -and $res[48].Seen -match '33: OK \(' -and $res[48].Seen -match '42: FAIL' -and $res[48].Seen -notmatch '29: ') $res[48].Seen
+$ctx.Rec.Remove('C41s'); $ctx.Rec.Remove('F29s-kill')
+$res = Get-StepResults $ctx @(48) $none
+Ok 'judge 48: no ssh unit ran -> FAIL not run' ($res[48].Status -eq 'FAIL' -and $res[48].Seen -match '^not run') $res[48].Seen
 $skip = [System.Collections.Generic.SortedDictionary[int, object]]::new(); $skip[28] = 'optional'
 $res = Get-StepResults $ctx @(19, 28) $skip
 Write-LdResults $ctx $res (Join-Path $rd 'results.md') @('# test')
@@ -388,6 +461,9 @@ Ok 'dry run -Steps 1-40: no Alt, no function key in the plan (no client unit)' (
 $out = & pwsh -NoProfile -File $driver -Steps 16-20 -Terminals wt 2>&1
 $txt = $out -join "`n"
 Ok 'dry run -Steps 16-20 -Terminals wt: only units 16-20, one Git Bash tab' ($LASTEXITCODE -eq 0 -and $txt -match '=== unit 16 ' -and $txt -match '=== unit 20 ' -and $txt -notmatch '=== unit 02 ' -and $txt -notmatch '=== unit 21 ' -and ([regex]::Matches($txt, '== open ')).Count -eq 1)
+$out = & pwsh -NoProfile -File $driver -Steps 29-33,41-47 -Terminals ssh 2>&1
+$txt = $out -join "`n"
+Ok 'dry run -Terminals ssh: units F29s and C41s in one ssh tab, the VM check, the dump command, the remote kill, no ssh call made' ((-not $sshOk) -or ($LASTEXITCODE -eq 0 -and $txt -match '=== unit F29s ' -and $txt -match '=== unit C41s ' -and ([regex]::Matches($txt, '== open ')).Count -eq 1 -and $txt -match 'OpenSSH\\ssh\.exe -t -i ' -and $txt -match 'first: ssh kb-ubuntu \(no window\)' -and $txt -match 'ld_remote\.sh dump ~/ldrun/\d{8}-\d{6}' -and $txt -match "ld_remote\.sh kill ~/ldrun/\d{8}-\d{6} F29s-kill 'form\\\.sh'" -and $txt -notmatch '=== unit F29w ')) ($txt.Substring(0, [math]::Min(600, $txt.Length)))
 $out = & pwsh -NoProfile -File $driver -Steps 16 -Term 'x;rm' 2>&1
 Ok 'a -Term that is not a terminal name is refused' ($LASTEXITCODE -ne 0 -and ($out -join ' ') -match 'not a terminal name')
 $out = & pwsh -NoProfile -File $driver -Steps 49 2>&1

@@ -32,11 +32,19 @@
     Results: kcl\docs\dev\fv\live\runs\<stamp>\results.md (step -> OK / FAIL / SKIP / needs a
     look), driver.log, the PNG screenshots and the evidence files (l1_*.out, step*_events.log,
     rc_*.txt, dlg_*.err, echo_*.txt, form_*.out, l5_*.log). runs/ is not committed.
+
+    -Terminals ssh (step 48: steps 29-33 and 41-47 on a Linux terminal over ssh): a Windows
+    Terminal tab running the ssh vmlab.sh uses (tools/vmlab: the lab VM kb-ubuntu, which must be
+    up and synced: vmlab.sh up / sync kb-ubuntu). The remote shell writes the evidence files into
+    ~/ldrun/<stamp>; ld_remote.sh (next to this file, run over separate ssh calls with the same
+    options) hands them to the local run folder while a step waits and once when the tab closes,
+    and does step 33's kill "from another window".
 #>
 [CmdletBinding()]
 param(
     [string]$Steps = '1-48',
-    # wt, conhost, mintty (Git's), msys2 (MSYS2's own mintty): a step whose window is not listed is skipped
+    # wt, conhost, mintty (Git's), msys2 (MSYS2's own mintty), ssh (a WT tab with ssh to the lab VM
+    # kb-ubuntu; not in the default: it needs the VM up): a step whose window is not listed is skipped
     [string[]]$Terminals = @('wt', 'conhost', 'mintty', 'msys2'),
     [ValidateRange(1, 60)][int]$MaxMinutes = 20,
     [string]$OutDir = '',
@@ -248,7 +256,7 @@ function ConvertFrom-StepSpec([string]$spec) {
     , [int[]]@($set)
 }
 
-$script:AllLdTerminals = @('wt', 'conhost', 'mintty', 'msys2')
+$script:AllLdTerminals = @('wt', 'conhost', 'mintty', 'msys2', 'ssh')
 
 # the L1 client's dialog (l1_client.py): 46x10 centred on the desktop; a control's X / Y are inside
 # the frame (fvserve adds 1): the input line at (2,3) w 40, OK at (2,6) w 12. Cells to click:
@@ -297,7 +305,7 @@ function Get-DragPath($from, $to, [int]$n) {
 
 # a cell's screen pixel: autodrive's first-guess grid (client rectangle, the terminal's padding,
 # the screen size in cells); its termcheck runs found it within 0.5 px of the calibrated grid
-$script:GridTerm = @{ wt = 'wt'; conhost = 'conhost'; mintty = 'mintty-git'; msys2 = 'msys2' }
+$script:GridTerm = @{ wt = 'wt'; conhost = 'conhost'; mintty = 'mintty-git'; msys2 = 'msys2'; ssh = 'wt' }
 function Get-CellPoint($client, [int]$cols, [int]$rows, [string]$terminal, [double]$scale, [int]$col, [int]$row) {
     $g = Get-InitialGrids $client $cols $rows $script:GridTerm[$terminal] $scale
     @{ X = (Get-Pixel $g.X $col); Y = (Get-Pixel $g.Y $row); Cw = $g.X.Cell; Ch = $g.Y.Cell }
@@ -313,16 +321,53 @@ function Get-ResizePixels([double]$cw, [double]$ch, [int]$dc, [int]$dr) {
 function Get-SessionSpecs {
     $repo = $script:TcRepo
     $live = $script:LiveDir
-    @{
-        'wt-cmd'       = @{ Terminal = 'wt'; Shell = 'cmd'; Dir = $live; Class = 'CASCADIA_HOSTING_WINDOW_CLASS'; Inner = $null; What = 'Windows Terminal, Command Prompt tab' }
+    $specs = @{
+        'wt-cmd'     = @{ Terminal = 'wt'; Shell = 'cmd'; Dir = $live; Class = 'CASCADIA_HOSTING_WINDOW_CLASS'; Inner = $null; What = 'Windows Terminal, Command Prompt tab' }
         'wt-bash'      = @{ Terminal = 'wt'; Shell = 'bash'; Dir = $repo; Class = 'CASCADIA_HOSTING_WINDOW_CLASS'; Inner = $null; What = 'Windows Terminal, Git Bash tab' }
         'conhost-cmd'  = @{ Terminal = 'conhost'; Shell = 'cmd'; Dir = $live; Class = 'ConsoleWindowClass'; Inner = $null; What = 'conhost, cmd' }
         'conhost-bash' = @{ Terminal = 'conhost'; Shell = 'bash'; Dir = $repo; Class = 'ConsoleWindowClass'; Inner = 'C:\bin\Git\bin\bash.exe'; What = 'conhost, cmd, then C:\bin\Git\bin\bash.exe' }
         'mintty-live'  = @{ Terminal = 'mintty'; Shell = 'bash'; Dir = $live; Class = 'mintty'; Inner = $null; What = 'mintty (Git Bash window)' }
         'mintty-repo'  = @{ Terminal = 'mintty'; Shell = 'bash'; Dir = $repo; Class = 'mintty'; Inner = $null; What = 'mintty (Git Bash window)' }
         'msys2-repo'   = @{ Terminal = 'msys2'; Shell = 'bash'; Dir = $repo; Class = 'mintty'; Inner = $null; What = 'MSYS2''s own mintty (MSYS2 bash)' }
+        # the remote shell: bash in the lab VM, in ~/kbool (vmlab.sh sync), its files in ~/ldrun/<stamp>
+        'wt-ssh'       = @{ Terminal = 'ssh'; Shell = 'bash'; Dir = '~/kbool'; Class = 'CASCADIA_HOSTING_WINDOW_CLASS'; Inner = $null; What = "Windows Terminal tab running ssh to the lab VM $script:LdVm (Linux bash)" }
     }
+    foreach ($k in @($specs.Keys)) { $specs[$k].Remote = $specs[$k].Terminal -eq 'ssh' }
+    $specs
 }
+
+# the lab VM of the ssh units and the ssh vmlab.sh runs (rssh / build_ssh: the same key, known
+# hosts file and options; Windows' OpenSSH, the ssh on Git-bash's PATH)
+$script:LdVm = 'kb-ubuntu'
+$script:VmlabDir = Join-Path $script:TcRepo 'tools\vmlab'
+function Get-LdSsh {
+    $port = $null; $user = $null
+    $conf = Join-Path $script:VmlabDir 'vms.conf'
+    if (Test-Path -LiteralPath $conf) {
+        foreach ($ln in (Get-Content -LiteralPath $conf)) { $f = $ln -split "`t"; if ($f[0] -eq $script:LdVm -and $f.Count -ge 8) { $port = $f[2]; $user = $f[7].TrimEnd("`r") } }
+    }
+    $sshExe = Join-Path $env:SystemRoot 'System32\OpenSSH\ssh.exe'
+    @{ Exe = $sshExe; Port = $port; User = $user
+        Key = ($env:VMLAB_KEY ? $env:VMLAB_KEY : (Join-Path $HOME '.ssh\kbool_vmlab'))
+        Known = ($env:VMLAB_KNOWN_HOSTS ? $env:VMLAB_KNOWN_HOSTS : (Join-Path $HOME '.ssh\kbool_vmlab_known_hosts')) }
+}
+$script:LdSshCfg = Get-LdSsh
+# the ssh arguments (TTY: -t, for the tab; else -n, for a command), then the remote command line
+function Get-LdSshArgs([switch]$Tty, [string]$remoteCmd = '') {
+    $c = $script:LdSshCfg
+    $a = [System.Collections.Generic.List[string]]::new()
+    $a.Add(($Tty ? '-t' : '-n'))
+    foreach ($x in @('-i', $c.Key, '-p', $c.Port, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=accept-new', '-o', "UserKnownHostsFile=$($c.Known)", "$($c.User)@127.0.0.1")) { $a.Add([string]$x) }
+    if ($remoteCmd) { $a.Add($remoteCmd) }
+    , $a.ToArray()
+}
+# the remote run folder of a run (its stamp under ~/ldrun) and the helper (synced with the tree)
+function Get-RemoteRunDir([string]$runDir) {
+    $leaf = Split-Path -Leaf $runDir
+    if ($leaf -notmatch '^[A-Za-z0-9._-]+$') { throw "the run folder's name '$leaf' is not usable as a remote folder name" }
+    "~/ldrun/$leaf"
+}
+$script:LdRemoteHelper = '~/kbool/kcl/docs/dev/fv/live/ld_remote.sh'
 $script:SessionSpecs = Get-SessionSpecs
 
 # Get-SessionLaunch NAME NONCE -> @{ Exe; Args; Msystem } (wt.exe: no ';' in the arguments)
@@ -339,6 +384,13 @@ function Get-SessionLaunch([string]$name, [string]$nonce) {
         'conhost' { return @{ Exe = 'conhost.exe'; Args = "cmd.exe /k title $title"; Msystem = $null } }
         'mintty' { return @{ Exe = 'C:\bin\Git\usr\bin\mintty.exe'; Args = "-h never -t $title -e /usr/bin/bash --login -i"; Msystem = 'UCRT64' } }
         'msys2' { return @{ Exe = 'C:\bin\msys64\usr\bin\mintty.exe'; Args = "-h never -t $title -e /usr/bin/bash --login -i"; Msystem = 'MSYS' } }
+        'ssh' {
+            # the Git Bash profile's look, its command line replaced by the ssh (-t: a pty; the
+            # remote login shell is bash); TERM: what Windows' ssh sends from this tab
+            $q = { param($x) $x -match '\s' ? "`"$x`"" : $x }
+            $cmdline = (@($script:LdSshCfg.Exe) + (Get-LdSshArgs -Tty) | ForEach-Object { & $q $_ }) -join ' '
+            return @{ Exe = 'wt.exe'; Args = "-w new new-tab -p `"$script:WtGitBashProfile`" --title $title --suppressApplicationTitle -d `"$script:TcRepo`" $cmdline"; Msystem = $null }
+        }
     }
     throw "no launch for session '$name'"
 }
@@ -359,6 +411,10 @@ function Get-SetupLines([string]$name, [string]$runDir, [string]$term = '') {
         if ($term) { $lines.Add("set TERM=$term") }
         $lines.Add("echo TERM=[%TERM%] > %R%\env_$name.txt")
         $lines.Add("echo READY > %R%\ready_$name.txt")
+    } elseif ($s.Remote) {
+        # the remote shell: R is the remote run folder; its pid for step 33's kill (ld_remote.sh)
+        $exp = $term ? "export TERM=$term; " : ''
+        $lines.Add("PS1='`$ '; unset PROMPT_COMMAND; cd $($s.Dir); R=$(Get-RemoteRunDir $runDir); mkdir -p `$R; echo `$`$ > `$R/shell.pid; ${exp}echo `"TERM=[`$TERM] BASH=[`$BASH_VERSION] LANG=[`$LANG] LC_ALL=[`${LC_ALL-}]`" > `$R/env_$name.txt; echo READY > `$R/ready_$name.txt")
     } else {
         $exp = $term ? "export TERM=$term; " : ''
         $lines.Add("PS1='`$ '; unset PROMPT_COMMAND; cd $(ConvertTo-PosixPath $s.Dir '/'); R=$(ConvertTo-PosixPath $runDir '/'); ${exp}echo `"TERM=[`$TERM] MSYSTEM=[`$MSYSTEM]`" > `$R/env_$name.txt; echo READY > `$R/ready_$name.txt")
@@ -400,8 +456,16 @@ function Get-Units {
     & $add 'P39m' @(39) 'mintty-repo'
     & $add 'C41m' @(41, 42, 43, 44, 45, 46, 47) 'mintty-repo' 'l5'
     & $add 'P40s' @(40) 'msys2-repo'
+    # step 48: form.sh and the client again on a Linux terminal over ssh (a WT tab, the lab VM);
+    # they answer 29-33 / 41-47 for that terminal, and 48 sums them up
+    & $add 'F29s' @(29, 30, 31, 32, 33, 48) 'wt-ssh'
+    & $add 'C41s' @(41, 42, 43, 44, 45, 46, 47, 48) 'wt-ssh' 'l5'
     $u
 }
+$script:SshUnits = @('F29s', 'C41s')
+
+# Test-LdStep N UNIT: is step N's part to be built in UNIT (the ssh units build all theirs for 48)
+function Test-LdStep([int]$n, [string]$unit = '') { ($script:SelSteps -contains $n) -or ($script:SshUnits -contains $unit -and $script:SelSteps -contains 48) }
 
 # the reason a unit cannot run here ($null: it can)
 function Get-UnitPrecheck([string]$id) {
@@ -409,6 +473,11 @@ function Get-UnitPrecheck([string]$id) {
         '13' { if (-not (Test-Path -LiteralPath 'C:\bin\msys64\usr\bin\python3.exe')) { return 'no MSYS2 python3 (C:\bin\msys64\usr\bin\python3.exe)' } }
         'P40s' { foreach ($f in 'C:\bin\msys64\usr\bin\python3.exe', 'C:\bin\msys64\usr\bin\mintty.exe') { if (-not (Test-Path -LiteralPath $f)) { return "no $f" } } }
         '26' { if ((Get-LayoutHkl 0x0419) -eq [IntPtr]::Zero) { return 'no Russian keyboard layout installed' } }
+        { $_ -in $script:SshUnits } {
+            $c = $script:LdSshCfg
+            if (-not $c.Port -or -not $c.User) { return "no row $script:LdVm in tools\vmlab\vms.conf" }
+            foreach ($f in $c.Exe, $c.Key) { if (-not (Test-Path -LiteralPath $f)) { return "no $f (the ssh vmlab.sh uses)" } }
+        }
     }
     $null
 }
@@ -417,20 +486,23 @@ function Get-UnitPrecheck([string]$id) {
 function Select-Units($units, [int[]]$steps, [string[]]$terms) {
     $run = [System.Collections.Generic.List[string]]::new()
     $skip = [System.Collections.Generic.SortedDictionary[int, object]]::new()
+    $whyNot = @{}      # step -> the precheck reason of a unit that cannot run (when no other unit answers the step)
     foreach ($id in $units.Keys) {
         $un = $units[$id]
         if (-not @($un.Steps | Where-Object { $steps -contains $_ }).Count) { continue }
         if ($terms -notcontains $un.Terminal) { continue }
         $why = Get-UnitPrecheck $id
-        if ($why) { foreach ($s in $un.Steps) { if ($steps -contains $s) { $skip[$s] = $why } }; continue }
+        if ($why) { foreach ($s in $un.Steps) { if ($steps -contains $s) { $whyNot[$s] = $why } }; continue }
         $run.Add($id)
     }
     foreach ($s in $steps) {
-        if ($s -in 28, 48) { $skip[$s] = 'optional (a Linux terminal over ssh): not automated'; continue }
-        if ($skip.ContainsKey($s)) { continue }
+        if ($s -eq 28) { $skip[$s] = 'optional (a Linux terminal over ssh): not automated'; continue }
         $has = $false
         foreach ($id in $run) { if ($units[$id].Steps -contains $s) { $has = $true } }
-        if (-not $has) { $skip[$s] = "its window is not in -Terminals ($($terms -join ','))" }
+        if ($has) { continue }
+        if ($whyNot.ContainsKey($s)) { $skip[$s] = $whyNot[$s] }
+        elseif ($s -eq 48) { $skip[$s] = "optional (a Linux terminal over ssh): -Terminals ssh runs it (the lab VM $script:LdVm up and synced)" }
+        else { $skip[$s] = "its window is not in -Terminals ($($terms -join ','))" }
     }
     @{ Run = $run.ToArray(); Skip = $skip }
 }
@@ -618,12 +690,12 @@ function Get-UnitActions([string]$id) {
         '^14$' { return New-LifetimeActions }
         '^15$' { return New-ResizeL1Actions }
         '^27([mc])$' { return New-RepeatActions $Matches[1] }
-        '^F29[wcm]$' { return New-FormUnitActions $id 'sh' 'bash' 29 }
+        '^F29[wcms]$' { return New-FormUnitActions $id 'sh' 'bash' 29 }
         '^P34w$' { return New-FormUnitActions $id 'py-cmd' 'cmd' 34 }
         '^P34c$' { return New-FormUnitActions $id 'py-cmd' 'cmd' 34 }
         '^P39m$' { return New-FormActions "$id-nohello" 'py-native' 'bash' 'nohello' }
         '^P40s$' { return New-FormActions "$id-main" 'py-msys2' 'bash' 'main' }
-        '^C41[wcm]$' { return New-ClientActions $id }
+        '^C41[wcms]$' { return New-ClientActions $id }
         default { return New-Part2Actions $id 'bash' $id }
     }
 }
@@ -685,7 +757,7 @@ $script:FormPy = '..\..\..\..\fv.serve\examples\form.py'        # from the live 
 function New-FormUnitActions([string]$unit, [string]$kind, [string]$shell, [int]$first) {
     $l = [System.Collections.Generic.List[object]]::new()
     for ($k = 0; $k -lt $script:FormVariants.Count; $k++) {
-        if ($script:SelSteps -notcontains ($first + $k)) { continue }
+        if (-not (Test-LdStep ($first + $k) $unit)) { continue }
         foreach ($x in (New-FormActions "$unit-$($script:FormVariants[$k])" $kind $shell $script:FormVariants[$k])) { $l.Add($x) }
     }
     , $l.ToArray()
@@ -843,7 +915,7 @@ function New-ClientActions([string]$tag) {
     & $add wait-log @{ Path = $log; Pattern = "(?m)^dump`tend"; Timeout = 10; OnTimeout = 'nodump' }
     & $add sleep @{ Ms = 800 }
     & $add shot @{ Name = "step${tag}_start" }
-    $sel = { param($n) $script:SelSteps -contains $n }
+    $sel = { param($n) Test-LdStep $n $tag }
     if (& $sel 41) {
         & $add mark @{ Name = '41' }
         & $add keys @{ Press = @('F10') }
@@ -952,8 +1024,103 @@ function Wait-Until($ctx, [double]$seconds, [scriptblock]$cond) {
     }
 }
 
+# ---- the remote run folder (ssh units): ld_remote.sh over ssh, mirrored into the local one ---------
+# While an ssh tab is open ($script:LdRemote.Active), every read of a run-folder file first
+# refreshes the mirror: one ssh call (about 0.2 s) running `ld_remote.sh dump`, at most every
+# 250 ms; files are only added / overwritten (the screenshots and logs here stay). A step's rm
+# goes to the remote folder with the next dump, which is forced before the next command line is
+# typed. The tab's close does a last dump; the judges then read local files only.
+$script:LdRemote = $null
+$script:LdRemoteProcs = [System.Collections.Generic.List[object]]::new()
+function New-LdRemote([string]$dir) {
+    @{ Dir = $dir; Active = $true; Last = $null; Rm = [System.Collections.Generic.List[string]]::new(); Have = @{}; Calls = 0; Ms = 0; Fails = 0 }
+}
+function Get-RemoteDumpCmd([string]$dir, [string[]]$rm = @()) { (@("bash $script:LdRemoteHelper dump $dir") + @($rm | Where-Object { $_ })) -join ' ' }
+function Get-RemoteKillCmd([string]$dir, [string]$tag, [string]$pattern) { "bash $script:LdRemoteHelper kill $dir $tag '$pattern'" }
+
+function New-LdSshProcess([string]$remoteCmd) {
+    $psi = [System.Diagnostics.ProcessStartInfo]::new($script:LdSshCfg.Exe)
+    foreach ($x in (Get-LdSshArgs -remoteCmd $remoteCmd)) { $psi.ArgumentList.Add($x) }
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+    $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $p.StandardInput.Close()
+    @{ P = $p; Out = $p.StandardOutput.ReadToEndAsync(); Err = $p.StandardError.ReadToEndAsync(); Cmd = $remoteCmd }
+}
+# Invoke-LdSsh CMD [SECS] -> @{ Rc; Out; Err } (a call over its time is stopped: Rc $null)
+function Invoke-LdSsh([string]$remoteCmd, [int]$timeoutSec = 15) {
+    $h = New-LdSshProcess $remoteCmd
+    if (-not $h.P.WaitForExit($timeoutSec * 1000)) { try { $h.P.Kill($true) } catch { }; $h.P.Dispose(); return @{ Rc = $null; Out = ''; Err = "ssh: no answer within $timeoutSec s" } }
+    $h.P.WaitForExit()
+    $r = @{ Rc = $h.P.ExitCode; Out = $h.Out.Result; Err = $h.Err.Result }
+    $h.P.Dispose()
+    $r
+}
+# a background ssh call (step 33's kill): it ends by itself; the run's cleanup waits for it
+function Start-LdSsh([string]$remoteCmd) { $h = New-LdSshProcess $remoteCmd; $script:LdRemoteProcs.Add($h); $h }
+function Stop-LdSshProcs([int]$waitSec = 15) {
+    foreach ($h in @($script:LdRemoteProcs)) {
+        if (-not $h.P.WaitForExit($waitSec * 1000)) { try { $h.P.Kill($true); Write-DLog "WARN background ssh '$($h.Cmd)' stopped" } catch { } }
+        $h.P.Dispose()
+    }
+    $script:LdRemoteProcs.Clear()
+}
+
+# the dump's text -> @{ name = bytes } ($null: incomplete, no END line)
+function ConvertFrom-RemoteDump([string]$text) {
+    $lines = @(($text ?? '') -split "`n" | ForEach-Object { $_.TrimEnd("`r") })
+    if ($lines -contains 'NODIR') { return @{} }
+    if ($lines -notcontains 'END') { return $null }
+    $files = [ordered]@{}
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -match '^F ([A-Za-z0-9._-]+)$' -and $i + 1 -lt $lines.Count) {
+            $name = $Matches[1]; $i++
+            try { $files[$name] = [Convert]::FromBase64String($lines[$i]) } catch { }
+        }
+    }
+    $files
+}
+
+# Update-RemoteMirror [-Force]: one dump (pending rm first), changed files written to the run folder
+function Update-RemoteMirror([switch]$Force) {
+    $m = $script:LdRemote
+    if (-not $m -or -not $m.Active) { return }
+    if (-not $Force -and $m.Last -and $m.Last.ElapsedMilliseconds -lt 250) { return }
+    $rm = @($m.Rm); $m.Rm.Clear()
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $r = Invoke-LdSsh (Get-RemoteDumpCmd $m.Dir $rm) 20
+    $m.Calls++; $m.Ms += $sw.ElapsedMilliseconds
+    $m.Last = [System.Diagnostics.Stopwatch]::StartNew()
+    $files = $r.Rc -eq 0 ? (ConvertFrom-RemoteDump $r.Out) : $null
+    if ($null -eq $files) {
+        $m.Fails++
+        foreach ($n in $rm) { $m.Rm.Add($n) }      # tried again with the next dump
+        if ($m.Fails -le 5 -or $m.Fails % 20 -eq 0) { Write-DLog "WARN remote dump failed (rc $($r.Rc)): $(($r.Err ?? '').Trim())" }
+        return
+    }
+    foreach ($n in $files.Keys) {
+        $b64 = [Convert]::ToBase64String($files[$n])
+        if ($m.Have.ContainsKey($n) -and $m.Have[$n] -eq $b64) { continue }
+        [System.IO.File]::WriteAllBytes((Join-Path $script:RunDir $n), $files[$n])
+        $m.Have[$n] = $b64
+    }
+}
+function Test-InRunDir([string]$path) { $path -and $path.StartsWith($script:RunDir + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase) }
+# a run-folder file exists (the mirror refreshed first while an ssh tab is open)
+function Test-RunFile([string]$path) {
+    if ($script:LdRemote -and $script:LdRemote.Active -and (Test-InRunDir $path)) { Update-RemoteMirror }
+    [System.IO.File]::Exists($path)
+}
+# a step's old evidence removed: here, and (ssh tab) in the remote folder with the next dump
+function Remove-RunFile([string]$path) {
+    Remove-Item -LiteralPath $path -ErrorAction SilentlyContinue
+    $m = $script:LdRemote
+    if ($m -and $m.Active -and (Test-InRunDir $path)) { $n = Split-Path -Leaf $path; $m.Rm.Add($n); [void]$m.Have.Remove($n) }
+}
+
 # a file another process holds open for writing (python's log): read shared; $null when missing
 function Read-Shared([string]$path) {
+    if ($script:LdRemote -and $script:LdRemote.Active -and (Test-InRunDir $path)) { Update-RemoteMirror }
     if (-not [System.IO.File]::Exists($path)) { return $null }
     try {
         $fs = [System.IO.FileStream]::new($path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete)
@@ -1017,7 +1184,7 @@ function Wait-ScreenUp($ctx, [int]$timeoutSec, [double]$min = 0.10, [string]$sto
     $prev = $null; $d = 0.0
     while ($sw.Elapsed.TotalSeconds -lt $timeoutSec) {
         Test-Owner $ctx
-        if ($stop -and [System.IO.File]::Exists($stop)) { return @{ Ok = $false; Stopped = $true; Ms = $sw.ElapsedMilliseconds; Diff = $d } }
+        if ($stop -and (Test-RunFile $stop)) { return @{ Ok = $false; Stopped = $true; Ms = $sw.ElapsedMilliseconds; Diff = $d } }
         $s = Get-ClientShot $ctx.Session.Win.Hwnd
         if ($s) {
             $d = $ctx.Base ? [TcLive.Pix]::Diff($ctx.Base.Bytes, $s.Bytes) : 1.0
@@ -1078,6 +1245,12 @@ function Invoke-Type($ctx, [string]$text, [bool]$enter, [bool]$uni = $false, [bo
         Add-Plan $ctx ("  type '$text'" + ($enter ? ' + Enter' : '') + " -> $([TcAuto.Inj]::Plan.Count - $n0) SendInput batches")
         [TcAuto.Inj]::Plan.Clear()
         return
+    }
+    # (ssh tab) the step's rm reach the remote folder before its command line can write anew
+    if ($cmd -and $script:LdRemote -and $script:LdRemote.Active -and $script:LdRemote.Rm.Count) {
+        Update-RemoteMirror -Force
+        if ($script:LdRemote.Rm.Count) { Update-RemoteMirror -Force }
+        if ($script:LdRemote.Rm.Count) { throw "LD-REMOTE: the remote rm of $($script:LdRemote.Rm -join ', ') failed twice" }
     }
     if ($cmd) { Wait-Quiet $ctx }     # a new command line: the prompt first
     Write-DLog ("type '$text'" + ($enter ? ' + Enter' : ''))
@@ -1236,6 +1409,48 @@ function Invoke-Resize($ctx, $rec, [int]$dc, [int]$dr) {
     $ctx.Cols += $dc; $ctx.Rows += $dr      # until the program reports the new size
 }
 
+# step 33 over ssh, "from another window": a second ssh (in the background) runs ld_remote.sh kill:
+# the one child of the tab's shell matching PATTERN gets `kill PID` (SIGTERM; form.sh traps
+# none), then the script watches its descendants and the shell and writes kill_TAG.txt. Here: wait
+# (<= 8 s) until it says killed / nokill; Wait-RemoteGone reads the rest.
+function Invoke-RemoteKill($ctx, $rec, $a) {
+    $tag = $a.Tag
+    $cmd = Get-RemoteKillCmd (Get-RemoteRunDir $ctx.RunDir) $tag $a.Pattern
+    if (-not $ctx.Live) { Add-Plan $ctx "  stop the client over a second ssh (another window): $cmd (the one child of the tab's shell matching /$($a.Pattern)/, kill PID = SIGTERM; it watches the children end and the shell live on, into kill_$tag.txt)"; return }
+    $f = Get-RunPath "kill_$tag.txt"
+    Remove-RunFile $f
+    Update-RemoteMirror -Force
+    [void](Start-LdSsh $cmd)
+    Write-DLog "[$tag] remote kill: $cmd"
+    $ok = Wait-Until $ctx 8 { Test-FileMatch $f '(?m)^(killed|nokill)' }
+    $t = (Read-Shared $f) ?? ''
+    if ($t -match '(?m)^killed') {
+        $rec.Data.KillAt = [DateTime]::UtcNow
+        [void]$rec.Flags.Add('killed')
+        $cl = ($t -match '(?m)^client (\d+) (.*)$') ? "$($Matches[1]) ($($Matches[2].Trim()))" : '?'
+        $desc = ($t -match '(?m)^desc ?(.*)$') ? @($Matches[1].Trim() -split '\s+' | Where-Object { $_ }) : @()
+        $rec.Data.Desc = @($desc | ForEach-Object { @{ Pid = [int]$_; Name = 'remote'; Start = $null; Cmd = '' } })
+        $rec.Notes.Add("stopped the remote client pid $cl with kill (SIGTERM) from a second ssh; its children: $($desc -join ', ')")
+        Write-DLog "[$tag] remote kill: client $cl, children $($desc -join ' ')"
+    } else {
+        $why = ($t -match '(?m)^nokill (.*)$') ? $Matches[1] : ($ok ? '?' : "no answer in kill_$tag.txt within 8 s")
+        $rec.Notes.Add("kill: $why; nothing stopped"); Write-DLog "[$tag] remote kill: $why"
+    }
+}
+function Wait-RemoteGone($ctx, $rec, $a) {
+    $tag = $a.Tag
+    if (-not $ctx.Live) { Add-Plan $ctx "  wait (<= $($a.Timeout + 6) s) for kill_$tag.txt to tell the children's end (gone MS / lingered) and the shell's life 4 s on"; return }
+    if (-not $rec.Flags.Contains('killed')) { return }
+    $f = Get-RunPath "kill_$tag.txt"
+    $ok = Wait-Until $ctx ($a.Timeout + 6) { Test-FileMatch $f '(?m)^shell ' }
+    $t = (Read-Shared $f) ?? ''
+    if ($t -match '(?m)^gone (\d+)') { $rec.Data.GoneMs = [int]$Matches[1]; $rec.Notes.Add("the children ended within $($Matches[1]) ms of the kill") }
+    if ($t -match '(?m)^lingered (.*)$') { [void]$rec.Flags.Add('lingered'); $rec.Notes.Add("still running $($a.Timeout) s after the kill: $($Matches[1]); stopped by pid (SIGKILL)") }
+    if ($t -match '(?m)^shell alive (\d+)') { $rec.Notes.Add("the window's shell bash $($Matches[1]) still runs 4 s on") }
+    if ($t -match '(?m)^shell gone (\d+)') { [void]$rec.Flags.Add('shellgone'); $rec.Notes.Add("the window's shell ENDED by itself $($Matches[1]) ms after the kill, before any input") }
+    if (-not $ok) { $rec.Notes.Add("kill_$tag.txt incomplete after $($a.Timeout + 6) s") }
+}
+
 function Invoke-LdAction($ctx, $a) {
     $rec = $a.Tag ? $ctx.Rec[$a.Tag] : $null
     if ($a.Op -ne 'reset' -and $a.If -and -not (Test-ActionIf $rec $a.If)) { return }
@@ -1254,6 +1469,8 @@ function Invoke-LdAction($ctx, $a) {
             $rec.Data.Remove("px:$($a.From)"); $rec.Data.Remove("px:$($a.To)")
         }
         'snap' {
+            # (ssh tab) the remote kill takes the one child of the window's shell that matches: no snapshot
+            if ($ctx.Session.Spec.Remote) { if (-not $live) { Add-Plan $ctx "  (remote: the client will be the one child of the tab's shell matching /$($a.Pattern)/)" }; return }
             if (-not $live) { Add-Plan $ctx "  (note the processes matching /$($a.Pattern)/ already running: never touched)"; return }
             $all = @(Get-CimInstance Win32_Process)
             $rec.Data.Pre = @($all | Where-Object { $_.CommandLine -and $_.CommandLine -match $a.Pattern } | ForEach-Object { [int]$_.ProcessId })
@@ -1261,6 +1478,7 @@ function Invoke-LdAction($ctx, $a) {
             $rec.Data.Since = (Get-Date).AddSeconds(-2)
         }
         'kill-client' {
+            if ($ctx.Session.Spec.Remote) { Invoke-RemoteKill $ctx $rec $a; return }
             if (-not $live) { Add-Plan $ctx "  stop the client this step started (/$($a.Pattern)/, the root of its processes, its parent a shell of this run) by its pid; never by image name"; return }
             $all = @(Get-CimInstance Win32_Process)
             $f = Find-StepClientRoot $all $rec $a.Pattern
@@ -1289,12 +1507,12 @@ function Invoke-LdAction($ctx, $a) {
             if (-not $ok) { if ($a.OnTimeout) { [void]$rec.Flags.Add($a.OnTimeout) }; $rec.Notes.Add("the client /$pat/ still ran after $($a.Timeout) s"); Write-DLog "[$($a.Tag)] the client still runs after $($a.Timeout) s" }
         }
         'sleep' { Wait-Ms $ctx $a.Ms }
-        'rm' { if ($live) { Remove-Item -LiteralPath $a.Path -ErrorAction SilentlyContinue } }
+        'rm' { if ($live) { Remove-RunFile $a.Path } }
         'baseline' { if ($live) { $ctx.Base = Get-ClientShot $ctx.Session.Win.Hwnd } else { Add-Plan $ctx '  (screen baseline captured)' } }
         'wait-file' {
             if (-not $live) { Add-Plan $ctx "  wait for $(& $leaf $a.Path)$($a.Pattern ? " matching /$($a.Pattern)/" : '') (<= $($a.Timeout) s$($a.OnTimeout ? ", else flag $($a.OnTimeout)" : ''))"; return }
             $p = $a.Path; $pat = $a.Pattern; $stop = $a.Stop
-            $ok = Wait-Until $ctx $a.Timeout { (Test-FileMatch $p $pat) -or ($stop -and [System.IO.File]::Exists($stop)) }
+            $ok = Wait-Until $ctx $a.Timeout { (Test-FileMatch $p $pat) -or ($stop -and (Test-RunFile $stop)) }
             if ($ok -and -not (Test-FileMatch $p $pat)) {
                 [void]$rec.Flags.Add('ended'); $rec.Notes.Add("$(& $leaf $stop) came before $(& $leaf $p): the program ended at once")
                 Write-DLog "[$($a.Tag)] $(& $leaf $stop) came before $(& $leaf $p)"
@@ -1355,7 +1573,7 @@ function Invoke-LdAction($ctx, $a) {
             $state = @{ M = $null; Stopped = $false }
             $ok = Wait-Until $ctx $a.Timeout {
                 $t = Read-Shared $log; if ($t -and $t -match $pat) { $state.M = $Matches; return $true }
-                if ($stop -and [System.IO.File]::Exists($stop)) { $state.Stopped = $true; return $true }
+                if ($stop -and (Test-RunFile $stop)) { $state.Stopped = $true; return $true }
                 $false
             }
             if ($ok -and $state.Stopped) { $ok = $false; $rec.Notes.Add("$(& $leaf $stop) came before /$pat/: the program ended") }
@@ -1391,6 +1609,7 @@ function Invoke-LdAction($ctx, $a) {
             }
         }
         'wait-gone' {
+            if ($ctx.Session.Spec.Remote) { Wait-RemoteGone $ctx $rec $a; return }
             if (-not $live) { Add-Plan $ctx "  wait until the python's children (fvserve's bash) have ended (<= $($a.Timeout) s; then they are stopped by their recorded pid)"; return }
             $desc = @($rec.Data.Desc)
             if (-not $desc.Count) { return }
@@ -1430,7 +1649,7 @@ function Invoke-LdAction($ctx, $a) {
             $f = "echo_$tag.txt"
             $text = "echo ECHO_OK_$tag > $(Get-TypedPath $a.Shell $f)"
             if (-not $live) { Invoke-Type $ctx $text $true; Add-Plan $ctx "  wait for $f (<= 8 s): the shell reads lines again"; return }
-            Remove-Item -LiteralPath (Get-RunPath $f) -ErrorAction SilentlyContinue
+            Remove-RunFile (Get-RunPath $f)
             Invoke-Type $ctx $text $true $false $true
             $p = Get-RunPath $f
             $ok = Wait-Until $ctx 8 { Test-FileMatch $p "ECHO_OK_$tag" }
@@ -1468,9 +1687,22 @@ function Open-Session($ctx, [string]$name) {
     if (-not $ctx.Live) {
         Add-Plan $ctx "== open $name ($($spec.What)): $($cmd.Exe) $($cmd.Args)"
         Add-Plan $ctx "  window: the one new visible window of class $($spec.Class) (title LD-NONCE); US layout, CapsLock off"
+        if ($spec.Remote) {
+            $rd = Get-RemoteRunDir $ctx.RunDir
+            Add-Plan $ctx "  first: ssh $script:LdVm (no window): test -r $script:LdRemoteHelper && mkdir -p $rd (else the unit fails: vmlab.sh up / sync $script:LdVm)"
+            Add-Plan $ctx "  the evidence files: written in $rd; fetched into the run folder by $($script:LdSshCfg.Exe) $((Get-LdSshArgs -remoteCmd (Get-RemoteDumpCmd $rd)) -join ' ') (at most every 250 ms while a step reads one, forced before a command line after a step's rm, once when the tab closes)"
+        }
         foreach ($line in $setup) { Invoke-Type $ctx $line $true }
         Add-Plan $ctx "  wait for ready_$name.txt (<= 30 s)"
         return
+    }
+    if ($spec.Remote) {
+        # the VM must answer and hold the synced tree before a window opens
+        $rd = Get-RemoteRunDir $ctx.RunDir
+        $chk = Invoke-LdSsh "test -r $script:LdRemoteHelper && mkdir -p $rd && echo LD-OK" 25
+        if ($chk.Out -notmatch 'LD-OK') { $s.Broken = $true; throw "LD-NO-VM: ssh to $script:LdVm gave rc $($chk.Rc) [$(($chk.Err ?? '').Trim())]: bash tools/vmlab/vmlab.sh up $script:LdVm, then sync $script:LdVm" }
+        $script:LdRemote = New-LdRemote $rd
+        Write-DLog "${name}: $script:LdVm answers; remote run folder $rd"
     }
     $before = [TcLive.Wins]::OfClass($spec.Class)
     Write-DLog "=== open ${name}: $($cmd.Exe) $($cmd.Args)"
@@ -1494,7 +1726,7 @@ function Open-Session($ctx, [string]$name) {
         if (-not (Set-TargetLayout $hwnd $ctx.UsHkl)) { throw [TcAuto.AbortException]::new("the window did not switch to the US layout (still $(Format-Hkl (Get-TargetHkl $hwnd)))") }
         Write-DLog "${name}: layout switched to 04090409"
     }
-    Wait-Ms $ctx ($spec.Shell -eq 'bash' ? 2500 : 1200)
+    Wait-Ms $ctx ($spec.Remote ? 4500 : ($spec.Shell -eq 'bash' ? 2500 : 1200))     # ssh: the connection and the remote login first
     if ([TcAuto.W]::LockOn(0x14)) {
         Send-LdBatch (New-KeyBatch @() 'CapsLock'); Start-Sleep -Milliseconds 100
         [TcAuto.Inj]::AllowFrontRecovery = $false
@@ -1521,6 +1753,10 @@ function Close-Session($ctx, [bool]$typeExit = $true) {
     if (-not $ctx.Live) { Add-Plan $ctx "== close $($s.Name): type 'exit 0'$($s.Spec.Inner ? ' (twice)' : ''), then WM_CLOSE if the window stays"; Invoke-Type $ctx 'exit 0' $true; $ctx.Session = $null; return }
     $pending = $null
     try {
+        # (ssh tab) the last dump: every evidence file is local before the judges read them
+        if ($s.Spec.Remote -and $script:LdRemote -and $script:LdRemote.Active) {
+            try { Update-RemoteMirror -Force; Write-DLog "$($s.Name): remote files fetched ($($script:LdRemote.Calls) dumps, $($script:LdRemote.Ms) ms in all, $($script:LdRemote.Fails) failed)" } catch { Write-DLog "WARN $($s.Name): the last remote dump failed: $($_.Exception.Message)" }
+        }
         if (-not $s.Win) { return }
         $h = $s.Win.Hwnd
         $gone = { -not [TcAuto.W]::IsWindow($h) }
@@ -1542,12 +1778,13 @@ function Close-Session($ctx, [bool]$typeExit = $true) {
         [void][TcAuto.W]::PostMessage($h, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
         for ($j = 0; $j -lt 30 -and -not (& $gone); $j++) { Start-Sleep -Milliseconds 200 }
         if (& $gone) { Write-DLog "$($s.Name): window closed"; return }
-        if ($s.Spec.Terminal -ne 'wt') {
+        if ($s.Spec.Terminal -notin 'wt', 'ssh') {
             $p = Get-Process -Id $s.Win.Pid -ErrorAction SilentlyContinue
             if ($p -and $p.ProcessName -in 'mintty', 'conhost', 'OpenConsole') { Stop-Process -Id $p.Id -Force; Write-DLog "$($s.Name): stopped the window's process $($p.ProcessName) $($p.Id)"; return }
         }
         Write-DLog "WARN $($s.Name): the window stays open; no key is sent to it"
     } finally {
+        if ($s.Spec.Remote -and $script:LdRemote) { $script:LdRemote.Active = $false }
         $ctx.Session = $null
         [TcAuto.Inj]::Target = [IntPtr]::Zero
         if ($pending) { throw $pending }
@@ -1806,16 +2043,37 @@ function Get-StepResult($ctx, [int]$n, $err) {
             }
             New-Res $st ($parts -join ' ### ')
         }
-        { $_ -ge 29 -and $_ -le 33 } { Join-Terminals $ctx @('F29w', 'F29c', 'F29m') $script:FormVariants[$n - 29] $err }
+        { $_ -ge 29 -and $_ -le 33 } { Join-Terminals $ctx @('F29w', 'F29c', 'F29m', 'F29s') $script:FormVariants[$n - 29] $err }
         { $_ -ge 34 -and $_ -le 38 } { Join-Terminals $ctx @('P34w', 'P34c') $script:FormVariants[$n - 34] $err }
         39 { Join-Terminals $ctx @('P39m') 'nohello' $err }
         40 { Join-Terminals $ctx @('P40s') 'main' $err }
-        { $_ -ge 41 -and $_ -le 47 } { Join-Terminals $ctx @('C41w', 'C41c', 'C41m') ([string]$n) $err }
+        { $_ -ge 41 -and $_ -le 47 } { Join-Terminals $ctx @('C41w', 'C41c', 'C41m', 'C41s') ([string]$n) $err }
+        48 { Get-SshSummary $ctx $err }
     }
 }
 
 # ---- Part 3's judges ------------------------------------------------------------------------------
 $script:UnitLabel = @{ w = 'WT'; c = 'conhost'; m = 'mintty'; s = 'MSYS2 mintty' }
+$script:UnitLabelById = @{ F29s = 'ssh (WT, Linux bash)'; C41s = 'ssh (WT, Linux bash)' }
+function Get-UnitLabel([string]$u) { $script:UnitLabelById.ContainsKey($u) ? $script:UnitLabelById[$u] : $script:UnitLabel[[string]$u[-1]] }
+
+# step 48: 29-33 and 41-47 on the ssh tab, one part per step (FAIL if one failed, else needs a
+# look if one does)
+function Get-SshSummary($ctx, $err) {
+    $parts = @(); $sts = @()
+    foreach ($n in @(29..33) + @(41..47)) {
+        $u = $n -le 33 ? 'F29s' : 'C41s'
+        $what = $n -le 33 ? $script:FormVariants[$n - 29] : [string]$n
+        $tag = $n -le 33 ? "$u-$what" : $u
+        if (-not $ctx.Rec.Contains($tag) -and -not $ctx.UnitErrors.Contains($u)) { continue }
+        $x = Join-Terminals $ctx @($u) $what $err
+        $sts += $x.Status
+        $parts += "${n}: $($x.Status) ($($x.Seen -replace '^ssh \(WT, Linux bash\): (OK|FAIL|LOOK) \((.*)\)$', '$2'))"
+    }
+    if (-not $parts.Count) { return New-Res 'FAIL' "not run$(& $err 'F29s')$(& $err 'C41s')" }
+    $st = ($sts -contains 'FAIL') ? 'FAIL' : (($sts -contains 'LOOK') ? 'LOOK' : 'OK')
+    New-Res $st ("ssh to $script:LdVm (WT tab): " + ($parts -join ' ### '))
+}
 
 # one row from the units of several terminals (the ones that ran): FAIL if one failed, else needs a
 # look if one does, else OK; the seen text per terminal
@@ -1832,7 +2090,7 @@ function Join-Terminals($ctx, [string[]]$units, [string]$what, $err) {
         # a driver error fails the run it happened in (and the ones never reached), not the runs before it
         if ($ctx.UnitErrors.Contains($u) -and ($u -like 'C41*' -or $ctx.UnitErrTag[$u] -eq $tag) -and $x.Seen -notmatch '\(driver: ') { $x = New-Res 'FAIL' "$($x.Seen)$(& $err $u)" }
         $sts += $x.Status
-        $parts += "$($script:UnitLabel[[string]$u[-1]]): $($x.Status) ($($x.Seen))"
+        $parts += "$(Get-UnitLabel $u): $($x.Status) ($($x.Seen))"
     }
     if (-not $parts.Count) { return New-Res 'FAIL' 'not run' }
     $st = ($sts -contains 'FAIL') ? 'FAIL' : (($sts -contains 'LOOK') ? 'LOOK' : 'OK')
@@ -2076,6 +2334,7 @@ function Invoke-LdMain {
             , @('lock keys', { [TcAuto.Inj]::RestoreLocks() })
             , @('driver log', { Sync-InjLog })
             , @('close the window', { if ($ctx.Session) { Close-Session $ctx $false } })
+            , @('background ssh calls', { Stop-LdSshProcs 15 })
             , @('keyboard layout', { $script:LayoutOk = Restore-Layout ([TcAuto.Inj]::OriginalHkl) })
             , @('stop injecting', { [TcAuto.Inj]::Live = $false; [TcAuto.Inj]::Target = [IntPtr]::Zero })
             , @('clipboard', { if ($clipSaved) { if ($null -ne $clip -and $clip -ne '') { Set-Clipboard -Value $clip } else { Set-Clipboard -Value '' } } })

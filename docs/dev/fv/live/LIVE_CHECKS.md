@@ -226,16 +226,18 @@ with `cat kcl/docs/dev/fv/live/l5_events.log` (TABs between the fields; `\-` is 
 
 Repeat 41-47 in **conhost** (via `C:\bin\Git\bin\bash.exe`) and in **mintty**.
 
-48. (Optional) 29-33 and 41-47 on a Linux terminal over ssh.
+48. (Optional) 29-33 and 41-47 on a Linux terminal over ssh. (`livedrive.ps1 -Terminals ssh`
+    drives it against the lab VM: "Automatic run" below.)
 
 ---
 
 ## Automatic run
 
-`livedrive.ps1` (next to this file) drives steps 1-27 and 29-47 itself. It types with SendInput
+`livedrive.ps1` (next to this file) drives steps 1-27 and 29-48 itself. It types with SendInput
 through autodrive's guarded wrapper (`tools/termcheck/autodrive.ps1`, dot-sourced), clicks the
 computed cells, takes screenshots and judges each step from the files the typed lines write.
-Steps 28 and 48 are always SKIP. Run it from the repo root in pwsh 7:
+Step 28 is always SKIP; step 48 runs only with `-Terminals ssh` (below). Run it from the repo
+root in pwsh 7:
 
 ```
 pwsh -File kcl\docs\dev\fv\live\livedrive.ps1                          # dry run (default): the plan, no window, no input
@@ -243,6 +245,7 @@ pwsh -File kcl\docs\dev\fv\live\livedrive.ps1 -Live -Steps 1-10 -Terminals wt -M
 pwsh -File kcl\docs\dev\fv\live\livedrive.ps1 -Live -Steps 27 -Terminals conhost -Term xterm-256color
 pwsh -File kcl\docs\dev\fv\live\livedrive.ps1 -Live -Steps 41-47 -Terminals mintty -MaxMinutes 6
 pwsh -File kcl\docs\dev\fv\live\livedrive.ps1 -Live -Steps 40 -Terminals msys2 -MaxMinutes 4
+pwsh -File kcl\docs\dev\fv\live\livedrive.ps1 -Live -Steps 29-33,41-47 -Terminals ssh -MaxMinutes 5   # step 48
 pwsh -File kcl\docs\dev\fv\live\livedrive.ps1 -Restore kcl\docs\dev\fv\live\runs\STAMP   # after a crash
 pwsh -NoProfile -File kcl\docs\dev\fv\live\livedrive.Tests.ps1         # tests of the pure parts
 ```
@@ -251,6 +254,20 @@ pwsh -NoProfile -File kcl\docs\dev\fv\live\livedrive.Tests.ps1         # tests o
   `wt,conhost,mintty,msys2` (msys2 = MSYS2's own mintty, step 40 only; it needs
   `C:\bin\msys64\usr\bin\python3.exe`); steps whose window is left out are SKIP. `-MaxMinutes`
   caps the run (default 20; short runs per part are better).
+* `-Terminals ssh` (not in the default list) is step 48: steps 29-33 (unit `F29s`) and 41-47
+  (`C41s`) in a Windows Terminal tab that runs the ssh `tools/vmlab/vmlab.sh` uses (Windows'
+  OpenSSH, `-t`, the lab key and known-hosts file, `BatchMode=yes`) to the lab VM `kb-ubuntu`.
+  It needs the VM up and the working tree synced first:
+  `bash tools/vmlab/vmlab.sh up kb-ubuntu` and `bash tools/vmlab/vmlab.sh sync kb-ubuntu`
+  (`down kb-ubuntu` afterwards). Before the tab opens, one ssh call checks that the VM answers
+  and has the tree; otherwise the units fail with `LD-NO-VM`. The remote shell (bash in
+  `~/kbool`, TERM as Windows' ssh sends it from WT: `xterm-256color`) writes the evidence into
+  `~/ldrun/STAMP`. `ld_remote.sh` (next to this file, run over separate ssh calls) copies the
+  files into the local run folder. That happens while a step waits on a file (at most every
+  250 ms, about 0.2 s a call) and once when the tab closes. Step 31's resize reaches the remote
+  pty through ssh. Step 33's "other window" is a second ssh that sends `kill PID` (SIGTERM) to
+  the one child of the tab's shell matching `form\.sh`, then watches its children end and the
+  shell live on. `-Steps 48 -Terminals ssh` runs both units and sums them up in row 48.
 * The key allow-list has no Alt and no function key. Only Part 3's client units (41-47, one per
   terminal) widen it for their own run: Left Alt (with H or X only), F2 and F10; after F10 / Alt
   the window's menu mode is checked and left with Esc. Steps 1-40 send neither.
