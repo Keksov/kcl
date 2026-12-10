@@ -18,6 +18,10 @@
 # set, exported, unset, a rejected LC_TIME exported (the cache key sees each).
 # Each child also checks LC_ALL's declaration and exported value (declare -p,
 # printenv) after the body: the same as before the unit loaded (LS=ok).
+# The probe a row wants is the child shell's own, taken before the unit
+# loads (sent back on the LS line): PROBE in the table is what glibc,
+# Git-bash and Cygwin give; musl accepts any locale name (UTF-8) and macOS
+# may too, so there a "rejected" name leaves the shell in UTF-8.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../../../ktests/ktest.sh"
@@ -48,11 +52,11 @@ child() {
     env -u LC_ALL -u LC_CTYPE -u LANG -u LC_MESSAGES "${envs[@]}" "$BASH" -c "{ :
 $2
 } 2>/dev/null
-__ls0=\"\$(declare -p LC_ALL 2>/dev/null)|\$(printenv LC_ALL || :)\"
+__pp=\$'\xd0\xb6'; __p0=\${#__pp}; __ls0=\"\$(declare -p LC_ALL 2>/dev/null)|\$(printenv LC_ALL || :)\"
 export KBOOL_IMAGE=off
 source '$UNIT'
 source '$TMP/${BODY:-body}.sh'
-__ls1=\"\$(declare -p LC_ALL 2>/dev/null)|\$(printenv LC_ALL || :)\"; if [[ \$__ls1 == \"\$__ls0\" ]]; then echo LS=ok; else echo \"LS=[\$__ls1] was [\$__ls0]\"; fi" 2>&1
+__ls1=\"\$(declare -p LC_ALL 2>/dev/null)|\$(printenv LC_ALL || :)\"; if [[ \$__ls1 == \"\$__ls0\" ]]; then echo LS=ok/\$__p0; else echo \"LS=[\$__ls1] was [\$__ls0]/\$__p0\"; fi" 2>&1
 }
 
 ref=$(child 'LANG=C.UTF-8' '')
@@ -71,7 +75,7 @@ for cfg in "LANG=C.UTF-8||1" "LANG=C||2" "LC_ALL=C||2" "LC_ALL=C.UTF-8||1" \
     "LANG=C.UTF-8|LC_ALL=$no; shopt -s nocasematch|1" "LANG=C|readonly LC_ALL=C|2"; do
     IFS='|' read -r env setup pr <<< "$cfg"
     out=$(child "$env" "$setup")
-    ls=${out##*$'\n'LS=} out=${out%$'\n'LS=*}
+    ls=${out##*$'\n'LS=} out=${out%$'\n'LS=*}; p0=${ls##*/} ls=${ls%/*}; if [[ $p0 == [12] ]]; then pr=$p0; fi
     k=${out##*K=} e=${out%K=*}
     printf -v kw '%*s' "${#refk}" ''; kw=${kw// /$pr}
     kt_test_start "env [$env] setup [$setup]: the fields of the reference, the probe stays $pr after every call, nothing on stderr"
@@ -102,8 +106,8 @@ d; d
 printf '%s\nK=%s\n' "$o" "$k"
 EOF
 out=$(BODY=body2 child 'LC_CTYPE=C.UTF-8' '')
-ls=${out##*$'\n'LS=} out=${out%$'\n'LS=*}
-printf -v kw '%19s' ''; kw=${kw// /1}
+ls=${out##*$'\n'LS=} out=${out%$'\n'LS=*}; p0=${ls##*/} ls=${ls%/*}; if [[ $p0 == [12] ]]; then pr=$p0; fi
+printf -v kw '%19s' ''; kw=${kw// /$pr}
 printf -v ew '%9s' ''; ew=${ew// /down,9 up,159 }
 kt_test_start "LC_CTYPE=C.UTF-8 only, LC_MESSAGES set, exported, unset, LC_TIME exported (rejected names): the probe stays 1 after every call, the fields right, nothing on stderr, LC_ALL kept"
 if [[ $out == *setlocale* || $out == *warning* ]]; then kt_test_fail "a message: [${out//$'\n'/ ; }]"
