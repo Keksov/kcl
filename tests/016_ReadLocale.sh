@@ -97,6 +97,7 @@ declare -A ALLOW=(
     ['math/math.sh math._fe_sweep']="find's paths of math's own .math_fe_*.awk temp files (ASCII names)"
     ['tdictionary/tdictionary.sh TObjectDictionary.Create']="IFS split of the caller's short option list (ASCII words)"
     ['tfile/tfile.sh tfile.fileAttributesToInteger']="IFS split of an attribute list (ASCII names)"
+    ['thttpserver/thttpmessage.sh ths._cbody']="the read is the text of a child started as env LC_ALL=C bash -c (C; a readonly multibyte LC_ALL only)"
     ['thttpserver/thttpmessage.sh ths._readLine']="its only caller, THttpRequest.ReadFrom, pins local LC_ALL=C (a readonly LC_ALL: ReadFrom's PINOK reason)"
     ['thttpserver/thttpserver.sh TNetcatTransport._newFifo']="mkfifo's one-line error message"
     ['thttpserver/thttpserver.sh TNetcatTransport._state']="nc's stderr file, nc run under LC_ALL=C (ASCII messages)"
@@ -156,7 +157,7 @@ declare -A PINOK=(
     ['fv.serve/fv.serve.sh fv.serve._readb']="RA-1: a readonly LC_ALL reads in its own locale (C: bytes; UTF-8: the bash limits, fv.serve README 'A readonly LC_ALL')"
     ['fv.video/fv.video.sh fv.video._drain1']="the bytes read are dropped (only rc and time count)"
     ['fv.video/fv.video.sh fv.video._watchdog']="one byte is read only to see that input came (its value is dropped)"
-    ['thttpserver/thttpmessage.sh THttpRequest.ReadFrom']="a readonly LC_ALL parses in its own locale (thttpserver README 'A readonly LC_ALL': C the same; UTF-8: caps in characters, a non-ASCII body ends in 408)"
+    ['thttpserver/thttpmessage.sh THttpRequest.ReadFrom']="a readonly LC_ALL parses in its own locale (thttpserver README 'A readonly LC_ALL': C the same; UTF-8: line caps in characters; the body is read by a C child, ths._cbody, and only without a usable $BASH in the caller's locale)"
     ['thttpserver/thttpserver.sh TNetcatTransport.Accept']="as ReadFrom: the request line's cap counts characters under a readonly UTF-8 LC_ALL, its bytes are the same"
     ['thttpserver/thttpserver.sh TNetcatTransport._closeSlot']="the drained bytes are dropped (only rc counts)"
 )

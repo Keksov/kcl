@@ -28,8 +28,14 @@ for a caller whose `LC_ALL` is not readonly. Plan and decision table:
 * **thttpserver**: responses are the same bytes in any locale —
   `Content-Length` / `GetContentLength` count bytes through a `printf` width
   (`ths._bytes`), the `Date` header is built from English day and month
-  tables, nc runs under `env LC_ALL=C`. Requests are parsed in the caller's
-  locale (README §7, limits).
+  tables, nc runs under `env LC_ALL=C`. The request line and the headers are
+  read in the caller's locale (the line caps count characters); a request
+  **body** is read by a child that runs in C (`exec env LC_ALL=C bash -c`),
+  so a UTF-8 body (`curl -d 'имя=Ж'`) is read whole and answered instead of
+  ending in a 408. Cost: one fork and two execs per request with a body,
+  only under a readonly multibyte `LC_ALL` (the one exception to
+  `ServeOne`'s fork-free rule, counted by test 008); an unusable `$BASH`
+  falls back to the caller's locale (README §7).
 * **tutil**: the CR filter's sed and its `-u` probe run as `env LC_ALL=C sed`.
 * **TArray**: the byte mode (str) sorts and searches with the test builtin's
   `[ a \< b ]` (strcmp in every locale; posix mode, where bash 5.3 collates,

@@ -160,7 +160,8 @@ non-token name, obs-fold, a control character in a value, a second `Host` in
 any case and with any value — RFC 9112 §3.2 — 400) → HTTP/1.1 without `Host`
 (400) → `Transfer-Encoding` (501) → `Content-Length` (non-numeric
 or two different values 400, above MAXBODY 413 — the body is not read) → the
-body (a NUL → 400 at once; short at the deadline 408, at EOF `gone`). Every
+body (a NUL → 400 at once; short at the deadline 408, at EOF `gone`; under a
+readonly multibyte `LC_ALL` read by a child that runs in C, §7). Every
 `read` gets the time left to the deadline; a spent deadline is 408 without a
 `read`. Bare LF is accepted as a line end; an empty line BEFORE the request
 line (a bare LF or a CRLF) is a 400 — there is no RFC 9112 §2.2 leading-CRLF
@@ -712,12 +713,29 @@ into `ServeOne` (so it fires under `App.Run` too), and made the application's
   (`ths._bytes`, a `printf` width, no fork), the `Date` header is the
   English IMF-fixdate (the day and month names come from a table, not
   from `%a`/`%b`), nc runs under `env LC_ALL=C`, and route parameters
-  decode to the same bytes. The **request** side is parsed in the
-  caller's locale: under a readonly C/POSIX nothing changes; under a
-  readonly UTF-8 locale an ASCII request is served as usual, but
-  `Content-Length` meets a character count, so a body with non-ASCII
-  bytes does not complete (the connection ends `gone` or as a 408), and
-  the line and header caps count characters, not bytes.
+  decode to the same bytes. The **request** side: the request line and
+  the headers are read by the caller's bash in the caller's locale — under
+  a readonly C/POSIX nothing changes; under a readonly UTF-8 locale an
+  ASCII request is parsed as usual, but the 8192-byte line caps and the
+  line read count characters (lenient: a line of 8192 characters passes,
+  never a wrong parse of an ASCII line) — and the **body** (a request with
+  `Content-Length` > 0) is read by a child that runs in C
+  (`ths._cbody`), so a UTF-8 body of `Content-Length` bytes is read whole
+  and answered, the same `Content`, the same 400 for a NUL, 408 at the
+  deadline, `gone` at EOF as an `LC_ALL=C` caller gets. The cost: **one
+  fork and two execs (env, then bash) per request with a body, only
+  under a readonly multibyte `LC_ALL`** — the one exception to
+  `ServeOne`'s fork-free rule (`tests/008_Contract.sh` row (e) counts it:
+  0 forks for a non-readonly caller and for a readonly C/POSIX one, 1
+  here; about 50 ms on Windows, a few ms on Linux). The child gets the
+  absolute deadline and measures the rest itself, reads exactly
+  `Content-Length` bytes (a pipelined request after them stays for the
+  parent), and answers with one tag (`B` + the body + a `.` sentinel, or
+  `T` deadline, `E` EOF / read error, `N` NUL); no tag means no child
+  could run — an unset or unusable `$BASH`, no `env` on `PATH`, an `env`
+  without `-u` — and the body is then read in the caller's locale as
+  before: an ASCII body is fine, a body with non-ASCII bytes ends `gone`
+  or as a 408 (no message either way).
 * **A readonly `TZ`** is not handled: the `Date` header is made under a
   `TZ=UTC0` prefix, which over a readonly `TZ` prints "readonly variable"
   and ends a `set -e` caller (as before this change).
@@ -817,10 +835,10 @@ the Linux lab VMs they run on socat (L2.7-N2). Case by case:
 | `005_Lifecycle.sh` | 17 | what a Serve leaves (fds, traps, children, temp dir, instances), port release, TERM with a held connection, TERM while idle, the listening-only Shutdown | netcat/socat |
 | `006_Application.sh` | 40 | options, ServerClass, routes before Initialize, the DoRun mapping, OnAcceptIdle under Run, Stopping, Terminate, TERM and SIGPIPE on the app path, fact 22, Destroy, fork-free DoRun; sockets: `--port=N`, `/quit`, fact 10, TAuthServer 401/200, TERM | replay + netcat/socat |
 | `007_Hostile.sh` | 23 | response splitting at every field, hostile params/headers/queries, every parser status over `/dev/tcp`, slowloris, oversize, two `Host` headers and a leading bare LF on the wire | replay + netcat/socat |
-| `008_Contract.sh` | 143 | source integrity, the scope of every file, the transport's mechanism, C8/C9/C11, `set -eu` children, one debug line per rc 1/2 path, fork-free ServeOne; the backend detection (L2.7-N1/N2: every precedence rule and WHY), TSocatTransport's argv and `_state` on recorded socat lines, the mechanism over a fake socat, the server factory | replay + fake nc/socat |
+| `008_Contract.sh` | 149 | source integrity, the scope of every file, the transport's mechanism, C8/C9/C11, `set -eu` children, one debug line per rc 1/2 path, fork-free ServeOne (one named exception: a body under a readonly multibyte `LC_ALL`, one fork); the backend detection (L2.7-N1/N2: every precedence rule and WHY), TSocatTransport's argv and `_state` on recorded socat lines, the mechanism over a fake socat, the server factory | replay + fake nc/socat |
 | `009_Demo.sh` | 14 | both examples as a user runs them: every route kind, the store, HEAD/404/405, the token, `/quit`, the refused command line, no nc | netcat/socat |
 | `010_Bench.sh` | 4 | the loose relative gate on the replay path (§11) | replay |
-| `011_ReadonlyLocale.sh` | 15 | a readonly `LC_ALL` under `set -e` + `inherit_errexit`: the message units against the `LC_ALL=C` reference (C, POSIX, C.UTF-8, ru_RU), `ReadFrom` of a UTF-8 body under readonly C and C.UTF-8, a socket server serving three routes (byte `Content-Length`, the English `Date`, decoded params, the access log) | replay + netcat/socat |
+| `011_ReadonlyLocale.sh` | 24 | a readonly `LC_ALL` under `set -e` + `inherit_errexit`: the message units against the `LC_ALL=C` reference (C, POSIX, C.UTF-8, ru_RU), `ReadFrom` of 13 body shapes, the 408 deadline, a pipelined request and a FIFO under readonly C.UTF-8 and ru_RU.UTF-8 (each equal to an `LC_ALL=C` caller) and with an unusable `$BASH`, a socket server serving four requests (byte `Content-Length`, the English `Date`, decoded params, a UTF-8 POST body echoed whole, the access log) | replay + netcat/socat |
 
 **The socket rules** (PLAN §4): the server is a child bash under `timeout 180`
 with its output in files; it ends on its own through MaxRequests or an

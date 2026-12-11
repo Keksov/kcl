@@ -38,6 +38,10 @@
 #                     the successful paths silent either way.
 #   fork-free         THttpServer.ServeOne over TReplayTransport: BASHPID,
 #                     PATH='', the stored request-path bodies, a DEBUG canary.
+#                     The one exception (README "A readonly LC_ALL"): under a
+#                     readonly LC_ALL with a multibyte locale a request BODY is
+#                     read by a child that runs in C — exactly one fork per
+#                     request with a body, counted by row (e).
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 KTESTS_LIB_DIR="$SCRIPT_DIR/../../../ktests"
@@ -726,6 +730,46 @@ trap - DEBUG; set +T
 ctlseen=0; [[ -e "$CANARY" ]] && ctlseen=1
 rm -f "$CANARY"
 if [[ $prc -eq 0 && $seen -eq 0 && $ctlseen -eq 1 ]]; then kt_test_pass "ServeOne: no subshell; control: detected"; else kt_test_fail "rc=$prc seen=$seen control=$ctlseen"; fi
+
+# (e) the ONE exception of the fork-free rule: a readonly LC_ALL whose locale is
+# multibyte reads a request body in a child that runs in C (ths._cbody; README
+# "A readonly LC_ALL"). Children count the distinct subshell pids a DEBUG trap
+# sees during one ServeOne of the replay POST above.
+cat > "$TMP/ffro.sh" <<'EOS'
+export KBOOL_IMAGE=off
+source "$UNIT"
+ffh() { $2.Write ok; }
+THttpRouter.new FR
+FR.RegisterRoute /ff POST ffh
+THttpServer.new FS
+FS.Router = FR
+TReplayTransport.new FT
+FT.AddRequestFile "$REQ"
+FS.Transport = FT
+: > "$CNT"
+set -T
+trap 'if (( BASH_SUBSHELL > 0 )); then printf "%s\n" "$BASHPID" >> "$CNT"; fi' DEBUG
+FS.ServeOne; rc=$?
+trap - DEBUG; set +T
+echo "rc=$rc st=$RESULT"
+EOS
+ffro_count() { # SETUP — the number of distinct subshell pids during ServeOne, and the status
+    local out n
+    out="$(env UNIT="$UNIT" REQ="$TMP/ff.req" CNT="$TMP/ffro.cnt" "$BASH" -c "unset LC_ALL LC_CTYPE LC_TIME LANG; $1; source '$TMP/ffro.sh'" 2>&1)" || :
+    n=0
+    if [[ -s "$TMP/ffro.cnt" ]]; then n="$(sort -u "$TMP/ffro.cnt" | wc -l)"; n="${n//[!0-9]/}"; fi
+    echo "$n ${out##*$'\n'}"
+}
+kt_test_start "(e) a body request: 0 forks for a non-readonly caller and a readonly C caller, exactly 1 (the C child of the body) for a readonly C.UTF-8 caller"
+if [[ -n "$("$BASH" -c 'LC_ALL=C.UTF-8; :' 2>&1)" ]]; then
+    kt_test_pass "SKIP: setlocale refuses C.UTF-8 here"
+else
+    f0="$(ffro_count 'export LC_ALL=C.UTF-8')"
+    f1="$(ffro_count 'readonly LC_ALL=C')"
+    f2="$(ffro_count 'readonly LC_ALL=C.UTF-8')"
+    if [[ "$f0" == '0 rc=0 st=200' && "$f1" == '0 rc=0 st=200' && "$f2" == '1 rc=0 st=200' ]]; then kt_test_pass "non-readonly: [$f0] readonly C: [$f1] readonly C.UTF-8: [$f2]"
+    else kt_test_fail "non-readonly: [$f0] readonly C: [$f1] readonly C.UTF-8: [$f2]"; fi
+fi
 FS.delete; FR.delete
 
 # ===========================================================================

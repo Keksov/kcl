@@ -236,6 +236,10 @@ work needs a locale-free form there:
   turns posix off for itself with `local -; set +o posix` (tarray,
   `string.compareTo`);
 - printf's field width counts bytes in every locale (`ths._bytes`);
+- a byte read of a stream needs a child that runs in C:
+  `$(exec env LC_ALL=C "$BASH" -c '… read -n N -u 0 …' _ N <&FD)` reads exactly
+  N bytes of the caller's fd (one fork, two execs; thttpserver's request body,
+  only when the caller's `LC_ALL` is readonly and multibyte);
 - otherwise the unit runs in the caller's locale, and its README says what
   differs.
 

@@ -163,6 +163,48 @@ ths._bytes() {
     done
 }
 
+# ths._cbody FD DEADLINE_US LEN — the request BODY of LEN bytes (LEN > 0) into
+# the caller's __ths_cb, read by a child that runs in C. Only for a READONLY
+# LC_ALL whose locale is multibyte (ReadFrom checks the guard first): there
+# `read -n LEN` would count characters and wait for bytes that never come (a
+# 408), and nothing may assign LC_ALL. The child is `exec env LC_ALL=C bash
+# -c …` (ONE fork, two execs) over a copy of FD: it reads exactly LEN bytes,
+# so the parent's FD stands right after the body (a pipelined request is
+# still there). The child gets the ABSOLUTE deadline and measures the rest
+# itself (the fork and exec time is inside the deadline). Protocol: the
+# child's stdout is ONE tag, then for B the body and a "." (a command
+# substitution drops trailing LFs; the sentinel keeps them) — B the body ·
+# T deadline / timeout · E EOF or a read error · N a NUL in the body (a short
+# chunk with rc 0, exactly the C path's test); its exit status is 0 whenever
+# a tag was printed. rc 0 body in __ths_cb · 1 no child ran (no usable
+# $BASH, env or exec failed, unexpected output): nothing was read and the
+# caller reads as it does in the caller's locale · 4 T · 5 E · 6 N. A
+# single-byte locale (C, POSIX: the probe é is 2 bytes) is rc 1 at once —
+# `read -n` counts bytes there.
+ths._cbody() {
+    local __ths_co="" __ths_pe=$'\303\251'
+    __ths_cb=""
+    if (( ${#__ths_pe} == 2 )) || [[ -z ${BASH:-} || ! -x ${BASH:-} ]]; then
+        return 1
+    fi
+    __ths_co=$(exec env -u BASH_ENV LC_ALL=C "$BASH" -c 'u=$(( $2 - ${EPOCHREALTIME//[!0-9]/} ))
+if (( u <= 0 )); then printf T; exit 0; fi
+printf -v l "%d.%06d" $(( u / 1000000 )) $(( u % 1000000 ))
+x=; r=0
+IFS= read -r -d "" -n "$1" -t "$l" -u 0 x 2>/dev/null || r=$?
+if (( r > 128 )); then printf T
+elif (( r != 0 )); then printf E
+elif (( ${#x} < $1 )); then printf N
+else printf "B%s." "$x"; fi' _ "$3" "$2" <&$1 2>/dev/null) || return 1
+    case "$__ths_co" in
+        B*) __ths_cb="${__ths_co#B}"; __ths_cb="${__ths_cb%.}"; return 0 ;;
+        T) return 4 ;;
+        E) return 5 ;;
+        N) return 6 ;;
+    esac
+    return 1
+}
+
 # ths._readLine FD DEADLINE_US — one line into the caller's __ths_line, one
 # trailing CR stripped (bare LF accepted). rc 0 a line · 3 longer than 8192
 # bytes · 4 deadline / timeout · 5 EOF (nothing, or a partial line).
@@ -438,7 +480,8 @@ THttpRequest.SetRouteParam() {
 # Content-Length values → 400); then HTTP/1.1 without Host → 400,
 # Transfer-Encoding → 501, a Content-Length that is not plain digits within
 # int64 → 400, above MAXBODY → 413 (the body is not read); the body in a
-# `read -d '' -n` loop — a NUL is 400 at once.
+# `read -d '' -n` loop — a NUL is 400 at once (under a readonly multibyte
+# LC_ALL: read by a child that runs in C, ths._cbody).
 THttpRequest.ReadFrom() {
     local __ths_fd="${1:-}" __ths_dl="${2:-}" __ths_max="${3:-}" __ths_cons="${6:-0}"
     if ! kk.isInt "$__ths_fd" __ths_fd || (( __ths_fd < 0 )) \
@@ -449,13 +492,15 @@ THttpRequest.ReadFrom() {
         kk._return ""
         return 2
     fi
-    # (a readonly LC_ALL: no pin; the parse runs in that locale — README,
+    # (a readonly LC_ALL: no pin; the request line and the headers are read in
+    # that locale, the body in a C child when it is multibyte — README,
     # "A readonly LC_ALL")
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
     local __ths_line="" __ths_r=0 __ths_left="" __ths_st=0
     local __ths_m __ths_t __ths_v __ths_rest __ths_sp
     local __ths_n=0 __ths_name __ths_val __ths_ln __ths_len=0
     local __ths_got=0 __ths_need __ths_chunk __ths_body=""
+    local __ths_cb
     local __ths_qs __ths_part __ths_k __ths_dec
     local -n __ths_h="${__inst__}_hdr" __ths_hn="${__inst__}_hdrn" __ths_q="${__inst__}_qf"
 
@@ -603,6 +648,28 @@ THttpRequest.ReadFrom() {
     fi
 
     # ---- the body -------------------------------------------------------------
+    # A readonly LC_ALL whose locale is multibyte: `read -n` would count
+    # characters, so the body is read by a child that runs in C (ths._cbody,
+    # one fork; README "A readonly LC_ALL"). The same answers as the loop
+    # below: 408 at the deadline, 'gone' at EOF, 400 for a NUL. rc 1 (no
+    # child could run): the loop reads in the caller's locale, as before.
+    if (( __ths_len > 0 )) && [[ ${LC_ALL[@]@a} == *r* ]]; then
+        __ths_r=0
+        ths._cbody "$__ths_fd" "$__ths_dl" "$__ths_len" || __ths_r=$?
+        if (( __ths_r == 0 )); then
+            __ths_body="$__ths_cb"
+            __ths_got="$__ths_len"
+        elif (( __ths_r == 4 )); then
+            kk._return 408
+            return 0
+        elif (( __ths_r == 5 )); then
+            kk._return gone
+            return 0
+        elif (( __ths_r == 6 )); then
+            kk._return 400
+            return 0
+        fi
+    fi
     # `read -d '' -n NEED` stops at NEED bytes or at a NUL: a short chunk with
     # rc 0 IS a NUL (400 at once — `read -N` would drop it and wait for a byte
     # that never comes, PLAN C18).
