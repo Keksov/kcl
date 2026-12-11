@@ -51,6 +51,8 @@ kk.unit fv.serve || return $__kk_unit_rc
 # and the verb dispatch (restored after).
 
 kk.uses fv.dlg || return
+# lazy image: the classes every session loads, hello and quit alone too (kklass LAZY_PLAN §7.3)
+kk.lazy --eager TServeApp TDesktop TBackground || return
 
 # ---- state ----------------------------------------------------------------------
 # PROTO      the protocol major (§1.4)

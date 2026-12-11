@@ -8,6 +8,26 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### Lazy classes in fv.dlg's and fv.serve's images (2026-12-11)
+
+kkore's lazy images (`KBOOL_IMAGE_LAZY=on`, format v2; still off by default)
+evaluate a class at its first use. kklass `docs/dev/LAZY_PLAN.md` stage L2.
+
+* **fv.dlg**: `kk.lazy --eager TApplication TDesktop TBackground`, the app
+  base every dialog and every fv.serve session loads (measured per widget
+  kind; TDlgApp is left out because fv.serve's image includes fv.dlg and
+  never uses it). A msgbox through a v2 image evaluates 6 classes, a menu 9.
+  With `KBOOL_IMAGE_LAZY=off` or without an image the line only records.
+* **fv.serve**: `kk.lazy --eager TServeApp TDesktop TBackground`: the seven
+  classes a `hello` needs are loaded at the start, the other 27 at first use.
+* **Tests**: fv.dlg `021_LazyImage.sh` and fv.serve `016_LazyImage.sh` (one
+  harness, `fv.dlg/tests/lazyimg_lib.sh`) run every widget kind, every `dlg`
+  kind and the builder's views from a v2 image and from a v1 image and
+  require the same status, output, stderr and frames, byte for byte. They
+  also check the eager set, and callers under `set -e`, `set -u` and a
+  readonly `LC_ALL=C`. fv.dlg `013_Image.sh` runs its image rows under both
+  settings.
+
 ### A readonly LC_ALL under set -e (2026-12-11)
 
 A caller may make `LC_ALL` readonly. Assigning to it then is not a quiet

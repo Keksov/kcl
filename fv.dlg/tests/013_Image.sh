@@ -16,13 +16,17 @@
 #     no-terminal default answers, headless widgets with keys, an error;
 #   * no writer outlives the file (the EXIT trap kills a leftover writer
 #     group and fails the file).
+# Every row but the first runs twice, with KBOOL_IMAGE_LAZY=off
+# (image format v1) and on (format v2, lazy classes: kkore README "Lazy
+# classes"; kklass docs/dev LAZY_PLAN stage L2), each in a folder of its own
+# ($TMP/img/off, $TMP/img/on); 021_LazyImage.sh compares the two.
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fvdlg_testlib.sh"
 fvdl_init "$(basename "$0" .sh)" "$@"
 TMP=$FVW_TMP
 ROOT="$(cd "$FVDL_TESTS_DIR/../../.." && pwd)"
 CMD=$ROOT/bin/fvdlg
-D=$TMP/img
+DROOT=$TMP/img
 export FV_TTY=$TMP/none/tty
 kt_test_start "fvdl_init exports KBOOL_IMAGE=off (every other fv.dlg test file runs bin/fvdlg without images or writers)"
 if [[ ${KBOOL_IMAGE-} == off && ${KBOOL_IMAGE@a} == *x* ]]; then kt_test_pass ok; else kt_test_fail "KBOOL_IMAGE=[${KBOOL_IMAGE-unset}] attrs=[${KBOOL_IMAGE@a}]"; fi
@@ -32,7 +36,8 @@ printf '\033[B\r' > "$TMP/down.keys"
 printf 'xy\r' > "$TMP/xy.keys"
 # the children's image settings: on, the test's folder, the default check
 # mode, no debug (VERBOSE_KKLASS is keyed: one key for every call here)
-IENV=(-u KBOOL_IMAGE -u KBOOL_IMAGE_CHECK -u KBOOL_IMAGE_CHAIN -u VERBOSE_KKLASS -u KBOOL_CONFIG "KBOOL_IMAGE_DIR=$D")
+# (set per setting by img_rows: D, IENV's folder and KBOOL_IMAGE_LAZY)
+D='' IENV=()
 
 # run img|off [ENV=V...] -- ARG... : bin/fvdlg in a child; R_RC, R_OUT, R_ERR, R_US
 run() {
@@ -123,7 +128,7 @@ bg_procs() {
             [[ ${d#/proc/} != "$BASHPID" && -r $d/cmdline ]] || continue
             a=()
             { mapfile -t -d '' a < "$d/cmdline"; } 2>/dev/null || continue
-            [[ " ${a[*]} " == *"$BG_PAT"*"$D/"* ]] && BG_PROCS+=("${d#/proc/}")
+            [[ " ${a[*]} " == *"$BG_PAT"*"$DROOT/"* ]] && BG_PROCS+=("${d#/proc/}")
         done
         return 0
     fi
@@ -131,7 +136,7 @@ bg_procs() {
         l=${l#"${l%%[! ]*}"}
         p=${l%% *}
         [[ -n $p && $p != *[!0-9]* && $p != "$BASHPID" ]] || continue
-        [[ " ${l#* } " == *"$BG_PAT"*"$D/"* ]] && BG_PROCS+=("$p")
+        [[ " ${l#* } " == *"$BG_PAT"*"$DROOT/"* ]] && BG_PROCS+=("$p")
     done < <(PATH=${BG_PSDIR:+$BG_PSDIR:}$PATH ps -axww -o pid= -o command= 2>/dev/null)
     return 0
 }
@@ -142,7 +147,7 @@ bg_kill() {
 bg_guard() {
     local e p q f n
     local -a all=("${BG_SEEN[@]}")
-    for f in "$D"/*.bg; do
+    for f in "$DROOT"/*/*.bg; do
         [[ -e $f ]] || continue
         bg_read "$f" && [[ -n $BG_P && $BG_P != *[!0-9]* ]] && all+=("$BG_P ${BG_Q:--}")
     done
@@ -168,55 +173,6 @@ t=$(trap -p EXIT)
 eval "set -- $t"
 trap "bg_exitcheck; ${3-}" EXIT
 
-kt_test_section "013: the guards before the load write nothing"
-
-run img -- --yesno Sure 0 0
-kt_test_start "no terminal: 255 before the load, no image folder made"
-if [[ $R_RC == 255 && $R_ERR == "fvdlg: no terminal ($FV_TTY)"$'\n' && ! -e $D ]]; then kt_test_pass ok
-else kt_test_fail "rc=$R_RC err=[$R_ERR] folder=$([[ -e $D ]] && echo yes || echo no)"; fi
-run img -- --version
-kt_test_start "--version: no load, no image folder"
-if [[ $R_RC == 0 && $R_OUT == 'fvdlg 0.1 (kbool fv.dlg)'* && ! -e $D ]]; then kt_test_pass ok; else kt_test_fail "rc=$R_RC [$R_OUT]"; fi
-
-kt_test_section "013: the first call: a plain load at once, the writer in the background"
-
-t0=$EPOCHREALTIME
-pick=$(env "${IENV[@]}" __KK_IMG_BGPAUSE=10 "$BASH" "$CMD" --no-tty=default --menu Pick 0 0 0 a A b B 3>&1 1>&2 2>&3 </dev/null)
-r=$?
-t1=$EPOCHREALTIME
-us=$(( 10#${t1/./} - 10#${t0/./} ))
-bg_marker; M=$BG_M
-kt_test_start "the first call (a miss; fd 3 = the substitution's pipe, 3>&1 1>&2 2>&3): the answer at once — \$(fvdlg …) returned in $(( us / 1000 )) ms while its writer waits 10 s; status 0"
-if [[ $r == 0 && $pick == a && -n $M ]] && (( us < 8000000 )); then kt_test_pass ok
-else kt_test_fail "rc=$r pick=[$pick] marker=[$M] us=$us"; fi
-bg_started "$M"
-bg_procs
-kt_test_start "the background writer started (its pid in the marker; the guard's process lister — /proc, else ps — sees it)"
-if [[ -n $BG_P && $BG_P != - ]] && (( ${#BG_PROCS[@]} >= 1 )); then kt_test_pass ok; else kt_test_fail "marker=[$(cat "$M" 2>/dev/null)] procs=[${BG_PROCS[*]}]"; fi
-O=$BG_O P=$BG_P
-t0=$EPOCHREALTIME
-a=$(env "${IENV[@]}" FVDLG_NOTTY=default "$BASH" "$CMD" --stdout --inputbox N 0 0 first 2>"$TMP/m.err" </dev/null)
-r=$?
-t1=$EPOCHREALTIME
-us=$(( 10#${t1/./} - 10#${t0/./} ))
-bg_read "$M"
-kt_test_start "a second call meanwhile (--stdout into \$(…)): answered at once ($(( us / 1000 )) ms), stderr empty, no second writer (the marker unchanged)"
-if [[ $r == 0 && $a == first && ! -s $TMP/m.err && $BG_O == "$O" && $BG_P == "$P" ]] && (( us < 8000000 )); then kt_test_pass ok
-else kt_test_fail "rc=$r out=[$a] err=[$(head -c 300 "$TMP/m.err")] marker=[$BG_O $BG_P] was [$O $P] us=$us"; fi
-n=1200
-while (( n-- > 0 )) && [[ -e $M ]]; do sleep 0.1; done
-# (the writer removes its marker, then exits: give the pid up to 5 s to go —
-# macOS CI saw it still alive right after the marker went)
-for (( n = 50; n > 0; n-- )); do kill -0 "$P" 2>/dev/null || break; sleep 0.1; done
-kill -0 "$P" 2>/dev/null; alive=$?
-img_nonce
-kt_test_start "the writer ended by itself (marker gone, pid gone) and left the image; the next start would hit"
-if [[ ! -e $M && $alive != 0 && -n $IMG ]] && probe; then kt_test_pass ok
-else kt_test_fail "marker=$([[ -e $M ]] && echo left || echo gone) alive=$alive img=[$IMG]"; fi
-N0=$NONCE
-
-kt_test_section "013: hits answer as the plain load does"
-
 # same CASE-TITLE [ENV=V...] -- ARG... : the call through the image, then
 # with KBOOL_IMAGE=off; status, stdout, stderr equal (FRAMES: the headless
 # frame file is compared too)
@@ -238,24 +194,96 @@ same() {
     if [[ $ri == "$R_RC" && $oi == "$R_OUT" && $ei == "$R_ERR" && $fi == "$fo" ]] && [[ " ${args[*]} " != *@FRAMES@* || -n $fi ]]; then kt_test_pass ok
     else kt_test_fail "img: rc=$ri out=[$oi] err=[${ei:0:200}] | off: rc=$R_RC out=[$R_OUT] err=[${R_ERR:0:200}] | frames $([[ $fi == "$fo" ]] && echo equal || echo differ)"; fi
 }
-same "inputbox, no terminal, FVDLG_NOTTY=default, --stdout" FVDLG_NOTTY=default -- --stdout --inputbox N 0 0 val
-same "yesno, --no-tty=default" -- --no-tty=default --yesno Sure 0 0
-same "yesno --defaultno, --no-tty=default (status 1)" -- --no-tty=default --defaultno --yesno Sure 0 0
-same "checklist, --no-tty=default (whiptail's quoted form on stderr)" -- --no-tty=default --checklist Pick 0 0 0 a A on b B off 'my app' M on
-same "menu --default-item b, --output-fd 1" -- --no-tty=default --output-fd 1 --menu Pick 0 0 0 a A b B --default-item b
-same "msgbox headless, Enter, the frames" -- --fv-headless --fv-keys "$TMP/enter.keys" --fv-out @FRAMES@ --title T --msgbox 'Hello\nworld' 0 0
-same "menu headless, Down Enter, the frames" -- --fv-headless --fv-keys "$TMP/down.keys" --fv-out @FRAMES@ --menu Pick 0 0 0 a A b B c C
-same "inputbox headless, typed text, the frames" -- --fv-headless --fv-keys "$TMP/xy.keys" --fv-out @FRAMES@ --inputbox Name 0 0 ab
-same "a usage error (inputbox without its size): 255 and one line" -- --no-tty=default --inputbox Name
-img_nonce
-bg_marker
-kt_test_start "every call above was a hit: the image not written again (its nonce), no writer started"
-if [[ -n $N0 && $NONCE == "$N0" && -z $BG_M ]]; then kt_test_pass ok; else kt_test_fail "nonce [$N0] -> [$NONCE] marker=[$BG_M]"; fi
+# img_rows off|on — every row below with KBOOL_IMAGE_LAZY=off|on, in the
+# folder $DROOT/off|on. The v2 writer (on) is slow on the Windows runtimes
+# (it also loads every lazy class for its simulated start: Cygwin ~70 s,
+# more under load), so the on pass lifts kimgbg's 120 s limit to 600 s
+# (the seam __KK_IMG_BGLIMIT), waits up to 180 s for it, and does not pause
+# it (__KK_IMG_BGPAUSE): the off pass proves the paused writer's rows, and an
+# unpaused v2 writer still runs while the second call answers.
+img_rows() {
+    LZ=$1 D=$DROOT/$1
+    IENV=(-u KBOOL_IMAGE -u KBOOL_IMAGE_CHECK -u KBOOL_IMAGE_CHAIN -u VERBOSE_KKLASS -u KBOOL_CONFIG
+        "KBOOL_IMAGE_DIR=$D" "KBOOL_IMAGE_LAZY=$LZ")
+    PAUSE=(__KK_IMG_BGPAUSE=10) PWHY="while its writer waits 10 s" WAITN=1200
+    if [[ $LZ == on ]]; then
+        IENV+=(__KK_IMG_BGLIMIT=600)
+        PAUSE=() PWHY="while its writer runs" WAITN=1800
+    fi
+    kt_test_section "013 [KBOOL_IMAGE_LAZY=$LZ]: the guards before the load write nothing"
 
-kt_test_section "013: no writer left"
-bg_guard
-kt_test_start "every background writer of this file ended (none killed by the guard)"
-if [[ -z $BG_LEFT ]]; then kt_test_pass ok; else kt_test_fail "leftover writer(s):$BG_LEFT"; fi
-BG_LEFT="" BG_SEEN=()
+    run img -- --yesno Sure 0 0
+    kt_test_start "no terminal: 255 before the load, no image folder made"
+    if [[ $R_RC == 255 && $R_ERR == "fvdlg: no terminal ($FV_TTY)"$'\n' && ! -e $D ]]; then kt_test_pass ok
+    else kt_test_fail "rc=$R_RC err=[$R_ERR] folder=$([[ -e $D ]] && echo yes || echo no)"; fi
+    run img -- --version
+    kt_test_start "--version: no load, no image folder"
+    if [[ $R_RC == 0 && $R_OUT == 'fvdlg 0.1 (kbool fv.dlg)'* && ! -e $D ]]; then kt_test_pass ok; else kt_test_fail "rc=$R_RC [$R_OUT]"; fi
+
+    kt_test_section "013 [KBOOL_IMAGE_LAZY=$LZ]: the first call: a plain load at once, the writer in the background"
+
+    t0=$EPOCHREALTIME
+    pick=$(env "${IENV[@]}" "${PAUSE[@]}" "$BASH" "$CMD" --no-tty=default --menu Pick 0 0 0 a A b B 3>&1 1>&2 2>&3 </dev/null)
+    r=$?
+    t1=$EPOCHREALTIME
+    us=$(( 10#${t1/./} - 10#${t0/./} ))
+    bg_marker; M=$BG_M
+    kt_test_start "the first call (a miss; fd 3 = the substitution's pipe, 3>&1 1>&2 2>&3): the answer at once — \$(fvdlg …) returned in $(( us / 1000 )) ms $PWHY; status 0"
+    if [[ $r == 0 && $pick == a && -n $M ]] && (( us < 8000000 )); then kt_test_pass ok
+    else kt_test_fail "rc=$r pick=[$pick] marker=[$M] us=$us"; fi
+    bg_started "$M"
+    bg_procs
+    kt_test_start "the background writer started (its pid in the marker; the guard's process lister — /proc, else ps — sees it)"
+    if [[ -n $BG_P && $BG_P != - ]] && (( ${#BG_PROCS[@]} >= 1 )); then kt_test_pass ok; else kt_test_fail "marker=[$(cat "$M" 2>/dev/null)] procs=[${BG_PROCS[*]}]"; fi
+    O=$BG_O P=$BG_P
+    t0=$EPOCHREALTIME
+    a=$(env "${IENV[@]}" FVDLG_NOTTY=default "$BASH" "$CMD" --stdout --inputbox N 0 0 first 2>"$TMP/m.err" </dev/null)
+    r=$?
+    t1=$EPOCHREALTIME
+    us=$(( 10#${t1/./} - 10#${t0/./} ))
+    bg_read "$M"
+    kt_test_start "a second call meanwhile (--stdout into \$(…)): answered at once ($(( us / 1000 )) ms), stderr empty, no second writer (the marker unchanged)"
+    if [[ $r == 0 && $a == first && ! -s $TMP/m.err && $BG_O == "$O" && $BG_P == "$P" ]] && (( us < 8000000 )); then kt_test_pass ok
+    else kt_test_fail "rc=$r out=[$a] err=[$(head -c 300 "$TMP/m.err")] marker=[$BG_O $BG_P] was [$O $P] us=$us"; fi
+    n=$WAITN
+    while (( n-- > 0 )) && [[ -e $M ]]; do sleep 0.1; done
+    # (the writer removes its marker, then exits: give the pid up to 5 s to go —
+    # macOS CI saw it still alive right after the marker went)
+    for (( n = 50; n > 0; n-- )); do kill -0 "$P" 2>/dev/null || break; sleep 0.1; done
+    kill -0 "$P" 2>/dev/null; alive=$?
+    img_nonce
+    head1=''
+    [[ -z $IMG ]] || { IFS= read -r head1 || :; } < "$IMG"
+    fmt=v1
+    [[ $LZ == off ]] || fmt=v2
+    kt_test_start "the writer ended by itself (marker gone, pid gone) and left the image (format $fmt); the next start would hit"
+    if [[ ! -e $M && $alive != 0 && -n $IMG && $head1 == "# kbool image $fmt "* ]] && probe; then kt_test_pass ok
+    else kt_test_fail "marker=$([[ -e $M ]] && echo left || echo gone) alive=$alive img=[$IMG] head=[${head1:0:30}]"; fi
+    N0=$NONCE
+
+    kt_test_section "013 [KBOOL_IMAGE_LAZY=$LZ]: hits answer as the plain load does"
+
+    same "inputbox, no terminal, FVDLG_NOTTY=default, --stdout" FVDLG_NOTTY=default -- --stdout --inputbox N 0 0 val
+    same "yesno, --no-tty=default" -- --no-tty=default --yesno Sure 0 0
+    same "yesno --defaultno, --no-tty=default (status 1)" -- --no-tty=default --defaultno --yesno Sure 0 0
+    same "checklist, --no-tty=default (whiptail's quoted form on stderr)" -- --no-tty=default --checklist Pick 0 0 0 a A on b B off 'my app' M on
+    same "menu --default-item b, --output-fd 1" -- --no-tty=default --output-fd 1 --menu Pick 0 0 0 a A b B --default-item b
+    same "msgbox headless, Enter, the frames" -- --fv-headless --fv-keys "$TMP/enter.keys" --fv-out @FRAMES@ --title T --msgbox 'Hello\nworld' 0 0
+    same "menu headless, Down Enter, the frames" -- --fv-headless --fv-keys "$TMP/down.keys" --fv-out @FRAMES@ --menu Pick 0 0 0 a A b B c C
+    same "inputbox headless, typed text, the frames" -- --fv-headless --fv-keys "$TMP/xy.keys" --fv-out @FRAMES@ --inputbox Name 0 0 ab
+    same "a usage error (inputbox without its size): 255 and one line" -- --no-tty=default --inputbox Name
+    img_nonce
+    bg_marker
+    kt_test_start "every call above was a hit: the image not written again (its nonce), no writer started"
+    if [[ -n $N0 && $NONCE == "$N0" && -z $BG_M ]]; then kt_test_pass ok; else kt_test_fail "nonce [$N0] -> [$NONCE] marker=[$BG_M]"; fi
+
+    kt_test_section "013 [KBOOL_IMAGE_LAZY=$LZ]: no writer left"
+    bg_guard
+    kt_test_start "every background writer of this file ended (none killed by the guard)"
+    if [[ -z $BG_LEFT ]]; then kt_test_pass ok; else kt_test_fail "leftover writer(s):$BG_LEFT"; fi
+    BG_LEFT="" BG_SEEN=()
+}
+img_rows off
+img_rows on
 
 kt_test_log "013_Image.sh completed"

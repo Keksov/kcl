@@ -784,7 +784,23 @@ at the limit the writer alone is killed, not its children (busybox's `timeout`
 on Alpine also signals the writer alone); a caller's
 unexported variable named like one the LOAD CREATES (not a settings preset:
 those are read again by the settings hooks and hit) makes every start a
-plain load (safe, never a hit). Bench rows: the `fvdlg` suite of
+plain load (safe, never a hit).
+
+**Lazy classes** (`KBOOL_IMAGE_LAZY=on`; kkore README "Lazy classes"; off
+by default until the CI bench decides). The image then carries most
+classes as text, evaluated at a call's first use of the class: a msgbox
+evaluates 6 of the 27 lazy ones (TDlgApp, TDialog, TFrame, TWindow,
+TButton, TStaticText), a menu 9. fv.dlg.sh names the app base that every
+dialog and every fv.serve session loads, `kk.lazy --eager TApplication
+TDesktop TBackground`, so those three and their ancestors (TProgram,
+TGroup, TView) are loaded at the start like a v1 image's. TDlgApp is not on
+that line: fv.serve loads fv.dlg in its own image and never uses TDlgApp,
+and `kk.lazy --eager` holds for every image that loads the unit. With
+`KBOOL_IMAGE_LAZY=off` (v1) and without an image the line only records.
+The answers, the output and the frames are the same with either setting
+(test 021). A no-terminal answer (`--no-tty=default`) and a usage error
+load no class: for them the six eager classes are a cost, not a saving.
+Bench rows: the `fvdlg` suite of
 `tools/bench` (design §6.2):
 per widget (`msgbox`, `menu`, `inputbox`, `gauge`, `textbox`, `textbox.1m`)
 `dlg1.proc.<widget>.image.frame` (launch → the first frame, `--fv-times`) and
@@ -815,12 +831,13 @@ the counters; `dbl X Y` a double click).
 | 010_Pty | the command on script(1)'s pty (util-linux only; SKIP elsewhere): `x=$(… --stdout …)`, the swap idiom, `--output-fd 3`, the exit codes 0 / 1 / 255 / 130 / 143 / 129, stty equal, the restore sequences, no process or buffer file left, one `?1049h` per call / none on the main screen with the cursor to the last row, `--erase-on-exit`'s clear, the infobox, `NO_COLOR`, `TERM=dumb` (+ `FVDLG_FORCE=1`), P4-6 through the command, a backgrounded call stopped and resumed by `fg` |
 | 011_CallerState | a child scene (every widget, a session) under IFS variants, `nocasematch`, `extglob`, `LC_ALL=C` (a Cyrillic jump, a CJK scrolling prompt's frames — M2), `set -u`, `set -e`, the glob options (nullglob, failglob, globstar, dotglob, `set -f` + nocaseglob): the same answers, the caller's state kept; 105 calls leave nothing and grow no table |
 | 012_Budget | §6.1's limits for the boxes and the lists, per key (a list key at most 1 dispatch: measured 0), logged |
-| 013_Image | `bin/fvdlg` through `kk.image --background` (stage I5) |
+| 013_Image | `bin/fvdlg` through `kk.image --background` (stage I5), every row but the first with `KBOOL_IMAGE_LAZY=off` and `on` (format v1, v2), each in a folder of its own |
 | 014_Gauge | the protocol line by line (numbers, the clamp, garbage, CRLF, `XXX` blocks, PERCENT); headless runs with stdin a process substitution (Idle's poll while the keys stay open, `4` then `2⏎` = 42, CRLF, the end of stdin → 0, the keys' end not ending it, Esc during a slow writer → 255 at once, redraw only on change, ~20 polls a second, a held key — GetEvent's poll after events —, a flood read in time-budgeted slices, the keys from stdin's own pipe refused); how stdin is read (the split read of bash < 5.3 forced on every bash: writes that split lines anywhere, Idle's poll and the 0.25 s reads, a flood in budgeted polls, a line over the cap that came whole, Idle's poll reading a short line a byte at a time; a regular file read untimed); the reads in the C locale (a euro sign split by a pause keeps its bytes on both reads, a lone lead byte before LF in a regular file does not merge lines, the 4096-character cap with a slice ending inside a character — partial line SLACK 2, whole line and the last line at EOF exact —, a readonly `LC_ALL=C` caller); the screen (the box, the meter's cells and colour, `--fv-ascii`, the auto size, a resize); refusals (stdin a terminal through the `_isTerm` seam — no frame written —, stdin closed, PERCENT, the host); a session; `--no-tty=default`; the command in a pipeline; on a real pty (util-linux script(1); SKIP elsewhere): stdin the terminal refused with nothing sent, a piped gauge drawn and restored, Ctrl+C → 130; every writer / key process ended; RA-1: under a readonly `LC_ALL` (C, C.UTF-8) the gauge reads in both read modes, a msgbox answers Enter, an inputbox gives back `Ж€` (also under a readonly unset `LC_ALL` with LC_CTYPE C.UTF-8 / C), no 'readonly variable' line |
 | 015_Textbox | the content (tabs, CR, controls as `?`, `\n` / `\Z` literal, the final newline, an empty file), the line split (empty lines, CRLF / lone CR, the split's own marker bytes), a pipe as FILE, the auto size, the keys (Down / PgDn / End / PgUp / Home / Up, Enter / Esc), Left / Right (the offset, its stops), the formatter on wide characters and past combining marks, the cap (lowered) and its default, NUL bytes (in the head of a file / a pipe, `/dev/zero`, past the head: a regular file's dropped, a pipe's counted, more than 4096 refused), a missing file / a directory, `--no-tty=default`, the command |
 | 016_Times | `--fv-times FILE`: through `bin/fvdlg` `loaded` `frame` `exit` in order with non-decreasing numbers (msgbox, menu, inputbox, Esc, the infobox's one paint, a gauge), appended across calls, an unwritable FILE harmless; refused without `--fv-headless` / in `fv.dlg.begin`; the sourced face (`frame` `exit`, a refusal before the dialog: `exit` only), the one-shot swap of `TDlgApp.GetEvent` put back after every call, a call without the flag writes nothing |
 | 017_Example | `examples/setup.sh` run headless in a fresh bash under timeout: the built-in script (rc 0, the answers line and the password's length only, nothing on stderr, frames in `--out`), key files of its own (another selection, the default marks, nothing marked), Cancel (Tab Tab Enter) / No / Esc / the end of the keys at a question → rc 1 with one line naming the step and no answers line, the password on neither stdout, stderr nor in the frames (nine stars there), `FV_APP_HEADLESS=1`, `--size`, the refusals (rc 2), `--help` |
 | 020_ReadonlyLocale | the gauge under a readonly `LC_ALL` (C, C.UTF-8) with `set -e` + `inherit_errexit` in each read mode (line, split, a regular file): rc 0, the percentages and the XXX prompt read, the shell goes on, nothing on stderr |
+| 021_LazyImage | lazy classes (`KBOOL_IMAGE_LAZY=on`, kklass LAZY_PLAN L2): each image (v1, v2) written once, every start a hit; every widget kind headless (plus the title, `--scrolltext`, `--no-tty=default`) gives the same status, stdout, stderr and frames from the v2 image as from the v1 image, the plain load as the reference for msgbox and menu; the eager hint (exactly TApplication TDesktop TBackground and their ancestors loaded at the start, no lazy text for them, the 27 others lazy, msgbox loads its 6); the sourced face under `set -e`, `set -u` and a readonly `LC_ALL=C`; last, the negative control (TDialog's lazy text damaged in place: the msgbox fails and names the image); a background-writer guard at exit (`tests/lazyimg_lib.sh`, shared with fv.serve's 016) |
 
 The golden table itself (the real tools' runs, the typescripts) is kept in
 the stages' scratch folders (`p4/golden`, `p4/golden2`); its rows are in

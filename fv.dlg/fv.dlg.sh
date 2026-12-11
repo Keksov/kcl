@@ -81,6 +81,8 @@ kk.unit fv.dlg || return $__kk_unit_rc
 # API, flag table and the differences from whiptail / dialog: README.md.
 
 kk.uses kklass_pascal fv.app fv.dialogs || return
+# lazy image: the app base every dialog and every fv.serve session loads (kklass LAZY_PLAN §7.3)
+kk.lazy --eager TApplication TDesktop TBackground || return
 
 # ---- constants (dialog's DIALOG_OK / _CANCEL / _ESC; readonly once per process) ----
 if [[ -z ${FV_DLG_OK+x} || ${FV_DLG_OK@a} != *r* ]]; then

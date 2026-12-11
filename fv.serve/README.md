@@ -466,7 +466,13 @@ terminal (`FV_TTY`, default `/dev/tty`). In order, as `bin/fvdlg`:
      `--out`) a terminal: refused (both the protocol and the UI would
      read it; a timed read of a console tty hangs on ConPTY);
 5. `kk.image --background fv.serve` (fvdlg's load image: the first call a
-   plain load and a short background writer, then the image), the fds
+   plain load and a short background writer, then the image; with
+   `KBOOL_IMAGE_LAZY=on` a lazy image, kkore README "Lazy classes":
+   fv.serve.sh's `kk.lazy --eager TServeApp TDesktop TBackground` keeps the
+   classes every session loads at the start — with their ancestors
+   TApplication, TProgram, TGroup, TView, the seven a `hello` needs —, the
+   other 27 are evaluated at their first use, a `dlg` msgbox's 5 at its
+   first call; test 016), the fds
    handed to the unit (`__FVS_IFD` / `__FVS_OFD`), `fv.serve.traps`
    (SIGPIPE ignored, the INT / TERM / HUP traps), then two top-level
    lines: `fv.serve.main "$@"` and `fv.serve._net`.
@@ -808,6 +814,14 @@ form.sh and form.py headless through `FVFORM_SCRIPT` — an empty name, the
 message box, the name typed, OK: the exact line, status 0; Cancel and Esc:
 `cancelled`, status 1; the role, check box and password length in the
 line; no terminal: 255; the bash and python outputs identical; the python
-rows SKIP: ENV without a python 3.8+).
+rows SKIP: ENV without a python 3.8+), `tests/016_LazyImage.sh` (lazy
+classes, `KBOOL_IMAGE_LAZY=on`: each image written once, every start a hit;
+hello, a `dlg` of every widget kind and the builder's dialog, window and
+menu bar give the same status, event lines, stderr and frames from the v2
+image as from the v1 image, the plain load as the reference for two; the
+eager hints — exactly the seven classes hello needs loaded at the start,
+TDlgApp lazy —; the sourced face under `set -e`, `set -u` and a readonly
+`LC_ALL=C`; last, the negative control: TDialog's lazy text damaged, the dlg
+msgbox answers 255 and stderr names the image; fv.dlg's `tests/lazyimg_lib.sh`).
 The pty rows need util-linux script(1) (MSYS2, Cygwin, Linux; SKIP
 elsewhere); `FVSV_PTY_DIR` keeps the pty cases' folders for a look.
