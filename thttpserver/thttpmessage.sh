@@ -137,6 +137,32 @@ ths._left() {
     return 0
 }
 
+# ths._bytes STRING — the BYTE length of STRING into the caller's __ths_b.
+# A readonly LC_ALL (no `local LC_ALL=C` can be made there; a try prints
+# "readonly variable" and ends a `set -e` shell): a single-byte locale (C,
+# POSIX: the probe é is 2) counts bytes as it is; any other through
+# printf's field width, which counts BYTES in every locale (libc's `%*s`):
+# STRING padded to a width W past its bytes gets W - BYTES spaces. W starts
+# at the characters + 1 (an ASCII string: one pass) and doubles until the
+# padding shows, so the padded copy stays under about twice the bytes (a
+# 10 MB body: no 40 MB temporary). Fork-free.
+ths._bytes() {
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then
+        local LC_ALL=C
+        __ths_b=${#1}
+        return 0
+    fi
+    local __ths_pe=$'\303\251' __ths_w __ths_pd
+    if (( ${#__ths_pe} == 2 )); then __ths_b=${#1}; return 0; fi
+    __ths_w=$(( ${#1} + 1 ))
+    while :; do
+        printf -v __ths_pd '%*s' "$__ths_w" "$1"
+        __ths_b=$(( ${#__ths_pd} - ${#1} ))
+        if (( __ths_b > 0 )); then __ths_b=$(( __ths_w - __ths_b )); return 0; fi
+        __ths_w=$(( __ths_w * 2 ))
+    done
+}
+
 # ths._readLine FD DEADLINE_US — one line into the caller's __ths_line, one
 # trailing CR stripped (bare LF accepted). rc 0 a line · 3 longer than 8192
 # bytes · 4 deadline / timeout · 5 EOF (nothing, or a partial line).
@@ -260,11 +286,16 @@ THttpRequest._reset() {
     return 0
 }
 
-# ContentLength — the BYTE length of Content.
+# ContentLength — the BYTE length of Content (a readonly LC_ALL: ths._bytes).
 THttpRequest.GetContentLength() {
-    local __ths_c="$_content"
-    local LC_ALL=C
-    kk._return "${#__ths_c}"
+    local __ths_c="$_content" __ths_b
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then
+        local LC_ALL=C
+        kk._return "${#__ths_c}"
+    else
+        ths._bytes "$__ths_c"
+        kk._return "$__ths_b"
+    fi
     return 0
 }
 
@@ -418,7 +449,9 @@ THttpRequest.ReadFrom() {
         kk._return ""
         return 2
     fi
-    local LC_ALL=C
+    # (a readonly LC_ALL: no pin; the parse runs in that locale — README,
+    # "A readonly LC_ALL")
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
     local __ths_line="" __ths_r=0 __ths_left="" __ths_st=0
     local __ths_m __ths_t __ths_v __ths_rest __ths_sp
     local __ths_n=0 __ths_name __ths_val __ths_ln __ths_len=0
@@ -843,7 +876,16 @@ THttpResponse.SendContent() {
         __ths_nobody=1
     fi
 
-    LC_ALL=C TZ=UTC0 printf -v __ths_date '%(%a, %d %b %Y %H:%M:%S GMT)T' -1
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then
+        LC_ALL=C TZ=UTC0 printf -v __ths_date '%(%a, %d %b %Y %H:%M:%S GMT)T' -1
+    else
+        # (a readonly LC_ALL: no prefix; the names from the numbers, which
+        # no locale changes)
+        # ("W MM DD YYYY HH:MM:SS": ASCII digits at fixed places)
+        local -a __ths_wd=(Sun Mon Tue Wed Thu Fri Sat) __ths_mo=('' Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec)
+        TZ=UTC0 printf -v __ths_date '%(%w %m %d %Y %H:%M:%S)T' -1
+        __ths_date="${__ths_wd[${__ths_date:0:1}]}, ${__ths_date:5:2} ${__ths_mo[10#${__ths_date:2:2}]} ${__ths_date:8} GMT"
+    fi
     __ths_out="HTTP/1.1 $__ths_code $__ths_text$__THS_CR${__THS_LF}Date: $__ths_date$__THS_CR$__THS_LF"
     if [[ -n "$__ths_banner" ]]; then
         __ths_out+="Server: $__ths_banner$__THS_CR$__THS_LF"
@@ -857,9 +899,15 @@ THttpResponse.SendContent() {
             __ths_out+="$__ths_nm: ${__ths_h[${__ths_nm,,}]}$__THS_CR$__THS_LF"
         done
     fi
-    local LC_ALL=C
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
     if (( ! __ths_nolen )); then
-        __ths_len=${#__ths_body}
+        if [[ ${LC_ALL[@]@a} != *r* ]]; then
+            __ths_len=${#__ths_body}
+        else
+            local __ths_b
+            ths._bytes "$__ths_body"
+            __ths_len=$__ths_b
+        fi
         __ths_out+="Content-Length: $__ths_len$__THS_CR$__THS_LF"
     fi
     __ths_out+="Connection: close$__THS_CR$__THS_LF$__THS_CR$__THS_LF"

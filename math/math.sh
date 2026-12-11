@@ -829,7 +829,11 @@ math._fe_spawn() {
     local __m_awk=$1 __m_src=$2 __m_probe="" __m_rc=0
     shift 2
     # LC_ALL=C (M15): gawk honours LC_NUMERIC under POSIXLY_CORRECT and would
-    # print `2,5` in a comma locale.
+    # print `2,5` in a comma locale. A readonly LC_ALL (the co-process is a
+    # subshell: it stays readonly there, and an `export LC_ALL=C` fails —
+    # under `set -e` the co-process ends before awk runs): no assignment,
+    # awk is exec'd through `env LC_ALL=C` (env execs awk: the same pid, no
+    # fork more); a test's awk FUNCTION then runs in the caller's locale.
     # `exec` (L2.7-M2, P1): the co-process IS the awk, so $MATH_FE_PID — what
     # math._fe_drop kills — is the awk itself. Without it the pid was the
     # coproc's bash subshell with awk as its child: the kill ended the
@@ -840,7 +844,7 @@ math._fe_spawn() {
     # zombie until the awk exits (it is reaped with it).
     if [[ $__m_src == - ]]; then
         coproc MATH_FE {
-            export LC_ALL=C
+            if [[ ${LC_ALL[@]@a} != *r* ]]; then export LC_ALL=C; fi
             # the co-process's own shell OPENS the substitution and awk reads
             # it as /dev/fd/N (launch L3.5, PORTING H44): a bash without
             # /dev/fd (FreeBSD's pkg bash) makes `<( )` a FIFO whose writer
@@ -860,17 +864,21 @@ math._fe_spawn() {
             math._fe_pfopen <(printf '%s\n' "$__MATH_AWK_PROG" 2>/dev/null) || exit 1
             if declare -F -- "$__m_awk" >/dev/null; then
                 "$__m_awk" "$@" -f "/dev/fd/$__m_pf" 2>/dev/null
-            else
+            elif [[ ${LC_ALL[@]@a} != *r* ]]; then
                 exec "$__m_awk" "$@" -f "/dev/fd/$__m_pf" 2>/dev/null
+            else
+                exec env LC_ALL=C "$__m_awk" "$@" -f "/dev/fd/$__m_pf" 2>/dev/null
             fi
         }
     else
         coproc MATH_FE {
-            export LC_ALL=C
+            if [[ ${LC_ALL[@]@a} != *r* ]]; then export LC_ALL=C; fi
             if declare -F -- "$__m_awk" >/dev/null; then
                 "$__m_awk" "$@" -f "$__m_src" 2>/dev/null
-            else
+            elif [[ ${LC_ALL[@]@a} != *r* ]]; then
                 exec "$__m_awk" "$@" -f "$__m_src" 2>/dev/null
+            else
+                exec env LC_ALL=C "$__m_awk" "$@" -f "$__m_src" 2>/dev/null
             fi
         }
     fi
@@ -928,11 +936,20 @@ math._fe_spawn() {
 # (gawk/mawk print their name, busybox 1.37 `awk: warning: option -W is
 # ignored`; stdin is /dev/null, so an awk that takes `version` for a program
 # still ends at once). One fork per awk name + PATH and process: the answer
-# is cached under that key.
+# is cached under that key. A readonly LC_ALL: no prefix (it would print
+# "readonly variable" and, under `set -e` + inherit_errexit, end the
+# substitution before awk runs): `env LC_ALL=C` gives awk C (exec: still
+# one fork); a test's awk FUNCTION runs as it is.
 math._fe_awk_id() {
     local __m_k="$1|$PATH"
     [[ -n $__MATH_FE_AWKID_KEY && $__MATH_FE_AWKID_KEY == "$__m_k" ]] && return 0
-    __MATH_FE_AWKID=$(LC_ALL=C "$1" -W version </dev/null 2>&1) || :
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then
+        __MATH_FE_AWKID=$(LC_ALL=C "$1" -W version </dev/null 2>&1) || :
+    elif declare -F -- "$1" >/dev/null; then
+        __MATH_FE_AWKID=$("$1" -W version </dev/null 2>&1) || :
+    else
+        __MATH_FE_AWKID=$(exec env LC_ALL=C "$1" -W version </dev/null 2>&1) || :
+    fi
     __MATH_FE_AWKID=${__MATH_FE_AWKID%%$'\n'*}
     __MATH_FE_AWKID_KEY=$__m_k
     return 0

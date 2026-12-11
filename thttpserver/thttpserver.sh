@@ -63,12 +63,6 @@ kk.namespace ths || return
 # cleared by BeginServe and EndServe (see SIGNALS above).
 declare -g __THS_SIGNAL=""
 
-# ths._bytes STRING — the BYTE length of STRING into the caller's __ths_b.
-ths._bytes() {
-    local LC_ALL=C
-    __ths_b=${#1}
-}
-
 # ths._ncFind NAME — NAME (an nc or a socat) resolved into the global
 # __THS_NCPATH: a name without `/` is searched on PATH (a walk with `-f`/`-x`,
 # no fork, no hash side effect), a path stays as is. NAME unchanged when it is
@@ -836,8 +830,11 @@ TNetcatTransport._spawn() {
         if ! exec {__ths_rd}< <(
                 if [[ -n "$__ths_wo" ]]; then exec {__ths_wo}>&-; fi
                 if [[ -n "$__ths_ro" ]]; then exec {__ths_ro}<&-; fi
-                export LC_ALL=C
-                exec "${ths_argv[@]}" <"$__ths_ff" 2>"$__ths_dir/err$__ths_s"
+                if [[ ${LC_ALL[@]@a} != *r* ]]; then
+                    export LC_ALL=C
+                    exec "${ths_argv[@]}" <"$__ths_ff" 2>"$__ths_dir/err$__ths_s"
+                fi
+                exec env LC_ALL=C "${ths_argv[@]}" <"$__ths_ff" 2>"$__ths_dir/err$__ths_s"
             ); then
             _lastError="TNetcatTransport: cannot start the listener"
             kk.debug "Error: $_lastError"
@@ -847,8 +844,11 @@ TNetcatTransport._spawn() {
         if ! exec {__ths_rd}< <(
                 if [[ -n "$__ths_wo" ]]; then exec {__ths_wo}>&-; fi
                 if [[ -n "$__ths_ro" ]]; then exec {__ths_ro}<&-; fi
-                export LC_ALL=C
-                ths._relayExec "$__ths_dir/err$__ths_s" <(exec cat "$__ths_ff" 2>/dev/null) "${ths_argv[@]}"
+                if [[ ${LC_ALL[@]@a} != *r* ]]; then
+                    export LC_ALL=C
+                    ths._relayExec "$__ths_dir/err$__ths_s" <(exec cat "$__ths_ff" 2>/dev/null) "${ths_argv[@]}"
+                fi
+                ths._relayExec "$__ths_dir/err$__ths_s" <(exec cat "$__ths_ff" 2>/dev/null) env LC_ALL=C "${ths_argv[@]}"
             ); then
             _lastError="TNetcatTransport: cannot start the listener"
             kk.debug "Error: $_lastError"
@@ -900,7 +900,7 @@ TNetcatTransport._closeSlot() {
             if ! kk.isInt "$__ths_dl" __ths_dl; then
                 __ths_dl=$(( ${EPOCHREALTIME//[!0-9]/} + __ths_ct * 1000000 ))
             fi
-            local LC_ALL=C
+            [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
             while ths._left "$__ths_dl"; do
                 __ths_r=0
                 IFS= read -r -d '' -n 8192 -t "$__ths_left" -u "$__ths_rd" __ths_x 2>/dev/null || __ths_r=$?
@@ -1017,7 +1017,7 @@ TNetcatTransport.Accept() {
             return 2
         fi
     fi
-    local LC_ALL=C
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
     __ths_s="$_cur"
     local -n __ths_rdS="_rd$__ths_s" __ths_wrS="_wr$__ths_s" __ths_pidS="_pid$__ths_s" __ths_seenS="_seen$__ths_s"
     if [[ -z "$__ths_pidS" ]]; then

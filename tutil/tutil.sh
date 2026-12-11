@@ -286,12 +286,17 @@ tutil._textCr() {
 # filter in the middle of `tail -f … | g.run` still streams line by line;
 # empty otherwise (then the filter adds block-buffering latency). One probe
 # fork, on first use of a filter only — never at load, never on cygwin/msys.
+# Every sed of the filter runs in the C locale: an `LC_ALL=C` prefix, or —
+# under a readonly LC_ALL, where a prefix prints "readonly variable" and
+# ends a `set -e` shell — `env LC_ALL=C sed` (env execs sed: no fork more).
 tutil._sedOpts() {
     if [[ -n ${__TUTIL_SED_OPTS_DONE+x} ]]; then
         return 0
     fi
     declare -ga __TUTIL_SED_OPTS=()
-    if LC_ALL=C command sed -u -e '' </dev/null >/dev/null 2>&1; then
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then
+        if LC_ALL=C command sed -u -e '' </dev/null >/dev/null 2>&1; then __TUTIL_SED_OPTS=( -u ); fi
+    elif command env LC_ALL=C sed -u -e '' </dev/null >/dev/null 2>&1; then
         __TUTIL_SED_OPTS=( -u )
     fi
     declare -g __TUTIL_SED_OPTS_DONE=1
@@ -307,8 +312,13 @@ tutil._sedOpts() {
 tutil._crStdin() {
     local -a __tu_ps=()
     tutil._sedOpts
-    LC_ALL=C command sed "${__TUTIL_SED_OPTS[@]}" -e "$__TUTIL_CR_SED" | "$@" \
-        && __tu_ps=( "${PIPESTATUS[@]}" ) || __tu_ps=( "${PIPESTATUS[@]}" )
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then
+        LC_ALL=C command sed "${__TUTIL_SED_OPTS[@]}" -e "$__TUTIL_CR_SED" | "$@" \
+            && __tu_ps=( "${PIPESTATUS[@]}" ) || __tu_ps=( "${PIPESTATUS[@]}" )
+    else
+        command env LC_ALL=C sed "${__TUTIL_SED_OPTS[@]}" -e "$__TUTIL_CR_SED" | "$@" \
+            && __tu_ps=( "${PIPESTATUS[@]}" ) || __tu_ps=( "${PIPESTATUS[@]}" )
+    fi
     if [[ "${__tu_ps[0]}" != 0 && "${__tu_ps[0]}" != 141 ]]; then
         kk.debug "Error: tutil._crStdin: the CR filter (sed) exited ${__tu_ps[0]}"
         if [[ "${__tu_ps[1]}" == 0 ]]; then
@@ -619,8 +629,13 @@ TUtil.run() {
     if tutil._textCr; then
         local -a __tu_ps=()
         tutil._sedOpts
-        "${__tu_v[@]}" | LC_ALL=C command sed "${__TUTIL_SED_OPTS[@]}" -e "$__TUTIL_CR_SED" \
-            && __tu_ps=( "${PIPESTATUS[@]}" ) || __tu_ps=( "${PIPESTATUS[@]}" )
+        if [[ ${LC_ALL[@]@a} != *r* ]]; then
+            "${__tu_v[@]}" | LC_ALL=C command sed "${__TUTIL_SED_OPTS[@]}" -e "$__TUTIL_CR_SED" \
+                && __tu_ps=( "${PIPESTATUS[@]}" ) || __tu_ps=( "${PIPESTATUS[@]}" )
+        else
+            "${__tu_v[@]}" | command env LC_ALL=C sed "${__TUTIL_SED_OPTS[@]}" -e "$__TUTIL_CR_SED" \
+                && __tu_ps=( "${PIPESTATUS[@]}" ) || __tu_ps=( "${PIPESTATUS[@]}" )
+        fi
         __tu_rc="${__tu_ps[0]}"
         if [[ "${__tu_ps[1]}" != 0 && "${__tu_ps[1]}" != 141 ]]; then
             kk.debug "Error: TUtil.run: the CR filter (sed) exited ${__tu_ps[1]}"

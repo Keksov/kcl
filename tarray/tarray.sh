@@ -50,6 +50,14 @@ kk.unit tarray || return $__kk_unit_rc
 #   BOTH bashes: local LC_ALL=C forces strcmp `[[ < ]]` regardless of the
 #   ambient locale — `local LC_COLLATE=C` does NOT, LC_ALL overrides it).
 #   Locale-collation sort is a documented NON-goal (non-deterministic).
+#   A READONLY LC_ALL cannot be pinned (a `local LC_ALL` fails with
+#   "readonly variable" and ends a `set -e` shell): C / POSIX compare bytes
+#   as they are; any other value switches str mode to the internal mode
+#   `sb` (TArray._sb), the test builtin's `[ a \> b ]` / `[ a = b ]` —
+#   strcmp in every locale outside posix mode, so the same byte order
+#   (slower than `[[ ]]`; readonly only). Bash 5.3's posix mode makes the
+#   test builtin collate: a posix caller's call runs with `local -;
+#   set +o posix` (the option comes back on return).
 # * Numeric mode (`-n`): 64-bit `(( ))` compare; elements failing the integer
 #   shape ^-?[0-9]+$ -> rc=1 (no silent lexicographic fallback); 10# guards the
 #   octal trap on leading zeros.
@@ -171,7 +179,11 @@ TArray.sort() {
 
     # str mode: force BYTE order for every [[ < ]] below (P0 idiom); num/fn
     # must NOT be forced (num uses (( )); fn may want the ambient locale).
-    if [[ "$__ta_mode" == "str" ]]; then local LC_ALL=C; fi
+    # A readonly LC_ALL: TArray._sb.
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then [[ "$__ta_mode" == "str" ]] && local LC_ALL=C
+    elif [[ "$__ta_mode" == "str" ]]; then TArray._sb
+        if [[ $__ta_mode == sb && :$SHELLOPTS: == *:posix:* ]]; then local -; set +o posix; fi
+    fi
 
     # ping-pong: each pass merges src -> dst, then the roles swap (no copy-back)
     local -n __ta_src=__ta_w __ta_dst=__ta_buf __ta_nsrc=__ta_nw __ta_ndst=__ta_nbuf
@@ -186,6 +198,7 @@ TArray.sort() {
             while (( __ta_l < __ta_mid && __ta_r < __ta_hi )); do
                 case "$__ta_mode" in
                     str) [[ "${__ta_src[$__ta_l]}" > "${__ta_src[$__ta_r]}" ]] && __ta_tr=1 || __ta_tr=0 ;;
+                    sb)  [ "${__ta_src[$__ta_l]}" \> "${__ta_src[$__ta_r]}" ] && __ta_tr=1 || __ta_tr=0 ;;
                     num) (( __ta_nsrc[$__ta_l] > __ta_nsrc[$__ta_r] )) && __ta_tr=1 || __ta_tr=0 ;;
                     fn)  __ta_rc=0; "$__ta_cmp" "${__ta_src[$__ta_l]}" "${__ta_src[$__ta_r]}" || __ta_rc=$?
                          if (( __ta_rc == 2 )); then __ta_tr=1; else __ta_tr=0; fi ;;
@@ -252,8 +265,16 @@ TArray._resolveCmp() {
     fi
 }
 
+# TArray._sb — str mode under a readonly LC_ALL (the caller's __ta_mode;
+# the design note above): C / POSIX keep str (bytes already), any other
+# value takes sb, the byte order of the test builtin
+TArray._sb() {
+    [[ ${LC_ALL-} == C || ${LC_ALL-} == POSIX ]] || __ta_mode=sb
+}
+
 # 3-way compare -> __ta_sign = -1 (a<b) / 0 (a==b) / +1 (a>b), per __ta_mode.
-# str mode assumes the caller set `local LC_ALL=C`. num normalizes with a 10#
+# str mode assumes the caller set `local LC_ALL=C`; sb (a readonly LC_ALL)
+# compares with the test builtin's strcmp. num normalizes with a 10#
 # guard (malformed elements -> 0, i.e. undefined-but-crash-free; a precondition
 # violation, documented). fn calls __ta_cmp (rc 0/1/2).
 TArray._cmp3() {
@@ -261,6 +282,10 @@ TArray._cmp3() {
         str)
             if   [[ "$1" == "$2" ]]; then __ta_sign=0
             elif [[ "$1" <  "$2" ]]; then __ta_sign=-1
+            else __ta_sign=1; fi ;;
+        sb)
+            if   [ "$1" = "$2" ]; then __ta_sign=0
+            elif [ "$1" \< "$2" ]; then __ta_sign=-1
             else __ta_sign=1; fi ;;
         num)
             local __a="$1" __b="$2" __na __nb
@@ -302,7 +327,10 @@ TArray.binarySearch() {
     if (( __ta_start < 0 )); then __ta_start=0; fi
     [[ -z "$__ta_count" ]] && __ta_count=$(( __ta_n - __ta_start ))
     if (( __ta_start + __ta_count > __ta_n )); then __ta_count=$(( __ta_n - __ta_start )); fi
-    [[ "$__ta_mode" == "str" ]] && local LC_ALL=C
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then [[ "$__ta_mode" == "str" ]] && local LC_ALL=C
+    elif [[ "$__ta_mode" == "str" ]]; then TArray._sb
+        if [[ $__ta_mode == sb && :$SHELLOPTS: == *:posix:* ]]; then local -; set +o posix; fi
+    fi
     if (( __ta_n == 0 || __ta_start >= __ta_n || __ta_count <= 0 )); then   # S1 (empty / empty range)
         RESULT=-1; RESULT_CANDIDATE=-1; RESULT_COMPARE=0; return 1
     fi
@@ -337,7 +365,10 @@ TArray.firstIndexOf() {
         RESULT=-1; return 2
     fi
     local -n __ta_arr="$__ta_name"
-    [[ "$__ta_mode" == "str" ]] && local LC_ALL=C
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then [[ "$__ta_mode" == "str" ]] && local LC_ALL=C
+    elif [[ "$__ta_mode" == "str" ]]; then TArray._sb
+        if [[ $__ta_mode == sb && :$SHELLOPTS: == *:posix:* ]]; then local -; set +o posix; fi
+    fi
     local __ta_n=${#__ta_arr[@]} __ta_i __ta_sign
     for (( __ta_i = 0; __ta_i < __ta_n; __ta_i++ )); do
         TArray._cmp3 "${__ta_arr[__ta_i]}" "$__ta_item"
@@ -360,7 +391,10 @@ TArray.lastIndexOf() {
         RESULT=-1; return 2
     fi
     local -n __ta_arr="$__ta_name"
-    [[ "$__ta_mode" == "str" ]] && local LC_ALL=C
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then [[ "$__ta_mode" == "str" ]] && local LC_ALL=C
+    elif [[ "$__ta_mode" == "str" ]]; then TArray._sb
+        if [[ $__ta_mode == sb && :$SHELLOPTS: == *:posix:* ]]; then local -; set +o posix; fi
+    fi
     local __ta_n=${#__ta_arr[@]} __ta_i __ta_sign
     for (( __ta_i = __ta_n - 1; __ta_i >= 0; __ta_i-- )); do
         TArray._cmp3 "${__ta_arr[__ta_i]}" "$__ta_item"
@@ -382,7 +416,10 @@ TArray.min() {
     local -n __ta_arr="$__ta_name"
     local __ta_n=${#__ta_arr[@]}
     if (( __ta_n == 0 )); then RESULT="$__ta_default"; return 1; fi
-    [[ "$__ta_mode" == "str" ]] && local LC_ALL=C
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then [[ "$__ta_mode" == "str" ]] && local LC_ALL=C
+    elif [[ "$__ta_mode" == "str" ]]; then TArray._sb
+        if [[ $__ta_mode == sb && :$SHELLOPTS: == *:posix:* ]]; then local -; set +o posix; fi
+    fi
     local __ta_best="${__ta_arr[0]}" __ta_i __ta_sign
     for (( __ta_i = 1; __ta_i < __ta_n; __ta_i++ )); do
         TArray._cmp3 "${__ta_arr[__ta_i]}" "$__ta_best"
@@ -401,7 +438,10 @@ TArray.max() {
     local -n __ta_arr="$__ta_name"
     local __ta_n=${#__ta_arr[@]}
     if (( __ta_n == 0 )); then RESULT="$__ta_default"; return 1; fi
-    [[ "$__ta_mode" == "str" ]] && local LC_ALL=C
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then [[ "$__ta_mode" == "str" ]] && local LC_ALL=C
+    elif [[ "$__ta_mode" == "str" ]]; then TArray._sb
+        if [[ $__ta_mode == sb && :$SHELLOPTS: == *:posix:* ]]; then local -; set +o posix; fi
+    fi
     local __ta_best="${__ta_arr[0]}" __ta_i __ta_sign
     for (( __ta_i = 1; __ta_i < __ta_n; __ta_i++ )); do
         TArray._cmp3 "${__ta_arr[__ta_i]}" "$__ta_best"

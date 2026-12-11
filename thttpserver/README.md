@@ -704,6 +704,23 @@ into `ServeOne` (so it fires under `App.Run` too), and made the application's
   fork, the `cat` relay and nc: ≈ 36–38 ms) and a drained close.
 * A background process a handler starts inherits the current connection's
   writer and holds the connection open until `CloseTimeout`.
+* **A readonly `LC_ALL`** (kcl README §1.6). The unit never assigns
+  `LC_ALL` then: no `local LC_ALL=C`, no `LC_ALL=C` prefix, so a
+  `set -e` (and `inherit_errexit`) caller survives every path
+  (`tests/011_ReadonlyLocale.sh`). The **response** is the same bytes in
+  any locale: `Content-Length` and `GetContentLength` count bytes
+  (`ths._bytes`, a `printf` width, no fork), the `Date` header is the
+  English IMF-fixdate (the day and month names come from a table, not
+  from `%a`/`%b`), nc runs under `env LC_ALL=C`, and route parameters
+  decode to the same bytes. The **request** side is parsed in the
+  caller's locale: under a readonly C/POSIX nothing changes; under a
+  readonly UTF-8 locale an ASCII request is served as usual, but
+  `Content-Length` meets a character count, so a body with non-ASCII
+  bytes does not complete (the connection ends `gone` or as a 408), and
+  the line and header caps count characters, not bytes.
+* **A readonly `TZ`** is not handled: the `Date` header is made under a
+  `TZ=UTC0` prefix, which over a readonly `TZ` prints "readonly variable"
+  and ends a `set -e` caller (as before this change).
 
 **Post-completion review (2026-09-30).** Six findings, fixed red-first (PLAN
 §8, the ledger's `review_2026_09_30`):
@@ -803,6 +820,7 @@ the Linux lab VMs they run on socat (L2.7-N2). Case by case:
 | `008_Contract.sh` | 143 | source integrity, the scope of every file, the transport's mechanism, C8/C9/C11, `set -eu` children, one debug line per rc 1/2 path, fork-free ServeOne; the backend detection (L2.7-N1/N2: every precedence rule and WHY), TSocatTransport's argv and `_state` on recorded socat lines, the mechanism over a fake socat, the server factory | replay + fake nc/socat |
 | `009_Demo.sh` | 14 | both examples as a user runs them: every route kind, the store, HEAD/404/405, the token, `/quit`, the refused command line, no nc | netcat/socat |
 | `010_Bench.sh` | 4 | the loose relative gate on the replay path (§11) | replay |
+| `011_ReadonlyLocale.sh` | 15 | a readonly `LC_ALL` under `set -e` + `inherit_errexit`: the message units against the `LC_ALL=C` reference (C, POSIX, C.UTF-8, ru_RU), `ReadFrom` of a UTF-8 body under readonly C and C.UTF-8, a socket server serving three routes (byte `Content-Length`, the English `Date`, decoded params, the access log) | replay + netcat/socat |
 
 **The socket rules** (PLAN §4): the server is a child bash under `timeout 180`
 with its output in files; it ends on its own through MaxRequests or an

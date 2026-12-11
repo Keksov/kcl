@@ -1672,10 +1672,11 @@ fv.dlg._appGetEvent() {
 # the exact check (4096) is made on a whole line, the last line without LF
 # at the end of stdin included (fv.serve._take's rule). A caller whose
 # LC_ALL is readonly (RA-1): no unit swaps it (fv.video._g runs the call in
-# it as it is); the prefix then fails with "LC_ALL: readonly variable" but
-# the read runs in the caller's locale (C: bytes, as wanted; UTF-8: the two
-# bash limits above come back), and the message goes to the `2>/dev/null`
-# that wraps every read loop below (no guard needed)
+# it as it is), and no read takes the prefix (fv.serve._take's branch): a
+# prefix assignment to a readonly LC_ALL prints "readonly variable" and,
+# under `set -e`, ends the shell even inside the loop's `2>/dev/null`. The
+# read runs in the caller's locale (C: bytes, as wanted; UTF-8: the two
+# bash limits above come back)
 # How stdin is read (in: set at the first poll of a gauge): file — a
 # regular file never blocks: its lines are read untimed (no `-t`, nothing
 # for a timeout to race with; the probe stays); line — bash 5.3+, anything
@@ -1728,7 +1729,11 @@ fv.dlg._gPoll() {
             fi
             __fvl_l='' __fvl_rc=0
             __FV_DL_G[reads]=$(( __FV_DL_G[reads] + 1 ))
-            LC_ALL=C IFS= read -r "${__fvl_to[@]}" -u 0 __fvl_l || __fvl_rc=$?
+            if [[ ${LC_ALL[@]@a} == *r* ]]; then
+                IFS= read -r "${__fvl_to[@]}" -u 0 __fvl_l || __fvl_rc=$?
+            else
+                LC_ALL=C IFS= read -r "${__fvl_to[@]}" -u 0 __fvl_l || __fvl_rc=$?
+            fi
             if (( __fvl_rc > 128 )); then
                 __FV_DL_G[part]+=$__fvl_l
                 # (SLACK 2: part may end inside a character, the note above)
@@ -1783,7 +1788,11 @@ fv.dlg._gSplit() {
         __FV_DL_G[reads]=$(( __FV_DL_G[reads] + 1 ))
         if (( ! $1 && __fvl_b < 256 )); then
             # (a byte the probe found: back even with rc 142, an LF too)
-            LC_ALL=C IFS= read -r -t "$__fvl_t" -d '' -n 1 -u 0 __fvl_l || __fvl_rc=$?
+            if [[ ${LC_ALL[@]@a} == *r* ]]; then
+                IFS= read -r -t "$__fvl_t" -d '' -n 1 -u 0 __fvl_l || __fvl_rc=$?
+            else
+                LC_ALL=C IFS= read -r -t "$__fvl_t" -d '' -n 1 -u 0 __fvl_l || __fvl_rc=$?
+            fi
             if [[ -n $__fvl_l ]]; then
                 __fvl_rc=0 __fvl_b=$(( __fvl_b + 1 ))
                 __FV_DL_G[part]+=$__fvl_l
@@ -1791,7 +1800,11 @@ fv.dlg._gSplit() {
             fi
             continue
         fi
-        LC_ALL=C IFS= read -r -t "$__fvl_t" -d '' -n 4096 -u 0 __fvl_l || __fvl_rc=$?
+        if [[ ${LC_ALL[@]@a} == *r* ]]; then
+            IFS= read -r -t "$__fvl_t" -d '' -n 4096 -u 0 __fvl_l || __fvl_rc=$?
+        else
+            LC_ALL=C IFS= read -r -t "$__fvl_t" -d '' -n 4096 -u 0 __fvl_l || __fvl_rc=$?
+        fi
         # (__fvl_b only gates the 256-byte phase: past it, characters are enough)
         __FV_DL_G[part]+=$__fvl_l __fvl_b=$(( __fvl_b + ${#__fvl_l} )) __fvl_lf=1
     done

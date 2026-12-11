@@ -240,9 +240,13 @@ ths._routeFind() {
 # __ths_pv in place, with PATH rules (`ths._decode RAW path`: `+` stays `+`,
 # an invalid or truncated escape stays literal, a backslash is data), under a
 # local LC_ALL=C so the result is the exact bytes. A `*rest` value is decoded
-# as a whole (`%2F` → `/`). rc 1 if a value holds `%00` (review R1).
+# as a whole (`%2F` → `/`). rc 1 if a value holds `%00` (review R1). A
+# readonly LC_ALL: no pin (it cannot be made), the same bytes (`%b` of
+# `\xHH` is a byte in every locale, and a raw byte after `%` is no hex pair
+# in any of them).
 ths._decodeParams() {
-    local LC_ALL=C __ths_j __ths_dec
+    local __ths_j __ths_dec
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
     for (( __ths_j = 0; __ths_j < ${#__ths_pv[@]}; __ths_j++ )); do
         if [[ "${__ths_pv[__ths_j]}" == *%* ]]; then
             if ! ths._decode "${__ths_pv[__ths_j]}" path; then

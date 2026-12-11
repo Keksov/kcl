@@ -175,7 +175,10 @@ Three more lifecycle rules:
   parses a bare `inf` as **0** and emits `+inf`/`-nan`, so what this unit
   publishes (`inf`, `-inf`, `nan`) is exactly what it accepts;
 - awk runs under `LC_ALL=C`, so `%.17g` prints `2.5` even when the caller's
-  locale uses a comma.
+  locale uses a comma. Under a readonly `LC_ALL` (the co-process keeps the
+  attribute, so its `export LC_ALL=C` would fail, and end it under
+  `set -e`) awk is started as `env LC_ALL=C awk`: env execs awk, so the
+  co-process pid is still the awk's and no fork is added (test `021`).
 
 The answer is read with a plain blocking `read`: a dead engine closes the pipe
 and `read` fails at once, which is the case that matters. `read -t` is used on

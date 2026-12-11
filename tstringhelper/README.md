@@ -159,7 +159,10 @@ Everything here is deliberate and pinned by a test.
    `Compare('abc','ab')` — deliberately not reproduced (Delphi and .NET compare
    whole strings; the prefix rule would break sorts). Their ordering uses the
    collation of the current locale. **`compareTo` is FPC's `StrComp`: an ordinal
-   byte comparison, independent of the locale** (`local LC_ALL=C`).
+   byte comparison, independent of the locale** (`local LC_ALL=C`; under a
+   readonly `LC_ALL`, where that local cannot be made, the test builtin's
+   `[ \< ]`, which is strcmp in every locale — posix mode, where bash 5.3
+   collates, is turned off for the call: the same byte order, `068`).
 4. **`indexOfAnyUnquoted` scans `ACount` characters.** FPC computes its scan
    limit as `StartIndex+ACount-1`, one character short of `IndexOfAny`'s, so
    with the default `ACount` it never examines the **last** character of the
@@ -210,4 +213,6 @@ bash kcl/tstringhelper/tests/tests.sh 061 --verbosity info
 `060_Contract.sh` carries the kcl-wide contract, `061_TSH17_ReturnContract.sh`
 the return/predicate/error contract member by member, `063_TSH04_Locale.sh`
 the character semantics (with non-ASCII **before** the searched character) and
-the locale self-heal, `066_TSH09_Performance.sh` the 10 KB performance gates.
+the locale self-heal, `066_TSH09_Performance.sh` the 10 KB performance gates,
+`068_ReadonlyLocale.sh` `compareTo`'s byte order under a readonly `LC_ALL`
+(C, POSIX, C.UTF-8, en_US/de_DE UTF-8) with `set -e`.

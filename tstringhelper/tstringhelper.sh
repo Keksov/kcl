@@ -394,10 +394,21 @@ string.compareText() {
 
 # FPC CompareTo = StrComp: an ORDINAL byte comparison, independent of the
 # caller's locale (owner decision on P5-F1, 2026-09-09). `local LC_ALL=C` makes
-# [[ < ]] compare bytes and is restored on return.
+# [[ < ]] compare bytes and is restored on return. A readonly LC_ALL cannot be
+# pinned (the local fails with "readonly variable" and ends a `set -e` shell):
+# then the test builtin's `[ \< ]` compares, which is strcmp in every locale
+# outside posix mode (bash 5.3's posix mode collates there: a posix caller's
+# call runs with `local -; set +o posix`, the option back on return).
 string.compareTo() {
-    local LC_ALL=C
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
     local strA="${1:-}" strB="${2:-}"
+    if [[ ${LC_ALL[@]@a} == *r* ]]; then
+        if [[ :$SHELLOPTS: == *:posix:* ]]; then local -; set +o posix; fi
+        if [ "$strA" = "$strB" ]; then string._ret 0
+        elif [ "$strA" \< "$strB" ]; then string._ret -1
+        else string._ret 1; fi
+        return 0
+    fi
     if [[ "$strA" < "$strB" ]]; then
         string._ret -1
     elif [[ "$strA" > "$strB" ]]; then

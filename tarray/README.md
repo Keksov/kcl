@@ -60,7 +60,7 @@ Associative arrays are rejected (rc 1). Don't pass arrays named `__ta_*`
 
 | Mode | Select with | Order |
 |---|---|---|
-| **byte** (default) | nothing | `LC_ALL=C` strcmp — deterministic across machines; `0-9 < A-Z < a-z`. Locale collation is a deliberate NON-goal |
+| **byte** (default) | nothing | `LC_ALL=C` strcmp — deterministic across machines; `0-9 < A-Z < a-z`. Locale collation is a deliberate NON-goal. Under a readonly `LC_ALL` (no `local LC_ALL=C` can be made there) the same byte order through the test builtin's `[ a \> b ]` (strcmp in every locale; bash 5.3's posix mode, which collates there, is turned off for the call; slower than `[[ ]]`, test `010`) |
 | **numeric** | `-n` | 64-bit integer by value; element shape `^-?[0-9]+$` enforced (violation → rc 1, array untouched — no silent lexicographic fallback); leading zeros fine (`007` compares as 7 **and stays `"007"`** in the array) |
 | **custom** | a function name | your plain bash function, called `cmpFn a b` |
 
@@ -123,3 +123,7 @@ the binarySearch loop is the FPC implementation transcribed line-for-line).
 sort modes/range/edges/rejects, stability + torture, binarySearch, scan family,
 **FPC parity (006)**, copy/reverse/concat/compact. Rationale per case in
 [`TEST_COVERAGE_NOTES.md`](../docs/dev/tarray/TEST_COVERAGE_NOTES.md).
+`tests/010_ReadonlyLocale.sh` runs sort, binarySearch, indexOf, min/max and a
+range sort in byte mode under a readonly `LC_ALL` (C, POSIX, C.UTF-8,
+en_US.UTF-8, a readonly unset `LC_ALL` over a UTF-8 `LANG`) with `set -e`:
+the `LC_ALL=C` byte order every time, nothing on stderr.

@@ -6,6 +6,44 @@ wrappers around GNU command-line tools (`TGrep`, `TSed`, `TAwk`, ...). This file
 unit list and the contract every unit meets are in [README.md](README.md).
 Commit hashes in parentheses point at the change for readers who want the diff.
 
+## Unreleased
+
+### A readonly LC_ALL under set -e (2026-12-11)
+
+A caller may make `LC_ALL` readonly. Assigning to it then is not a quiet
+failure: a plain `LC_ALL=C` aborts to the top level, `local LC_ALL=C` fails
+with a message, and an `LC_ALL=C cmd` prefix prints "readonly variable" and,
+under `set -e`, ends the shell — inside `2>/dev/null`, an `if` or before
+`|| :` too; with `inherit_errexit` a `$(LC_ALL=C tool)` dies before the tool
+runs. Every such site in kcl now checks `[[ ${LC_ALL[@]@a} == *r* ]]` first
+(no fork) and takes another way when the variable is readonly. Nothing changes
+for a caller whose `LC_ALL` is not readonly. Plan and decision table:
+`docs/dev/ro-lcall/PLAN.md`.
+
+* **fv.dlg**: the `--gauge` stdin reads run without their `LC_ALL=C` prefix
+  (in the caller's locale, as documented before); a `set -e` caller survives
+  every read mode.
+* **math**: the awk co-process (and the awk version probe) is started as
+  `env LC_ALL=C awk`; env execs awk, so the pid is still awk's.
+* **thttpserver**: responses are the same bytes in any locale —
+  `Content-Length` / `GetContentLength` count bytes through a `printf` width
+  (`ths._bytes`), the `Date` header is built from English day and month
+  tables, nc runs under `env LC_ALL=C`. Requests are parsed in the caller's
+  locale (README §7, limits).
+* **tutil**: the CR filter's sed and its `-u` probe run as `env LC_ALL=C sed`.
+* **TArray**: the byte mode (str) sorts and searches with the test builtin's
+  `[ a \< b ]` (strcmp in every locale; posix mode, where bash 5.3 collates,
+  is turned off for the call), so the order is the `LC_ALL=C` one.
+* **TStringHelper.compareTo**: the same byte comparison through `[ ]`.
+* **Lint**: `tests/016_ReadLocale.sh` gains rule G — any `LC_ALL` assignment
+  (plain, `local`, `declare` / `typeset` with or without a value, prefix — after
+  a backtick, `coproc` and `time -p` too —, `export`, `unset`, `printf -v`, `+=`,
+  arithmetic, `eval`, a `${LC_ALL:=x}` default, a nameref to it) must
+  sit under one of the exact guard forms, with a reasoned allow list (GALLOW)
+  — and rule L's PINOK list for pins inside a guarded branch.
+* Tests: `tarray/010`, `tstringhelper/068`, `tutil/006`, `math/021`,
+  `fv.dlg/020`, `thttpserver/011` (`*_ReadonlyLocale.sh`).
+
 ## 0.1.1 — 2026-11-08
 
 ### TSed.editInFile (2026-11-04)

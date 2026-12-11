@@ -681,7 +681,11 @@ cannot be swapped: the call runs in that locale as it is, with no message
 and no abort — a readonly UTF-8 one as a UTF-8 caller (fv.video's and
 fv.keyboard's limits for that case: their READMEs), a readonly C one in C
 with the screen in ASCII mode (the letter jumps compare bytes there); the
-stdin reads of `--gauge` then run in that locale too (`tests/014`). A
+stdin reads of `--gauge` then run in that locale too, without their
+`LC_ALL=C` prefix — a prefix over a readonly `LC_ALL` prints "readonly
+variable" and ends a `set -e` caller, even inside a `2>/dev/null` — so a
+`set -e` / `inherit_errexit` caller survives every read mode (`tests/014`,
+`tests/020`). A
 caller locale bash cannot restore (L-2: its `LC_ALL`, or with `LC_ALL`
 empty its `LANG` / an `LC_*`, names a locale setlocale rejects, so each
 of the unit's own C scopes and `LC_ALL=C` read prefixes would warn on its
@@ -816,6 +820,7 @@ the counters; `dbl X Y` a double click).
 | 015_Textbox | the content (tabs, CR, controls as `?`, `\n` / `\Z` literal, the final newline, an empty file), the line split (empty lines, CRLF / lone CR, the split's own marker bytes), a pipe as FILE, the auto size, the keys (Down / PgDn / End / PgUp / Home / Up, Enter / Esc), Left / Right (the offset, its stops), the formatter on wide characters and past combining marks, the cap (lowered) and its default, NUL bytes (in the head of a file / a pipe, `/dev/zero`, past the head: a regular file's dropped, a pipe's counted, more than 4096 refused), a missing file / a directory, `--no-tty=default`, the command |
 | 016_Times | `--fv-times FILE`: through `bin/fvdlg` `loaded` `frame` `exit` in order with non-decreasing numbers (msgbox, menu, inputbox, Esc, the infobox's one paint, a gauge), appended across calls, an unwritable FILE harmless; refused without `--fv-headless` / in `fv.dlg.begin`; the sourced face (`frame` `exit`, a refusal before the dialog: `exit` only), the one-shot swap of `TDlgApp.GetEvent` put back after every call, a call without the flag writes nothing |
 | 017_Example | `examples/setup.sh` run headless in a fresh bash under timeout: the built-in script (rc 0, the answers line and the password's length only, nothing on stderr, frames in `--out`), key files of its own (another selection, the default marks, nothing marked), Cancel (Tab Tab Enter) / No / Esc / the end of the keys at a question → rc 1 with one line naming the step and no answers line, the password on neither stdout, stderr nor in the frames (nine stars there), `FV_APP_HEADLESS=1`, `--size`, the refusals (rc 2), `--help` |
+| 020_ReadonlyLocale | the gauge under a readonly `LC_ALL` (C, C.UTF-8) with `set -e` + `inherit_errexit` in each read mode (line, split, a regular file): rc 0, the percentages and the XXX prompt read, the shell goes on, nothing on stderr |
 
 The golden table itself (the real tools' runs, the typescripts) is kept in
 the stages' scratch folders (`p4/golden`, `p4/golden2`); its rows are in

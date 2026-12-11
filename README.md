@@ -202,6 +202,47 @@ fi
 A unit that deliberately needs byte semantics (a lexer, a byte-exact file
 reader) pins `LC_ALL=C` **locally**, around the smallest possible region.
 
+**A caller's `LC_ALL` may be readonly** (`readonly LC_ALL=C.UTF-8`). Bash then
+refuses every change of it:
+- a plain `LC_ALL=x` aborts up to the nearest `eval` or the top level;
+- `local LC_ALL=C` fails with `readonly variable`;
+- a prefix `LC_ALL=C cmd` prints `readonly variable`, still runs the
+  command, and under `set -e` **ends the shell**. That holds inside
+  `{ …; } 2>/dev/null` (the death is only silent there), inside an `if`, and
+  before `|| :`. With `inherit_errexit`, `$(LC_ALL=C tool)` ends before the
+  tool runs.
+
+`( )`, `<( )` and `coproc` keep the attribute, so an `export LC_ALL=C` there
+fails too. An exec'd bash does not keep it. So a unit makes no LC_ALL
+assignment under a readonly `LC_ALL`, and every pin or prefix sits in the
+non-readonly branch of the guard `[[ ${LC_ALL[@]@a} == *r* ]]`. The guard is
+`set -u` safe and also sees a readonly `LC_ALL` that is unset. Never write
+`${LC_ALL@a}`: it exits a `set -u` shell when `LC_ALL` is unset. The forms:
+
+```bash
+[[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C      # bytes, or the locale as it is
+if [[ ${LC_ALL[@]@a} != *r* ]]; then
+    x=$(LC_ALL=C tool ...)                         # today's prefix
+else
+    x=$(exec env LC_ALL=C tool ...)                # no shell assignment; no fork more
+fi
+```
+
+In the readonly branch, an external tool gets C through `env LC_ALL=C tool`,
+or `$(export LC_ALL; exec tool)` gets the readonly value. Bash's own byte
+work needs a locale-free form there:
+- the test builtin `[ "$a" \< "$b" ]` compares with strcmp in every locale
+  outside posix mode — bash 5.3's posix mode makes it collate, so the call
+  turns posix off for itself with `local -; set +o posix` (tarray,
+  `string.compareTo`);
+- printf's field width counts bytes in every locale (`ths._bytes`);
+- otherwise the unit runs in the caller's locale, and its README says what
+  differs.
+
+A readonly C or POSIX caller gets exactly the result of an `LC_ALL=C` caller.
+`tests/016_ReadLocale.sh` rule G checks every LC_ALL assignment
+(`docs/dev/ro-lcall/PLAN.md`).
+
 **A `read` of arbitrary text runs in the C locale.** In a UTF-8 locale, bash's
 `read` has two bugs (the read audit, `docs/dev/archive/read-audit/PLAN.md`):
 
@@ -216,7 +257,7 @@ reader) pins `LC_ALL=C` **locally**, around the smallest possible region.
    - `mapfile` with any delimiter.
 
    The **last line is hit too** when its delimiter follows the lead byte (the
-   kbool core read audit, `docs/dev/read-audit-core/PLAN.md` §1.3): the read
+   kbool core read audit, `docs/dev/archive/read-audit-core/PLAN.md` §1.3): the read
    returns 1, so a plain `while read` loop drops that line, and the LF stays in
    the value when IFS holds no LF. That covers every here-string and
    `< <(printf '%s\n' …)`, e.g. `IFS=: read -r a b <<< "1:Jos"$'\xe9'` gives
@@ -235,11 +276,24 @@ loop, use the prefix, so the callback keeps the caller's locale. Use
 `tests/016_ReadLocale.sh` checks every `read` in the unit files. A read
 passes when one of these holds:
 - it has the prefix;
-- its function pins `local LC_ALL=C`;
+- its function pins `local LC_ALL=C`. A pin behind the readonly guard
+  counts only when the function is on the test's `PINOK` list, with the
+  reason the read is fine in a readonly caller's locale;
 - it is untimed and reads with `-d ''` or `-N`;
 - it is a `-t 0` probe;
 - its function is on the test's `ALLOW` list, with the reason (an ASCII
   source, a caller that pins C, a value never used).
+
+Its rule G flags every LC_ALL assignment (a local, a plain or `+=` one, a
+prefix — after a backtick, `coproc` and `time -p` too —, `export` /
+`declare` / `readonly` with a value, `declare` / `typeset` without one,
+`unset`, `printf -v`, an arithmetic one, a read into it) unless it is the
+only one in the non-readonly branch of an exact guard form; an `eval`
+string that assigns it, a `${LC_ALL:=x}` default and a nameref to it are
+flagged wherever they are. The forms are `[[ ${LC_ALL[@]@a} == *r* ]] || …`,
+`if [[ ${LC_ALL[@]@a} != *r* ]]; then …`, and the `else` / `elif` of
+`if [[ ${LC_ALL[@]@a} == *r* ]]; then` at the same indentation. A function
+guarded in another way is on its `GALLOW` list, with the reason.
 
 ### 1.7 Output arrays
 
