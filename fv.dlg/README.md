@@ -786,8 +786,8 @@ unexported variable named like one the LOAD CREATES (not a settings preset:
 those are read again by the settings hooks and hit) makes every start a
 plain load (safe, never a hit).
 
-**Lazy classes** (`KBOOL_IMAGE_LAZY=on`; kkore README "Lazy classes"; off
-by default until the CI bench decides). The image then carries most
+**Lazy classes** (the default since 2026-12-12, `KBOOL_IMAGE_LAZY=on`; kkore
+README "Lazy classes"; `KBOOL_IMAGE_LAZY=off` writes v1). The image then carries most
 classes as text, evaluated at a call's first use of the class: a msgbox
 evaluates 6 of the 27 lazy ones (TDlgApp, TDialog, TFrame, TWindow,
 TButton, TStaticText), a menu 9. fv.dlg.sh names the app base that every

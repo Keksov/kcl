@@ -8,6 +8,14 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### Lazy images by default (2026-12-12)
+
+kkore's `KBOOL_IMAGE_LAZY` now defaults to `on`, so the images of fv.dlg
+(`bin/fvdlg`) and fv.serve (`bin/fvserve`) are format v2 unless
+`KBOOL_IMAGE_LAZY=off`. The eager hints of the entry below are unchanged; the
+READMEs say so. The next entry's "still off by default" was true until this
+change.
+
 ### Lazy classes in fv.dlg's and fv.serve's images (2026-12-11)
 
 kkore's lazy images (`KBOOL_IMAGE_LAZY=on`, format v2; still off by default)

@@ -57,6 +57,17 @@
 KCLT_IMG_ALLOW=(__KK_UNIT_BOT __KK_UNIT_PID __KK_UNIT_IDX __KK_UNIT_CAND __KK_UNIT_IDX_OK __KK_UNIT_RES
     __KK_UNIT_HIT __KK_FILE_PWD BASH_CMDS PPID)
 
+# kclt_lzallow — KCLT_IMG_ALLOW for the setting KCLT_LZ (kclt_setup calls it): under `on`
+# (format v2) also kklass's lazy registry and the classes' unevaluated texts, which a
+# start has and a normal load does not (kkore's simulation skips the same names:
+# kimage.sh kk._img__sim, LAZY_PLAN Q3); __rt_pid loads every lazy class before the dump,
+# so the classes themselves compare in full
+KCLT_IMG_ALLOW_V1=("${KCLT_IMG_ALLOW[@]}")
+kclt_lzallow() {
+    KCLT_IMG_ALLOW=("${KCLT_IMG_ALLOW_V1[@]}")
+    if [[ ${KCLT_LZ-} == on ]]; then KCLT_IMG_ALLOW+=(_KKLASS_LAZY _KKLASS_LAZY_DONE '__kk_lz_*'); fi
+}
+
 # kclt_imgscript — write $KCLT_TMP/rt.sh (the child, below) and
 # $KCLT_TMP/cmp.sh A B (prints `cmp rc=N DIFF`: kk._img_cmp A B set with the
 # allow-list), and make $KCLT_TMP/img (umask 077, as kk.image makes it: a
@@ -190,6 +201,9 @@ kclt_imgpidscript() {
 __rt_pid() {
     local __rt_v __rt_a __rt_s
     local -a __rt_vs=()
+    # (format v2: every lazy class loaded first — a start leaves them as stubs; the
+    # loader loads ancestors itself; a class that fails to load is named on stderr)
+    for __rt_v in "${!_KKLASS_LAZY[@]}"; do kk._lazy_need "$__rt_v" || echo "__rt_pid: lazy class $__rt_v: not loaded" >&2; done
     kk._img_state "$1" canon
     __rt_s="$BASHPID"$'\n'
     compgen -v > "$1.pv"

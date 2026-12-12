@@ -28,6 +28,9 @@ source "$SCRIPT_DIR/../../ktests/ktest.sh"
 kt_test_init "ImageEnvDiffChain" "$SCRIPT_DIR" "$@"
 source "$SCRIPT_DIR/kcl_units.sh"
 source "$SCRIPT_DIR/image_rt.sh"
+# (each setting of KBOOL_IMAGE_LAZY in turn: off = the v1 image, on = the v2 image; kcl_units.sh kclt_simrun)
+for KCLT_LZ in ${KCLT_LZ_MODES:-off on}; do
+kt_test_section "012 [KBOOL_IMAGE_LAZY=$KCLT_LZ]"
 kclt_setup
 kclt_imgscript
 
@@ -56,6 +59,8 @@ for p in tstringlist tutil; do
         [[ -n ${C["$p|$r"]-} ]] || continue
         kclt_imgenv "$p" "$r" ${C["$p|$r"]}
     done
+done
+
 done
 
 kt_test_log "012_ImageEnvDiffChain.sh completed"

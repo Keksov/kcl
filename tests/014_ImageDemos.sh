@@ -18,6 +18,9 @@ source "$SCRIPT_DIR/../../ktests/ktest.sh"
 kt_test_init "ImageDemos" "$SCRIPT_DIR" "$@"
 source "$SCRIPT_DIR/kcl_units.sh"
 source "$SCRIPT_DIR/image_rt.sh"
+# (each setting of KBOOL_IMAGE_LAZY in turn: off = the v1 image, on = the v2 image; kcl_units.sh kclt_simrun)
+for KCLT_LZ in ${KCLT_LZ_MODES:-off on}; do
+kt_test_section "014 [KBOOL_IMAGE_LAZY=$KCLT_LZ]"
 kclt_setup
 kclt_imgscript
 
@@ -59,6 +62,8 @@ for c in "demo|$KCL_DIR/fv.app/examples/demo.sh|fv.app" "widgets|$KCL_DIR/fv.dia
     else
         kt_test_fail "rc $WR/$HR/$RR start='$st' normal='$sr' rows=${#rows[@]} screen-equal=$([[ $H == "$R" ]] && echo y || echo n) frames ${#fh}/${#fr} err='${HE:0:300}' vs '${RE:0:300}'"
     fi
+done
+
 done
 
 kt_test_log "014_ImageDemos.sh completed"

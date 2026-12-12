@@ -467,7 +467,7 @@ terminal (`FV_TTY`, default `/dev/tty`). In order, as `bin/fvdlg`:
      read it; a timed read of a console tty hangs on ConPTY);
 5. `kk.image --background fv.serve` (fvdlg's load image: the first call a
    plain load and a short background writer, then the image; with
-   `KBOOL_IMAGE_LAZY=on` a lazy image, kkore README "Lazy classes":
+   a lazy image by default (`KBOOL_IMAGE_LAZY=on`; `off` gives v1), kkore README "Lazy classes":
    fv.serve.sh's `kk.lazy --eager TServeApp TDesktop TBackground` keeps the
    classes every session loads at the start — with their ancestors
    TApplication, TProgram, TGroup, TView, the seven a `hello` needs —, the

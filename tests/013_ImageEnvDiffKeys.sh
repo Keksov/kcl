@@ -28,6 +28,9 @@ source "$SCRIPT_DIR/../../ktests/ktest.sh"
 kt_test_init "ImageEnvDiffKeys" "$SCRIPT_DIR" "$@"
 source "$SCRIPT_DIR/kcl_units.sh"
 source "$SCRIPT_DIR/image_rt.sh"
+# (each setting of KBOOL_IMAGE_LAZY in turn: off = the v1 image, on = the v2 image; kcl_units.sh kclt_simrun)
+for KCLT_LZ in ${KCLT_LZ_MODES:-off on}; do
+kt_test_section "013 [KBOOL_IMAGE_LAZY=$KCLT_LZ]"
 kclt_setup
 kclt_imgscript
 
@@ -52,5 +55,7 @@ A=$OUT
 kclt_img tsl.pc.r RT_PRE="$P" RT_REF="$KCLT_TMP/d/tsl.pc" -- plain "" tstringlist
 kt_test_start "(the harness: a value equal to ONE child's pid only is no pid state — compared as it is, equal)"
 if [[ $A == "image rc=0 image imgs=+0 | hit" && $IMG_CMP == "cmp rc=0 " ]]; then kt_test_pass "ok"; else kt_test_fail "start='$A' cmp='$IMG_CMP'"; fi
+
+done
 
 kt_test_log "013_ImageEnvDiffKeys.sh completed"

@@ -29,6 +29,9 @@ source "$SCRIPT_DIR/../../ktests/ktest.sh"
 kt_test_init "ImageEnvDiff" "$SCRIPT_DIR" "$@"
 source "$SCRIPT_DIR/kcl_units.sh"
 source "$SCRIPT_DIR/image_rt.sh"
+# (each setting of KBOOL_IMAGE_LAZY in turn: off = the v1 image, on = the v2 image; kcl_units.sh kclt_simrun)
+for KCLT_LZ in ${KCLT_LZ_MODES:-off on}; do
+kt_test_section "010 [KBOOL_IMAGE_LAZY=$KCLT_LZ]"
 kclt_setup
 kclt_imgscript
 
@@ -41,6 +44,8 @@ if (( HALF == 1 )); then U=("${U[@]:0:$(( (${#U[@]} + 1) / 2 ))}"); else U=("${U
 if [[ -n ${KCLT_IMAGE_UNITS-} ]]; then U=($KCLT_IMAGE_UNITS); fi     # (a developer's subset)
 for u in "${U[@]}"; do
     kclt_imgenv "" "$u" "${CASES[@]}"
+done
+
 done
 
 kt_test_log "010_ImageEnvDiff.sh completed"

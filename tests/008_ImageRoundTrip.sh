@@ -14,6 +14,9 @@ source "$SCRIPT_DIR/../../ktests/ktest.sh"
 kt_test_init "ImageRoundTrip" "$SCRIPT_DIR" "$@"
 source "$SCRIPT_DIR/kcl_units.sh"
 source "$SCRIPT_DIR/image_rt.sh"
+# (each setting of KBOOL_IMAGE_LAZY in turn: off = the v1 image, on = the v2 image; kcl_units.sh kclt_simrun)
+for KCLT_LZ in ${KCLT_LZ_MODES:-off on}; do
+kt_test_section "008 [KBOOL_IMAGE_LAZY=$KCLT_LZ]"
 kclt_setup
 ( umask 077 && mkdir -p "$KCLT_TMP/img" )     # (as kk.image makes it: a umask 002 folder is refused in stat mode)
 declare -A r=()
@@ -115,3 +118,4 @@ done
 kclt_simrun KBOOL_IMAGE_DIR="$KCLT_TMP/img" -- "$KCLT_TMP/m1g.sh" "${M1U[@]}"
 kclt_expect "kklass and $(( ${#M1U[@]} - 1 )) kcl units (all of them, but those this bash cannot image: KCLT_IMG_RWUNITS) in ONE kk.image from a caller with globals value rc y i: the image is written (no false M1 refusal), the globals untouched" \
     "kbool: image: wrote"$'\n'"rc=0 value=1 rc_=2 y=3 i=4"
+done

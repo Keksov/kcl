@@ -18,6 +18,9 @@ source "$SCRIPT_DIR/../../ktests/ktest.sh"
 kt_test_init "ImageChain" "$SCRIPT_DIR" "$@"
 source "$SCRIPT_DIR/kcl_units.sh"
 source "$SCRIPT_DIR/image_rt.sh"
+# (each setting of KBOOL_IMAGE_LAZY in turn: off = the v1 image, on = the v2 image; kcl_units.sh kclt_simrun)
+for KCLT_LZ in ${KCLT_LZ_MODES:-off on}; do
+kt_test_section "009 [KBOOL_IMAGE_LAZY=$KCLT_LZ]"
 kclt_setup
 ( umask 077 && mkdir -p "$KCLT_TMP/img" )     # (as kk.image makes it: a umask 002 folder is refused in stat mode)
 declare -A r=()
@@ -145,5 +148,7 @@ if [[ $A == "miss rc=0 loaded | no image written: the simulated image start "* ]
 else
     kt_test_fail "run='$A' err='${ERR//$'\n'/|}'"
 fi
+
+done
 
 kt_test_log "009_ImageChain.sh completed"

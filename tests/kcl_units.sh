@@ -203,7 +203,11 @@ kclt_setup() {
     KCL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
     KBOOL_ROOT="$(cd "$KCL_DIR/.." && pwd)"
     KCLT_TMP="$(cd "$(kt_fixture_tmpdir)" && pwd)"
+    # (KCLT_LZ, the image tests 008-015: a folder of its own per KBOOL_IMAGE_LAZY
+    # setting, so the second pass starts clean)
+    if [[ -n ${KCLT_LZ-} ]]; then mkdir -p "$KCLT_TMP/lz_$KCLT_LZ" && KCLT_TMP="$(cd "$KCLT_TMP/lz_$KCLT_LZ" && pwd)"; fi
     mkdir -p "$KCLT_TMP/home" "$KCLT_TMP/etc" "$KCLT_TMP/neutral"
+    if declare -F kclt_lzallow >/dev/null; then kclt_lzallow; fi
 }
 
 # kclt_run CWD SCRIPT [ARG...] — run SCRIPT in a fresh "$BASH" with cwd CWD and
@@ -233,6 +237,13 @@ kclt_run() {
 # OUT, ERR, RC. (Image stage I1a: kcl/tests/image_sim.sh, 003 / 004.)
 # KCLT_CWD (image I3): the child's folder instead of the neutral one (a
 # relative script path is relative to it).
+# KBOOL_IMAGE_LAZY is $KCLT_LZ (off when unset; kkore's default is on since
+# 2026-12-12). The image tests 008-015 run their whole body once per setting
+# (`for KCLT_LZ in ${KCLT_LZ_MODES:-off on}`, kclt_setup inside the loop): off
+# is the v1 image, compared with a normal load as before; on is the v2 image,
+# whose lazy classes image_rt.sh's __rt_pid loads before the dump (kclt_lzallow
+# there skips the lazy registry in the compare). A NAME=VALUE given here
+# overrides it.
 kclt_simrun() {
     local -a e=() u=()
     local n
@@ -251,7 +262,7 @@ kclt_simrun() {
         -u KKLASS_CKK_DIR -u KK_UNIT_DIR -u VERBOSE_KKLASS -u BASH_ENV -u LANG -u LC_ALL -u LC_CTYPE "${u[@]}" \
         HOME="$KCLT_TMP/home" __KK_CFG_ETC="$KCLT_TMP/etc" __KK_IMG_MINLOAD=0 \
         KBOOL_ROOT="$KBOOL_ROOT" KCL_DIR="$KCL_DIR" KCLT_TMP="$KCLT_TMP" KCLT_SIM_PRE="${KCLT_SIM_PRE-}" \
-        "${e[@]}" "$BASH" "$@" >"$KCLT_TMP/run.out" 2>"$KCLT_TMP/run.err" ); RC=$?
+        KBOOL_IMAGE_LAZY="${KCLT_LZ:-off}" "${e[@]}" "$BASH" "$@" >"$KCLT_TMP/run.out" 2>"$KCLT_TMP/run.err" ); RC=$?
     OUT="$(<"$KCLT_TMP/run.out")"
     ERR="$(<"$KCLT_TMP/run.err")"
 }
