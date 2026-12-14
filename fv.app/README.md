@@ -13,8 +13,8 @@ and the app palette.
 The unit loads `kklass_pascal`, `fv.views`, `fv.menus` and
 [`fv.drivers`](../fv.drivers/README.md).
 
-**Status: P2 complete (stage 2g); P3 done (stage 3f: the menu bar on request).**
-Without a menu nothing changes (no bar, the desktop takes row 0 too: D23);
+**Status: complete, with the menu bar on request.**
+Without a menu nothing changes (no bar, the desktop takes row 0 too);
 an application that wants one gets FV's layout — "The menu bar on request"
 below.
 

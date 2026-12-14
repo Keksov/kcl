@@ -7,7 +7,7 @@ stdout, the UI on the terminal — so that a program in any language (a
 bash script, python) can drive Free Vision's dialogs. The command is
 `bin/fvserve`.
 
-**Status: P5 stage 5c-3** — the wire (below), the id table, the number
+**Status: complete** — the wire (below), the id table, the number
 guard, `hello` / `sync` / `quit`, the event loop (`fv.serve.main`,
 "The loop" below), the commands that build views ("The views" below),
 the events with the injected input ("The events" below), modal views
@@ -106,7 +106,7 @@ command with more fields than it takes with `error SEQ bad-args …` (the
 command is not run) — so a newer client that sends a trailing field a
 later protocol 1 server added gets `bad-args` from an older server.
 
-### Commands so far
+### Commands
 
 | command | fields | answer |
 |---|---|---|
@@ -121,7 +121,7 @@ later protocol 1 server added gets `bad-args` from an older server.
 
 The server's first line is the hello line, its last `bye⇥REASON`.
 
-### Events so far
+### Events
 
 Every line the server writes (P5_DESIGN.md §5.1); the sections below
 have the details.
@@ -147,7 +147,7 @@ have the details.
 ### Errors
 
 `error⇥SEQ⇥CODE⇥DETAIL` — the command has no effect, the server goes on.
-Codes so far: `bad-escape`, `line-too-long`, `unknown-command`, `bad-args`, `bad-text`,
+Codes: `bad-escape`, `line-too-long`, `unknown-command`, `bad-args`, `bad-text`,
 `bad-number` (DETAIL: the field's name and value, or the range it missed:
 `W -5 not in 4..80`), `bad-id`, `id-in-use`, `unknown-id`, `bad-kind`
 (DETAIL `VERB ID: KIND`, e.g. `items b1: button`), `bad-command`, `bad-key`,

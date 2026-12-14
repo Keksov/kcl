@@ -6,7 +6,7 @@ Layer L3 of the `fv.*` text UI ([plan](../docs/dev/fv/PLAN.md), design
 line's [`THistory`](../fv.dialogs/README.md#the-input-history) records into
 and its history window shows. Plain functions, no classes, no forks.
 
-**Status: done in P3 stage 3h** (P3 complete; no part of it deferred). The
+**Status: complete.** The
 unit loads nothing but kbool; fv.dialogs loads it.
 
 **Cost**: nothing measured on its own — a `historyAdd` is a few array

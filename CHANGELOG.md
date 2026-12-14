@@ -6,90 +6,131 @@ wrappers around GNU command-line tools (`TGrep`, `TSed`, `TAwk`, ...). This file
 unit list and the contract every unit meets are in [README.md](README.md).
 Commit hashes in parentheses point at the change for readers who want the diff.
 
-## Unreleased
+## 0.2.0 — 2026-12-14
 
-### fv.dlg: the dialog classes eager in its own image (2026-12-14)
+kcl 0.2.0 adds a text user interface: 13 `fv.*` units that port Free Vision's
+views, windows, dialogs and menus to bash. On top of them, `fv.dlg` gives
+whiptail- and dialog-compatible dialogs (the command `bin/fvdlg`), and
+`fv.serve` is a UI server that a program in any language drives over a pipe (the
+command `bin/fvserve`). Every unit can now be loaded through a kkore load image.
+`TArray.sort` and `TFile`'s whole-file reads are faster, and Latin-1 text on bash
+5.1 and 5.2 or a readonly `LC_ALL` no longer breaks units.
 
-fv.dlg.sh adds `kk.lazy --eager --own TDlgApp TDialog TFrame TWindow`
-(kkore's own-image hint, kklass `docs/dev/archive/LAZY_PLAN.md` §7.9, option (c)):
-the classes every dialog loads are evaluated at the start of fv.dlg's own
-image (`bin/fvdlg`, `kk.image fv.dlg`), so a msgbox loads 2 lazy classes
-(TButton, TStaticText) instead of 6; fv.serve's image, which loads fv.dlg as
-a dependency, keeps them lazy (its start set is unchanged: hello loads none
-of them). Tests: fv.dlg 021's hint row expects the ten eager classes and
-msgbox's two loads, its negative control damages TButton (TDialog is eager
-now); fv.serve 016's hint row checks that the four stay lazy there.
-`tools/bench/variants/lazy_*hints.patch` follow the new lines.
+### Changes you may notice
 
-### Lazy images by default (2026-12-12)
+* **`$(q.Count)` of `TQueue` and `TStack` prints the count once**; it printed it
+  twice. This follows kklass's new rule for what a `func` answers (see the
+  [kklass changelog](https://github.com/Keksov/kklass/blob/main/CHANGELOG.md)).
+* **`TFILE_USE_CP` is no longer readonly.** A caller's readonly value is kept.
+* **`TPipe` on bash 5.1 and 5.2 in a UTF-8 locale** reads records in the C
+  locale (`each`, `toList`, `first`, `count`), so a record with a Latin-1 byte
+  no longer merges with the next one. Each record costs a little more there;
+  bash 5.3 is unchanged.
+* **Under a readonly `LC_ALL`** that is not `C` or `POSIX`, `TArray`'s byte mode
+  and `TStringHelper.compareTo` compare with the `test` builtin: the same byte
+  order as before, but slower. Nothing changes when `LC_ALL` is not readonly.
 
-kkore's `KBOOL_IMAGE_LAZY` now defaults to `on`, so the images of fv.dlg
-(`bin/fvdlg`) and fv.serve (`bin/fvserve`) are format v2 unless
-`KBOOL_IMAGE_LAZY=off`. The eager hints of the entry below are unchanged; the
-READMEs say so. The next entry's "still off by default" was true until this
-change.
+### A text user interface: the `fv.*` units (2026-11-09 .. 2026-12-10)
 
-### Lazy classes in fv.dlg's and fv.serve's images (2026-12-11)
+Free Vision's classes as kklass classes with Free Vision's field and method
+names, in four layers:
 
-kkore's lazy images (`KBOOL_IMAGE_LAZY=on`, format v2; still off by default)
-evaluate a class at its first use. kklass `docs/dev/archive/LAZY_PLAN.md` stage L2.
+* **The terminal:** `fv.keyboard` (terminal bytes to Free Vision key names, the
+  kitty keyboard protocol, bracketed paste, hot keys with any keyboard layout),
+  `fv.mouse` (SGR and X10 reports), `fv.drivers` (keys, mouse, resize and idle as
+  one event; double clicks, auto-repeat while a button is held), `fv.video` (raw
+  mode, the alternate screen, a screen buffer with a damage diff written in one
+  `printf` per frame, 256 colours with a 16-colour fallback, an ASCII mode, the
+  cursor shape, the OSC 52 clipboard) and `fv.unicode` (display widths of
+  Unicode 16.0.0 with glibc's rules: CJK and emoji take 2 cells, marks 0).
+* **Views:** `fv.views` (`TView`, `TGroup`, `TFrame`, `TWindow`, `TScrollBar`,
+  `TListViewer`: the subview tree, palettes, shadows, focus, commands, modal
+  views, window zoom and drag), `fv.app` (`TBackground`, `TDesktop`,
+  `TProgram`, `TApplication`, tile and cascade) and `fv.menus` (`TStatusLine`,
+  `TMenuBar`, `TMenuBox`, `TMenuPopup`).
+* **Widgets:** `fv.dialogs` (`TDialog`, `TButton`, `TStaticText`, `TLabel`,
+  `TCheckBoxes`, `TRadioButtons`, `TInputLine` with selection, password mode,
+  the clipboard and paste, `TListBox`, `THistory`), `fv.histlist` (input
+  history) and `fv.msgbox` (`messageBox`, `inputBox`).
+* **Speed:** a built-in virtual method runs as a plain function unless a class
+  of yours overrides it, and widgets redraw only what changed.
+* **Platforms:** every CI row (Linux with glibc and musl, macOS, FreeBSD, and
+  Windows with Git-bash, MSYS2 and Cygwin). On the Windows runtimes a small
+  reader process feeds the terminal's input through a pipe, because a timed read
+  of a console can hang there.
+* Runnable demos: `fv.app/examples/demo.sh` and
+  `fv.dialogs/examples/widgets.sh` (both also `--headless`).
 
-* **fv.dlg**: `kk.lazy --eager TApplication TDesktop TBackground`, the app
-  base every dialog and every fv.serve session loads (measured per widget
-  kind; TDlgApp is left out because fv.serve's image includes fv.dlg and
-  never uses it). A msgbox through a v2 image evaluates 6 classes, a menu 9.
-  With `KBOOL_IMAGE_LAZY=off` or without an image the line only records.
-* **fv.serve**: `kk.lazy --eager TServeApp TDesktop TBackground`: the seven
-  classes a `hello` needs are loaded at the start, the other 27 at first use.
-* **Tests**: fv.dlg `021_LazyImage.sh` and fv.serve `016_LazyImage.sh` (one
-  harness, `fv.dlg/tests/lazyimg_lib.sh`) run every widget kind, every `dlg`
-  kind and the builder's views from a v2 image and from a v1 image and
-  require the same status, output, stderr and frames, byte for byte. They
-  also check the eager set, and callers under `set -e`, `set -u` and a
-  readonly `LC_ALL=C`. fv.dlg `013_Image.sh` runs its image rows under both
-  settings.
+### Dialogs for shell scripts: `fv.dlg` and `bin/fvdlg` (2026-11-22 .. 2026-12-05)
 
-### A readonly LC_ALL under set -e (2026-12-11)
+* **`fvdlg`** takes whiptail's and dialog's flags: `--msgbox`, `--yesno`,
+  `--infobox`, `--inputbox`, `--passwordbox`, `--gauge`, `--textbox`, `--menu`,
+  `--checklist`, `--radiolist`; both tools' spellings; exit codes 0 / 1 / 255;
+  `--stdout`, `--output-fd N`, `NO_COLOR`. It starts from a load image:
+  launch to first frame of a msgbox takes 0.15 s on CI Linux, 0.20 s on macOS
+  and 0.26–0.31 s on the Windows runtimes (a normal load: 0.56 s on Linux).
+  Without a terminal it refuses with 255 and one line, before loading anything.
+* **`fv.dlg.run`** is the same for bash scripts that load kbool: the answer in
+  `RESULT` (lists in `FV_DLG_TAGS`), sessions (`fv.dlg.begin` / `fv.dlg.end`,
+  one screen for several dialogs) and dialogs inside a running fv application.
+  A msgbox costs about 50 ms on Linux (32 ms in a session).
+* Example: `fv.dlg/examples/setup.sh`. Reference:
+  [fv.dlg/README.md](fv.dlg/README.md).
 
-A caller may make `LC_ALL` readonly. Assigning to it then is not a quiet
-failure: a plain `LC_ALL=C` aborts to the top level, `local LC_ALL=C` fails
-with a message, and an `LC_ALL=C cmd` prefix prints "readonly variable" and,
-under `set -e`, ends the shell — inside `2>/dev/null`, an `if` or before
-`|| :` too; with `inherit_errexit` a `$(LC_ALL=C tool)` dies before the tool
-runs. Every such site in kcl now checks `[[ ${LC_ALL[@]@a} == *r* ]]` first
-(no fork) and takes another way when the variable is readonly. Nothing changes
-for a caller whose `LC_ALL` is not readonly. Plan and decision table:
-`docs/dev/archive/ro-lcall/PLAN.md`.
+### A UI server for any language: `fv.serve` and `bin/fvserve` (2026-12-05 .. 2026-12-10)
 
-* **fv.dlg**: the `--gauge` stdin reads run without their `LC_ALL=C` prefix
-  (in the caller's locale, as documented before); a `set -e` caller survives
-  every read mode.
-* **math**: the awk co-process (and the awk version probe) is started as
-  `env LC_ALL=C awk`; env execs awk, so the pid is still awk's.
-* **thttpserver**: responses are the same bytes in any locale —
-  `Content-Length` / `GetContentLength` count bytes through a `printf` width
-  (`ths._bytes`), the `Date` header is built from English day and month
-  tables, nc runs under `env LC_ALL=C`. The request line and the headers are
-  read in the caller's locale (the line caps count characters); a request
-  **body** is read by a child that runs in C (`exec env LC_ALL=C bash -c`),
-  so a UTF-8 body (`curl -d 'имя=Ж'`) is read whole and answered instead of
-  ending in a 408. Cost: one fork and two execs per request with a body,
-  only under a readonly multibyte `LC_ALL` (the one exception to
-  `ServeOne`'s fork-free rule, counted by test 008); an unusable `$BASH`
-  falls back to the caller's locale (README §7).
-* **tutil**: the CR filter's sed and its `-u` probe run as `env LC_ALL=C sed`.
-* **TArray**: the byte mode (str) sorts and searches with the test builtin's
-  `[ a \< b ]` (strcmp in every locale; posix mode, where bash 5.3 collates,
-  is turned off for the call), so the order is the `LC_ALL=C` one.
-* **TStringHelper.compareTo**: the same byte comparison through `[ ]`.
-* **Lint**: `tests/016_ReadLocale.sh` gains rule G — any `LC_ALL` assignment
-  (plain, `local`, `declare` / `typeset` with or without a value, prefix — after
-  a backtick, `coproc` and `time -p` too —, `export`, `unset`, `printf -v`, `+=`,
-  arithmetic, `eval`, a `${LC_ALL:=x}` default, a nameref to it) must
-  sit under one of the exact guard forms, with a reasoned allow list (GALLOW)
-  — and rule L's PINOK list for pins inside a guarded branch.
-* Tests: `tarray/010`, `tstringhelper/068`, `tutil/006`, `math/021`,
-  `fv.dlg/020`, `thttpserver/011` (`*_ReadonlyLocale.sh`).
+* **`fvserve`** reads TAB-separated command lines on stdin and writes event
+  lines on stdout; the UI is on the terminal. Commands build windows and dialogs
+  with text, labels, inputs, buttons, check boxes, radio buttons and lists, run
+  modal dialogs, show whiptail-style one-command dialogs (`dlg`), and set up a
+  status line and a menu bar. Events report keys, clicks, commands, changed
+  values, dialog results and resizes.
+* **Clients:** `fv.serve/examples/fvclient.sh` (bash 4.4+) and
+  `fv.serve/examples/fvclient.py` (python 3.8+, the standard library); the same
+  "new user" form in both (`form.sh`, `form.py`).
+* **Cost** (CI Linux): launch to `hello` through the load image 100–244 ms, a
+  change to its frame 30–46 ms while active, about 40–80 ms of CPU per 10 s idle.
+* Reference: [fv.serve/README.md](fv.serve/README.md).
+
+### Load images (2026-11-24 .. 2026-12-14)
+
+* Every unit keeps its environment-dependent load code in a kkore settings
+  hook, so it can be loaded through `kk.image`. Tests simulate an image start
+  for every unit and for combined loads.
+* `fv.dlg` and `fv.serve` name the classes every start needs with `kk.lazy
+  --eager` (`fv.dlg` its dialog classes only for its own image), so a `fvdlg
+  --msgbox` start builds 2 classes at first use instead of 6.
+
+### Faster `TArray.sort` and `TFile` reads (2026-12-04)
+
+* **`TArray.sort`** merges on associative work arrays: 2 to 2.8 times faster for
+  128,000 elements in the string, numeric and `cmpFn` modes (a Fedora VM, bash
+  5.3) (5b9e63e).
+* **`TFile.readAllText`, `readAllBytes`, `readAllTextVar` and `readAllLines`**
+  on Git-bash and MSYS2 with bash 5.3 read a file in blocks instead of one byte
+  per system call. A 1 MB `readAllText` takes 57 ms instead of 1280 on Git-bash
+  (laptop) (5683588). On every platform `readAllText`, `readAllBytes` and
+  `readAllLines` read straight into `RESULT` instead of copying the text twice
+  (15b9873).
+
+### Reads on bash 5.1 and 5.2, and a readonly `LC_ALL` (2026-12-06 .. 2026-12-11)
+
+* **`TIniFile`** read a line ending in a Latin-1 byte together with the next one
+  on bash 5.1 and 5.2 in a UTF-8 locale (377074d). `TPipe`: see "Changes you may
+  notice" (4d51a62).
+* **`THttpServer`:** under load, bash 5.1 and 5.2 could lose the newline of the
+  request line in a timed read; the line is now read a byte at a time (8af20f8).
+* **A readonly `LC_ALL`:** assigning to it ends a `set -e` shell, even through an
+  `LC_ALL=C cmd` prefix inside `2>/dev/null`. No kcl unit assigns `LC_ALL` when it
+  is readonly any more: `Math` starts awk as `env LC_ALL=C awk`, `THttpServer`
+  sends the same response bytes in any locale (and reads a request body in a C
+  child), `TUtil`'s CR filter runs `env LC_ALL=C sed`, and the `fv.*` units use
+  the caller's locale as it is (9fa9a19, 81c9580, d5057da).
+* `fv.dlg` no longer hangs on Git-bash, MSYS2 and Cygwin with a dialog text of
+  about 64 KiB; the `TPipe` README warns about `TPipe.each` with a here-string
+  of that size (252a52a).
+* Contributors: the README's §1.6 says how kcl reads text; test 016 checks every
+  `read` and every `LC_ALL` assignment in kcl.
 
 ## 0.1.1 — 2026-11-08
 

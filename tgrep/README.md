@@ -1,6 +1,6 @@
 # tgrep — `TGrep`, the GNU grep wrapper
 
-> **Status: COMPLETE (P2 + P3).** `TGrep : TUtil` is the whole unit — the typed
+> **Status: COMPLETE.** `TGrep : TUtil` is the whole unit — the typed
 > option set, the pinned argv, the rc 2 list, the `mapRc` override, `paths`, the
 > destructor, the static `search`, the bench and the docs. Suite:
 > `tests/004_Argv.sh`, `tests/005_Search.sh`, `tests/006_Contract.sh`,

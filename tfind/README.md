@@ -1,6 +1,6 @@
 # tfind — `TFind`, the GNU `find` wrapper
 
-> **Status: COMPLETE (P0 + P1).** `TFind : TUtil` is the whole unit — the class,
+> **Status: COMPLETE.** `TFind : TUtil` is the whole unit — the class,
 > the pinned argv, the rc 2 list, the `mapRc` override, `paths`, the destructor,
 > the static `byName`, the bench and the docs — plus the `TUTIL_OUT_PREFIXES`
 > registry this unit introduced in [`../tutil`](../tutil/README.md). Suite:

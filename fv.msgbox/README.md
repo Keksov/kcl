@@ -7,8 +7,7 @@ Layer L3 of the `fv.*` text UI ([plan](../docs/dev/fv/PLAN.md), design
 [fv.dialogs](../fv.dialogs/README.md)' classes, run it modal and destroy
 it, answering the command in `RESULT`. No classes of its own, no forks.
 
-**Status: done in P3 stage 3e** (P3 complete; its speed work is deferred
-with the dialogs', "Cost"). The unit loads `fv.dialogs` (and through it
+**Status: complete** (its speed work is deferred with the dialogs', "Cost"). The unit loads `fv.dialogs` (and through it
 `fv.views`); the boxes need an application ([fv.app](../fv.app/README.md):
 `FV_DESKTOP`, `FV_APP`).
 

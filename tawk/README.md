@@ -1,6 +1,6 @@
 # tawk — `TAwk`, the GNU Awk wrapper
 
-> **Status: COMPLETE (P0 + P1).** `TAwk : TUtil` is the whole unit — the
+> **Status: COMPLETE.** `TAwk : TUtil` is the whole unit — the
 > class, the pinned argv, the rc 2 list with the getopt-aware deny-list (`-W`
 > spellings included), the verbatim `setVar`, the `mapRc` override, the five
 > overridden sinks, `paths` / `addProgram` / `clearPrograms` / `setVar` /

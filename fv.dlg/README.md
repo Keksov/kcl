@@ -9,15 +9,14 @@ root, which calls `fv.dlg.main`) and `fv.dlg.run` for bash scripts that
 load kbool, with sessions (`fv.dlg.begin` / `fv.dlg.end`) and a
 host-application mode.
 
-**Status: P4 stages 4a-1 + 4a-2 + 4b + 4d** — the parser (D32's flag set in both
-tools' spellings, §4.5's rules), `--msgbox`, `--yesno`, `--infobox`,
+**Status: complete** — the parser (whiptail's and dialog's flags in both
+tools' spellings), `--msgbox`, `--yesno`, `--infobox`,
 `--inputbox`, `--passwordbox`, `--menu`, `--checklist`, `--radiolist`,
 `--gauge`, `--textbox`, the
-results and exit codes (D37's list answers), P4-6's buffering, `NO_COLOR`,
-the sizes and the minimum (P4-8), the scrolling text (P4-9), resize,
+results and exit codes (with the list answers), the output buffering, `NO_COLOR`,
+the sizes and the minimum, the scrolling text, resize,
 sessions and the host application; the command `bin/fvdlg` (its guards
-before the load, no terminal: D36), the screen modes (D34). Next: 4e
-(bench, docs). The unit loads `kklass_pascal`,
+before the load, no terminal), the screen modes, the bench rows ("Cost"). The unit loads `kklass_pascal`,
 `fv.app` and `fv.dialogs`.
 
 ## Quick start

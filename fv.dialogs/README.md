@@ -7,15 +7,14 @@ classes on [fv.views](../fv.views/README.md)' `TView` / `TWindow`, with FV's
 field names and fv.views' virtual elision: every built-in virtual runs as a
 plain function unless a class of yours overrides it.
 
-**Status: P3 done** (stages 3c, 3d, 3h; 3g the budgets and these docs; the
-speed stages 3v-2…3v-5 are deferred by the owner, "Cost") — `TDialog`, `TButton`, `TStaticText`, `TParamText`,
-`TLabel`, `TCluster`, `TCheckBoxes`, `TRadioButtons` (3c), `TInputLine` (the
+**Status: complete** (some speed work is deferred, "Cost") — `TDialog`, `TButton`, `TStaticText`, `TParamText`,
+`TLabel`, `TCluster`, `TCheckBoxes`, `TRadioButtons`, `TInputLine` (the
 text as clusters, FV's keys, selection, scrolling, the mouse, overwrite,
-password mode, the clipboard keys and bracketed paste) and `TListBox` (3d),
-`THistory` / `THistoryViewer` / `THistoryWindow` (3h: the input history over
-[fv.histlist](../fv.histlist/README.md), D28), the data transfer, the
+password mode, the clipboard keys and bracketed paste) and `TListBox`,
+`THistory` / `THistoryViewer` / `THistoryWindow` (the input history over
+[fv.histlist](../fv.histlist/README.md)), the data transfer, the
 setters and FV's `NewButton` / `NewLabel`; hot keys through fv.views'
-hot-key map (any keyboard layout, design §14).
+hot-key map (any keyboard layout).
 
 The unit loads `kklass_pascal`, `fv.views` and `fv.histlist`.
 

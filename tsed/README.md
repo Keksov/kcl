@@ -1,6 +1,6 @@
 # tsed — `TSed`, the GNU `sed` wrapper
 
-> **Status: COMPLETE (P0 + P1, H1).** `TSed : TUtil` is the whole unit — the class,
+> **Status: COMPLETE.** `TSed : TUtil` is the whole unit — the class,
 > the pinned argv, the rc 2 list with the owner's deny-list, the `mapRc`
 > override, the five overridden sinks, `paths` / `addExpr` / `clearExprs`, the
 > destructor, the static `TSed.edit`, the bench and the docs — plus the

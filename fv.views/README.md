@@ -11,23 +11,21 @@ your class overrides it. FV's non-virtual methods are plain functions
 The unit loads `kklass_pascal`, [`fv.video`](../fv.video/README.md) and
 [`fv.drivers`](../fv.drivers/README.md).
 
-**Status: P2 complete (stage 2g)** — the tree and the geometry (2c-1); palettes,
-the drawing context and writers, the painter with shadows, both lock
-counters and the minimal `TFrame` (2c-2); the event dispatch, the focus
-chain, command sets, the cursor, modal views and the basic `TWindow` (2c-3);
-window zoom, `dragView` (keyboard and mouse) and the frame's mouse (2d); the
-final call budget and the `fvviews` bench (2g, "Cost" below). The
-application (`TProgram` / `TApplication`, `Run`, the real event source) is
-[`fv.app`](../fv.app/README.md) (stage 2f), which uses the hooks below; the
-status line is [`fv.menus`](../fv.menus/README.md). **P3 stage 3b** adds FV's
-`TScrollBar` and `TListViewer`, `fv.views.standardScrollBar` and
-`fv.views.ctrlToArrow` ("Lists and scroll bars" below). **P3 stage 3c** adds
-the **hot-key map** of the pre / post-process scan ("The hot-key map" below)
-for [fv.dialogs](../fv.dialogs/README.md)' buttons, labels and clusters.
-The other P3 additions: `fv.views.writeRows` (3a-1), the broadcast table and
-the wide-row edge test (3a-2), `fv.views.hotKeyIs` (3L), D25's marked-row
-colour (3d) and the `HKK` keys of the hot-key map (3h). The speed stages
-3v-2 … 3v-5 are deferred by the owner ("Cost").
+**Status: complete** — the tree and the geometry; palettes, the drawing
+context and writers, the painter with shadows, both lock counters and the
+minimal `TFrame`; the event dispatch, the focus chain, command sets, the
+cursor, modal views and the basic `TWindow`; window zoom, `dragView`
+(keyboard and mouse) and the frame's mouse; the call budget and the
+`fvviews` bench ("Cost" below). FV's `TScrollBar` and `TListViewer`,
+`fv.views.standardScrollBar` and `fv.views.ctrlToArrow` ("Lists and scroll
+bars" below); the **hot-key map** of the pre / post-process scan ("The
+hot-key map" below) for [fv.dialogs](../fv.dialogs/README.md)' buttons,
+labels and clusters, with its `HKK` keys; `fv.views.writeRows`, the
+broadcast table, the wide-row edge test, `fv.views.hotKeyIs` and the
+marked-row colour. The application (`TProgram` / `TApplication`, `Run`, the
+real event source) is [`fv.app`](../fv.app/README.md), which uses the hooks
+below; the status line and the menus are [`fv.menus`](../fv.menus/README.md).
+Some speed work is deferred ("Cost").
 
 ## Quick start
 

@@ -24,7 +24,7 @@ s.ToArray items        # RESULT = number of elements; call DIRECTLY, not in $( )
 s.delete               # destructor: frees the storage array too
 ```
 
-> **Status: COMPLETE (P0–P4).** Every declared member has a real body — the
+> **Status: COMPLETE.** Every declared member has a real body — the
 > membership core, the set algebra and the event seam — and the suite is
 > **149 checks, green on bash 5.2.37 and 5.3.9**. Upstream API reference:
 > [docs/THashSet.md](docs/THashSet.md). What the tests pin, case by case:

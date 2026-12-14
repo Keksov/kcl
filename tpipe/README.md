@@ -1,6 +1,6 @@
 # tpipe — `TPipe`, a stream-to-callback adaptor
 
-> **Status: COMPLETE (P0–P3).** All seven members — `each`, `toArray`, `toList`,
+> **Status: COMPLETE.** All seven members — `each`, `toArray`, `toList`,
 > `first`, `count`, `stop`, `lastRc` — have real bodies, the `-0`/`-c`/`-s` flags
 > are wired through every sink, the owner's **D6 final** ruling of 2026-09-15 is
 > in (§3: nothing is refused because of a subshell; one `kk.warn` line where the

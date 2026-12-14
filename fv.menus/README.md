@@ -5,16 +5,16 @@ Layer L2 of the `fv.*` text UI ([plan](../docs/dev/fv/PLAN.md), design
 (FV `menus.inc`: `TStatusDef` / `TStatusItem`, `NewStatusDef` /
 `NewStatusKey`, `Draw` / `DrawSelect`, `FindItems`, `HandleEvent` with the
 mouse press tracking, `Hint`, `Update`) as a [kklass](../../kklass/README.md)
-class on [`fv.views`](../fv.views/README.md)' `TView`; since P3 stage 3f
+class on [`fv.views`](../fv.views/README.md)' `TView`; and
 the menus: `TMenuView`, `TMenuBar`, `TMenuBox`, `TMenuPopup`, the bar on
-request (`fv.menus.menuBar`, D23) and the status line's hint table
-(`fv.menus.setHint`, D22) — ["Menus"](#menus-p3-stage-3f).
+request (`fv.menus.menuBar`) and the status line's hint table
+(`fv.menus.setHint`) — ["Menus"](#menus-p3-stage-3f).
 
 The unit loads `kklass_pascal` and `fv.views`.
 
-**Status: P2 complete (stage 2g; `TStatusLine` since 2e); P3 done (stage 3f: the
-menus; the speed work deferred, "Cost").** The application ([`fv.app`](../fv.app/README.md),
-stage 2f) makes the status line in its `InitStatusLine`, holds it in
+**Status: complete: the status line and the
+menus (some speed work is deferred, "Cost").** The application ([`fv.app`](../fv.app/README.md))
+makes the status line in its `InitStatusLine`, holds it in
 `FV_STATUSLINE` and calls its `Update` from `Idle`; without an application
 a script inserts it itself.
 

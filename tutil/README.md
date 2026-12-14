@@ -1,6 +1,6 @@
 # tutil — `TUtil`, the CLI-tool wrapper base
 
-> **Status: COMPLETE (P0–P3).** The core (`cmd`/`args`/`argv`,
+> **Status: COMPLETE.** The core (`cmd`/`args`/`argv`,
 > `Create`/`Destroy`, `buildArgv`, `addArg`, `clearArgs`, `argv`, `run`,
 > `lastRc`, `mapRc`), the five **sinks** (`each`, `toArray`, `toList`, `first`,
 > `count`, each one a single [`TPipe`](../tpipe/README.md) call), the bench and
@@ -463,7 +463,7 @@ each  toArray  toList  first  count  lastRc  mapRc
 and kklass owns `property call parent delete` on every instance. A **descendant
 must not declare a `var` with any of those names**: the method wrapper is
 generated after the property wrapper and wins silently, so `obj.count = 5` would
-be accepted and quietly discarded. The planned wrappers (`thead`, `ttail`) use
+be accepted and quietly discarded. The wrappers `thead` and `ttail` use
 `lines`/`bytes` for exactly this reason.
 
 Output-array names are refused (rc 2, nothing written) when they are not plain

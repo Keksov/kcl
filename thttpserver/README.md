@@ -1,6 +1,6 @@
 # thttpserver — a minimal HTTP server on kklass + GNU netcat or socat
 
-> **Status: COMPLETE (P0–P3; the socat backend L2.7-N2).** Ten classes in four files — the messages
+> **Status: COMPLETE (with the socat backend).** Ten classes in four files — the messages
 > (`THttpRequest`, `THttpResponse`), the router (`THttpRouteObject`,
 > `THttpRouter`), the transport seam (`THttpTransport`, `TReplayTransport`,
 > `TNetcatTransport`, `TSocatTransport`), the server (`THttpServer`) and the application

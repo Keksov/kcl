@@ -1,6 +1,6 @@
 # thead — `THead`, the GNU `head` wrapper
 
-> **Status: COMPLETE (P0 + P1).** `THead : TUtil` is the whole unit — the typed
+> **Status: COMPLETE.** `THead : TUtil` is the whole unit — the typed
 > option set, the pinned argv, the rc 2 list, the `mapRc` override, `paths`, the
 > destructor, the static `take`, the bench and the docs. Suite:
 > `tests/004_Argv.sh`, `tests/005_Run.sh`, `tests/006_Contract.sh`,

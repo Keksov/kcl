@@ -1,6 +1,6 @@
 # ttail — `TTail`, the GNU `tail` wrapper
 
-> **Status: COMPLETE (P0 + P1).** `TTail : TUtil` is the whole unit — the typed
+> **Status: COMPLETE.** `TTail : TUtil` is the whole unit — the typed
 > option set (`follow` included), the pinned argv, the rc 2 list, the `mapRc`
 > override, the three overridden sinks, `paths`, the destructor, the static
 > `take`, the bench and the docs. Suite: `tests/004_Argv.sh`, `tests/005_Run.sh`,
