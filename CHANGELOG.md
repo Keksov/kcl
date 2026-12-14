@@ -8,6 +8,19 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### fv.dlg: the dialog classes eager in its own image (2026-12-14)
+
+fv.dlg.sh adds `kk.lazy --eager --own TDlgApp TDialog TFrame TWindow`
+(kkore's own-image hint, kklass `docs/dev/LAZY_PLAN.md` §7.9, option (c)):
+the classes every dialog loads are evaluated at the start of fv.dlg's own
+image (`bin/fvdlg`, `kk.image fv.dlg`), so a msgbox loads 2 lazy classes
+(TButton, TStaticText) instead of 6; fv.serve's image, which loads fv.dlg as
+a dependency, keeps them lazy (its start set is unchanged: hello loads none
+of them). Tests: fv.dlg 021's hint row expects the ten eager classes and
+msgbox's two loads, its negative control damages TButton (TDialog is eager
+now); fv.serve 016's hint row checks that the four stay lazy there.
+`tools/bench/variants/lazy_*hints.patch` follow the new lines.
+
 ### Lazy images by default (2026-12-12)
 
 kkore's `KBOOL_IMAGE_LAZY` now defaults to `on`, so the images of fv.dlg

@@ -12,7 +12,10 @@
 #     TBackground`, fv.dlg's TApplication TDesktop TBackground): the v2
 #     start loads exactly the classes hello needs (those and TProgram,
 #     TGroup, TView), the image carries no `__kk_lz_` text for them, every
-#     other class stays lazy (TDlgApp too: no session loads it);
+#     other class stays lazy — fv.dlg's own-image hint (`kk.lazy --eager
+#     --own TDlgApp TDialog TFrame TWindow`, LAZY_PLAN §7.9) does not hold
+#     here, fv.dlg is a dependency of this request: those four stay lazy
+#     (no session loads TDlgApp, hello none of them);
 #   * a caller under set -e, set -u and a readonly LC_ALL=C: the sourced
 #     face (kk.image fv.serve; fv.serve.main) through the v2 image answers as
 #     through the v1 image;
@@ -65,19 +68,20 @@ kt_test_section "016: the eager hints, the sourced face under caller options"
 lzi_src on none hint "$K/hello.cmds" "${H[@]}"
 lzi_info hint on
 WANT_EAGER="TApplication TBackground TDesktop TGroup TProgram TServeApp TView"
-NLZ=0 BADLZ="" DLGAPP=0
+NLZ=0 BADLZ="" DLGAPP=0 OWNLZ="" OWNN=0
 while IFS= read -r l; do
     case $l in
         'declare -g __kk_lz_'*=*)
             c=${l#declare -g __kk_lz_} c=${c%%=*}
             NLZ=$(( NLZ + 1 ))
             [[ $c != TDlgApp ]] || DLGAPP=1
+            [[ " TDlgApp TDialog TFrame TWindow " != *" $c "* ]] || { OWNLZ+=" $c"; OWNN=$(( OWNN + 1 )); }
             [[ " $WANT_EAGER " != *" $c "* ]] || BADLZ+=" $c" ;;
     esac
 done < <(LC_ALL=C grep -a '^declare -g __kk_lz_' "$LZI_IMG_on")
-kt_test_start "the eager hints: the v2 start loads exactly $WANT_EAGER; the image has no __kk_lz_ text for them; the $NLZ others (TDlgApp among them) are lazy (pending $LZI_PEND); hello loads none"
-if [[ $LZI_HIT == 1 && $LZI_EAGER == "$WANT_EAGER" && -z $BADLZ && $LZI_PEND == "$NLZ" && $DLGAPP == 1 && -z $LZI_LOADED ]] && (( NLZ >= 20 )); then kt_test_pass ok
-else kt_test_fail "hit=[$LZI_HIT] eager=[$LZI_EAGER] pending=[$LZI_PEND] lz texts=$NLZ bad=[$BADLZ] TDlgApp lazy=$DLGAPP loaded=[$LZI_LOADED] err=[$(head -c 300 "$K/hint.on.err")]"; fi
+kt_test_start "the eager hints: the v2 start loads exactly $WANT_EAGER; the image has no __kk_lz_ text for them; the $NLZ others (fv.dlg's own-image TDlgApp TDialog TFrame TWindow among them) are lazy (pending $LZI_PEND); hello loads none"
+if [[ $LZI_HIT == 1 && $LZI_EAGER == "$WANT_EAGER" && -z $BADLZ && $LZI_PEND == "$NLZ" && $DLGAPP == 1 && $OWNN == 4 && -z $LZI_LOADED ]] && (( NLZ >= 20 )); then kt_test_pass ok
+else kt_test_fail "hit=[$LZI_HIT] eager=[$LZI_EAGER] pending=[$LZI_PEND] lz texts=$NLZ bad=[$BADLZ] TDlgApp lazy=$DLGAPP own lazy=[$OWNLZ] loaded=[$LZI_LOADED] err=[$(head -c 300 "$K/hint.on.err")]"; fi
 
 for o in e u ro; do
     case $o in e) t="set -e" ;; u) t="set -u" ;; ro) t="readonly LC_ALL=C" ;; esac

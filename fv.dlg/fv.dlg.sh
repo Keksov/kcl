@@ -83,6 +83,9 @@ kk.unit fv.dlg || return $__kk_unit_rc
 kk.uses kklass_pascal fv.app fv.dialogs || return
 # lazy image: the app base every dialog and every fv.serve session loads (kklass LAZY_PLAN §7.3)
 kk.lazy --eager TApplication TDesktop TBackground || return
+# and, in fv.dlg's own image only (`kk.image fv.dlg`, not fv.serve's), the classes every
+# dialog loads (kklass LAZY_PLAN §7.9, option (c))
+kk.lazy --eager --own TDlgApp TDialog TFrame TWindow || return
 
 # ---- constants (dialog's DIALOG_OK / _CANCEL / _ESC; readonly once per process) ----
 if [[ -z ${FV_DLG_OK+x} || ${FV_DLG_OK@a} != *r* ]]; then

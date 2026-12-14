@@ -7,17 +7,19 @@
 # the no-terminal default); a plain load (KBOOL_IMAGE=off) is the reference
 # for two of them. Each image is written once (lazyimg_lib.sh: a foreground
 # writer, this file's own folder) and reused; every call must hit.
-#   * fv.dlg's eager hint (`kk.lazy --eager TApplication TDesktop
+#   * fv.dlg's eager hints (`kk.lazy --eager TApplication TDesktop
 #     TBackground`, the app base every dialog and every fv.serve session
-#     loads): the v2 start loads exactly those classes and their ancestors
+#     loads, and `kk.lazy --eager --own TDlgApp TDialog TFrame TWindow`,
+#     the classes every dialog loads, in fv.dlg's own image only — LAZY_PLAN
+#     §7.9): the v2 start loads exactly those classes and their ancestors
 #     (TProgram, TGroup, TView), the image carries no `__kk_lz_` text for
 #     them, every other class stays lazy until a call needs it;
 #   * a caller under set -e, set -u and a readonly LC_ALL=C: the sourced
 #     face (kk.image fv.dlg; fv.dlg.main) through the v2 image answers as
 #     through the v1 image;
-#   * the negative control, last: TDialog's lazy text damaged in place, the
-#     msgbox from the v2 image fails and names the image (so the rows above
-#     ran through it, not a plain load).
+#   * the negative control, last: TButton's lazy text damaged in place,
+#     the msgbox from the v2 image fails and names the image (so the rows
+#     above ran through it, not a plain load).
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fvdlg_testlib.sh"
 fvdl_init "$(basename "$0" .sh)" "$@"
@@ -72,7 +74,7 @@ lzi_same "checklist, no terminal, --no-tty=default (no UI)" notty on off noframe
 kt_test_section "021: the eager hint, the sourced face under caller options"
 lzi_src on none hint /dev/null "${H[@]}" --fv-keys "$K/enter.keys" --msgbox Hello 0 0
 lzi_info hint on
-WANT_EAGER="TApplication TBackground TDesktop TGroup TProgram TView"
+WANT_EAGER="TApplication TBackground TDesktop TDialog TDlgApp TFrame TGroup TProgram TView TWindow"
 NLZ=0 BADLZ=""
 p=$LZI_IMG_on
 while IFS= read -r l; do
@@ -83,9 +85,9 @@ while IFS= read -r l; do
             [[ " $WANT_EAGER " != *" $c "* ]] || BADLZ+=" $c" ;;
     esac
 done < <(LC_ALL=C grep -a '^declare -g __kk_lz_' "$p")
-kt_test_start "the eager hint: the v2 start loads exactly $WANT_EAGER; the image has no __kk_lz_ text for them; the $NLZ others are lazy (pending $LZI_PEND), msgbox loads its own"
+kt_test_start "the eager hints (--own too): the v2 start loads exactly $WANT_EAGER; the image has no __kk_lz_ text for them; the $NLZ others are lazy (pending $LZI_PEND), msgbox loads its own"
 if [[ $LZI_HIT == 1 && $LZI_EAGER == "$WANT_EAGER" && -z $BADLZ && $LZI_PEND == "$NLZ" ]] && (( NLZ >= 20 )) \
-   && [[ $LZI_LOADED == "TButton TDialog TDlgApp TFrame TStaticText TWindow" ]]; then kt_test_pass ok
+   && [[ $LZI_LOADED == "TButton TStaticText" ]]; then kt_test_pass ok
 else kt_test_fail "hit=[$LZI_HIT] eager=[$LZI_EAGER] pending=[$LZI_PEND] lz texts=$NLZ bad=[$BADLZ] loaded=[$LZI_LOADED] err=[$(head -c 300 "$K/hint.on.err")]"; fi
 
 for o in e u ro; do
@@ -105,14 +107,15 @@ lzi_hits "every start above was a hit: both images unchanged (nonce), no writer,
 
 kt_test_section "021: the negative control (last: the v2 image damaged in place)"
 # the bin rows' compare alone cannot tell a v2 start from a plain load:
-# a TDialog text that no longer parses must break the on msgbox, naming
-# the image (the start still hits: the damage is inside a lazy text)
-if lzi_damage TDialog; then
+# a TButton text that no longer parses must break the on msgbox (TDialog,
+# the old target, is eager in this image: the --own hint), naming the image
+# (the start still hits: the damage is inside a lazy text)
+if lzi_damage TButton; then
     lzi_run on msgbox-dmg /dev/null "${H[@]}" --fv-keys "$K/enter.keys" --msgbox Hello 0 0
-    lzi_broken "a damaged TDialog text in the v2 image: the msgbox fails (rc not 0), stderr names the image and TDialog" msgbox-dmg
+    lzi_broken "a damaged TButton text in the v2 image: the msgbox fails (rc not 0), stderr names the image and TButton" msgbox-dmg
 else
-    kt_test_start "the negative control: TDialog's lazy text found in the v2 image"
-    kt_test_fail "no __kk_lz_TDialog text in [$LZI_IMG_on]"
+    kt_test_start "the negative control: TButton's lazy text found in the v2 image"
+    kt_test_fail "no __kk_lz_TButton text in [$LZI_IMG_on]"
 fi
 
 kt_test_log "021_LazyImage.sh completed"

@@ -820,7 +820,8 @@ hello, a `dlg` of every widget kind and the builder's dialog, window and
 menu bar give the same status, event lines, stderr and frames from the v2
 image as from the v1 image, the plain load as the reference for two; the
 eager hints — exactly the seven classes hello needs loaded at the start,
-TDlgApp lazy —; the sourced face under `set -e`, `set -u` and a readonly
+TDlgApp, TDialog, TFrame and TWindow lazy (fv.dlg's `--own` hint holds only
+in fv.dlg's own image) —; the sourced face under `set -e`, `set -u` and a readonly
 `LC_ALL=C`; last, the negative control: TDialog's lazy text damaged, the dlg
 msgbox answers 255 and stderr names the image; fv.dlg's `tests/lazyimg_lib.sh`).
 The pty rows need util-linux script(1) (MSYS2, Cygwin, Linux; SKIP

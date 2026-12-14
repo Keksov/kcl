@@ -789,17 +789,21 @@ plain load (safe, never a hit).
 **Lazy classes** (the default since 2026-12-12, `KBOOL_IMAGE_LAZY=on`; kkore
 README "Lazy classes"; `KBOOL_IMAGE_LAZY=off` writes v1). The image then carries most
 classes as text, evaluated at a call's first use of the class: a msgbox
-evaluates 6 of the 27 lazy ones (TDlgApp, TDialog, TFrame, TWindow,
-TButton, TStaticText), a menu 9. fv.dlg.sh names the app base that every
-dialog and every fv.serve session loads, `kk.lazy --eager TApplication
-TDesktop TBackground`, so those three and their ancestors (TProgram,
-TGroup, TView) are loaded at the start like a v1 image's. TDlgApp is not on
-that line: fv.serve loads fv.dlg in its own image and never uses TDlgApp,
-and `kk.lazy --eager` holds for every image that loads the unit. With
-`KBOOL_IMAGE_LAZY=off` (v1) and without an image the line only records.
-The answers, the output and the frames are the same with either setting
-(test 021). A no-terminal answer (`--no-tty=default`) and a usage error
-load no class: for them the six eager classes are a cost, not a saving.
+evaluates 2 of the 23 lazy ones (TButton, TStaticText), a menu 5. fv.dlg.sh
+has two hint lines. `kk.lazy --eager TApplication TDesktop TBackground`
+names the app base that every dialog and every fv.serve session loads: it
+holds in every image that loads fv.dlg, fv.serve's too. `kk.lazy --eager
+--own TDlgApp TDialog TFrame TWindow` names the classes every dialog loads:
+it holds only in fv.dlg's own image (`kk.image fv.dlg`, which `bin/fvdlg`
+and the sourced face make), not in fv.serve's, which never uses TDlgApp and
+whose hello uses none of the four (kklass LAZY_PLAN §7.9, option (c)). So
+fv.dlg's start loads those seven and their ancestors (TProgram, TGroup,
+TView) like a v1 image's; fv.serve's start loads the first three and its
+own. With `KBOOL_IMAGE_LAZY=off` (v1) and without an image the lines only
+record. The answers, the output and the frames are the same with either
+setting (test 021). A no-terminal answer (`--no-tty=default`) and a usage
+error load no class: for them the ten eager classes are a cost, not a
+saving.
 Bench rows: the `fvdlg` suite of
 `tools/bench` (design §6.2):
 per widget (`msgbox`, `menu`, `inputbox`, `gauge`, `textbox`, `textbox.1m`)
@@ -837,7 +841,7 @@ the counters; `dbl X Y` a double click).
 | 016_Times | `--fv-times FILE`: through `bin/fvdlg` `loaded` `frame` `exit` in order with non-decreasing numbers (msgbox, menu, inputbox, Esc, the infobox's one paint, a gauge), appended across calls, an unwritable FILE harmless; refused without `--fv-headless` / in `fv.dlg.begin`; the sourced face (`frame` `exit`, a refusal before the dialog: `exit` only), the one-shot swap of `TDlgApp.GetEvent` put back after every call, a call without the flag writes nothing |
 | 017_Example | `examples/setup.sh` run headless in a fresh bash under timeout: the built-in script (rc 0, the answers line and the password's length only, nothing on stderr, frames in `--out`), key files of its own (another selection, the default marks, nothing marked), Cancel (Tab Tab Enter) / No / Esc / the end of the keys at a question → rc 1 with one line naming the step and no answers line, the password on neither stdout, stderr nor in the frames (nine stars there), `FV_APP_HEADLESS=1`, `--size`, the refusals (rc 2), `--help` |
 | 020_ReadonlyLocale | the gauge under a readonly `LC_ALL` (C, C.UTF-8) with `set -e` + `inherit_errexit` in each read mode (line, split, a regular file): rc 0, the percentages and the XXX prompt read, the shell goes on, nothing on stderr |
-| 021_LazyImage | lazy classes (`KBOOL_IMAGE_LAZY=on`, kklass LAZY_PLAN L2): each image (v1, v2) written once, every start a hit; every widget kind headless (plus the title, `--scrolltext`, `--no-tty=default`) gives the same status, stdout, stderr and frames from the v2 image as from the v1 image, the plain load as the reference for msgbox and menu; the eager hint (exactly TApplication TDesktop TBackground and their ancestors loaded at the start, no lazy text for them, the 27 others lazy, msgbox loads its 6); the sourced face under `set -e`, `set -u` and a readonly `LC_ALL=C`; last, the negative control (TDialog's lazy text damaged in place: the msgbox fails and names the image); a background-writer guard at exit (`tests/lazyimg_lib.sh`, shared with fv.serve's 016) |
+| 021_LazyImage | lazy classes (`KBOOL_IMAGE_LAZY=on`, kklass LAZY_PLAN L2): each image (v1, v2) written once, every start a hit; every widget kind headless (plus the title, `--scrolltext`, `--no-tty=default`) gives the same status, stdout, stderr and frames from the v2 image as from the v1 image, the plain load as the reference for msgbox and menu; the eager hints (exactly TApplication TDesktop TBackground, the `--own` TDlgApp TDialog TFrame TWindow and their ancestors loaded at the start, no lazy text for them, the 23 others lazy, msgbox loads its 2); the sourced face under `set -e`, `set -u` and a readonly `LC_ALL=C`; last, the negative control (TButton's lazy text damaged in place: the msgbox fails and names the image); a background-writer guard at exit (`tests/lazyimg_lib.sh`, shared with fv.serve's 016) |
 
 The golden table itself (the real tools' runs, the typescripts) is kept in
 the stages' scratch folders (`p4/golden`, `p4/golden2`); its rows are in
