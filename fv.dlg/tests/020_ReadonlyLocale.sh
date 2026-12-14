@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 020_ReadonlyLocale.sh — the gauge's stdin reads for a caller whose LC_ALL
-# is readonly (kcl docs/dev/ro-lcall/PLAN.md, rows 1-2). The reads take an
+# is readonly (kcl docs/dev/archive/ro-lcall/PLAN.md, rows 1-2). The reads take an
 # `LC_ALL=C` prefix; a prefix assignment to a readonly LC_ALL prints
 # "readonly variable" and, under `set -e`, ends the shell — inside the read
 # loop's `2>/dev/null` too (014's RA-1 rows run without set -e). There the

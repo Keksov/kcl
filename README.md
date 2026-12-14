@@ -245,7 +245,7 @@ work needs a locale-free form there:
 
 A readonly C or POSIX caller gets exactly the result of an `LC_ALL=C` caller.
 `tests/016_ReadLocale.sh` rule G checks every LC_ALL assignment
-(`docs/dev/ro-lcall/PLAN.md`).
+(`docs/dev/archive/ro-lcall/PLAN.md`).
 
 **A `read` of arbitrary text runs in the C locale.** In a UTF-8 locale, bash's
 `read` has two bugs (the read audit, `docs/dev/archive/read-audit/PLAN.md`):

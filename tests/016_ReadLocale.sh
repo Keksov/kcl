@@ -3,7 +3,7 @@
 # UTF-8 `read` bugs can hit (the read audit, kcl docs/dev/archive/read-audit, R3;
 # README §1.6 "reads of arbitrary text run in the C locale"), and for LC_ALL
 # assignments a readonly LC_ALL breaks (rule G, ported from kkore's
-# tests/030_ReadLocale.sh; kcl docs/dev/ro-lcall/PLAN.md):
+# tests/030_ReadLocale.sh; kcl docs/dev/archive/ro-lcall/PLAN.md):
 #   bug 1  bash 5.1 / 5.2: a lone UTF-8 lead byte and the delimiter after it
 #          are taken as one character, so the line runs on into the next
 #          (a `read` whose delimiter is LF or another printable byte); the

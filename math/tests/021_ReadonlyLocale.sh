@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 021_ReadonlyLocale.sh — the float engine for a caller whose LC_ALL is
-# readonly (kcl docs/dev/ro-lcall/PLAN.md, rows 3-4). The engine runs awk
+# readonly (kcl docs/dev/archive/ro-lcall/PLAN.md, rows 3-4). The engine runs awk
 # in the C locale (M15: gawk would print `2,5` in a comma locale): `export
 # LC_ALL=C` in the co-process and an `LC_ALL=C` prefix on the `-W version`
 # probe. Under a readonly LC_ALL both fail — the co-process is a subshell

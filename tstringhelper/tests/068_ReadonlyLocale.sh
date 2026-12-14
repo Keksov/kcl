@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 068_ReadonlyLocale.sh — compareTo (P5-F1: ordinal byte order) for a
-# caller whose LC_ALL is readonly (kcl docs/dev/ro-lcall/PLAN.md, row 17):
+# caller whose LC_ALL is readonly (kcl docs/dev/archive/ro-lcall/PLAN.md, row 17):
 # its `local LC_ALL=C` cannot be made there (bash refuses it with "readonly
 # variable", and under `set -e` the shell ends). In a child "$BASH" with
 # `set -e` and inherit_errexit that makes LC_ALL readonly itself (readonly

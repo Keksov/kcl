@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 010_ReadonlyLocale.sh — a caller whose LC_ALL is readonly (kcl
-# docs/dev/ro-lcall/PLAN.md, rows 16): str mode cannot pin `local LC_ALL=C`
+# docs/dev/archive/ro-lcall/PLAN.md, rows 16): str mode cannot pin `local LC_ALL=C`
 # there (bash refuses it with "readonly variable", and under `set -e` the
 # shell ends). Each case in a child "$BASH" with `set -e` and
 # inherit_errexit that makes LC_ALL readonly itself (readonly does not

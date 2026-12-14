@@ -11,7 +11,7 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 ### fv.dlg: the dialog classes eager in its own image (2026-12-14)
 
 fv.dlg.sh adds `kk.lazy --eager --own TDlgApp TDialog TFrame TWindow`
-(kkore's own-image hint, kklass `docs/dev/LAZY_PLAN.md` §7.9, option (c)):
+(kkore's own-image hint, kklass `docs/dev/archive/LAZY_PLAN.md` §7.9, option (c)):
 the classes every dialog loads are evaluated at the start of fv.dlg's own
 image (`bin/fvdlg`, `kk.image fv.dlg`), so a msgbox loads 2 lazy classes
 (TButton, TStaticText) instead of 6; fv.serve's image, which loads fv.dlg as
@@ -32,7 +32,7 @@ change.
 ### Lazy classes in fv.dlg's and fv.serve's images (2026-12-11)
 
 kkore's lazy images (`KBOOL_IMAGE_LAZY=on`, format v2; still off by default)
-evaluate a class at its first use. kklass `docs/dev/LAZY_PLAN.md` stage L2.
+evaluate a class at its first use. kklass `docs/dev/archive/LAZY_PLAN.md` stage L2.
 
 * **fv.dlg**: `kk.lazy --eager TApplication TDesktop TBackground`, the app
   base every dialog and every fv.serve session loads (measured per widget
@@ -59,7 +59,7 @@ under `set -e`, ends the shell — inside `2>/dev/null`, an `if` or before
 runs. Every such site in kcl now checks `[[ ${LC_ALL[@]@a} == *r* ]]` first
 (no fork) and takes another way when the variable is readonly. Nothing changes
 for a caller whose `LC_ALL` is not readonly. Plan and decision table:
-`docs/dev/ro-lcall/PLAN.md`.
+`docs/dev/archive/ro-lcall/PLAN.md`.
 
 * **fv.dlg**: the `--gauge` stdin reads run without their `LC_ALL=C` prefix
   (in the caller's locale, as documented before); a `set -e` caller survives

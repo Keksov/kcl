@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 006_ReadonlyLocale.sh — TUtil's CR filter for a caller whose LC_ALL is
-# readonly (kcl docs/dev/ro-lcall/PLAN.md, rows 14-15). The filter's sed
+# readonly (kcl docs/dev/archive/ro-lcall/PLAN.md, rows 14-15). The filter's sed
 # runs under an `LC_ALL=C` prefix; a prefix assignment to a readonly LC_ALL
 # prints "readonly variable" and, under `set -e`, ends the shell (inside an
 # `if` too). There the sed is started as `env LC_ALL=C sed` instead. In a

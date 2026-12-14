@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 011_ReadonlyLocale.sh — thttpserver for a caller whose LC_ALL is readonly
-# (kcl docs/dev/ro-lcall/PLAN.md, rows 5-13). The units pin `local
+# (kcl docs/dev/archive/ro-lcall/PLAN.md, rows 5-13). The units pin `local
 # LC_ALL=C` for their byte work and prefix `LC_ALL=C` on the Date; under a
 # readonly LC_ALL bash refuses both with "readonly variable", and under
 # `set -e` the shell ends. Each case in a child "$BASH" with `set -e` +
