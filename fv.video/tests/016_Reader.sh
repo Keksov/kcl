@@ -49,7 +49,7 @@ kt_test_section "016: the reader process (D13)"
 # $T/current; the child records its pid, and a child still alive after the
 # timeout is reaped (fvp_reap: KILL, then taskkill) and counted in SURV.
 child() {
-    local d=$T/c$RANDOM$RANDOM cp=''
+    local d=$T/c$RANDOM$RANDOM cp='' t0=$EPOCHREALTIME t1
     mkdir -p "$d"
     printf '016_Reader: child of line %s\n' "${BASH_LINENO[0]}" > "$T/current"
     "$KT_TIMEOUT" -k 2 20 "$BASH" -c ": child-of-line-${BASH_LINENO[0]}
@@ -62,6 +62,9 @@ exec {a}<>'$d/f'
 pids() { printf '%s\n' \"\$@\" >> '$T/pids'; }
 gone() { local i; for (( i = 0; i < \${2:-40}; i++ )); do kill -0 \"\$1\" 2>/dev/null || return 0; sleep 0.05; done; return 1; }
 $1" > "$d/out" 2> "$d/err"
+    CHILD_RC=$?
+    t1=$EPOCHREALTIME
+    CHILD_MS=$(( (10#${t1//[.,]/} - 10#${t0//[.,]/}) / 1000 ))
     REPLY=$(<"$d/out")
     CHILD_ERR=$(<"$d/err")
     if [[ -r $d/pid ]]; then read -r cp < "$d/pid" || :; fi
@@ -88,12 +91,20 @@ SURV=''
 : > "$T/pids"
 kt_need_timeout || :
 
-# check TITLE WANT GOT — one test: GOT == WANT, no survivor since the last check
+# check TITLE WANT GOT — one test: GOT == WANT, no survivor since the last check;
+# a failure names the last child's rc, wall time and stderr head (the cygwin
+# row once got an empty REPLY twice in one run, 2026-12-14, with nothing to
+# tell a timeout (rc 124 / 137, ~20 s) from an early exit (88-90) or a crash)
+CHILD_RC='' CHILD_MS='' CHILD_ERR=''
 check() {
+    local e
     kt_test_start "$1"
     if [[ $3 == "$2" && -z $SURV ]]; then kt_test_pass "ok"
-    else kt_test_fail "got [$3] want [$2]${SURV:+ survivors:$SURV}"; fi
-    SURV=''
+    else
+        e=${CHILD_ERR:0:400}; e=${e//$'\n'/|}
+        kt_test_fail "got [$3] want [$2]${SURV:+ survivors:$SURV}${CHILD_RC:+ (child rc=$CHILD_RC ${CHILD_MS} ms stderr=[$e])}"
+    fi
+    SURV='' CHILD_RC='' CHILD_MS=''
 }
 
 PURE_TITLES=("bytes unchanged" "owner killed" "owner killed, a child holds the watchdog pipe" "reader alone: blocking" "signals"
