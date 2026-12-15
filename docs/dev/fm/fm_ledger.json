@@ -2,8 +2,8 @@
   "schema_version": 1,
   "project": "kcl/fv.fm + bin/kfm - a two-panel file manager (MC / NC style) in bash on the fv.* units",
   "created": "2026-12-15",
-  "updated": "2026-12-15",
-  "status": "PLAN rev 2 ACCEPTED 2026-12-15 (owner answered Q1-Q17 = FM-D1..FM-D17); next: stage 0 (CI probes); nothing implemented",
+  "updated": "2026-12-16",
+  "status": "PLAN rev 3 (2026-12-16): stage 0 done, its CI facts applied (PLAN R3, STAGE0.md); Q16-b reopened for the owner (links nativestrict cannot make on MSYS2 / Cygwin; FM-D16 unchanged); next: stage 1; nothing of the fm implemented",
   "plan": "PLAN.md",
   "origin": "fv PLAN D4: after v1 the file manager gets its own plan (on tdirectory.getEntriesInfo); fv v1 released in kbool 0.2.0 (2026-12-14)",
   "decisions": {
@@ -57,7 +57,7 @@
     "M3": "operations (stages 13-20) = v1 feature-complete"
   },
   "stages": [
-    { "id": "0", "name": "CI probes: 0-1 listing, 0-2 sort threshold + collation orders, 0-3 tools per row (GNU/BSD/busybox cp -v timing and buffering, stdbuf, sort -z, find -printf, mv -n, rm --one-file-system/-x, BSD cp -R src/ semantics, Windows link mode on 3 runtimes), 0-4 shell-out / Ctrl+O / trap : INT / Ctrl+S on a pty, 0-5 row-painter prototype in the bench scene", "lines": "~250 throwaway", "core": false, "status": "planned" },
+    { "id": "0", "name": "CI probes: 0-1 listing, 0-2 sort threshold + collation orders, 0-3 tools per row (GNU/BSD/busybox cp -v timing and buffering, stdbuf, sort -z, find -printf, mv -n, rm --one-file-system/-x, BSD cp -R src/ semantics, Windows link mode on 3 runtimes), 0-4 shell-out / Ctrl+O / trap : INT / Ctrl+S on a pty, 0-5 row-painter prototype in the bench scene; 0-6 (re-run) stty fields around doneVideo", "lines": "~250 throwaway", "core": false, "status": "done", "done": "2026-12-16", "evidence": "STAGE0.md; branch perf-fm: .github/ci/fmprobe.sh + tools/bench suite fmpanel; ci.yml run 49654006452 (commit 0e0c132) and re-run 49657398309 (commit 1274017), bench.yml run 49654014639; all green, 15 probe rows, no stderr line; findings FM-P7..FM-P15 -> PLAN rev 3 (R3)" },
     { "id": "1", "name": "tdirectory x listing: fast getEntriesInfo (037 unchanged + differential test) + chunk API entriesBegin / entriesStat / entriesEnd", "lines": 220, "core": true, "status": "planned" },
     { "id": "2", "name": "fv.fm x skeleton (unit, TFmApp, layout, key bar, bin/kfm with the fvdlg prologue + kk.image, headless options)", "lines": 300, "core": false, "status": "planned" },
     { "id": "3", "name": "fv.fm tests x fm_testlib.sh (fixture builder, manifest, jail assertion, slow-cp shim, mutant harness)", "lines": 250, "core": false, "status": "planned" },
@@ -101,7 +101,8 @@
     "Q14": "Ctrl+C - rec. (b) a key: clear line / close dialog / cancel job; F10 / Alt+X quit; inside a child command Ctrl+C reaches only the child",
     "Q15": "overwrite of special targets - rec. ask for read-only, replace a symlink target (not write through), hard-link note",
     "Q16": "links on the Windows runtimes - rec. (a) nativestrict: native links or a loud error",
-    "Q17": "fm.paint <= 15 ms gate or tracking - rec. (b) tracking"
+    "Q17": "fm.paint <= 15 ms gate or tracking - rec. (b) tracking",
+    "Q16-b": "REOPENED 2026-12-16 (rev 3, FM-P14): links nativestrict cannot make on MSYS2 / Cygwin (target absent when the link is made: dangling links, links leaving the copied item, possibly cp's order) - options (a) one pass as FM-D16, (b) second pass in staging for the links the batches did not make, (c) (b) + links still missing made after the finish at their final place (S4 exception), (d) Cygwin's own links as a fallback - rec. (b); FM-D16 itself unchanged; owner decides"
   },
   "relation_fv": {
     "P6": "proposal Q11 a: fm M1 (stage 9) = P6's two-panel viewer; P6 bench report fed by the kfm suite (stage 23); P6 closes with fm stage 24",
@@ -149,6 +150,15 @@
     "FM-P3": "2026-12-15: GNU cp -v is block-buffered into a pipe; with stdbuf -oL (works on Git-bash) the line comes before the file's data; BSD prints after - progress is display only",
     "FM-P4": "2026-12-15: on Git-bash an invalid UTF-8 byte in a created name does not round-trip (\\xff lists as U+00FF); NTFS lookups fold case and resolve 8.3 aliases",
     "FM-P5": "2026-12-15: Git-bash with MSYS unset: cp -R -P deep-copies an absolute directory link (rc 0) and fails on relative / broken links; with winsymlinks:nativestrict all stay links (probe P9) - S11, Q16",
-    "FM-P6": "2026-12-15: an exported LC_ALL beats a local LC_COLLATE=C for glob order; bash 5.3 imports GLOBSORT from the environment (critic c1) - stage 4"
+    "FM-P6": "2026-12-15: an exported LC_ALL beats a local LC_COLLATE=C for glob order; bash 5.3 imports GLOBSORT from the environment (critic c1) - stage 4",
+    "FM-P7": "2026-12-16 CI 0-4 (13 pty rows, both runs): a & child of a non-interactive bash starts with SIGINT ignored (never sees Ctrl+C); a trapped SIGINT returns wait $pid early (rc 130) while the child runs; a foreground child gets SIGINT (rc 130), parent alive; ( trap - INT; exec CMD ) & restores it - PLAN 7.2, S12, stage 10",
+    "FM-P8": "2026-12-16 CI 0-3: mv -n over an existing file kept the target and the source on every row; rc 0, but 1 with coreutils 9.4 (ubuntu 24.04) - the finish tests the staged item, never the rc - PLAN 6.4, 6.5, stage 18-19",
+    "FM-P9": "2026-12-16 CI 0-2 (both runs): sparse sort vs sort -z crossover 10k-30k on Linux / FreeBSD, 20k-30k macOS, ~40k (40k-50k) on Git-bash / MSYS2 / Cygwin -> thresholds 20 000 and 40 000; eq=yes everywhere - PLAN 5.3, stage 4",
+    "FM-P10": "2026-12-16 CI 0-1: the stage-1 listing shape is 3-4.5x today on Linux, 2.4-3.3x elsewhere, equal output with odd names on 15 rows, no E2BIG at 100k; slicing by ${a[@]:off:n} costs 1.7-2.4x at 100k (walks the array) -> slice by index - PLAN 5.2, stage 1",
+    "FM-P11": "2026-12-16 CI 0-3: BSD cp -R s/ d copies the contents of s (macOS, FreeBSD); -v line GNU 'SRC' -> 'DST', BSD SRC -> DST -> sources never end in /, the parser reads both - PLAN 6.3",
+    "FM-P12": "2026-12-16 CI 0-3: cp -v line timing: glibc GNU buffered into a pipe, before the data with stdbuf -oL (Linux glibc rows, Windows runtimes); musl GNU before the data unwrapped; macOS BSD after the data even on a pty; FreeBSD unmeasured (ZFS cloning) - PLAN 6.3, 5.6",
+    "FM-P13": "2026-12-16 bench fmpanel (11 rows): composed rows in one writeLines cost 1.16-1.23x F-1, one writeRows per column 1.42-1.51x; host: lines 20.49 ms, cols 25.15, F-1 16.70, lines Down 3.53 -> painter = writeLines of composed rows (names cut by cells first); fm.paint <= 15 ms not met, tracked (FM-D17) - PLAN 4.3, 9.1, stage 6",
+    "FM-P14": "2026-12-16 CI 0-3 links + xlink: Git-bash nativestrict makes every link (dangling as SYMLINK); MSYS2 / Cygwin nativestrict make a link only if its target exists then (dangling refused; a link copied without its target rc 1); one cp -R -P of a tree with sibling links: correct SYMLINKD on all three; second pass (ln -s from readlink after the data): correct on all three; unset: Git-bash / MSYS2 deep-copy (Git-bash rc 1 with a dangling link), Cygwin links seen by Windows as JUNCTION - PLAN 5.6, S11, Q16, Q16-b",
+    "FM-P15": "2026-12-16 CI 0-6 (13 pty rows): fv.video restores every flag it sets (echo, icanon, ixon, control chars) during the child and at the end; macOS only: pendin set after doneVideo (lflag 0x20000000; the Darwin tty sets it when icanon comes back) - not an fv.video bug; stty comparisons on macOS ignore pendin - PLAN 7.2, 10, stage 10"
   }
 }

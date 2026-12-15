@@ -1,8 +1,10 @@
 # fm — a two-panel file manager on fv (kcl/fv.fm, `bin/kfm`)
 
-**Status:** PLAN, **revision 2** (2026-12-15), after critic round 1 (findings H1–H5, M1–M10, L1–L6;
-how each was resolved: §R). **Accepted**: the owner answered Q1–Q17 on 2026-12-15 (FM-D1–FM-D17, §1).
-Next: stage 0 (CI probes). Nothing is implemented.
+**Status:** PLAN, **revision 3** (2026-12-16): stage 0's CI facts applied (§R3, evidence in
+[`STAGE0.md`](STAGE0.md)). Revision 2 (2026-12-15) followed critic round 1 (findings H1–H5, M1–M10,
+L1–L6; §R). **Accepted**: the owner answered Q1–Q17 on 2026-12-15 (FM-D1–FM-D17, §1). **Reopened:
+Q16-b** (links on MSYS2 / Cygwin, §13), for the owner. Stage 0 is done; next: stage 1. Nothing of the
+fm is implemented.
 **Ledger:** [`fm_ledger.json`](fm_ledger.json) (single source of truth for status once work starts).
 **Probes:** [`probes/`](probes/) (the scripts of Appendix A, kept as evidence).
 
@@ -26,6 +28,28 @@ Sources:
   app.inc `DosShell`, gadgets.inc).
 * Probes: Appendix A. Git-bash 5.3.15 on the laptop: **rough numbers, order of magnitude only**; CI
   rows replace them (§9, stage 0).
+
+## R3. Revision 3: what changed, per stage 0 finding (CI)
+
+ci.yml runs 49654006452 (commit 0e0c132) and 49657398309 (re-run, commit 1274017), bench.yml run
+49654014639 (`fmpanel`), branch `perf-fm`; the rows are in [`STAGE0.md`](STAGE0.md).
+
+| finding | change in rev 3 | evidence |
+|---|---|---|
+| FM-P7 a `&` child of a non-interactive bash starts with SIGINT ignored (it never sees Ctrl+C), and a trapped SIGINT returns `wait $pid` early (rc 130) | §7.2 step 2: the shell-out child runs in the **foreground** (gets Ctrl+C, rc 130); a background child only as `( trap - INT; exec CMD ) &` with `wait` looped while the pid lives; S12 reworded | 0-4, 13 pty rows, both runs: `fg=INT`, `bg=noINT bg-wait1=130`, `bgr=INT` |
+| FM-P8 `mv -n` over an existing file keeps it on every row, but its rc is 0 or 1 by coreutils version | §6.4, §6.5: the rc of `mv -n` decides nothing; a late conflict is **the staged item still present** after the `mv` (`-e` / `-L` test) | 0-3 tools: rc 1 only on ubuntu 24.04 (coreutils 9.4) |
+| FM-P9 the sparse sort's crossover with `sort -z` differs per runtime | §5.3: threshold **20 000** on Linux, FreeBSD, macOS; **40 000** on Git-bash, MSYS2, Cygwin; §15 | 0-2 sort, both runs (Windows 10k–70k in the re-run) |
+| FM-P10 slicing an array with `${a[@]:off:n}` walks it from the start each time (slices of 2 000 cost 1.7–2.4× one call at 100k) | §5.2: `entriesStat` slices **by index** (a counted loop over `FROM … FROM+COUNT−1`), never by `${a[@]:off:n}` | 0-1 `fast2k`, 8 Linux rows |
+| FM-P11 BSD `cp -R s/ d` copies the contents of `s`; the `-v` line is GNU `'s' -> 'd/s'`, BSD `s -> d/s` | §6.3: sources are passed **without a trailing slash** (the panel's names never carry one; a test pins it); the progress parser reads both line forms | 0-3 tools: macOS, FreeBSD `d/in` |
+| FM-P12 when the `-v` line arrives differs per platform: glibc + GNU block-buffered into a pipe, before the data with `stdbuf -oL`; musl + GNU before the data unwrapped; macOS after the data even on a pty (SIP drops `stdbuf`'s preload for `/bin/cp`); FreeBSD unmeasured (4 ms copies) | §6.3 step 3 and the progress note, §5.6 `stdbuf` row: `stdbuf -oL` where it prints, none elsewhere; on macOS the meters move per finished file | 0-3 `cp -v` 128 MiB |
+| FM-P13 the row-painter prototype: composed rows in one `writeLines` are 17–20 % cheaper than one `writeRows` per column; neither meets `fm.paint ≤ 15 ms` (host: lines 20.49 ms, F-1 16.70 ms) | §4.3: one `writeLines` of composed rows (names cut by cells first); §9.1: the nearest numbers, `fm.paint` tracked (FM-D17) | 0-5 bench, 11 rows |
+| FM-P14 Windows links: Git-bash's nativestrict makes every link; MSYS2's and Cygwin's refuse a link whose target is absent when it is made; a second pass after the data makes them; with the variables unset Git-bash and MSYS2 deep-copy, Cygwin makes junctions | §5.6 links row, S11 and Q16 rewritten with the per-runtime facts; **Q16-b reopened** for the owner; FM-D16 unchanged | 0-3 links (first run), 0-3 xlink (re-run) |
+| FM-P15 fv.video restores every flag it sets; on macOS only `pendin` differs after `doneVideo` (the Darwin tty sets it when `icanon` comes back) | §7.2 note and §10 pty tests: macOS stty comparisons ignore `pendin`; no fv.video change | 0-6, 13 pty rows (re-run) |
+
+Not changed by stage 0: the glob pin (`pinned=ok` on 15 rows, also against a real `-mtime`
+reorder), stage 1's shape (3–4.5× today on Linux, 2.4–3.3× elsewhere, equal output with the odd
+names on 15 rows), Ctrl+S and Ctrl+O arriving as keys on every pty row (§8.4 keeps them "to verify"
+for real terminals).
 
 ## R. Revision 2: what changed, per finding (critic round 1)
 
@@ -192,9 +216,12 @@ rows it is asked for; size and date strings are formatted per visible row and ca
   uses it as `drawPart`'s painter. A Down inside the page stays a two-row repaint for the fm's rows.
   Without `Painter` nothing changes (a test pins today's output).
 * Full mode: `Name │ Size │ Modify time` (MC's "full"); brief mode: names in 2 columns (`NumCols 2`).
-* One paint = the frame (3 writes, cached), column titles (1), **one `writeRows` per column** (names:
-  one symbol per row, wide text cut by fv.video's own cells; sizes and dates: printable ASCII →
-  `writeLines`), dividers (`fillColumns`), mini status (1): ~8 fv.video calls per panel.
+* One paint = the frame (3 writes, cached), column titles (1), **one `writeLines` of composed rows**
+  (name, size and date joined per row with the dividers, one attribute string per row), mini status
+  (1). Stage 0-5 (rev 3, FM-P13): one `writeRows` per column costs 1.2–1.3× more on every CI row
+  (host 80×24: cols 25.15 ms, lines 20.49 ms, F-1 16.70 ms). The prototype cut names by characters;
+  stage 6 cuts a name by **cells** before composing (a CJK name never pushes the size column), with
+  a test on wide names.
 * Per-row colour: directory, executable, symlink, other, marked, focused.
 * **Names are never sent raw.** Control characters and invalid UTF-8 reach the terminal only through
   fv.video's checked path (stored as `?`). A test feeds `$'esc\e[31mred'` and checks the frame bytes.
@@ -257,6 +284,13 @@ so any fv app can list without freezing:
   entry gets kind `-` so the arrays stay aligned, and `entriesEnd PREFIX` compacts them). The fm calls
   `entriesStat` in slices of ~2 000 between event polls; Esc stops it and the panel keeps what it has,
   marked "incomplete" (Q7).
+* **Slices by index** (rev 3, FM-P10): `entriesStat` builds its slice's name list with a counted loop
+  over `FROM … FROM+COUNT−1`, never with `${a[@]:off:n}` — bash walks the array from its start for
+  each such expansion (stage 0-1: slices of 2 000 cost 1.7–2.4× one call at 100k, 10–20 % at 10k). A
+  test lists 100 000 names in slices on the Linux rows.
+* Stage 0-1 on CI (rev 3): the shape is 3–4.5× today's speed on Linux, 2.4–3.3× on macOS, FreeBSD
+  and Windows, equal output with the odd names on 15 rows; one `stat` of 100 006 relative names gave
+  no E2BIG on the 8 Linux rows.
 
 ### 5.3 Name order and sorting
 
@@ -274,9 +308,13 @@ so any fv app can list without freezing:
   `(v − vmin)` must be ≤ (2⁶² / M); otherwise, or for a non-number, the sort goes through `sort -z`.
   Negative mtimes are fine after the offset. A test sorts sizes of 128 TiB (`/proc/kcore`'s) and mtimes
   before 1970.
-* **Quadratic above ~20 000 random keys** (P4: 10 000 96 ms, 30 000 1.05 s, 100 000 15.6 s; ordered
-  keys stay linear): above the threshold (fixed by stage 0-2) one `sort -z` fork (keys
-  `%020d<TAB>index`, NUL-separated), else a bucketed sparse sort where `sort` has no `-z`.
+* **Quadratic for random keys** (P4: 10 000 96 ms, 30 000 1.05 s, 100 000 15.6 s; ordered keys stay
+  linear): above the threshold one `sort -z` fork (keys `%020d<TAB>index`, NUL-separated), else a
+  bucketed sparse sort where `sort` has no `-z` (every CI row has it). **Threshold per runtime** (rev
+  3, FM-P9, stage 0-2 on CI, both runs): **20 000** on Linux, FreeBSD and macOS (crossover 10k–30k on
+  the 10 Linux / FreeBSD rows; macOS 20k–30k), **40 000** on Git-bash, MSYS2 and Cygwin, where a fork
+  costs more (30k: sparse 1.5–1.9 s vs `sort -z` 2.7–3.0 s; 50k: 5.4–6.7 s vs 4.5–5.2 s). The
+  runtime is known from `/proc/version` (§5.6).
 * Extension: bucket by extension (associative array), sort the distinct extensions, concatenate the
   buckets in name order. Reverse: read `P_ord` backwards.
 
@@ -299,7 +337,8 @@ so any fv app can list without freezing:
   NTFS links): a two-link loop is kind `l`, `-d` false; Enter on it: "cannot open".
 * Enter on a link to a directory goes into the **logical** path, as MC does. That is why every safety
   check is physical (S6, S8: §6.2).
-* Copy keeps a link as a link (`cp -R -P`; on the Windows runtimes only with S11 — P9).
+* Copy keeps a link as a link (`cp -R -P`; on the Windows runtimes only with S11 — P9; on MSYS2 and
+  Cygwin only where the link's target exists at the destination when the link is made: §5.6, Q16-b).
 * An unreadable directory: a message box, the panel stays. An entry gone before an operation: that
   item's error, the job goes on.
 * Device numbers (`stat -c %d`, one fork per operation) tell a cross-device move (P5: `/`, `/c`, `/tmp`
@@ -312,14 +351,17 @@ so any fv app can list without freezing:
 | fork cost | `cp` / `rm` per file ~52 ms (P5: 100 × `cp` 5.25 s vs one `cp` of 100 files 0.23 s) | batches; the finish renames per target directory, not per file |
 | stat cost | one `stat` of 10 500 paths ~0.6 s | one stat per directory read, in slices |
 | case and aliases | NTFS lookups fold case (`CaseName` = `casename`, P1); 8.3 aliases resolve (`LONGFO~1` → `Long Folder Name`, P9) | conflicts asked of the file system (`-e`, `-ef`), never of lower-cased lists (§6.4) |
-| links | without `MSYS=winsymlinks:…` `cp -P` deep-copies an absolute directory link with rc 0 and fails on relative ones (P9, critic w2) | S11: `nativestrict` for every tool; Q16 |
+| links, Git-bash | unset: `cp -R -P` deep-copies directory links (rc 0 alone; rc 1 when a dangling link is in the tree) and fails on relative links copied alone (P9, critic w2, stage 0-3). nativestrict: every link copies as a native link, dangling ones as file symlinks (`SYMLINK`), directory links as `SYMLINKD` | S11 |
+| links, MSYS2 | unset: deep copies, as Git-bash. nativestrict: a link is made only if its target **exists when it is made**: a dangling link cannot be made at all; a link copied without its target (`rel -> d`, `d` not at the destination) fails rc 1; a tree with its targets inside copied correctly in one pass (`SYMLINKD`, relative). A second pass after the data (`ln -s "$(readlink SRC)"`) made every link whose target was then present (stage 0-3 xlink) | S11; the links nativestrict refuses: **Q16-b** |
+| links, Cygwin | nativestrict: as MSYS2. unset: links copy as links that work inside Cygwin, but Windows sees **junctions** (absolute paths) for directory links (stage 0-3 xlink) | S11; Q16-b |
 | drives | `/c` (MSYS) vs `/cygdrive/c` (Cygwin); `/proc/cygdrive/x` on both; Git-bash's `/` is the Git folder | a "Drive…" dialog listing `tdirectory.getLogicalDrives` (F9 → Left / Right → Drive) |
 | runtime test | `OSTYPE` is `cygwin` on all three; `/proc/version` tells Cygwin from MSYS | as fv.video does |
 | console reads | a timed read on the console tty hangs under ConPTY (D13a) | keys only through fv's reader; job children read `</dev/null`; a shell-out child runs only after `doneVideo` stopped the reader |
 | here-strings | 64 KiB + 1..128 bytes hang bash | no name list through `<<<` |
 | reads on bash 5.1 / 5.2 | a timed read can lose the LF; a lone lead byte merges lines | the job pipe is read as fv.dlg's gauge and fv.serve do (`-d '' -n` slices in `LC_ALL=C`, own split) |
 | permissions | `chmod` on NTFS mostly a no-op; the GitHub runner is an elevated admin | no mode column in v1; permission tests ENV-skip where modes are ignored |
-| `stdbuf` | present and working on Git-bash (P8) | used for display progress where present |
+| `stdbuf` | present and working on Git-bash, MSYS2 and Cygwin: with `stdbuf -oL` the `cp -v` line comes before the data, without it at the end (P8, stage 0-3 on CI) | used for display progress (§6.3) |
+| `sort -z` threshold | a fork costs more: the sparse sort wins up to ~40 000 random keys (stage 0-2) | 40 000 instead of 20 000 (§5.3) |
 
 ## 6. File operations
 
@@ -357,9 +399,14 @@ so any fv app can list without freezing:
 * **S10** Tool messages are read in the C locale (`LC_ALL=C` for the child; the readonly guard form is
   kept for the unit lint); the message shown is sanitized.
 * **S11** Every tool runs with `MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict`, so a
-  link is copied as a link or fails loudly, never becomes a silent deep copy (Q16).
+  link is copied as a link or fails loudly, never becomes a silent deep copy (FM-D16). Per runtime
+  (rev 3, stage 0-3): on Git-bash every link copies; on MSYS2 and Cygwin a link whose target does not
+  exist when it is made fails (a dangling link always, a link copied without its target) — an error
+  item, never a copy. What kfm does with those links is Q16-b. A test per Windows row copies a tree
+  with sibling links and checks kind, `readlink` and the Windows kind (`cmd /c dir /a:l`).
 * **S12** The runner waits **by pid** (`wait "$pid"`): a bare `wait` never returns while the TUI is on
-  (fv.video README: the reader and the watchdog are children too).
+  (fv.video README: the reader and the watchdog are children too); a wait cut short by a trapped
+  signal (rc > 128 while the pid lives) is repeated (stage 0-4).
 
 ### 6.3 Where the work runs (Q3)
 
@@ -374,6 +421,11 @@ Recommended: **in the UI process, batched external tools in a process substituti
 3. **Batches**: one `cp` per ~200 top-level items or ~64 KB of arguments:
    `exec {fd}< <(exec env LC_ALL=C MSYS=… CYGWIN=… [stdbuf -oL] cp -R -P -p -v -- ITEMS… T/.kfm-job-XXXX/ 2>&1 </dev/null)`.
    **Always `-R`** (critic M6: a FIFO is recreated as a FIFO; without `-R` cp blocks reading it).
+   **Sources never end in `/`** (rev 3, FM-P11: BSD `cp -R s/ d` copies the contents of `s`, GNU the
+   directory; stage 0-3 on macOS and FreeBSD): ITEMS are the joined paths of §5.4, which never carry a
+   trailing separator; a test copies a directory on every row and checks `T/s/…`.
+   `stdbuf -oL` is used where it prints (glibc rows, the Windows runtimes); on musl the line comes
+   before the data without it; on macOS no wrapper helps (stage 0-3, FM-P12).
 4. `TFmApp.Idle` (and, during a held key, a `GetEvent` override as fv.dlg does, D40) reads the batch
    output with the bash < 5.3 reader rules; at end of file it **waits by pid** (S12) for the status and
    **starts the next batch in the same poll** (chained, critic M9: no idle tick per batch).
@@ -385,7 +437,17 @@ deadlock fv.serve met (P5 H4), nothing gained. Why not blocking (option c): a fr
 
 **Progress is display only** (critic H1): `cp -v` is block-buffered into a pipe unless `stdbuf -oL`
 is used (P7, P8); GNU prints a file's line before its data (P8), BSD after (critic). The meters move
-from the lines that arrive; no decision reads them.
+from the lines that arrive; no decision reads them. Per platform (rev 3, stage 0-3 on CI, FM-P12):
+
+| platform | when a file's `-v` line arrives | what the meter shows |
+|---|---|---|
+| GNU cp + glibc (Linux, Windows runtimes) | plain: at the end (buffered); with `stdbuf -oL`: before the data | the current file while it copies |
+| GNU cp + musl (alpine) | before the data, with or without `stdbuf` | the same |
+| BSD cp (macOS) | after the file's data, also on a pty (`stdbuf`'s preload is dropped for `/bin/cp` by SIP) | the last finished file; a big file shows no movement until it ends |
+| BSD cp (FreeBSD) | unmeasured (128 MiB copied in 4 ms: ZFS block cloning) | treated as macOS |
+
+The parser reads both line forms: GNU `'SRC' -> 'DST'` (shell-style quoting) and BSD `SRC -> DST`;
+only the item count and the shown name come from it, so a name it cannot split shows as "…".
 
 ### 6.4 Conflicts (Q4, Q13, Q15)
 
@@ -402,7 +464,10 @@ Asked of the file system, per item (critic H3):
 * a kind mismatch (a file onto a directory or back) is an error item, never a replace;
 * **the last line is the finish**: renames are no-clobber (`mv -n`, GNU / BSD / busybox), so a conflict
   that appeared after the pre-scan — or an NFD/NFC pair bash cannot detect — leaves the item in the
-  staging directory and is reported as a late conflict.
+  staging directory and is reported as a late conflict. **The rc of `mv -n` decides nothing** (rev 3,
+  FM-P8: it is 0 on a skip with most coreutils and BSD, 1 with coreutils 9.4 on ubuntu 24.04; the
+  target was kept on every row): after the `mv`, a staged item that still exists (`-e` / `-L`) is the
+  late conflict, one that is gone was placed.
 
 One dialog for all the conflicts of a job: "3 of 120 files exist in /x/y (2 inside folder d):
 [Overwrite all] [Skip all] [Overwrite older] [Ask for each] [Cancel]".
@@ -413,7 +478,7 @@ After the copy into staging succeeded, per top-level item, in one pass grouped b
 
 | target | finish |
 |---|---|
-| nothing there | rename into T: one `mv -n -- staged… T/` per target directory per batch |
+| nothing there | rename into T: one `mv -n -- staged… T/` per target directory per batch; then each staged item still present is a late conflict (§6.4; the rc is not used) |
 | a file, policy overwrite (Q5 b) | one `mv -f -- staged… T/` per target directory, after the Q15 checks: a target that is not writable (`[[ -w ]]`) asks (MC's "target is read-only"); a symlink target follows Q15; a target in an unwritable directory is an error item |
 | a file, policy skip | left in staging (removed with it) |
 | a directory (merge, Q13) | walked: its new entries renamed in per directory, its inner files by the policy, its inner directories recursed; empty staged directories removed |
@@ -485,8 +550,15 @@ the next if gone), marks kept for names that still exist. No polling in v1 (Q12)
    repaint (fv.video's re-init rule).
 2. **Ctrl+C around the child** (critic M5): the child is in kfm's process group, so a tty Ctrl+C
    reaches both. While the child runs, kfm sets `trap : INT` (a handler, not `''`: an ignored SIGINT
-   would be inherited ignored by the child) and puts its own handler back after `wait "$pid"`; the
-   child gets SIGINT with its default disposition. Stage 0-4 checks this on a pty.
+   would be inherited ignored by the child) and puts its own handler back after the child ends; the
+   child gets SIGINT with its default disposition. **The child runs in the foreground** (rev 3,
+   FM-P7, stage 0-4 on 13 pty rows): `bash -c CMD` as a plain command gets Ctrl+C (rc 130) and kfm
+   lives on. A `CMD &` child would not: a non-interactive bash starts a background child with SIGINT
+   ignored, and the child cannot undo it (`bg=noINT`). Should a background child ever be needed, it is
+   `( trap - INT; exec CMD ) & pid=$!` and the wait is looped — `wait "$pid"` returns 130 as soon as
+   the trapped SIGINT arrives while the child runs on:
+   `wait "$pid"; rc=$?; while (( rc > 128 )) && kill -0 "$pid" 2>/dev/null; do wait "$pid"; rc=$?; done`.
+   The foreground form needs no `wait`: the reader and the watchdog are already stopped by `doneVideo`.
 3. The command runs in the active panel's directory with the terminal, as `bash -c CMD` (Q2): a child,
    so `cd`, aliases and functions of the user's shell do not apply. Its status shows in the mini status.
 4. Its output stays on the **main screen** (the fm draws on the alternate one). **Ctrl+O** switches to
@@ -495,6 +567,13 @@ the next if gone), marks kept for names that still exist. No polling in v1 (Q12)
 
 Cost: `initVideo` + `doneVideo` ~0.2 + ~0.14 s with the reader on MSYS2 / Cygwin; `fm.shellout`
 measures it.
+
+The terminal state (rev 3, FM-P15, stage 0-4 / 0-6 on 13 pty rows): after `doneVideo` every flag
+fv.video set (echo, icanon, ixon, the undefined control characters) is back, during the child and at
+the end; raw mode after a re-init equals the first. On macOS one field differs, `pendin` — a status
+bit the Darwin tty sets itself when `icanon` comes back on (queued input is retyped at the next
+canonical read), which no `stty` restore can keep clear. Not an fv.video bug; stage 10's pty test
+compares `stty -a` without `pendin` on macOS.
 
 ### 7.3 Ctrl+C in the fm itself (Q14)
 
@@ -586,13 +665,13 @@ target is relative; laptop numbers are estimates. A new bench suite **`kfm`** (s
 | row | target (CI Linux host, 80×24 unless named) | nearest number today |
 |---|---|---|
 | `fm.start` launch → first frame through the image | ≤ fvdlg's msgbox hit + 0.1 s (~0.25 s) | fvdlg hit 0.11–0.12 s (D41) |
-| `fm.paint` first paint, two real panels (F-1 on a real app) | ≤ 15 ms (D31) — gate or tracking: Q17 | F-1 20.79 ms with real lists |
-| `fm.down` inside the page (rule 4 through `Painter`) | ≤ 4 ms | list Down 3.3–4.5 ms CI |
+| `fm.paint` first paint, two real panels (F-1 on a real app) | ≤ 15 ms (D31) — **tracked, not a gate** (FM-D17) | stage 0-5 (bench `fmpanel`, rev 3): the lines painter 20.49 ms (+init 24.04), F-1 16.70 ms on the host; **not met** by either painter |
+| `fm.down` inside the page (rule 4 through `Painter`) | ≤ 4 ms | stage 0-5 (lines): host 3.53 ms, ubuntu 22.04 3.85, macOS 3.20; 4.66–7.97 ms on the other rows |
 | `fm.pgdn.{ascii,cyr,cjk}` | ≤ 8 ms (D31) | 7.99 / 9.12 / 14.12 ms |
 | `fm.tab` panel switch | ≤ 20 ms | — |
-| `fm.open.1k` / `fm.open.10k` read + sort + paint | ≤ 0.15 s / ≤ 1 s | laptop Git-bash read ~0.14 / ~0.75 s after stage 1 |
+| `fm.open.1k` / `fm.open.10k` read + sort + paint | ≤ 0.15 s / ≤ 1 s | stage 0-1 (the stage-1 shape, listing only): 1k 0.02–0.05 s, 10k 0.20–0.47 s on Linux, FreeBSD, macOS; 1k 0.07–0.12 s, 10k 0.54–0.97 s on the Windows runtimes |
 | `fm.open.100k` (Linux rows) | ≤ 10 s, Esc honoured within 0.5 s | — |
-| `fm.sort.size.10k` | ≤ 0.2 s | laptop 0.1–0.16 s |
+| `fm.sort.size.10k` | ≤ 0.2 s | stage 0-2 (random keys): sparse 0.07–0.19 s on Linux, FreeBSD, macOS; 0.11–0.21 s on the Windows runtimes |
 | `fm.copy.1k` 1 000 small files | ≤ `cp -r` of the same tree + 0.3 s (pre-scan, staging, finish, chained batches) | — |
 | `fm.copy.10k` 10 000 small files | ≤ 1.3 × `cp -r` in the same run | — |
 | `fm.shellout` `true` round trip | ≤ 0.5 s Linux; Windows as a ratio | fv.video init + done ~0.34 s MSYS2 |
@@ -629,8 +708,10 @@ note and critic (it changes fv.video).
   mutant. Directory merges: target `d/{x old, y}`, source `d/{x new}` under each Q13 / Q4 answer.
 * **Cancel tests**: the slow-`cp` shim; cancel mid-batch and mid-finish; Ctrl+C (SIGINT to the test
   process) mid-batch; assert the target's manifest equals the pre-job manifest plus fully placed items.
-* **pty tests** (`script(1)`; Linux, MSYS2, Cygwin; Git-bash has none: ENV): the shell-out restore,
-  Ctrl+O, Ctrl+C in a child.
+* **pty tests** (`script(1)`: util-linux `script -q -c CMD /dev/null` on Linux, MSYS2, Cygwin; BSD
+  `script -q /dev/null CMD…` on macOS, FreeBSD; Git-bash and Fedora 44 have none: ENV): the shell-out
+  restore (`stty -a` compared, `pendin` ignored on macOS: §7.2), Ctrl+O, Ctrl+C in a foreground
+  child. Stage 0-4's `fmprobe.sh` is the working prototype.
 * **Gate**: each stage runs its own test files locally (no full suites on the laptop); the full
   `ktests/tools/gate.sh` runs on GitHub CI (16 rows) on a perf push; `kcl/tests` lints pass for the new
   unit.
@@ -647,7 +728,7 @@ commit; pushes only on the owner's word.
 
 | stage | subsystem × concern | lines | core |
 |---|---|---|---|
-| **0** | CI probes (perf branch, throwaway): 0-1 listing (today vs stage 1, 1k / 10k / 100k Linux); 0-2 sort strategies and the `sort -z` threshold; 0-3 tools per row: GNU / BSD / busybox `cp -v` timing and buffering, `stdbuf`, `sort -z`, `find -printf`, `mv -n`, `rm --one-file-system` / `-x`, BSD `cp -R src/` trailing-slash semantics, the Windows link mode (S11) on Git-bash, MSYS2, Cygwin; 0-4 shell-out, Ctrl+O, `trap : INT` around a child, Ctrl+S under bash's mode switch, on a pty; 0-5 a row-painter prototype in the bench's two-panel scene | ~250 throwaway | — |
+| **0** | CI probes (perf branch, throwaway): 0-1 listing (today vs stage 1, 1k / 10k / 100k Linux); 0-2 sort strategies and the `sort -z` threshold; 0-3 tools per row: GNU / BSD / busybox `cp -v` timing and buffering, `stdbuf`, `sort -z`, `find -printf`, `mv -n`, `rm --one-file-system` / `-x`, BSD `cp -R src/` trailing-slash semantics, the Windows link mode (S11) on Git-bash, MSYS2, Cygwin; 0-4 shell-out, Ctrl+O, `trap : INT` around a child, Ctrl+S under bash's mode switch, on a pty; 0-5 a row-painter prototype in the bench's two-panel scene; 0-6 (re-run) the stty fields around `doneVideo` — **done 2026-12-16** ([`STAGE0.md`](STAGE0.md), §R3) | ~250 throwaway | — |
 | **1** | tdirectory × listing: fast `getEntriesInfo` (relative names, inlined loop; 037 unchanged + a differential test vs the old body) and the chunk API `entriesBegin` / `entriesStat` / `entriesEnd` | 220 | **yes** |
 | **2** | fv.fm × skeleton: unit, `TFmApp`, layout, key bar, empty command line, `bin/kfm` (fvdlg prologue, image), headless options, quit | 300 | — |
 | **3** | fv.fm tests × `fm_testlib.sh`: fixture builder, manifest, jail assertion, slow-`cp` shim, mutant harness | 250 (test code) | — |
@@ -864,20 +945,77 @@ Target `dst/d/` holds `x` (old) and `y`; you copy `src/d/` holding `x` (new).
   an in-place `cp` would have succeeded.
   **Recommendation: ask for read-only, replace the link, the hard-link note.**
 
-### Q16 — Links on the Windows runtimes
+### Q16 — Links on the Windows runtimes (answered: FM-D16 = a; part b reopened as Q16-b)
 
-Git-bash without settings (probe P9): copying a link to a folder `abs -> /c/x/d` makes a full copy of the
-folder (rc 0, no warning); a relative link `rel -> d` fails ("cannot create symbolic link").
+What `cp -R -P` does with a link, per runtime (probe P9 on the laptop; stage 0-3 on CI, rev 3). The
+GitHub runner may make native links (elevated), as may a user with Developer Mode:
 
-* **(a) native links or a loud error** (recommended): every tool runs with
-  `MSYS=winsymlinks:nativestrict`; with Windows Developer Mode on (as on the owner's laptop) a link
-  copies as a link; without it each link is an error item "cannot create symbolic link: needs Developer
-  Mode or an elevated shell". Cost: S11, nothing else.
-* (b) the runtime's default: absolute folder links become deep copies silently, relative ones fail.
-  Risk: a link into a big tree copies gigabytes; the copy is not what you selected.
+| runtime | `MSYS` / `CYGWIN` unset (the runtime's default) | `winsymlinks:nativestrict` (S11) |
+|---|---|---|
+| Git-bash | a link to a folder becomes a **full copy** of it (rc 0, no warning; rc 1 when the tree also holds a dangling link); a relative link copied alone fails | every link copies as a native link: folder links as `SYMLINKD`, a dangling one as a file symlink |
+| MSYS2 | as Git-bash: full copies | a link is made **only if its target exists at that moment**: links whose targets are inside the copied tree came out right (`SYMLINKD`, relative); a dangling link cannot be made; a link copied without its target fails (rc 1, "cannot create symbolic link") |
+| Cygwin | links stay links that work in Cygwin, but Windows programs see folder links as **junctions** (absolute paths) | as MSYS2 |
+
+* **(a) native links or a loud error** (recommended): every tool runs with `nativestrict`; a link
+  copies as a link, or is an error item — without Developer Mode "needs Developer Mode or an elevated
+  shell", on MSYS2 / Cygwin also "the link's target does not exist" (Q16-b). Cost: S11.
+* (b) the runtime's default: folder links become full copies silently on Git-bash and MSYS2, relative
+  ones fail; on Cygwin Windows sees junctions. Risk: a link into a big tree copies gigabytes; the copy
+  is not what you selected.
 * (c) follow links on Windows only (`cp -L`): every link becomes a copy, consistently. Risk: as (b),
   always.
-  **Recommendation: (a).**
+  **Recommendation: (a). Owner: (a) (FM-D16).**
+
+### Q16-b — Links that `nativestrict` cannot make on MSYS2 / Cygwin (reopened, rev 3)
+
+Stage 0-3 (FM-P14): with FM-D16, MSYS2's and Cygwin's runtimes make a native link only when its target
+already exists. Git-bash makes every link and is not affected. Example: you copy `proj/` from
+`/c/work` to `/d/backup` with F5 on MSYS2:
+
+```
+proj/releases/v1/  proj/releases/v2/
+proj/current -> releases/v2       (target inside proj)
+proj/docs    -> ../shared/docs    (target outside proj; /d/backup/shared/docs exists)
+proj/old     -> releases/v0       (dangling: v0 was deleted)
+```
+
+The staged copy lives in `/d/backup/.kfm-job-XXXX/proj/` until the finish renames it to
+`/d/backup/proj` (§6.5). Seen from the staging directory, `docs`'s target is
+`/d/backup/.kfm-job-XXXX/shared/docs`, which does not exist. On CI, links like `current` copied
+correctly in one pass on all three runtimes. `cp` decides the order (`a_link -> z_dir` worked, but the
+fixture made both folders before the links), so the probe cannot show an order failure; it cannot rule
+one out either. A second pass after the data made every such link correctly (`SYMLINKD`, relative,
+resolving) on all three runtimes.
+
+* (a) **as decided, one pass** (FM-D16 alone): `current` is a link (as on CI); `docs` and `old` are
+  error items "cannot create symbolic link: the target does not exist". [Retry failed] gives the same
+  errors. On Git-bash all three are links, `old` dangling as before. Cost: nothing more. Risk: a link
+  whose target `cp` has not copied yet would fail; CI never produced that case.
+* **(b) a second pass in staging for the links the batches did not make** (recommended): the pre-scan
+  already runs `find -print0`; with `-printf` (GNU, all three runtimes) it also records each link's
+  target. After the last batch, and before the finish, each source link whose staged copy is missing
+  (`! -L`) is made again with `ln -s -- TARGET STAGED` under `nativestrict`. `current` is always a link,
+  whatever order `cp` used. `docs` and `old` stay error items, with the reason named: "docs: the
+  target ../shared/docs does not exist where the copy is staged; MSYS2 cannot make a native link to a
+  missing target". A batch's rc 1 does not decide an item's error before this pass; the error list
+  comes from `-L` / `-e` after it. Cost: ~30 lines in stage 18; one `ln` fork per link that failed
+  (~50 ms each on Windows), nothing when none failed. Risk: low. A link that leaves the copied item is
+  still an error item, even when its target exists at the final place.
+* (c) **(b), and the links still missing are made after the finish, at their final place**: `docs` is
+  made as `/d/backup/proj/docs -> ../shared/docs`, which exists there, so it becomes a link. Only
+  `old` (dangling) stays an error item. Cost: +~20 lines over (b); S4 gets an exception, links made
+  outside staging inside items the job has just placed. A cancel during this last pass leaves those
+  items placed without some of their links, listed as errors. Risk: the safety rule set gets its first
+  write after the finish.
+* (d) **Cygwin's own links for what nativestrict refuses** (Cygwin only; MSYS2's default is a full
+  copy, so it has no such fallback): `docs` and `old` become links in Cygwin's default mode. They work
+  inside Cygwin, but Windows programs see something else: a junction for a folder link (0-3 xlink);
+  for a dangling link the kind was not probed. Cost: ~15 lines. Risk: two kinds of link in one copy,
+  and a Cygwin-only behaviour to test and document.
+  **Recommendation: (b)**: it removes any dependence on `cp`'s order, at a cost only when a link
+  failed, and keeps S4 as it is. The remaining failures are links with no target at copy time, and
+  they fail loudly, as FM-D16 wants. (c) is the step to take if links that leave the copied folder
+  (`docs`) turn out common in practice.
 
 ### Q17 — `fm.paint ≤ 15 ms`: a gate or tracking (optional)
 
@@ -904,9 +1042,10 @@ viewer; P6's bench report is fed by the `kfm` suite (stage 23); P6 closes with f
   checks (S6, S8), manifest-verified moves (S3), S11 links, mutants per S-rule, a critic on stages
   13–20, and cancel tests with a slow-`cp` shim.
 * **Windows speed**: a fork costs ~15–50 ms; everything is batched; `fm.copy.*` watches it.
-* **Large directories**: 100 000 entries cost seconds even after stage 1; sorts above ~20 000 need
-  `sort -z`.
-* **First paint**: F-1 is 20.79 ms against 15; Q17.
+* **Large directories**: 100 000 entries cost seconds even after stage 1 (stage 0-1: 2–4.3 s on
+  Linux); sorts above 20 000 (40 000 on the Windows runtimes) need `sort -z`.
+* **First paint**: F-1 is 16.7–20.8 ms against 15, the fm painter prototype 20.5 ms (stage 0-5);
+  tracked (FM-D17).
 * **Tool differences** (GNU / BSD / busybox): `-v` timing, `-n`, `--one-file-system`, `cp -R src/`
   semantics; stage 0-3 maps them per CI row before the engine is written.
 * **Names**: NTFS-mapped characters, bytes that do not round-trip on Windows, NFD/NFC pairs bash cannot
@@ -941,3 +1080,6 @@ Not settled on paper (stage 0): CI numbers on Linux, macOS, MSYS2, Cygwin; the G
 differences (0-3); the shell-out, Ctrl+O, `trap : INT` and Ctrl+S on a pty (0-4: Git-bash has no
 `script`); the row painter's cost in the bench scene (0-5); glibc's and macOS's collation orders for
 Q6 (0-2). No probe opened a console window or drove the keyboard; every fixture lived in a scratchpad.
+**Settled by stage 0 (rev 3)** on GitHub CI, 15 rows: [`STAGE0.md`](STAGE0.md) (the probe
+`.github/ci/fmprobe.sh` and the bench suite `fmpanel` on the `perf-fm` branch); busybox `cp` / `mv` /
+`rm` stayed untested (no CI row runs them).
