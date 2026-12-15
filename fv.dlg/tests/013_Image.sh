@@ -195,20 +195,23 @@ same() {
     else kt_test_fail "img: rc=$ri out=[$oi] err=[${ei:0:200}] | off: rc=$R_RC out=[$R_OUT] err=[${R_ERR:0:200}] | frames $([[ $fi == "$fo" ]] && echo equal || echo differ)"; fi
 }
 # img_rows off|on — every row below with KBOOL_IMAGE_LAZY=off|on, in the
-# folder $DROOT/off|on. The v2 writer (on) is slow on the Windows runtimes
-# (it also loads every lazy class for its simulated start: Cygwin ~70 s,
-# more under load), so the on pass lifts kimgbg's 120 s limit to 600 s
-# (the seam __KK_IMG_BGLIMIT), waits up to 180 s for it, and does not pause
-# it (__KK_IMG_BGPAUSE): the off pass proves the paused writer's rows, and an
-# unpaused v2 writer still runs while the second call answers.
+# folder $DROOT/off|on. The writer runs under `nice -n 10`, on the Windows
+# runtimes the BELOW_NORMAL priority class: while the cell's other test
+# files keep the runner's cores busy it gets next to no CPU (the v2 writer
+# also loads every lazy class for its simulated start: Cygwin ~70 s, more
+# under load; the v1 writer of the off pass, ~8 s on an idle laptop, still
+# ran past 120 s in most Cygwin gates since 2026-12-10, green only on the
+# rerun). So both passes lift kimgbg's 120 s limit to 600 s (the seam
+# __KK_IMG_BGLIMIT) and wait up to 180 s for the writer; the on pass does
+# not pause it (__KK_IMG_BGPAUSE): the off pass proves the paused writer's
+# rows, and an unpaused v2 writer still runs while the second call answers.
 img_rows() {
     LZ=$1 D=$DROOT/$1
     IENV=(-u KBOOL_IMAGE -u KBOOL_IMAGE_CHECK -u KBOOL_IMAGE_CHAIN -u VERBOSE_KKLASS -u KBOOL_CONFIG
-        "KBOOL_IMAGE_DIR=$D" "KBOOL_IMAGE_LAZY=$LZ")
-    PAUSE=(__KK_IMG_BGPAUSE=10) PWHY="while its writer waits 10 s" WAITN=1200
+        "KBOOL_IMAGE_DIR=$D" "KBOOL_IMAGE_LAZY=$LZ" __KK_IMG_BGLIMIT=600)
+    PAUSE=(__KK_IMG_BGPAUSE=10) PWHY="while its writer waits 10 s" WAITN=1800
     if [[ $LZ == on ]]; then
-        IENV+=(__KK_IMG_BGLIMIT=600)
-        PAUSE=() PWHY="while its writer runs" WAITN=1800
+        PAUSE=() PWHY="while its writer runs"
     fi
     kt_test_section "013 [KBOOL_IMAGE_LAZY=$LZ]: the guards before the load write nothing"
 

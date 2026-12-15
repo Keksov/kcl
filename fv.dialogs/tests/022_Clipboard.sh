@@ -134,6 +134,10 @@ printf -v CYR '%20000s' ''; CYR=${CYR// /ж}
 printf -v MIX '%2500s' ''; MIX=${MIX// /"$U"}
 printf -v WANT '%50s' ''; WANT=${WANT// /"$U"}; WANT+=$'中\U0001f468‍\U0001f469a'
 printf -v W255 '%255s' ''; W255=${W255// /ж}
+# the same texts cut short, still well past the room (2 000 letters; 250 units
+# = 1 250 clusters): the cost of the room itself, the yardstick of the long ones
+printf -v CYRS '%2000s' ''; CYRS=${CYRS// /ж}
+printf -v MIXS '%250s' ''; MIXS=${MIXS// /"$U"}
 # f1 WHAT TEXT MAXLEN [PRE] -> REPLY = the line's text, MS the time of the paste / setText
 f1() {
     local t0
@@ -145,13 +149,20 @@ f1() {
     txt; REPLY=$RESULT
     unscene
 }
+# The bound is relative: the long text costs at most 3x the short one's time
+# + 0.3 s (a cost that grew with the text: 10x). An absolute 1 s failed the
+# mixed case on most Cygwin gates since 2026-12-10 (1.0-1.3 s on a busy
+# runner, green on the rerun; ~0.25 s on an idle laptop, the same for 2 000,
+# 20 000 and 40 000 characters).
 for what in paste setText; do
-    kt_test_start "$what of 20 000 Cyrillic letters into MaxLen 255: the first 255, under 1 s"
+    kt_test_start "$what of 20 000 Cyrillic letters into MaxLen 255: the first 255, no slower than 2 000 letters (3x + 0.3 s)"
+    f1 "$what" "$CYRS" 255; m0=$MS
     f1 "$what" "$CYR" 255
-    if [[ $REPLY == "$W255" ]] && (( MS < 1000 )); then kt_test_pass "$MS ms"; else kt_test_fail "${#REPLY} chars in $MS ms"; fi
-    kt_test_start "$what of 20 000 mixed characters (CJK, ZWJ sequences, flags) into MaxLen 253: its first 253 clusters (the last unit cut inside), under 1 s"
+    if [[ $REPLY == "$W255" ]] && (( MS <= 3 * m0 + 300 )); then kt_test_pass "$MS ms (2 000 letters: $m0 ms)"; else kt_test_fail "${#REPLY} chars in $MS ms (2 000 letters: $m0 ms)"; fi
+    kt_test_start "$what of 20 000 mixed characters (CJK, ZWJ sequences, flags) into MaxLen 253: its first 253 clusters (the last unit cut inside), no slower than 2 000 characters (3x + 0.3 s)"
+    f1 "$what" "$MIXS" 253; m0=$MS
     f1 "$what" "$MIX" 253
-    if [[ $REPLY == "$WANT" ]] && (( MS < 1000 )); then kt_test_pass "$MS ms"; else kt_test_fail "${#REPLY} chars in $MS ms"; fi
+    if [[ $REPLY == "$WANT" ]] && (( MS <= 3 * m0 + 300 )); then kt_test_pass "$MS ms (2 000 characters: $m0 ms)"; else kt_test_fail "${#REPLY} chars in $MS ms (2 000 characters: $m0 ms)"; fi
 done
 kt_test_start "a paste after text: the room left (253 of 20 000 into MaxLen 255 after 'xy'); in overwrite at the start: every cluster replaced, 255 in"
 f1 paste "$CYR" 255 xy; a=$REPLY a_ms=$MS
