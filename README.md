@@ -460,6 +460,10 @@ how the unit meets section 1: "§1 in full" means 1.1–1.9 with no exception;
 class — that is meant to stay; a "known limitation" is a gap that is
 documented, not designed. Every unit meets 1.10 (checked by `kcl/tests`).
 
+The thirteen `fv.*` units make one text user interface after Free Vision. Start from
+[the fv overview](docs/fv.md): which unit or command fits a task, how the units stack,
+and the rules they share.
+
 | Unit | Ported class(es) | Kind | Contract |
 |---|---|---|---|
 | [dateutils](dateutils/README.md) | `DateUtils` (185 members) | static | §1; deviations, all FPC-checked: `TryISOStrToDateTime` rejects `2011` / `20110326` / `T19:25` because FPC splits ISO strings **by position** (`dateutil.inc:2849`); `tryISO8601ToDate` still accepts a date-only string, which FPC rejects; a boolean member reports a non-numeric argument as rc 1 + `RESULT=''`, not as `false` |
