@@ -158,7 +158,7 @@
     {
       "id": "P6",
       "name": "docs, examples, bench report, changelog",
-      "status": "planned"
+      "status": "planned; FM-D11 (2026-12-15): the two-panel viewer example is kfm milestone M1 (stage 9) and the bench report takes the kfm rows - see docs/dev/fm/PLAN.md §14"
     }
   ],
   "open_items": {
