@@ -2,8 +2,8 @@
 
 **Status:** PLAN, **revision 3** (2026-12-16): stage 0's CI facts applied (§R3, evidence in
 [`STAGE0.md`](STAGE0.md)). Revision 2 (2026-12-15) followed critic round 1 (findings H1–H5, M1–M10,
-L1–L6; §R). **Accepted**: the owner answered Q1–Q17 on 2026-12-15 (FM-D1–FM-D17, §1). **Reopened:
-Q16-b** (links on MSYS2 / Cygwin, §13), for the owner. Stage 0 is done; next: stage 1. Nothing of the
+L1–L6; §R). **Accepted**: the owner answered Q1–Q17 on 2026-12-15 (FM-D1–FM-D17, §1). **Q16-b** answered 2026-12-16 (FM-D18: a second pass in staging).
+Stage 0 is done; next: stage 1. Nothing of the
 fm is implemented.
 **Ledger:** [`fm_ledger.json`](fm_ledger.json) (single source of truth for status once work starts).
 **Probes:** [`probes/`](probes/) (the scripts of Appendix A, kept as evidence).
@@ -102,6 +102,7 @@ staging directory and reports it as a late conflict), not in the pre-scan (§6.4
 | FM-D15 | 2026-12-15 | Q15: a read-only target asks; a symlink target is replaced by the file (the link's target untouched); hard links: a note in the help. |
 | FM-D16 | 2026-12-15 | Q16 (a): every tool runs with `winsymlinks:nativestrict` (S11): a link copies as a link or fails loudly. |
 | FM-D17 | 2026-12-15 | Q17 (b): `fm.paint ≤ 15 ms` is tracked, not a gate; 3v levers are resumed only where they move the kfm rows. |
+| FM-D18 | 2026-12-16 | Q16-b (b): on MSYS2 / Cygwin, after the last batch and before the finish, kfm re-creates in the staging directory (`ln -s` of the recorded target, under nativestrict) every source link the batches did not make; the links still impossible (dangling, or a target outside the item that is absent in staging) stay loud error items with the reason named. S4 unchanged. ~30 lines in stage 18. |
 
 The owner answered Q2–Q12 and Q15–Q17 "all as recommended", Q1 with the name `kfm`, Q13 merge, Q14
 a key (2026-12-15). The design defaults of §12 stand as written unless a later decision changes them.
@@ -966,7 +967,7 @@ GitHub runner may make native links (elevated), as may a user with Developer Mod
   always.
   **Recommendation: (a). Owner: (a) (FM-D16).**
 
-### Q16-b — Links that `nativestrict` cannot make on MSYS2 / Cygwin (reopened, rev 3)
+### Q16-b — Links that `nativestrict` cannot make on MSYS2 / Cygwin (reopened, rev 3) — **Owner: (b) (FM-D18)**
 
 Stage 0-3 (FM-P14): with FM-D16, MSYS2's and Cygwin's runtimes make a native link only when its target
 already exists. Git-bash makes every link and is not affected. Example: you copy `proj/` from

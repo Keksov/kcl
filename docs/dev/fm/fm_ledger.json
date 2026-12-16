@@ -3,7 +3,7 @@
   "project": "kcl/fv.fm + bin/kfm - a two-panel file manager (MC / NC style) in bash on the fv.* units",
   "created": "2026-12-15",
   "updated": "2026-12-16",
-  "status": "PLAN rev 3 (2026-12-16): stage 0 done, its CI facts applied (PLAN R3, STAGE0.md); Q16-b reopened for the owner (links nativestrict cannot make on MSYS2 / Cygwin; FM-D16 unchanged); next: stage 1; nothing of the fm implemented",
+  "status": "PLAN rev 3 (2026-12-16): stage 0 done; Q16-b answered (FM-D18); next: stage 1; nothing of the fm implemented",
   "plan": "PLAN.md",
   "origin": "fv PLAN D4: after v1 the file manager gets its own plan (on tdirectory.getEntriesInfo); fv v1 released in kbool 0.2.0 (2026-12-14)",
   "decisions": {
@@ -23,7 +23,8 @@
     "FM-D14": "Q14 (b): Ctrl+C is a key (clear line / close dialog / cancel job); F10 / Alt+X quit; in a child only the child gets it",
     "FM-D15": "Q15: read-only target asks; symlink target replaced; hard links noted",
     "FM-D16": "Q16 (a): winsymlinks:nativestrict for every tool",
-    "FM-D17": "Q17 (b): fm.paint <= 15 ms tracked, not a gate"
+    "FM-D17": "Q17 (b): fm.paint <= 15 ms tracked, not a gate",
+    "FM-D18": "Q16-b (b) 2026-12-16: second pass in staging re-creates the links the batches did not make (ln -s of the recorded target, nativestrict); impossible ones stay loud errors; S4 unchanged; ~30 lines in stage 18"
   },
   "design_defaults_proposed": [
     "X1 dot files shown",
@@ -57,32 +58,190 @@
     "M3": "operations (stages 13-20) = v1 feature-complete"
   },
   "stages": [
-    { "id": "0", "name": "CI probes: 0-1 listing, 0-2 sort threshold + collation orders, 0-3 tools per row (GNU/BSD/busybox cp -v timing and buffering, stdbuf, sort -z, find -printf, mv -n, rm --one-file-system/-x, BSD cp -R src/ semantics, Windows link mode on 3 runtimes), 0-4 shell-out / Ctrl+O / trap : INT / Ctrl+S on a pty, 0-5 row-painter prototype in the bench scene; 0-6 (re-run) stty fields around doneVideo", "lines": "~250 throwaway", "core": false, "status": "done", "done": "2026-12-16", "evidence": "STAGE0.md; branch perf-fm: .github/ci/fmprobe.sh + tools/bench suite fmpanel; ci.yml run 49654006452 (commit 0e0c132) and re-run 49657398309 (commit 1274017), bench.yml run 49654014639; all green, 15 probe rows, no stderr line; findings FM-P7..FM-P15 -> PLAN rev 3 (R3)" },
-    { "id": "1", "name": "tdirectory x listing: fast getEntriesInfo (037 unchanged + differential test) + chunk API entriesBegin / entriesStat / entriesEnd", "lines": 220, "core": true, "status": "planned" },
-    { "id": "2", "name": "fv.fm x skeleton (unit, TFmApp, layout, key bar, bin/kfm with the fvdlg prologue + kk.image, headless options)", "lines": 300, "core": false, "status": "planned" },
-    { "id": "3", "name": "fv.fm tests x fm_testlib.sh (fixture builder, manifest, jail assertion, slow-cp shim, mutant harness)", "lines": 250, "core": false, "status": "planned" },
-    { "id": "4", "name": "fv.fm x panel model (chunked read, .., byte order under local LC_ALL=C GLOBSORT=, sort with key checks / sort -z, dirs first, hidden filter, marks by name + display mirror, focus by name, refresh)", "lines": 300, "core": true, "status": "planned" },
-    { "id": "5", "name": "fv.views x TListViewer Painter field (_lvDraw / _lvRows use it; rule 4 kept for custom rows)", "lines": 120, "core": true, "status": "planned" },
-    { "id": "6", "name": "fv.fm x panel painter (full / brief, header, titles, per-row colours, mini status, sanitized names, caches)", "lines": 300, "core": true, "status": "planned" },
-    { "id": "7", "name": "fv.fm x navigation, key interceptions (C2A map, Ctrl+PgUp, Space), unreadable dirs, drive dialog, mouse", "lines": 300, "core": false, "status": "planned" },
-    { "id": "8", "name": "fv.fm x quick search", "lines": 150, "core": false, "status": "planned" },
-    { "id": "9", "name": "fv.fm x selection (Insert, right click, + - * masks, totals) - M1 done", "lines": 220, "core": false, "status": "planned" },
-    { "id": "10", "name": "fv.app x DosShell (dosShell [CMD], Ctrl+O main-screen view, trap : INT around the child, wait by pid, pty tests)", "lines": 220, "core": true, "status": "planned" },
-    { "id": "11", "name": "fv.fm x command line (routing, run in panel dir, cd intercepted, Ctrl+X p / t, history, Ctrl+C mode Q14, --cwd-file + wrapper)", "lines": 300, "core": true, "status": "planned" },
-    { "id": "12", "name": "fv.fm x F3 / F4 / Shift+F4 via $PAGER / $EDITOR, fvdlg --textbox fallback - M2 done", "lines": 120, "core": false, "status": "planned" },
-    { "id": "13", "name": "fv.fm x physical path checks (jail S8, into-itself S6, join rule, no-follow last component)", "lines": 150, "core": true, "status": "planned" },
-    { "id": "14", "name": "fv.fm x mkdir + confirmation dialogs (no delete engine)", "lines": 150, "core": false, "status": "planned" },
-    { "id": "15", "name": "fv.fm x job runner (staging lifecycle, -print0 pre-scan, chained batches with cp -R, polling with bash<5.3 rules, wait by pid, TFmProgress, cancel / Ctrl+C = remove staging)", "lines": 300, "core": true, "status": "planned" },
-    { "id": "16", "name": "fv.fm x verify and errors (recursive manifests, TFmErrors, Retry failed)", "lines": 250, "core": true, "status": "planned" },
-    { "id": "17", "name": "fv.fm x delete on the runner (batched rm -rf with --one-file-system / -x or mount warning, S2 / S7)", "lines": 150, "core": true, "status": "planned" },
-    { "id": "18", "name": "fv.fm x copy (dialog, staging, finish for absent targets, late conflicts left in staging)", "lines": 250, "core": true, "status": "planned" },
-    { "id": "19", "name": "fv.fm x conflicts (-e / -ef, fold probe + pairwise folding, merge walk of the target side, Q4 / Q13 / Q15 policies, overwrite by rename with checks, TFmConflict)", "lines": 300, "core": true, "status": "planned" },
-    { "id": "20", "name": "fv.fm x move (same-device renames + merges + rmdir bottom-up; cross-device copy + finish + manifest verify + delete of verified files only; rename in place) - M3 done", "lines": 300, "core": true, "status": "planned" },
-    { "id": "21", "name": "fv.fm x F9 menu and options, F1 key list", "lines": 250, "core": false, "status": "planned" },
-    { "id": "22", "name": "fv.fm x screen (resize, 200x50, minimum size, ASCII mode, 16 colours, wide-name cuts)", "lines": 200, "core": false, "status": "planned" },
-    { "id": "23", "name": "bench x kfm suite, CI targets fixed; fv 3v-2..3v-5 on the fm rows if the owner agrees", "lines": "~250 + 3v", "core": true, "status": "planned" },
-    { "id": "24", "name": "docs x fv.fm README, CHANGELOG, live/LIVE_FM.md + termcheck items for the keys to verify, fv P6 closed", "lines": "docs", "core": false, "status": "planned" },
-    { "id": "L", "name": "owner live check (only after the owner's go)", "lines": 0, "core": false, "status": "planned" }
+    {
+      "id": "0",
+      "name": "CI probes: 0-1 listing, 0-2 sort threshold + collation orders, 0-3 tools per row (GNU/BSD/busybox cp -v timing and buffering, stdbuf, sort -z, find -printf, mv -n, rm --one-file-system/-x, BSD cp -R src/ semantics, Windows link mode on 3 runtimes), 0-4 shell-out / Ctrl+O / trap : INT / Ctrl+S on a pty, 0-5 row-painter prototype in the bench scene; 0-6 (re-run) stty fields around doneVideo",
+      "lines": "~250 throwaway",
+      "core": false,
+      "status": "done",
+      "done": "2026-12-16",
+      "evidence": "STAGE0.md; branch perf-fm: .github/ci/fmprobe.sh + tools/bench suite fmpanel; ci.yml run 49654006452 (commit 0e0c132) and re-run 49657398309 (commit 1274017), bench.yml run 49654014639; all green, 15 probe rows, no stderr line; findings FM-P7..FM-P15 -> PLAN rev 3 (R3)"
+    },
+    {
+      "id": "1",
+      "name": "tdirectory x listing: fast getEntriesInfo (037 unchanged + differential test) + chunk API entriesBegin / entriesStat / entriesEnd",
+      "lines": 220,
+      "core": true,
+      "status": "planned"
+    },
+    {
+      "id": "2",
+      "name": "fv.fm x skeleton (unit, TFmApp, layout, key bar, bin/kfm with the fvdlg prologue + kk.image, headless options)",
+      "lines": 300,
+      "core": false,
+      "status": "planned"
+    },
+    {
+      "id": "3",
+      "name": "fv.fm tests x fm_testlib.sh (fixture builder, manifest, jail assertion, slow-cp shim, mutant harness)",
+      "lines": 250,
+      "core": false,
+      "status": "planned"
+    },
+    {
+      "id": "4",
+      "name": "fv.fm x panel model (chunked read, .., byte order under local LC_ALL=C GLOBSORT=, sort with key checks / sort -z, dirs first, hidden filter, marks by name + display mirror, focus by name, refresh)",
+      "lines": 300,
+      "core": true,
+      "status": "planned"
+    },
+    {
+      "id": "5",
+      "name": "fv.views x TListViewer Painter field (_lvDraw / _lvRows use it; rule 4 kept for custom rows)",
+      "lines": 120,
+      "core": true,
+      "status": "planned"
+    },
+    {
+      "id": "6",
+      "name": "fv.fm x panel painter (full / brief, header, titles, per-row colours, mini status, sanitized names, caches)",
+      "lines": 300,
+      "core": true,
+      "status": "planned"
+    },
+    {
+      "id": "7",
+      "name": "fv.fm x navigation, key interceptions (C2A map, Ctrl+PgUp, Space), unreadable dirs, drive dialog, mouse",
+      "lines": 300,
+      "core": false,
+      "status": "planned"
+    },
+    {
+      "id": "8",
+      "name": "fv.fm x quick search",
+      "lines": 150,
+      "core": false,
+      "status": "planned"
+    },
+    {
+      "id": "9",
+      "name": "fv.fm x selection (Insert, right click, + - * masks, totals) - M1 done",
+      "lines": 220,
+      "core": false,
+      "status": "planned"
+    },
+    {
+      "id": "10",
+      "name": "fv.app x DosShell (dosShell [CMD], Ctrl+O main-screen view, trap : INT around the child, wait by pid, pty tests)",
+      "lines": 220,
+      "core": true,
+      "status": "planned"
+    },
+    {
+      "id": "11",
+      "name": "fv.fm x command line (routing, run in panel dir, cd intercepted, Ctrl+X p / t, history, Ctrl+C mode Q14, --cwd-file + wrapper)",
+      "lines": 300,
+      "core": true,
+      "status": "planned"
+    },
+    {
+      "id": "12",
+      "name": "fv.fm x F3 / F4 / Shift+F4 via $PAGER / $EDITOR, fvdlg --textbox fallback - M2 done",
+      "lines": 120,
+      "core": false,
+      "status": "planned"
+    },
+    {
+      "id": "13",
+      "name": "fv.fm x physical path checks (jail S8, into-itself S6, join rule, no-follow last component)",
+      "lines": 150,
+      "core": true,
+      "status": "planned"
+    },
+    {
+      "id": "14",
+      "name": "fv.fm x mkdir + confirmation dialogs (no delete engine)",
+      "lines": 150,
+      "core": false,
+      "status": "planned"
+    },
+    {
+      "id": "15",
+      "name": "fv.fm x job runner (staging lifecycle, -print0 pre-scan, chained batches with cp -R, polling with bash<5.3 rules, wait by pid, TFmProgress, cancel / Ctrl+C = remove staging)",
+      "lines": 300,
+      "core": true,
+      "status": "planned"
+    },
+    {
+      "id": "16",
+      "name": "fv.fm x verify and errors (recursive manifests, TFmErrors, Retry failed)",
+      "lines": 250,
+      "core": true,
+      "status": "planned"
+    },
+    {
+      "id": "17",
+      "name": "fv.fm x delete on the runner (batched rm -rf with --one-file-system / -x or mount warning, S2 / S7)",
+      "lines": 150,
+      "core": true,
+      "status": "planned"
+    },
+    {
+      "id": "18",
+      "name": "fv.fm x copy (dialog, staging, finish for absent targets, late conflicts left in staging)",
+      "lines": 250,
+      "core": true,
+      "status": "planned"
+    },
+    {
+      "id": "19",
+      "name": "fv.fm x conflicts (-e / -ef, fold probe + pairwise folding, merge walk of the target side, Q4 / Q13 / Q15 policies, overwrite by rename with checks, TFmConflict)",
+      "lines": 300,
+      "core": true,
+      "status": "planned"
+    },
+    {
+      "id": "20",
+      "name": "fv.fm x move (same-device renames + merges + rmdir bottom-up; cross-device copy + finish + manifest verify + delete of verified files only; rename in place) - M3 done",
+      "lines": 300,
+      "core": true,
+      "status": "planned"
+    },
+    {
+      "id": "21",
+      "name": "fv.fm x F9 menu and options, F1 key list",
+      "lines": 250,
+      "core": false,
+      "status": "planned"
+    },
+    {
+      "id": "22",
+      "name": "fv.fm x screen (resize, 200x50, minimum size, ASCII mode, 16 colours, wide-name cuts)",
+      "lines": 200,
+      "core": false,
+      "status": "planned"
+    },
+    {
+      "id": "23",
+      "name": "bench x kfm suite, CI targets fixed; fv 3v-2..3v-5 on the fm rows if the owner agrees",
+      "lines": "~250 + 3v",
+      "core": true,
+      "status": "planned"
+    },
+    {
+      "id": "24",
+      "name": "docs x fv.fm README, CHANGELOG, live/LIVE_FM.md + termcheck items for the keys to verify, fv P6 closed",
+      "lines": "docs",
+      "core": false,
+      "status": "planned"
+    },
+    {
+      "id": "L",
+      "name": "owner live check (only after the owner's go)",
+      "lines": 0,
+      "core": false,
+      "status": "planned"
+    }
   ],
   "open_questions": {
     "Q1": "shape and name - rec. (a) unit fv.fm + bin/kfm",
@@ -102,7 +261,7 @@
     "Q15": "overwrite of special targets - rec. ask for read-only, replace a symlink target (not write through), hard-link note",
     "Q16": "links on the Windows runtimes - rec. (a) nativestrict: native links or a loud error",
     "Q17": "fm.paint <= 15 ms gate or tracking - rec. (b) tracking",
-    "Q16-b": "REOPENED 2026-12-16 (rev 3, FM-P14): links nativestrict cannot make on MSYS2 / Cygwin (target absent when the link is made: dangling links, links leaving the copied item, possibly cp's order) - options (a) one pass as FM-D16, (b) second pass in staging for the links the batches did not make, (c) (b) + links still missing made after the finish at their final place (S4 exception), (d) Cygwin's own links as a fallback - rec. (b); FM-D16 itself unchanged; owner decides"
+    "Q16-b": "ANSWERED 2026-12-16: (b) = FM-D18"
   },
   "relation_fv": {
     "P6": "proposal Q11 a: fm M1 (stage 9) = P6's two-panel viewer; P6 bench report fed by the kfm suite (stage 23); P6 closes with fm stage 24",
@@ -110,7 +269,20 @@
   },
   "probes": {
     "path": "kcl/docs/dev/fm/probes/ (copied from the session scratchpads fm/ and fmcritic/)",
-    "scripts": ["p1_names.sh", "p2_cost.sh", "p3_fast.sh", "p4_sparse.sh", "p5_ops.sh", "p6_cpv.sh", "p7_cpbuf.sh", "p8_cpv_order.sh", "p8b_stdbuf.sh", "p9_links.sh", "critic_c1.sh", "critic_c2.sh"],
+    "scripts": [
+      "p1_names.sh",
+      "p2_cost.sh",
+      "p3_fast.sh",
+      "p4_sparse.sh",
+      "p5_ops.sh",
+      "p6_cpv.sh",
+      "p7_cpbuf.sh",
+      "p8_cpv_order.sh",
+      "p8b_stdbuf.sh",
+      "p9_links.sh",
+      "critic_c1.sh",
+      "critic_c2.sh"
+    ],
     "results": "PLAN.md Appendix A (Git-bash 5.3.15 laptop, rough)"
   },
   "reviews": [
