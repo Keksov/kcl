@@ -6,6 +6,29 @@ wrappers around GNU command-line tools (`TGrep`, `TSed`, `TAwk`, ...). This file
 unit list and the contract every unit meets are in [README.md](README.md).
 Commit hashes in parentheses point at the change for readers who want the diff.
 
+## Unreleased
+
+### tdirectory: a faster getEntriesInfo and a listing in slices (2026-12-16)
+
+Stage 1 of the file manager plan (`docs/dev/fm/PLAN.md` §5.2):
+
+* **`TDirectory.getEntriesInfo` is faster**, with the same arrays: `stat` runs
+  in the directory with the bare names, and one loop reads its answer. Stage
+  0 measured this shape on CI: 3–4.5× faster on Linux, 2.4–3.3× on macOS,
+  FreeBSD and Windows (`docs/dev/fm/STAGE0.md`). An entry that vanishes
+  during the listing costs ~2·log2(n) extra `stat` calls instead of one per
+  name. The `stat` is resolved from the caller's directory before the `cd`,
+  so a `PATH` with an empty or `.` entry cannot run a `stat` planted in the
+  listed directory.
+* **New: `entriesBegin DIR PREFIX [PATTERN]`, `entriesStat PREFIX FROM COUNT`,
+  `entriesEnd PREFIX`**: the same listing in slices, so an fv app can poll its
+  events between them. `PREFIX_dir` holds the directory between the calls.
+* The name order is unchanged (the caller's locale; bash 5.3: `GLOBSORT`).
+  For byte order the README sets `GLOBSORT=` once at the top level and wraps
+  the call in `local LC_ALL=C`. A wrapper with `local GLOBSORT=` is wrong: on
+  return, bash 5.3 switches on a `GLOBSORT` imported from the environment
+  that was inert until then.
+
 ## 0.2.0 — 2026-12-14
 
 kcl 0.2.0 adds a text user interface: 13 `fv.*` units that port Free Vision's

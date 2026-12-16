@@ -81,6 +81,9 @@ class tdirectory
         static proc getFiles
         static proc getFileSystemEntries
         static proc getEntriesInfo
+        static proc entriesBegin
+        static proc entriesStat
+        static proc entriesEnd
         # attributes
         static proc getAttributes
         static proc setAttributes
@@ -215,53 +218,272 @@ tdirectory._list() {
     tpath._ret "${__td_acc[*]}"
 }
 
-# Path bytes per `stat` call in getEntriesInfo: far below any ARG_MAX, and a
-# directory of a few hundred entries still costs one call.
-__TD_STAT_CHUNK=65536
+# ---- the entry listing (getEntriesInfo and the entries* chunk API) ----------
+# The five arrays live under the fixed names __td_xn (names) __td_xk (kinds)
+# __td_xs (sizes) __td_xt (mtimes) __td_xm (modes): getEntriesInfo declares
+# them local, the entries* members make them namerefs to the caller's arrays.
+# `stat` runs inside the `$( )` it needs anyway, after a `cd` into the
+# directory, so its arguments are the bare names: no long path per entry.
 
-# getEntriesInfo: stat the caller's chunk (__td_cn names, __td_cp paths) in
-# one call and append the entries to the caller's __td_o* arrays. A short
-# answer means an entry vanished after the glob: the chunk is stat-ed again
-# one path at a time, and what fails now is dropped.
-tdirectory._statChunk() {
-    local IFS=$' \t\n'
-    local -a __td_tok=()
-    local __td_j __td_k
-    __tp_e=$(stat "$__tp_sf" "$__tp_sm" -- "${__td_cp[@]}" 2>/dev/null)
-    __td_tok=( $__tp_e )
-    if (( ${#__td_tok[@]} == 3 * ${#__td_cn[@]} )); then
-        # Indexed, not sliced: `${a[@]:off:3}` walks the array from its start
-        # and made a 500-entry listing quadratic.
-        for (( __td_j = 0, __td_k = 0; __td_j < ${#__td_cn[@]}; __td_j++, __td_k += 3 )); do
-            tdirectory._infoAdd "${__td_cn[__td_j]}" "${__td_tok[__td_k]}" \
-                "${__td_tok[__td_k + 1]}" "${__td_tok[__td_k + 2]}" || :
-        done
+# Name characters (+1 each) per `stat` call. 64 Ki is far below the ARG_MAX
+# of Linux, macOS and the BSDs, environment included: a directory of a few
+# thousand entries costs one call. The Windows runtimes hand a child its
+# arguments without that limit (one stat of 60 000 names, 2 MiB, passed on
+# Git-bash, MSYS2 and Cygwin), and a fork costs most there: 1 Mi. A native
+# stat.exe ahead of /usr/bin would meet CreateProcess's 32 Ki limit: rc 126,
+# no answer, and the halving in _statRun brings the lists down to fit.
+__TD_STAT_CHUNK=65536
+if (( __TPATH_IS_WINDOWS )); then
+    __TD_STAT_CHUNK=1048576
+fi
+
+# The kind by the file-type nibble of a raw mode, (mode >> 12) & 15:
+# 4 S_IFDIR d, 8 S_IFREG f, 10 S_IFLNK l, anything else o (FIFO, socket, ...).
+__TD_KINDS=oooodooofolooooo
+
+# PREFIX -> rc 2 (the error answer made) when PREFIX_<suffix> is not a usable
+# array name. One suffix tells for all: _badOutName refuses by the start of a
+# name, and no reserved name ends in `_name`.
+tdirectory._entriesPrefix() {
+    if [[ -z "$1" ]] || tpath._badOutName "${1}_name"; then
+        tdirectory._debug "Error: bad output prefix '$1'"
+        tpath._ret "" 2
+        return 2
+    fi
+}
+
+# DIR PREFIX: the checks of an entry listing, error answers included (rc 1 a
+# bad DIR, rc 2 a bad PREFIX). -> __td_r = DIR without trailing separators,
+# and the same as __td_cd in a form `cd` takes literally: absolute, or with a
+# leading ./ so neither CDPATH nor `cd -` can steer it.
+tdirectory._entriesArgs() {
+    local __td_d="$1"
+    if [[ -z "$__td_d" ]]; then
+        tdirectory._debug "Error: Directory path cannot be empty"
+        tpath._ret "" 1
+        return 1
+    fi
+    tdirectory._entriesPrefix "$2" || return
+    tdirectory._trimSeps "$__td_d"
+    if [[ -n "$__td_r" ]]; then
+        __td_d="$__td_r"
+    fi
+    if [[ ! -d "$__td_d" ]]; then
+        tdirectory._debug "Error: Directory does not exist: $__td_d"
+        tpath._ret "" 1
+        return 1
+    fi
+    __td_r="$__td_d"
+    tdirectory._dirForms "$__td_d"
+}
+
+# DIR -> __td_cd (see _entriesArgs) and __td_pfx = DIR/ ("/" stays "/": "//"
+# is a network path on cygwin). A drive or backslash root counts as absolute
+# only on the Windows runtimes, as bash's own cd reads it there.
+tdirectory._dirForms() {
+    __td_pfx="$1/"
+    if [[ "$1" == "/" ]]; then
+        __td_pfx="/"
+    fi
+    __td_cd="$1"
+    if [[ "$1" == /* ]] || { (( __TPATH_IS_WINDOWS )) && tpath._rooted "$1"; }; then
         return 0
     fi
-    for (( __td_j = 0; __td_j < ${#__td_cn[@]}; __td_j++ )); do
-        __tp_e=$(stat "$__tp_sf" "$__tp_sm" -- "${__td_cp[__td_j]}" 2>/dev/null) || continue
-        __td_tok=( $__tp_e )
-        if (( ${#__td_tok[@]} == 3 )); then
-            tdirectory._infoAdd "${__td_cn[__td_j]}" "${__td_tok[@]}" || :
-        fi
+    __td_cd="./$1"
+}
+
+# PATTERN -> __td_xn = the bare names of the entries of the caller's __td_pfx
+# that match PATTERN, in glob order (the caller's locale; bash 5.3: its
+# GLOBSORT). nullglob, not an `[[ -e ]]` per entry: the glob reads the
+# directory itself, so a broken link is matched too, at no syscall per entry.
+tdirectory._entriesGlob() {
+    local __td_pat="$1" __td_p
+    local __td_g_dot __td_g_fail __td_g_ext __td_g_null
+    local -a __td_g=()
+    tdirectory._globOn
+    __td_g_null=1; shopt -q nullglob || __td_g_null=0
+    shopt -s nullglob
+    __td_xn=( "$__td_pfx"* )
+    __td_xn=( ${__td_xn[@]+"${__td_xn[@]##*/}"} )
+    if [[ "$__td_pat" != "*" ]]; then
+        for __td_p in ${__td_xn[@]+"${__td_xn[@]}"}; do
+            if [[ "$__td_p" == $__td_pat ]]; then
+                __td_g+=( "$__td_p" )
+            fi
+        done
+        __td_xn=( ${__td_g[@]+"${__td_g[@]}"} )
+    fi
+    if (( __td_g_null == 0 )); then shopt -u nullglob; fi
+    tdirectory._globOff
+}
+
+# FROM END: stat the entries FROM..END-1 of __td_xn, in calls of at most
+# __TD_STAT_CHUNK name characters, and put their details at the same indices
+# of __td_xk/_xs/_xt/_xm. An entry stat does not answer for gets kind '-'.
+# Needs __td_cd, __td_pfx and the tpath._statInfoFmt variables. -> __td_bad
+# += the '-' count. rc 1 = DIR is gone: the range from the call that found
+# it gone on is then '-' (and __td_bad is not kept up), the entries before
+# keep their details, as the old body kept them.
+#
+# The whole list goes by array-wide expansions when it fits one call. A
+# range's list is built by index: `${a[@]:off:n}` walks the array from its
+# start on every expansion (stage 0, FM-P10: 2 000-name slices of 100 000
+# cost 1.7-2.4x one call). GNU stat reads `-` as standard input, so a name
+# with a leading - goes as ./-NAME.
+tdirectory._statRange() {
+    local IFS= __td_i="$1" __td_e="$2" __td_j __td_len __td_sx
+    local -a __td_a=()
+    tdirectory._statPath
+    __td_len=$(( __TD_STAT_CHUNK + 1 ))
+    if (( __td_i == 0 && __td_e == ${#__td_xn[@]} )); then
+        __td_len="${__td_xn[*]}"
+        __td_len=$(( ${#__td_len} + __td_e ))
+    fi
+    if (( __td_len <= __TD_STAT_CHUNK )); then
+        __td_a=( "${__td_xn[@]/#-/./-}" )
+        __td_i=$__td_e
+        tdirectory._statRun 0 || __td_i=-1
+    fi
+    while (( __td_i >= 0 && __td_i < __td_e )); do
+        __td_a=()
+        __td_len=0
+        __td_j=$__td_i
+        for (( ; __td_i < __td_e && ( __td_len == 0 || __td_len < __TD_STAT_CHUNK ); __td_i++ )); do
+            __td_a+=( "${__td_xn[__td_i]/#-/./-}" )
+            __td_len=$(( __td_len + ${#__td_xn[__td_i]} + 1 ))
+        done
+        tdirectory._statRun "$__td_j" || __td_i=-1
+    done
+    if (( __td_i < 0 )); then
+        return 1
+    fi
+}
+
+# -> __td_sx = the stat to run inside DIR, resolved in the caller's directory
+# as the old body's `stat` was: a PATH with an empty or relative entry must
+# not find a `stat` planted in DIR. A `stat` function stays `stat`. '' (no
+# hashing, no stat found, a path that is still not absolute) = stat
+# DIR/NAME paths from here, without the cd.
+tdirectory._statPath() {
+    __td_sx=stat
+    if declare -F stat >/dev/null; then
+        return 0
+    fi
+    __td_sx=''
+    if ! builtin hash stat 2>/dev/null; then   # fails under set +h too
+        return 0
+    fi
+    __td_sx="${BASH_CMDS[stat]-}"
+    if [[ -n "$__td_sx" && "$__td_sx" != /* ]] \
+        && ! { (( __TPATH_IS_WINDOWS )) && tpath._rooted "$__td_sx"; }; then
+        __td_sx="${PWD%/}/$__td_sx"
+    fi
+    if [[ "$__td_sx" != /* ]] && ! { (( __TPATH_IS_WINDOWS )) && tpath._rooted "$__td_sx"; }; then
+        __td_sx=''
+    fi
+}
+
+# FROM END: entries FROM..END-1 get kind '-' and empty details
+tdirectory._statDash() {
+    local __td_i
+    for (( __td_i = $1; __td_i < $2; __td_i++ )); do
+        __td_xk[__td_i]=- __td_xs[__td_i]='' __td_xt[__td_i]='' __td_xm[__td_i]=''
     done
 }
 
-# NAME SIZE MTIME MODE -> one entry appended to the caller's __td_o* arrays;
-# rc 1 and nothing appended when a field is not a number.
-tdirectory._infoAdd() {
-    local __td_m
-    if [[ ! "$2" =~ ^[0-9]+$ || ! "$3" =~ ^-?[0-9]+$ ]] || ! tpath._isStatMode "$4"; then
+# FIRST [HALVED]: one `stat` of the names in the caller's __td_a; their
+# details go to FIRST, FIRST+1, ... A short answer means an entry vanished
+# after the glob: the list is halved and each half stat-ed again, down to
+# single names, so a vanished entry costs ~2 log2(n) calls, not one per name
+# (and a list too long to exec would heal the same way). No answer at all
+# from a stat that ran (rc 1) means no name can be read: all '-' at once.
+# The old body's rule for a full answer: taken whatever stat's rc, but once
+# halving (HALVED=1; the old body's one call per name) only with rc 0. When
+# `cd` fails, DIR/NAME paths are stat-ed instead: Windows lets stat through
+# a directory Cygwin's cd refuses (no x bit), as the old body did. rc 1 =
+# DIR is gone: FIRST up to the caller's __td_e is then '-'.
+tdirectory._statRun() {
+    local IFS=$' \t\n' __td_f="$1" __td_h="${2:-0}" __td_c=${#__td_a[@]} __td_o __td_rc=0
+    local __td_k __td_s __td_t __td_u __td_v __td_mp='*[!0-9a-fA-F]*'
+    local -a __td_w=()
+    __td_o=$(if [[ -n "$__td_sx" ]] && builtin cd -P -- "$__td_cd"; then
+            "$__td_sx" "$__tp_sf" "$__tp_sm" -- "${__td_a[@]}"
+        else
+            stat "$__tp_sf" "$__tp_sm" -- "${__td_a[@]/#/"$__td_pfx"}" && exit
+            [[ -d "$__td_cd" ]] || exit 97
+            exit 1
+        fi 2>/dev/null) || __td_rc=$?
+    if (( __td_rc == 97 )) && [[ -z "$__td_o" ]]; then
+        tdirectory._statDash "$__td_f" "$__td_e"
         return 1
     fi
-    __td_m=$(( $__tp_sb#$4 ))
-    tpath._modeKind "$__td_m"
-    __td_on+=( "$1" )
-    __td_ok+=( "$__tp_k" )
-    __td_os+=( "$2" )
-    __td_ot+=( "$3" )
-    printf -v __td_m '%o' $(( __td_m & 07777 ))
-    __td_om+=( "$__td_m" )
+    __td_w=( $__td_o )
+    if (( ${#__td_w[@]} != 3 * __td_c || ( __td_h && __td_rc != 0 ) )); then
+        if (( __td_c == 1 )) || (( ${#__td_w[@]} == 0 && __td_rc == 1 )); then
+            tdirectory._statDash "$__td_f" $(( __td_f + __td_c ))
+            __td_bad=$(( __td_bad + __td_c ))
+            return 0
+        fi
+        __td_w=( "${__td_a[@]}" )
+        __td_k=$(( __td_c / 2 ))
+        __td_a=( "${__td_w[@]:0:__td_k}" )
+        tdirectory._statRun "$__td_f" 1 || return 1
+        __td_a=( "${__td_w[@]:__td_k}" )
+        tdirectory._statRun $(( __td_f + __td_k )) 1
+        return
+    fi
+    if (( __tp_sb == 8 )); then
+        __td_mp='*[!0-7]*'
+    fi
+    # One inlined loop, no call per entry. A field that is not a number (the
+    # guard that keeps a stray token out of $(( ))) makes the entry '-'.
+    for (( __td_k = 0; __td_k < 3 * __td_c; __td_f++, __td_k += 3 )); do
+        __td_s=${__td_w[__td_k]} __td_t=${__td_w[__td_k + 1]} __td_v=${__td_w[__td_k + 2]}
+        __td_u=${__td_t#-}
+        if [[ "$__td_s" == *[!0-9]* || -z "$__td_u" || "$__td_u" == *[!0-9]* \
+            || "$__td_v" == $__td_mp ]]; then
+            tdirectory._statDash "$__td_f" $(( __td_f + 1 ))
+            __td_bad=$(( __td_bad + 1 ))
+            continue
+        fi
+        __td_v=$(( $__tp_sb#$__td_v ))
+        __td_xk[__td_f]=${__TD_KINDS:(__td_v >> 12) & 15:1}
+        __td_xs[__td_f]=$__td_s
+        __td_xt[__td_f]=$__td_t
+        # the permission bits as octal digits, as printf %o writes them
+        __td_xm[__td_f]=$(( (__td_v >> 9 & 7) * 1000 + (__td_v >> 6 & 7) * 100 \
+            + (__td_v >> 3 & 7) * 10 + (__td_v & 7) ))
+    done
+    return 0
+}
+
+# Drop the '-' entries from the five __td_x* arrays and close the holes a
+# partial listing left: an entry never stat-ed keeps empty details.
+# -> __td_n = the new count.
+tdirectory._compact() {
+    local IFS= __td_i __td_k
+    local -a __td_cn=() __td_ck=() __td_cs=() __td_ct=() __td_cm=()
+    __td_n=${#__td_xn[@]}
+    if (( ${#__td_xk[@]} == __td_n )) && [[ "${__td_xk[*]}" != *-* ]]; then
+        return 0
+    fi
+    for (( __td_i = 0; __td_i < __td_n; __td_i++ )); do
+        __td_k=${__td_xk[__td_i]-}
+        if [[ "$__td_k" == "-" ]]; then
+            continue
+        fi
+        __td_cn+=( "${__td_xn[__td_i]}" )
+        __td_ck+=( "$__td_k" )
+        __td_cs+=( "${__td_xs[__td_i]-}" )
+        __td_ct+=( "${__td_xt[__td_i]-}" )
+        __td_cm+=( "${__td_xm[__td_i]-}" )
+    done
+    __td_xn=( ${__td_cn[@]+"${__td_cn[@]}"} )
+    __td_xk=( ${__td_ck[@]+"${__td_ck[@]}"} )
+    __td_xs=( ${__td_cs[@]+"${__td_cs[@]}"} )
+    __td_xt=( ${__td_ct[@]+"${__td_ct[@]}"} )
+    __td_xm=( ${__td_cm[@]+"${__td_cm[@]}"} )
+    __td_n=${#__td_xn[@]}
 }
 
 # ===========================================================================
@@ -560,89 +782,143 @@ tdirectory.getFileSystemEntries() {
 # where it points without a fork. Unlike getFileSystemEntries this lists
 # every entry - a broken link, a FIFO, a socket too.
 #
-# Cost: one `stat` per __TD_STAT_CHUNK bytes of paths, so one fork for an
-# ordinary directory instead of one per entry. An entry that disappears
-# between the glob and the stat shortens stat's output; that chunk is then
-# stat-ed one entry at a time and the vanished entry is dropped.
+# Name order: the glob's, in the caller's locale (bash 5.3: also its
+# GLOBSORT). A caller that wants byte order sets GLOBSORT= once at the top
+# level and wraps the call in `local LC_ALL=C`; not `local GLOBSORT=`, whose
+# restore on return switches an imported GLOBSORT on (README).
+#
+# Cost: a glob, then `stat` in a `cd` into DIR with the bare names, one call
+# per __TD_STAT_CHUNK name characters: one fork for a directory of a few
+# thousand entries, the details parsed in one loop without a call per entry.
+# An entry that disappears between the glob and the stat shortens stat's
+# answer; that call's names are then halved and stat-ed again until the
+# vanished entry stands alone, and it is dropped.
 tdirectory.getEntriesInfo() {
-    local __td_dir="${1:-}" __td_pre="${2:-}" __td_pat="${3:-*}"
-    local __td_r __td_pfx __td_p __td_base __td_suf __td_i=0 __td_n __td_len
-    local __td_g_dot __td_g_fail __td_g_ext __td_g_null
-    local __tp_sf __tp_sm __tp_sb __tp_e __tp_k
-    local -a __td_names=() __td_cn=() __td_cp=()
-    local -a __td_on=() __td_ok=() __td_os=() __td_ot=() __td_om=()
+    local __td_r __td_cd __td_pfx __td_n __td_bad=0
+    local __tp_sf __tp_sm __tp_sb
+    local -a __td_xn=() __td_xk=() __td_xs=() __td_xt=() __td_xm=()
+    tdirectory._entriesArgs "${1:-}" "${2:-}" || return
+    tdirectory._entriesGlob "${3:-*}"
+    __td_n=${#__td_xn[@]}
+    if (( __td_n > 0 )); then
+        if ! tpath._statInfoFmt; then
+            tdirectory._debug "Error: no usable stat"
+            tpath._ret "" 1
+            return 1
+        fi
+        # rc 1 (DIR gone since the check): '-' from the failing call on
+        tdirectory._statRange 0 "$__td_n" || :
+        tdirectory._compact
+    fi
+    local -n __td_rn="${2}_name" __td_rk="${2}_kind" __td_rs="${2}_size" \
+        __td_rt="${2}_mtime" __td_rm="${2}_mode"
+    __td_rn=( ${__td_xn[@]+"${__td_xn[@]}"} )
+    __td_rk=( ${__td_xk[@]+"${__td_xk[@]}"} )
+    __td_rs=( ${__td_xs[@]+"${__td_xs[@]}"} )
+    __td_rt=( ${__td_xt[@]+"${__td_xt[@]}"} )
+    __td_rm=( ${__td_xm[@]+"${__td_xm[@]}"} )
+    tpath._ret "$__td_n"
+}
 
-    if [[ -z "$__td_dir" ]]; then
-        tdirectory._debug "Error: Directory path cannot be empty"
+# ---- the same listing in slices (a kcl extension), for a caller that must
+#      stay responsive (an fv app between event polls): -------------------
+#
+#     tdirectory.entriesBegin "$dir" P || return; n=$RESULT     # the glob
+#     for (( f = 0; f < n; f += 2000 )); do
+#         tdirectory.entriesStat P "$f" 2000      # details of f..f+1999
+#     done
+#     tdirectory.entriesEnd P                    # = getEntriesInfo's arrays
+#
+# entriesBegin DIR PREFIX [PATTERN]: the glob only. PREFIX_name = the names,
+# PREFIX_kind/_size/_mtime/_mode emptied (a re-Begin with the same PREFIX
+# starts over), PREFIX_dir = DIR (trailing separators trimmed; a relative
+# DIR made absolute with $PWD): the state the other two read, so it lives
+# where the arrays live (a caller's local PREFIX_dir keeps it local). RESULT
+# = the count. Errors as getEntriesInfo:
+# rc 1 a bad DIR, rc 2 a bad PREFIX; nothing is changed then.
+tdirectory.entriesBegin() {
+    local __td_r __td_cd __td_pfx
+    tdirectory._entriesArgs "${1:-}" "${2:-}" || return
+    local -n __td_xn="${2}_name" __td_xk="${2}_kind" __td_xs="${2}_size" \
+        __td_xt="${2}_mtime" __td_xm="${2}_mode"
+    tdirectory._entriesGlob "${3:-*}"
+    __td_xk=() __td_xs=() __td_xt=() __td_xm=()
+    # a relative DIR is kept against today's directory: a cd before
+    # entriesStat must not change what it reads
+    if [[ "$__td_cd" != "$__td_r" && "$PWD" == /* ]]; then
+        __td_r="${PWD%/}/$__td_r"
+    fi
+    printf -v "${2}_dir" '%s' "$__td_r"
+    tpath._ret "${#__td_xn[@]}"
+}
+
+# entriesStat PREFIX FROM COUNT: stat entries FROM..FROM+COUNT-1 of
+# PREFIX_name (the range is cut at the end of the list, so FROM past it
+# does nothing) into the same indices of the other four arrays. An entry
+# gone since the glob (or one stat cannot read: DIR without its x bit)
+# gets kind '-' and empty details: the arrays stay aligned, entriesEnd
+# drops it. RESULT = the entries of the range that got details.
+# rc 1 + RESULT '': FROM or COUNT not a number (decimal, up to 18
+# digits), no entriesBegin for PREFIX, no usable stat (nothing changed), or
+# PREFIX_dir is no longer a directory (the range is then - from the stat
+# call that found it gone);
+# rc 2 a bad PREFIX.
+tdirectory.entriesStat() {
+    local __td_from="${2:-}" __td_cnt="${3:-}" __td_e __td_cd __td_pfx __td_bad=0
+    local __tp_sf __tp_sm __tp_sb
+    tdirectory._entriesPrefix "${1:-}" || return
+    local -n __td_xd="${1}_dir" __td_xn="${1}_name" __td_xk="${1}_kind" \
+        __td_xs="${1}_size" __td_xt="${1}_mtime" __td_xm="${1}_mode"
+    if [[ ! "$__td_from" =~ ^[0-9]{1,18}$ || ! "$__td_cnt" =~ ^[0-9]{1,18}$ ]]; then
+        tdirectory._debug "Error: bad FROM or COUNT '$__td_from' '$__td_cnt'"
         tpath._ret "" 1
         return 1
     fi
-    for __td_suf in name kind size mtime mode; do
-        if [[ -z "$__td_pre" ]] || tpath._badOutName "${__td_pre}_$__td_suf"; then
-            tdirectory._debug "Error: bad output prefix '$__td_pre'"
-            tpath._ret "" 2
-            return 2
-        fi
-    done
-    tdirectory._trimSeps "$__td_dir"
-    if [[ -n "$__td_r" ]]; then
-        __td_dir="$__td_r"
-    fi
-    if [[ ! -d "$__td_dir" ]]; then
-        tdirectory._debug "Error: Directory does not exist: $__td_dir"
+    if [[ -z "${__td_xd:-}" ]]; then
+        tdirectory._debug "Error: no entriesBegin for '$1'"
         tpath._ret "" 1
         return 1
     fi
-    # "/" must not become "//": that is a network path on cygwin.
-    __td_pfx="$__td_dir/"
-    if [[ "$__td_dir" == "/" ]]; then
-        __td_pfx="/"
+    __td_from=$(( 10#$__td_from ))
+    __td_e=$(( __td_from + 10#$__td_cnt ))
+    if (( __td_e > ${#__td_xn[@]} )); then
+        __td_e=${#__td_xn[@]}
     fi
-
-    # nullglob instead of an `[[ -e ]]` per entry: that probe is a syscall
-    # each, a third of the time of a 500-entry listing on Windows. The glob
-    # reads the directory itself, so a broken link is matched too.
-    tdirectory._globOn
-    __td_g_null=1; shopt -q nullglob || __td_g_null=0
-    shopt -s nullglob
-    for __td_p in "$__td_pfx"*; do
-        __td_base="${__td_p##*/}"
-        if [[ "$__td_base" == $__td_pat ]]; then
-            __td_names+=( "$__td_base" )
-        fi
-    done
-    if (( __td_g_null == 0 )); then shopt -u nullglob; fi
-    tdirectory._globOff
-
-    __td_n=${#__td_names[@]}
-    if (( __td_n > 0 )) && ! tpath._statInfoFmt; then
+    if (( __td_from >= __td_e )); then
+        tpath._ret 0
+        return 0
+    fi
+    if ! tpath._statInfoFmt; then
         tdirectory._debug "Error: no usable stat"
         tpath._ret "" 1
         return 1
     fi
-    while (( __td_i < __td_n )); do
-        __td_cn=()
-        __td_cp=()
-        __td_len=0
-        while (( __td_i < __td_n )) \
-            && (( ${#__td_cn[@]} == 0 || __td_len < __TD_STAT_CHUNK )); do
-            __td_cn+=( "${__td_names[__td_i]}" )
-            __td_cp+=( "$__td_pfx${__td_names[__td_i]}" )
-            __td_len=$(( __td_len + ${#__td_pfx} + ${#__td_names[__td_i]} + 1 ))
-            __td_i=$(( __td_i + 1 ))
-        done
-        tdirectory._statChunk
-    done
+    tdirectory._dirForms "$__td_xd"
+    if ! tdirectory._statRange "$__td_from" "$__td_e"; then
+        tdirectory._debug "Error: directory gone: $__td_xd"
+        tpath._ret "" 1
+        return 1
+    fi
+    tpath._ret $(( __td_e - __td_from - __td_bad ))
+}
 
-    local -n __td_rn="${__td_pre}_name" __td_rk="${__td_pre}_kind" \
-        __td_rs="${__td_pre}_size" __td_rt="${__td_pre}_mtime" \
-        __td_rm="${__td_pre}_mode"
-    __td_rn=( ${__td_on[@]+"${__td_on[@]}"} )
-    __td_rk=( ${__td_ok[@]+"${__td_ok[@]}"} )
-    __td_rs=( ${__td_os[@]+"${__td_os[@]}"} )
-    __td_rt=( ${__td_ot[@]+"${__td_ot[@]}"} )
-    __td_rm=( ${__td_om[@]+"${__td_om[@]}"} )
-    tpath._ret "${#__td_on[@]}"
+# entriesEnd PREFIX: drop the '-' entries, so the five arrays are dense and
+# parallel, as getEntriesInfo leaves them. An entry no entriesStat reached
+# stays, with empty details (kind ''): a caller that stopped early keeps the
+# names it has. RESULT = the count. PREFIX_dir stays (a later entriesStat
+# re-reads details by the new indices). rc 1 no entriesBegin, rc 2 a bad PREFIX.
+tdirectory.entriesEnd() {
+    local __td_n
+    tdirectory._entriesPrefix "${1:-}" || return
+    local -n __td_xd="${1}_dir" __td_xn="${1}_name" __td_xk="${1}_kind" \
+        __td_xs="${1}_size" __td_xt="${1}_mtime" __td_xm="${1}_mode"
+    if [[ -z "${__td_xd:-}" ]]; then
+        tdirectory._debug "Error: no entriesBegin for '$1'"
+        tpath._ret "" 1
+        return 1
+    fi
+    tdirectory._compact
+    tpath._ret "$__td_n"
 }
 
 # ---- attributes ------------------------------------------------------------

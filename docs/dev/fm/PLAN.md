@@ -60,7 +60,7 @@ for real terminals).
 | H3 conflict detection by lower-cased listings | the file system is asked per item: `[[ -e T/n \|\| -L T/n ]]`, `[[ S -ef T/n ]]` (same file), a per-directory fold probe on **every** OS (the staging directory itself is the probe: P9), pairwise folding of source names when the target folds; the finish's no-clobber rename is the last line (§6.4) |
 | H4 `cp -P` on Git-bash without `MSYS` | new rule **S11**: every tool runs with `MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict`; probe P9 confirms the critic (unset: an absolute directory link becomes a deep copy with rc 0, relative and broken links fail; nativestrict: all three stay links); stage 0-3 covers the three Windows rows; new Q16 |
 | H5 textual jail and into-itself checks | **physical** checks: each path's parents walked upward with `[[ DIR -ef JAIL ]]` (builtin, no fork), the source tested with `-ef` against each ancestor of the target, the last component never followed (S6, S8); its own core stage 13 before any writing operation |
-| M1 name order (exported `LC_ALL`, `GLOBSORT`) | `local LC_ALL=C GLOBSORT=` around the lister call (critic probe c1: a local `LC_COLLATE=C` loses to an exported `LC_ALL`; an imported `GLOBSORT=-mtime` reorders the glob); a test with `LC_ALL=en_US.UTF-8` and `GLOBSORT` on the Linux rows; §5.3, S10 reworded |
+| M1 name order (exported `LC_ALL`, `GLOBSORT`) | rev 3a: a global `GLOBSORT=` at start-up + a guarded `local LC_ALL=C` around the lister call (§5.3; the rev-2 `local GLOBSORT=` switches an imported value on after return) (critic probe c1: a local `LC_COLLATE=C` loses to an exported `LC_ALL`; an imported `GLOBSORT=-mtime` reorders the glob); a test with `LC_ALL=en_US.UTF-8` and `GLOBSORT` on the Linux rows; §5.3, S10 reworded |
 | M2 sparse-sort key overflow | keys offset by the minimum, multiplier = the next power of ten above N, a range check before any subscript; out of range → `sort -z` (critic probe c2: a bad subscript unwinds the whole command); a test with 128 TiB sizes and negative mtimes (§5.3) |
 | M3 TListViewer: Draw override loses rule 4, marks by index, base key map | new core stage 5 in fv.views: a **`Painter` field** that `_lvDraw` and `_lvRows` use, so a custom row painter keeps rule 4; marks: the name-keyed set is the truth, `Marks` a display-index mirror rebuilt after a sort or refresh; the panel's `HandleEvent` intercepts Ctrl+S/R/E/X/D/A/F/G/C/V, Ctrl+PgUp and Space before `inherited` (§4.3, §8.1) |
 | M4 untested keys | Ctrl+X p / Ctrl+X t (MC) plus menu items for inserting names; Alt+Enter only an extra; Ctrl+Enter dropped (never produced by a legacy terminal: fv.keyboard README); every untested key marked "to verify" (§8.4) for termcheck / the live checklist (owner's go only); the claim "every action has a key that arrives" dropped |
@@ -90,7 +90,7 @@ staging directory and reports it as a late conflict), not in the pre-scan (§6.4
 | FM-D3 | 2026-12-15 | Q3 (a): file operations run in the kfm process: batched tools in a process substitution, polled from Idle (§6.3). |
 | FM-D4 | 2026-12-15 | Q4 (c): one conflict dialog before the start plus [Ask for each]; errors listed at the end with [Retry failed]. |
 | FM-D5 | 2026-12-15 | Q5 (b): an overwrite is a staged copy renamed over the target (S4 / S5), with FM-D15. |
-| FM-D6 | 2026-12-15 | Q6 (a): byte order (`local LC_ALL=C GLOBSORT=`) in v1; case-insensitive order as a later F9 option. |
+| FM-D6 | 2026-12-15 | Q6 (a): byte order (a global `GLOBSORT=` at start-up + a guarded `local LC_ALL=C` per call, §5.3) in v1; case-insensitive order as a later F9 option. |
 | FM-D7 | 2026-12-15 | Q7 (a): a directory is read whole, with a counter and Esc (the panel keeps what was read, marked incomplete). |
 | FM-D8 | 2026-12-15 | Q8 (a): F3 / F4 through `$PAGER` / `$EDITOR`, fallback `fvdlg --textbox`; the internal viewer is the first item after v1. |
 | FM-D9 | 2026-12-15 | Q9 (a): typed letters go to the command line; quick search by Ctrl+S or Alt+letter. |
@@ -295,13 +295,21 @@ so any fv app can list without freezing:
 
 ### 5.3 Name order and sorting
 
-* **Name order is the glob's**, in bytes. The lister call runs inside a function with
-  `local LC_ALL=C GLOBSORT=` (critic M1, probe c1: a local `LC_COLLATE=C` loses to an exported
-  `LC_ALL=en_US.UTF-8`; bash 5.3 imports `GLOBSORT` from the environment and `GLOBSORT=-mtime`
-  reorders the glob). The `LC_ALL` local sits behind the kcl readonly guard: inside the exec'd
-  `kfm` a readonly `LC_ALL` is never inherited, so the guard is moot there and is kept for kcl's lint
-  rule G and a sourced use. `GLOBSORT` empty = bash's default name order (5.3); a plain variable on
-  5.1 / 5.2.
+* **Name order is the glob's**, in bytes. kfm sets `[[ ${GLOBSORT[@]@a} == *r* ]] || GLOBSORT=`
+  **once at start-up** (a global, never a `local`), and the lister call pins only the collation:
+  `[[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C` (critic M1, probe c1: a local `LC_COLLATE=C` loses
+  to an exported `LC_ALL=en_US.UTF-8`). Inside the exec'd `kfm` a readonly `LC_ALL` is never
+  inherited, so the guard is moot there and is kept for kcl's lint rule G and a sourced use.
+* **GLOBSORT (rev 3a, stage 1 critic M1; measured 2026-12-16 on Git-bash 5.3.15 and MSYS2 5.3.9).**
+  An imported `GLOBSORT` (e.g. `GLOBSORT=mtime` from the environment) sorts nothing until the shell
+  first assigns the variable; any assignment switches it on — including the restore of a function's
+  `local GLOBSORT=` on return. So the obvious wrapper `f() { local LC_ALL=C GLOBSORT=; …; }` lists
+  in name order inside but leaves the imported `mtime` *active* in the caller afterwards, and every
+  later glob sorts by time. A global `GLOBSORT=` (or `unset GLOBSORT`) is name order from then on, and
+  a later `local GLOBSORT=` changes nothing. Children inherit `GLOBSORT=''` on Git-bash; the MSYS2
+  child saw it unset. Stage 0's "unpinned" order result was an artifact of this (its unpinned run
+  came after runs that used `local GLOBSORT=`); its speed figures are not affected. kcl/tdirectory's
+  README documents the same rule for every caller.
 * Directories first: a stable partition of the name order (10 500: ~70 ms on Git-bash).
 * Size, time: a **sparse-array index sort**, `s[(v − vmin) · M + i]=i` with M the next power of ten
   above N, then `"${s[@]}"` is in key order (10 500: 0.1–0.16 s on Git-bash). **Keys are checked
@@ -733,7 +741,7 @@ commit; pushes only on the owner's word.
 | **1** | tdirectory × listing: fast `getEntriesInfo` (relative names, inlined loop; 037 unchanged + a differential test vs the old body) and the chunk API `entriesBegin` / `entriesStat` / `entriesEnd` | 220 | **yes** |
 | **2** | fv.fm × skeleton: unit, `TFmApp`, layout, key bar, empty command line, `bin/kfm` (fvdlg prologue, image), headless options, quit | 300 | — |
 | **3** | fv.fm tests × `fm_testlib.sh`: fixture builder, manifest, jail assertion, slow-`cp` shim, mutant harness | 250 (test code) | — |
-| **4** | fv.fm × panel model: chunked read, `..`, name order under `LC_ALL=C GLOBSORT=`, sort modes with key checks, dirs first, hidden filter, marks by name + mirror, focus by name, refresh | 300 | **yes** |
+| **4** | fv.fm × panel model: chunked read, `..`, name order (global `GLOBSORT=` + `local LC_ALL=C`, §5.3), sort modes with key checks, dirs first, hidden filter, marks by name + mirror, focus by name, refresh | 300 | **yes** |
 | **5** | fv.views × the `Painter` field: `_lvDraw` / `_lvRows` call it, rule 4 kept for custom rows; output without it pinned | 120 | **yes** |
 | **6** | fv.fm × panel painter: full / brief modes, header, titles, per-row colours, mini status, sanitized names, caches | 300 | **yes** |
 | **7** | fv.fm × navigation: Enter / `..` / Ctrl+PgUp with focus restore, Tab, Ctrl+R, Ctrl+U, Alt+., the §8.1 interceptions, unreadable directories, the drive dialog, the mouse | 300 | — |

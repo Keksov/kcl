@@ -72,7 +72,9 @@
       "name": "tdirectory x listing: fast getEntriesInfo (037 unchanged + differential test) + chunk API entriesBegin / entriesStat / entriesEnd",
       "lines": 220,
       "core": true,
-      "status": "planned"
+      "status": "committed 2026-12-16, full CI pending",
+      "work": "Opus worker; +261/-86 unit code lines; tests 038_EntriesDiff (differential vs the old body kept verbatim, fake stat for all 16 type nibbles under gnu and bsd formats, planted stat under PATH with an empty entry / . / set +h) and 039_EntriesChunks; local 164/164 Git-bash and MSYS2, 166/166 Cygwin; 30+ mutants killed (equivalent survivors: CMP fast return, HREL relative-hash fallback)",
+      "critic": "round 1: H1 a stat planted in the listed dir ran after cd when PATH had an empty entry or . (fixed: stat resolved to an absolute path before the cd, else the old DIR/NAME form; probe3 re-run clean); M1 GLOBSORT semantics on 5.3 (README + PLAN 5.3 rev 3a); M2 kind table / BAD / cd-decoy tests; M3 bounded child for the 18-digit COUNT; L1/L2 old-body exactness; L3 comment; L5 set -f doc; L6 _statDash; L7 wording"
     },
     {
       "id": "2",

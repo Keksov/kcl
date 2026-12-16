@@ -98,9 +98,50 @@ for (( i = 0; i < RESULT; i++ )); do
 done
 ```
 
-* **One `stat` call for the whole directory** (one per 64 KB of paths), not
-  one per entry: 500 entries take about 0.2 s on Windows, where a fork costs
-  16 ms. An empty directory costs no call.
+* **One `stat` call for a directory of a few thousand entries**, run in the
+  directory with the bare names (one call per 64 Ki name characters; 1 Mi
+  on the Windows runtimes, which pass long argument lists and where a fork
+  costs most), and the answer parsed in one loop with no function call per
+  entry. Stage 0 of kfm measured this shape on CI: **3–4.5× faster** than
+  the per-entry parser it replaced on Linux, **2.4–3.3×** on macOS, FreeBSD
+  and Windows ([STAGE0.md](../docs/dev/fm/STAGE0.md), 0-1). An empty
+  directory costs no call.
+* The `stat` run is the one the old body ran: found through the caller's
+  `PATH` **from the caller's directory**, resolved before the `cd`, so a
+  `PATH` with an empty or `.` entry never runs a `stat` that sits in `DIR`.
+  With hashing off (`set +h`) the names go to `stat` as `DIR/NAME` paths,
+  without the `cd` (slower, the same arrays).
+* **Name order** is the glob's, in the caller's locale; on bash 5.3 also by
+  `GLOBSORT`. Measured on 5.3.15 and 5.3.9, `GLOBSORT` acts like this:
+  * an exported `GLOBSORT=mtime` that bash imports at start-up sorts
+    nothing **until the shell first assigns the variable**;
+  * any assignment switches it on, the restore of a function's `local
+    GLOBSORT=` on return included. So the obvious wrapper is **wrong**: its
+    own call lists in name order, but on return the caller's imported
+    `mtime` comes back *active*, and every later glob of the program sorts
+    by time;
+  * a global `GLOBSORT=` (or `unset GLOBSORT`) is name order from then on,
+    and a later `local GLOBSORT=` changes nothing.
+
+  For byte order whatever the caller has set, the program sets `GLOBSORT`
+  once at the top level, and a wrapper pins only the collation (dynamic
+  scope carries `LC_ALL` into the unit):
+
+  ```bash
+  # once, at the top of the program (5.3: name order; 5.1/5.2: a plain variable)
+  [[ ${GLOBSORT[@]@a} == *r* ]] || GLOBSORT=
+  lsBytes() {
+      [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C   # kcl/README.md §1.6
+      tdirectory.getEntriesInfo "$1" e
+  }
+  ```
+
+  Under a readonly `LC_ALL` the guard keeps the caller's locale (a readonly
+  `C` is byte order already). The unit makes no `LC_ALL` assignment of its
+  own, so a caller's `local LC_ALL=C` or readonly `LC_ALL` cannot break it.
+* Under **`set -f`** (noglob) the glob does not run, as before stage 1: the
+  listing holds at most an entry literally named `*`. Turn `set -f` off
+  around the call.
 * The details are the entry's **own**, as `ls -l` shows them: a symlink is
   kind `l` with the size of the link text; `[[ -d DIR/NAME ]]` tells a link to
   a directory without a fork.
@@ -109,10 +150,60 @@ done
   are not. The order is that of `getFileSystemEntries`.
 * `PATTERN` filters by name, as in the other listings (`extglob` on).
 * An entry that disappears between the directory read and the `stat` is
-  dropped; the rest stay aligned.
+  dropped; the rest stay aligned. Its call's names are halved and stat-ed
+  again until it stands alone: ~2·log2(n) calls, not one per name.
 * An empty `DIR` or a missing one is rc 1; a `PREFIX` whose array names are
   reserved or malformed is rc 2 (kcl/README.md §1.7). Call it **directly**:
   `$( )` throws the arrays away.
+
+### Listing in slices: `entriesBegin` / `entriesStat` / `entriesEnd`
+
+```
+entriesBegin DIR PREFIX [PATTERN]   # the glob only; RESULT = the count
+entriesStat PREFIX FROM COUNT       # the details of entries FROM … FROM+COUNT-1
+entriesEnd PREFIX                   # the arrays as getEntriesInfo leaves them
+```
+
+The same listing as `getEntriesInfo`, cut so that a caller can stay
+responsive between slices (an fv app polls its events there):
+
+```bash
+tdirectory.entriesBegin "$dir" P || return; n=$RESULT
+for (( f = 0; f < n; f += 2000 )); do
+    tdirectory.entriesStat P "$f" 2000 || break    # rc 1: the directory is gone
+    # … poll events; on Esc, stop here …
+done
+tdirectory.entriesEnd P
+```
+
+* `entriesBegin` fills `PREFIX_name`, **empties** the four detail arrays (a
+  second `entriesBegin` with the same `PREFIX` starts over) and sets
+  `PREFIX_dir`: `DIR` without trailing separators, a relative `DIR` made
+  absolute with `$PWD`, so a `cd` before `entriesStat` changes nothing. This
+  scalar is the state between the calls; it lives where the arrays live, so
+  a caller that declares the five arrays and `PREFIX_dir` `local` keeps the
+  whole listing local.
+* `entriesStat` puts the details at the **same indices** as the names. The
+  range is cut at the end of the list (a `FROM` past it does nothing,
+  `RESULT` 0); slices may come in any order, and an overlap reads again.
+  An entry gone since `entriesBegin` gets kind `-` and empty details, so the
+  arrays stay aligned. `RESULT` = the entries of the range that got details.
+  The slice's names are taken by index: its cost does not grow with `FROM`
+  (`${a[@]:off:n}` walks the array from its start: stage 0's slices of 2 000
+  at 100 000 names cost 1.7–2.4× one call that way).
+* `entriesEnd` drops the `-` entries: the five arrays are dense and
+  parallel, as `getEntriesInfo` leaves them; `RESULT` = the count. An entry
+  no `entriesStat` reached **stays**, with empty details (kind `''`): a
+  caller that stopped early keeps every name. `PREFIX_dir` stays.
+* Errors print nothing (kcl/README.md §1.2): rc 2 = a bad `PREFIX` (all
+  three); rc 1 + `RESULT` `''` = a bad `DIR` (nothing changed), no
+  `entriesBegin` for `PREFIX`, a `FROM` or `COUNT` that is not a decimal of
+  1–18 digits (`08` is 8), or `PREFIX_dir` no longer a directory (the range
+  is then `-` from the `stat` call that found it gone; entries an earlier
+  call of the range read keep their details). A directory without its `x`
+  bit lists its names, and `entriesStat` marks them `-` (on Cygwin with
+  ACLs Windows lets `stat` through, and they get their details, as
+  `getEntriesInfo` gives them).
 
 ## API
 
@@ -129,6 +220,7 @@ done
 | `getLogicalDrives` | `C: D: …` / `/` | the mounted drives (`/proc/cygdrive/x`: `/x` on MSYS2, `/cygdrive/x` on Cygwin); no `uname` fork |
 | `getFiles` / `getDirectories` / `getFileSystemEntries` | see **Listings** | |
 | `getEntriesInfo d PREFIX [pattern]` | the count | a kcl extension: five arrays of name, kind, size, mtime, mode; see **Listings** |
+| `entriesBegin d PREFIX [pattern]` / `entriesStat PREFIX from count` / `entriesEnd PREFIX` | the count / the entries with details / the count | a kcl extension: `getEntriesInfo` in slices; see **Listings** |
 | `getAttributes p [followLink]` | FPC token list | delegates to `tpath.getAttributes` |
 | `setAttributes p '[fa…]'` | — | `faReadOnly` → `chmod a-w`, anything else → `chmod u+w` |
 | `getCreationTime[Utc] d` | `YYYY-MM-DD HH:MM:SS` | `stat %W`, falling back to `%Y` |
@@ -161,5 +253,15 @@ lifecycle (G6-04 symlink delete, G6-10 existing destination, G6-16 forks,
 G6-24 FollowLink), the timestamps (G6-08 and R13) and the D3/R8 return
 contract. `037_GetEntriesInfo.sh` holds `getEntriesInfo`: alignment, kinds,
 the per-entry `stat` as the oracle, one call per directory, a vanished entry.
+`038_EntriesDiff.sh` holds `getEntriesInfo` and the slice API equal, array by
+array, to the body they replaced (kept in the test verbatim) on odd names,
+links, a FIFO, call chunks, patterns, DIR forms, stat answers the real stat
+never gives, every file-type nibble under both stat formats, a vanished entry,
+a directory removed mid-listing, a `stat` planted in `DIR` under a `PATH` that
+searches `.`, a function named `cd`, the README's byte-order form and a
+readonly `LC_ALL`. `039_EntriesChunks.sh` holds the slice API: slices of
+every size, out-of-range and malformed `FROM` / `COUNT`, vanished entries and
+directories, re-`entriesBegin`, stat calls counted, and 100 000 names in
+slices of 2 000 (Linux rows only).
 `tests/symlink_helper.sh` is the shared probe that asks for a NATIVE
 symlink and verifies it with `[[ -L ]]`.

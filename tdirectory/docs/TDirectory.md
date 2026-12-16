@@ -11,9 +11,10 @@
 > * current directory / drives — `getCurrentDirectory`, `setCurrentDirectory`,
 >   `getLogicalDrives`
 > * listing — `getDirectories`, `getFiles`, `getFileSystemEntries`, each with
->   an optional output-ARRAY argument, and the bash extra `getEntriesInfo`
+>   an optional output-ARRAY argument, and the bash extras `getEntriesInfo`
 >   (no member in this reference: every entry with its kind, size, write
->   time and mode, from one `stat` call)
+>   time and mode, from one `stat` call) and `entriesBegin` / `entriesStat` /
+>   `entriesEnd` (the same listing in slices)
 > * attributes — `getAttributes`, `setAttributes`
 > * timestamps — `get`/`set` × `CreationTime`, `LastAccessTime`,
 >   `LastWriteTime`, each with a `Utc` twin (`setCreationTime*` answers rc 1:
