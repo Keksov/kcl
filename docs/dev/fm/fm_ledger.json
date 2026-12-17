@@ -3,7 +3,7 @@
   "project": "kcl/fv.fm + bin/kfm - a two-panel file manager (MC / NC style) in bash on the fv.* units",
   "created": "2026-12-15",
   "updated": "2026-12-17",
-  "status": "stages 0-10 done 2026-12-17 (M1); stage 11 in progress",
+  "status": "stages 0-11 done 2026-12-17 (M1); stage 12 (M2) in progress",
   "plan": "PLAN.md",
   "origin": "fv PLAN D4: after v1 the file manager gets its own plan (on tdirectory.getEntriesInfo); fv v1 released in kbool 0.2.0 (2026-12-14)",
   "decisions": {
@@ -162,7 +162,9 @@
       "name": "fv.fm x command line (routing, run in panel dir, cd intercepted, Ctrl+X p / t, history, Ctrl+C mode Q14, --cwd-file + wrapper)",
       "lines": 300,
       "core": true,
-      "status": "planned"
+      "status": "committed 2026-12-17 (kcl bff599e, kbool b093f66); done 2026-12-17, ci 50121588386 green on 16 rows",
+      "work": "Opus worker; fv.fm.sh +~600 incl. comments (TCmdLine, TFmPrompt, TFmHist, routing, cd parser, paste filter, --cwd-file), fv.views.cursorView (+45), examples/kfm.bash; tests 016_CmdLine (173), 017_CwdFile (28); supervisor decisions: Space always to the line (Q9), eager --cwd-file write, the command line shows the cursor (fv.views.cursorView)",
+      "critic": "round 1: M1 Ctrl+X prefix leaked across clicks / paste / quick search; M2 cd words not quote-removed before the rules (cd -- -, cd '-', cd \"-P\"); M3 removed folder -> dosShell error on the TUI; M4 paste merged lines / dropped TAB / invalid byte as ? glob; M5 Ctrl+X t could cut a name; L1-L9 (~ inside a word, CDPATH, Windows forms, history window palette + Ctrl+C, --cwd-file non-regular / noclobber / order, wrapper under set -e, child env OLDPWD / KBOOL_HOME, README cost, re-register, test cwd). 12/15 critic mutants survived the first build; all killed after the fixes. Round 2 skipped: every finding pinned by a test"
     },
     {
       "id": "12",
@@ -356,7 +358,7 @@
   "open_items": [
     "FM-O1 Windows console runtimes without a pty (conhost / WT native console): does a typed Ctrl+C still raise SIGINT with intr undef? VM probe before stage L",
     "FM-O2 fv.serve README claim that Cygwin ptys send SIGINT whatever the settings is contradicted for intr undef: re-probe / reword fv.serve",
-    "FM-O3 stage 11: TCmdLine as a TInputLine needs its own GetPalette (app entries 16-23 are now kfm panel colours; THistory 22 / 23 likewise)",
+    "FM-O3 CLOSED 2026-12-17 (stage 11): TCmdLine.GetPalette = 8 8 8 8 8; the history window TFmHist has the gray dialog history mapping",
     "FM-O4 fv.drivers keeps no record of its event mode: after dosShell / showMainScreen an application that ran initEvents any gets plain initEvents back (kfm does not use any); a 3-line mode record in fv.drivers"
   ]
 }

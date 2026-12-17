@@ -554,6 +554,17 @@ the next if gone), marks kept for names that still exist. No polling in v1 (Q12)
 * `cd DIR` alone is not run: the panel changes directory (`cd -`, `cd ~`, `cd` work).
 * History: Alt+P / Alt+N and a list (fv.histlist); in-session in v1.
 
+**As built (stage 11, 2026-12-17; fv.fm README "The command line").** `TFmPrompt` + `TCmdLine` (never
+focused: TFmApp routes keys to it, `fv.fm._clRoute` after the quick search). Space always goes to the
+line (Q9; Ins / right click mark); `+` `-` `*` are masks only on an empty line; Up / Down / PgUp / PgDn /
+Ins always go to the panel. The line shows the terminal cursor while the panels have the focus
+(`fv.views.cursorView`). A lone `cd`: words quote-removed first, then bash's rules (`--`, `-` = the
+panel's previous folder, `~`, CDPATH, Windows `X:` / `X:\` / `\\host` forms); anything else runs as a
+command. Ctrl+X Ctrl+P / Ctrl+T insert from the other panel; an insert that does not fit is refused
+whole. Paste: TAB a blank, CR / LF or bytes the line cannot keep refused with a box. Alt+H: the history
+list (`TFmHist`, Ctrl+C closes it). The child's OLDPWD is the panel's previous folder; KBOOL_HOME is
+not passed on. A removed active folder: the `_cannot` box, `Not run`.
+
 ### 7.2 Running a command (FV `DosShell`, stage 10)
 
 1. `fv.app` gets FV's `DosShell` (cmDosShell) and `fv.app.dosShell [CMD]`: `doneEvents` + `doneVideo`
@@ -633,8 +644,12 @@ for `intr undef` (fv.video 029, fv.fm 006 on Cygwin): a follow-up for fv.serve.
 
 ### 7.5 `cd` on exit
 
-`kfm --cwd-file FILE` writes the active panel's directory and a NUL to FILE at exit (also after Ctrl+C,
-not after a crash). The wrapper (`kcl/fv.fm/examples/kfm.bash`):
+`kfm --cwd-file FILE` writes the active panel's directory and a NUL to FILE ~~at exit (also after Ctrl+C,
+not after a crash)~~ — **as built (stage 11):** at the start and on every change of the active folder
+(kfm sets no traps, so it cannot write at exit); a quit by any path, including a crash, leaves the last
+active folder. FILE must be a regular file or `/dev/null` (else 255); it is made only after the folder
+and terminal checks; a caller's `noclobber` does not stop it. The wrapper (`kcl/fv.fm/examples/kfm.bash`,
+errexit-safe: `rc=0; command kfm … || rc=$?`):
 
 ```bash
 fm() {
