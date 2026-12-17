@@ -333,7 +333,7 @@ cd "$TMP" || exit 1
 mkdir -p "$TMP/sp"
 SP=() miss=''
 for n in '@' '*' ']' 'a]b' '[' 'x[0]' 'x0' '$(touch PWN)' '-n' '-e' "q'1" 'q"2' $'t\tb' $'n\nl' '?' 'a*' 'aa' '!' '-' '=' '%s'; do
-    if : > "$TMP/sp/$n" 2>/dev/null && [[ -f $TMP/sp/$n ]]; then SP+=("$n"); else miss+=" $(printf '%q' "$n")"; fi
+    if { : > "$TMP/sp/$n"; } 2>/dev/null && [[ -f $TMP/sp/$n ]]; then SP+=("$n"); else miss+=" $(printf '%q' "$n")"; fi
 done
 reset
 fv.fm._load 0 "$TMP/sp"

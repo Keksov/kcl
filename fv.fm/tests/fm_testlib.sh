@@ -243,7 +243,7 @@ fmt_oddnames() {
     mkdir -p -- "$root" || return 1
     fmt__ls "$root"
     for e in "${!FMT__HAVE[@]}"; do pre["$e"]=1; done
-    for n in "${names[@]}"; do want["$n"]=1; if [[ -z ${pre["$n"]+x} ]]; then : > "$root/$n" 2>/dev/null || :; fi; done
+    for n in "${names[@]}"; do want["$n"]=1; if [[ -z ${pre["$n"]+x} ]]; then { : > "$root/$n"; } 2>/dev/null || :; fi; done
     fmt__ls "$root"
     for e in "${!FMT__HAVE[@]}"; do
         if [[ -z ${pre["$e"]+x} && -z ${want["$e"]+x} ]]; then rm -rf -- "$root/$e"; fi
