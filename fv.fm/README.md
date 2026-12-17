@@ -433,6 +433,48 @@ run.sh           1234 2020-01-02 03:04     the mini status
   row (the divider line stays); a mark change draws the whole mini status
   (the divider line carries the totals: "Selection (stage 9)").
 
+### Path checks (stage 13)
+
+What every writing operation (stages 14–20) asks before it touches a path
+(PLAN §6.2; contracts in `fv.fm.sh`, "physical path checks"). All are
+builtin tests (`[[ -ef ]]`, `-d`, `-L`), no fork; each answers with its
+status and a reason word in `REPLY` (`outside`, `jail`, `jailroot`, `dots`,
+`notdir`, `deep`, `path`, `itself`, `same`, `keep`).
+
+* `fv.fm._join DIR NAME`, `fv.fm._epath N E`: a path is the panel's folder
+  and the name as listed (S1); `/` + `x` is `/x`, never `//x` (a UNC path on
+  Git-bash, MSYS2 and Cygwin).
+* The jail (S8): with `KFM_JAIL=DIR` (an absolute path of a folder; set but
+  anything else refuses every path) a source must lie physically inside DIR
+  (`fv.fm._jail`: its folder is walked upward, `X`, `X/..`, `X/../..`, each
+  compared with `-ef`; its last component is never followed, so a link in
+  the jail that points out is an entry inside, and the jail itself is not a
+  source), and a target folder must be DIR or inside it (`fv.fm._jailD`,
+  followed). Unset: no jail.
+* Into itself (S6, `fv.fm._into SRC DIR`): a real folder (not a link) is never
+  copied or moved into itself or below itself; the source already in the
+  target folder is reported apart (`same`, status 2).
+* Never deleted (S7, `fv.fm._keep N E`): `..`, the panel's folder and its
+  ancestors, `/` (the runtime's own folder on the Windows runtimes), a
+  drive's root, a UNC share root.
+
+The checks are physical because a panel enters a link to a folder
+logically (its path keeps the link's name). On Git-bash, MSYS2 and Cygwin
+the runtime resolves `..` physically only in the form `/proc/cygdrive/c/…`
+(a drive path's `C:/…/..` is textual, and a mount point's `..` is the
+runtime's namespace parent: `/tmp/..` and `/c/..` are its `/`), so every
+path a check takes, and `KFM_JAIL`, is first rewritten there
+(`fv.fm._canon`): `\` read as `/`, `C:/…` and `/c/…` (`/cygdrive/c/…`) as
+`/proc/cygdrive/c/…`, a path below a mount (`/`, `/tmp`, `/usr/bin` …: the
+longest mount point of `/proc/mounts`, read once) as its Windows source. A
+walk stops at a drive's root, so a jail at the runtime's `/` holds what lies
+in that folder, not every drive. A path that cannot be placed (a `..` above
+its mount or drive, `/proc/mounts` unreadable) is refused (`path`; S7
+keeps). Limits: a Linux bind mount is not seen through; a file system with
+synthetic inode numbers (Cygwin on FAT, exFAT, some SMB shares) can make
+`-ef` false for one folder in two spellings (the jail then refuses; into
+itself and S7 can miss).
+
 ```bash
 bash kcl/fv.fm/tests/tests.sh
 ```
