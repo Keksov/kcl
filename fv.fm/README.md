@@ -4,7 +4,7 @@
 > [docs/dev/fm/PLAN.md](../docs/dev/fm/PLAN.md) (the ledger
 > `docs/dev/fm/fm_ledger.json`). What follows is what exists now (stage 2,
 > the skeleton, stage 4, the panel model, stage 6, the panel painter, stage 7,
-> navigation, and stage 8, the quick search);
+> navigation, stage 8, the quick search, and stage 9, selection);
 > nothing here copies, moves or deletes a file yet.
 
 ```bash
@@ -45,7 +45,7 @@ bin/kfm --help          # usage (no load); --version the same
 | Ctrl+U | swap the panels: folders, listings, settings, marks and focus; the active side stays |
 | Alt+. | show / hide the dot names of the active panel |
 | Alt+F1 / Alt+F2 | the left / right panel's drive list (Windows runtimes only: Git-bash, MSYS2, Cygwin; Enter loads the drive's root, Esc or Cancel nothing) |
-| Ins, Space on `..` | nothing marked (Ins still moves down); on any other row the list's own toggle (stage 9 will make the marks real) |
+| Ins, Space, a right click, `+` `-` `*` | marking: see "Selection (stage 9)" below |
 | Ctrl+S, Alt+character | the quick search ("Quick search (stage 8)" below) |
 | Ctrl+D E X A F G V | dropped (the WordStar keys of the list view); kfm's keys do not include them |
 | a click | the row under it is focused; a click on the other panel makes it active and focuses the row |
@@ -76,6 +76,61 @@ bin/kfm --help          # usage (no load); --version the same
   `cd /` and the command line cover it).
 * A listing is read with tdirectory's `stat` per slice, so a folder read
   needs `stat` on `PATH`; everything else on these keys is fork-free.
+
+### Selection (stage 9)
+
+The marks are what the later commands (copy, move, delete) will work on. Each
+panel has them in two forms that always agree: the truth, `_marks`, keyed by
+**name** (so a sort, a hide, a refresh or Ctrl+U keeps them), and the mirror
+`_mk` by row (what the list view and the painter read). Every change goes
+through `fv.fm._markAt` / `_markAll` (the unit's functions; `TFilePanel`'s
+`SelectItem` is one of their callers), which also keep a running count and
+byte total per panel (`__FV_FM_MCN`, `__FV_FM_MSZ`), so the divider line costs
+nothing per key; only a read, a sort or a hide (`fv.fm._view`) recount, once.
+`..` is never marked. A name that is hidden (Alt+.) or gone after Ctrl+R loses
+its mark; a name that comes back does not get it back.
+
+| Key | Does |
+|---|---|
+| Ins | mark / unmark the focused row, then the focus goes down one row (MC). On `..` it only moves down; on the last row it stays |
+| Space | mark / unmark the focused row, the focus stays. (Until stage 11: Space then goes to the command line, Q9) |
+| right click | mark / unmark the row under the mouse, the focus goes to the row below it (the last row: stays). On `..` it only moves the focus; below the last row it does nothing. On the other panel it makes that panel current first, as a left click does |
+| `+` | "Select group": an input box (default mask `*`); the files that match are marked |
+| `-` | "Unselect group": the same box; the files that match are unmarked |
+| `*` | invert: every shown file is marked if it was not and the other way round; folders are left as they are (MC's default `reverse_files_only`) |
+
+`+`, `-` and `*` are plain characters: they act only while the quick search is
+off (while it runs they are its characters) and, from stage 11, only while the
+command line is empty. Esc or Cancel in the box, an empty mask or a mask that
+nothing matches changes nothing.
+
+**Masks** are shell globs (`*`, `?`, `[abc]`, `[a-c]`, `\*` for a star)
+matched against the whole shown name; nothing else is interpreted: a mask is
+data (no parameter, command or arithmetic expansion, no extended patterns
+such as `@(a|b)` even when the calling shell has `extglob` on, no brace or
+tilde expansion). Case: the same flag as the quick search (`fv.fm._fold`: the
+folder folds case, as Windows file systems and macOS' default do) decides:
+case-blind where it folds, exact elsewhere; the caller's `nocasematch` has no
+say and is put back. Where MC has a "Files only" checkbox, kfm has one rule:
+a mask selects **files**; a mask that ends with `/` selects **folders** (a
+link to a folder is one), the `/` is dropped, and `/` alone means every
+folder. To mark both, use two steps. Only the names shown are looked at.
+Several masks in one box (`a*,b*`) are not supported: `,` and `;` are
+characters.
+
+**Totals**: when anything is marked, the divider line under the rows shows
+MC's ` 123,456 bytes in 3 files ` in the marked colour, from its second
+cell (` 1 byte in 1 file `, ` 0 bytes in 2 files `). A marked folder (or a link
+to one) is an entry and adds no bytes; a link to anything else adds its own
+size; a size that is not a number adds none and one of 16 digits or more counts
+as 10^15 (so the sum cannot overflow). A line too narrow for it shows
+` 3 files `, a narrower one nothing. An incomplete read (` incomplete `) keeps
+its label instead. The mini status below still shows the focused entry.
+
+Cost: Ins, Space and a right click repaint the rows that change (`TListViewer`'s
+rule 4: the marked row and the new focus row in one call when they are
+neighbours) and write the two-row mini status once; a mask or `*` repaints the
+panel once. None of them forks.
 
 ### Quick search (stage 8)
 
@@ -163,7 +218,7 @@ the five arrays of `tdirectory.getEntriesInfo` (`__FMFV_<N>_name`, `_kind`,
 unit's own functions (`fv.fm._load`, `_refresh`, `_set`, `_mark`,
 `_markAt`, `_markAll`, `_find`, `_focus`; contracts in `fv.fm.sh`) keep
 the focus and the marks on their names across a sort, the hidden filter
-and a re-read. Navigation is on keys (stage 7), marking is not yet (stage 9).
+and a re-read. Navigation and marking are on keys (stages 7 and 9).
 
 | Setting | Values | Default |
 |---|---|---|
@@ -255,7 +310,8 @@ run.sh           1234 2020-01-02 03:04     the mini status
   starts with ` incomplete ` when the last read was stopped (Esc), with
   ` cannot read ` when the folder could not be listed at the start.
 * A Down repaints the two rows that changed and the mini status's entry
-  row (the divider line stays).
+  row (the divider line stays); a mark change draws the whole mini status
+  (the divider line carries the totals: "Selection (stage 9)").
 
 ```bash
 bash kcl/fv.fm/tests/tests.sh
