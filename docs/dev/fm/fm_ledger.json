@@ -3,7 +3,7 @@
   "project": "kcl/fv.fm + bin/kfm - a two-panel file manager (MC / NC style) in bash on the fv.* units",
   "created": "2026-12-15",
   "updated": "2026-12-17",
-  "status": "stages 0-8 done 2026-12-17; stage 9 in progress",
+  "status": "stages 0-9 done 2026-12-17 (M1); stage 10 in critic fixes",
   "plan": "PLAN.md",
   "origin": "fv PLAN D4: after v1 the file manager gets its own plan (on tdirectory.getEntriesInfo); fv v1 released in kbool 0.2.0 (2026-12-14)",
   "decisions": {
@@ -53,7 +53,7 @@
     "S12 the runner waits by pid (a bare wait never returns while the TUI is on)"
   ],
   "milestones": {
-    "M1": "browser (stages 1-9); absorbs fv P6's two-panel viewer example if Q11 = a",
+    "M1": "browser (stages 1-9); absorbs fv P6's two-panel viewer example if Q11 = a; DONE 2026-12-17 (bin/kfm)",
     "M2": "shell (stages 10-12)",
     "M3": "operations (stages 13-20) = v1 feature-complete"
   },
@@ -144,7 +144,9 @@
       "name": "fv.fm x selection (Insert, right click, + - * masks, totals) - M1 done",
       "lines": 220,
       "core": false,
-      "status": "planned"
+      "status": "committed 2026-12-17 (kcl ecd3ca1, kbool 566e3e2); done 2026-12-17, ci 50044366283 green on 16 rows (MSYS2 rerun: a ktests 046_ConcurrentFixtureRuns stray, unrelated)",
+      "work": "Sonnet worker; fv.fm.sh +158 net, test 014_Select (146); SelectItem override fv.fm._pSel, masks by case (no expansion), trailing / = folders, totals O(marked)",
+      "critic": "not core: reviewed by the supervisor; 62/66 mutants killed (4 equivalent)"
     },
     {
       "id": "10",
