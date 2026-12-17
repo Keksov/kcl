@@ -31,12 +31,17 @@
 #   ttl0 / ttl1 REPLY = the window title with the frame and blanks removed
 #               (a long one is cut from the left: compare a suffix)
 #   boxtext N   REPLY = the text of snapshot N's message box, blanks removed
+#   FMN_OPEN    set before fmn_init: F3 / F4 / Shift+F4 do their work (018); else fv.fm._open is
+#               a no-op (011-017 take F3 / F4 as hook keys)
 
 declare -gA HK=() INJ=()
 NOREAD='' SNAP='' POST='' RUNENV=() DIRS=()
 DUMP=()
 
 fmn_init() {
+    # (stage 12: F3 / F4 view and edit the focused file; the tests that use those keys as hooks
+    # keep the old behaviour - nothing handles them - unless FMN_OPEN is set before fmn_init)
+    if [[ -z ${FMN_OPEN-} ]]; then fv.fm._open() { :; }; fi
     eval "fmn_ae_$(declare -f fv.fm._appEvent)"
     fv.fm._appEvent() {
         if [[ ${FV_EV_WHAT-} == evKeyDown && -n ${HK[${FV_EV_KEY-}]-} ]]; then

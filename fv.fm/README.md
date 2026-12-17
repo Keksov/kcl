@@ -4,8 +4,8 @@
 > [docs/dev/fm/PLAN.md](../docs/dev/fm/PLAN.md) (the ledger
 > `docs/dev/fm/fm_ledger.json`). What follows is what exists now (stage 2,
 > the skeleton, stage 4, the panel model, stage 6, the panel painter, stage 7,
-> navigation, stage 8, the quick search, stage 9, selection, and stage 11,
-> the command line);
+> navigation, stage 8, the quick search, stage 9, selection, stage 11,
+> the command line, and stage 12, F3 / F4 / Shift+F4);
 > nothing here copies, moves or deletes a file yet.
 
 ```bash
@@ -55,6 +55,7 @@ fm                      # the same through examples/kfm.bash: your shell then
 | a click | the row under it is focused; a click on the other panel makes it active and focuses the row |
 | a double click | Enter on the row under it (nothing below the last row); no mark toggled |
 | the wheel | scrolls the page, not the focus |
+| F3 / F4 / Shift+F4 | view / edit / new file: see "View and edit (stage 12)" below |
 | F10, Alt+X, a click on `10Quit` | quit (status 0) |
 | Ctrl+C | a key (FM-D14): it empties the command line and stops a folder read in progress; it never quits |
 | Ctrl+O | the main screen (what the shell printed before kfm and the commands' output) until any key, which is taken (the mouse off and the cursor shown meanwhile; a paste is kept for kfm); then kfm again, repainted, nothing else changed (fv.app's `showMainScreen`: escape sequences, no process). A quick search ends first |
@@ -265,6 +266,37 @@ Not probed yet: the Windows console runtimes without a pty (a native console
 under conhost or Windows Terminal). A VM probe is due before stage L; if the
 console sends SIGINT there anyway, counting SIGINT as the key is the fallback
 for those runtimes only.
+
+### View and edit: F3, F4, Shift+F4 (stage 12)
+
+Design: [fm PLAN §7.4](../docs/dev/fm/PLAN.md), FM-D8. The program runs as a
+command line does (`fv.app.dosShell -C DIR -- TEXT`): in the active panel's
+folder, in the foreground, with the terminal; back in kfm both panels are
+read again, the focus and the marks kept. No `Exit status 0` is shown (any
+other status is).
+
+| Key | Does |
+|---|---|
+| F3, a click on `3View` | on a file (or a link to one): `${PAGER:-less}` with the file's name; on a folder (or a link to one): goes in, as MC's F3 does; on `..`, a device, a pipe: nothing; a link to nothing: a message box |
+| F4, a click on `4Edit` | on a file: `${VISUAL:-${EDITOR:-vi}}` with the file's name; on `..` or a folder: nothing; no such command: a message box (`Cannot edit: X was not found`) |
+| Shift+F4 | an input box `New file` (a file name, empty at the start); the editor then runs on that name in the active panel's folder and makes the file. Cancel, Esc, an empty name, `.`, `..` or a name ending in `/`: nothing. No editor: the message box comes first, the name is not asked |
+
+`$PAGER`, `$VISUAL` and `$EDITOR` are split into words at blanks (any run is
+one separator; no quote removal, no expansion, nothing is `eval`ed: `PAGER='less -R'`
+works, `EDITOR='code -w'` too); a value that is itself an executable file is
+one word (a path with blanks). The first word is found by `type -P` (a path:
+must be an executable file). The file's name is the last word, one argument
+(`printf %q` into the `bash -c` text), written `./NAME` when it begins with `-`
+or `+` (an option, vi's `+cmd`): a name with blanks, a newline, quotes,
+`$(...)`, a glob or non-ASCII bytes reaches the program unchanged.
+
+No pager found (`$PAGER` or `less` is not a command): `bin/fvdlg --textbox
+NAME 0 0` in a separate process (fv.dlg is not loaded into kfm), from
+`$KBOOL_HOME/bin` if it is there, else from `PATH`, else a message box. Its
+status (Esc is 255) is not shown. fvdlg's text box takes files up to 1 MiB;
+a file it refuses (larger, or not text) ends it with its message on the main
+screen and status 255, which kfm does not tell from Esc: Ctrl+O shows the
+message (FM-O5).
 
 ## Status
 

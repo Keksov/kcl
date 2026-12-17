@@ -19,7 +19,9 @@ kk.unit fv.fm || return $__kk_unit_rc
 # row H-1 the key bar (a TStatusLine: `1Help 2Menu 3View 4Edit 5Copy
 # 6RenMov 7Mkdir 8Delete 9PullDn 10Quit`; F1-F9 post the commands cmFmHelp
 # cmFmUserMenu cmFmView cmFmEdit cmFmCopy cmFmRenMov cmFmMkdir cmFmDelete
-# cmMenu, which nothing handles yet; F10 and Alt+X post cmQuit).
+# cmMenu (cmFmView and cmFmEdit are handled since stage 12: fv.fm._open; so is
+# Shift+F4, a key-only binding of cmFmNew; the rest nothing handles yet); F10
+# and Alt+X post cmQuit).
 #
 # The panels (X9): the left one shows DIR1 (default $PWD), the right one
 # DIR2 (default DIR1). A panel is a TListViewer over the panel model (stage
@@ -302,7 +304,7 @@ fv.fm._initStatus() {
     if fv.views._newReserved "$1" fmkeys TStatusLine 0 "$(( __fvm_h - 1 ))" "$__fvm_w" "$__fvm_h" \
         '~1~Help' kbF1 cmFmHelp '~2~Menu' kbF2 cmFmUserMenu '~3~View' kbF3 cmFmView '~4~Edit' kbF4 cmFmEdit \
         '~5~Copy' kbF5 cmFmCopy '~6~RenMov' kbF6 cmFmRenMov '~7~Mkdir' kbF7 cmFmMkdir '~8~Delete' kbF8 cmFmDelete \
-        '~9~PullDn' kbF9 cmMenu '~10~Quit' kbF10 cmQuit '' kbAltX cmQuit; then
+        '~9~PullDn' kbF9 cmMenu '~10~Quit' kbF10 cmQuit '' kbAltX cmQuit '' kbShiftF4 cmFmNew; then
         FV_STATUSLINE=$RESULT
     fi
     RESULT=$__fvm_r
@@ -356,6 +358,14 @@ fv.fm._appEvent() {
         fi
     fi
     if ! [ "$FV_EV_WHAT" = evNothing ]; then fv.app._appEvent "$1"; fi
+    if [ "$FV_EV_WHAT" = evCommand ]; then
+        # (stage 12: the key bar's commands the status line made of F3 / F4 / Shift+F4, or a click on it)
+        case ${FV_EV_COMMAND-} in
+            cmFmView) fv.fm._open view; fv.views.clearEvent "$1" ;;
+            cmFmEdit) fv.fm._open edit; fv.views.clearEvent "$1" ;;
+            cmFmNew) fv.fm._open new; fv.views.clearEvent "$1" ;;
+        esac
+    fi
     fv.fm._clShow
     return 0
 }
@@ -1993,6 +2003,8 @@ fv.fm._exec() {
     if (( __fvm_r == 1 )); then return 0; fi
     __FV_FM_ST='Not run' __FV_FM_SN=$1
     if (( ! __fvm_r )); then __FV_FM_ST="Exit status $FV_APP_SHELL_RC"; fi
+    # (stage 12, a third word Q: `0` shows no status for status 0, `a` none at all)
+    if [[ ${3-} == a || ( ${3-} == 0 && $FV_APP_SHELL_RC == 0 ) ]] && (( ! __fvm_r )); then __FV_FM_ST=''; fi
     fv.fm._reread 0
     fv.fm._reread 1
 }
@@ -2012,6 +2024,76 @@ fv.fm._shell() {
     if (( __fvm_h )); then export KBOOL_HOME; fi
     if (( __fvm_l )); then export LC_CTYPE; fi
     return "$__fvm_r"
+}
+
+# ---- F3 / F4 / Shift+F4 (stage 12, PLAN §7.4) ------------------------------------------
+# fv.fm._tool TEXT — the caller's __fvm_tw = the words of TEXT (a $PAGER /
+# $EDITOR value: split at blanks, no quote removal and no expansion, never
+# eval'd; TEXT that is itself an executable file is one word, a path with
+# blanks in it). rc 0 when the first word is a command that can run: a path
+# (a `/` in it) an executable file, else found by `type -P` (no fork)
+fv.fm._tool() {
+    local IFS=$' \t\n'
+    __fvm_tw=()
+    if [[ -f $1 && -x $1 ]]; then __fvm_tw=("$1"); else read -r -d '' -a __fvm_tw <<< "$1" || :; fi
+    if (( ! ${#__fvm_tw[@]} )); then return 1; fi
+    if [[ ${__fvm_tw[0]} == */* ]]; then [[ -f ${__fvm_tw[0]} && -x ${__fvm_tw[0]} ]]
+    else type -P -- "${__fvm_tw[0]}" >/dev/null; fi
+}
+
+# fv.fm._open MODE — F3 (view), F4 (edit) or Shift+F4 (new) in the active
+# panel; the command is in the panel's folder (fv.fm._exec: dosShell, both
+# panels read again, the focus and the marks kept; no status shown when the
+# program ended with 0). The file name is ONE word `printf %q`-quoted into the
+# `bash -c` text (never split again, never a glob), as `./NAME` when it
+# starts with `-` or `+` (an option, vi's `+cmd`). view: `${PAGER:-less}`;
+# nothing found: kbool's `bin/fvdlg --textbox NAME 0 0` (a separate process,
+# fv.dlg is not loaded here: $KBOOL_HOME/bin, else PATH); a folder (or a link
+# to one): entered (MC: F3 on a folder is a chdir); `..`, a device / pipe /
+# socket: nothing; a link to nothing: a message box. edit:
+# `${VISUAL:-${EDITOR:-vi}}`, a folder: nothing, none found: a message box.
+# new: an input box for the name (empty, Cancel, `.`, `..` or a folder
+# name with a trailing `/`: nothing), then the editor on it (it makes the file)
+fv.fm._open() {
+    local __fvm_an __fvm_e __fvm_a __fvm_c __fvm_t __fvm_ok=0 fmnew_name=''
+    local -a __fvm_tw=()
+    fv.fm._act
+    if [[ -z $__fvm_an ]]; then return 0; fi
+    local -n __fvm_or=__FMFV_${__fvm_an}_ord __fvm_nm=__FMFV_${__fvm_an}_name __fvm_kd=__FMFV_${__fvm_an}_kind __fvm_ld=__FMFV_${__fvm_an}_ld
+    if [ "$1" = view ]; then __fvm_t=${PAGER:-less}; else __fvm_t=${VISUAL:-${EDITOR:-vi}}; fi
+    if fv.fm._tool "$__fvm_t"; then __fvm_ok=1
+    elif ! [ "$1" = view ]; then
+        fv.fm._msg 'Cannot edit: %s was not found (set $VISUAL or $EDITOR)' "${__fvm_tw[0]:-$__fvm_t}"
+        return 0
+    fi
+    if [ "$1" = new ]; then
+        fv.msgbox.inputBox 'New file' '~F~ile name' fmnew_name 255 || return 0
+        __fvm_a=$fmnew_name
+        if ! [ "$RESULT" = cmOK ] || [[ -z $__fvm_a || $__fvm_a == */ || ${__fvm_a##*/} == . || ${__fvm_a##*/} == .. ]]; then return 0; fi
+    else
+        fv.fm._pull "$__fvm_an"
+        __fvm_e=${__fvm_or[${__FV_FM_FOC[$__fvm_an]:-0}]-}
+        if [[ -z $__fvm_e ]] || fv.fm._isUp "$__fvm_an" "$__fvm_e"; then return 0; fi
+        if [ "${__fvm_kd[__fvm_e]-}" = d ] || [ "${__fvm_ld[__fvm_e]-}" = 1 ]; then
+            if [ "$1" = view ]; then fv.fm._enter "$__fvm_an" 0; fi
+            return 0
+        elif [ "${__fvm_ld[__fvm_e]-}" = 2 ]; then
+            fv.fm._msg 'Cannot open %s: the link points to nothing' "${__fvm_nm[__fvm_e]}"
+            return 0
+        elif ! [ "${__fvm_kd[__fvm_e]-}" = f ] && ! [ "${__fvm_kd[__fvm_e]-}" = l ]; then return 0; fi
+        __fvm_a=${__fvm_nm[__fvm_e]}
+    fi
+    if [[ $__fvm_a == [-+]* ]]; then __fvm_a=./$__fvm_a; fi
+    if (( __fvm_ok )); then
+        printf -v __fvm_c '%q ' "${__fvm_tw[@]}" "$__fvm_a"
+        fv.fm._exec "$__fvm_an" "$__fvm_c" 0
+        return 0
+    fi
+    if [[ -f ${KBOOL_HOME-}/bin/fvdlg ]]; then __fvm_tw=("${BASH:-bash}" "$KBOOL_HOME/bin/fvdlg")
+    elif type -P -- fvdlg > /dev/null; then __fvm_tw=(fvdlg)
+    else fv.fm._msg '%s' 'Cannot view: no pager ($PAGER, less) and no fvdlg found'; return 0; fi
+    printf -v __fvm_c '%q ' "${__fvm_tw[@]}" --textbox "$__fvm_a" 0 0
+    fv.fm._exec "$__fvm_an" "$__fvm_c" a
 }
 
 # fv.fm._cdw N TEXT — rc 0 when TEXT (blanks around it ignored) is a lone

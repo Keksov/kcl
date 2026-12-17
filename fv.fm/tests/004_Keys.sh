@@ -33,7 +33,7 @@ fm_keys "$TMP/start.keys"
 # grid_of KEY... : FM_GRID of a run with KEY... then F10 (the screen with attributes)
 grid_of() {
     fm_keys "$TMP/g.keys" "$@" f10
-    fm_run HOME=/nonexistent -- --fv-keys "$TMP/g.keys" "$FIX" "$OTHER"
+    fm_run HOME=/nonexistent VISUAL=true PAGER=true -- --fv-keys "$TMP/g.keys" "$FIX" "$OTHER"
 }
 
 kt_test_section "004: Tab"
