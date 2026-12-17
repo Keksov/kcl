@@ -3,7 +3,7 @@
   "project": "kcl/fv.fm + bin/kfm - a two-panel file manager (MC / NC style) in bash on the fv.* units",
   "created": "2026-12-15",
   "updated": "2026-12-17",
-  "status": "stages 0-5 done 2026-12-17; stage 6 committed (CI pending); stage 7 in progress",
+  "status": "stages 0-6 done 2026-12-17; stage 7 committed (CI pending); stage 8 in progress",
   "plan": "PLAN.md",
   "origin": "fv PLAN D4: after v1 the file manager gets its own plan (on tdirectory.getEntriesInfo); fv v1 released in kbool 0.2.0 (2026-12-14)",
   "decisions": {
@@ -117,7 +117,7 @@
       "name": "fv.fm x panel painter (full / brief, header, titles, per-row colours, mini status, sanitized names, caches)",
       "lines": 300,
       "core": true,
-      "status": "committed 2026-12-17 (kcl 66a9391); full CI pending",
+      "status": "committed 2026-12-17 (kcl 66a9391); test fixes for real links and musl; done 2026-12-17, ci 49990953663 green on 16 rows",
       "work": "Opus worker; fv.fm.sh +357 / -35 code lines, test 010_Paint (40)",
       "critic": "round 1: H1 a leading zero-width / combining char left its row undrawn; H2 real-link test rows; M1 mtime -1/-2; M2 survivors; M3 bidi / zero-width / U+F0xx shown as ?; LOWs (title cut by cells, BCAST row, status cost, MC passive panel, MC link colours + stale links, cannot read). Round 2 skipped: fixes follow the critic proposals; 49/52 mutants killed (survivors: 1 equivalent, 1 real dangling links only, 1 defensive guard)"
     },
@@ -126,7 +126,9 @@
       "name": "fv.fm x navigation, key interceptions (C2A map, Ctrl+PgUp, Space), unreadable dirs, drive dialog, mouse",
       "lines": 300,
       "core": false,
-      "status": "planned"
+      "status": "committed 2026-12-17 (kcl 6a19880, kbool 30e1d7d); full CI pending",
+      "work": "Sonnet worker; fv.fm.sh +300 lines incl. comments, tests 011_Nav (26), 012_NavKeys (73), fm_navlib.sh",
+      "critic": "not core: reviewed by the supervisor (real-link expectations checked by hand)"
     },
     {
       "id": "8",
