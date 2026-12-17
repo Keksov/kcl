@@ -110,10 +110,10 @@ if (( __TPATH_IS_WINDOWS )) && DRV=$(cygpath -m "$W" 2>/dev/null) && [[ $DRV == 
     for d in "$DRV/" "$DRV\\" "$DRV//"; do
         tdirectory.entriesBegin "$d" R >/dev/null 2>&1; rc=$? n=${RESULT:-0}
         tdirectory.entriesStat R 0 3 >/dev/null 2>&1; rs=$?
-        got+="[$rc ${n:+n} $R_dir $rs ${#R_kind[@]}]"
+        got+="[$rc ${n:+n} $R_dir $rs $(( ${#R_kind[@]} == (n < 3 ? n : 3) ))]"
         (( n > 0 )) || got+='(empty)'
     done
-    want="[0 n $DRV/ 0 3][0 n $DRV/ 0 3][0 n $DRV/ 0 3]"
+    want="[0 n $DRV/ 0 1][0 n $DRV/ 0 1][0 n $DRV/ 0 1]"
     if [[ $got == "$want" ]]; then kt_test_pass "$DRV/"; else kt_test_fail "got $got want $want"; fi
 else
     kt_test_pass "SKIP: ENV, not a Windows runtime (OSTYPE $OSTYPE)"
