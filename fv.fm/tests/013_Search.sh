@@ -435,7 +435,7 @@ if (( truth )); then
     qwant "a folding folder (real probe): 'AL' finds alpha" alpha 'Search: AL' 0 AL
 else
     KEYS=(ctrl:s); typ AL; qgo "${KEYS[@]}"
-    qwant "a case-sensitive folder (real probe): 'AL' finds nothing" '..' 'Search:' 0 ''
+    qwant "a case-sensitive folder (real probe): 'A' finds Avocado, 'L' nothing after it: the prefix stays 'A'" Avocado 'Search: A' 0 A
 fi
 
 kt_test_section "013: rule 4: a character repaints the old and the new row and the status row"
