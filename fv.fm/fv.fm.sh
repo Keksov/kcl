@@ -130,6 +130,9 @@ kk.lazy --eager --own TFmApp TFmWindow TFilePanel TFmBar TCmdLine TApplication T
 # INC[N]    1 the last read was stopped (incomplete), 2 the folder could
 #           not be listed (fv.fm._load's 0); D[N] its folder;
 # SO        1 while fv.fm._pEvent draws a mini status: its entry row only
+# QN / QP   the quick search (§8.2, "quick search" below): the panel being
+#           searched ('' none) and its prefix; FOLD[N] '' unknown, 1 the folder
+#           of panel N folds case, 0 not (fv.fm._fold; emptied by a read)
 # FOC[N] / TOP[N]  the focused row and the top row (fv.fm._pull / _push
 #           copy them from / to the panel's view; the keys leave them stale
 #           until a model call pulls); __FMFV_drv the drive dialog's rows
@@ -146,10 +149,10 @@ declare -ga __FV_FM_W __FV_FM_P __FMFV_0_name __FMFV_0_kind __FMFV_0_size __FMFV
     __FMFV_1_name __FMFV_1_kind __FMFV_1_size __FMFV_1_mtime __FMFV_1_mode __FMFV_0_ord __FMFV_0_dn __FMFV_0_mk \
     __FMFV_0_fsz __FMFV_0_fdt __FMFV_1_ord __FMFV_1_dn __FMFV_1_mk __FMFV_1_fsz __FMFV_1_fdt __FMFV_0_ld __FMFV_1_ld \
     __FMFV_0_fnm __FMFV_1_fnm __FMFV_drv __FV_FM_H __FV_FM_S
-declare -ga __FV_FM_SORT=(name name) __FV_FM_REV=(0 0) __FV_FM_DF=(1 1) __FV_FM_HID=(1 1) __FV_FM_INC=(0 0) \
+declare -ga __FV_FM_FOLD=('' '') __FV_FM_SORT=(name name) __FV_FM_REV=(0 0) __FV_FM_DF=(1 1) __FV_FM_HID=(1 1) __FV_FM_INC=(0 0) \
     __FV_FM_UP=('' '') __FV_FM_D=('' '') __FV_FM_FOC=(0 0) __FV_FM_TOP=(0 0) __FV_FM_MODE=(full full)
 declare -gA __FMFV_0_marks __FMFV_1_marks __FV_FM_AT
-declare -g __FV_FM_PAD __FV_FM_SO=''
+declare -g __FV_FM_PAD __FV_FM_SO='' __FV_FM_QN='' __FV_FM_QP=''
 printf -v __FV_FM_PAD '%1024s' ''
 __FMFV_0_fnm+=() __FMFV_1_fnm+=() __FMFV_drv+=() __FV_FM_H+=() __FV_FM_S+=() __FV_FM_AT+=()
 __FV_FM_W+=() __FV_FM_P+=() __FMFV_0_name+=() __FMFV_0_kind+=() __FMFV_0_size+=() __FMFV_0_mtime+=() __FMFV_0_mode+=()
@@ -274,9 +277,12 @@ fv.fm._initDesktop() {
 # panel's window would take Tab for its own controls). Ctrl+C: a key
 # (FM-D14) that nothing uses yet — taken here, before the panel's WordStar
 # map makes it PgDn; counted in NCC. Then TApplication's (the key bar's
-# commands, cmQuit, a resize). After the event: the prompt drawn again when
+# commands, cmQuit, a resize). First of all the quick search (fv.fm._qs: Ctrl+S,
+# Alt+key, and every key / press while one runs). After the event: the prompt drawn again when
 # the desktop's current window is not the one it shows (Tab, a click)
 fv.fm._appEvent() {
+    if [[ -n $__FV_FM_QN && ( $FV_EV_WHAT == evKeyDown || $FV_EV_WHAT == evMouseDown ) ]]; then fv.fm._qs "$1"
+    elif [ "$FV_EV_WHAT" = evKeyDown ] && { [ "$FV_EV_KEY" = kbCtrlS ] || [[ $FV_EV_KEY == kbAlt* ]]; }; then fv.fm._qs "$1"; fi
     if [ "$FV_EV_WHAT" = evKeyDown ]; then
         if [ "$FV_EV_KEY" = kbTab ]; then
             if [[ -n $FV_DESKTOP ]]; then fv.views.focusNext "$FV_DESKTOP" 0 || :; fi
@@ -365,7 +371,7 @@ fv.fm._read() {
         __fvm_n=$RESULT
     fi
     __fvm_or=() __fvm_dn=() __fvm_mk=() __fvm_fs=() __fvm_fd=() __fvm_ld=() __fvm_fn=()
-    __FV_FM_INC[$1]=$__fvm_x __FV_FM_UP[$1]='' __FV_FM_D[$1]=$2
+    __FV_FM_INC[$1]=$__fvm_x __FV_FM_UP[$1]='' __FV_FM_D[$1]=$2 __FV_FM_FOLD[$1]=''
     if [[ -z $__fvm_s || $__fvm_s == *[!0-9]* || ${#__fvm_s} -gt 9 ]] || (( 10#$__fvm_s < 1 )); then __fvm_s=2000; fi
     while (( __fvm_f < __fvm_n )); do
         if ! tdirectory.entriesStat "$__fvm_p" "$__fvm_f" "$__fvm_s" >/dev/null 2>&1; then __FV_FM_INC[$1]=1; break; fi
@@ -1081,6 +1087,7 @@ fv.fm._barDraw() {
             __fmr_t[1]+="  ${__FV_FM_PAD:0:7-${#__fvm_s}}$__fvm_s $__fvm_t${__FV_FM_PAD:0:16-${#__fvm_t}}"
         fi
     fi
+    if [ "$__FV_FM_QN" = "$__fvm_n" ]; then fv.fm._cut "Search: $__FV_FM_QP" "$__fvm_w"; __fmr_t[1]=${REPLY#*/}; fi   # (the quick search's prefix, in place of the entry)
     if [ "$__FV_FM_SO" = 1 ]; then fv.views.writeLine 0 1 1 "${__fmr_t[1]}" "${__fmr_a[1]}" || :
     else fv.views.writeLines 0 0 __fmr_t __fmr_a || :; fi
     REPLY=$__fvm_rp
@@ -1120,9 +1127,11 @@ fv.fm._bars() {
 #                 row only focuses)
 #   Ins, Space    on `..`: nothing is marked (Ins moves down, as MC); on any
 #                 other row TListViewer's, for stage 9
-#   Ctrl+S D E X A F G V   taken and dropped: TListViewer maps them to
-#                 cursor keys and marks (stages 8 and 11 give Ctrl+S / Ctrl+X
-#                 a meaning); Ctrl+C is TFmApp's, Ctrl+H is Backspace
+#   Ctrl+D E X A F G V   taken and dropped: TListViewer maps them to
+#                 cursor keys and marks (stage 11 gives Ctrl+X a meaning);
+#                 Ctrl+C is TFmApp's, Ctrl+H is Backspace. Ctrl+S is the
+#                 quick search (stage 8, "quick search" below), taken by
+#                 TFmApp.HandleEvent before it gets here
 
 # fv.fm._msg FORMAT PARAM... — an error message box (one OK button, FV's
 # message box) 64 cells wide, the whole desktop where it is narrower: a path
@@ -1230,7 +1239,7 @@ fv.fm._swap() {
     fv.fm._pull 0
     fv.fm._pull 1
     for __fvm_s in name kind size mtime mode ld ord dn mk fsz fdt fnm marks; do fv.fm._xchg "__FMFV_0_$__fvm_s" "__FMFV_1_$__fvm_s"; done
-    for __fvm_s in SORT REV DF HID INC UP D FOC TOP MODE; do
+    for __fvm_s in SORT REV DF HID INC UP D FOC TOP MODE FOLD; do
         __fvm_a="__FV_FM_$__fvm_s[0]" __fvm_b="__FV_FM_$__fvm_s[1]" __fvm_t=${!__fvm_a-}
         printf -v "$__fvm_a" '%s' "${!__fvm_b-}"
         printf -v "$__fvm_b" '%s' "$__fvm_t"
@@ -1295,7 +1304,7 @@ fv.fm._pAct() {
             kbAltPeriod) __fvm_a=dot ;;
             kbAltF1) __fvm_a=drive0 ;;
             kbAltF2) __fvm_a=drive1 ;;
-            kbCtrl[SDEXAFGV]) __fvm_a=drop ;;
+            kbCtrl[DEXAFGV]) __fvm_a=drop ;;
             kbIns) __fvm_a=ins ;;
             kbChar) if [ "$FV_EV_CHAR" = ' ' ]; then __fvm_a=space; fi ;;
         esac
@@ -1346,10 +1355,122 @@ fv.fm._pEvent() {
     fv.fm._pAct "$1" || __fvm_a=$?
     if (( __fvm_a == 1 )); then fv.views._lvEvent "$@"; fi
     if (( __fvm_a != 0 )) && [[ -n ${__FV_VW_LIVE[$1]-} ]] && ! [ "${__fvm_d[Focused]:-0}" = "$__fvm_f" ]; then
-        __fvm_f=${__FV_FM_S[${__fvm_d[Num]:-0}]-}
-        if [[ -n $__fvm_f && -n ${__FV_VW_LIVE[$__fvm_f]-} ]]; then __FV_FM_SO=1; fv.views.drawView "$__fvm_f" || :; __FV_FM_SO=''; fi
+        fv.fm._qsBar "${__fvm_d[Num]:-0}"
     fi
     return 0
+}
+
+# ---- quick search (stage 8, PLAN §8.2) -----------------------------------------------------
+# Ctrl+S, or Alt+<a typable character> (Alt+X quits and Alt+. toggles the dot
+# names: neither starts it; a later stage's Alt key is excluded in fv.fm._qs
+# the same way), starts it in the active panel (QN = its number, QP = the prefix, ''):
+# the mini status's entry row shows `Search: PREFIX` in place of the focused
+# entry (fv.fm._barDraw), and the keys go here first — TFmApp.HandleEvent
+# calls fv.fm._qs before anything else, so the F-keys, Tab and the other
+# panel's keys see a search that already ended. While it runs, a typable
+# character (kbChar: printable ASCII, a space, UTF-8; or an Alt key's) extends
+# the prefix — nothing else gets it: stage 11's command line must not take
+# typed characters while QN is set. The focus goes to the FIRST row in display
+# order whose name starts with the prefix (not `..`), bytes compared, folded
+# to lower case when the folder folds case (fv.fm._fold); a prefix no row
+# matches is not taken (the focus and the prefix stay: MC beeps). Backspace
+# shortens it (the first match for the shorter prefix; an empty prefix leaves
+# the focus), Ctrl+S goes to the next match after the focus (wrapping), Esc
+# ends it (focus stays). Any other key, and a mouse click, ends it and then
+# does what it does (Enter enters, Down moves, F5 acts, Tab switches). Moves
+# go through the list's FocusItem: rule 4 (the old and the new row, the
+# page only when the match is off it), then the status row
+
+# fv.fm._fold N — FOLD[N] decided once per read: the first listed name that
+# has letters (its upper case form, or its lower case one) is
+# probed in the folder: that form is listed too -> two names differ only by
+# case, the folder does not fold; else `[[ -e FOLDER/FORM ]]` says (a stat, no
+# fork). An incomplete read, a folder without such a name: 0
+fv.fm._fold() {
+    if [[ -n ${__FV_FM_FOLD[$1]-} ]]; then return 0; fi
+    local -n __fvm_nm=__FMFV_${1}_name
+    local __fvm_i __fvm_j __fvm_x __fvm_c __fvm_d=${__FV_FM_D[$1]-}
+    __FV_FM_FOLD[$1]=0
+    if ! [ "${__FV_FM_INC[$1]-}" = 0 ]; then return 0; fi
+    for __fvm_i in "${!__fvm_nm[@]}"; do
+        __fvm_x=${__fvm_nm[__fvm_i]} __fvm_c=${__fvm_nm[__fvm_i]^^}
+        if [ "$__fvm_c" = "$__fvm_x" ]; then __fvm_c=${__fvm_x,,}; fi
+        if [ "$__fvm_c" = "$__fvm_x" ]; then continue; fi
+        for __fvm_j in "${__fvm_nm[@]}"; do if [ "$__fvm_j" = "$__fvm_c" ]; then return 0; fi; done
+        if [[ -e ${__fvm_d%/}/$__fvm_c ]]; then __FV_FM_FOLD[$1]=1; fi
+        return 0
+    done
+}
+
+# fv.fm._qsFind N PREFIX FROM WRAP — RESULT = the first display row of panel
+# N at or after FROM (WRAP 1: then from the top up to FROM) whose name starts
+# with PREFIX (`[ = ]` on the cut name: no pattern, no nocasematch; lower
+# case on both sides when FOLD[N]); -1 and rc 1 for none. `..` never matches
+fv.fm._qsFind() {
+    local -n __fvm_dn=__FMFV_${1}_dn __fvm_or=__FMFV_${1}_ord
+    local __fvm_p=$2 __fvm_l=${#2} __fvm_m=${#__fvm_dn[@]} __fvm_k __fvm_i __fvm_s __fvm_e=$(( $3 < 0 ? 0 : $3 ))
+    if [ "${__FV_FM_FOLD[$1]-}" = 1 ]; then __fvm_p=${__fvm_p,,}; fi
+    for (( __fvm_i = 0; __fvm_i < (${4:-0} ? __fvm_m : __fvm_m - __fvm_e); __fvm_i++ )); do
+        __fvm_k=$(( (__fvm_e + __fvm_i) % __fvm_m )) __fvm_s=${__fvm_dn[__fvm_k]:0:__fvm_l}
+        if [ "${__FV_FM_FOLD[$1]-}" = 1 ]; then __fvm_s=${__fvm_s,,}; fi
+        if [ "$__fvm_s" = "$__fvm_p" ] && ! fv.fm._isUp "$1" "${__fvm_or[__fvm_k]}"; then RESULT=$__fvm_k; return 0; fi
+    done
+    RESULT=-1
+    return 1
+}
+
+# fv.fm._qsBar N — panel N's mini status entry row drawn (SO: that row only)
+fv.fm._qsBar() {
+    local __fvm_v=${__FV_FM_S[$1]-}
+    if [[ -n $__fvm_v && -n ${__FV_VW_LIVE[$__fvm_v]-} ]]; then __FV_FM_SO=1; fv.views.drawView "$__fvm_v" || :; __FV_FM_SO=''; fi
+}
+
+# fv.fm._qs APP — TFmApp.HandleEvent's quick search step (the table above):
+# a key or a mouse press, with QN set or Ctrl+S / an Alt key; a taken key is
+# cleared, an ending one is left to the application
+fv.fm._qs() {
+    local __fvm_k=${FV_EV_KEY-} __fvm_c=${FV_EV_CHAR-} __fvm_n=${__FV_FM_QN-} __fvm_p=${__FV_FM_QP-} __fvm_u='' __fvm_a='' __fvm_t=0 __fvm_r=-1 __fvm_s=0 __fvm_v __fvm_o
+    if [[ -n ${FV_DESKTOP-} && -n ${__FV_VW_LIVE[$FV_DESKTOP]-} ]]; then
+        local -n __fvm_g=${FV_DESKTOP}_data
+        if [[ -n ${__FV_FM_W[0]-} && ${__fvm_g[Current]-} == "${__FV_FM_W[0]}" ]]; then __fvm_u=0
+        elif [[ -n ${__FV_FM_W[1]-} && ${__fvm_g[Current]-} == "${__FV_FM_W[1]}" ]]; then __fvm_u=1; fi
+    fi
+    if [[ $__fvm_c == ? ]]; then
+        if [ "$__fvm_k" = kbChar ]; then __fvm_t=1
+        elif [[ $__fvm_k == kbAlt* ]] && ! [ "$__fvm_k" = kbAltX ] && ! [ "$__fvm_k" = kbAltPeriod ]; then __fvm_t=2; fi
+    fi
+    if [ "$FV_EV_WHAT" = evMouseDown ] || { [[ -n $__fvm_n ]] && ! [ "$__fvm_u" = "$__fvm_n" ]; }; then __fvm_a=end
+    elif [[ -n $__fvm_n ]]; then
+        if [ "$__fvm_k" = kbCtrlS ]; then __fvm_a=next
+        elif [ "$__fvm_k" = kbBack ]; then __fvm_a=back
+        elif [ "$__fvm_k" = kbEsc ]; then __fvm_a=esc
+        elif (( __fvm_t )); then __fvm_a=add
+        else __fvm_a=end; fi
+    elif [[ -n $__fvm_u ]]; then
+        if [ "$__fvm_k" = kbCtrlS ]; then __fvm_a=start
+        elif (( __fvm_t == 2 )); then __fvm_a=add; fi
+    fi
+    if [[ -z $__fvm_a ]]; then return 0; fi
+    if [ "$__fvm_a" = end ] || [ "$__fvm_a" = esc ]; then
+        __FV_FM_QN='' __FV_FM_QP=''
+        if [[ -n $__fvm_n ]]; then fv.fm._qsBar "$__fvm_n"; fi
+        if [ "$__fvm_a" = esc ]; then fv.views.clearEvent "$1"; fi
+        return 0
+    fi
+    fv.views.clearEvent "$1"
+    if [[ -z $__fvm_n ]]; then __fvm_n=$__fvm_u __FV_FM_QN=$__fvm_u __FV_FM_QP='' __fvm_p='' __fvm_s=1; fv.fm._fold "$__fvm_n"; fi
+    __fvm_v=${__FV_FM_P[$__fvm_n]-}
+    if [[ -z $__fvm_v || -z ${__FV_VW_LIVE[$__fvm_v]-} ]]; then return 0; fi
+    local -n __fvm_d=${__fvm_v}_data
+    __fvm_o=${__fvm_d[Focused]:-0}
+    case $__fvm_a in
+        add) if fv.fm._qsFind "$__fvm_n" "$__fvm_p$__fvm_c" 0; then __fvm_r=$RESULT __FV_FM_QP=$__fvm_p$__fvm_c; fi ;;
+        back) __FV_FM_QP=${__fvm_p%?}
+            if [[ -n $__FV_FM_QP ]] && fv.fm._qsFind "$__fvm_n" "$__FV_FM_QP" 0; then __fvm_r=$RESULT; fi ;;
+        next) if [[ -n $__fvm_p ]] && fv.fm._qsFind "$__fvm_n" "$__fvm_p" "$(( __fvm_o + 1 ))" 1; then __fvm_r=$RESULT; fi ;;
+    esac
+    if (( __fvm_r >= 0 && __fvm_r != __fvm_o )); then fv.views.listFocusItem "$__fvm_v" "$__fvm_r" || :; fi
+    if (( __fvm_s )) || ! [ "$__FV_FM_QP" = "$__fvm_p" ]; then fv.fm._qsBar "$__fvm_n"; fi
 }
 
 # TFmWindow.GetPalette / TFilePanel.GetPalette, TFmBar.GetPalette (funcs)
@@ -1577,7 +1698,7 @@ fv.fm._main() {
     # application's constructor below; a readonly one is left alone)
     [[ ${FV_VIDEO_CTRLC[@]@a} == *r* ]] || local FV_VIDEO_CTRLC=key
     if [[ -z ${__FV_VW_IMPL[TFmApp.HandleEvent]-} || -z ${__FV_VW_IMPL[TCmdLine.Draw]-} || -z ${__FV_VW_IMPL[TFmBar.Draw]-} ]]; then fv.fm._register; fi
-    __FV_FM_NCC=0 __FV_FM_ACT='' __FV_FM_CMD=''
+    __FV_FM_NCC=0 __FV_FM_ACT='' __FV_FM_CMD='' __FV_FM_QN='' __FV_FM_QP=''
     if fv.views._newReserved '' fmapp TFmApp; then
         __FV_FM_APP=$RESULT
         fv.fm._colors

@@ -3,8 +3,8 @@
 > Work in progress. The plan, its decisions and its stages:
 > [docs/dev/fm/PLAN.md](../docs/dev/fm/PLAN.md) (the ledger
 > `docs/dev/fm/fm_ledger.json`). What follows is what exists now (stage 2,
-> the skeleton, stage 4, the panel model, stage 6, the panel painter, and
-> stage 7, navigation);
+> the skeleton, stage 4, the panel model, stage 6, the panel painter, stage 7,
+> navigation, and stage 8, the quick search);
 > nothing here copies, moves or deletes a file yet.
 
 ```bash
@@ -46,7 +46,8 @@ bin/kfm --help          # usage (no load); --version the same
 | Alt+. | show / hide the dot names of the active panel |
 | Alt+F1 / Alt+F2 | the left / right panel's drive list (Windows runtimes only: Git-bash, MSYS2, Cygwin; Enter loads the drive's root, Esc or Cancel nothing) |
 | Ins, Space on `..` | nothing marked (Ins still moves down); on any other row the list's own toggle (stage 9 will make the marks real) |
-| Ctrl+S D E X A F G V | dropped (the WordStar keys of the list view); kfm's keys do not include them |
+| Ctrl+S, Alt+character | the quick search ("Quick search (stage 8)" below) |
+| Ctrl+D E X A F G V | dropped (the WordStar keys of the list view); kfm's keys do not include them |
 | a click | the row under it is focused; a click on the other panel makes it active and focuses the row |
 | a double click | Enter on the row under it (nothing below the last row); no mark toggled |
 | the wheel | scrolls the page, not the focus |
@@ -75,6 +76,44 @@ bin/kfm --help          # usage (no load); --version the same
   `cd /` and the command line cover it).
 * A listing is read with tdirectory's `stat` per slice, so a folder read
   needs `stat` on `PATH`; everything else on these keys is fork-free.
+
+### Quick search (stage 8)
+
+Ctrl+S, or Alt plus a typable character (a letter, a digit, punctuation,
+Space; the character itself is the first one of the prefix, `Alt+A` is `A`),
+starts it in the active panel. Alt+X (quit) and Alt+. (dot names) do not
+start it. While it runs the mini status's entry row shows `Search: PREFIX` in
+place of the focused entry (the other panel's status is its own) and the keys
+go to the search first.
+
+| Key while searching | Does |
+|---|---|
+| a printable character (ASCII, a space, UTF-8, or an Alt key's) | extends the prefix; the focus goes to the first row in display order whose name starts with it |
+| Backspace, Ctrl+H | shortens it; the focus goes to the first match of the shorter prefix (from the top); an empty prefix leaves the focus where it is, the search stays on |
+| Ctrl+S | the next match after the focus, wrapping to the first; nothing for an empty prefix |
+| Esc | ends it, the focus stays |
+| Enter | ends it and does Enter on the focused row (a folder: in) |
+| Up Down PgUp PgDn Home End, Tab, an F key, Ctrl+C, Ctrl+R and any other key, a mouse press (click) | ends it, then does what it always does |
+
+* The compare is by bytes and literal (no glob, no pattern: `*`, `?`, `[`, a
+  leading `-` or space are characters), against the names as displayed in the
+  panel's order (dirs first, a reversed sort, ...). `..` never matches. A
+  character after which no row matches is not taken: the prefix and the focus
+  stay (MC beeps).
+* **Case**: when the panel's folder folds case (Windows file systems, macOS'
+  default) the compare is case-insensitive, by lower-casing both sides in the
+  locale. The panel decides this once per read (`fv.fm._fold`, no fork): the
+  first listed name that has letters (not `..`) is changed to its upper-case
+  form (its lower-case form if it was upper already);
+  if that form is itself listed, the folder tells two names apart
+  that differ only by case and does not fold; else `[[ -e FOLDER/FORM ]]`
+  answers. A folder without such a name, or an incomplete read (Esc while it
+  was read), does not fold. A read forgets the answer; Ctrl+U moves it with
+  the folder.
+* A move repaints the old and the new focus row and the status row (rule 4),
+  the page only when the match is off it; no search key forks.
+* The search is on while `__FV_FM_QN` is set (the panel's number): stage 11's
+  command line must not take typed characters then.
 
 How Ctrl+C is a key: kfm sets fv.video's option `FV_VIDEO_CTRLC=key` for its
 start, so the terminal's interrupt character is undefined while kfm runs (the
