@@ -3,7 +3,7 @@
   "project": "kcl/fv.fm + bin/kfm - a two-panel file manager (MC / NC style) in bash on the fv.* units",
   "created": "2026-12-15",
   "updated": "2026-12-17",
-  "status": "stages 0-9 done 2026-12-17 (M1); stage 10 in critic fixes",
+  "status": "stages 0-10 done 2026-12-17 (M1); stage 11 in progress",
   "plan": "PLAN.md",
   "origin": "fv PLAN D4: after v1 the file manager gets its own plan (on tdirectory.getEntriesInfo); fv v1 released in kbool 0.2.0 (2026-12-14)",
   "decisions": {
@@ -153,7 +153,9 @@
       "name": "fv.app x DosShell (dosShell [CMD], Ctrl+O main-screen view, trap : INT around the child, wait by pid, pty tests)",
       "lines": 220,
       "core": true,
-      "status": "planned"
+      "status": "committed 2026-12-17 (kcl 33e133a, kbool b2a818a); done 2026-12-17, ci 50067301718 green on 16 rows (018 pty incl. BSD script on macOS / FreeBSD)",
+      "work": "Opus worker; fv.app.sh +170, fv.video.sh +18 (__FV_VI_HOLD, _intrap), fv.fm.sh +4, fvv_pty.sh BSD mode; tests fv.app 017 (24), 018 (13 pty), fv.fm 015",
+      "critic": "round 1: H1 a typed Ctrl+C in the re-init window (~0.2 s on Cygwin) killed kfm in key mode -> INT ignored around the terminal switch, : while the child runs, fv.video HOLD; M1 key mode untested across a shell-out; M2 018 skipped BSD rows; M3 child stdio from the terminal; L1-L8 (first stty save kept, subshell traps, -C DIR with CDPATH / -, pending events kept in the view, MC-like view: mouse off + cursor, event mode, cmResizeApp through HandleEvent, RESULT). L6 partly: FM-O4. Round 2 skipped: every finding pinned by a test, all mutants killed"
     },
     {
       "id": "11",
@@ -354,6 +356,7 @@
   "open_items": [
     "FM-O1 Windows console runtimes without a pty (conhost / WT native console): does a typed Ctrl+C still raise SIGINT with intr undef? VM probe before stage L",
     "FM-O2 fv.serve README claim that Cygwin ptys send SIGINT whatever the settings is contradicted for intr undef: re-probe / reword fv.serve",
-    "FM-O3 stage 11: TCmdLine as a TInputLine needs its own GetPalette (app entries 16-23 are now kfm panel colours; THistory 22 / 23 likewise)"
+    "FM-O3 stage 11: TCmdLine as a TInputLine needs its own GetPalette (app entries 16-23 are now kfm panel colours; THistory 22 / 23 likewise)",
+    "FM-O4 fv.drivers keeps no record of its event mode: after dosShell / showMainScreen an application that ran initEvents any gets plain initEvents back (kfm does not use any); a 3-line mode record in fv.drivers"
   ]
 }

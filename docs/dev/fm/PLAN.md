@@ -577,6 +577,20 @@ the next if gone), marks kept for names that still exist. No polling in v1 (Q12)
    the main screen and back on any key — two escape sequences, no process.
 5. Both panels are refreshed.
 
+**As built (stage 10, 2026-12-17; fv.app README "DosShell and the main-screen view").**
+`fv.app.dosShell [-C DIR] [--] [CMD]` (`TApplication.DosShell`, `cmDosShell`); the child's status in
+`FV_APP_SHELL_RC`; rc 0 ran, 1 the terminal could not come back, 2 refused. The child runs in the
+foreground (no wait by pid); with the TUI live its fds 0 / 1 / 2 that are not a tty come from the
+terminal. INT is ignored (`''`) from before `doneVideo` until `initVideo`'s raw `stty` is back
+(fv.video `__FV_VI_HOLD`, `_intrap`) and is `:` only while the child runs — stage 10 critic H1: a
+typed Ctrl+C in the ~0.2 s re-init window killed kfm. Only INT: bash ignores SIGQUIT itself. The
+first `stty -g` save is kept across re-inits (a child's `stty -echo` never reaches the next child or
+the exit). A size change meanwhile goes through the application's HandleEvent as `cmResizeApp`. The
+main-screen view (`fv.app.showMainScreen`, Ctrl+O): the mouse off and the cursor shown (as MC), only a
+key ends it, pending events kept. Limit FM-O4: fv.drivers keeps no record of `initEvents any`. Pty
+tests: fv.app 018, also on BSD `script(1)` (macOS, FreeBSD; `stty` compared without `pendin` on
+Darwin).
+
 Cost: `initVideo` + `doneVideo` ~0.2 + ~0.14 s with the reader on MSYS2 / Cygwin; `fm.shellout`
 measures it.
 
