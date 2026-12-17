@@ -3,7 +3,7 @@
   "project": "kcl/fv.fm + bin/kfm - a two-panel file manager (MC / NC style) in bash on the fv.* units",
   "created": "2026-12-15",
   "updated": "2026-12-17",
-  "status": "stages 0-7 done 2026-12-17; stage 8 in progress",
+  "status": "stages 0-8 done 2026-12-17; stage 9 in progress",
   "plan": "PLAN.md",
   "origin": "fv PLAN D4: after v1 the file manager gets its own plan (on tdirectory.getEntriesInfo); fv v1 released in kbool 0.2.0 (2026-12-14)",
   "decisions": {
@@ -135,7 +135,9 @@
       "name": "fv.fm x quick search",
       "lines": 150,
       "core": false,
-      "status": "planned"
+      "status": "committed 2026-12-17 (kcl e959edb, kbool 4d8e829); 013 case-sensitive real-probe expectation fixed (kcl f6c421d); done 2026-12-17, ci 50029980138 green on 16 rows",
+      "work": "Sonnet worker; quick search in TFmApp.HandleEvent (Ctrl+S, Alt+char), per-panel FOLD probe, test 013_Search",
+      "critic": "not core: reviewed by the supervisor"
     },
     {
       "id": "9",
