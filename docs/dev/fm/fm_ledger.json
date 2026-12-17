@@ -3,7 +3,7 @@
   "project": "kcl/fv.fm + bin/kfm - a two-panel file manager (MC / NC style) in bash on the fv.* units",
   "created": "2026-12-15",
   "updated": "2026-12-17",
-  "status": "stages 0-6 committed 2026-12-17 (3-6 await a green full CI); next: stage 7 (navigation)",
+  "status": "stages 0-5 done 2026-12-17; stage 6 committed (CI pending); stage 7 in progress",
   "plan": "PLAN.md",
   "origin": "fv PLAN D4: after v1 the file manager gets its own plan (on tdirectory.getEntriesInfo); fv v1 released in kbool 0.2.0 (2026-12-14)",
   "decisions": {
@@ -90,7 +90,7 @@
       "name": "fv.fm tests x fm_testlib.sh (fixture builder, manifest, jail assertion, slow-cp shim, mutant harness)",
       "lines": 250,
       "core": false,
-      "status": "committed 2026-12-17 (kcl 6104e4a + BSD fixes 26be1dc, odd-name create fix; kbool 8b608a1); full CI pending",
+      "status": "committed 2026-12-17 (kcl 6104e4a + BSD fixes 26be1dc, odd-name create fix; kbool 8b608a1); done 2026-12-17, ci 49976683802 green on 16 rows",
       "work": "Sonnet worker; fm_testlib.sh fmt_* helpers (+346), 007_TestLib (15 tests), mutants.sh; supervisor fixes: shim -t order, cksum escape fallback, EPOCHREALTIME comma",
       "critic": "not core: reviewed by the supervisor"
     },
@@ -99,7 +99,7 @@
       "name": "fv.fm x panel model (chunked read, .., byte order under local LC_ALL=C GLOBSORT=, sort with key checks / sort -z, dirs first, hidden filter, marks by name + display mirror, focus by name, refresh)",
       "lines": 300,
       "core": true,
-      "status": "committed 2026-12-17 (kcl 1e91a09, kbool 176f3e4); full CI pending",
+      "status": "committed 2026-12-17 (kcl 1e91a09, kbool 176f3e4); done 2026-12-17, ci 49976683802 green on 16 rows",
       "work": "Opus worker; fv.fm.sh +300 code lines, tests 008 / 009; tdirectory: C:/ stays a drive root (+6)",
       "critic": "round 1: M1 drive roots empty, M2 display arrays stale during POLL, M3 unlistable = rc 1 panel untouched, M4 ext sort quadratic; deviation 5 changed (links to folders count in dirs first); LOWs + survivors. Round 2 skipped: the supervisor reviewed _read and the tdirectory change; the critic mutants were rerun by the worker (65/72 killed, survivors: 3 _pull/_push for stage 7, 1 needs real links)"
     },
@@ -108,7 +108,7 @@
       "name": "fv.views x TListViewer Painter field (_lvDraw / _lvRows use it; rule 4 kept for custom rows)",
       "lines": 120,
       "core": true,
-      "status": "committed 2026-12-17 (kcl 025ea9f, kbool 30323fd); full CI pending",
+      "status": "committed 2026-12-17 (kcl 025ea9f, kbool 30323fd); done 2026-12-17, ci 49976683802 green on 16 rows",
       "work": "Sonnet worker; fv.views +36 code lines (_lvPaint), test 030_Painter (7)",
       "critic": "skipped: 36-line diff reviewed by the supervisor (cursor formula checked against _lvDrawX)"
     },
