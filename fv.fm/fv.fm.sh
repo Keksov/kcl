@@ -64,6 +64,13 @@ kk.unit fv.fm || return $__kk_unit_rc
 # last); 130 / 129 / 143 SIGINT / SIGHUP / SIGTERM (fv.video's, the terminal
 # restored).
 #
+# Navigation (stage 7, "navigation" below): TFilePanel.HandleEvent takes
+# the panel's own keys before TListViewer's (§8.1: Enter, Ctrl+PgUp / PgDn,
+# Ctrl+R, Ctrl+U, Alt+., Alt+F1 / F2 on the Windows runtimes, a double click;
+# the WordStar maps and Ins / Space on `..` refused); a folder that cannot be
+# read is a message box and the panel stays; a window title and the prompt
+# follow the folder (fv.fm._push).
+#
 # Conventions (as the other fv units): locals `__fvm_*`, globals `__FV_FM_*`,
 # the panels' arrays `__FMFV_<N>_*` (fv.views refuses List names that start
 # with _fv / __fv); the views by reserved names (fv.views._newReserved:
@@ -75,10 +82,11 @@ kk.unit fv.fm || return $__kk_unit_rc
 # and options compared with `[ "$a" = "$b" ]` (nocasematch). Friend uses (the
 # same framework): fv.views' __FV_VW_IMPL (the elision table: TFmApp's and
 # TCmdLine's bodies are registered there, as fv.dlg's and fv.serve's),
-# __FV_VW_LIVE, __FV_VW_EOF, _newReserved, _virt; fv.app's _appEvent;
+# __FV_VW_LIVE, __FV_VW_EOF, __FV_VW_AX / __FV_VW_AY (a double click's cell),
+# _newReserved, _virt, _lvEvent; fv.app's _appEvent;
 # fv.video's _gu (the locale scope of the entry point).
 
-kk.uses kklass_pascal fv.app tdirectory || return
+kk.uses kklass_pascal fv.app fv.msgbox tdirectory || return
 # lazy image: in kfm's own image (`kk.image fv.fm`) the classes every start
 # loads (kklass LAZY_PLAN §7.9, option (c))
 kk.lazy --eager --own TFmApp TFmWindow TFilePanel TFmBar TCmdLine TApplication TDesktop TBackground TWindow TFrame TListViewer TStatusLine || return
@@ -123,7 +131,8 @@ kk.lazy --eager --own TFmApp TFmWindow TFilePanel TFmBar TCmdLine TApplication T
 #           not be listed (fv.fm._load's 0); D[N] its folder;
 # SO        1 while fv.fm._pEvent draws a mini status: its entry row only
 # FOC[N] / TOP[N]  the focused row and the top row (fv.fm._pull / _push
-#           copy them from / to the panel's view)
+#           copy them from / to the panel's view; the keys leave them stale
+#           until a model call pulls); __FMFV_drv the drive dialog's rows
 # Knobs: SLICE the entries one entriesStat reads (2000); SZT the entry
 # count above which a size / mtime sort is one `sort -z` (§5.3: 20000; 40000
 # on the Windows runtimes, where a fork costs more; tests lower it); POLL
@@ -136,13 +145,13 @@ if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __FV_FM_SZT=40000; fi
 declare -ga __FV_FM_W __FV_FM_P __FMFV_0_name __FMFV_0_kind __FMFV_0_size __FMFV_0_mtime __FMFV_0_mode \
     __FMFV_1_name __FMFV_1_kind __FMFV_1_size __FMFV_1_mtime __FMFV_1_mode __FMFV_0_ord __FMFV_0_dn __FMFV_0_mk \
     __FMFV_0_fsz __FMFV_0_fdt __FMFV_1_ord __FMFV_1_dn __FMFV_1_mk __FMFV_1_fsz __FMFV_1_fdt __FMFV_0_ld __FMFV_1_ld \
-    __FMFV_0_fnm __FMFV_1_fnm __FV_FM_H __FV_FM_S
+    __FMFV_0_fnm __FMFV_1_fnm __FMFV_drv __FV_FM_H __FV_FM_S
 declare -ga __FV_FM_SORT=(name name) __FV_FM_REV=(0 0) __FV_FM_DF=(1 1) __FV_FM_HID=(1 1) __FV_FM_INC=(0 0) \
     __FV_FM_UP=('' '') __FV_FM_D=('' '') __FV_FM_FOC=(0 0) __FV_FM_TOP=(0 0) __FV_FM_MODE=(full full)
 declare -gA __FMFV_0_marks __FMFV_1_marks __FV_FM_AT
 declare -g __FV_FM_PAD __FV_FM_SO=''
 printf -v __FV_FM_PAD '%1024s' ''
-__FMFV_0_fnm+=() __FMFV_1_fnm+=() __FV_FM_H+=() __FV_FM_S+=() __FV_FM_AT+=()
+__FMFV_0_fnm+=() __FMFV_1_fnm+=() __FMFV_drv+=() __FV_FM_H+=() __FV_FM_S+=() __FV_FM_AT+=()
 __FV_FM_W+=() __FV_FM_P+=() __FMFV_0_name+=() __FMFV_0_kind+=() __FMFV_0_size+=() __FMFV_0_mtime+=() __FMFV_0_mode+=()
 __FMFV_1_name+=() __FMFV_1_kind+=() __FMFV_1_size+=() __FMFV_1_mtime+=() __FMFV_1_mode+=() __FMFV_0_marks+=() __FMFV_1_marks+=()
 __FMFV_0_ord+=() __FMFV_0_dn+=() __FMFV_0_mk+=() __FMFV_0_fsz+=() __FMFV_0_fdt+=()
@@ -655,18 +664,34 @@ fv.fm._focus() {
     fv.fm._push "$1"
 }
 
-# fv.fm._load N DIR [0] — panel N on DIR, fresh: fv.fm._read (0: DIR not
-# listed, `..` only), then no marks, the focus on row 0, fv.fm._view,
-# fv.fm._push. RESULT = the entries. rc 1, the panel as it was: DIR cannot
-# be listed (fv.fm._read's rc 1)
+# fv.fm._load N DIR [0 [NAME]] — panel N on DIR, fresh: fv.fm._read (0: DIR
+# not listed, `..` only), then no marks, the focus on row 0 (on NAME's row
+# when NAME is given and shown, the page centred on it: fv.fm._center),
+# fv.fm._view, fv.fm._push. RESULT = the entries. rc 1, the panel as it was:
+# DIR cannot be listed (fv.fm._read's rc 1)
 fv.fm._load() {
     local -n __fvm_ma=__FMFV_${1}_marks
     local __fvm_c
     fv.fm._read "$1" "$2" "${3-}" || return 1
     __fvm_c=$RESULT __fvm_ma=() __FV_FM_FOC[$1]=0 __FV_FM_TOP[$1]=0
-    fv.fm._view "$1" ''
+    fv.fm._view "$1" "${4-}"
+    if [[ -n ${4-} ]]; then fv.fm._center "$1"; fi
     fv.fm._push "$1"
     RESULT=$__fvm_c
+}
+
+# fv.fm._center N — TOP[N] so that the focused row (FOC[N]) shows in the
+# middle of the page, the page full when the list allows (brief mode: its
+# column first); nothing without a live view. fv.fm._push then keeps it
+fv.fm._center() {
+    local __fvm_v=${__FV_FM_P[$1]-} __fvm_f=${__FV_FM_FOC[$1]:-0} __fvm_h __fvm_t
+    if [[ -z $__fvm_v || -z ${__FV_VW_LIVE[$__fvm_v]-} ]]; then return 0; fi
+    local -n __fvm_d=${__fvm_v}_data
+    __fvm_h=${__fvm_d[SizeY]:-1}
+    if (( __fvm_h < 1 )); then __fvm_h=1; fi
+    if [ "${__FV_FM_MODE[$1]-}" = brief ]; then __fvm_t=$(( __fvm_f - __fvm_f % __fvm_h ))
+    else __fvm_t=$(( __fvm_f - __fvm_h / 2 )); fi   # (fv.fm._push clamps the page to the list's end)
+    __FV_FM_TOP[$1]=$(( __fvm_t < 0 ? 0 : __fvm_t ))
 }
 
 # fv.fm._refresh N — panel N's folder read again (§6.9): the focus stays on
@@ -716,7 +741,9 @@ fv.fm._set() {
 # Marks _mk), sets NumCols by MODE[N] (full 1, brief 2), moves the top row
 # so that the focused row shows (TListViewer.FocusItem's rule), sets the
 # range (fv.views.listSetRange: clamped, drawn) and draws the column titles
-# and the mini status (fv.fm._bars). RESULT kept
+# and the mini status (fv.fm._bars). The window's title and the panel's Dir
+# follow D[N] (a changed title: the frame and the command line's prompt drawn
+# again). RESULT kept
 fv.fm._pull() {
     local __fvm_v=${__FV_FM_P[$1]-}
     if [[ -z $__fvm_v || -z ${__FV_VW_LIVE[$__fvm_v]-} ]]; then return 0; fi
@@ -734,10 +761,22 @@ fv.fm._push() {
     elif (( __fvm_f >= __fvm_t + __fvm_h * __fvm_c )); then
         __fvm_t=$(( __fvm_c == 1 ? __fvm_f - __fvm_h + 1 : __fvm_f - __fvm_f % __fvm_h - __fvm_h * (__fvm_c - 1) ))
     fi
+    if (( __fvm_t > ${#__fvm_or[@]} - __fvm_h * __fvm_c )); then   # a list that fits has no top row scrolled off
+        if (( __fvm_c == 1 )); then __fvm_t=$(( ${#__fvm_or[@]} - __fvm_h )); elif (( ${#__fvm_or[@]} <= __fvm_h * __fvm_c )); then __fvm_t=0; fi
+    fi
     __fvm_d[List]=__FMFV_${1}_dn __fvm_d[Marks]=__FMFV_${1}_mk __fvm_d[NumCols]=$__fvm_c
     __fvm_d[Focused]=$__fvm_f __fvm_d[TopItem]=$(( __fvm_t < 0 ? 0 : __fvm_t ))
     fv.views.listSetRange "$__fvm_v" "${#__fvm_or[@]}" || :
     fv.fm._bars "$1"
+    __fvm_h=${__FV_FM_W[$1]-}
+    if [[ -n $__fvm_h && -n ${__FV_VW_LIVE[$__fvm_h]-} ]]; then
+        local -n __fvm_w=${__fvm_h}_data
+        if ! [ "${__fvm_w[Title]-}" = "${__FV_FM_D[$1]-}" ]; then
+            __fvm_w[Title]=${__FV_FM_D[$1]-} __fvm_d[Dir]=${__FV_FM_D[$1]-}
+            if [[ -n ${__fvm_w[Frame]-} && -n ${__FV_VW_LIVE[${__fvm_w[Frame]}]-} ]]; then fv.views.drawView "${__fvm_w[Frame]}" || :; fi
+            if [[ -n $__FV_FM_CMD && -n ${__FV_VW_LIVE[$__FV_FM_CMD]-} ]]; then fv.views.drawView "$__FV_FM_CMD" || :; fi
+        fi
+    fi
     RESULT=$__fvm_r
 }
 
@@ -1055,15 +1094,258 @@ fv.fm._bars() {
     done
 }
 
-# TFilePanel.HandleEvent — TListViewer's; then, the focus moved (a key, a
+# ---- navigation (stage 7, PLAN §5.5, §8.1, §8.3) ----------------------------------------
+# A folder is entered through one door, fv.fm._go: the path by fv.fm._abs and
+# the join rule (never from display text), fv.fm._load, and a folder that
+# cannot be read is a message box (fv.fm._cannot) with the panel as it was.
+# A link to a folder is entered logically (`cd -L`: its name stays in the
+# path, `..` returns to the parent in the path). Every model call pulls the
+# view first (fv.fm._pull) and pushes after (fv.fm._push): the keys move the
+# view's Focused / TopItem, the model's FOC / TOP follow at the next call.
+#
+#   Enter         a folder (kind d, or a link to one: _ld 1): in; `..`: up,
+#                 the focus on the folder we came from; a file: nothing yet
+#                 (stage 11 runs it); a link to nothing: a message box
+#   Ctrl+PgDn     in, as Enter, but `..` and files do nothing (MC)
+#   Ctrl+PgUp     up, as Enter on `..` (nothing in a root)
+#   Ctrl+R        the panel read again; a folder gone (or unreadable): the
+#                 nearest parent that can be read, the focus on the folder
+#   Ctrl+U        the panels swapped (folders, settings, marks, focus; the
+#                 active side stays)
+#   Alt+.         dot names shown / hidden (HID)
+#   Alt+F1 / F2   the drive dialog for the left / right panel (Windows
+#                 runtimes only; MC has no drive menu on POSIX: the key is
+#                 left alone there)
+#   double click  Enter on the row under the mouse (a click below the last
+#                 row only focuses)
+#   Ins, Space    on `..`: nothing is marked (Ins moves down, as MC); on any
+#                 other row TListViewer's, for stage 9
+#   Ctrl+S D E X A F G V   taken and dropped: TListViewer maps them to
+#                 cursor keys and marks (stages 8 and 11 give Ctrl+S / Ctrl+X
+#                 a meaning); Ctrl+C is TFmApp's, Ctrl+H is Backspace
+
+# fv.fm._msg FORMAT PARAM... — an error message box (one OK button, FV's
+# message box) 64 cells wide, the whole desktop where it is narrower: a path
+# fits in it. FORMAT through printf with the PARAMs (a name is a PARAM, never
+# in FORMAT); returns when it is closed
+fv.fm._msg() {
+    local -n __fvm_g=${FV_DESKTOP}_data
+    local __fvm_f=$1 __fvm_w=${__fvm_g[SizeX]:-0} __fvm_x __fvm_y=$(( (${__fvm_g[SizeY]:-0} - 9) / 2 ))
+    shift
+    if (( __fvm_w > 64 )); then __fvm_w=64; fi
+    __fvm_x=$(( (${__fvm_g[SizeX]:-0} - __fvm_w) / 2 ))
+    if (( __fvm_y < 0 )); then __fvm_y=0; fi
+    fv.msgbox.messageBoxRect "$__fvm_x" "$__fvm_y" "$(( __fvm_x + __fvm_w ))" "$(( __fvm_y + 9 ))" "$__fvm_f" "$(( FV_MF_ERROR | FV_MF_OKBUTTON ))" -- "$@" || :
+}
+
+# fv.fm._cannot DIR — a message box: Cannot read folder DIR: why (does not
+# exist, is not a folder, permission denied, cannot be listed)
+fv.fm._cannot() {
+    local __fvm_w='permission denied'
+    if ! [[ -e $1 ]]; then __fvm_w='does not exist'
+    elif ! [[ -d $1 ]]; then __fvm_w='is not a folder'
+    elif [[ -r $1 && -x $1 ]]; then __fvm_w='cannot be listed'; fi
+    fv.fm._msg 'Cannot read folder %s: %s' "$1" "$__fvm_w"
+}
+
+# fv.fm._go N DIR [NAME] — panel N on DIR (fv.fm._abs's form), the focus on
+# NAME's row when it is shown (the folder we came from). rc 1: DIR cannot be
+# read, the message box shown, the panel as it was
+fv.fm._go() {
+    fv.fm._load "$1" "$2" '' "${3-}" && return 0
+    fv.fm._cannot "$2"
+    return 1
+}
+
+# fv.fm._enter N IN — the focused row of panel N: a folder or a link to one
+# is entered (the path joined as §5.4 says: `/` + NAME at the root); `..` goes
+# up when IN is 1 (Enter), else nothing (Ctrl+PgDn); a link to nothing: a
+# message box; a file: nothing (stage 11)
+fv.fm._enter() {
+    local -n __fvm_or=__FMFV_${1}_ord __fvm_nm=__FMFV_${1}_name __fvm_kd=__FMFV_${1}_kind __fvm_ld=__FMFV_${1}_ld
+    local __fvm_e __fvm_d=${__FV_FM_D[$1]}
+    fv.fm._pull "$1"
+    __fvm_e=${__fvm_or[${__FV_FM_FOC[$1]:-0}]-}
+    if [[ -z $__fvm_e ]]; then return 0; fi   # (a root whose entries are all hidden: no row, and kd[] would read entry 0)
+    if fv.fm._isUp "$1" "$__fvm_e"; then
+        if [ "$2" = 1 ]; then fv.fm._up "$1"; fi
+    elif [ "${__fvm_kd[__fvm_e]-}" = d ] || [ "${__fvm_ld[__fvm_e]-}" = 1 ]; then
+        if [[ $__fvm_d != */ ]]; then __fvm_d+=/; fi
+        fv.fm._abs "$__fvm_d${__fvm_nm[__fvm_e]}"
+        fv.fm._go "$1" "$REPLY" || :
+    elif [ "${__fvm_ld[__fvm_e]-}" = 2 ] && [ "$2" = 1 ]; then
+        fv.fm._msg 'Cannot open %s: the link points to nothing' "${__fvm_nm[__fvm_e]}"
+    fi
+    return 0
+}
+
+# fv.fm._up N — panel N one folder up (in the path: a link's parent is the
+# folder that holds the link), the focus on the folder we came from; nothing
+# in a root
+fv.fm._up() {
+    local __fvm_d=${__FV_FM_D[$1]} __fvm_n
+    if fv.fm._root "$__fvm_d"; then return 0; fi
+    __fvm_n=${__fvm_d##*/}
+    __fvm_d=${__fvm_d%/*}
+    fv.fm._abs "${__fvm_d:-/}"
+    fv.fm._go "$1" "$REPLY" "$__fvm_n" || :
+}
+
+# fv.fm._reread N — Ctrl+R: fv.fm._refresh; the folder cannot be read now
+# (gone, or no permission): the nearest parent that can be, the focus on the
+# folder we came from; none (not even the root): the message box, the panel
+# as it was
+fv.fm._reread() {
+    local __fvm_d=${__FV_FM_D[$1]} __fvm_n
+    if fv.fm._refresh "$1"; then return 0; fi
+    while ! fv.fm._root "$__fvm_d"; do
+        __fvm_n=${__fvm_d##*/}
+        __fvm_d=${__fvm_d%/*}
+        fv.fm._abs "${__fvm_d:-/}"
+        __fvm_d=$REPLY
+        if fv.fm._load "$1" "$__fvm_d" '' "$__fvm_n"; then return 0; fi
+    done
+    fv.fm._cannot "$__fvm_d"
+}
+
+# fv.fm._xchg A B — the arrays named A and B (both indexed, sparse or not, or
+# both associative) exchanged
+fv.fm._xchg() {
+    local -n __fvm_a=$1 __fvm_b=$2
+    local __fvm_k
+    if [[ ${__fvm_a@a} == *A* ]]; then local -A __fvm_t=(); else local -a __fvm_t=(); fi
+    for __fvm_k in "${!__fvm_a[@]}"; do __fvm_t["$__fvm_k"]=${__fvm_a["$__fvm_k"]}; done
+    __fvm_a=()
+    for __fvm_k in "${!__fvm_b[@]}"; do __fvm_a["$__fvm_k"]=${__fvm_b["$__fvm_k"]}; done
+    __fvm_b=()
+    for __fvm_k in "${!__fvm_t[@]}"; do __fvm_b["$__fvm_k"]=${__fvm_t["$__fvm_k"]}; done
+}
+
+# fv.fm._swap — Ctrl+U: panel 0 and panel 1 exchange their listing, display,
+# marks, caches and settings (sort, reverse, dirs first, dot names, mode,
+# incomplete, folder, focus, top row), no read; both pushed, so the titles and
+# the prompt follow. The views and the active side stay
+fv.fm._swap() {
+    local __fvm_s __fvm_a __fvm_b __fvm_t
+    fv.fm._pull 0
+    fv.fm._pull 1
+    for __fvm_s in name kind size mtime mode ld ord dn mk fsz fdt fnm marks; do fv.fm._xchg "__FMFV_0_$__fvm_s" "__FMFV_1_$__fvm_s"; done
+    for __fvm_s in SORT REV DF HID INC UP D FOC TOP MODE; do
+        __fvm_a="__FV_FM_$__fvm_s[0]" __fvm_b="__FV_FM_$__fvm_s[1]" __fvm_t=${!__fvm_a-}
+        printf -v "$__fvm_a" '%s' "${!__fvm_b-}"
+        printf -v "$__fvm_b" '%s' "$__fvm_t"
+    done
+    fv.fm._push 0
+    fv.fm._push 1
+}
+
+# fv.fm._drive N — the drive dialog of the Windows runtimes (fv.fm._pAct calls it
+# only on those): a TDialog "Left drive" / "Right drive" with a TListBox of
+# tdirectory.getLogicalDrives (C: D: …) and OK / Cancel; Enter or OK loads
+# the focused drive's root (C:/) into panel N through fv.fm._go (a drive that
+# cannot be read, no media: the message box). The active panel stays
+fv.fm._drive() {
+    local __fvm_d __fvm_l __fvm_h __fvm_x __fvm_y __fvm_s IFS=' '
+    local -n __fvm_g=${FV_DESKTOP}_data
+    tdirectory.getLogicalDrives >/dev/null 2>&1 || return 0
+    __FMFV_drv=($RESULT)
+    if (( ! ${#__FMFV_drv[@]} )); then return 0; fi
+    __fvm_h=$(( (${#__FMFV_drv[@]} > 10 ? 10 : ${#__FMFV_drv[@]}) + 6 ))
+    __fvm_x=$(( (${__fvm_g[SizeX]:-0} - 30) / 2 )) __fvm_y=$(( (${__fvm_g[SizeY]:-0} - __fvm_h) / 2 ))
+    __fvm_s='Right drive'
+    if [ "$1" = 0 ]; then __fvm_s='Left drive'; fi
+    fv.views._newReserved "$FV_DESKTOP" fmdrive TDialog "$__fvm_x" "$__fvm_y" "$(( __fvm_x + 30 ))" "$(( __fvm_y + __fvm_h ))" "$__fvm_s" || return 0
+    __fvm_d=$RESULT
+    fv.views._newReserved "$__fvm_d" list TListBox 2 2 28 "$(( __fvm_h - 4 ))" 1 '' || :
+    __fvm_l=$RESULT
+    fv.views.insert "$__fvm_d" "$__fvm_l" || :
+    fv.dialogs.newList "$__fvm_l" __FMFV_drv || :
+    fv.views._newReserved "$__fvm_d" ok TButton 4 "$(( __fvm_h - 3 ))" 14 "$(( __fvm_h - 1 ))" 'O~K~' cmOK "$FV_BF_DEFAULT" || :
+    fv.views.insert "$__fvm_d" "$RESULT" || :
+    fv.views._newReserved "$__fvm_d" cancel TButton 16 "$(( __fvm_h - 3 ))" 26 "$(( __fvm_h - 1 ))" 'Cancel' cmCancel 0 || :
+    fv.views.insert "$__fvm_d" "$RESULT" || :
+    fv.views.selectNext "$__fvm_d" 0 || :
+    fv.views.execView "$FV_DESKTOP" "$__fvm_d" || :
+    __fvm_s=${RESULT-}
+    local -n __fvm_ld=${__fvm_l}_data
+    __fvm_x=${__fvm_ld[Focused]:-0}
+    if [[ -n ${__FV_VW_LIVE[$__fvm_d]-} ]]; then "$__fvm_d.delete" || :; fi
+    if [ "$__fvm_s" = cmOK ]; then
+        fv.fm._abs "${__FMFV_drv[__fvm_x]-}"
+        fv.fm._go "$1" "$REPLY" || :
+    fi
+    return 0
+}
+
+# fv.fm._pAct V — the panel's own keys (§8.1) and its double click, before
+# TListViewer's (the table above). The event is cleared when taken. rc 0
+# taken, the panel and the bars drawn; 2 taken, the focus may have moved
+# (fv.fm._pEvent draws the mini status); 1 not the panel's
+fv.fm._pAct() {
+    local -n __fvm_d=${1}_data
+    local __fvm_n=${__fvm_d[Num]:-0} __fvm_f=${__fvm_d[Focused]:-0} __fvm_a='' __fvm_m __fvm_x __fvm_y __fvm_h __fvm_c __fvm_hit=0
+    local -n __fvm_or=__FMFV_${__fvm_n}_ord
+    if [ "$FV_EV_WHAT" = evKeyDown ]; then
+        case $FV_EV_KEY in
+            kbEnter) __fvm_a=enter ;;
+            kbCtrlPgDn) __fvm_a=into ;;
+            kbCtrlPgUp) __fvm_a=up ;;
+            kbCtrlR) __fvm_a=reread ;;
+            kbCtrlU) __fvm_a=swap ;;
+            kbAltPeriod) __fvm_a=dot ;;
+            kbAltF1) __fvm_a=drive0 ;;
+            kbAltF2) __fvm_a=drive1 ;;
+            kbCtrl[SDEXAFGV]) __fvm_a=drop ;;
+            kbIns) __fvm_a=ins ;;
+            kbChar) if [ "$FV_EV_CHAR" = ' ' ]; then __fvm_a=space; fi ;;
+        esac
+        if { [ "$__fvm_a" = ins ] || [ "$__fvm_a" = space ]; } && ! fv.fm._isUp "$__fvm_n" "${__fvm_or[__fvm_f]-}"; then __fvm_a=; fi
+        if [[ $__fvm_a == drive? && $OSTYPE != cygwin* && $OSTYPE != msys* ]]; then __fvm_a=''; fi
+    elif [ "$FV_EV_WHAT" = evMouseDown ] && [ "${FV_EV_MOUSE_DOUBLE:-0}" = 1 ]; then
+        __fvm_a=dbl
+    fi
+    if [[ -z $__fvm_a ]]; then return 1; fi
+    if [ "$__fvm_a" = dbl ]; then
+        # (FV's mouse-down on the item under the mouse, TListViewer's SelectItem
+        # without its mark toggle; a click past the last row only focuses)
+        __fvm_h=${__fvm_d[SizeY]:-1} __fvm_c=${__fvm_d[NumCols]:-1} __fvm_x=$(( FV_EV_MOUSE_X - __FV_VW_AX[$1] )) __fvm_y=$(( FV_EV_MOUSE_Y - __FV_VW_AY[$1] ))
+        if (( __fvm_h < 1 )); then __fvm_h=1; fi
+        if (( __fvm_c < 1 )); then __fvm_c=1; fi
+        __fvm_f=$(( __fvm_y + __fvm_h * (__fvm_x / (${__fvm_d[SizeX]:-0} / __fvm_c + 1)) + ${__fvm_d[TopItem]:-0} ))
+        if (( __fvm_f < ${__fvm_d[Range]:-0} )); then __fvm_hit=1; fi   # (the click is inside the panel: positional events go to the view under the mouse)
+        __fvm_m=${__fvm_d[Marks]-} __fvm_d[Marks]=''
+        fv.views._lvEvent "$1"
+        __fvm_d[Marks]=$__fvm_m
+        if (( ! __fvm_hit )); then return 2; fi
+        __fvm_a=enter
+    else
+        fv.views.clearEvent "$1"
+    fi
+    case $__fvm_a in
+        enter) fv.fm._enter "$__fvm_n" 1 ;;
+        into) fv.fm._enter "$__fvm_n" 0 ;;
+        up) fv.fm._up "$__fvm_n" ;;
+        reread) fv.fm._reread "$__fvm_n" ;;
+        swap) fv.fm._swap ;;
+        dot) fv.fm._set "$__fvm_n" hid "$(( ${__FV_FM_HID[$__fvm_n]:-1} == 1 ? 0 : 1 ))" ;;
+        drive?) fv.fm._drive "${__fvm_a#drive}" || : ;;
+        ins) fv.views.listFocusItem "$1" "$(( __fvm_f + 1 ))" || :; return 2 ;;
+        *) return 2 ;;
+    esac
+    return 0
+}
+
+# TFilePanel.HandleEvent — the panel's own keys first (fv.fm._pAct: the
+# navigation above), else TListViewer's; then, the focus moved (a key, a
 # click, the wheel's no), the mini status's entry row drawn (SO): rule 4
 # keeps the item rows to the two that changed, the mini status is one more
 # write
 fv.fm._pEvent() {
     local -n __fvm_d=${1}_data
-    local __fvm_f=${__fvm_d[Focused]:-0}
-    fv.views._lvEvent "$@"
-    if [[ -n ${__FV_VW_LIVE[$1]-} ]] && ! [ "${__fvm_d[Focused]:-0}" = "$__fvm_f" ]; then
+    local __fvm_f=${__fvm_d[Focused]:-0} __fvm_a=0
+    fv.fm._pAct "$1" || __fvm_a=$?
+    if (( __fvm_a == 1 )); then fv.views._lvEvent "$@"; fi
+    if (( __fvm_a != 0 )) && [[ -n ${__FV_VW_LIVE[$1]-} ]] && ! [ "${__fvm_d[Focused]:-0}" = "$__fvm_f" ]; then
         __fvm_f=${__FV_FM_S[${__fvm_d[Num]:-0}]-}
         if [[ -n $__fvm_f && -n ${__FV_VW_LIVE[$__fvm_f]-} ]]; then __FV_FM_SO=1; fv.views.drawView "$__fvm_f" || :; __FV_FM_SO=''; fi
     fi
@@ -1173,6 +1455,9 @@ fv.fm._panels() {
         fv.views._newReserved "$1" "fmw$__fvm_i" TFmWindow "$__fvm_ax" 0 "$__fvm_bx" "$__fvm_h" "${__fvm_dir[__fvm_i]}" 0 || return
         __fvm_wn=$RESULT
         printf -v "${__fvm_wn}_data[Flags]" '%s' 0
+        # (a click on the other panel's window activates it AND goes on to the row under it, MC's way)
+        __fvm_k="${__fvm_wn}_data[Options]"
+        printf -v "$__fvm_k" '%s' "$(( ${!__fvm_k:-0} | FV_OF_FIRSTCLICK ))"
         # (no shadow: the active panel's would darken the other's first columns)
         __fvm_k="${__fvm_wn}_data[State]"
         printf -v "$__fvm_k" '%s' "$(( ${!__fvm_k:-0} & ~FV_SF_SHADOW ))"

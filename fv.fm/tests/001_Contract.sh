@@ -122,7 +122,7 @@ kt_test_start "loading and using the unit leaves only its names behind (__FV_FM_
 out="$(bash -c "
 export LC_ALL=C.UTF-8
 source '$KBOOL'
-kk.uses fv.app tdirectory
+kk.uses fv.app fv.msgbox tdirectory
 compgen -v | LC_ALL=C sort > '$TMP/v0'
 compgen -A function | LC_ALL=C sort > '$TMP/f0'
 source '$UNIT'
@@ -132,7 +132,7 @@ compgen -A function | LC_ALL=C sort > '$TMP/f1'
 printf '%s|%s|%s|%s|%s|%s|%s|' \"\${GLOBSORT-unset}\" \"\$__FV_FM_APP\" \"\$__FV_FM_CMD\" \"\${#__FV_FM_W[@]}\" \"\${#__FV_FM_P[@]}\" \"\${#__FV_FM_H[@]}\" \"\${#__FV_FM_S[@]}\"
 for v in \"\${!__FV_VW_LIVE[@]}\"; do [[ \$v == *__fvfm* ]] && printf '%s ' \"\$v\"; done
 " 2>&1)"
-newv="$(comm -13 "$TMP/v0" "$TMP/v1" | grep -vE '^(__FV_FM_[A-Z]+|__FMFV_[01]_(name|kind|size|mtime|mode|dir|ord|dn|mk|marks|fsz|fdt|fnm|ld)|T(FmApp|FmWindow|FilePanel|FmBar|CmdLine)_[A-Za-z_]+|GLOBSORT|BASH_REMATCH|RESULT|REPLY|KK_UNIT_DIR|__FV_(VW|VS|VI|DR|KB|KL|MS|UN|UC|HL|DG|AP|MN)_[A-Za-z0-9_]+|FV_[A-Z0-9_]+|__KK_SITE_[A-Z0-9]+|__TD_[A-Z_]+|__kk_ft|__kk_[a-z_]+)$' | tr '\n' ' ')"
+newv="$(comm -13 "$TMP/v0" "$TMP/v1" | grep -vE '^(__FV_FM_[A-Z]+|__FMFV_drv|__FMFV_[01]_(name|kind|size|mtime|mode|dir|ord|dn|mk|marks|fsz|fdt|fnm|ld)|T(FmApp|FmWindow|FilePanel|FmBar|CmdLine)_[A-Za-z_]+|GLOBSORT|BASH_REMATCH|RESULT|REPLY|KK_UNIT_DIR|__FV_(VW|VS|VI|DR|KB|KL|MS|UN|UC|HL|DG|AP|MN)_[A-Za-z0-9_]+|FV_[A-Z0-9_]+|__KK_SITE_[A-Z0-9]+|__TD_[A-Z_]+|__kk_ft|__kk_[a-z_]+)$' | tr '\n' ' ')"
 newf="$(comm -13 "$TMP/f0" "$TMP/f1" | grep -vE '^(fv\.fm\..*|T(FmApp|FmWindow|FilePanel|FmBar|CmdLine)\..*|__kk[cm]\.T(FmApp|FmWindow|FilePanel|FmBar|CmdLine).*)$' | tr '\n' ' ')"
 if [[ $out == '|||0|0|0|0|' && -z $newv && -z $newf ]]; then kt_test_pass ok; else kt_test_fail "stray vars: [$newv] functions: [$newf] output: [$out]"; fi
 

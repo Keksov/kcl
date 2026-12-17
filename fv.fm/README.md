@@ -3,7 +3,8 @@
 > Work in progress. The plan, its decisions and its stages:
 > [docs/dev/fm/PLAN.md](../docs/dev/fm/PLAN.md) (the ledger
 > `docs/dev/fm/fm_ledger.json`). What follows is what exists now (stage 2,
-> the skeleton, stage 4, the panel model, and stage 6, the panel painter);
+> the skeleton, stage 4, the panel model, stage 6, the panel painter, and
+> stage 7, navigation);
 > nothing here copies, moves or deletes a file yet.
 
 ```bash
@@ -38,9 +39,42 @@ bin/kfm --help          # usage (no load); --version the same
 |---|---|
 | Tab | the other panel (a click on a panel too) |
 | ↑ ↓ PgUp PgDn Home End | move in the list |
+| Enter | on a folder (or a link to one): go in; on `..`: go up, the focus on the folder just left. On a file: nothing yet (running it is stage 11) |
+| Ctrl+PgDn / Ctrl+PgUp | into the focused folder (nothing on `..` or a file) / up one folder |
+| Ctrl+R | read the active panel's folder again (focus, marks and settings kept; a folder that is gone: the nearest parent that still exists) |
+| Ctrl+U | swap the panels: folders, listings, settings, marks and focus; the active side stays |
+| Alt+. | show / hide the dot names of the active panel |
+| Alt+F1 / Alt+F2 | the left / right panel's drive list (Windows runtimes only: Git-bash, MSYS2, Cygwin; Enter loads the drive's root, Esc or Cancel nothing) |
+| Ins, Space on `..` | nothing marked (Ins still moves down); on any other row the list's own toggle (stage 9 will make the marks real) |
+| Ctrl+S D E X A F G V | dropped (the WordStar keys of the list view); kfm's keys do not include them |
+| a click | the row under it is focused; a click on the other panel makes it active and focuses the row |
+| a double click | Enter on the row under it (nothing below the last row); no mark toggled |
+| the wheel | scrolls the page, not the focus |
 | F10, Alt+X, a click on `10Quit` | quit (status 0) |
 | Ctrl+C | a key (FM-D14): it stops a folder read in progress, nothing else yet, and never quits |
 | F1–F9 | nothing yet |
+
+### Navigation (stage 7)
+
+* Paths are the logical ones: a folder is joined to its parent (`/` + `usr`
+  is `/usr`, never `//usr`), a link to a folder is entered by its own name
+  (`cd -L`), `..` is the string's parent, not the link's target's.
+* A folder that cannot be read (removed since the listing, no read or search
+  permission, a link to nothing) is a message box (`Cannot read folder X:
+  permission denied`, `does not exist`, `is not a folder`, `cannot be
+  listed`; a link to nothing: `Cannot open X: the link points to nothing`);
+  the panel stays where it was. A refresh (Ctrl+R) of a folder that has
+  vanished goes up to the nearest parent that exists.
+* The window title and the command line's prompt follow every change of
+  folder. After Enter on a folder the page is centred on the focus only when
+  the focus is restored by name (going up), as MC does.
+* The drive list (Windows runtimes): `tdirectory.getLogicalDrives`, one row
+  per drive (`C:`, `D:`), OK loads the drive's root into that panel (the
+  active side does not change); a drive with no media is the message box.
+  On POSIX runtimes the keys do nothing: MC has no drive menu there (its
+  `cd /` and the command line cover it).
+* A listing is read with tdirectory's `stat` per slice, so a folder read
+  needs `stat` on `PATH`; everything else on these keys is fork-free.
 
 How Ctrl+C is a key: kfm sets fv.video's option `FV_VIDEO_CTRLC=key` for its
 start, so the terminal's interrupt character is undefined while kfm runs (the
@@ -90,7 +124,7 @@ the five arrays of `tdirectory.getEntriesInfo` (`__FMFV_<N>_name`, `_kind`,
 unit's own functions (`fv.fm._load`, `_refresh`, `_set`, `_mark`,
 `_markAt`, `_markAll`, `_find`, `_focus`; contracts in `fv.fm.sh`) keep
 the focus and the marks on their names across a sort, the hidden filter
-and a re-read. Not on keys yet (stages 7–9).
+and a re-read. Navigation is on keys (stage 7), marking is not yet (stage 9).
 
 | Setting | Values | Default |
 |---|---|---|
