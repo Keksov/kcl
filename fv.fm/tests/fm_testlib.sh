@@ -208,7 +208,7 @@ fmt_tree() {
         case $k in
             f|x) if [[ $k == x && $r != *=* ]]; then c=$'#!/bin/sh\nexit 0\n'; fi
                 printf '%s' "$c" > "$root/$p" || return 1
-                if [[ $k == x ]]; then chmod +x -- "$root/$p" || return 1; fi ;;
+                if [[ $k == x ]]; then chmod +x "$root/$p" || return 1; fi ;;
             d) mkdir -p -- "$root/$p" || return 1 ;;
             size) blk=0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ+/
                 for (( i = 0; i < 6; i++ )); do blk+=$blk; done
@@ -470,7 +470,7 @@ for it in "${items[@]}"; do
 done
 exit $rc
 EOF
-        } > "$dir/$t" && chmod +x -- "$dir/$t" || return 1
+        } > "$dir/$t" && chmod +x "$dir/$t" || return 1
     done
 }
 

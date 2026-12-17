@@ -205,7 +205,11 @@ if [[ $rc == 0 && $r1 == 0 && $r2 != 0 && $w1 == 0 && $w2 == 1 && -z $miss ]]; t
 else kt_test_fail "rc $rc $r1 $r2 wait $w1 $w2:$miss"; fi
 
 kt_test_start "fmt_slow_tools: cp -t DIR, mv and rm per item; no recursion through a shim dir on PATH"
-env PATH="$TMP/shim:$PATH" cp -t "$TMP/s1/dst2" -- "$TMP/s1/a" "$TMP/s1/b"; r1=$?
+# (BSD cp has no -t: there the shim is fed the plain form, SKIP: ENV for -t)
+mkdir -p "$TMP/tprobe"
+if cp -t "$TMP/tprobe" -- "$TMP/s1/a" 2>/dev/null; then hast=1; else hast=0; fi
+if (( hast )); then env PATH="$TMP/shim:$PATH" cp -t "$TMP/s1/dst2" -- "$TMP/s1/a" "$TMP/s1/b"; r1=$?
+else env PATH="$TMP/shim:$PATH" cp -- "$TMP/s1/a" "$TMP/s1/b" "$TMP/s1/dst2/"; r1=$?; fi
 fmt_tree "$TMP/s2" f:x f:y f:z d:out
 env PATH="$TMP/shim:$PATH" mv -- "$TMP/s2/x" "$TMP/s2/y" "$TMP/s2/out/"; r2=$?
 env PATH="$TMP/shim:$PATH" rm -rf -- "$TMP/s2/z" "$TMP/s2/out/y"; r3=$?
@@ -215,7 +219,8 @@ mapfile -t L < "$TMP/shim/slow.log"
 log=''
 for l in "${L[@]}"; do [[ $l == start\ * ]] && log+=" ${l%% /*}"; done
 if [[ $r1 == 0 && $r2 == 0 && $r3 == 0 && $r4 == 0 && -f $TMP/s1/dst2/b && -f $TMP/s2/out/x && ! -e $TMP/s2/out/y && ! -e $TMP/s2/z && ! -e $TMP/s2/x \
-    && ${R[1]} != *"$TMP/shim/"* && ${R[1]} == REAL=* && $log == *' start mv 1 start mv 2 start rm 1 start rm 2' ]]; then kt_test_pass ok
+    && ${R[1]} != *"$TMP/shim/"* && ${R[1]} == REAL=* && $log == *' start mv 1 start mv 2 start rm 1 start rm 2' ]]; then
+    if (( hast )); then kt_test_pass ok; else kt_test_pass "ok (SKIP: ENV, this cp has no -t)"; fi
 else kt_test_fail "rc $r1 $r2 $r3 $r4 real[${R[1]-}] log[$log]"; fi
 
 kt_test_start "fmt_mutate: changed, unchanged (rc 3), a failing sed (rc 1)"
