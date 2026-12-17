@@ -588,9 +588,24 @@ compares `stty -a` without `pendin` on macOS.
 
 fv keeps `intr`, so today Ctrl+C anywhere quits (the terminal restored, status 130) — and through the
 wrapper the shell `cd`s to the panel. MC users press Ctrl+C to clear the command line. Q14 decides;
-the recommended mode makes Ctrl+C a key (fv.serve's `--fv-ctrl-c key` mechanism): clear the command
-line, cancel a dialog, cancel a job; F10 / Alt+X quit; a SIGINT from outside (`kill -INT`) still quits
-with the restore. During a job, Ctrl+C is cancel in both modes (S5 makes a killed `cp` harmless).
+the recommended mode makes Ctrl+C a key: clear the command line, cancel a dialog, cancel a job; F10 /
+Alt+X quit; a SIGINT from outside (`kill -INT`) still quits with the restore. During a job, Ctrl+C is
+cancel in both modes (S5 makes a killed `cp` harmless).
+
+**How (rev 3b, stage 2 critic H1; FM-D14 kept as approved).** fv.serve's SIGINT counting cannot tell a
+typed Ctrl+C from `kill -INT` (bash's `read -n` turns ISIG back on while it waits). Instead kfm runs
+fv.video with **`FV_VIDEO_CTRLC=key`**: initVideo's raw-mode `stty` also sets `intr undef` (no extra
+fork; the saved `stty -g` restores it on every path), so the terminal sends **no** SIGINT for a typed
+Ctrl+C — it arrives as the byte 0x03 = kbCtrlC on every pty, also while `read -n` has ISIG on, and the
+kitty report is the same key (`__FV_KB_ISIG=0`). No child in kfm's process group is hit by a typed
+Ctrl+C. A SIGINT from outside quits with the terminal restored (130), as SIGTERM (143) and SIGHUP (129)
+do; kfm sets no trap, so a caller's INT trap survives. It must be in initVideo's own `stty` (a later
+`stty` is undone on the Cygwin-family runtimes by the reader's in-flight read restoring its saved
+termios: critic probe 3). **Open:** Windows console runtimes without a pty (conhost / WT on a native
+console) are not probed yet — a VM probe before stage L; if the console still raises SIGINT there, kfm
+counts SIGINT as the key on those runtimes only and `kill -INT` does not quit there (documented).
+fv.serve's README claim "Cygwin-family ptys send SIGINT whatever the terminal settings" is contradicted
+for `intr undef` (fv.video 029, fv.fm 006 on Cygwin): a follow-up for fv.serve.
 
 ### 7.4 F3 / F4 in v1
 

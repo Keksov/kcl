@@ -202,6 +202,7 @@ everything it needs, so a script names only the top units it calls.
 
 ```
  commands  fv.dlg (bin/fvdlg)            fv.serve (bin/fvserve, uses fv.dlg)
+           fv.fm (bin/kfm, in progress; uses fv.app and kcl's tdirectory)
  L3        fv.dialogs   fv.msgbox   fv.histlist
  L2        fv.app   fv.menus   fv.views
  L1        fv.video: the screen buffer
@@ -224,6 +225,7 @@ everything it needs, so a script names only the top units it calls.
 | [fv.msgbox](../fv.msgbox/README.md) | `messageBox`, `inputBox` and their `…Rect` forms | `MsgBox` |
 | [fv.dlg](../fv.dlg/README.md) | whiptail- and dialog-compatible dialogs: `fv.dlg.run`, sessions, the command `bin/fvdlg` | — |
 | [fv.serve](../fv.serve/README.md) | the dialog server `bin/fvserve` and its line protocol | — |
+| [fv.fm](../fv.fm/README.md) | in progress: the two-panel file manager `bin/kfm` (Midnight Commander's layout and keys; today the panels, the prompt and the key bar) | — |
 
 ## From Free Vision to bash
 
@@ -264,7 +266,9 @@ unit uses:
   installs its own and puts the caller's back at the end. It restores the terminal on every
   exit path: a normal end, `exit`, a `set -e` failure, Ctrl+C, SIGTERM, SIGHUP.
 * **Ctrl+C is the emergency exit**: the terminal comes back and the status is 130. The
-  orderly way out is `cmQuit` (Alt+X in the examples). Only `fvserve --fv-ctrl-c key` turns
+  orderly way out is `cmQuit` (Alt+X in the examples). Only `fvserve --fv-ctrl-c key` and
+  fv.video's `FV_VIDEO_CTRLC=key` (which `kfm` sets: the tty's interrupt character undefined,
+  so `kill -INT` from outside still restores and ends with 130) turn
   Ctrl+C into an ordinary key.
 * **The UI is drawn on `/dev/tty`, not on stdout.** That is why `name=$(fvdlg --stdout
   --inputbox …)` works, as does a script whose stdin or stdout is redirected.

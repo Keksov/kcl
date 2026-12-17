@@ -120,6 +120,9 @@ KCL_UNITS=(
     # (fv.serve: the fv protocol utility, face B (P5, in progress); on
     # fv.dlg; no readonly globals)
     "fv.serve|||"
+    # (fv.fm: the file manager kfm (the command `bin/kfm`), in progress,
+    # plan docs/dev/fm/PLAN.md; on fv.app and tdirectory; no readonly globals)
+    "fv.fm|||"
 )
 
 # kclt_row ROW — split a row into KU (unit), KNS (namespaces), KFL (flags),

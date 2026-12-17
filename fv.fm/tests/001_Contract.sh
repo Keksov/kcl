@@ -1,0 +1,298 @@
+#!/usr/bin/env bash
+# 001_Contract.sh - fv.fm follows the kcl contract (kcl README §1) at stage 2
+# (kcl/docs/dev/fm/PLAN.md §11): the source parses; the API (fv.fm.main),
+# the classes (TFmApp : TApplication, TFilePanel : TListViewer with Dir,
+# TCmdLine : TView), fv.app and tdirectory loaded by name; the elision
+# (each override's body in fv.views' __FV_VW_IMPL, owned by its class; a
+# lost registration back with the next start); the unit loads under set -eu
+# (twice; by name; kk.unit --forget + a re-source); the main path (a headless
+# start with Tab, Ctrl+C and F10 from a key file, the real fv.drivers) under
+# set -eu; a failing call returns under set -e; nothing on stdout, also
+# inside $( ); no stray globals or functions after the main path (and the
+# globals of a run put back: APP / CMD / W / P empty); GLOBSORT: fv.fm.main
+# assigns the global (empty), a readonly one is left alone, no `local
+# GLOBSORT` anywhere in the unit (§5.3); fork-free: PATH='' over the main
+# path and the static scan (no forking construct, no stty, no trap: FM-D14
+# is fv.video's FV_VIDEO_CTRLC=key, set for the initVideo of kfm's start and
+# only there); the refusals' words (rc 255, one stderr line, no view made),
+# also inside a running kfm; a failed panel build leaves no view behind;
+# fv.fm._abs (the logical absolute path; the Windows runtimes' drive and UNC
+# paths with OSTYPE set as theirs, on every runtime).
+
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_testlib.sh"
+fm_init "$(basename "$0" .sh)" "$@"
+
+TMP=$FVW_TMP
+UNIT=$FM_UNIT
+KBOOL=$FM_KBOOL
+fm_mk "$TMP/fix" a.txt b/ c
+fm_keys "$TMP/main.keys" tab ctrlc tab f10
+
+kt_test_section "001: the kcl contract"
+
+kt_test_start "the unit source parses"
+if err="$(bash -n "$UNIT" 2>&1)"; then kt_test_pass "bash -n clean"; else kt_test_fail "bash -n: $err"; fi
+
+kt_test_start "the API and the classes; fv.app and tdirectory loaded"
+miss=''
+for f in fv.fm.main TFmApp.new TFilePanel.new TCmdLine.new TApplication.new TListViewer.new TStatusLine.new tdirectory.getEntriesInfo; do
+    declare -F "$f" >/dev/null || miss+=" $f"
+done
+s="${TFmApp_parent_class-} ${TFilePanel_parent_class-} ${TCmdLine_parent_class-}"
+[[ $s == 'TApplication TListViewer TView' ]] || miss+=" parents[$s]"
+if [[ -z $miss ]]; then kt_test_pass ok; else kt_test_fail "missing / wrong:$miss"; fi
+
+kt_test_start "the elision: each override's body registered in fv.views' __FV_VW_IMPL, each override owned by its class"
+miss=''
+declare -A impl=([TFmApp.InitStatusLine]=fv.fm._initStatus [TFmApp.InitDesktop]=fv.fm._initDesktop
+    [TFmApp.HandleEvent]=fv.fm._appEvent [TCmdLine.Draw]=fv.fm._clDraw)
+for k in "${!impl[@]}"; do
+    [[ ${__FV_VW_IMPL[$k]-} == "${impl[$k]}" ]] || miss+=" IMPL[$k]=${__FV_VW_IMPL[$k]-unset}"
+    o="${k%%.*}_class_method_owner[${k#*.}]"
+    [[ ${!o-} == "${k%%.*}" ]] || miss+=" $o=${!o-unset}"
+done
+# (GetEvent is TProgram's: Ctrl+C a key needs no event source of kfm's own)
+[[ ${TFmApp_class_method_owner[GetEvent]-} == TProgram ]] || miss+=" GetEvent owner=${TFmApp_class_method_owner[GetEvent]-unset}"
+if [[ -z $miss ]]; then kt_test_pass ok; else kt_test_fail "wrong:$miss"; fi
+
+unset '__FV_VW_IMPL[TFmApp.HandleEvent]' '__FV_VW_IMPL[TCmdLine.Draw]'
+fm_keys "$TMP/f10.keys" f10
+fv.fm.main --fv-headless --fv-keys "$TMP/f10.keys" "$TMP/fix" 2>"$TMP/lost.err"; r=$?
+kt_test_start "a lost registration comes back with the next start (fv.dlg's rule)"
+if [[ $r == 0 && ! -s $TMP/lost.err && ${__FV_VW_IMPL[TFmApp.HandleEvent]-} == fv.fm._appEvent && ${__FV_VW_IMPL[TCmdLine.Draw]-} == fv.fm._clDraw ]]; then kt_test_pass ok
+else kt_test_fail "rc $r [${__FV_VW_IMPL[TFmApp.HandleEvent]-unset}] [${__FV_VW_IMPL[TCmdLine.Draw]-unset}] err [$(<"$TMP/lost.err")]"; fi
+
+expect_clean() {
+    local out rc err
+    kt_test_start "$1"
+    out="$(bash -c "set -eu
+$2
+printf OK" 2>"$TMP/setu.err")"; rc=$?
+    err="$(<"$TMP/setu.err")"
+    if [[ $rc -eq 0 && $out == OK && -z $err ]]; then kt_test_pass "clean under set -eu"; else kt_test_fail "rc=$rc out='$out' stderr='$err'"; fi
+}
+# the main path: a headless start, Tab, Ctrl+C, Tab, F10 (the real
+# fv.drivers, keys from a file); a refusal in if / ||; the end of the keys
+MAIN="
+fv.fm.main --fv-headless --fv-keys '$TMP/main.keys' '$TMP/fix' '$TMP/fix/b'
+[[ \$__FV_FM_NCC == 1 ]]
+rc=0; fv.fm.main --fv-headless --fv-keys /dev/null '$TMP/fix' || rc=\$?
+[[ \$rc == 255 ]]
+if fv.fm.main --bogus 2>/dev/null; then exit 9; fi
+fv.fm.main --fv-headless '$TMP/none' 2>/dev/null || :
+unset rc"
+
+expect_clean "the unit loads under set -eu" "source '$UNIT'"
+expect_clean "loading it twice under set -eu is a no-op" "source '$UNIT'; source '$UNIT'"
+expect_clean "kk.uses fv.fm by name under set -eu (fv.app, tdirectory with it)" \
+    "source '$KBOOL'; kk.uses fv.fm; declare -F fv.fm.main >/dev/null; declare -F TApplication.new >/dev/null; declare -F tdirectory.getEntriesInfo >/dev/null"
+expect_clean "the main path under set -eu" "source '$UNIT'
+$MAIN"
+expect_clean "a re-source and kk.unit --forget + re-source; the main path still works" "
+source '$UNIT'
+source '$UNIT'
+kk.unit --forget fv.fm
+source '$UNIT'
+$MAIN"
+
+kt_test_start "a failing call returns to the caller under set -e"
+out="$(bash -c "set -e
+source '$UNIT'
+if fv.fm.main --nosuch 2>/dev/null; then echo got; else echo none\$?; fi
+fv.fm.main --fv-headless '$TMP/none' 2>/dev/null || echo rc\$?
+echo end" 2>&1)"
+if [[ $out == $'none255\nrc255\nend' ]]; then kt_test_pass ok; else kt_test_fail "out='$out'"; fi
+
+kt_test_start "nothing on stdout, also inside \$( ) (refusals go to stderr)"
+out="$(bash -c "
+source '$UNIT'
+x=\$( $MAIN )
+y=\$( fv.fm.main --bogus 2>/dev/null; : )
+printf '[%s][%s]' \"\$x\" \"\$y\"" 2>/dev/null)"
+if [[ $out == '[][]' ]]; then kt_test_pass ok; else kt_test_fail "out='$out'"; fi
+
+kt_test_start "loading and using the unit leaves only its names behind (__FV_FM_*, __FMFV_*, fv.fm.*, the classes), GLOBSORT empty; a run's views and globals gone"
+out="$(bash -c "
+export LC_ALL=C.UTF-8
+source '$KBOOL'
+kk.uses fv.app tdirectory
+compgen -v | LC_ALL=C sort > '$TMP/v0'
+compgen -A function | LC_ALL=C sort > '$TMP/f0'
+source '$UNIT'
+$MAIN
+compgen -v | LC_ALL=C sort > '$TMP/v1'
+compgen -A function | LC_ALL=C sort > '$TMP/f1'
+printf '%s|%s|%s|%s|%s|' \"\${GLOBSORT-unset}\" \"\$__FV_FM_APP\" \"\$__FV_FM_CMD\" \"\${#__FV_FM_W[@]}\" \"\${#__FV_FM_P[@]}\"
+for v in \"\${!__FV_VW_LIVE[@]}\"; do [[ \$v == *__fvfm* ]] && printf '%s ' \"\$v\"; done
+" 2>&1)"
+newv="$(comm -13 "$TMP/v0" "$TMP/v1" | grep -vE '^(__FV_FM_[A-Z]+|__FMFV_[01]_(name|kind|size|mtime|mode)|T(FmApp|FilePanel|CmdLine)_[A-Za-z_]+|GLOBSORT|BASH_REMATCH|RESULT|REPLY|KK_UNIT_DIR|__FV_(VW|VS|VI|DR|KB|KL|MS|UN|UC|HL|DG|AP|MN)_[A-Za-z0-9_]+|FV_[A-Z0-9_]+|__KK_SITE_[A-Z0-9]+|__TD_[A-Z_]+|__kk_ft|__kk_[a-z_]+)$' | tr '\n' ' ')"
+newf="$(comm -13 "$TMP/f0" "$TMP/f1" | grep -vE '^(fv\.fm\..*|T(FmApp|FilePanel|CmdLine)\..*|__kk[cm]\.T(FmApp|FilePanel|CmdLine).*)$' | tr '\n' ' ')"
+if [[ $out == '|||0|0|' && -z $newv && -z $newf ]]; then kt_test_pass ok; else kt_test_fail "stray vars: [$newv] functions: [$newf] output: [$out]"; fi
+
+kt_test_section "001: GLOBSORT (§5.3)"
+kt_test_start "fv.fm.main assigns the global GLOBSORT='' (an imported value never switched on); a readonly one is left alone (no error)"
+out="$(env GLOBSORT=-name bash -c "
+source '$UNIT'
+f() { fv.fm.main --fv-headless --fv-keys '$TMP/f10.keys' '$TMP/fix'; }
+f
+printf '[%s:%s]' \"\${GLOBSORT-unset}\" \"\${GLOBSORT@a}\"
+" 2>&1)"
+out2="$(bash -c "
+readonly GLOBSORT=name
+source '$UNIT'
+fv.fm.main --fv-headless --fv-keys '$TMP/f10.keys' '$TMP/fix'
+printf '[%s:%s:%s]' \"\$?\" \"\$GLOBSORT\" \"\${GLOBSORT@a}\"
+" 2>&1)"
+if [[ $out == '[:x]' || $out == '[:]' ]] && [[ $out2 == '[0:name:r]' ]]; then kt_test_pass "$out $out2"; else kt_test_fail "[$out] [$out2]"; fi
+
+kt_test_start "no 'local GLOBSORT' (nor 'declare GLOBSORT') in the unit: its restore on return would switch an imported value on"
+bad=''
+n=0
+while IFS= read -r l || [[ -n $l ]]; do
+    n=$(( n + 1 ))
+    t=${l#"${l%%[![:space:]]*}"}
+    [[ $t == '#'* ]] && continue
+    if [[ $t =~ (local|declare|typeset)[[:space:]][^#]*GLOBSORT ]]; then bad+=" $n:[$l]"; fi
+done < "$UNIT"
+if [[ -z $bad ]]; then kt_test_pass ok; else kt_test_fail "$bad"; fi
+
+kt_test_section "001: fork-free"
+kt_test_start "PATH='': the main path, no external command"
+out="$(bash -c "
+source '$UNIT'
+PATH=''
+$MAIN
+printf done" 2>&1)"
+if [[ $out == done ]]; then kt_test_pass ok; else kt_test_fail "out='$out'"; fi
+
+kt_test_start "the static scan: no forking construct, no stty and no trap on a code line of fv.fm.sh; FV_VIDEO_CTRLC=key set once, in fv.fm._main (FM-D14)"
+bad='' n=0 fn='' cc=''
+while IFS= read -r l || [[ -n $l ]]; do
+    n=$(( n + 1 ))
+    if [[ $l =~ ^([A-Za-z_][A-Za-z0-9_.]*)\(\)\ \{ ]]; then fn=${BASH_REMATCH[1]}; fi
+    [[ $l =~ ^[[:space:]]*(#|$) ]] && continue
+    if fvw_forks "$l"; then bad+=" $n(${fn:-file}):[$l]"; fi
+    if [[ $l =~ (^|[^A-Za-z0-9_.])(stty|trap)([^A-Za-z0-9_]|$) ]]; then bad+=" $n(${fn:-file}):[$l]"; fi
+    if [[ $l == *FV_VIDEO_CTRLC* ]]; then cc+="$fn:${l#"${l%%[![:space:]]*}"}|"; fi
+done < "$UNIT"
+want="fv.fm._main:[[ \${FV_VIDEO_CTRLC[@]@a} == *r* ]] || local FV_VIDEO_CTRLC=key|"
+if [[ -z $bad && $cc == "$want" ]] && (( n > 200 )); then kt_test_pass "$n lines clean"; else kt_test_fail "${bad:-only $n lines} ctrlc [$cc]"; fi
+
+kt_test_start "the start's initVideo sees FV_VIDEO_CTRLC=key; the caller's FV_VIDEO_CTRLC is its own after (also a readonly one: left alone)"
+out="$(bash -c "
+source '$UNIT'
+fv.video.initVideo() { printf '[%s]' \"\${FV_VIDEO_CTRLC-unset}\"; return 1; }
+FV_VIDEO_CTRLC=mine
+fv.fm.main '$TMP/fix' 2>/dev/null
+printf '%s:%s' \"\$?\" \"\$FV_VIDEO_CTRLC\"
+" 2>&1)"
+out2="$(bash -c "
+readonly FV_VIDEO_CTRLC=intr
+source '$UNIT'
+fv.video.initVideo() { printf '[%s]' \"\${FV_VIDEO_CTRLC-unset}\"; return 1; }
+fv.fm.main '$TMP/fix' 2>/dev/null
+printf '%s' \"\$?\"
+" 2>&1)"
+if [[ $out == '[key]255:mine' && $out2 == '[intr]255' ]]; then kt_test_pass "$out $out2"; else kt_test_fail "[$out] [$out2]"; fi
+
+kt_test_section "001: the refusals' words"
+# refused WANT ARG... : rc 255, exactly one stderr line `kfm: WANT`, no view made
+refused() {
+    local want=$1 e rc v live=''
+    shift
+    fv.fm.main "$@" 2>"$TMP/ref.err"; rc=$?
+    mapfile -t e < "$TMP/ref.err"
+    for v in "${!__FV_VW_LIVE[@]}"; do [[ $v == *__fvfm* ]] && live+="$v "; done
+    kt_test_start "refused: ${*:1:6}"
+    if (( rc == 255 )) && [[ ${#e[@]} == 1 && ${e[0]} == "kfm: $want" && -z $live && -z $FV_APP ]]; then kt_test_pass "${e[0]:0:100}"
+    else kt_test_fail "rc $rc err [${e[*]}] live [$live] app [$FV_APP]"; fi
+}
+refused "unknown option '--bogus' (see kfm --help)" --bogus
+refused "unknown option '-x' (see kfm --help)" "$TMP/fix" -x
+refused "--fv-keys needs a value" --fv-headless --fv-keys
+refused "--fv-keys, --fv-size and --fv-out are for --fv-headless" --fv-keys "$TMP/f10.keys" "$TMP/fix"
+refused "--fv-size must be WxH, 1..1000 each (got '80')" --fv-headless --fv-size 80 "$TMP/fix"
+refused "--fv-size must be WxH, 1..1000 each (got '0x24')" --fv-headless --fv-size=0x24 "$TMP/fix"
+refused "--fv-size must be WxH, 1..1000 each (got '80x1001')" --fv-headless --fv-size 80x1001 "$TMP/fix"
+refused "too many folders (at most two: DIR1 DIR2; got 3)" --fv-headless "$TMP/fix" "$TMP/fix" "$TMP/fix"
+refused "not a folder: '$TMP/none'" --fv-headless "$TMP/none"
+refused "not a folder: '$TMP/fix/a.txt'" --fv-headless "$TMP/fix" "$TMP/fix/a.txt"
+refused "not a folder: ''" --fv-headless ''
+refused "cannot read the key file '$TMP/none.keys'" --fv-headless --fv-keys "$TMP/none.keys" "$TMP/fix"
+refused "cannot write the frame file '$TMP/none/out'" --fv-headless --fv-out "$TMP/none/out" "$TMP/fix"
+FV_TTY=$TMP/none/tty refused "no terminal ($TMP/none/tty)" "$TMP/fix"
+
+kt_test_start "refused inside a running fv application (a kfm session's first event calls fv.fm.main): 255 and one line; the outer session goes on (F10: 0)"
+out="$(bash -c "
+source '$UNIT'
+eval \"fm_ae_\$(declare -f fv.fm._appEvent)\"
+fv.fm._appEvent() {
+    if [[ -z \${fm_n-} ]]; then fm_n=1; fv.fm.main --fv-headless --fv-keys '$TMP/f10.keys' '$TMP/fix' 2>'$TMP/nest.err'; fm_r=\$?; fi
+    fm_ae_fv.fm._appEvent \"\$@\"
+}
+fv.fm.main --fv-headless --fv-keys '$TMP/f10.keys' '$TMP/fix'
+printf '%s %s' \"\$?\" \"\$fm_r\"
+" 2>&1)"
+mapfile -t e < "$TMP/nest.err"
+if [[ $out == '0 255' && ${#e[@]} == 1 && ${e[0]} == "kfm: cannot start inside a running fv application ('__fvfmapp'): one application at a time" ]]; then kt_test_pass ok
+else kt_test_fail "out [$out] err [${e[*]}]"; fi
+
+# a panel build that fails at each step: 255 "cannot build the panels", no
+# view of kfm's left alive (the ones outside the tree freed by _panels)
+for st in 'newReserved:fmp1' 'insert:fmp0' 'insert:fmw1'; do
+    out="$(bash -c "
+source '$UNIT'
+eval \"fm_nr_\$(declare -f fv.views._newReserved)\"
+eval \"fm_in_\$(declare -f fv.views.insert)\"
+fv.views._newReserved() { if [[ '$st' == newReserved:* && \$2 == '${st#*:}' ]]; then return 1; fi; fm_nr_fv.views._newReserved \"\$@\"; }
+fv.views.insert() { if [[ '$st' == insert:* && \$2 == *__fv'${st#*:}' ]]; then return 1; fi; fm_in_fv.views.insert \"\$@\"; }
+fv.fm.main --fv-headless --fv-keys '$TMP/f10.keys' '$TMP/fix' 2>'$TMP/pf.err'
+printf '%s|' \"\$?\"
+for v in \"\${!__FV_VW_LIVE[@]}\"; do printf '%s ' \"\$v\"; done
+" 2>&1)"
+    kt_test_start "a panel build failing at $st: 255, one line, no view left"
+    if [[ $out == '255|' && $(<"$TMP/pf.err") == 'kfm: cannot build the panels' ]]; then kt_test_pass ok; else kt_test_fail "out [$out] err [$(<"$TMP/pf.err")]"; fi
+done
+
+kt_test_start "'--' ends the options: a folder named like an option is a folder"
+mkdir -p "$TMP/opt/--bogus"
+( cd "$TMP/opt" && fv.fm.main --fv-headless --fv-keys "$TMP/f10.keys" -- --bogus ) 2>"$TMP/dd.err"; r=$?
+if [[ $r == 0 && ! -s $TMP/dd.err ]]; then kt_test_pass ok; else kt_test_fail "rc $r err [$(<"$TMP/dd.err")]"; fi
+
+kt_test_section "001: fv.fm._abs (the logical absolute path, no fork)"
+# abs PATH WANT [OSTYPE] — fv.fm._abs PATH under that OSTYPE (linux-gnu by
+# default: the Windows rules are OSTYPE's, so every runtime checks both)
+abs() {
+    local want=$2 OSTYPE=${3:-linux-gnu}
+    fv.fm._abs "$1"
+    kt_test_start "_abs '$1' ($OSTYPE, PWD $PWD) -> '$want'"
+    if [[ $REPLY == "$want" ]]; then kt_test_pass ok; else kt_test_fail "got [$REPLY]"; fi
+}
+cd "$TMP/fix" || exit 1
+P=$PWD
+abs . "$P"
+abs '' "$P"
+abs b "$P/b"
+abs ./b/ "$P/b"
+abs b/../c "$P/c"
+abs 'b//./x' "$P/b/x"
+abs / /
+abs // /
+abs /.. /
+abs /a/../../b /b
+abs '/x y/*/z' '/x y/*/z'
+abs 'C:/x' "$P/C:/x"
+abs '//h/s' /h/s
+abs 'C:/x/../y' 'C:/y' cygwin
+abs 'C:\x' 'C:/x' cygwin
+abs 'c:\a\.\b\..\..\..' 'c:/' msys
+abs 'C:' 'C:/' msys
+abs 'D:/' 'D:/' cygwin
+abs '//host/share/x/..' '//host/share' cygwin
+abs '\\host\share' '//host/share' msys
+abs '//' / cygwin
+abs '///x' /x cygwin
+abs 'C:x' "$P/C:x" cygwin
+cd "$TMP" || exit 1
+
+kt_test_log "001_Contract.sh completed"

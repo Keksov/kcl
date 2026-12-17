@@ -27,7 +27,9 @@ kk.unit fv.video || return $__kk_unit_rc
 #
 # Ctrl+C stays an interrupt (intr kept; under the kitty keyboard protocol
 # fv.keyboard raises SIGINT for its Ctrl+C report: __FV_KB_ISIG, set at init
-# and cleared at the restore); susp, quit, lnext (and dsusp,
+# and cleared at the restore) unless FV_VIDEO_CTRLC=key: then intr is
+# undefined too and Ctrl+C is the key kbCtrlC (0x03, or the kitty report
+# with __FV_KB_ISIG 0) while kill -INT still restores; susp, quit, lnext (and dsusp,
 # discard, status, swtch where stty knows them) are undefined, so Ctrl+Z and
 # Ctrl+\ arrive as keys. Nothing here ever prints to stdout: all terminal
 # output goes to FV_TTY_FD, so a TUI works inside x=$(...).
@@ -633,6 +635,7 @@ fv.video._kpush() {
 
 fv.video.initVideo() {
     local IFS= __fvv_alt=1 __fvv_fd='' __fvv_g='' __fvv_a='' __fvv_x __fvv_tty=${FV_TTY:-/dev/tty}
+    local -a __fvv_cc=()
     if [ "${1-}" = noalt ]; then __fvv_alt=0                 # [ ]: exact, whatever nocasematch says
     elif [[ -n ${1-} ]]; then
         kk.debug "Error: fv.video.initVideo: mode '$1' is not 'noalt'"
@@ -643,6 +646,14 @@ fv.video.initVideo() {
     # already on - here, or in the parent of this subshell, whose terminal
     # and FV_TTY_FD the subshell then uses
     if (( FV_VIDEO_ON || __FV_VI_ACT )); then return 0; fi
+    # Ctrl+C a key (FV_VIDEO_CTRLC=key): intr undefined in the raw-mode stty
+    # itself (a later stty is undone on the Cygwin-family runtimes by a read
+    # in flight putting its saved termios back), the saved stty -g restores it
+    case ${FV_VIDEO_CTRLC:-intr} in
+        intr) ;;
+        key) __fvv_cc=(intr undef) ;;
+        *) kk.debug "Error: fv.video.initVideo: FV_VIDEO_CTRLC '$FV_VIDEO_CTRLC' is not intr or key; using intr" ;;
+    esac
     # (a missing path is no terminal, never opened: `<>` would create it)
     if [[ ! -e $__fvv_tty ]] || ! { exec {__fvv_fd}<>"$__fvv_tty"; } 2>/dev/null; then
         kk.debug "Error: fv.video.initVideo: cannot open '$__fvv_tty' (no terminal)"
@@ -664,7 +675,7 @@ fv.video.initVideo() {
     __FV_VI_PID=$BASHPID __FV_VI_FD=$__fvv_fd __FV_VI_ALT=$__fvv_alt __FV_VI_SAVED=$__fvv_g __FV_VI_ACT=1
     __FV_VI_KSET=${FV_KEY_FD+1} __FV_VI_KFD=${FV_KEY_FD-}
     FV_TTY_FD=$__fvv_fd FV_KEY_FD=$__fvv_fd
-    if ! stty -echo -icanon -ixon min 1 time 0 "${__FV_VI_UNDEF[@]}" >/dev/null 2>&1 <&$__fvv_fd; then
+    if ! stty -echo -icanon -ixon min 1 time 0 "${__FV_VI_UNDEF[@]}" "${__fvv_cc[@]}" >/dev/null 2>&1 <&$__fvv_fd; then
         fv.video._restore quiet
         fv.video._untrap
         kk.debug "Error: fv.video.initVideo: stty cannot set raw mode on '$__fvv_tty'"
@@ -673,6 +684,8 @@ fv.video.initVideo() {
     fv.video._rstart
     # never DECKPAM (ESC =): keypad ESC O p..y would read as vt100 F5-F12
     fv.video._kproto
+    # (key mode: no SIGINT for the kitty report CSI 99;5u either — kbCtrlC)
+    if (( ${#__fvv_cc[@]} )); then __FV_KB_ISIG=0; fi
     # (bracketed paste on, P3 10.8: a paste arrives as one frame that
     # fv.keyboard decodes into one key, kbPaste). noalt leaves the main
     # screen as it is (no clear, no blank flash): the first frame paints

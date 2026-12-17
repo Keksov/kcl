@@ -81,7 +81,9 @@
       "name": "fv.fm x skeleton (unit, TFmApp, layout, key bar, bin/kfm with the fvdlg prologue + kk.image, headless options)",
       "lines": 300,
       "core": false,
-      "status": "planned"
+      "status": "committed 2026-12-17, full CI pending",
+      "work": "Opus worker; fv.fm.sh 428 lines, bin/kfm 115, tests 001-006 (~1 090 lines); fv.video option FV_VIDEO_CTRLC=key (+16 lines, test 029)",
+      "critic": "round 1: H1 Ctrl+C via intr undef in initVideo raw stty (fv.video FV_VIDEO_CTRLC=key) instead of SIGINT counting - keeps FM-D14 incl. kill -INT quits (PLAN 7.3 rev 3b); M1 caller INT trap kept; M2 pty test 006 + _abs rows; L1 docs; L3 UNC / C:; L4 ESC in folder paths; L5 leak on insert failure; L6 nested start refused. Round 2 skipped: the fv.video diff is +16 lines, reviewed by the supervisor; the fix round was the critic proposal verbatim"
     },
     {
       "id": "3",
@@ -334,5 +336,9 @@
     "FM-P13": "2026-12-16 bench fmpanel (11 rows): composed rows in one writeLines cost 1.16-1.23x F-1, one writeRows per column 1.42-1.51x; host: lines 20.49 ms, cols 25.15, F-1 16.70, lines Down 3.53 -> painter = writeLines of composed rows (names cut by cells first); fm.paint <= 15 ms not met, tracked (FM-D17) - PLAN 4.3, 9.1, stage 6",
     "FM-P14": "2026-12-16 CI 0-3 links + xlink: Git-bash nativestrict makes every link (dangling as SYMLINK); MSYS2 / Cygwin nativestrict make a link only if its target exists then (dangling refused; a link copied without its target rc 1); one cp -R -P of a tree with sibling links: correct SYMLINKD on all three; second pass (ln -s from readlink after the data): correct on all three; unset: Git-bash / MSYS2 deep-copy (Git-bash rc 1 with a dangling link), Cygwin links seen by Windows as JUNCTION - PLAN 5.6, S11, Q16, Q16-b",
     "FM-P15": "2026-12-16 CI 0-6 (13 pty rows): fv.video restores every flag it sets (echo, icanon, ixon, control chars) during the child and at the end; macOS only: pendin set after doneVideo (lflag 0x20000000; the Darwin tty sets it when icanon comes back) - not an fv.video bug; stty comparisons on macOS ignore pendin - PLAN 7.2, 10, stage 10"
-  }
+  },
+  "open_items": [
+    "FM-O1 Windows console runtimes without a pty (conhost / WT native console): does a typed Ctrl+C still raise SIGINT with intr undef? VM probe before stage L",
+    "FM-O2 fv.serve README claim that Cygwin ptys send SIGINT whatever the settings is contradicted for intr undef: re-probe / reword fv.serve"
+  ]
 }

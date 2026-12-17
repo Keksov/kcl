@@ -75,6 +75,19 @@ Internal state is `__FV_VI_*`.
   `kbCtrlZ`, `kbCtrlBackslash`, `kbCtrlV` and nothing stops the process. ICRNL
   and IEXTEN are left as they are: bash's `read -n1` turns ISIG, ICRNL and
   IEXTEN on for each read anyway (CR arrives as LF; both are `kbEnter`).
+* **Ctrl+C as a key (opt-in): `FV_VIDEO_CTRLC=key`** (environment or a
+  variable of the caller, read by `initVideo`; `intr`, the default, also
+  empty, keeps the interrupt above; any other value acts as `intr` with one
+  debug line). `initVideo` then also undefines `intr` — in the raw-mode
+  `stty` itself, no extra fork, before the reader starts (a later `stty` is
+  undone on the Cygwin-family runtimes by a read in flight putting its saved
+  termios back) — and sets `__FV_KB_ISIG=0`. The tty sends no SIGINT for
+  0x03 even with ISIG on (bash's `read -n` turns ISIG on, not `intr`), so a
+  typed Ctrl+C arrives as `kbCtrlC`, under the kitty protocol too (its report
+  `CSI 99;5u` is the key). A SIGINT from outside (`kill -INT`) still runs the
+  INT row of the exit table (the restore, status 130). The saved `stty -g`
+  puts `intr` back on every exit path. fv.fm (`bin/kfm`) uses it, as
+  Midnight Commander makes Ctrl+C a key.
 * **Never DECKPAM (`ESC =`) nor DECKPNM (`ESC >`):** in keypad application mode
   the keypad sends `ESC O p…y`, which fv.keyboard reads as the vt100 F5–F12.
 * **A cursor-position query** (`ESC [ 6 n`, a later wide-character probe) must
@@ -1230,6 +1243,7 @@ util-linux `script` in the runtime (Git-bash, BSD, macOS) those cases pass as
 | 024_KbdProto | P3 3L, the keyboard protocol: `_kproto` per `FV_KBD_PROTO` value (auto / empty / kitty / off / a bad one + its debug line; `__FV_KB_ISIG` set for every value), `_kpush` on a fake state (once; nothing with the TUI off, in a subshell, without a fd). `script(1)`: auto without a reply (the query after `?1049h`, no push, no pop), auto + a kitty reply typed twice (one push after it, the pop before `?1049l`, the reply no key), a DA1 reply only (no push), kitty (push at once, no query), kitty + noalt, off (nothing), a bad value (as auto); the pop on `exit` without doneVideo (3), SIGTERM after a reply-driven push (143), Ctrl+C (130); a late reply after doneVideo and a push from a subshell push nothing, after doneVideo the report `CSI 99;5u` is the key `kbCtrlC`; Ctrl+C typed as that report under the push (no 0x03): SIGINT all the same, popped, restored, 130 |
 | 027_ReadonlyLocale | RA-1, a readonly `LC_ALL` (a child shell each): readonly C.UTF-8 = the same mode, cells, widths, rc and frame as the same `LC_ALL` not readonly (box drawing in the frame); readonly C = ASCII mode, the cells of a C caller without a UTF-8 locale, a pure-ASCII frame; the unit loaded first and `LC_ALL` made readonly after (C, C.UTF-8, en_US.UTF-8 taken or rejected): the mode follows the locale at `initScreen`; a readonly empty `LC_ALL` in a UTF-8 shell; a readonly unset `LC_ALL` (`readonly LC_ALL`, a caller's `local -r LC_ALL`) with LC_CTYPE C.UTF-8 / C; never an abort or a 'readonly variable' line |
 | 028_CallerLocale | L-2, `fv.video._gu` (a child shell each: `LC_ALL` empty with `LANG` C.UTF-8 / C, `LC_ALL` C / C.UTF-8 / POSIX, a rejected `LC_ALL` over a UTF-8 `LANG`, plain and exported, and over a C shell, a rejected `LANG` with the shell in UTF-8 / in C, the same under `set -u` and nocasematch, a readonly `LC_ALL` C / C.UTF-8): a scene with C scopes (one nested) and an `LC_ALL=C` read prefix, run through `_gu` and as an entry point that runs itself through it, sees the caller's probe outside the scopes and C inside (a readonly UTF-8 one: as it is), reads its line, passes its rc on; the caller's probe after each call the one before; nothing on stderr |
+| 029_CtrlcKey | `FV_VIDEO_CTRLC=key` (fv.fm's FM-D14): the value check (intr / empty / key quiet, another value one debug line, as intr), the option inside the raw-mode `stty` only. `script(1)`: 0x03 typed twice is `kbCtrlC` twice (`intr = <undef>` while on, no SIGINT, the caller's INT handler never run), restored with the caller's INT trap its own, a later initVideo without the option keeps `intr = ^C`; `kill -INT` from outside: restored, 130, the caller's handler once; under the kitty protocol the report `CSI 99;5u` is `kbCtrlC` (`__FV_KB_ISIG` 0) |
 
 Run on Git-bash 5.3.15 (pty cases SKIP), MSYS2 5.3.9, Cygwin 5.2.21 and Debian
 (bash 5.1.16 and 5.2.37, util-linux script 2.41.5) in the lab VM (2026-11-09; the
