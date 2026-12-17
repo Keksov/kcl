@@ -653,10 +653,10 @@ errexit-safe: `rc=0; command kfm … || rc=$?`):
 
 ```bash
 fm() {
-    local f rc d
+    local f rc=0 d=''
     f=$(mktemp "${TMPDIR:-/tmp}/kfm.XXXXXX") || return
-    command kfm --cwd-file "$f" "$@"; rc=$?
-    if [[ -s $f ]]; then IFS= read -r -d '' d < "$f"; [[ -d $d ]] && cd -- "$d"; fi
+    command kfm --cwd-file "$f" "$@" || rc=$?
+    if [[ -s $f ]]; then IFS= read -r -d '' d < "$f" || :; if [[ -d $d ]]; then cd -- "$d" || :; fi; fi
     rm -f -- "$f"; return "$rc"
 }
 ```
