@@ -7,7 +7,9 @@
 #
 #   fva_init NAME "$@"    ktest init + fv.app (with fv.views, fv.menus) +
 #                         $FVW_TMP; the file's stderr is captured as in
-#                         fvw_init: anything on it fails one test at exit
+#                         fvw_init: anything on it fails one test at exit.
+#                         FVA_UNIT_FILE=FILE in the environment: FILE (a
+#                         mutant copy) is loaded in place of fv.app.sh
 #   fva_events SPEC...    the scripted terminal: fv.drivers.getEvent is
 #                         replaced (a `declare -f` copy keeps the original as
 #                         __fva_orig_getEvent) by a source that answers the
@@ -45,7 +47,9 @@ source "$FVA_TESTS_DIR/../../fv.menus/tests/fvm_testlib.sh"
 fva_init() {
     local name=$1
     shift
-    source "$FVA_TESTS_DIR/../fv.app.sh"
+    # (FVA_UNIT_FILE: a mutant copy of fv.app.sh, loaded in its place; kbool first: the copy is elsewhere)
+    if [[ -n ${FVA_UNIT_FILE-} ]]; then source "$FVA_TESTS_DIR/../../../kbool.sh" || return; fi
+    source "${FVA_UNIT_FILE:-$FVA_TESTS_DIR/../fv.app.sh}"
     kt_test_init "$name" "$FVA_TESTS_DIR" "$@"
     FVW_TMP="$(cd "$(kt_fixture_tmpdir)" && pwd)"
     FVW_ERR=$FVW_TMP/stderr.txt

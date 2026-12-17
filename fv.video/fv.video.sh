@@ -105,6 +105,13 @@ declare -ga __FV_VI_UNDEF
 __FV_VI_UNDEF+=()
 declare -gA __FV_VI_TP=() __FV_VI_PREV=()
 declare -ga __FV_VI_SIGS=(EXIT INT TERM HUP WINCH)
+# HOLD: 1 while a friend holds INT across a doneVideo / initVideo pair
+# (fv.app.dosShell: its own INT trap from before the restore until the raw
+# mode is back): the restore leaves INT's trap as it is, the init keeps the
+# caller's INT entry (TP / PREV) and the first stty save (SAVED: what a
+# child left changed is never saved) and sets its INT trap only after the
+# raw-mode stty
+declare -g __FV_VI_HOLD=${__FV_VI_HOLD:-0}
 
 # the caller's handlers see the status they would have seen without us
 fv.video._rc() { return "$1"; }
@@ -553,8 +560,14 @@ fv.video._onwinch() {
 fv.video._untrap() {
     local __fvv_s
     for __fvv_s in "${__FV_VI_SIGS[@]}"; do
+        if (( __FV_VI_HOLD )) && [ "$__fvv_s" = INT ]; then continue; fi
         if [[ -n ${__FV_VI_TP[$__fvv_s]-} ]]; then eval "${__FV_VI_TP[$__fvv_s]}"; else trap - "$__fvv_s"; fi
     done
+}
+
+# INT as _trap sets it: the caller's ignore kept, else ours
+fv.video._intrap() {
+    if [[ -n ${__FV_VI_TP[INT]-} && -z ${__FV_VI_PREV[INT]-} ]]; then trap '' INT; else trap 'fv.video._onsig INT 2' INT; fi
 }
 
 # In a subshell ($( ), ( ), a pipeline) `trap -p` still shows the parent's
@@ -573,10 +586,13 @@ fv.video._drop() {
 # save the caller's traps (only those active in this process) and set ours;
 # a signal the caller ignores (trap '' SIG) stays ignored
 fv.video._trap() {
-    local __fvv_s __fvv_t __fvv_h
+    local __fvv_s __fvv_t=${__FV_VI_TP[INT]-} __fvv_h=${__FV_VI_PREV[INT]-}
     __FV_VI_TP=() __FV_VI_PREV=() __FV_VI_XRAN=0
+    # (HOLD: INT's entry kept, no trap set here: initVideo sets it after its stty)
+    if (( __FV_VI_HOLD )) && [[ -n $__fvv_t ]]; then __FV_VI_TP[INT]=$__fvv_t __FV_VI_PREV[INT]=$__fvv_h; fi
     if [[ $BASHPID != "$$" ]]; then fv.video._drop; fi
     for __fvv_s in "${__FV_VI_SIGS[@]}"; do
+        if (( __FV_VI_HOLD )) && [ "$__fvv_s" = INT ]; then continue; fi
         __fvv_t=$(trap -p "$__fvv_s") || __fvv_t=''
         __fvv_h=''
         if [[ -n $__fvv_t ]]; then
@@ -664,6 +680,7 @@ fv.video.initVideo() {
         kk.debug "Error: fv.video.initVideo: '$__fvv_tty' is not a terminal stty can drive"
         return 1
     fi
+    if (( __FV_VI_HOLD )) && [[ -n $__FV_VI_SAVED ]]; then __fvv_g=$__FV_VI_SAVED; fi
     if (( ! ${#__FV_VI_UNDEF[@]} )); then               # once per process
         __fvv_a=$(stty -a 2>/dev/null <&$__fvv_fd) || __fvv_a=''
         __FV_VI_UNDEF=(susp undef quit undef lnext undef)
@@ -681,6 +698,7 @@ fv.video.initVideo() {
         kk.debug "Error: fv.video.initVideo: stty cannot set raw mode on '$__fvv_tty'"
         return 1
     fi
+    if (( __FV_VI_HOLD )); then fv.video._intrap; fi
     fv.video._rstart
     # never DECKPAM (ESC =): keypad ESC O p..y would read as vt100 F5-F12
     fv.video._kproto

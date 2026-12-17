@@ -30,9 +30,12 @@ kk.unit fv.app || return $__kk_unit_rc
 # resize handled at once), __FV_VW_NODRAW (bulk layout), __FV_VW_APAL /
 # __FV_VW_ERRSYM (the app palette); entries added to __FV_VW_IMPL and
 # __FV_VW_QGRP; calls of fv.views._virt, _message, _groupEvent,
-# _newReserved, _showNow. Of fv.drivers: __FV_DR_PEND. Of fv.video: reads of
+# _newReserved, _showNow. Of fv.drivers: __FV_DR_PEND / __FV_DR_PENDB (kept
+# across showMainScreen). Of fv.video: reads of
 # __FV_VS_PAL (a symbol's colours), __FV_VS_DOS (FV's colour order), __FV_VS_H,
-# __FV_VS_SHADOW.
+# __FV_VS_SHADOW, __FV_VI_PID / __FV_VI_ALT / __FV_VI_TP (the TUI's owner,
+# screen, the caller's INT trap: dosShell, showMainScreen); the hook
+# __FV_VI_HOLD and fv.video._drop (dosShell).
 
 kk.uses kklass_pascal fv.views fv.menus fv.drivers || return
 
@@ -72,6 +75,8 @@ fv.app._settings() {
 kk.settings fv.app._settings FV_APP FV_DESKTOP FV_STATUSLINE FV_MENUBAR || return
 declare -g __FV_AP_OWNER=${__FV_AP_OWNER-} __FV_AP_VIDEO=${__FV_AP_VIDEO:-0} __FV_AP_EVENTS=${__FV_AP_EVENTS:-0} __FV_AP_SHOWN=${__FV_AP_SHOWN:-0}
 declare -g __FV_AP_ININIT=0
+# FV_APP_SHELL_RC  out: the status of fv.app.dosShell's last child ('' before one)
+declare -g FV_APP_SHELL_RC=
 declare -g __FV_AP_SGET=${__FV_AP_SGET-} __FV_AP_SPUT=${__FV_AP_SPUT-} __FV_AP_SOWN=${__FV_AP_SOWN-} __FV_AP_SEOF=${__FV_AP_SEOF:-0}
 declare -gA __FV_AP_SAVED
 declare -g __FV_AP_DEFPAL=123456789ABBC19DEFGGHIE2JKGG2JL2JKGG22JL5MN3O2PEH9NA5QBBPNHBGRB89A11C89C5MN3OSPEH2NK5TBBPNHBGRBDEFGGHPEH5MN3OP2JL9NA5UB12NL1GR1
@@ -183,8 +188,9 @@ build TProgram
 # (fv.video.initVideo: rc 1 -> the constructor fails, nothing made;
 # fv.drivers.initEvents), unless FV_APP_HEADLESS=1; then TProgram's. Done:
 # TProgram's, then doneEvents and doneVideo (when this Init turned the
-# terminal on). HandleEvent: cmTile, cmCascade, cmResizeApp. GetTileRect
-# (virtual): the desktop's extent in FV_RECT_* (FV's var parameter).
+# terminal on). HandleEvent: cmTile, cmCascade, cmResizeApp, cmDosShell.
+# GetTileRect (virtual): the desktop's extent in FV_RECT_* (FV's var
+# parameter). DosShell: an alias of fv.app.dosShell.
 class TApplication : TProgram
     public
         constructor Create
@@ -193,6 +199,7 @@ class TApplication : TProgram
         nofields proc GetTileRect
         nofields proc Tile
         nofields proc Cascade
+        nofields proc DosShell
 end
 TApplication.Create() {
     local __fva_v=0
@@ -212,6 +219,7 @@ TApplication.HandleEvent() { fv.app._appEvent "$this" "$@" || return; }
 TApplication.GetTileRect() { fv.app._appGetTileRect "$this" || return; }
 TApplication.Tile() { fv.app.tile "$this" || return; }
 TApplication.Cascade() { fv.app.cascade "$this" || return; }
+TApplication.DosShell() { fv.app.dosShell "$@" || return; }
 build TApplication
 
 # fv.app._register — the built-in bodies into fv.views' elision tables
@@ -788,13 +796,14 @@ fv.app._progEvent() {
 
 # TApplication.HandleEvent — FV: TProgram's, then evCommand cmTile (Tile),
 # cmCascade (Cascade), cmResizeApp (ResizeApplication(FV_EV_ID,
-# FV_EV_INFO)), handled
+# FV_EV_INFO)), cmDosShell (DosShell: the user's shell), handled
 fv.app._appEvent() {
     fv.app._progEvent "$1"
     if ! [ "$FV_EV_WHAT" = evCommand ] || [[ -z ${__FV_VW_LIVE[$1]-} ]]; then return 0; fi
     if [ "$FV_EV_COMMAND" = cmResizeApp ]; then fv.app._resize "$1" "$FV_EV_ID" "$FV_EV_INFO"
     elif [ "$FV_EV_COMMAND" = cmTile ]; then fv.app.tile "$1" || :
     elif [ "$FV_EV_COMMAND" = cmCascade ]; then fv.app.cascade "$1" || :
+    elif [ "$FV_EV_COMMAND" = cmDosShell ]; then fv.app.dosShell || :
     else return 0; fi
     FV_EV_WHAT=evNothing FV_EV_INFO=$1
 }
@@ -833,6 +842,167 @@ fv.app._resize() {
         fv.views.resetCursor "$1" || :
     fi
     return 0
+}
+
+# ---- DosShell and the main-screen view (kfm stage 10, fm PLAN §7.2) ----------------
+
+# fv.app.dosShell [-C DIR] [--] [CMD] — FV TApplication.DosShell. The
+# terminal off when it is on (doneEvents, doneVideo: the cooked mode of
+# before the first initVideo, the main screen, the reader and its watchdog
+# stopped), then one child in the FOREGROUND, in DIR when given (CDPATH not
+# used; a DIR starting with - as ./DIR: the folder checked is the one
+# entered): CMD (one string) as `$BASH -c CMD`; without CMD the user's shell
+# ($SHELL, else $BASH) after FV's line "Type EXIT to return..." on its
+# stderr. Its stdin / stdout / stderr are this shell's; with the TUI on, one
+# that is not a terminal is the terminal instead (FV_TTY, else /dev/tty: the
+# user talks to the child). Its status -> FV_APP_SHELL_RC. SIGINT never
+# ends this shell meanwhile: INT has the handler `:` while the child runs
+# (not '': an ignored SIGINT would be inherited ignored), so a Ctrl+C typed
+# for the child ends the child; with the TUI on it is ignored ('') from
+# before the terminal goes off until its raw mode is back (fv.video's hook
+# __FV_VI_HOLD), so a Ctrl+C typed just before or after the child ends none
+# of the stty / $( ) children fv.video forks then either (bash ignores
+# SIGQUIT itself: Ctrl+\ too); then this shell's INT trap is back exactly
+# (none, ignored, a handler; a parent's trap text a subshell inherited stays
+# inactive). Then initVideo
+# (noalt when the TUI was on the main screen; the first stty save kept: what
+# a child left changed is not taken over), initEvents when the events were on
+# (fv.app._evon) and a full repaint (fv.app._repaint). Forks: the child, and
+# headless `trap -p` (+ fv.video._drop in a subshell). rc 0 the child ran
+# (whatever its status); 1 the terminal could not be turned back on (one
+# Error line; the terminal stays restored, the end-of-input latch
+# __FV_VW_EOF is set: the loops end); 2 refused, nothing touched: a
+# malformed call (a debug line), DIR not a folder, the shell not found, the
+# TUI owned by another process (an Error line). RESULT kept
+fv.app.dosShell() {
+    local __fva_d='' __fva_x=${BASH:-bash} __fva_t __fva_on=${FV_VIDEO_ON:-0} __fva_r=${RESULT-} __fva_e=0 __fva_y=${FV_TTY:-/dev/tty}
+    local -a __fva_m=()
+    if [ "${1-}" = -C ]; then
+        if (( $# < 2 )); then fv.app._bad dosShell '-C needs a DIR'; return; fi
+        __fva_d=$2
+        shift 2
+    fi
+    if [ "${1-}" = -- ]; then shift; fi
+    if (( $# > 1 )); then fv.app._bad dosShell 'CMD is one string (run as bash -c CMD)'; return; fi
+    if (( ! $# )); then __fva_x=${SHELL:-$__fva_x}; fi
+    if [[ $__fva_d == -* ]]; then __fva_d=./$__fva_d; fi
+    __fva_t=''
+    if [[ -n $__fva_d && ! -d $__fva_d ]]; then __fva_t="'$__fva_d' is not a folder"
+    elif ! type -P -- "$__fva_x" >/dev/null; then __fva_t="'$__fva_x' not found"
+    elif (( __fva_on )) && ! [ "${__FV_VI_PID-}" = "$BASHPID" ]; then __fva_t="the terminal belongs to process ${__FV_VI_PID-} (a subshell?)"; fi
+    if [[ -n $__fva_t ]]; then fv.app._err "dosShell: $__fva_t; nothing run"; return 2; fi
+    if (( __fva_on )); then
+        if (( ! ${__FV_VI_ALT:-1} )); then __fva_m=(noalt); fi
+        if fv.app._evon; then __fva_e=1; fi
+        __FV_VI_HOLD=1
+        trap '' INT
+        fv.drivers.doneEvents || :
+        fv.video.doneVideo || :
+    else
+        if [[ $BASHPID != "$$" ]]; then fv.video._drop; fi
+        __fva_t=$(trap -p INT)
+    fi
+    trap : INT
+    FV_APP_SHELL_RC=0
+    (
+        if (( __fva_on )) && [[ -e $__fva_y ]] && { : <>"$__fva_y"; } 2>/dev/null; then
+            if [[ ! -t 0 ]]; then exec <"$__fva_y"; fi
+            if [[ ! -t 1 ]]; then exec >"$__fva_y"; fi
+            if [[ ! -t 2 ]]; then exec 2>"$__fva_y"; fi
+        fi
+        if [[ -n $__fva_d ]]; then CDPATH='' cd -- "$__fva_d" || exit 126; fi
+        if (( $# )); then exec "$__fva_x" -c "$1"; fi
+        printf '%s\n' 'Type EXIT to return...' >&2
+        exec "$__fva_x"
+    ) || FV_APP_SHELL_RC=$?
+    if (( ! __fva_on )); then
+        trap - INT
+        eval "$__fva_t"
+    else
+        trap '' INT
+        if ! fv.video.initVideo "${__fva_m[@]}"; then
+            __FV_VI_HOLD=0
+            if [[ -n ${__FV_VI_TP[INT]-} ]]; then eval "${__FV_VI_TP[INT]}"; else trap - INT; fi
+            __FV_VW_EOF=1 RESULT=$__fva_r
+            fv.app._err "dosShell: the terminal could not be turned back on (fv.video.initVideo failed); the application's loops end"
+            return 1
+        fi
+        __FV_VI_HOLD=0
+        if (( __fva_e )); then fv.drivers.initEvents || :; fi
+    fi
+    fv.app._repaint
+    RESULT=$__fva_r
+    return 0
+}
+
+# fv.app.showMainScreen — the main-screen view (NC / MC Ctrl+O): the terminal
+# leaves the alternate screen (ESC [ ? 1049 l, no process), the mouse off and
+# the cursor shown, and shows what the shell and the shell-outs printed until
+# a key comes through fv.drivers.getEvent (the end of input ends the wait
+# too; mouse events, a resize — caught up by the repaint — dropped; a pending
+# event (putEvent) and a command read meanwhile, a paste, kept: back in the
+# pending slot after, the pending one first, FV's one slot); then ESC [ ? 1049
+# h, the mouse on again when the events were on (fv.app._evon), the cursor
+# sent again and a full repaint (fv.app._repaint). The key is taken: nothing
+# else sees it. The sequences go where the frames go (FV_VIDEO_OUT_FD, else
+# FV_TTY_FD). rc 1, nothing sent: no output fd, or a TUI on the main screen
+# (initVideo noalt: nothing to show). RESULT kept
+fv.app.showMainScreen() {
+    local __fva_o=${FV_VIDEO_OUT_FD:-${FV_TTY_FD-}} __fva_r=${RESULT-} __fva_s=$'\e[?1049h' __fva_b=${__FV_DR_PENDB-} __fva_kb=''
+    local -a __fva_p=("${__FV_DR_PEND[@]}") __fva_k=()
+    if [[ -z $__fva_o ]] || { (( ${FV_VIDEO_ON:-0} )) && (( ! ${__FV_VI_ALT:-1} )); }; then return 1; fi
+    if fv.app._evon; then __fva_s+=$'\e[?1000h\e[?1002h\e[?1006h'; fi
+    __FV_DR_PEND=()
+    printf '%s' $'\e[?1049l\e[?1006l\e[?1003l\e[?1002l\e[?1000l\e[?25h' 2>/dev/null >&$__fva_o || :
+    while fv.drivers.getEvent; do
+        if [ "$FV_EV_WHAT" = evKeyDown ]; then break; fi
+        if [ "$FV_EV_WHAT" = evCommand ] && ! [ "$FV_EV_COMMAND" = cmResizeApp ] && (( ! ${#__fva_k[@]} )); then
+            fv.drivers.putEvent
+            __fva_k=("${__FV_DR_PEND[@]}") __fva_kb=$__FV_DR_PENDB __FV_DR_PEND=()
+        fi
+    done
+    fv.drivers.clearEvent
+    if (( ${#__fva_p[@]} )); then __FV_DR_PEND=("${__fva_p[@]}") __FV_DR_PENDB=$__fva_b
+    elif (( ${#__fva_k[@]} )); then __FV_DR_PEND=("${__fva_k[@]}") __FV_DR_PENDB=$__fva_kb; fi
+    printf '%s' "$__fva_s" 2>/dev/null >&$__fva_o || :
+    fv.app._repaint
+    RESULT=$__fva_r
+    return 0
+}
+
+# fv.app._evon — rc 0 when the events (the mouse) are on as far as fv.app
+# knows: a live application's Init turned them on (__FV_AP_EVENTS); with no
+# live application the caller's TUI is taken to have them (fv.drivers keeps
+# no record of its mode: an `initEvents any` comes back as initEvents)
+fv.app._evon() {
+    if [[ -n $FV_APP && -n ${__FV_VW_LIVE[$FV_APP]-} ]] && (( ! __FV_AP_EVENTS )); then return 1; fi
+    return 0
+}
+
+# fv.app._repaint — the application (FV_APP, when live) after the terminal
+# came back: drawn whole with a forced update (fv.views.redraw: every cell
+# sent again, fv.video's re-init rule) and its cursor; when FV_SCREEN_W / _H
+# changed meanwhile (initVideo and fv.drivers read the size again) a
+# cmResizeApp (FV_EV_ID / _INFO = the size) through the application's
+# HandleEvent instead, counted in __FV_VW_RESIZES (as fv.app's GetEvent
+# does; the event variables put back after it)
+fv.app._repaint() {
+    if [[ -z $FV_APP || -z ${__FV_VW_LIVE[$FV_APP]-} ]]; then return 0; fi
+    local -n __fva_d=${FV_APP}_data
+    local __fva_w=${FV_SCREEN_W:-0}
+    if (( __fva_w > 1024 )); then __fva_w=1024; fi
+    if (( __fva_w != ${__fva_d[SizeX]:-0} || ${FV_SCREEN_H:-0} != ${__fva_d[SizeY]:-0} )); then
+        local FV_EV_WHAT FV_EV_KEY FV_EV_CHAR FV_EV_COMMAND FV_EV_ID FV_EV_INFO FV_EV_MOUSE_X FV_EV_MOUSE_Y FV_EV_MOUSE_BUTTONS
+        local FV_EV_MOUSE_MODS FV_EV_MOUSE_DOUBLE FV_EV_MOUSE_TRIPLE FV_EV_WHEEL FV_EV_EOF FV_EV_BASE
+        fv.drivers.clearEvent
+        FV_EV_WHAT=evCommand FV_EV_COMMAND=cmResizeApp FV_EV_ID=$FV_SCREEN_W FV_EV_INFO=$FV_SCREEN_H
+        __FV_VW_RESIZES=$(( ${__FV_VW_RESIZES:-0} + 1 ))
+        fv.views._virt "$FV_APP" HandleEvent || :
+    else
+        fv.views.redraw "$FV_APP" || :
+        fv.views.resetCursor "$FV_APP" || :
+    fi
+    fv.views._showNow
 }
 
 # ---- the app palette (design §1.9) --------------------------------------------------

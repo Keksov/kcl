@@ -28,7 +28,7 @@ miss=''
 for f in tile cascade setAppPalette _register _getEvent _putEvent _run _progCreate _progDone _appDone _release \
     _bgDraw _bgGetPalette _deskEvent _deskInitBackground _deskTileError _progEvent _progGetPalette _progGetEvent \
     _progPutEvent _progIdle _progInitScreen _progInitStatusLine _progInitMenuBar _progInitDesktop _appEvent \
-    _appGetTileRect _resize _free _layout _tile _cascade; do
+    _appGetTileRect _resize _free _layout _tile _cascade dosShell showMainScreen _evon _repaint; do
     declare -F "fv.app.$f" >/dev/null || miss+=" fv.app.$f"
 done
 for c in TBackground TDesktop TProgram TApplication; do declare -F "$c.new" >/dev/null || miss+=" $c.new"; done
@@ -37,7 +37,7 @@ for m in HandleEvent InitBackground TileError Tile Cascade; do [ "${TDesktop_cla
 for m in HandleEvent GetPalette Run GetEvent PutEvent Idle InitScreen InitStatusLine InitMenuBar InitDesktop; do
     [ "${TProgram_class_method_owner[$m]-}" = TProgram ] || miss+=" TProgram.$m"
 done
-for m in HandleEvent GetTileRect Tile Cascade; do [ "${TApplication_class_method_owner[$m]-}" = TApplication ] || miss+=" TApplication.$m"; done
+for m in HandleEvent GetTileRect Tile Cascade DosShell; do [ "${TApplication_class_method_owner[$m]-}" = TApplication ] || miss+=" TApplication.$m"; done
 if [[ -z $miss ]]; then kt_test_pass "ok"; else kt_test_fail "missing:$miss"; fi
 
 kt_test_start "the built-in virtuals are in fv.views' elision table; the three handlers are in QGRP"

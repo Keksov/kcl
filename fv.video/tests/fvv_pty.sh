@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# fvv_pty.sh — run a child script on a real pty under util-linux script(1)
+# fvv_pty.sh — run a child script on a real pty under script(1) (util-linux; BSD on request)
 # and look at what it left behind. Not a test file (the ktests runner picks up
 # NNN_*.sh only); the fv.video and fv.drivers suites source it after their own
 # testlib (it needs ktest's KT_TIMEOUT).
@@ -7,8 +7,17 @@
 # initVideo touches a terminal, so it only ever runs here: inside script(1)'s
 # pty, never on the terminal the tests were started from.
 #
-#   fvp_detect           FVP_SCRIPT = this runtime's script(1) when it is
-#                        util-linux, else rc 1 and FVP_WHY ("ENV: ...")
+#   fvp_detect [bsd]     FVP_SCRIPT = this runtime's script(1) when it is
+#                        util-linux (FVP_KIND lin), else rc 1 and FVP_WHY
+#                        ("ENV: ..."); with bsd a BSD script(1) (macOS,
+#                        FreeBSD: `script -q FILE CMD...`) is taken too
+#                        (FVP_KIND bsd) — only a test that checked its cases
+#                        there asks for it (fv.app 018); the others keep to
+#                        util-linux (and FVP_SCRIPT's util-linux flags)
+#   fvp_sttyeq A B       rc 0 when the `stty -g` strings A and B are equal;
+#                        on macOS the lflag bit pendin (0x20000000) aside:
+#                        the Darwin tty sets it itself when icanon comes back
+#                        (kfm STAGE0 0-6, PLAN §7.2)
 #   fvp_case NAME BODY   write the case folder $FVP_ROOT/NAME: child.sh = the
 #                        unit preamble + BODY, wrap.sh = the wrapper
 #   fvp_run NAME ACT...  run the case: a feeder performs ACT... on script's
@@ -39,7 +48,7 @@ FVP_KBOOL="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/kbool.sh"
 
 fvp_detect() {
     local v
-    FVP_SCRIPT='' FVP_WHY=''
+    FVP_SCRIPT='' FVP_WHY='' FVP_KIND=lin
     case $OSTYPE in
         cygwin*|msys*) FVP_SCRIPT=${BASH%/*}/script ;;    # the same runtime only
         *) FVP_SCRIPT=$(type -P script) || FVP_SCRIPT='' ;;
@@ -49,7 +58,10 @@ fvp_detect() {
         return 1
     fi
     v=$("$FVP_SCRIPT" --version 2>&1) || v=''
-    if [[ $v != *util-linux* ]]; then
+    if [[ $v != *util-linux* && ${1-} == bsd && $OSTYPE != cygwin* && $OSTYPE != msys* ]] \
+        && kt_need_timeout && "$KT_TIMEOUT" -k 2 10 "$FVP_SCRIPT" -q /dev/null true < /dev/null > /dev/null 2>&1; then
+        FVP_KIND=bsd
+    elif [[ $v != *util-linux* ]]; then
         FVP_SCRIPT='' FVP_WHY="ENV: script(1) is not util-linux's (${v%%$'\n'*})"
         return 1
     fi
@@ -117,8 +129,14 @@ fvp_feed() {
 fvp_run() {
     local name=$1 d=$FVP_ROOT/$1 p
     shift
-    fvp_feed "$d" "$@" | SHELL=$BASH TERM=xterm-256color "$KT_TIMEOUT" -k 5 60 \
-        "$FVP_SCRIPT" -qec "'$BASH' '$d/wrap.sh'" "$d/ts" > "$d/script.out" 2>&1
+    # (BSD script: the typescript is what it prints, as kfm stage 0 drove it)
+    if [[ ${FVP_KIND-} == bsd ]]; then
+        fvp_feed "$d" "$@" | SHELL=$BASH TERM=xterm-256color "$KT_TIMEOUT" -k 5 60 \
+            "$FVP_SCRIPT" -q /dev/null "$BASH" "$d/wrap.sh" > "$d/ts" 2> "$d/script.out"
+    else
+        fvp_feed "$d" "$@" | SHELL=$BASH TERM=xterm-256color "$KT_TIMEOUT" -k 5 60 \
+            "$FVP_SCRIPT" -qec "'$BASH' '$d/wrap.sh'" "$d/ts" > "$d/script.out" 2>&1
+    fi
     # no survivor: the child, the wrapper and the readers by their recorded pids
     for p in pid wpid "$d"/rpid*; do
         p=${p##*/}
@@ -151,6 +169,21 @@ fvp_ts() {
     if [[ -f $FVP_ROOT/$1/ts ]]; then REPLY=$(<"$FVP_ROOT/$1/ts"); fi
 }
 
+# fvp_sttyeq A B — A == B, on macOS with pendin cleared in both (header)
+fvp_sttyeq() {
+    local a=$1 b=$2 s h
+    if [[ $OSTYPE == darwin* ]]; then
+        for s in a b; do
+            h=${!s#*:lflag=} h=${h%%:*}
+            if [[ ${!s} == *:lflag=* && -n $h && $h != *[!0-9a-fA-F]* ]]; then
+                printf -v h '%x' $(( 16#$h & ~0x20000000 ))
+                printf -v "$s" '%s:lflag=%s:%s' "${!s%%:lflag=*}" "$h" "${!s#*:lflag=*:}"
+            fi
+        done
+    fi
+    [[ $a == "$b" ]]
+}
+
 # fvp_file NAME FILE — REPLY = the case's FILE ('' when absent)
 fvp_file() {
     REPLY=''
@@ -167,7 +200,7 @@ fvp_restored() {
     fvp_file "$1" before; b=$REPLY
     fvp_file "$1" after; a=$REPLY
     fvp_ts "$1"; ts=$REPLY
-    if [[ -z $b || $b != "$a" ]]; then bad+=" stty:[$b]->[$a]"; fi
+    if [[ -z $b ]] || ! fvp_sttyeq "$b" "$a"; then bad+=" stty:[$b]->[$a]"; fi
     if [[ ${2:-1} == 1 && $ts != *$'\e[?1049l'* ]]; then bad+=' no?1049l'; fi
     if [[ $ts != *$'\e[?25h'* ]]; then bad+=' no?25h'; fi
     if [[ $ts != *$'\e[?7h'* ]]; then bad+=' no?7h'; fi

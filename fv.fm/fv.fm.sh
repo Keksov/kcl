@@ -284,7 +284,8 @@ fv.fm._initDesktop() {
 # TFmApp.HandleEvent — Tab: the other panel (the desktop's FocusNext; a
 # panel's window would take Tab for its own controls). Ctrl+C: a key
 # (FM-D14) that nothing uses yet — taken here, before the panel's WordStar
-# map makes it PgDn; counted in NCC. Then TApplication's (the key bar's
+# map makes it PgDn; counted in NCC. Ctrl+O: the main screen until any key
+# (fv.app.showMainScreen, §7.2; stage 10). Then TApplication's (the key bar's
 # commands, cmQuit, a resize). First of all the quick search (fv.fm._qs: Ctrl+S,
 # Alt+key, and every key / press while one runs). After the event: the prompt drawn again when
 # the desktop's current window is not the one it shows (Tab, a click)
@@ -297,6 +298,9 @@ fv.fm._appEvent() {
             fv.views.clearEvent "$1"
         elif [ "$FV_EV_KEY" = kbCtrlC ]; then
             __FV_FM_NCC=$(( __FV_FM_NCC + 1 ))
+            fv.views.clearEvent "$1"
+        elif [ "$FV_EV_KEY" = kbCtrlO ]; then
+            fv.app.showMainScreen || :
             fv.views.clearEvent "$1"
         fi
     fi

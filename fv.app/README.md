@@ -8,7 +8,7 @@ Layer L2 of the `fv.*` text UI ([plan](../docs/dev/fv/PLAN.md), design
 (`TStatusLine`): the application object, its event source (FV
 `TProgram.GetEvent`: the put event, the terminal, a resize handled at once,
 `Idle`), `Run`, the desktop with `Tile` / `Cascade` / `cmNext` / `cmPrev`,
-and the app palette.
+the app palette, FV's `DosShell` and the main-screen view (kfm stage 10).
 
 The unit loads `kklass_pascal`, `fv.views`, `fv.menus` and
 [`fv.drivers`](../fv.drivers/README.md).
@@ -154,7 +154,7 @@ overrides nothing costs none.
 | `TProgram` | `InitMenuBar` | proc | nothing (the bar only on request, D23: "The menu bar on request") |
 | `TProgram` | `InitDesktop` | proc | the extent less the menu bar's row and the status line's: `NAME__fvdesktop`; `FV_DESKTOP` = it |
 | `TProgram` | `GetPalette` | func | `''`: the program maps into the app palette as it is (an override answers an index list into it) |
-| `TApplication` | `HandleEvent` | proc | TProgram's, then `evCommand cmTile` (`Tile`), `cmCascade` (`Cascade`), `cmResizeApp` (the resize, below), handled |
+| `TApplication` | `HandleEvent` | proc | TProgram's, then `evCommand cmTile` (`Tile`), `cmCascade` (`Cascade`), `cmResizeApp` (the resize, below), `cmDosShell` (`fv.app.dosShell`: the user's shell, below), handled |
 | `TApplication` | `GetTileRect` | proc | the desktop's extent (else the application's) in `FV_RECT_*` (FV's `var` parameter) |
 
 An `Init…` override of yours sets the global itself, as FV's does
@@ -169,9 +169,11 @@ by `Init`.
 | `fv.app.cascade V [AX AY BX BY]` | `TDesktop.Cascade(R)` / `TApplication.Cascade` | likewise |
 | `fv.app.setAppPalette ENTRY FG BG [BOLD]` | — | below ("The app palette") |
 | `fv.app.setAppPalettes "ENTRY FG BG [BOLD]"…` | — | several entries in one call (below) |
+| `fv.app.dosShell [-C DIR] [--] [CMD]` | `TApplication.DosShell` | a command or the user's shell with the terminal handed over; the status in `FV_APP_SHELL_RC` (below, "DosShell") |
+| `fv.app.showMainScreen` | — | the main screen until a key (NC / MC Ctrl+O; below) |
 
 The aliases (D16): `TDesktop.Tile AX AY BX BY`, `TDesktop.Cascade …`,
-`TApplication.Tile`, `TApplication.Cascade`.
+`TApplication.Tile`, `TApplication.Cascade`, `TApplication.DosShell [-C DIR] [CMD]`.
 
 **Tile** (FV `TDesktop.Tile`): the views with `ofTileable` and `sfVisible`
 (FV's `Tileable`; a `TWindow` is not tileable until you set the option, as in
@@ -242,9 +244,87 @@ README, "Dragging": `__FV_VW_RESIZES`).
 ### Ctrl+C, traps, the terminal
 
 fv.video owns the traps and restores the terminal on every exit path;
-**fv.app sets no trap** — set yours before `TApplication.new`. Ctrl+C
-(`intr` stays on) is the emergency exit: the terminal restored, status 130,
-`Done` not run. The orderly exit is `cmQuit` (Alt+X).
+**fv.app sets no trap** — set yours before `TApplication.new` (the one
+exception: `dosShell`'s INT trap around its child, yours
+put back after it). Ctrl+C (`intr` stays on) is the emergency exit: the
+terminal restored, status 130, `Done` not run. The orderly exit is `cmQuit`
+(Alt+X).
+
+## DosShell and the main-screen view (kfm stage 10)
+
+Design: [fm PLAN §7.2](../docs/dev/fm/PLAN.md); the pty facts behind it:
+[fm STAGE0](../docs/dev/fm/STAGE0.md) 0-4 / 0-6.
+
+**`fv.app.dosShell [-C DIR] [--] [CMD]`** (FV `TApplication.DosShell`;
+`cmDosShell` and the alias `app.DosShell` call it):
+
+1. When the terminal is on (`FV_VIDEO_ON`): `fv.drivers.doneEvents` +
+   `fv.video.doneVideo` — the cooked mode of before the first initVideo,
+   the main screen, the reader and its watchdog stopped (or the reader
+   would steal the child's keys).
+2. One child **in the foreground**, in DIR when `-C DIR` is given (`CDPATH`
+   not used; a DIR starting with `-` is taken as `./DIR`, so `-` is a
+   folder, not `OLDPWD`: the folder checked is the one entered): `$BASH -c
+   CMD` (CMD is one string; `cd`, aliases and functions of the user's shell
+   do not apply), or with no CMD the user's shell — `$SHELL`, else `$BASH`
+   — after FV's line `Type EXIT to return...` on its stderr. Its stdin /
+   stdout / stderr are this shell's; with the terminal on, one that is not
+   a terminal (a log file, a pipe) is the terminal instead (`FV_TTY`, else
+   `/dev/tty`): the user talks to the child. Its status →
+   **`FV_APP_SHELL_RC`**.
+3. SIGINT never ends this shell meanwhile. While the child runs INT has the
+   handler `:` (a handler, not `''`: an ignored SIGINT is inherited
+   ignored), so a Ctrl+C typed for the child reaches it with its default
+   action (rc 130). With the terminal on INT is ignored (`''`) from before
+   doneVideo until the raw mode is back (fv.video's hook `__FV_VI_HOLD`:
+   its restore leaves INT alone, its init keeps the caller's INT entry and
+   sets its own INT trap only after the raw-mode `stty`), so a Ctrl+C typed
+   just before or after the child — the tty is cooked, `intr` is `^C`, also
+   in `FV_VIDEO_CTRLC=key` mode — ends neither this shell nor a `stty` /
+   `$( )` child fv.video forks then. Bash ignores SIGQUIT itself, so Ctrl+\
+   needs nothing. Then this shell's INT trap is back exactly (none,
+   ignored, a handler; a parent's trap text a subshell inherited stays
+   inactive, as fv.video does it). A background child would never see
+   Ctrl+C (a non-interactive bash starts `&` children with SIGINT ignored):
+   stage 0-4 on 13 pty rows.
+4. `fv.video.initVideo` (`noalt` when the TUI was on the main screen; the
+   **first** stty save is kept, so a child that leaves the tty changed —
+   `stty -echo` — changes neither the next child's mode nor the final
+   restore) + `fv.drivers.initEvents` when the events were on
+   (`fv.app._evon`: a live application's Init turned them on; with no live
+   application they are taken to be on — fv.drivers keeps no record of an
+   `initEvents any`, which comes back as `initEvents`), then a full repaint
+   of the application: `fv.views.redraw` (every cell sent again: fv.video's
+   re-init rule) and its cursor — or, when the size changed while the child
+   ran (initVideo reads it again), a `cmResizeApp` (`FV_EV_ID` / `_INFO` =
+   the size) through the application's `HandleEvent`, counted in
+   `__FV_VW_RESIZES` as fv.app's GetEvent does (an override sees it; the
+   caller's event variables are put back after it).
+
+rc 0: the child ran, whatever its status. rc 1: the terminal could not be
+turned back on — one `Error:` line, the terminal stays restored, the
+caller's INT trap is back, the end-of-input latch `__FV_VW_EOF` is set so
+the loops end (`Run` returns). rc 2, nothing touched: a malformed call (a
+debug line); DIR not a folder, the shell not found, the terminal owned by
+another process (a subshell) — one `Error:` line each. `RESULT` kept.
+Headless (no terminal on) the child runs all the same with this shell's
+fds and the application is repainted. **Forks**: the child, and headless
+one `trap -p` (+ `fv.video._drop` in a subshell); this is the one path of
+fv.app that forks (009's static scan names it).
+
+**`fv.app.showMainScreen`** (NC / MC Ctrl+O): `ESC [ ? 1049 l` — the main
+screen, with what the shell and the shell-outs printed — with the mouse
+reporting off and the cursor shown, then `fv.drivers.getEvent` until a
+**key** (mouse events are dropped; a resize is caught up afterwards; the
+end of input ends the wait); the key is taken, nothing else sees it. A
+pending event (`putEvent`) and a command read meanwhile (a paste,
+`cmPasteText`) are kept: back in the pending slot after the view — FV's
+one slot, so the pending one first. Then `ESC [ ? 1049 h`, the mouse on
+again when the events were on (`fv.app._evon`), the cursor state sent
+again and the same full repaint. Escape sequences only, no process. They
+go where the frames go (`FV_VIDEO_OUT_FD`, else `FV_TTY_FD`). rc 1,
+nothing sent: no output fd, or a TUI on the main screen (`initVideo
+noalt`: nothing to show). `RESULT` kept.
 
 ## The menu bar on request (P3 stage 3f, D23, design P3 §7.1 / 10.10)
 
@@ -377,7 +457,11 @@ window 29 / 50.
   no broadcast and pass one on as TGroup's: the quiet-broadcast walk goes
   into them); calls of `fv.views._virt`, `_message`, `_groupEvent`,
   `_newReserved`, `_showNow`; fv.drivers' `__FV_DR_PEND`; fv.video's
-  `__FV_VS_PAL`, `__FV_VS_DOS`, `__FV_VS_H`, `__FV_VS_SHADOW`;
+  `__FV_VS_PAL`, `__FV_VS_DOS`, `__FV_VS_H`, `__FV_VS_SHADOW`, and
+  `__FV_VI_PID` / `__FV_VI_ALT` / `__FV_VI_TP` (dosShell, showMainScreen: the TUI's owner
+  process, whether it uses the alternate screen, the caller's INT trap); the
+  hook `__FV_VI_HOLD` and `fv.video._drop` (dosShell); `__FV_DR_PEND` /
+  `__FV_DR_PENDB` kept (showMainScreen);
 * **loud refusals**: a second application prints one `Error:` line (not
   only under `VERBOSE_KKLASS=debug`); so does a full palette;
 * from Free Vision: **the menu bar only on request** (D23: `InitMenuBar`
@@ -399,7 +483,14 @@ window 29 / 50.
   (the app palette as it is), FV's black-and-white and monochrome palettes
   are not in v1 (D10); ErrorAttr gets its own symbol; a non-ASCII background
   pattern is `#` in ASCII mode; `ExecuteDialog`, `InsertWindow`,
-  `ValidView`, `CanMoveFocus`, `DosShell`, `SetScreenMode` are not in P2.
+  `ValidView`, `CanMoveFocus`, `SetScreenMode` are not in P2;
+  **`DosShell`** (kfm stage 10) takes an optional command (`bash -c`) and a
+  folder, keeps the child's status, has
+  FV's `WriteShellMsg` text fixed (not a virtual) and repaints with a
+  resize (a `cmResizeApp` through HandleEvent) when the size changed, gives
+  the child the terminal for a stdin / stdout / stderr that is not one and
+  keeps SIGINT from this shell around the switch; `showMainScreen` is not
+  FV's (NC / MC: mouse off, cursor shown, only a key ends it).
 
 Known kklass limits met by the tests (not this unit's, K-3): `.new` and
 `inherited` under an `IFS` holding letters; the tests set such an `IFS`
@@ -408,8 +499,8 @@ built-in body there.
 
 ## Tests
 
-`bash kcl/fv.app/tests/tests.sh` — headless except 008 (a pty through
-script(1)). `tests/fva_testlib.sh` builds on fv.menus' and fv.views' test
+`bash kcl/fv.app/tests/tests.sh` — headless except 008 and 018 (a pty
+through script(1); 018 also under BSD script(1) on macOS / FreeBSD). `tests/fva_testlib.sh` builds on fv.menus' and fv.views' test
 libs: the scripted terminal (`fva_events`: fv.drivers.getEvent replaced by a
 queue, `resize W H` included; the TIMEOUT arguments logged), `TMyApp` (the
 design's application with a `HandleEvent` override), `fva_app` (a headless
@@ -426,7 +517,7 @@ on it fails one test.
 | 006_Quit | Alt+X through the status line, cmQuit put and sent; a window whose Valid refuses cmQuit; Done (nothing drawn, every view destroyed, hooks / owner / globals / palette back); the caller's hooks put back; a new application after Done |
 | 007_Eof | the end of input ends Run without Valid, the latch, GetEvent after it; execView after the latch; the "save?" box (Valid asked once, nothing spins); a failing source; a new application resets the latch; a real end of file through fv.drivers |
 | 008_Pty | `script(1)` (SKIP: ENV on Git-bash): init → Run → Alt+X → Done restores the terminal; a real SIGWINCH resize (the pty set to 120 × 40) handled by the application; Ctrl+C: status 130, restored, Done not run |
-| 009_ZeroFork | `PATH=''`: the whole path (Init, the first paint, Run with idle ticks, keys, Alt+1, tile, cascade, next, prev, a resize, a modal dialog, a drag, the end of input, setAppPalette, Done), a real fv.drivers.getEvent from a file; the static fork scan of `fv.app.sh` |
+| 009_ZeroFork | `PATH=''`: the whole path (Init, the first paint, Run with idle ticks, keys, Alt+1, tile, cascade, next, prev, a resize, a modal dialog, a drag, the end of input, setAppPalette, Done), a real fv.drivers.getEvent from a file; the static fork scan of `fv.app.sh` (none but `dosShell`'s two: its `trap -p` and the child's subshell) |
 | 010_CallerState | one application scene under nocasematch, failglob, nullglob, noglob, extglob, globasciiranges, odd IFS (digits, `-`, letters, empty), `set -eu` + pipefail, a C locale, all at once: same output, state kept |
 | 011_Subshell | Run in `$( )` and in a pipeline refused (rc 2, nothing read or drawn), execView in `$( )` refused, the parent's application untouched, an application made inside a subshell owns its loop there |
 | 012_Palette | the default string and ErrorAttr's symbol; setAppPalette in place, by reuse, by allocation (the application redrawn, == a full repaint); all symbols in use (rc 1, one Error line, nothing changed, 0 / V / W never handed out); refusals; setAppPalettes == the entries one by one (random sets with shared symbols, pool exhaustion, repeats, fv.dlg's NO_COLOR set), one resetPalette and one redraw, the colours back at Done, its refusals |
@@ -435,4 +526,9 @@ on it fails one test.
 | 015_Demo | `examples/demo.sh --headless`: the built-in script (rc 0, no stderr, frames in `--out`, the final screen), `--keys` (tile), a key file without Alt+X, `--size`, `FV_APP_HEADLESS=1`, the refusals (rc 2). The live mode is never run here |
 | 016_MenuBar | P3 3f, the bar on request (10.10): no bar by default (FV_MENUBAR '', the desktop on row 0, only the desktop and the status line); `fv.menus.menuBar` after Init (the bar on row 0 in front, the desktop from row 1, drawn at once, == a full repaint); a resize keeps the layout (100 × 30, 60 × 20); menuBar again replaces the bar; a malformed list changes nothing; no items removes the bar (row 0 back to the desktop); no application: rc 2; an InitMenuBar override that makes a `TMenuBar` (FV's way) and one that calls menuBar: FV's order (desktop, status line, bar in front); Done destroys the bar |
 
-Run on Git-bash 5.3.15 (008 SKIP), MSYS2 5.3.9, Cygwin 5.2.21 (2026-11-17).
+| 017_DosShell | kfm stage 10 headless: dosShell's status (`FV_APP_SHELL_RC`), stdout, `-C DIR` (PWD kept), `--`, `-C` without CDPATH and with a folder named `-`, the shell (`$SHELL`, else `$BASH`) after "Type EXIT to return...", `RESULT` kept, `app.DosShell` and `cmDosShell`; the refusals (rc 2, nothing run); INT put back exactly (none, a handler, ignored; QUIT untouched) and a SIGINT from the child while it runs (this shell lives, the caller's handler does not run, the child 130); a SIGQUIT does not end this shell; in a subshell a parent's inherited INT text stays inactive; the bytes after the child are a full repaint (a fresh VT == the buffer), a size changed meanwhile → `cmResizeApp` through HandleEvent (counted; the event variables kept); showMainScreen (`ESC[?1049l` + mouse off + cursor shown, only a key ends it and is taken, mouse events dropped, a pending event and a paste kept, `ESC[?1049h`, mouse on only when the events were on, a full repaint with the cursor, a resize meanwhile through HandleEvent, the end of input, rc 1 without an output fd or on a noalt TUI); `PATH=''`; the caller's shell state |
+| 018_DosShellPty | `script(1)` (SKIP: ENV on Git-bash; BSD script on macOS / FreeBSD, stty compared without `pendin` on macOS): an application whose keys run dosShell / showMainScreen: a child that leaves `-echo` changes nothing after it; the child in DIR with its status, `RESULT` kept, the stty it reads == before the first initVideo, raw after the re-init == the first raw, its stderr (a file here) is the terminal; Ctrl+C typed into the pty → the foreground child 130, the application lives, the caller's INT handler not run; `$SHELL` + the message on the terminal; a child that resizes the pty → the application resized; Ctrl+O's view takes the key; the alternate screen 7 × on / off and the mouse on 7 ×, the caller's traps as before, the terminal restored; `FV_VIDEO_CTRLC=key`: a SIGINT around doneVideo / the re-init and to every stty then (the process group) changes nothing, the child's `intr` ^C, `<undef>` again after, a typed 0x03 is kbCtrlC; a failing re-init: rc 1, one Error line, Run ends, restored; a noalt TUI |
+
+Run on Git-bash 5.3.15 (008 SKIP), MSYS2 5.3.9, Cygwin 5.2.21 (2026-11-17);
+017 / 018 (and 001, 002, 009, 010, 013) on Git-bash 5.3.15 (018 SKIP) and
+Cygwin 5.2.21 (2026-12-17).

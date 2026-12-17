@@ -53,6 +53,7 @@ bin/kfm --help          # usage (no load); --version the same
 | the wheel | scrolls the page, not the focus |
 | F10, Alt+X, a click on `10Quit` | quit (status 0) |
 | Ctrl+C | a key (FM-D14): it stops a folder read in progress, nothing else yet, and never quits |
+| Ctrl+O | the main screen (what the shell printed before kfm and, from stage 11, the commands' output) until any key, which is taken (the mouse off and the cursor shown meanwhile; a paste is kept for kfm); then kfm again, repainted, nothing else changed (fv.app's `showMainScreen`: escape sequences, no process). A quick search ends first |
 | F1–F9 | nothing yet |
 
 ### Navigation (stage 7)

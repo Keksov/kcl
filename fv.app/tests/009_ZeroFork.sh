@@ -10,7 +10,9 @@
 #   * a real fv.drivers.getEvent reading keys from a file with PATH='';
 #   * the static scan (fv.video's 006 scanner, through fv.views' test lib):
 #     no $( ), backtick, process substitution, pipe, ( ) subshell, & or
-#     coproc on any code line of fv.app.sh.
+#     coproc on any code line of fv.app.sh, but for fv.app.dosShell (the
+#     shell-out: its headless `trap -p` and the child's subshell, exactly two lines;
+#     017_DosShell runs it with PATH='').
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fva_testlib.sh"
 fva_init "$(basename "$0" .sh)" "$@"
@@ -66,13 +68,17 @@ out=$( {
 } 2>&1 )
 if [[ $out == 0 ]]; then kt_test_pass "ok"; else kt_test_fail "[$out]"; fi
 
-kt_test_start "the static scan: no fork construct on any code line of fv.app.sh"
-bad=''
-n=0
+kt_test_start "the static scan: no fork construct on any code line of fv.app.sh but fv.app.dosShell's (its trap -p and the child's subshell: exactly two)"
+bad='' ds=()
+n=0 in=0
 while IFS= read -r l || [[ -n $l ]]; do
     n=$(( n + 1 ))
-    if fvw_forks "$l"; then bad+=" $n:[$l]"; fi
+    if [[ $l == 'fv.app.dosShell() {' ]]; then in=1; fi
+    if fvw_forks "$l"; then
+        if (( in )); then ds+=("$n"); else bad+=" $n:[$l]"; fi
+    fi
+    if (( in )) && [[ $l == '}' ]]; then in=0; fi
 done < "$FVA_TESTS_DIR/../fv.app.sh"
-if [[ -z $bad ]]; then kt_test_pass "ok ($n lines)"; else kt_test_fail "$bad"; fi
+if [[ -z $bad && ${#ds[@]} == 2 ]]; then kt_test_pass "ok ($n lines; dosShell's forks on lines ${ds[*]})"; else kt_test_fail "outside dosShell:$bad; in dosShell (want 2): ${ds[*]}"; fi
 
 kt_test_log "009_ZeroFork.sh completed"
