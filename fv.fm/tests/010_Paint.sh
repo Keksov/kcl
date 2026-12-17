@@ -448,7 +448,8 @@ fill 12 1 l; [[ $REPLY == '12|1970-01-01 00:00' ]] || bad+=" l:[$REPLY]"
 fill 5 -1; [[ $REPLY == '5|1969-12-31 23:59' ]] || bad+=" -1:[$REPLY]"
 fill 5 -2; [[ $REPLY == '5|1969-12-31 23:59' ]] || bad+=" -2:[$REPLY]"
 fill 5 -3; [[ $REPLY == '5|1969-12-31 23:59' ]] || bad+=" -3:[$REPLY]"
-fill 5 253402300800; [[ $REPLY == '5|10000-01-01 00:0' ]] || bad+=" y10000:[$REPLY]"
+# (musl strftime writes a year past 9999 as +10000: still 16 cells)
+fill 5 253402300800; [[ $REPLY == '5|10000-01-01 00:0' || $REPLY == '5|+10000-01-01 00:' ]] || bad+=" y10000:[$REPLY]"
 __FMFV_0_kind=(f d) __FMFV_0_size=(1 '') __FMFV_0_mtime=(1 '') __FMFV_0_fsz=() __FMFV_0_fdt=() __FV_FM_UP[0]=1
 fv.fm._fill 0 1; [[ ${__FMFV_0_fsz[1]}/${__FMFV_0_fdt[1]} == UP--DIR/ ]] || bad+=" up:[${__FMFV_0_fsz[1]}]"
 __FV_FM_UP[0]=''

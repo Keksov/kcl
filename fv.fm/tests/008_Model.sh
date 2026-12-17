@@ -200,7 +200,7 @@ fv.fm._set 0 df 0; rows; r2=$REPLY
 kt_test_start "dirs first: the folders (and a link to one), then the rest (a link to a file or to nowhere too), each in name order; off: name order"
 if [[ $r1 == "$w1" && $r2 == "$w2" ]]; then kt_test_pass "links: $lk"; else kt_test_fail "[$r1] want [$w1]; [$r2] want [$w2]"; fi
 
-kt_test_start "a real link to a folder: kind l kept (the painter's), _ld 1; a link to a file or nowhere: no _ld"
+kt_test_start "a real link to a folder: kind l kept (the painter's), _ld 1; a link to nowhere: _ld 2; a link to a file: no _ld"
 if [[ $lk == 'lnk flk'* ]]; then
     got=''
     for (( i = 0; i < ${#__FMFV_0_name[@]}; i++ )); do
@@ -208,9 +208,9 @@ if [[ $lk == 'lnk flk'* ]]; then
         if [[ $n == lnk || $n == flk || $n == dng || $n == b_dir ]]; then got+=" $n:${__FMFV_0_kind[i]}:${__FMFV_0_ld[i]-}"; fi
     done
     w=' b_dir:d:'
-    if [[ $lk == *dng ]]; then w+=' dng:l:'; fi
+    nld=1; if [[ $lk == *dng ]]; then w+=' dng:l:2' nld=2; fi
     w+=' flk:l: lnk:l:1'
-    if [[ $got == "$w" && ${#__FMFV_0_ld[@]} == 1 ]]; then kt_test_pass "$got"; else kt_test_fail "got [$got] want [$w] ld ${#__FMFV_0_ld[@]}"; fi
+    if [[ $got == "$w" && ${#__FMFV_0_ld[@]} == "$nld" ]]; then kt_test_pass "$got"; else kt_test_fail "got [$got] want [$w] ld ${#__FMFV_0_ld[@]}"; fi
 else
     kt_test_pass "SKIP: ENV no symlinks here ($lk)"
 fi
