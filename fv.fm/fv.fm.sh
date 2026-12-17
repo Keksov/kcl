@@ -25,9 +25,11 @@ kk.unit fv.fm || return $__kk_unit_rc
 # 4, "the panel model" below: the listing read in slices, `..`, the sort
 # modes, dirs first, the hidden filter, marks and focus kept by name). Its
 # List is the model's display-ordered names (_dn) and its Marks the model's
-# mirror (_mk) — names only, drawn by TListViewer's own Draw until stage 6's
-# painter, so a control character or an invalid UTF-8 byte in a name
-# reaches the terminal only through fv.video's checked path (as `?`).
+# mirror (_mk); its rows are drawn by the row painter of stage 6 ("the panel
+# painter" below: full / brief modes, the column titles and the mini status
+# in two views of their own, per-row colours, names cut by cells), so a
+# control character or an invalid UTF-8 byte in a name reaches the terminal
+# as `?` only.
 #
 # Name order (§5.3, FM-D6): the glob's, in bytes. fv.fm.main sets a global
 # `GLOBSORT=` once (bash 5.3 imports GLOBSORT from the environment and an
@@ -79,7 +81,7 @@ kk.unit fv.fm || return $__kk_unit_rc
 kk.uses kklass_pascal fv.app tdirectory || return
 # lazy image: in kfm's own image (`kk.image fv.fm`) the classes every start
 # loads (kklass LAZY_PLAN §7.9, option (c))
-kk.lazy --eager --own TFmApp TFilePanel TCmdLine TApplication TDesktop TBackground TWindow TFrame TListViewer TStatusLine || return
+kk.lazy --eager --own TFmApp TFmWindow TFilePanel TFmBar TCmdLine TApplication TDesktop TBackground TWindow TFrame TListViewer TStatusLine || return
 
 # ---- state ----------------------------------------------------------------------
 # NCC       the kbCtrlC keys TFmApp.HandleEvent took (a test's view)
@@ -94,12 +96,11 @@ kk.lazy --eager --own TFmApp TFilePanel TCmdLine TApplication TDesktop TBackgrou
 #           root (fv.fm._root): UP[N] = its index ('' none; fv.fm._isUp is
 #           the test). _dir is entriesBegin's state
 # __FMFV_<N>_ld     entry index -> 1 for a link (kind l) to a folder (`-d`,
-#           once per read): kind stays l for the painter, dirs first takes it
-#           as a folder
+#           once per read), 2 for a link to nothing (`-e` fails): kind stays
+#           l for the painter, dirs first takes a 1 as a folder
 # __FMFV_<N>_ord    the display order: indices into the five (`..` first)
 # __FMFV_<N>_dn     the display names, _dn[k] = _name[_ord[k]]: the panel's
-#           TListViewer List as long as TListViewer draws the rows itself
-#           (stage 6's painter reads _ord)
+#           TListViewer List (the painter reads _ord and _name)
 # __FMFV_<N>_marks  the marks, keyed by NAME (assoc; value 1, '' = unmarked):
 #           the truth; holds only names shown (fv.fm._view drops the rest);
 #           an unmarked name may stay with the value '': test `= 1`
@@ -107,14 +108,20 @@ kk.lazy --eager --own TFmApp TFilePanel TCmdLine TApplication TDesktop TBackgrou
 #           Rebuilt O(n) by fv.fm._view, else changed one row at a time
 #           (fv.fm._markAt). (TListViewer's own Ins / Space toggles only the
 #           mirror: stage 9's SelectItem override goes through _markAt)
-# __FMFV_<N>_fsz/_fdt  size / date strings per entry index (stage 6 fills
-#           them), emptied by every read
+# __FMFV_<N>_fsz/_fdt  size / date strings per entry index (the painter
+#           fills them for the rows it draws: fv.fm._fill), emptied by every
+#           read; _fnm the same for a name that is not printable ASCII:
+#           "W/O/" + its W-cell cut (fv.fm._cut; O 1 when fv.fm._odd)
 # SORT[N]   name | ext | size | mtime | unsorted (name); REV[N] 1 reversed;
 # DF[N]     1 directories first (X2); HID[N] 1 dot names shown (X1);
+# MODE[N]   full | brief (X3: full; "the panel painter");
 #           (fv.fm.main starts every session with these and INC at their
 #           defaults)
-# INC[N]    1 the last read was stopped (incomplete), or the folder could
+# H[] / S[] the panels' column-title and mini-status views (TFmBar);
+# PAD 1024 blanks; AT symbol -> 1024 of it (the painter's attribute runs)
+# INC[N]    1 the last read was stopped (incomplete), 2 the folder could
 #           not be listed (fv.fm._load's 0); D[N] its folder;
+# SO        1 while fv.fm._pEvent draws a mini status: its entry row only
 # FOC[N] / TOP[N]  the focused row and the top row (fv.fm._pull / _push
 #           copy them from / to the panel's view)
 # Knobs: SLICE the entries one entriesStat reads (2000); SZT the entry
@@ -128,10 +135,14 @@ declare -g __FV_FM_NCC=0 __FV_FM_APP='' __FV_FM_CMD='' __FV_FM_ACT='' __FV_FM_SL
 if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __FV_FM_SZT=40000; fi
 declare -ga __FV_FM_W __FV_FM_P __FMFV_0_name __FMFV_0_kind __FMFV_0_size __FMFV_0_mtime __FMFV_0_mode \
     __FMFV_1_name __FMFV_1_kind __FMFV_1_size __FMFV_1_mtime __FMFV_1_mode __FMFV_0_ord __FMFV_0_dn __FMFV_0_mk \
-    __FMFV_0_fsz __FMFV_0_fdt __FMFV_1_ord __FMFV_1_dn __FMFV_1_mk __FMFV_1_fsz __FMFV_1_fdt __FMFV_0_ld __FMFV_1_ld
+    __FMFV_0_fsz __FMFV_0_fdt __FMFV_1_ord __FMFV_1_dn __FMFV_1_mk __FMFV_1_fsz __FMFV_1_fdt __FMFV_0_ld __FMFV_1_ld \
+    __FMFV_0_fnm __FMFV_1_fnm __FV_FM_H __FV_FM_S
 declare -ga __FV_FM_SORT=(name name) __FV_FM_REV=(0 0) __FV_FM_DF=(1 1) __FV_FM_HID=(1 1) __FV_FM_INC=(0 0) \
-    __FV_FM_UP=('' '') __FV_FM_D=('' '') __FV_FM_FOC=(0 0) __FV_FM_TOP=(0 0)
-declare -gA __FMFV_0_marks __FMFV_1_marks
+    __FV_FM_UP=('' '') __FV_FM_D=('' '') __FV_FM_FOC=(0 0) __FV_FM_TOP=(0 0) __FV_FM_MODE=(full full)
+declare -gA __FMFV_0_marks __FMFV_1_marks __FV_FM_AT
+declare -g __FV_FM_PAD __FV_FM_SO=''
+printf -v __FV_FM_PAD '%1024s' ''
+__FMFV_0_fnm+=() __FMFV_1_fnm+=() __FV_FM_H+=() __FV_FM_S+=() __FV_FM_AT+=()
 __FV_FM_W+=() __FV_FM_P+=() __FMFV_0_name+=() __FMFV_0_kind+=() __FMFV_0_size+=() __FMFV_0_mtime+=() __FMFV_0_mode+=()
 __FMFV_1_name+=() __FMFV_1_kind+=() __FMFV_1_size+=() __FMFV_1_mtime+=() __FMFV_1_mode+=() __FMFV_0_marks+=() __FMFV_1_marks+=()
 __FMFV_0_ord+=() __FMFV_0_dn+=() __FMFV_0_mk+=() __FMFV_0_fsz+=() __FMFV_0_fdt+=()
@@ -155,14 +166,47 @@ TFmApp.InitDesktop() { fv.fm._initDesktop "$this" || return; }
 TFmApp.HandleEvent() { fv.fm._appEvent "$this" "$@" || return; }
 build TFmApp
 
-# TFilePanel : TListViewer — a panel (§4.2): Dir its folder; its List the
-# model's display names (_dn), its Marks the model's mirror (_mk); drawn by
-# TListViewer's own Draw until stage 6
+# TFmWindow : TWindow — a panel's window: GetPalette the blue window's 8
+# entries + the app palette's 16-23 (the panel colours: fv.fm._colors);
+# GetTitle the folder, a long one cut from the left with `…`
+class TFmWindow : TWindow
+    public
+        nofields override func GetPalette
+        nofields override func GetTitle
+end
+TFmWindow.GetPalette() { fv.fm._wPal "$this" || return; }
+TFmWindow.GetTitle() { fv.fm._wTitle "$this" "$@" || return; }
+build TFmWindow
+
+# TFilePanel : TListViewer — a panel (§4.2): Dir its folder, Num its model's
+# N; its List the model's display names (_dn), its Marks the model's mirror
+# (_mk), its Painter fv.fm._paint (no Draw override: rule 4 kept);
+# GetPalette the panel colours (fv.fm._pPal); HandleEvent TListViewer's,
+# then the mini status drawn again when the focus moved
 class TFilePanel : TListViewer
     public
         var Dir
+        var Num
+        nofields override func GetPalette
+        nofields override proc HandleEvent
 end
+TFilePanel.GetPalette() { fv.fm._pPal "$this" || return; }
+TFilePanel.HandleEvent() { fv.fm._pEvent "$this" "$@" || return; }
 build TFilePanel
+
+# TFmBar : TView — a panel's column titles (Part h, one row) or its mini
+# status (Part s, two rows: the divider line and the focused entry); Num the
+# panel's N; the panel colours (fv.fm._pPal)
+class TFmBar : TView
+    public
+        var Num
+        var Part
+        nofields override proc Draw
+        nofields override func GetPalette
+end
+TFmBar.Draw() { fv.fm._barDraw "$this" || return; }
+TFmBar.GetPalette() { fv.fm._pPal "$this" || return; }
+build TFmBar
 
 # TCmdLine : TView — the command line's row (§7.1): the active panel's
 # prompt `DIR$ ` and blanks, in colour 8 (TView has no palette: the app
@@ -181,6 +225,14 @@ fv.fm._register() {
     __FV_VW_IMPL[TFmApp.InitDesktop]=fv.fm._initDesktop
     __FV_VW_IMPL[TFmApp.HandleEvent]=fv.fm._appEvent
     __FV_VW_IMPL[TCmdLine.Draw]=fv.fm._clDraw
+    __FV_VW_IMPL[TFmWindow.GetPalette]=fv.fm._wPal
+    __FV_VW_IMPL[TFmWindow.GetTitle]=fv.fm._wTitle
+    __FV_VW_IMPL[TFilePanel.GetPalette]=fv.fm._pPal
+    __FV_VW_IMPL[TFilePanel.HandleEvent]=fv.fm._pEvent
+    # (TListViewer's broadcast row: the dispatch skips the panel for the rest)
+    __FV_VW_BCAST[fv.fm._pEvent]='cmScrollBarChanged cmScrollBarClicked'
+    __FV_VW_IMPL[TFmBar.Draw]=fv.fm._barDraw
+    __FV_VW_IMPL[TFmBar.GetPalette]=fv.fm._pPal
 }
 fv.fm._register
 
@@ -282,12 +334,12 @@ fv.fm._prompt() {
 # rest dropped (a failing entriesStat, DIR gone or no stat, the same from
 # that slice on) — then entriesEnd (vanished entries dropped: no kind `-`
 # left); _ld set for the links to folders; `..` appended unless DIR is a
-# root (UP[N]); _ord, _dn, _mk, _fsz, _fdt emptied before the first slice
+# root (UP[N]); _ord, _dn, _mk, _fsz, _fdt, _fnm emptied before the first slice
 # (the display is rebuilt by fv.fm._view). Names in byte order: the global
 # GLOBSORT='' of fv.fm.main, LC_ALL=C here unless readonly. RESULT = the
 # entries (`..` not counted). rc 1, nothing changed (arrays, settings,
 # RESULT): DIR not a folder this user may list (`-r` and `-x`, no fork) or
-# entriesBegin refused it. With 0: DIR is not listed (no entries, INC[N]=1;
+# entriesBegin refused it. With 0: DIR is not listed (no entries, INC[N]=2;
 # `..` as above), rc 0. (stdout to /dev/null: tdirectory answers on stdout
 # too inside $( ), the kcl contract's subshell rule)
 fv.fm._read() {
@@ -295,15 +347,15 @@ fv.fm._read() {
     local __fvm_p=__FMFV_$1 __fvm_f=0 __fvm_n=0 __fvm_s=${__FV_FM_SLICE-} __fvm_i __fvm_x=0 __fvm_d
     local -n __fvm_nm=${__fvm_p}_name __fvm_kd=${__fvm_p}_kind __fvm_sz=${__fvm_p}_size __fvm_tm=${__fvm_p}_mtime \
         __fvm_md=${__fvm_p}_mode __fvm_fs=${__fvm_p}_fsz __fvm_fd=${__fvm_p}_fdt __fvm_ld=${__fvm_p}_ld \
-        __fvm_or=${__fvm_p}_ord __fvm_dn=${__fvm_p}_dn __fvm_mk=${__fvm_p}_mk __fvm_dr=${__fvm_p}_dir
+        __fvm_or=${__fvm_p}_ord __fvm_dn=${__fvm_p}_dn __fvm_mk=${__fvm_p}_mk __fvm_dr=${__fvm_p}_dir __fvm_fn=${__fvm_p}_fnm
     if [ "${3-}" = 0 ]; then
-        __fvm_nm=() __fvm_kd=() __fvm_sz=() __fvm_tm=() __fvm_md=() __fvm_x=1
+        __fvm_nm=() __fvm_kd=() __fvm_sz=() __fvm_tm=() __fvm_md=() __fvm_x=2
     elif ! [[ -d $2 && -r $2 && -x $2 ]] || ! tdirectory.entriesBegin "$2" "$__fvm_p" >/dev/null 2>&1; then
         return 1
     else
         __fvm_n=$RESULT
     fi
-    __fvm_or=() __fvm_dn=() __fvm_mk=() __fvm_fs=() __fvm_fd=() __fvm_ld=()
+    __fvm_or=() __fvm_dn=() __fvm_mk=() __fvm_fs=() __fvm_fd=() __fvm_ld=() __fvm_fn=()
     __FV_FM_INC[$1]=$__fvm_x __FV_FM_UP[$1]='' __FV_FM_D[$1]=$2
     if [[ -z $__fvm_s || $__fvm_s == *[!0-9]* || ${#__fvm_s} -gt 9 ]] || (( 10#$__fvm_s < 1 )); then __fvm_s=2000; fi
     while (( __fvm_f < __fvm_n )); do
@@ -317,7 +369,8 @@ fv.fm._read() {
         __fvm_n=${#__fvm_nm[@]} __fvm_d=$__fvm_dr
         if [[ $__fvm_d != */ ]]; then __fvm_d+=/; fi
         for (( __fvm_i = 0; __fvm_i < __fvm_n; __fvm_i++ )); do
-            if [ "${__fvm_kd[__fvm_i]}" = l ] && [[ -d $__fvm_d${__fvm_nm[__fvm_i]} ]]; then __fvm_ld[__fvm_i]=1; fi
+            if ! [ "${__fvm_kd[__fvm_i]}" = l ]; then continue; fi
+            if [[ -d $__fvm_d${__fvm_nm[__fvm_i]} ]]; then __fvm_ld[__fvm_i]=1; elif ! [[ -e $__fvm_d${__fvm_nm[__fvm_i]} ]]; then __fvm_ld[__fvm_i]=2; fi
         done
     fi
     if ! fv.fm._root "$2"; then
@@ -636,13 +689,17 @@ fv.fm._refresh() {
 }
 
 # fv.fm._set N KEY VALUE — one setting of panel N: sort (name ext size
-# mtime unsorted), rev / df / hid (0 1); then the display rebuilt, the
-# focus kept by name. rc 2, nothing changed, for another KEY or VALUE
+# mtime unsorted), rev / df / hid (0 1), mode (full brief); then the display
+# rebuilt, the focus kept by name. rc 2, nothing changed, for another KEY or
+# VALUE
 fv.fm._set() {
     local __fvm_k __fvm_v __fvm_ok=0
     if [ "$2" = sort ]; then
         __fvm_k=SORT
         for __fvm_v in name ext size mtime unsorted; do if [ "$3" = "$__fvm_v" ]; then __fvm_ok=1; fi; done
+    elif [ "$2" = mode ]; then
+        __fvm_k=MODE
+        if [ "$3" = full ] || [ "$3" = brief ]; then __fvm_ok=1; fi
     else
         if [ "$2" = rev ]; then __fvm_k=REV; elif [ "$2" = df ]; then __fvm_k=DF; elif [ "$2" = hid ]; then __fvm_k=HID; fi
         if [[ -n ${__fvm_k-} ]] && { [ "$3" = 0 ] || [ "$3" = 1 ]; }; then __fvm_ok=1; fi
@@ -656,8 +713,10 @@ fv.fm._set() {
 
 # fv.fm._pull N / fv.fm._push N — FOC[N] / TOP[N] from / to panel N's view
 # (P[N], when it is live). _push also names the model's lists (List _dn,
-# Marks _mk) and sets the range (fv.views.listSetRange: clamped, drawn).
-# RESULT kept
+# Marks _mk), sets NumCols by MODE[N] (full 1, brief 2), moves the top row
+# so that the focused row shows (TListViewer.FocusItem's rule), sets the
+# range (fv.views.listSetRange: clamped, drawn) and draws the column titles
+# and the mini status (fv.fm._bars). RESULT kept
 fv.fm._pull() {
     local __fvm_v=${__FV_FM_P[$1]-}
     if [[ -z $__fvm_v || -z ${__FV_VW_LIVE[$__fvm_v]-} ]]; then return 0; fi
@@ -665,13 +724,394 @@ fv.fm._pull() {
     __FV_FM_FOC[$1]=${__fvm_d[Focused]:-0} __FV_FM_TOP[$1]=${__fvm_d[TopItem]:-0}
 }
 fv.fm._push() {
-    local __fvm_v=${__FV_FM_P[$1]-} __fvm_r=${RESULT-}
+    local __fvm_v=${__FV_FM_P[$1]-} __fvm_r=${RESULT-} __fvm_c=1 __fvm_h __fvm_f=$(( ${__FV_FM_FOC[$1]:-0} )) __fvm_t=$(( ${__FV_FM_TOP[$1]:-0} ))
     if [[ -z $__fvm_v || -z ${__FV_VW_LIVE[$__fvm_v]-} ]]; then return 0; fi
     local -n __fvm_d=${__fvm_v}_data __fvm_or=__FMFV_${1}_ord
-    __fvm_d[List]=__FMFV_${1}_dn __fvm_d[Marks]=__FMFV_${1}_mk
-    __fvm_d[Focused]=${__FV_FM_FOC[$1]:-0} __fvm_d[TopItem]=${__FV_FM_TOP[$1]:-0}
+    if [ "${__FV_FM_MODE[$1]-}" = brief ]; then __fvm_c=2; fi
+    __fvm_h=${__fvm_d[SizeY]:-1}
+    if (( __fvm_h < 1 )); then __fvm_h=1; fi
+    if (( __fvm_f < __fvm_t )); then __fvm_t=$(( __fvm_c == 1 ? __fvm_f : __fvm_f - __fvm_f % __fvm_h ))
+    elif (( __fvm_f >= __fvm_t + __fvm_h * __fvm_c )); then
+        __fvm_t=$(( __fvm_c == 1 ? __fvm_f - __fvm_h + 1 : __fvm_f - __fvm_f % __fvm_h - __fvm_h * (__fvm_c - 1) ))
+    fi
+    __fvm_d[List]=__FMFV_${1}_dn __fvm_d[Marks]=__FMFV_${1}_mk __fvm_d[NumCols]=$__fvm_c
+    __fvm_d[Focused]=$__fvm_f __fvm_d[TopItem]=$(( __fvm_t < 0 ? 0 : __fvm_t ))
     fv.views.listSetRange "$__fvm_v" "${#__fvm_or[@]}" || :
+    fv.fm._bars "$1"
     RESULT=$__fvm_r
+}
+
+# ---- the panel painter (stage 6, PLAN §4.3, §5.4, X3-X5, X8) ---------------------------
+# The layout (fv.fm._panels): a panel's window holds the column titles (a
+# TFmBar, its first inside row), the item rows (the TFilePanel: its SizeY is
+# the page, TopItem / Focused / Range are TListViewer's, the cursor its own)
+# and the mini status (a TFmBar: a divider line, then the focused entry).
+# Columns (fv.fm._geo): full (X3, MC's "full") `T NAME│   SIZE│MODIFY TIME`,
+# size 7 cells, date 16, the name the rest; under 9 name cells the date
+# column goes, then the size column. Brief: names in 2 columns (NumCols 2,
+# TListViewer's column geometry). T, MC's type mark: `/` folder (and `..`),
+# `~` link to a folder, `!` link to nothing, `@` other link, `*` executable
+# file (an x bit), `|` other (tdirectory's kind o: FIFO, socket, device),
+# blank file. Size: `UP--DIR` for `..`, `<DIR>` for a folder or a link to
+# one, bytes up to 9 999 999, then K M G T P with one decimal (X5); date
+# `YYYY-MM-DD HH:MM` by printf %(…)T (X4: local time, TZ's). Both cached per
+# entry (_fsz / _fdt, filled for the rows drawn). Names: printable ASCII cut
+# by characters, any other name by cells (fv.fm._cut, fv.fm._cl: the format
+# characters fv.fm._fmt lists, fv.video's control characters and invalid
+# sequences, a combining or zero-width start each `?`; a wide character the
+# cut halves a blank), cached per entry and width (_fnm). Colours: the panel
+# palette (fv.fm._pPal; app entries 16-23 set by fv.fm._colors, MC's blue
+# look, X8): 1 file (and a link), 2 folder, 3 executable, 4 link, 5 marked
+# (and the titles), 6 the focused row of the active panel, 7 the same
+# marked, 8 a link to nothing; the other panel shows no focus bar (MC);
+# dividers in 1, inside the focused row its colour
+
+# fv.fm._geo N W — the caller's __fvm_nc (columns), __fvm_cw (a column's
+# cells + its divider), __fvm_sw / __fvm_dw (size / date cells, 0 = none)
+# for panel N's mode and the width W
+fv.fm._geo() {
+    __fvm_nc=1 __fvm_cw=$(( $2 + 1 )) __fvm_sw=7 __fvm_dw=16
+    if [ "${__FV_FM_MODE[$1]-}" = brief ]; then __fvm_nc=2 __fvm_cw=$(( $2 / 2 + 1 )) __fvm_sw=0 __fvm_dw=0
+    elif (( $2 - 25 < 9 )); then
+        __fvm_dw=0
+        if (( $2 - 8 < 9 )); then __fvm_sw=0; fi
+    fi
+}
+
+# fv.fm._paint V Y1 Y2 — TFilePanel's Painter (fv.views' contract: the
+# item rows Y1 <= y < Y2 of V, view-local): per row each column's type mark
+# and name (fv.fm._ent), size and date (fv.fm._fill), the dividers, and one
+# attribute run per piece; then ONE writeLines (refused — a row whose cells
+# and attributes disagree —: row by row, a refused one as `?` and blanks).
+# REPLY kept
+fv.fm._paint() {
+    local -n __fvm_v=${1}_data
+    local __fvm_n=${__fvm_v[Num]:-0} __fvm_rp=${REPLY-}
+    local -n __fvm_or=__FMFV_${__fvm_n}_ord __fvm_mk=__FMFV_${__fvm_n}_mk __fvm_nm=__FMFV_${__fvm_n}_name __fvm_kd=__FMFV_${__fvm_n}_kind \
+        __fvm_md=__FMFV_${__fvm_n}_mode __fvm_ld=__FMFV_${__fvm_n}_ld __fvm_fs=__FMFV_${__fvm_n}_fsz __fvm_fd=__FMFV_${__fvm_n}_fdt
+    local __fvm_w=${__fvm_v[SizeX]:-0} __fvm_h=${__fvm_v[SizeY]:-0} __fvm_t=${__fvm_v[TopItem]:-0} __fvm_f=${__fvm_v[Focused]:-0}
+    local __fvm_r=${__fvm_v[Range]:-0} __fvm_up=${__FV_FM_UP[$__fvm_n]-} __fvm_d=${FV_DRAW_PAL:0:1} __fvm_act=0 __fvm_nc __fvm_cw __fvm_sw __fvm_dw
+    local __fvm_y __fvm_j __fvm_x __fvm_k __fvm_i __fvm_e __fvm_c __fvm_s __fvm_q __fvm_z __fvm_rt __fvm_ra __fvm_dv __fvm_a
+    local -a __fmr_t=() __fmr_a=()
+    if (( (${__fvm_v[State]:-0} & (FV_SF_SELECTED | FV_SF_ACTIVE)) == (FV_SF_SELECTED | FV_SF_ACTIVE) )); then __fvm_act=1; fi
+    __fvm_d=${__fvm_d:-$__FV_VW_ERRSYM}
+    if [[ -z ${__FV_FM_AT[$__fvm_d]+x} ]]; then __FV_FM_AT[$__fvm_d]=${__FV_FM_PAD// /"$__fvm_d"}; fi
+    fv.fm._geo "$__fvm_n" "$__fvm_w"
+    for (( __fvm_y = $2; __fvm_y < $3; __fvm_y++ )); do
+        __fvm_rt='' __fvm_ra=''
+        for (( __fvm_j = 0; __fvm_j < __fvm_nc; __fvm_j++ )); do
+            __fvm_x=$(( __fvm_j * __fvm_cw ))
+            if (( __fvm_x >= __fvm_w )); then break; fi
+            __fvm_k=$(( __fvm_cw - 1 ))
+            if (( __fvm_x + __fvm_k > __fvm_w )); then __fvm_k=$(( __fvm_w - __fvm_x )); fi
+            __fvm_k=$(( __fvm_k - (__fvm_sw ? __fvm_sw + 1 : 0) - (__fvm_dw ? __fvm_dw + 1 : 0) ))
+            __fvm_i=$(( __fvm_j * __fvm_h + __fvm_y + __fvm_t )) __fvm_c=1 __fvm_dv=$__fvm_d __fvm_q='' __fvm_z=''
+            if (( __fvm_i >= 0 && __fvm_i < __fvm_r )) && [[ -n ${__fvm_or[__fvm_i]-} ]]; then
+                __fvm_e=${__fvm_or[__fvm_i]}
+                fv.fm._ent
+                if (( __fvm_sw )); then
+                    if [[ -z ${__fvm_fs[__fvm_e]+x} ]]; then fv.fm._fill "$__fvm_n" "$__fvm_e"; fi
+                    __fvm_q=${__fvm_fs[__fvm_e]} __fvm_z=${__fvm_fd[__fvm_e]-}
+                fi
+                if (( __fvm_i == __fvm_f && __fvm_act )); then
+                    if [[ -n ${__fvm_mk[__fvm_i]-} ]]; then __fvm_c=7; else __fvm_c=6; fi
+                elif [[ -n ${__fvm_mk[__fvm_i]-} ]]; then __fvm_c=5; fi
+            else
+                __fvm_s=${__FV_FM_PAD:0:__fvm_k}
+            fi
+            __fvm_a=${FV_DRAW_PAL:__fvm_c-1:1}
+            __fvm_a=${__fvm_a:-$__FV_VW_ERRSYM}
+            if [[ -z ${__FV_FM_AT[$__fvm_a]+x} ]]; then __FV_FM_AT[$__fvm_a]=${__FV_FM_PAD// /"$__fvm_a"}; fi
+            if (( __fvm_c == 6 || __fvm_c == 7 )); then __fvm_dv=$__fvm_a; fi
+            __fvm_rt+=$__fvm_s __fvm_ra+=${__FV_FM_AT[$__fvm_a]:0:__fvm_k}
+            if (( __fvm_sw )); then __fvm_rt+="│${__FV_FM_PAD:0:__fvm_sw-${#__fvm_q}}$__fvm_q" __fvm_ra+=$__fvm_dv${__FV_FM_AT[$__fvm_a]:0:__fvm_sw}; fi
+            if (( __fvm_dw )); then __fvm_rt+="│$__fvm_z${__FV_FM_PAD:0:__fvm_dw-${#__fvm_z}}" __fvm_ra+=$__fvm_dv${__FV_FM_AT[$__fvm_a]:0:__fvm_dw}; fi
+            if (( __fvm_x + __fvm_cw - 1 < __fvm_w )); then __fvm_rt+='│' __fvm_ra+=$__fvm_d; fi
+        done
+        __fmr_t[__fvm_y]=$__fvm_rt __fmr_a[__fvm_y]=$__fvm_ra
+    done
+    if ! fv.views.writeLines 0 0 __fmr_t __fmr_a; then
+        for (( __fvm_y = $2; __fvm_y < $3; __fvm_y++ )); do
+            fv.views.writeLine 0 "$__fvm_y" 1 "${__fmr_t[__fvm_y]}" "${__fmr_a[__fvm_y]}" \
+                || fv.views.writeLine 0 "$__fvm_y" 1 "?${__FV_FM_PAD:0:__fvm_w-1}" "${__FV_FM_AT[$__fvm_d]:0:__fvm_w}" || :
+        done
+    fi
+    REPLY=$__fvm_rp
+}
+
+# fv.fm._ent — fv.fm._paint's entry __fvm_e in __fvm_k cells (its locals):
+# __fvm_s = the type mark + the name cut and padded, __fvm_c = its kind's
+# colour (2 folder, 3 executable, 4 link, 8 link to nothing, else 1)
+fv.fm._ent() {
+    local __fvm_m=${__fvm_kd[__fvm_e]-} __fvm_o=' ' __fvm_l=$(( __fvm_k - 1 )) __fvm_x=${__fvm_nm[__fvm_e]-} __fvm_b=${__fvm_md[__fvm_e]-}
+    if [ "$__fvm_e" = "$__fvm_up" ] || [ "$__fvm_m" = d ]; then __fvm_o=/ __fvm_c=2
+    elif [ "$__fvm_m" = l ]; then
+        __fvm_o=@ __fvm_c=4
+        if [ "${__fvm_ld[__fvm_e]-}" = 1 ]; then __fvm_o='~'; elif [ "${__fvm_ld[__fvm_e]-}" = 2 ]; then __fvm_o='!' __fvm_c=8; fi
+    elif [ "$__fvm_m" = o ]; then __fvm_o='|'
+    elif [ "$__fvm_m" = f ] && [[ -n $__fvm_b && $__fvm_b != *[!01234567]* && ${#__fvm_b} -le 6 ]] && (( 8#$__fvm_b & 8#111 )); then __fvm_o='*' __fvm_c=3
+    fi
+    if (( __fvm_l < 0 )); then __fvm_s=''; return 0; fi
+    if [[ $__fvm_x != $__FV_VS_PNA ]]; then
+        __fvm_x=${__fvm_x:0:__fvm_l}
+        __fvm_s=$__fvm_o$__fvm_x${__FV_FM_PAD:0:__fvm_l-${#__fvm_x}}
+        return 0
+    fi
+    local -n __fvm_cn=__FMFV_${__fvm_n}_fnm
+    if [[ ${__fvm_cn[__fvm_e]-} != "$__fvm_l/"* ]]; then fv.fm._cut "$__fvm_x" "$__fvm_l"; __fvm_cn[__fvm_e]=$__fvm_l/$REPLY; fi
+    __fvm_s=$__fvm_o${__fvm_cn[__fvm_e]#*/*/}
+}
+
+# fv.fm._fmt NAME — REPLY = NAME with each format character `?`: U+200B-200F
+# (zero-width, marks), U+2028-202E (separators, embeddings, overrides),
+# U+2066-2069 (isolates), U+FEFF, U+F000-F0FF (Cygwin's stand-ins for bytes
+# a name cannot hold): a terminal draws none of them as a cell. Bytes, in C
+# (a readonly LC_ALL that is not C: as it reads them, maybe none mapped)
+fv.fm._fmt() {
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local __fmc_x=$1
+    if [[ $__fmc_x == *[$'\xe2\xef']* ]]; then
+        __fmc_x=${__fmc_x//$'\xe2\x80'[$'\x8b'-$'\x8f'$'\xa8'-$'\xae']/?}
+        __fmc_x=${__fmc_x//$'\xe2\x81'[$'\xa6'-$'\xa9']/?}
+        __fmc_x=${__fmc_x//$'\xef'[$'\x80'-$'\x83'][$'\x80'-$'\xbf']/?}
+        __fmc_x=${__fmc_x//$'\xef\xbb\xbf'/?}
+    fi
+    REPLY=$__fmc_x
+}
+
+# fv.fm._cl NAME — the caller's __fmc_l / __fmc_c (locals): NAME's clusters
+# and their cells, safe to draw: fv.fm._fmt's characters, fv.video's control
+# characters and invalid sequences, and a first cluster that a blank before
+# it would take in (a combining or zero-width start) each `?`; the caller's
+# __fmc_o 1 when any of these was there, else 0. rc 1: clusters refused NAME
+fv.fm._cl() {
+    local __fmc_s IFS=''
+    local -a __fmc_y=() __fmc_z=()
+    fv.fm._fmt "$1"
+    __fmc_s=$REPLY __fmc_l=() __fmc_c=() __fmc_o=0
+    if ! [ "$__fmc_s" = "$1" ]; then __fmc_o=1; fi
+    fv.video.clusters "$__fmc_s" __fmc_l __fmc_c || return 1
+    if ! [ "${__fmc_l[*]}" = "$__fmc_s" ]; then __fmc_o=1; fi
+    if (( ${#__fmc_l[@]} )) && [[ ${__fmc_l[0]} == $__FV_VS_PNA ]] && fv.video.clusters " ${__fmc_l[0]}" __fmc_y __fmc_z \
+        && (( ${#__fmc_y[@]} == 1 )); then
+        __fmc_l[0]='?' __fmc_c[0]=1 __fmc_o=1
+    fi
+    return 0
+}
+
+# fv.fm._cut NAME W — REPLY = O/ + NAME in exactly W cells (W >= 0; O 1 when
+# fv.fm._odd): fv.fm._cl's clusters while they fit, then blanks (a wide one
+# the cut would halve leaves a blank). The locals are __fmc_*: clusters
+# refuses array names starting with __fv
+fv.fm._cut() {
+    local __fmc_k=0 __fmc_n=0 __fmc_t='' __fmc_o=0 __fmc_w=$(( $2 < 0 ? 0 : $2 ))
+    local -a __fmc_l=() __fmc_c=()
+    if fv.fm._cl "$1"; then
+        for (( ; __fmc_k < ${#__fmc_l[@]}; __fmc_k++ )); do
+            if (( __fmc_n + __fmc_c[__fmc_k] > __fmc_w )); then break; fi
+            __fmc_t+=${__fmc_l[__fmc_k]} __fmc_n=$(( __fmc_n + __fmc_c[__fmc_k] ))
+        done
+    fi
+    REPLY=$__fmc_o/$__fmc_t${__FV_FM_PAD:0:__fmc_w-__fmc_n}
+}
+
+# fv.fm._odd NAME — rc 0 when fv.fm._cl changes NAME (a control or format
+# character, an invalid UTF-8 sequence, a combining or zero-width start):
+# the mini status then shows it %q-escaped (PLAN §5.4)
+fv.fm._odd() {
+    [[ $1 == $__FV_VS_PNA ]] || return 1
+    local __fmc_o=0
+    local -a __fmc_l=() __fmc_c=()
+    fv.fm._cl "$1" || return 1
+    (( __fmc_o ))
+}
+
+# fv.fm._fill N E — panel N's size and date strings of entry E into _fsz[E]
+# / _fdt[E] (the formats above; '' for a size or an mtime that is not a
+# plain integer, a size of 19 digits or more; the date cut to 16)
+fv.fm._fill() {
+    local -n __fvm_zf=__FMFV_${1}_fsz __fvm_zd=__FMFV_${1}_fdt __fvm_zk=__FMFV_${1}_kind __fvm_zs=__FMFV_${1}_size \
+        __fvm_zt=__FMFV_${1}_mtime __fvm_zl=__FMFV_${1}_ld
+    local __fvm_v=${__fvm_zs[$2]-} __fvm_m=${__fvm_zt[$2]-} __fvm_u=0 __fvm_b=1024 __fvm_x=KMGTPE
+    if fv.fm._isUp "$1" "$2"; then __fvm_x=UP--DIR
+    elif [ "${__fvm_zk[$2]-}" = d ] || [ "${__fvm_zl[$2]-}" = 1 ]; then __fvm_x='<DIR>'
+    elif [[ -z $__fvm_v || $__fvm_v == *[!0123456789]* || ${#__fvm_v} -gt 18 ]]; then __fvm_x=''
+    elif (( 10#$__fvm_v <= 9999999 )); then __fvm_x=$(( 10#$__fvm_v ))
+    else
+        __fvm_v=$(( 10#$__fvm_v ))
+        while (( __fvm_v / __fvm_b >= 10000 )); do __fvm_b=$(( __fvm_b * 1024 )) __fvm_u=$(( __fvm_u + 1 )); done
+        __fvm_x=$(( __fvm_v / __fvm_b )).$(( __fvm_v % __fvm_b * 10 / __fvm_b ))${__fvm_x:__fvm_u:1}
+    fi
+    __fvm_zf[$2]=$__fvm_x __fvm_x=''
+    if [[ -n ${__fvm_m#-} && ${__fvm_m#-} != *[!0123456789]* && ${#__fvm_m} -le 15 ]]; then
+        __fvm_v=$(( 10#${__fvm_m#-} ))
+        if [[ $__fvm_m == -* ]]; then __fvm_v=$(( -__fvm_v )); fi
+        # (-1 / -2 are printf's "now" / "the shell's start": -59, the same minute)
+        if (( __fvm_v == -1 || __fvm_v == -2 )); then __fvm_v=-59; fi
+        printf -v __fvm_x '%(%Y-%m-%d %H:%M)T' "$__fvm_v"
+    fi
+    __fvm_zd[$2]=${__fvm_x:0:16}
+}
+
+# fv.fm._ctr TEXT W — REPLY = TEXT (ASCII) centred in W cells, cut to W
+fv.fm._ctr() {
+    if (( $2 < 1 )); then REPLY=''; return 0; fi
+    local __fvm_t=${1:0:$2} __fvm_l
+    __fvm_l=$(( ($2 - ${#__fvm_t}) / 2 ))
+    REPLY=${__FV_FM_PAD:0:__fvm_l}$__fvm_t${__FV_FM_PAD:0:$2-__fvm_l-${#__fvm_t}}
+}
+
+# fv.fm._line N — REPLY = N cells of `─`
+fv.fm._line() { printf -v REPLY '%*s' "$1" ''; REPLY=${REPLY// /─}; }
+
+# TFmBar.Draw — Part h: the column titles (`Name`, `Size`, `Modify time`
+# centred, colour 5; the dividers 1), one writeLine. Part s: the divider line
+# (`┴` under the dividers; at its start, colour 5, ` incomplete ` for INC[N]
+# 1, ` cannot read ` for 2, when the first name column has room) and the
+# focused entry: its name (%q-escaped when fv.fm._odd; the cut _fnm holds
+# when it fits), MC's brief size (UP--DIR, SUB-DIR for a folder or a link to
+# one, SYMLINK for another link, else the size column's) and the date; one
+# writeLines of the two rows, the entry row alone while SO is 1. REPLY kept
+fv.fm._barDraw() {
+    if ! [ "${FV_DRAW_VIEW-}" = "$1" ]; then return 0; fi
+    local -n __fvm_b=${1}_data
+    local __fvm_n=${__fvm_b[Num]:-0} __fvm_w=${__fvm_b[SizeX]:-0} __fvm_rp=${REPLY-} __fvm_c=${FV_DRAW_PAL:0:1} __fvm_hc=${FV_DRAW_PAL:4:1}
+    local __fvm_h=${__fvm_b[Part]-} __fvm_nc __fvm_cw __fvm_sw __fvm_dw __fvm_j __fvm_x __fvm_k __fvm_t='' __fvm_a='' __fvm_v __fvm_e __fvm_s __fvm_q
+    local -a __fmr_t=() __fmr_a=()
+    __fvm_c=${__fvm_c:-$__FV_VW_ERRSYM} __fvm_hc=${__fvm_hc:-$__FV_VW_ERRSYM}
+    for __fvm_v in "$__fvm_c" "$__fvm_hc"; do
+        if [[ -z ${__FV_FM_AT[$__fvm_v]+x} ]]; then __FV_FM_AT[$__fvm_v]=${__FV_FM_PAD// /"$__fvm_v"}; fi
+    done
+    fv.fm._geo "$__fvm_n" "$__fvm_w"
+    for (( __fvm_j = 0; __fvm_j < __fvm_nc; __fvm_j++ )); do
+        if [ "$__FV_FM_SO" = 1 ] && [ "$__fvm_h" = s ]; then break; fi
+        __fvm_x=$(( __fvm_j * __fvm_cw ))
+        if (( __fvm_x >= __fvm_w )); then break; fi
+        __fvm_k=$(( __fvm_cw - 1 ))
+        if (( __fvm_x + __fvm_k > __fvm_w )); then __fvm_k=$(( __fvm_w - __fvm_x )); fi
+        __fvm_k=$(( __fvm_k - (__fvm_sw ? __fvm_sw + 1 : 0) - (__fvm_dw ? __fvm_dw + 1 : 0) ))
+        if [ "$__fvm_h" = h ]; then
+            fv.fm._ctr Name "$__fvm_k"; __fvm_t+=$REPLY __fvm_a+=${__FV_FM_AT[$__fvm_hc]:0:__fvm_k}
+            if (( __fvm_sw )); then fv.fm._ctr Size "$__fvm_sw"; __fvm_t+="│$REPLY" __fvm_a+=$__fvm_c${__FV_FM_AT[$__fvm_hc]:0:__fvm_sw}; fi
+            if (( __fvm_dw )); then fv.fm._ctr 'Modify time' "$__fvm_dw"; __fvm_t+="│$REPLY" __fvm_a+=$__fvm_c${__FV_FM_AT[$__fvm_hc]:0:__fvm_dw}; fi
+            if (( __fvm_x + __fvm_cw - 1 < __fvm_w )); then __fvm_t+='│' __fvm_a+=$__fvm_c; fi
+            continue
+        fi
+        __fvm_v=''
+        if (( ! __fvm_j )); then
+            if [ "${__FV_FM_INC[$__fvm_n]-}" = 1 ]; then __fvm_v=' incomplete '; elif [ "${__FV_FM_INC[$__fvm_n]-}" = 2 ]; then __fvm_v=' cannot read '; fi
+        fi
+        if [[ -n $__fvm_v ]] && (( ${#__fvm_v} <= __fvm_k )); then
+            # (a `─` before the label when there is room)
+            __fvm_x=$(( __fvm_k > ${#__fvm_v} ))
+            fv.fm._line "$(( __fvm_k - ${#__fvm_v} - __fvm_x ))"
+            if (( __fvm_x )); then __fvm_t+='─'; fi
+            __fvm_t+=$__fvm_v$REPLY __fvm_a+=${__FV_FM_AT[$__fvm_c]:0:__fvm_x}${__FV_FM_AT[$__fvm_hc]:0:${#__fvm_v}}${__FV_FM_AT[$__fvm_c]:0:__fvm_k-${#__fvm_v}-__fvm_x}
+        else
+            fv.fm._line "$__fvm_k"; __fvm_t+=$REPLY __fvm_a+=${__FV_FM_AT[$__fvm_c]:0:__fvm_k}
+        fi
+        if (( __fvm_sw )); then fv.fm._line "$__fvm_sw"; __fvm_t+="┴$REPLY" __fvm_a+=${__FV_FM_AT[$__fvm_c]:0:__fvm_sw+1}; fi
+        if (( __fvm_dw )); then fv.fm._line "$__fvm_dw"; __fvm_t+="┴$REPLY" __fvm_a+=${__FV_FM_AT[$__fvm_c]:0:__fvm_dw+1}; fi
+        if (( __fvm_x + __fvm_cw - 1 < __fvm_w )); then __fvm_t+='┴' __fvm_a+=$__fvm_c; fi
+    done
+    if [ "$__fvm_h" = h ]; then fv.views.writeLine 0 0 1 "$__fvm_t" "$__fvm_a" || :; REPLY=$__fvm_rp; return 0; fi
+    __fmr_t[0]=$__fvm_t __fmr_a[0]=$__fvm_a __fmr_t[1]=${__FV_FM_PAD:0:__fvm_w} __fmr_a[1]=${__FV_FM_AT[$__fvm_c]:0:__fvm_w}
+    __fvm_v=${__FV_FM_P[$__fvm_n]-}
+    if [[ -n $__fvm_v && -n ${__FV_VW_LIVE[$__fvm_v]-} ]]; then
+        local -n __fvm_pd=${__fvm_v}_data __fvm_or=__FMFV_${__fvm_n}_ord __fvm_nm=__FMFV_${__fvm_n}_name __fvm_kd=__FMFV_${__fvm_n}_kind \
+            __fvm_ld=__FMFV_${__fvm_n}_ld __fvm_fs=__FMFV_${__fvm_n}_fsz __fvm_fd=__FMFV_${__fvm_n}_fdt __fvm_cn=__FMFV_${__fvm_n}_fnm
+        __fvm_e=${__fvm_or[${__fvm_pd[Focused]:-0}]-}
+    fi
+    if [[ -n ${__fvm_e-} ]]; then
+        # (the name's cells: the full mode's name column, or the whole row)
+        __fvm_t=${__fvm_nm[__fvm_e]-} __fvm_q=$(( __fvm_w - 25 < 1 ? __fvm_w : __fvm_w - 26 ))
+        if [[ $__fvm_t != $__FV_VS_PNA ]]; then REPLY=${__fvm_t:0:__fvm_q}${__FV_FM_PAD:0:__fvm_q-${#__fvm_t}}
+        elif [[ ${__fvm_cn[__fvm_e]-} == "$__fvm_q/0/"* ]]; then REPLY=${__fvm_cn[__fvm_e]#*/*/}
+        else
+            fv.fm._cut "$__fvm_t" "$__fvm_q"
+            if [[ $REPLY == 1/* ]]; then printf -v __fvm_t '%q' "$__fvm_t"; fv.fm._cut "$__fvm_t" "$__fvm_q"; fi
+            REPLY=${REPLY#*/}
+        fi
+        __fmr_t[1]=$REPLY
+        if (( __fvm_w - 25 >= 1 )); then
+            if [[ -z ${__fvm_fs[__fvm_e]+x} ]]; then fv.fm._fill "$__fvm_n" "$__fvm_e"; fi
+            __fvm_s=${__fvm_fs[__fvm_e]} __fvm_t=${__fvm_fd[__fvm_e]-}
+            if fv.fm._isUp "$__fvm_n" "$__fvm_e"; then :
+            elif [ "${__fvm_kd[__fvm_e]-}" = d ] || [ "${__fvm_ld[__fvm_e]-}" = 1 ]; then __fvm_s=SUB-DIR
+            elif [ "${__fvm_kd[__fvm_e]-}" = l ]; then __fvm_s=SYMLINK; fi
+            __fmr_t[1]+="  ${__FV_FM_PAD:0:7-${#__fvm_s}}$__fvm_s $__fvm_t${__FV_FM_PAD:0:16-${#__fvm_t}}"
+        fi
+    fi
+    if [ "$__FV_FM_SO" = 1 ]; then fv.views.writeLine 0 1 1 "${__fmr_t[1]}" "${__fmr_a[1]}" || :
+    else fv.views.writeLines 0 0 __fmr_t __fmr_a || :; fi
+    REPLY=$__fvm_rp
+}
+
+# fv.fm._bars N — panel N's column titles and mini status drawn (live ones)
+fv.fm._bars() {
+    local __fvm_v
+    for __fvm_v in "${__FV_FM_H[$1]-}" "${__FV_FM_S[$1]-}"; do
+        if [[ -n $__fvm_v && -n ${__FV_VW_LIVE[$__fvm_v]-} ]]; then fv.views.drawView "$__fvm_v" || :; fi
+    done
+}
+
+# TFilePanel.HandleEvent — TListViewer's; then, the focus moved (a key, a
+# click, the wheel's no), the mini status's entry row drawn (SO): rule 4
+# keeps the item rows to the two that changed, the mini status is one more
+# write
+fv.fm._pEvent() {
+    local -n __fvm_d=${1}_data
+    local __fvm_f=${__fvm_d[Focused]:-0}
+    fv.views._lvEvent "$@"
+    if [[ -n ${__FV_VW_LIVE[$1]-} ]] && ! [ "${__fvm_d[Focused]:-0}" = "$__fvm_f" ]; then
+        __fvm_f=${__FV_FM_S[${__fvm_d[Num]:-0}]-}
+        if [[ -n $__fvm_f && -n ${__FV_VW_LIVE[$__fvm_f]-} ]]; then __FV_FM_SO=1; fv.views.drawView "$__fvm_f" || :; __FV_FM_SO=''; fi
+    fi
+    return 0
+}
+
+# TFmWindow.GetPalette / TFilePanel.GetPalette, TFmBar.GetPalette (funcs)
+fv.fm._wPal() { RESULT='8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23'; }
+fv.fm._pPal() { RESULT='9 10 11 12 13 14 15 16'; }
+
+# TFmWindow.GetTitle MAXSIZE (func) — the Title; one wider than MAXSIZE
+# cells: `…` and its last clusters that fit in MAXSIZE-1 (fv.fm._cl's)
+fv.fm._wTitle() {
+    local -n __fvm_d=${1}_data
+    local __fvm_t=${__fvm_d[Title]-} __fvm_m=${2-} __fmc_k __fmc_n=0 __fmc_o=0 __fmc_s='' IFS=''
+    local -a __fmc_l=() __fmc_c=()
+    RESULT=$__fvm_t
+    if [[ -z $__fvm_m || $__fvm_m == *[!0123456789]* || ${#__fvm_m} -gt 9 ]]; then return 0; fi
+    __fvm_m=$(( 10#$__fvm_m ))
+    if [[ $__fvm_t != $__FV_VS_PNA ]]; then
+        if (( ${#__fvm_t} > __fvm_m )); then
+            if (( __fvm_m > 1 )); then RESULT=…${__fvm_t:${#__fvm_t}-__fvm_m+1}; else RESULT=${__fvm_t:0:__fvm_m}; fi
+        fi
+        return 0
+    fi
+    fv.fm._cl "$__fvm_t" || return 0
+    for __fmc_k in "${__fmc_c[@]}"; do __fmc_n=$(( __fmc_n + __fmc_k )); done
+    RESULT=${__fmc_l[*]}
+    if (( __fmc_n <= __fvm_m )); then return 0; fi
+    __fmc_n=0
+    for (( __fmc_k = ${#__fmc_l[@]} - 1; __fmc_k >= 0; __fmc_k-- )); do
+        if (( __fmc_n + __fmc_c[__fmc_k] > __fvm_m - 1 )); then break; fi
+        __fmc_s=${__fmc_l[__fmc_k]}$__fmc_s __fmc_n=$(( __fmc_n + __fmc_c[__fmc_k] ))
+    done
+    RESULT=''
+    if (( __fvm_m >= 1 )); then RESULT=…$__fmc_s; fi
+}
+
+# fv.fm._colors — the panel colours into the app palette's entries 16-23
+# (FV's cyan window, which kfm does not use), MC's default skin (X8; FG BG
+# BOLD, the 256-colour indices): file and link lightgray, folder bright
+# white, an executable bright green, a link to nothing bright red, marked
+# and the titles yellow, the focused row black on cyan (marked: yellow on
+# cyan). One fv.app.setAppPalettes before the first paint (FV_APP '' for
+# the call: no redraw); the application's Done puts the colours back
+fv.fm._colors() {
+    local FV_APP=''
+    fv.app.setAppPalettes '16 7 4 0' '17 15 4 1' '18 10 4 1' '19 7 4 0' '20 11 4 1' '21 0 6 0' '22 11 6 1' '23 9 4 0' || :
 }
 
 # ---- the panels ------------------------------------------------------------------------
@@ -711,48 +1151,57 @@ fv.fm._abs() {
     REPLY=$__fvm_r${__fvm_o:-/}
 }
 
-# fv.fm._panels APP DIR0 DIR1 — the two panels on the desktop: a TWindow
-# each (titled DIR, no number, no icons: Flags 0; FV's GrowMode), holding a
-# TFilePanel over the window's inside (the model of DIR loaded first:
-# fv.fm._load; a folder that cannot be listed: `..` only, INC 1 — a start
-# never fails for it; List = its _dn, Marks = its _mk, Dir = DIR); the left
-# one selected. W[] / P[] = their names
+# fv.fm._panels APP DIR0 DIR1 — the two panels on the desktop: a TFmWindow
+# each (titled DIR, no number, no icons: Flags 0; FV's GrowMode) holding, on
+# its inside of H rows, the column titles (a TFmBar, Part h, row 1), the
+# TFilePanel (rows 2 .. H-4: the item rows, its page) and the mini status (a
+# TFmBar, Part s, rows H-3 and H-2: the divider line and the focused entry;
+# a window too low for the three keeps one item row, the bars over it). The
+# model of DIR loaded first (fv.fm._load; a folder that cannot be listed:
+# `..` only, INC 2 — a start never fails for it); Dir = DIR, Num = N, Painter
+# fv.fm._paint, the rest by fv.fm._push (List, Marks, NumCols, the range)
+# once the views are in place. The left one selected.
+# W[] / P[] / H[] / S[] = their names
 fv.fm._panels() {
     local -n __fvm_dd=${FV_DESKTOP}_data
-    local __fvm_w=${__fvm_dd[SizeX]:-0} __fvm_h=${__fvm_dd[SizeY]:-0} __fvm_i __fvm_ax __fvm_bx __fvm_n __fvm_wn __fvm_pn __fvm_iw __fvm_ih
-    local -a __fvm_dir=("$2" "$3")
-    __FV_FM_W=() __FV_FM_P=()
+    local __fvm_w=${__fvm_dd[SizeX]:-0} __fvm_h=${__fvm_dd[SizeY]:-0} __fvm_i __fvm_ax __fvm_bx __fvm_wn __fvm_iw __fvm_lb __fvm_k
+    local -a __fvm_dir=("$2" "$3") __fvm_vs=()
+    __FV_FM_W=() __FV_FM_P=() __FV_FM_H=() __FV_FM_S=()
     for __fvm_i in 0 1; do
         __fvm_ax=$(( __fvm_i * (__fvm_w / 2) )) __fvm_bx=$(( __fvm_w / 2 + __fvm_i * (__fvm_w - __fvm_w / 2) ))
         fv.fm._load "$__fvm_i" "${__fvm_dir[__fvm_i]}" || fv.fm._load "$__fvm_i" "${__fvm_dir[__fvm_i]}" 0
-        if (( __fvm_i )); then __fvm_n=${#__FMFV_1_ord[@]}; else __fvm_n=${#__FMFV_0_ord[@]}; fi
-        fv.views._newReserved "$1" "fmw$__fvm_i" TWindow "$__fvm_ax" 0 "$__fvm_bx" "$__fvm_h" "${__fvm_dir[__fvm_i]}" 0 || return
+        fv.views._newReserved "$1" "fmw$__fvm_i" TFmWindow "$__fvm_ax" 0 "$__fvm_bx" "$__fvm_h" "${__fvm_dir[__fvm_i]}" 0 || return
         __fvm_wn=$RESULT
         printf -v "${__fvm_wn}_data[Flags]" '%s' 0
-        __fvm_iw=$(( __fvm_bx - __fvm_ax - 1 )) __fvm_ih=$(( __fvm_h - 1 ))
+        # (no shadow: the active panel's would darken the other's first columns)
+        __fvm_k="${__fvm_wn}_data[State]"
+        printf -v "$__fvm_k" '%s' "$(( ${!__fvm_k:-0} & ~FV_SF_SHADOW ))"
+        __fvm_iw=$(( __fvm_bx - __fvm_ax - 1 )) __fvm_lb=$(( __fvm_h - 3 ))
         if (( __fvm_iw < 1 )); then __fvm_iw=1; fi
-        if (( __fvm_ih < 1 )); then __fvm_ih=1; fi
-        if ! fv.views._newReserved "$1" "fmp$__fvm_i" TFilePanel 1 1 "$__fvm_iw" "$__fvm_ih" 1 '' ''; then
-            "$__fvm_wn.delete" || :
-            return 1
-        fi
-        __fvm_pn=$RESULT
-        printf -v "${__fvm_pn}_data[GrowMode]" '%s' "$(( FV_GF_GROWHIX | FV_GF_GROWHIY ))"
-        printf -v "${__fvm_pn}_data[List]" '%s' "__FMFV_${__fvm_i}_dn"
-        printf -v "${__fvm_pn}_data[Marks]" '%s' "__FMFV_${__fvm_i}_mk"
-        printf -v "${__fvm_pn}_data[Dir]" '%s' "${__fvm_dir[__fvm_i]}"
-        fv.views.listSetRange "$__fvm_pn" "$__fvm_n" || :
+        if (( __fvm_lb < 3 )); then __fvm_lb=3; fi
+        __fvm_vs=()
+        if fv.views._newReserved "$1" "fmp$__fvm_i" TFilePanel 1 2 "$__fvm_iw" "$__fvm_lb" 1 '' ''; then __fvm_vs+=("$RESULT"); fi
+        if (( ${#__fvm_vs[@]} == 1 )) && fv.views._newReserved "$1" "fmh$__fvm_i" TFmBar 1 1 "$__fvm_iw" 2; then __fvm_vs+=("$RESULT"); fi
+        if (( ${#__fvm_vs[@]} == 2 )) && fv.views._newReserved "$1" "fms$__fvm_i" TFmBar 1 "$__fvm_lb" "$__fvm_iw" "$(( __fvm_lb + 2 ))"; then __fvm_vs+=("$RESULT"); fi
         # (a view not in the tree is freed here: app.delete frees the tree only)
-        if ! fv.views.insert "$__fvm_wn" "$__fvm_pn"; then
-            "$__fvm_pn.delete" || :
+        for (( __fvm_k = 0; __fvm_k < 3; __fvm_k++ )); do
+            if (( __fvm_k < ${#__fvm_vs[@]} )) && fv.views.insert "$__fvm_wn" "${__fvm_vs[__fvm_k]}"; then continue; fi
+            for (( ; __fvm_k < ${#__fvm_vs[@]}; __fvm_k++ )); do "${__fvm_vs[__fvm_k]}.delete" || :; done
             "$__fvm_wn.delete" || :
             return 1
-        fi
+        done
+        local -n __fvm_pd=${__fvm_vs[0]}_data __fvm_hd=${__fvm_vs[1]}_data __fvm_sd=${__fvm_vs[2]}_data
+        __fvm_pd[GrowMode]=$(( FV_GF_GROWHIX | FV_GF_GROWHIY ))
+        __fvm_pd[Dir]=${__fvm_dir[__fvm_i]} __fvm_pd[Num]=$__fvm_i __fvm_pd[Painter]=fv.fm._paint
+        __fvm_hd[GrowMode]=$FV_GF_GROWHIX __fvm_hd[Num]=$__fvm_i __fvm_hd[Part]=h
+        __fvm_sd[GrowMode]=$(( FV_GF_GROWLOY | FV_GF_GROWHIX | FV_GF_GROWHIY )) __fvm_sd[Num]=$__fvm_i __fvm_sd[Part]=s
+        unset -n __fvm_pd __fvm_hd __fvm_sd
         if ! fv.views.insert "$FV_DESKTOP" "$__fvm_wn"; then
             "$__fvm_wn.delete" || :
             return 1
         fi
-        __FV_FM_W+=("$__fvm_wn") __FV_FM_P+=("$__fvm_pn")
+        __FV_FM_W+=("$__fvm_wn") __FV_FM_P+=("${__fvm_vs[0]}") __FV_FM_H+=("${__fvm_vs[1]}") __FV_FM_S+=("${__fvm_vs[2]}")
+        fv.fm._push "$__fvm_i"
     done
     fv.views.select "${__FV_FM_W[0]}" || :
 }
@@ -764,14 +1213,14 @@ fv.fm._say() { printf 'kfm: %s\n' "$1" >&2; }
 # fv.fm.main [--fv-headless [--fv-keys FILE] [--fv-size WxH] [--fv-out FILE]]
 #     [--] [DIR1 [DIR2]] — one kfm session (bin/kfm's face): the global
 # GLOBSORT='' (§5.3: a readonly one is left alone), the panels' SORT, REV,
-# DF, HID and INC at their defaults, then the session in the
+# DF, HID, INC and MODE at their defaults, then the session in the
 # locale scope of fv.video._gu (fv.serve's way). --fv-headless as fvdlg's: no
 # terminal, the size (80x24), the frames to FILE (/dev/null), the keys from
 # FILE (/dev/null; their end quits with 255). rc: the header's "Status"
 fv.fm.main() {
     local __fvm_s=0
     [[ ${GLOBSORT[@]@a} == *r* ]] || GLOBSORT=
-    __FV_FM_SORT=(name name) __FV_FM_REV=(0 0) __FV_FM_DF=(1 1) __FV_FM_HID=(1 1) __FV_FM_INC=(0 0)
+    __FV_FM_SORT=(name name) __FV_FM_REV=(0 0) __FV_FM_DF=(1 1) __FV_FM_HID=(1 1) __FV_FM_INC=(0 0) __FV_FM_MODE=(full full)
     fv.video._gu fv.fm._main "$@" || __fvm_s=$?
     return "$__fvm_s"
 }
@@ -842,10 +1291,11 @@ fv.fm._main() {
     # (FM-D14: Ctrl+C a key — fv.video's option, read by the initVideo of the
     # application's constructor below; a readonly one is left alone)
     [[ ${FV_VIDEO_CTRLC[@]@a} == *r* ]] || local FV_VIDEO_CTRLC=key
-    if [[ -z ${__FV_VW_IMPL[TFmApp.HandleEvent]-} || -z ${__FV_VW_IMPL[TCmdLine.Draw]-} ]]; then fv.fm._register; fi
+    if [[ -z ${__FV_VW_IMPL[TFmApp.HandleEvent]-} || -z ${__FV_VW_IMPL[TCmdLine.Draw]-} || -z ${__FV_VW_IMPL[TFmBar.Draw]-} ]]; then fv.fm._register; fi
     __FV_FM_NCC=0 __FV_FM_ACT='' __FV_FM_CMD=''
     if fv.views._newReserved '' fmapp TFmApp; then
         __FV_FM_APP=$RESULT
+        fv.fm._colors
         local -n __fvm_ad=${__FV_FM_APP}_data
         __fvm_x=${__fvm_ad[SizeX]:-0} __fvm_y=$(( ${__fvm_ad[SizeY]:-0} - 2 ))
         if (( __fvm_y < 0 )); then __fvm_y=0; fi
@@ -866,7 +1316,7 @@ fv.fm._main() {
         fv.fm._say "no terminal (${FV_TTY:-/dev/tty})"
         __fvm_rc=255
     fi
-    __FV_FM_APP='' __FV_FM_CMD='' __FV_FM_ACT='' __FV_FM_W=() __FV_FM_P=()
+    __FV_FM_APP='' __FV_FM_CMD='' __FV_FM_ACT='' __FV_FM_W=() __FV_FM_P=() __FV_FM_H=() __FV_FM_S=()
     if [[ -n $__fvm_kfd ]]; then exec {__fvm_kfd}<&- {__fvm_ofd}>&-; fi
     return "$__fvm_rc"
 }

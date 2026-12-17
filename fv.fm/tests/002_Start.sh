@@ -38,9 +38,9 @@ fm_run HOME="$TMP" -- --fv-keys "$TMP/f10.keys" "$FIX"
 kt_test_start "rc 0 (F10), nothing on stderr, the VT model read every frame byte"
 if [[ $FM_RC == 0 && -z $FM_ERR && -z $FM_VT && -n $FM_FRAMES ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC err [$FM_ERR] vt [$FM_VT]"; fi
 
-kt_test_start "row 0: two frames side by side titled with the folder, the left one active (double lines), the right one not"
+kt_test_start "row 0: two frames side by side titled with the folder (cut from the left with …: its end shows), the left one active (double lines), the right one not"
 r=${FM_ROW[0]}
-if [[ ${r:0:1} == '╔' && ${r:39:1} == '╗' && ${r:40:1} == '┌' && ${r:79:1} == '┐' && $r == *' /'* ]]; then kt_test_pass "$r"; else kt_test_fail "[$r]"; fi
+if [[ ${r:0:1} == '╔' && ${r:39:1} == '╗' && ${r:40:1} == '┌' && ${r:79:1} == '┐' && $r == *'/fix '* ]]; then kt_test_pass "$r"; else kt_test_fail "[$r]"; fi
 
 kt_test_start "rows 1-20: the panels' sides; row 21: their bottoms"
 bad=''
@@ -56,9 +56,9 @@ kt_test_start "row 22: the command line, the prompt '~/fix\$ ' (HOME = the test 
 want=$(printf '%-80s' '~/fix$ ')
 if [[ ${FM_ROW[22]} == "$want" && ${FM_ROW[23]} == "$KEYBAR" ]]; then kt_test_pass ok; else kt_test_fail "[${FM_ROW[22]}] [${FM_ROW[23]}]"; fi
 
-kt_test_start "the names in both panels: '..', the folders, the files, each in byte order (§5.3, X2), control characters as '?', nothing more"
+kt_test_start "the names in both panels (the 17 item rows): '..', the folders, the files, each in byte order (§5.3, X2), control characters as '?', nothing more"
 bad=''
-for (( i = 0; i < 20; i++ )); do
+for (( i = 0; i < 17; i++ )); do
     fm_left $(( i + 1 )); l=$REPLY
     fm_right $(( i + 1 )); r=$REPLY
     w=${WANT[i]-}

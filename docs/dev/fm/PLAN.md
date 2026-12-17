@@ -337,7 +337,10 @@ so any fv app can list without freezing:
   (`%q` style) when it holds such characters.
 * **Windows runtimes** (P1): names with newline, TAB, ESC, `*`, `?`, `:` can exist (MSYS maps them to
   private-use characters); a backslash cannot; an invalid byte does **not** round-trip (`bad\xffutf8`
-  lists as `badÿutf8`). Only names as listed are used.
+  lists as `badÿutf8`). Only names as listed are used. Stages 4 / 6: on Cygwin a C-locale glob
+  (kfm's read) gives the byte 0xFF as U+F0FF (`\xef\x83\xbf`), while a UTF-8 shell's glob gives
+  0xFF; both forms open the same file (checked in stage 4), the painter shows `?`. File operations
+  (stages 13–20) use the name kfm read, never one rebuilt from another tool's listing.
 * Wide names cut by cells through `writeRows`. A leading `-` is always after `--`.
 
 ### 5.5 Symlinks, loops, permissions, vanishing entries, mount points

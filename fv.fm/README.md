@@ -3,8 +3,8 @@
 > Work in progress. The plan, its decisions and its stages:
 > [docs/dev/fm/PLAN.md](../docs/dev/fm/PLAN.md) (the ledger
 > `docs/dev/fm/fm_ledger.json`). What follows is what exists now (stage 2,
-> the skeleton, and stage 4, the panel model); nothing here copies, moves or
-> deletes a file yet.
+> the skeleton, stage 4, the panel model, and stage 6, the panel painter);
+> nothing here copies, moves or deletes a file yet.
 
 ```bash
 bin/kfm                 # both panels on the current folder
@@ -15,15 +15,17 @@ bin/kfm --help          # usage (no load); --version the same
 ## What it does now
 
 * Two panels side by side, each a framed window with a folder's path as the
-  title and its names in a list (names only: no sizes or dates yet): `..`
+  title (a long one cut from the left with `…`) and its entries in rows:
+  type mark, name, size, modify time (see "The panel painter"). `..`
   first (not in `/`, nor in a drive's or a UNC share's root on the Windows
   runtimes), then the folders, then the rest, each in byte order. The
   listing comes from tdirectory's chunk API (`entriesBegin` /
   `entriesStat` / `entriesEnd`) with `LC_ALL=C` around the calls and
   `GLOBSORT=` set for the process by `fv.fm.main` (bash 5.3 would else sort
   by an imported value). Esc while a large folder is read stops the read;
-  the panel keeps what was read. A control character in a name shows as `?`
-  (fv.video).
+  the panel keeps what was read (the panel's divider line then says
+  ` incomplete `). A control or format character or an invalid UTF-8 byte
+  in a name shows as `?` ("The panel painter").
 * The command line above the key bar: only its prompt for now, the active
   panel's folder and `$ ` (`~` for `$HOME`; a long one is cut from the left
   with `…`).
@@ -71,9 +73,12 @@ Cygwin, MSYS2; a SKIP elsewhere).
 ## The unit
 
 `fv.fm.main ARG…` is the command's face. Classes: `TFmApp` (TApplication:
-the key bar, the desktop, Tab, the Ctrl+C key), `TFilePanel` (TListViewer,
-`Dir`), `TCmdLine` (TView, the prompt). `bin/kfm` starts from a load image
-(`kk.image --background fv.fm`) with the start set eager (`kk.lazy --eager`).
+the key bar, the desktop, Tab, the Ctrl+C key), `TFmWindow` (TWindow: a
+panel's frame, no shadow, the title cut from the left), `TFilePanel`
+(TListViewer, `Dir`, `Num`: the item rows), `TFmBar` (TView, `Num`, `Part`:
+a panel's column titles or its mini status), `TCmdLine` (TView, the
+prompt). `bin/kfm` starts from a load image (`kk.image --background
+fv.fm`) with the start set eager (`kk.lazy --eager`).
 
 ### The panel model (stage 4)
 
@@ -93,6 +98,7 @@ and a re-read. Not on keys yet (stages 7–9).
 | reverse | 0, 1 (folders stay first, `..` stays on top) | 0 |
 | dirs first | 0, 1 (a link to a folder counts as one) | 1 (X2) |
 | dot names shown | 0, 1 | 1 (X1) |
+| mode (`fv.fm._set N mode …`) | `full`, `brief` | `full` (X3) |
 
 Costs: a sort is O(entries) in bash; a size or date sort of more than
 20 000 entries (40 000 on Git-bash, MSYS2 and Cygwin) runs one `sort -z`,
@@ -103,6 +109,80 @@ has no `-z`). A folder is read in slices of 2 000 entries (tdirectory's
 the read and keeps what was read. A folder that cannot be listed (no read
 or search permission) leaves the panel as it was; at start-up such a
 folder shows only `..`. Kfm starts with every setting at its default.
+
+### The panel painter (stage 6)
+
+A panel's window holds three views, top to bottom: the column titles (a
+`TFmBar`, one row), the item rows (the `TFilePanel`) and the mini status (a
+`TFmBar`, two rows: a divider line, then the focused entry). The item rows
+are the whole `TFilePanel`, so a page is its height, and `Range`,
+`TopItem`, `Focused` and the cursor keep `TListViewer`'s meaning. At 80x24
+a panel has 17 item rows (screen rows 2–18), the divider line on row 19 and
+the mini status on row 20.
+
+The rows are drawn by `fv.fm._paint`, the `TFilePanel`'s `Painter`
+(`fv.views`' contract: `FN VIEW Y1 Y2`, no `Draw` override). One call
+composes the rows Y1..Y2-1 from the panel's arrays (no class call per row,
+no fork) and sends them in one `writeLines`. A Down inside the page repaints
+the two rows that changed (`TListViewer`'s rule 4), then the mini status
+(one write). PgDn repaints the page.
+
+```
+    Name     │ Size  │  Modify time        full (the default, X3)
+/..          │UP--DIR│
+/sub         │  <DIR>│2020-01-02 03:04
+*run.sh      │   1234│2020-01-02 03:04
+ big         │9765.6K│2020-01-02 03:04
+─────────────┴───────┴────────────────
+run.sh           1234 2020-01-02 03:04     the mini status
+
+       Name        │       Name             brief: names in 2 columns
+```
+
+* Full mode: the type mark and the name take the rest of the width, then the
+  size (7 cells) and the modify time (16). Below 9 name cells the date
+  column is dropped; below 9 again the size column too. Brief mode: two name
+  columns (`NumCols` 2). The setting is per panel: `fv.fm._set N mode full`
+  or `brief`.
+* Type marks (MC's): `/` folder (and `..`), `~` link to a folder, `!` link
+  to nothing (its target does not exist: one `-e` per link at the read),
+  `@` other link, `*` executable file (any x bit), `|` other (FIFO, socket,
+  device), blank for a plain file.
+* Size (X5): `UP--DIR` for `..`, `<DIR>` for a folder or a link to one,
+  bytes up to 9 999 999, then K, M, G, T, P with one decimal, cut, not
+  rounded (10 000 000 is `9765.6K`). The mini status uses MC's brief words:
+  `UP--DIR`, `SUB-DIR` (a folder or a link to one), `SYMLINK` (another
+  link), else the size.
+* Date (X4): `YYYY-MM-DD HH:MM` in local time (`TZ`), by bash's
+  `printf %(…)T` (an mtime of -1 or -2, which that printf reads as "now" /
+  "the shell's start", is shown as the minute it is in, 1969-12-31 23:59
+  UTC). Cut to 16 characters (a year past 9999).
+* Names: printable ASCII cut by characters; any other name cut by display
+  cells, so the size column stays in place. Shown as `?`: control
+  characters (C0, DEL, C1) and invalid UTF-8 bytes (fv.video), the format
+  characters U+200B–200F, U+2028–202E, U+2066–2069, U+FEFF and U+F000–F0FF
+  (Cygwin's stand-ins for bytes a Windows name cannot hold), and a combining
+  or zero-width character at a name's start (it would join the type mark).
+  A wide character the cut would halve leaves a blank. Other characters,
+  combining marks after a letter included, are drawn as they are. (Under a
+  readonly `LC_ALL` other than C the format characters are not mapped.) The
+  mini status shows a name with any of these `%q`-escaped (`$'esc\E[31m'`).
+  Size, date and the cut name are cached per entry (the cut per width); a
+  read empties the caches. A long folder title is cut by cells from the
+  left (`…` and the path's end).
+* Colours (X8, MC's default skin) come from the fv palette, not from escape
+  codes: the panel palette maps to the application palette's entries 16–23,
+  which kfm sets at start (`fv.fm._colors`; FV's cyan window, which kfm does
+  not use). File and link lightgray, a link to nothing bright red, folder
+  bright white, executable bright green, marked and the column titles
+  yellow, the focused row black on cyan in the active panel (marked: yellow
+  on cyan). The other panel shows no bar: its focused row keeps its colour
+  (MC). Dividers in the file colour, in the focused row the row's.
+* The divider line under the rows has `┴` under each column divider and
+  starts with ` incomplete ` when the last read was stopped (Esc), with
+  ` cannot read ` when the folder could not be listed at the start.
+* A Down repaints the two rows that changed and the mini status's entry
+  row (the divider line stays).
 
 ```bash
 bash kcl/fv.fm/tests/tests.sh

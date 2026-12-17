@@ -506,10 +506,10 @@ else
 fi
 chmod 700 "$TMP/nr" "$TMP/nx" 2>/dev/null
 
-kt_test_start "_load N DIR 0: DIR not listed — rc 0, RESULT 0, '..' only, INC 1, no marks, focus 0"
+kt_test_start "_load N DIR 0: DIR not listed — rc 0, RESULT 0, '..' only, INC 2, no marks, focus 0"
 prep
 fv.fm._load 0 "$TMP/ch" 0; rc=$? n=$RESULT; rows
-if [[ $rc == 0 && $n == 0 && $REPLY == .. && ${#__FMFV_0_name[@]} == 1 && ${__FV_FM_INC[0]} == 1 && ${__FV_FM_D[0]} == "$TMP/ch" \
+if [[ $rc == 0 && $n == 0 && $REPLY == .. && ${#__FMFV_0_name[@]} == 1 && ${__FV_FM_INC[0]} == 2 && ${__FV_FM_D[0]} == "$TMP/ch" \
     && ${#__FMFV_0_marks[@]} == 0 && ${__FV_FM_FOC[0]} == 0 && ${#__FMFV_0_ord[@]} == 1 ]] && aligned 0; then kt_test_pass ok
 else kt_test_fail "rc $rc n $n [$REPLY] inc ${__FV_FM_INC[0]} marks ${#__FMFV_0_marks[@]}"; fi
 reset

@@ -33,10 +33,11 @@
 #                         grid with attributes (vt_grid), FM_FRAMES the bytes;
 #                         FM_VT = the model's error ('' when it read them all)
 #   fm_left Y / fm_right Y
-#                         REPLY = the inside of the left / right panel's row Y
-#                         (80 columns: cells 2-38 / 42-78, after the blank TListViewer leads a
-#                         row with), blanks trimmed at
-#                         the end
+#                         REPLY = the name of the left / right panel's item
+#                         row Y (1 = the first, screen row Y+1 under the
+#                         column titles; 80 columns: from cell 2 / 42, after
+#                         the type mark, up to the first `│`), blanks
+#                         trimmed at the end
 
 FM_TESTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$FM_TESTS_DIR/../../fv.app/tests/fva_testlib.sh"
@@ -155,8 +156,8 @@ fm_cmd() {
     { IFS= read -r -d '' FM_ERR || :; } < "$FVW_TMP/c.err"
 }
 
-fm_left() { REPLY=${FM_ROW[$1]:2:37}; REPLY=${REPLY%"${REPLY##*[! ]}"}; }
-fm_right() { REPLY=${FM_ROW[$1]:42:37}; REPLY=${REPLY%"${REPLY##*[! ]}"}; }
+fm_left() { REPLY=${FM_ROW[$1 + 1]:2:37}; REPLY=${REPLY%%│*}; REPLY=${REPLY%"${REPLY##*[! ]}"}; }
+fm_right() { REPLY=${FM_ROW[$1 + 1]:42:37}; REPLY=${REPLY%%│*}; REPLY=${REPLY%"${REPLY##*[! ]}"}; }
 
 # ---- stage 3: fixtures, manifests, the jail, the slow-tool shim, mutants ----
 
