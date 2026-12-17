@@ -107,7 +107,7 @@ TMyDlg.Create() { inherited; fv.views.isView "$this" || return 1; Title=$5; }
 | `TFrame : TView` | + `FrameMode` |
 | `TWindow : TGroup` | + `Flags Title Number Palette Frame ZoomRect` (`ZoomRect` = `"AX AY BX BY"`) |
 | `TScrollBar : TView` | + `Value Min Max PgStep ArStep Id` (P3 3b; `Id` 0 = no `cmIdCommunicate`) |
-| `TListViewer : TView` | + `NumCols TopItem Focused Range HScrollBar VScrollBar List Formatter Marks` (P3 3b; the bars are view names, `List` / `Marks` array names, `Formatter` a function name) |
+| `TListViewer : TView` | + `NumCols TopItem Focused Range HScrollBar VScrollBar List Formatter Marks Painter` (P3 3b; the bars are view names, `List` / `Marks` array names, `Formatter` a function name, `Painter` a function name) |
 
 * `CLASS.new NAME AX AY BX BY` is FV's `Init(R)` with `R.Assign(AX, AY, BX, BY)`:
   corners, B exclusive (D1). The width is capped at FV's `MaxViewWidth`
@@ -1111,6 +1111,25 @@ fv.views.insert "$FV_DESKTOP" files
   with such rows: one `writeRows` per column and one `writeLines` per divider
   column. An `IsSelected` override is asked once per drawn item (a dispatch
   each, documented) and wins over `Marks`.
+* **`Painter`** (kfm stage 5; default `''` = the built-in rows above, whose
+  output is unchanged): the name of a plain function `PAINTER V Y1 Y2` that
+  draws the item rows `Y1 <= y < Y2` of the list `V`. The rows are the
+  view's own, 0-based (row 0 = the first row inside the view), the same
+  numbers `drawPart` takes; Y1 / Y2 are `FV_CLIP_Y1` and the lesser of
+  `FV_CLIP_Y2` and `SizeY`, so a full paint gives `0 SizeY` and rule 4 gives
+  the one or two rows to repaint (a Down inside the page: `drawPart` over the
+  two rows, or two single rows, exactly as without a Painter); the function
+  is not called for no rows. It runs in the list's drawing context (the
+  writers `writeLine` / `writeLines` / `writeRows` ... work and clip as in
+  any Draw) and everything else of the paint stays the list's: the cursor on
+  the focused item of a selected + active list (`CursorX` / `CursorY`). The
+  text, the colours (focused 3, marked 4, else 2: `${FV_DRAW_PAL:2:1}` ...),
+  the column dividers, the `Formatter` and `IsSelected` are the painter's
+  job: it reads the list's data fields itself (`List`, `Marks`, `TopItem`,
+  `Focused`, `Range`, `NumCols`, `SizeX`, `State`). A `Painter` that is no
+  function (`declare -F`, checked at each paint): one `Error:` line
+  (`fv.views._bad`, rc 2, the item rows not drawn), the event loop goes on.
+  A class whose `Draw` is not the built-in still repaints through `drawView`.
 * **Palette (D25)**: FV's CListViewer `26 26 27 28 29` when the owner's
   resolved palette reaches entry 29 (a dialog; no owner: the app palette);
   in a plain window (8 entries) the window's entries `6 6 7 2 6` instead of

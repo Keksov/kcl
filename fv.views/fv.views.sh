@@ -620,7 +620,10 @@ build TScrollBar
 # Focused Range 0. FV's abstract GetText is the data model of design P3 §5:
 # List = the name of an indexed array, Formatter = an optional plain
 # function `FMT INDEX WIDTH` -> RESULT, Marks = the name of an array whose
-# set entries (not '' or 0) show their items selected (D26). Refused before
+# set entries (not '' or 0) show their items selected (D26). Painter = the
+# name of a plain function `FN V Y1 Y2` that draws the item rows Y1 .. Y2-1
+# (view rows, 0-based, as drawPart's) instead of the built-in text (kfm stage
+# 5; '' = the built-in; fv.views._lvPaint). Refused before
 # anything is made (rc 2, one Error line; .delete the bare instance): a
 # NUMCOLS that is not 1..1024, a bar that is not a live TScrollBar
 class TListViewer : TView
@@ -634,6 +637,7 @@ class TListViewer : TView
         var List
         var Formatter
         var Marks
+        var Painter
         constructor Create
         nofields override proc Draw
         nofields override func GetPalette
@@ -5520,7 +5524,7 @@ fv.views._lvCreate() {   # V NUMCOLS HSB VSB
     __fvw_ld[Options]=$(( ${__fvw_ld[Options]:-0} | FV_OF_FIRSTCLICK | FV_OF_SELECTABLE ))
     __fvw_ld[EventMask]=$(( ${__fvw_ld[EventMask]:-0} | FV_EM_BROADCAST | FV_EM_MOUSEWHEEL ))
     __fvw_ld[NumCols]=$(( 10#$2 )) __fvw_ld[TopItem]=0 __fvw_ld[Focused]=0 __fvw_ld[Range]=0
-    __fvw_ld[List]='' __fvw_ld[Formatter]='' __fvw_ld[Marks]=''
+    __fvw_ld[List]='' __fvw_ld[Formatter]='' __fvw_ld[Marks]='' __fvw_ld[Painter]=''
     __FV_VW_LY[$1]=0
     if [[ -n $3 ]]; then
         local -n __fvw_hd=${3}_data
@@ -5571,10 +5575,12 @@ fv.views._lvGetPalette() {
 # any other text: one writeRows (cut by fv.video's cells, P3 10.2). Here the
 # common case (one column, no horizontal bar, the built-in IsSelected, List /
 # Marks plain identifiers); the rest: fv.views._lvDrawX
+# With a Painter: fv.views._lvPaint (the painter draws the item rows)
 fv.views._lvDraw() {
     if ! [ "${FV_DRAW_VIEW-}" = "$1" ]; then return 0; fi
     if [[ ( $BASHOPTS == *nocasematch* || $BASHOPTS != *globasciiranges* || ${#__FV_VS_PB} != 2 ) && -z ${__fvv_g-} ]]; then fv.video._g fv.views._lvDraw "$1"; return; fi
     local -n __fvw_ld=${1}_data
+    if [[ -n ${__fvw_ld[Painter]-} ]]; then fv.views._lvPaint "$1"; return; fi
     local __fvw_o=${1}_class __fvw_l=${__fvw_ld[List]-} __fvw_m=${__fvw_ld[Marks]-} __fvw_fm=${__fvw_ld[Formatter]-}
     __fvw_o="${!__fvw_o-}_class_method_owner[IsSelected]"
     if [[ ${__fvw_ld[NumCols]:-1} != 1 || -n ${__fvw_ld[HScrollBar]-} || $__fvw_l$__fvw_m == *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_]* \
@@ -5730,6 +5736,34 @@ fv.views._lvDrawX() {
     done
 }
 
+# fv.views._lvPaint V — TListViewer.Draw with a Painter (_lvDraw's first
+# test): the item rows are the plain function's — `FN V Y1 Y2` for the rows
+# Y1 <= y < Y2 of V (view-local, 0-based, as drawPart's: FV_CLIP_Y1 up to the
+# lesser of FV_CLIP_Y2 and SizeY; not called for no rows). It runs in the
+# view's drawing context, so the writers work and clip as in any Draw. Kept
+# here: the cursor of the focused item (a selected + active list). Not kept:
+# the text, the colours (the painter reads the view's data fields itself:
+# List, Marks, Formatter, TopItem, Focused, Range, NumCols, State, and
+# FV_DRAW_PAL, whose entries 2 .. 5 are CListViewer's), the dividers, the
+# Formatter and IsSelected. A Painter that is no function: one Error line
+# (fv.views._bad, rc 2), no item row drawn. As drawPart's painter in rule 4
+# (fv.views._lvRows, through _lvDraw) it gets exactly the rows to repaint
+fv.views._lvPaint() {
+    local -n __fvw_ld=${1}_data
+    local __fvw_p=${__fvw_ld[Painter]} __fvw_y=$FV_CLIP_Y1 __fvw_y2=$FV_CLIP_Y2 __fvw_h=${__fvw_ld[SizeY]:-0} __fvw_w=${__fvw_ld[SizeX]:-0}
+    local __fvw_nc=${__fvw_ld[NumCols]:-1} __fvw_r=${__fvw_ld[Focused]:-0}
+    if ! declare -F -- "$__fvw_p" >/dev/null; then fv.views._bad TListViewer.Draw "Painter '$__fvw_p' is not a function"; return; fi
+    if (( __fvw_y2 > __fvw_h )); then __fvw_y2=$__fvw_h; fi
+    if (( __fvw_y >= __fvw_y2 || __fvw_w < 1 )); then return 0; fi
+    if (( (${__fvw_ld[State]:-0} & (FV_SF_SELECTED | FV_SF_ACTIVE)) == (FV_SF_SELECTED | FV_SF_ACTIVE) && __fvw_r < ${__fvw_ld[Range]:-0} && __fvw_nc >= 1 )); then
+        __fvw_r=$(( __fvw_r - ${__fvw_ld[TopItem]:-0} ))
+        if (( __fvw_r >= 0 && __fvw_r < __fvw_h * __fvw_nc && __fvw_r % __fvw_h >= __fvw_y && __fvw_r % __fvw_h < __fvw_y2 )); then
+            __fvw_ld[CursorX]=$(( __fvw_r / __fvw_h * (__fvw_w / __fvw_nc + 1) + 1 )) __fvw_ld[CursorY]=$(( __fvw_r % __fvw_h ))
+        fi
+    fi
+    "$__fvw_p" "$1" "$__fvw_y" "$__fvw_y2"
+}
+
 # TListViewer.IsSelected ITEM (func; rc 0 = yes) — FV: the focused item;
 # besides, D26: an item whose Marks entry is set (not '' or 0)
 fv.views._lvIsSelected() {
@@ -5744,7 +5778,9 @@ fv.views._lvIsSelected() {
 # fv.views._lvRows V A B — rule 4: the rows that show the items A and B
 # (TopItem as it is) repainted with Draw's body as drawPart's painter — one
 # drawPart over both when they are the same row or neighbours, else one
-# each; an item out of the page draws nothing. A Draw of yours: drawView
+# each; an item out of the page draws nothing. A Painter is called by Draw's
+# body (so these rows only, rule 4 kept for custom rows). A Draw of yours:
+# drawView
 fv.views._lvRows() {
     local -n __fvw_rd=${1}_data
     local __fvw_t=${__fvw_rd[TopItem]:-0} __fvw_h=${__fvw_rd[SizeY]:-0} __fvw_c=${__fvw_rd[NumCols]:-1} __fvw_a=-1 __fvw_b=-1 __fvw_o=${1}_class
