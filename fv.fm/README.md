@@ -4,13 +4,16 @@
 > [docs/dev/fm/PLAN.md](../docs/dev/fm/PLAN.md) (the ledger
 > `docs/dev/fm/fm_ledger.json`). What follows is what exists now (stage 2,
 > the skeleton, stage 4, the panel model, stage 6, the panel painter, stage 7,
-> navigation, stage 8, the quick search, and stage 9, selection);
+> navigation, stage 8, the quick search, stage 9, selection, and stage 11,
+> the command line);
 > nothing here copies, moves or deletes a file yet.
 
 ```bash
 bin/kfm                 # both panels on the current folder
 bin/kfm DIR1 DIR2       # the left panel on DIR1, the right one on DIR2
 bin/kfm --help          # usage (no load); --version the same
+fm                      # the same through examples/kfm.bash: your shell then
+                        # stays in the active panel's folder
 ```
 
 ## What it does now
@@ -27,9 +30,9 @@ bin/kfm --help          # usage (no load); --version the same
   the panel keeps what was read (the panel's divider line then says
   ` incomplete `). A control or format character or an invalid UTF-8 byte
   in a name shows as `?` ("The panel painter").
-* The command line above the key bar: only its prompt for now, the active
-  panel's folder and `$ ` (`~` for `$HOME`; a long one is cut from the left
-  with `…`).
+* The command line above the key bar: the active panel's folder and `$`
+  as the prompt, then what you type; Enter runs it in that folder, a lone
+  `cd` moves the panel ("The command line (stage 11)" below).
 * The key bar `1Help 2Menu 3View 4Edit 5Copy 6RenMov 7Mkdir 8Delete 9PullDn
   10Quit` (a `TStatusLine`); no menu bar.
 
@@ -39,21 +42,22 @@ bin/kfm --help          # usage (no load); --version the same
 |---|---|
 | Tab | the other panel (a click on a panel too) |
 | ↑ ↓ PgUp PgDn Home End | move in the list |
-| Enter | on a folder (or a link to one): go in; on `..`: go up, the focus on the folder just left. On a file: nothing yet (running it is stage 11) |
+| Enter | with text on the command line: run it ("The command line (stage 11)"); else on a folder (or a link to one): go in; on `..`: go up, the focus on the folder just left; on an executable file: run `./NAME`; on another file: nothing |
 | Ctrl+PgDn / Ctrl+PgUp | into the focused folder (nothing on `..` or a file) / up one folder |
 | Ctrl+R | read the active panel's folder again (focus, marks and settings kept; a folder that is gone: the nearest parent that still exists) |
 | Ctrl+U | swap the panels: folders, listings, settings, marks and focus; the active side stays |
 | Alt+. | show / hide the dot names of the active panel |
 | Alt+F1 / Alt+F2 | the left / right panel's drive list (Windows runtimes only: Git-bash, MSYS2, Cygwin; Enter loads the drive's root, Esc or Cancel nothing) |
-| Ins, Space, a right click, `+` `-` `*` | marking: see "Selection (stage 9)" below |
+| Ins, a right click, `+` `-` `*` | marking: see "Selection (stage 9)" below (Space is the command line's) |
 | Ctrl+S, Alt+character | the quick search ("Quick search (stage 8)" below) |
-| Ctrl+D E X A F G V | dropped (the WordStar keys of the list view); kfm's keys do not include them |
+| Ctrl+D E A F G V | dropped (the WordStar keys of the list view); kfm's keys do not include them |
+| typing, Ctrl+X p / t, Alt+Enter, Alt+P / N / H, Backspace | the command line: see "The command line (stage 11)" below |
 | a click | the row under it is focused; a click on the other panel makes it active and focuses the row |
 | a double click | Enter on the row under it (nothing below the last row); no mark toggled |
 | the wheel | scrolls the page, not the focus |
 | F10, Alt+X, a click on `10Quit` | quit (status 0) |
-| Ctrl+C | a key (FM-D14): it stops a folder read in progress, nothing else yet, and never quits |
-| Ctrl+O | the main screen (what the shell printed before kfm and, from stage 11, the commands' output) until any key, which is taken (the mouse off and the cursor shown meanwhile; a paste is kept for kfm); then kfm again, repainted, nothing else changed (fv.app's `showMainScreen`: escape sequences, no process). A quick search ends first |
+| Ctrl+C | a key (FM-D14): it empties the command line and stops a folder read in progress; it never quits |
+| Ctrl+O | the main screen (what the shell printed before kfm and the commands' output) until any key, which is taken (the mouse off and the cursor shown meanwhile; a paste is kept for kfm); then kfm again, repainted, nothing else changed (fv.app's `showMainScreen`: escape sequences, no process). A quick search ends first |
 | F1–F9 | nothing yet |
 
 ### Navigation (stage 7)
@@ -94,14 +98,14 @@ its mark; a name that comes back does not get it back.
 | Key | Does |
 |---|---|
 | Ins | mark / unmark the focused row, then the focus goes down one row (MC). On `..` it only moves down; on the last row it stays |
-| Space | mark / unmark the focused row, the focus stays. (Until stage 11: Space then goes to the command line, Q9) |
+| Space | not a mark key: always a blank typed into the command line (PLAN §8, Q9), also on an empty line; Ins and a right click mark |
 | right click | mark / unmark the row under the mouse, the focus goes to the row below it (the last row: stays). On `..` it only moves the focus; below the last row it does nothing. On the other panel it makes that panel current first, as a left click does |
 | `+` | "Select group": an input box (default mask `*`); the files that match are marked |
 | `-` | "Unselect group": the same box; the files that match are unmarked |
 | `*` | invert: every shown file is marked if it was not and the other way round; folders are left as they are (MC's default `reverse_files_only`) |
 
 `+`, `-` and `*` are plain characters: they act only while the quick search is
-off (while it runs they are its characters) and, from stage 11, only while the
+off (while it runs they are its characters) and only while the
 command line is empty. Esc or Cancel in the box, an empty mask or a mask that
 nothing matches changes nothing.
 
@@ -137,7 +141,8 @@ panel once. None of them forks.
 
 Ctrl+S, or Alt plus a typable character (a letter, a digit, punctuation,
 Space; the character itself is the first one of the prefix, `Alt+A` is `A`),
-starts it in the active panel. Alt+X (quit) and Alt+. (dot names) do not
+starts it in the active panel. Alt+X (quit), Alt+. (dot names) and Alt+P / N /
+H (the command line's history) do not
 start it. While it runs the mini status's entry row shows `Search: PREFIX` in
 place of the focused entry (the other panel's status is its own) and the keys
 go to the search first.
@@ -168,8 +173,85 @@ go to the search first.
   the folder.
 * A move repaints the old and the new focus row and the status row (rule 4),
   the page only when the match is off it; no search key forks.
-* The search is on while `__FV_FM_QN` is set (the panel's number): stage 11's
-  command line must not take typed characters then.
+* The search is on while `__FV_FM_QN` is set (the panel's number): the
+  command line takes no typed character then.
+
+### The command line (stage 11)
+
+Design: [fm PLAN §7.1-§7.3, §7.5](../docs/dev/fm/PLAN.md), Q2, Q9, Q14. Row
+H-2 holds the prompt `DIR$` of the active panel (a `TFmPrompt`: `~` for
+`$HOME`, a long folder cut from the left with `…` by cells to two thirds of
+the row, a control or invalid byte in it as `?`) and, from the blank after
+`$`, the `TCmdLine` (a `TInputLine`: FV's editing keys, wide characters, a
+paste). The panels keep the focus; kfm routes the keys (E = the line holds
+text):
+
+| Key | Does |
+|---|---|
+| a typed character (ASCII, UTF-8), Space | goes into the line — but `+` `-` `*` while the line is empty stay the panel's (the masks). A typed byte that is not UTF-8: refused (a message box) |
+| ← → Home End Backspace Del Ctrl+← Ctrl+→ Ctrl+Y | edit the line while E; else the panel's (Backspace on an empty line: up one folder, §8.1) |
+| ↑ ↓ PgUp PgDn Ins, Tab, the F keys | always the panel's / kfm's |
+| Shift+Ins, a bracketed paste | into the line at the cursor: a TAB becomes a blank, other control characters are dropped; a paste with a line break (CR, LF) or a byte that is not UTF-8 (or a character the line would show as `?`) is refused whole, with a message box |
+| Enter | E: run the line (below); blanks only: the line emptied and the panel's Enter. Not E: the panel's Enter — a folder: in; an executable file (an x bit): `./NAME` run as a command |
+| Ctrl+X p / Ctrl+X t | the focused name / the marked names (none marked: the focused one) inserted at the cursor, each quoted by `printf %q` and followed by a blank (MC); names that do not fit in the line's room are refused whole (a message box), never cut. Ctrl+X Ctrl+P / Ctrl+X Ctrl+T: the other panel's. Ctrl+X and any other key: nothing; a click, a paste, a resize or a quick search after Ctrl+X ends it |
+| Alt+Enter | the focused name, as Ctrl+X p (where the terminal passes it: Windows Terminal and conhost take it for full screen) |
+| Alt+P / Alt+N | the history: the previous / next command on the line; after the newest the line's own text comes back |
+| Alt+H | the history list (a `TFmHist`: fv.dialogs' `THistoryWindow` in a gray dialog's colours, the newest first): Enter or a double click puts that command on the line, Esc or Ctrl+C nothing |
+| Ctrl+C | empties the line (Q14 b); never quits. During a quick search it only ends the search |
+
+The terminal cursor stays at the line's edit position while a panel has the
+focus (MC): kfm names the line fv.views' cursor view (`fv.views.cursorView`),
+whose cursor shows while the focused view asks for none and no dialog runs.
+
+**Running** (Q2 a, §7.2): Enter puts the text into the history (fv.histlist's
+list 250, this session only) and empties the line, then `fv.app.dosShell -C
+DIR -- TEXT`: the terminal is handed over and `bash -c TEXT` runs in the
+active panel's folder in the foreground (Ctrl+C is the command's; aliases and
+functions of your shell do not apply). Its output stays on the main screen
+(Ctrl+O). Back in kfm the active panel's mini status shows `Exit status N`
+(`Not run` when nothing ran: the folder was removed meanwhile — a message box
+says so — or dosShell refused) until the next key or click, and both panels
+are read again: the focus stays on its name, the marks on the names that
+still exist, a folder that is gone goes to its nearest parent (as Ctrl+R).
+The child gets the environment kfm was started with: kbool's own exports
+(`KBOOL_HOME`, and the `LC_CTYPE=C.UTF-8` kbool sets when `LC_ALL`, `LC_CTYPE`
+and `LANG` are all empty) are not passed on; its `OLDPWD` is the panel's
+previous folder (unset before the panel's first change).
+
+**`cd`** is not run: a lone `cd` moves the active panel (a message box when
+the folder cannot be read; the panel stays). The words after `cd` are split
+and quote-removed first, as bash reads them (`'single quotes'`, `"double
+quotes"` with `\"` `\\` `\$` `` \` ``, `\X`), then bash's rules apply to the
+values: a first `--` is skipped; no word: `$HOME`; `-` (quoted or not, after
+`--` too): the panel's folder before its last change (none yet: nothing); a
+`~` that starts the word unquoted, alone or before `/`: `$HOME` (unset or
+empty: run as a command); a relative folder is looked up in `CDPATH` as bash
+does (each `:` entry in turn, an empty entry or a relative one from the
+panel's folder; not for `.` `..` `./…` `../…`), then from the panel's folder.
+On the Windows runtimes `\` is `/` in a folder, and `C:`, `C:/…`, `C:\…`,
+`//host/…`, `\\host\…` are absolute; a drive-relative `C:x` and a lone `//`
+run as a command. Anything else — an option (`-x`, `"-P"` before `--`), two
+words, `$VAR` or `$(...)` (also in double quotes), a glob, `;` `&&` `|`, a
+comment, `~user`, a `~` elsewhere unquoted (`a=~/x`), `cd ''` — runs as a
+command (in a child, where `cd` changes nothing).
+
+**`--cwd-file FILE`** (§7.5): the active panel's folder and a NUL are written
+to FILE at the start and whenever it changes (a Tab, a `cd`, Enter on a
+folder, Ctrl+U), with no fork and no trap, so the file is right after F10 /
+Alt+X, the end of the keys, and a `kill -INT` / `-TERM` / `-HUP` alike (it
+may hold the last folder after a crash too). FILE is refused (255, one line
+on stderr) when it is empty or exists and is not a regular file (a folder, a
+FIFO, a device; `/dev/null` is allowed); it is created (or emptied) with the
+start folder only once the folders and the terminal are fine, and a failed
+write then is a refusal too. A caller's `noclobber` does not stop the writes.
+The wrapper [`examples/kfm.bash`](examples/kfm.bash) defines `fm`, which runs
+kfm with a temporary FILE and `cd`s your shell there (a shell under `set -e`
+too: kfm's status comes back after the `cd`).
+
+Cost: a typed character is TInputLine's fast path (one cluster, one row
+drawn); routing is a few string compares per key; Enter forks the command's
+child (headless: also dosShell's `trap -p`) and then reads both panels again,
+which forks tdirectory's `stat` per panel as any read does.
 
 How Ctrl+C is a key: kfm sets fv.video's option `FV_VIDEO_CTRLC=key` for its
 start, so the terminal's interrupt character is undefined while kfm runs (the
@@ -187,7 +269,8 @@ for those runtimes only.
 ## Status
 
 0 a quit by the user; 255 a refusal (one `kfm: …` line on stderr: an unknown
-option, a missing folder, no terminal, more than two folders, a call inside a
+option, a missing folder, no terminal, more than two folders, a --cwd-file
+that cannot be written, a call inside a
 running fv application) or the end of the key input without a quit
 (`--fv-headless`); 130 / 129 / 143 SIGINT / SIGHUP / SIGTERM from outside.
 
@@ -205,8 +288,12 @@ Cygwin, MSYS2; a SKIP elsewhere).
 the key bar, the desktop, Tab, the Ctrl+C key), `TFmWindow` (TWindow: a
 panel's frame, no shadow, the title cut from the left), `TFilePanel`
 (TListViewer, `Dir`, `Num`: the item rows), `TFmBar` (TView, `Num`, `Part`:
-a panel's column titles or its mini status), `TCmdLine` (TView, the
-prompt). `bin/kfm` starts from a load image (`kk.image --background
+a panel's column titles or its mini status), `TFmPrompt` (TView, the
+prompt), `TCmdLine` (TInputLine, the command line: its own palette, entry 8
+of the app palette for all five colours, FM-O3, as kfm's panel colours own
+entries 16-23; its HandleEvent is TInputLine's with `sfSelected` on for the
+call only), `TFmHist` (THistoryWindow: the history list in a gray dialog's
+colours, Ctrl+C closes it). `bin/kfm` starts from a load image (`kk.image --background
 fv.fm`) with the start set eager (`kk.lazy --eager`).
 
 ### The panel model (stage 4)

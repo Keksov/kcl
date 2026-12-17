@@ -56,7 +56,7 @@ kt_test_section "003: the steps before the load (the fake tree)"
 
 fake -- --help
 kt_test_start "--help: rc 0, the usage on stdout, nothing on stderr, no load"
-if [[ $F_RC == 0 && $F_LOAD == 0 && -z $F_ERR && $F_OUT == 'Usage: kfm [DIR1 [DIR2]]'$'\n'* && $F_OUT == *'F10, Alt+X'* && $F_OUT == *'--fv-headless'* ]]; then kt_test_pass ok
+if [[ $F_RC == 0 && $F_LOAD == 0 && -z $F_ERR && $F_OUT == 'Usage: kfm [--cwd-file FILE] [DIR1 [DIR2]]'$'\n'* && $F_OUT == *'F10, Alt+X'* && $F_OUT == *'--fv-headless'* ]]; then kt_test_pass ok
 else kt_test_fail "rc $F_RC load $F_LOAD err [$F_ERR] out [${F_OUT:0:120}]"; fi
 
 fake -- --version

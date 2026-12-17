@@ -2,7 +2,8 @@
 # 001_Contract.sh - fv.fm follows the kcl contract (kcl README §1) at stage 2
 # (kcl/docs/dev/fm/PLAN.md §11): the source parses; the API (fv.fm.main),
 # the classes (TFmApp : TApplication, TFmWindow : TWindow, TFilePanel :
-# TListViewer with Dir and Num, TFmBar : TView, TCmdLine : TView), fv.app
+# TListViewer with Dir and Num, TFmBar : TView, TFmPrompt : TView, TCmdLine :
+# TInputLine with its own GetPalette, FM-O3), fv.app, fv.dialogs, fv.histlist
 # and tdirectory loaded by name; the elision
 # (each override's body in fv.views' __FV_VW_IMPL, owned by its class; a
 # lost registration back with the next start); the unit loads under set -eu
@@ -38,19 +39,20 @@ if err="$(bash -n "$UNIT" 2>&1)"; then kt_test_pass "bash -n clean"; else kt_tes
 
 kt_test_start "the API and the classes; fv.app and tdirectory loaded"
 miss=''
-for f in fv.fm.main TFmApp.new TFmWindow.new TFilePanel.new TFmBar.new TCmdLine.new TApplication.new TListViewer.new TStatusLine.new tdirectory.getEntriesInfo; do
+for f in fv.fm.main TFmApp.new TFmWindow.new TFilePanel.new TFmBar.new TFmPrompt.new TCmdLine.new TFmHist.new TApplication.new TInputLine.new TListViewer.new TStatusLine.new tdirectory.getEntriesInfo; do
     declare -F "$f" >/dev/null || miss+=" $f"
 done
-s="${TFmApp_parent_class-} ${TFmWindow_parent_class-} ${TFilePanel_parent_class-} ${TFmBar_parent_class-} ${TCmdLine_parent_class-}"
-[[ $s == 'TApplication TWindow TListViewer TView TView' ]] || miss+=" parents[$s]"
+s="${TFmApp_parent_class-} ${TFmWindow_parent_class-} ${TFilePanel_parent_class-} ${TFmBar_parent_class-} ${TFmPrompt_parent_class-} ${TCmdLine_parent_class-} ${TFmHist_parent_class-}"
+[[ $s == 'TApplication TWindow TListViewer TView TView TInputLine THistoryWindow' ]] || miss+=" parents[$s]"
 if [[ -z $miss ]]; then kt_test_pass ok; else kt_test_fail "missing / wrong:$miss"; fi
 
 kt_test_start "the elision: each override's body registered in fv.views' __FV_VW_IMPL, each override owned by its class, the panel's broadcast row TListViewer's"
 miss=''
 declare -A impl=([TFmApp.InitStatusLine]=fv.fm._initStatus [TFmApp.InitDesktop]=fv.fm._initDesktop
-    [TFmApp.HandleEvent]=fv.fm._appEvent [TCmdLine.Draw]=fv.fm._clDraw [TFmWindow.GetPalette]=fv.fm._wPal
+    [TFmApp.HandleEvent]=fv.fm._appEvent [TFmPrompt.Draw]=fv.fm._clDraw [TFmWindow.GetPalette]=fv.fm._wPal
     [TFmWindow.GetTitle]=fv.fm._wTitle [TFilePanel.GetPalette]=fv.fm._pPal [TFilePanel.HandleEvent]=fv.fm._pEvent
-    [TFmBar.Draw]=fv.fm._barDraw [TFmBar.GetPalette]=fv.fm._pPal)
+    [TFmBar.Draw]=fv.fm._barDraw [TFmBar.GetPalette]=fv.fm._pPal
+    [TCmdLine.GetPalette]=fv.fm._clPal [TCmdLine.HandleEvent]=fv.fm._clEvent [TFmHist.GetPalette]=fv.fm._hPal [TFmHist.HandleEvent]=fv.fm._hEvent)
 for k in "${!impl[@]}"; do
     [[ ${__FV_VW_IMPL[$k]-} == "${impl[$k]}" ]] || miss+=" IMPL[$k]=${__FV_VW_IMPL[$k]-unset}"
     o="${k%%.*}_class_method_owner[${k#*.}]"
@@ -62,12 +64,20 @@ done
 [[ ${__FV_VW_BCAST[fv.fm._pEvent]-unset} == "${__FV_VW_BCAST[fv.views._lvEvent]}" ]] || miss+=" BCAST[fv.fm._pEvent]=${__FV_VW_BCAST[fv.fm._pEvent]-unset}"
 if [[ -z $miss ]]; then kt_test_pass ok; else kt_test_fail "wrong:$miss"; fi
 
-unset '__FV_VW_IMPL[TFmApp.HandleEvent]' '__FV_VW_IMPL[TCmdLine.Draw]'
 fm_keys "$TMP/f10.keys" f10
-fv.fm.main --fv-headless --fv-keys "$TMP/f10.keys" "$TMP/fix" 2>"$TMP/lost.err"; r=$?
-kt_test_start "a lost registration comes back with the next start (fv.dlg's rule)"
-if [[ $r == 0 && ! -s $TMP/lost.err && ${__FV_VW_IMPL[TFmApp.HandleEvent]-} == fv.fm._appEvent && ${__FV_VW_IMPL[TCmdLine.Draw]-} == fv.fm._clDraw ]]; then kt_test_pass ok
-else kt_test_fail "rc $r [${__FV_VW_IMPL[TFmApp.HandleEvent]-unset}] [${__FV_VW_IMPL[TCmdLine.Draw]-unset}] err [$(<"$TMP/lost.err")]"; fi
+lost=''
+for k in "${!impl[@]}"; do
+    # (each entry alone; TCmdLine.GetPalette also as another body's)
+    for how in unset other; do
+        if [[ $how == other && $k != TCmdLine.GetPalette ]]; then continue; fi
+        if [[ $how == unset ]]; then unset "__FV_VW_IMPL[$k]"; else __FV_VW_IMPL[$k]=fv.fm._pPal; fi
+        fv.fm.main --fv-headless --fv-keys "$TMP/f10.keys" "$TMP/fix" 2>"$TMP/lost.err"; r=$?
+        [[ $r == 0 && ! -s $TMP/lost.err && ${__FV_VW_IMPL[$k]-} == "${impl[$k]}" ]] || lost+=" $k/$how:rc $r [${__FV_VW_IMPL[$k]-unset}] err [$(<"$TMP/lost.err")]"
+        __FV_VW_IMPL[$k]=${impl[$k]}
+    done
+done
+kt_test_start "a lost registration (each of the ${#impl[@]} entries, TCmdLine.GetPalette too; and one of another body) comes back with the next start (fv.dlg's rule)"
+if [[ -z $lost ]]; then kt_test_pass ok; else kt_test_fail "$lost"; fi
 
 expect_clean() {
     local out rc err
@@ -132,8 +142,8 @@ compgen -A function | LC_ALL=C sort > '$TMP/f1'
 printf '%s|%s|%s|%s|%s|%s|%s|' \"\${GLOBSORT-unset}\" \"\$__FV_FM_APP\" \"\$__FV_FM_CMD\" \"\${#__FV_FM_W[@]}\" \"\${#__FV_FM_P[@]}\" \"\${#__FV_FM_H[@]}\" \"\${#__FV_FM_S[@]}\"
 for v in \"\${!__FV_VW_LIVE[@]}\"; do [[ \$v == *__fvfm* ]] && printf '%s ' \"\$v\"; done
 " 2>&1)"
-newv="$(comm -13 "$TMP/v0" "$TMP/v1" | grep -vE '^(__FV_FM_[A-Z]+|__FMFV_drv|__FMFV_[01]_(name|kind|size|mtime|mode|dir|ord|dn|mk|marks|fsz|fdt|fnm|ld)|T(FmApp|FmWindow|FilePanel|FmBar|CmdLine)_[A-Za-z_]+|GLOBSORT|BASH_REMATCH|RESULT|REPLY|KK_UNIT_DIR|__FV_(VW|VS|VI|DR|KB|KL|MS|UN|UC|HL|DG|AP|MN)_[A-Za-z0-9_]+|FV_[A-Z0-9_]+|__KK_SITE_[A-Z0-9]+|__TD_[A-Z_]+|__kk_ft|__kk_[a-z_]+)$' | tr '\n' ' ')"
-newf="$(comm -13 "$TMP/f0" "$TMP/f1" | grep -vE '^(fv\.fm\..*|T(FmApp|FmWindow|FilePanel|FmBar|CmdLine)\..*|__kk[cm]\.T(FmApp|FmWindow|FilePanel|FmBar|CmdLine).*)$' | tr '\n' ' ')"
+newv="$(comm -13 "$TMP/v0" "$TMP/v1" | grep -vE '^(__FV_FM_[A-Z]+|__FMFV_drv|__FMFV_[01]_(name|kind|size|mtime|mode|dir|ord|dn|mk|marks|fsz|fdt|fnm|ld)|T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmHist)_[A-Za-z_]+|GLOBSORT|BASH_REMATCH|RESULT|REPLY|KK_UNIT_DIR|__FV_(VW|VS|VI|DR|KB|KL|MS|UN|UC|HL|DG|AP|MN)_[A-Za-z0-9_]+|FV_[A-Z0-9_]+|__KK_SITE_[A-Z0-9]+|__TD_[A-Z_]+|__kk_ft|__kk_[a-z_]+)$' | tr '\n' ' ')"
+newf="$(comm -13 "$TMP/f0" "$TMP/f1" | grep -vE '^(fv\.fm\..*|T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmHist)\..*|__kk[cm]\.T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmHist).*)$' | tr '\n' ' ')"
 if [[ $out == '|||0|0|0|0|' && -z $newv && -z $newf ]]; then kt_test_pass ok; else kt_test_fail "stray vars: [$newv] functions: [$newf] output: [$out]"; fi
 
 kt_test_section "001: GLOBSORT (§5.3)"

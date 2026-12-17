@@ -20,7 +20,7 @@
 #               '-' none): the links this runtime cannot make
 #   NOREAD      a folder fv.fm._read refuses (rc 1: entriesBegin failing)
 #   SNAP        a path: the first time a modal box (a message box, the drive
-#               dialog) waits for a key the frames so far are copied to
+#               dialog, the history list) waits for a key the frames so far are copied to
 #               SNAP.N (N = 1, 2 …); nsnap counts them, boxtext N renders one
 #   POST        code eval'd after fv.fm._panels (before the first paint)
 #   go KEYS...  fm_keys + F10, a run on the folders DIRS[0] DIRS[1] with the
@@ -62,7 +62,7 @@ fmn_init() {
     fv.fm._panels() { fmn_pn_fv.fm._panels "$@" || return; if [[ -n $POST ]]; then eval "$POST"; fi; }
     eval "fmn_ge_$(declare -f fv.drivers.getEvent)"
     fv.drivers.getEvent() {
-        if [[ -n $SNAP && ( ${__FV_VW_TOPVIEW-} == *__fvmsgbox* || ${__FV_VW_TOPVIEW-} == *__fvfmdrive* ) ]]; then
+        if [[ -n $SNAP && ( ${__FV_VW_TOPVIEW-} == *__fvmsgbox* || ${__FV_VW_TOPVIEW-} == *__fvfmdrive* || ${__FV_VW_TOPVIEW-} == *fvfmhist* ) ]]; then
             if [[ $__FV_VW_TOPVIEW != "${fmn_seen-}" ]]; then
                 fmn_seen=$__FV_VW_TOPVIEW fmn_n=$(( ${fmn_n:-0} + 1 ))
                 cp -- "$FVW_TMP/fm.out" "$SNAP.$fmn_n"

@@ -10,11 +10,12 @@ kk.unit fv.fm || return $__kk_unit_rc
 # headless options, Tab, F10 / Alt+X and Ctrl+C as a key (FM-D14).
 #
 #   fv.fm.main [--fv-headless [--fv-keys FILE] [--fv-size WxH] [--fv-out FILE]]
-#              [--] [DIR1 [DIR2]]
+#              [--cwd-file FILE] [--] [DIR1 [DIR2]]
 #
 # The layout (H rows): rows 0 … H-3 the desktop with the two panels (TWindow
 # frames titled with their folder, each holding a TFilePanel), row H-2 the
-# command line (TCmdLine: the prompt `DIR$ ` of the active panel, empty),
+# command line (the prompt `DIR$` of the active panel, a TFmPrompt, and the
+# TCmdLine right of it: "the command line" below, stage 11),
 # row H-1 the key bar (a TStatusLine: `1Help 2Menu 3View 4Edit 5Copy
 # 6RenMov 7Mkdir 8Delete 9PullDn 10Quit`; F1-F9 post the commands cmFmHelp
 # cmFmUserMenu cmFmView cmFmEdit cmFmCopy cmFmRenMov cmFmMkdir cmFmDelete
@@ -45,7 +46,7 @@ kk.unit fv.fm || return $__kk_unit_rc
 # of ours; the saved stty -g puts it back on every exit path): a typed Ctrl+C
 # is the byte 0x03 = kbCtrlC, no SIGINT, ISIG on or not, and under the kitty
 # protocol its report is the key too. TFmApp.HandleEvent takes it (NCC
-# counts it); it does nothing yet (stage 11: the command line cleared, a
+# counts it): it empties the command line (stage 11; later stages: a
 # dialog closed, a job cancelled) and never quits. A SIGINT from outside
 # (`kill -INT`) still quits with the terminal restored (130), as SIGTERM and
 # SIGHUP do (143 / 129): fv.video's traps, which also run the caller's own
@@ -86,17 +87,16 @@ kk.unit fv.fm || return $__kk_unit_rc
 # _newReserved, _virt, _lvEvent; fv.app's _appEvent;
 # fv.video's _gu (the locale scope of the entry point).
 
-kk.uses kklass_pascal fv.app fv.msgbox tdirectory || return
+kk.uses kklass_pascal fv.app fv.msgbox fv.dialogs fv.histlist tdirectory || return
 # lazy image: in kfm's own image (`kk.image fv.fm`) the classes every start
 # loads (kklass LAZY_PLAN §7.9, option (c))
-kk.lazy --eager --own TFmApp TFmWindow TFilePanel TFmBar TCmdLine TApplication TDesktop TBackground TWindow TFrame TListViewer TStatusLine || return
+kk.lazy --eager --own TFmApp TFmWindow TFilePanel TFmBar TFmPrompt TCmdLine TInputLine TApplication TDesktop TBackground TWindow TFrame TListViewer TStatusLine || return
 
 # ---- state ----------------------------------------------------------------------
 # NCC       the kbCtrlC keys TFmApp.HandleEvent took (a test's view)
 # APP       the application while fv.fm.main runs ('' otherwise)
-# CMD       the command line view; W[] / P[] the panels' windows / panels
+# CMD       the command line (TCmdLine); W[] / P[] the panels' windows / panels
 #           (index 0 left, 1 right)
-# ACT       the window whose folder the prompt shows (TCmdLine's last draw)
 # The panel model, per panel N (0 left, 1 right; §5.1), plain data:
 # __FMFV_<N>_name/_kind/_size/_mtime/_mode  the listing (tdirectory's chunk
 #           API; getEntriesInfo's five arrays), in the glob's byte order, and
@@ -146,7 +146,7 @@ kk.lazy --eager --own TFmApp TFmWindow TFilePanel TFmBar TCmdLine TApplication T
 # the function called between two slices with N (rc 0 = stop; '' none). POLL
 # must not dispatch events or draw: the read is half done then (_ord, _dn,
 # _mk empty, the view's Range stale until fv.fm._push)
-declare -g __FV_FM_NCC=0 __FV_FM_APP='' __FV_FM_CMD='' __FV_FM_ACT='' __FV_FM_SLICE=2000 __FV_FM_SZT=20000 \
+declare -g __FV_FM_NCC=0 __FV_FM_APP='' __FV_FM_CMD='' __FV_FM_SLICE=2000 __FV_FM_SZT=20000 \
     __FV_FM_POLL=fv.fm._pollEsc __FMFV_0_dir='' __FMFV_1_dir=''
 if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __FV_FM_SZT=40000; fi
 declare -ga __FV_FM_W __FV_FM_P __FMFV_0_name __FMFV_0_kind __FMFV_0_size __FMFV_0_mtime __FMFV_0_mode \
@@ -155,6 +155,17 @@ declare -ga __FV_FM_W __FV_FM_P __FMFV_0_name __FMFV_0_kind __FMFV_0_size __FMFV
     __FMFV_0_fnm __FMFV_1_fnm __FMFV_drv __FV_FM_H __FV_FM_S
 declare -ga __FV_FM_FOLD=('' '') __FV_FM_SORT=(name name) __FV_FM_REV=(0 0) __FV_FM_DF=(1 1) __FV_FM_HID=(1 1) __FV_FM_INC=(0 0) \
     __FV_FM_UP=('' '') __FV_FM_D=('' '') __FV_FM_FOC=(0 0) __FV_FM_TOP=(0 0) __FV_FM_MODE=(full full) __FV_FM_MCN=(0 0) __FV_FM_MSZ=(0 0)
+# The command line (stage 11, "the command line" below): PRM the prompt view;
+# PR its text, PW its cells, PK what it was made of (the cache key); LW
+# fv.fm._lcut's cells; CX 1 after Ctrl+X (the prefix); HLI the history list
+# of fv.histlist (in-session), HI the string shown by Alt+P / Alt+N (-1 the
+# line's own text, kept in HD); ST / SN a command's status and the panel whose
+# mini status shows it until the next key; CWF the --cwd-file, CWD the
+# folder last written to it; OLD[N] panel N's folder before its last change
+# (`cd -`)
+declare -g __FV_FM_PRM='' __FV_FM_PR='' __FV_FM_PW=0 __FV_FM_PK='' __FV_FM_LW=0 __FV_FM_CX='' __FV_FM_HLI=250 __FV_FM_HI=-1 \
+    __FV_FM_HD='' __FV_FM_ST='' __FV_FM_SN='' __FV_FM_CWF='' __FV_FM_CWD=''
+declare -ga __FV_FM_OLD=('' '')
 declare -gA __FMFV_0_marks __FMFV_1_marks __FV_FM_AT
 declare -g __FV_FM_PAD __FV_FM_SO='' __FV_FM_QN='' __FV_FM_QP=''
 printf -v __FV_FM_PAD '%1024s' ''
@@ -199,7 +210,7 @@ build TFmWindow
 # (_mk), its Painter fv.fm._paint (no Draw override: rule 4 kept);
 # GetPalette the panel colours (fv.fm._pPal); HandleEvent TListViewer's,
 # then the mini status drawn again when the focus moved; SelectItem the mark
-# toggle through the model (fv.fm._pSel: Ins, Space)
+# toggle through the model (fv.fm._pSel: Ins; Space is the command line's)
 class TFilePanel : TListViewer
     public
         var Dir
@@ -227,32 +238,58 @@ TFmBar.Draw() { fv.fm._barDraw "$this" || return; }
 TFmBar.GetPalette() { fv.fm._pPal "$this" || return; }
 build TFmBar
 
-# TCmdLine : TView — the command line's row (§7.1): the active panel's
-# prompt `DIR$ ` and blanks, in colour 8 (TView has no palette: the app
-# palette's entry 8). Stage 11 makes it the input line
-class TCmdLine : TView
+# TFmPrompt : TView — the command line's prompt (§7.1): `DIR$` of the
+# active panel (PR, set by fv.fm._clShow, which also sizes this view to it),
+# in colour 8 (TView has no palette: the app palette's entry 8)
+class TFmPrompt : TView
     public
         nofields override proc Draw
 end
-TCmdLine.Draw() { fv.fm._clDraw "$this" || return; }
+TFmPrompt.Draw() { fv.fm._clDraw "$this" || return; }
+build TFmPrompt
+
+# TCmdLine : TInputLine — the command line (§7.1, stage 11) right of the
+# prompt (its cell 0 is the blank after `$`). Never focused (the panels keep
+# the focus, Q9): not selectable, so its text is drawn in its colour 5; TFmApp
+# routes the keys to it (fv.fm._clRoute). GetPalette (FM-O3): all five on the
+# app palette's entry 8, the prompt's (TInputLine's 19-21 are kfm's panel
+# colours). HandleEvent: TInputLine's with sfSelected on for the call only
+class TCmdLine : TInputLine
+    public
+        nofields override func GetPalette
+        nofields override proc HandleEvent
+end
+TCmdLine.GetPalette() { fv.fm._clPal "$this" || return; }
+TCmdLine.HandleEvent() { fv.fm._clEvent "$this" "$@" || return; }
 build TCmdLine
 
-# fv.fm._register — the bodies into fv.views' elision table (at load, and
-# again by fv.fm.main when an entry is missing)
+# TFmHist : THistoryWindow — the command line's history list (Alt+H, stage
+# 11): GetPalette a gray dialog's history window (fv.fm._hPal: kfm's panel
+# colours sit on the app palette's 16-23, THistoryWindow's own 19-25);
+# HandleEvent: Ctrl+C closes it as Esc does (Q14), else TWindow's
+class TFmHist : THistoryWindow
+    public
+        nofields override func GetPalette
+        nofields override proc HandleEvent
+end
+TFmHist.GetPalette() { fv.fm._hPal "$this" || return; }
+TFmHist.HandleEvent() { fv.fm._hEvent "$this" "$@" || return; }
+build TFmHist
+
+# fv.fm._register — the bodies (IMPL: CLASS.METHOD -> body) into fv.views'
+# elision table (at load, and again by fv.fm.main when any entry is not
+# there or not ours)
+declare -gA __FV_FM_IMPL=([TFmApp.InitStatusLine]=fv.fm._initStatus [TFmApp.InitDesktop]=fv.fm._initDesktop
+    [TFmApp.HandleEvent]=fv.fm._appEvent [TFmPrompt.Draw]=fv.fm._clDraw [TCmdLine.GetPalette]=fv.fm._clPal
+    [TCmdLine.HandleEvent]=fv.fm._clEvent [TFmHist.GetPalette]=fv.fm._hPal [TFmHist.HandleEvent]=fv.fm._hEvent
+    [TFmWindow.GetPalette]=fv.fm._wPal [TFmWindow.GetTitle]=fv.fm._wTitle [TFilePanel.GetPalette]=fv.fm._pPal
+    [TFilePanel.HandleEvent]=fv.fm._pEvent [TFilePanel.SelectItem]=fv.fm._pSel [TFmBar.Draw]=fv.fm._barDraw
+    [TFmBar.GetPalette]=fv.fm._pPal)
 fv.fm._register() {
-    __FV_VW_IMPL[TFmApp.InitStatusLine]=fv.fm._initStatus
-    __FV_VW_IMPL[TFmApp.InitDesktop]=fv.fm._initDesktop
-    __FV_VW_IMPL[TFmApp.HandleEvent]=fv.fm._appEvent
-    __FV_VW_IMPL[TCmdLine.Draw]=fv.fm._clDraw
-    __FV_VW_IMPL[TFmWindow.GetPalette]=fv.fm._wPal
-    __FV_VW_IMPL[TFmWindow.GetTitle]=fv.fm._wTitle
-    __FV_VW_IMPL[TFilePanel.GetPalette]=fv.fm._pPal
-    __FV_VW_IMPL[TFilePanel.HandleEvent]=fv.fm._pEvent
-    __FV_VW_IMPL[TFilePanel.SelectItem]=fv.fm._pSel
+    local __fvm_k
+    for __fvm_k in "${!__FV_FM_IMPL[@]}"; do __FV_VW_IMPL[$__fvm_k]=${__FV_FM_IMPL[$__fvm_k]}; done
     # (TListViewer's broadcast row: the dispatch skips the panel for the rest)
     __FV_VW_BCAST[fv.fm._pEvent]='cmScrollBarChanged cmScrollBarClicked'
-    __FV_VW_IMPL[TFmBar.Draw]=fv.fm._barDraw
-    __FV_VW_IMPL[TFmBar.GetPalette]=fv.fm._pPal
 }
 fv.fm._register
 
@@ -281,23 +318,37 @@ fv.fm._initDesktop() {
     RESULT=$__fvm_r
 }
 
-# TFmApp.HandleEvent — Tab: the other panel (the desktop's FocusNext; a
-# panel's window would take Tab for its own controls). Ctrl+C: a key
-# (FM-D14) that nothing uses yet — taken here, before the panel's WordStar
-# map makes it PgDn; counted in NCC. Ctrl+O: the main screen until any key
-# (fv.app.showMainScreen, §7.2; stage 10). Then TApplication's (the key bar's
-# commands, cmQuit, a resize). First of all the quick search (fv.fm._qs: Ctrl+S,
-# Alt+key, and every key / press while one runs). After the event: the prompt drawn again when
-# the desktop's current window is not the one it shows (Tab, a click)
+# TFmApp.HandleEvent — first the quick search (fv.fm._qs: Ctrl+S, Alt+key,
+# and every key / press while one runs), then a key or a press ends a
+# command's status in the mini status (ST), then the command line's keys
+# (fv.fm._clRoute, Q9). A Ctrl+X prefix (CX) lives for the next key that
+# reaches fv.fm._clRoute only: a mouse event, a command (a paste, a resize)
+# or a key the quick search took ends it. Tab: the other panel (the
+# desktop's FocusNext; a panel's window would take Tab for its own
+# controls). Ctrl+C: a key (FM-D14, Q14) that empties the command line (and
+# ends a Ctrl+X) — taken here, before the panel's WordStar map makes it
+# PgDn; counted in NCC (during a quick search it only ends the search:
+# fv.fm._qs). Ctrl+O: the main screen until any key (fv.app.showMainScreen,
+# §7.2; stage 10). Then TApplication's (the key bar's commands, cmQuit, a
+# resize). After the event: the prompt follows the active panel
+# (fv.fm._clShow)
 fv.fm._appEvent() {
+    local __fvm_w=$FV_EV_WHAT
     if [[ -n $__FV_FM_QN && ( $FV_EV_WHAT == evKeyDown || $FV_EV_WHAT == evMouseDown ) ]]; then fv.fm._qs "$1"
     elif [ "$FV_EV_WHAT" = evKeyDown ] && { [ "$FV_EV_KEY" = kbCtrlS ] || [[ $FV_EV_KEY == kbAlt* ]]; }; then fv.fm._qs "$1"; fi
+    if [[ -n $__FV_FM_CX ]] && { [[ $__fvm_w == evMouse* || $__fvm_w == evCommand ]] || ! [ "$FV_EV_WHAT" = "$__fvm_w" ]; }; then __FV_FM_CX=''; fi
+    if [[ -n $__FV_FM_ST && ( $FV_EV_WHAT == evKeyDown || $FV_EV_WHAT == evMouseDown ) ]]; then
+        __FV_FM_ST=''
+        fv.fm._qsBar "$__FV_FM_SN"
+    fi
+    if [ "$FV_EV_WHAT" = evKeyDown ] || { [ "$FV_EV_WHAT" = evCommand ] && [ "$FV_EV_COMMAND" = cmPasteText ]; }; then fv.fm._clRoute "$1"; fi
     if [ "$FV_EV_WHAT" = evKeyDown ]; then
         if [ "$FV_EV_KEY" = kbTab ]; then
             if [[ -n $FV_DESKTOP ]]; then fv.views.focusNext "$FV_DESKTOP" 0 || :; fi
             fv.views.clearEvent "$1"
         elif [ "$FV_EV_KEY" = kbCtrlC ]; then
-            __FV_FM_NCC=$(( __FV_FM_NCC + 1 ))
+            __FV_FM_NCC=$(( __FV_FM_NCC + 1 )) __FV_FM_CX='' __FV_FM_HI=-1
+            if [[ -n $__FV_FM_CMD && -n ${__FV_VW_LIVE[$__FV_FM_CMD]-} ]]; then fv.fm._clSet ''; fi
             fv.views.clearEvent "$1"
         elif [ "$FV_EV_KEY" = kbCtrlO ]; then
             fv.app.showMainScreen || :
@@ -305,48 +356,84 @@ fv.fm._appEvent() {
         fi
     fi
     if ! [ "$FV_EV_WHAT" = evNothing ]; then fv.app._appEvent "$1"; fi
-    if [[ -n $FV_DESKTOP && -n ${__FV_VW_LIVE[$FV_DESKTOP]-} && -n $__FV_FM_CMD && -n ${__FV_VW_LIVE[$__FV_FM_CMD]-} ]]; then
-        local -n __fvm_k=${FV_DESKTOP}_data
-        if ! [ "${__fvm_k[Current]-}" = "$__FV_FM_ACT" ]; then fv.views.drawView "$__FV_FM_CMD" || :; fi
-    fi
+    fv.fm._clShow
     return 0
 }
 
-# TCmdLine.Draw — the prompt of the active panel (fv.fm._prompt) and blanks
-# to the row's end; ACT = the window it belongs to. RESULT and REPLY kept
+# TFmPrompt.Draw — PR in colour 8, blanks to the view's end. RESULT and
+# REPLY kept
 fv.fm._clDraw() {
     local -n __fvm_v=${1}_data
     local __fvm_w=${__fvm_v[SizeX]:-0} __fvm_r=${RESULT-} __fvm_y=${REPLY-}
-    fv.fm._prompt "$__fvm_w"
     fv.views.fill 0 0 "$__fvm_w" 1 ' ' 8 || :
-    fv.views.writeStr 0 0 "$REPLY" 8 || :
+    fv.views.writeStr 0 0 "$__FV_FM_PR" 8 || :
     RESULT=$__fvm_r REPLY=$__fvm_y
 }
 
-# fv.fm._prompt WIDTH — REPLY = `DIR$ ` for the panel of the desktop's
-# current window (ACT = that window): $HOME shown as `~`, a prompt wider than
-# two thirds of WIDTH cut from the left with `…` (by characters; stage 11
-# cuts by cells)
+# fv.fm._prompt N WIDTH — PR = `DIR$` for panel N's folder (D[N]): $HOME
+# shown as `~`, DIR cut from the left with `…` to two thirds of WIDTH less 2
+# (by cells: fv.fm._lcut); PW = its cells + 1 (the input line starts at the
+# blank after `$`), at most WIDTH; PK = N|WIDTH|HOME|D[N]. REPLY kept
 fv.fm._prompt() {
-    local __fvm_d='' __fvm_i __fvm_m=$(( $1 * 2 / 3 )) __fvm_h=${HOME-}
-    __FV_FM_ACT=''
-    if [[ -n $FV_DESKTOP && -n ${__FV_VW_LIVE[$FV_DESKTOP]-} ]]; then
-        local -n __fvm_k=${FV_DESKTOP}_data
-        __FV_FM_ACT=${__fvm_k[Current]-}
-    fi
-    for __fvm_i in "${!__FV_FM_W[@]}"; do
-        if [ "${__FV_FM_W[__fvm_i]}" = "$__FV_FM_ACT" ]; then
-            __fvm_d="${__FV_FM_P[__fvm_i]}_data[Dir]"
-            __fvm_d=${!__fvm_d-}
-        fi
-    done
+    local __fvm_d=${__FV_FM_D[$1]-} __fvm_m=$(( $2 * 2 / 3 )) __fvm_h=${HOME-} __fvm_y=${REPLY-}
+    __FV_FM_PK="$1|$2|$__fvm_h|$__fvm_d"
     if [[ -n $__fvm_h && $__fvm_h != / ]]; then __fvm_h=${__fvm_h%/}; fi
     if [[ -n $__fvm_h && $__fvm_h != / ]] && { [ "$__fvm_d" = "$__fvm_h" ] || [[ $__fvm_d == "$__fvm_h"/* ]]; }; then
         __fvm_d="~${__fvm_d:${#__fvm_h}}"
     fi
-    REPLY="$__fvm_d\$ "
     if (( __fvm_m < 2 )); then __fvm_m=2; fi
-    if (( ${#REPLY} > __fvm_m )); then REPLY="…${REPLY:${#REPLY}-__fvm_m+1}"; fi
+    fv.fm._lcut "$__fvm_d" "$(( __fvm_m - 2 ))"
+    __FV_FM_PR="$REPLY\$" __FV_FM_PW=$(( __FV_FM_LW + 1 ))
+    if (( __FV_FM_PW > $2 )); then __FV_FM_PW=$2; fi
+    REPLY=$__fvm_y
+}
+
+# fv.fm._clShow — the command line's row after an event or a panel push:
+# the --cwd-file written when the active panel's folder changed
+# (fv.fm._cwdw); when the prompt's makings (PK) changed, PR / PW anew, the
+# prompt view and the input line located to them, the prompt drawn. Nothing
+# while no panel is the desktop's current window (a dialog runs). RESULT and
+# REPLY kept
+fv.fm._clShow() {
+    [[ -n $__FV_FM_PRM && -n ${__FV_VW_LIVE[$__FV_FM_PRM]-} && -n ${__FV_VW_LIVE[${__FV_FM_APP:-x}]-} ]] || return 0
+    local __fvm_an __fvm_w __fvm_y __fvm_r=${RESULT-}
+    fv.fm._act
+    [[ -n $__fvm_an ]] || return 0
+    local -n __fvm_ad=${__FV_FM_APP}_data __fvm_pd=${__FV_FM_PRM}_data
+    __fvm_w=${__fvm_ad[SizeX]:-0} __fvm_y=${__fvm_pd[OriginY]:-0}
+    if [[ -n $__FV_FM_CWF ]] && ! [ "${__FV_FM_D[__fvm_an]-}" = "$__FV_FM_CWD" ]; then fv.fm._cwdw "${__FV_FM_D[__fvm_an]-}" || :; fi
+    if [ "$__fvm_an|$__fvm_w|${HOME-}|${__FV_FM_D[__fvm_an]-}" = "$__FV_FM_PK" ]; then return 0; fi
+    fv.fm._prompt "$__fvm_an" "$__fvm_w"
+    fv.views.locate "$__FV_FM_PRM" 0 "$__fvm_y" "$__FV_FM_PW" "$(( __fvm_y + 1 ))" || :
+    if [[ -n $__FV_FM_CMD && -n ${__FV_VW_LIVE[$__FV_FM_CMD]-} ]]; then
+        fv.views.locate "$__FV_FM_CMD" "$__FV_FM_PW" "$__fvm_y" "$__fvm_w" "$(( __fvm_y + 1 ))" || :
+    fi
+    fv.views.drawView "$__FV_FM_PRM" || :
+    RESULT=$__fvm_r
+}
+
+# fv.fm._act — the caller's __fvm_an = the number of the panel whose window
+# is the desktop's current one ('' none: a dialog runs, no desktop)
+fv.fm._act() {
+    __fvm_an=''
+    [[ -n ${FV_DESKTOP-} && -n ${__FV_VW_LIVE[$FV_DESKTOP]-} ]] || return 0
+    local -n __fvm_ag=${FV_DESKTOP}_data
+    if [[ -n ${__FV_FM_W[0]-} ]] && [ "${__fvm_ag[Current]-}" = "${__FV_FM_W[0]}" ]; then __fvm_an=0
+    elif [[ -n ${__FV_FM_W[1]-} ]] && [ "${__fvm_ag[Current]-}" = "${__FV_FM_W[1]}" ]; then __fvm_an=1; fi
+}
+
+# fv.fm._cwdw DIR — DIR and a NUL into the --cwd-file (CWF; as `>|` writes:
+# noclobber off for the call, `local -`, so that a caller's set -C does not
+# stop it — `>|` itself reads as a pipe to 001's fork scan), CWD = DIR; rc 1
+# when the write failed (the start's write: 255; later ones ignored). PLAN
+# §7.5: written whenever the active panel's folder changes, so a quit by F10
+# / Alt+X, the end of the keys, SIGINT, SIGTERM or SIGHUP all leave the last
+# one there without a trap of kfm's
+fv.fm._cwdw() {
+    local -
+    set +o noclobber
+    __FV_FM_CWD=$1
+    { printf '%s\0' "$1" > "$__FV_FM_CWF"; } 2>/dev/null
 }
 
 # ---- the panel model (stage 4, PLAN §5) ------------------------------------------------
@@ -383,6 +470,7 @@ fv.fm._read() {
         __fvm_n=$RESULT
     fi
     __fvm_or=() __fvm_dn=() __fvm_mk=() __fvm_fs=() __fvm_fd=() __fvm_ld=() __fvm_fn=()
+    if [[ -n ${__FV_FM_D[$1]-} ]] && ! [ "${__FV_FM_D[$1]}" = "$2" ]; then __FV_FM_OLD[$1]=${__FV_FM_D[$1]}; fi
     __FV_FM_INC[$1]=$__fvm_x __FV_FM_UP[$1]='' __FV_FM_D[$1]=$2 __FV_FM_FOLD[$1]=''
     if [[ -z $__fvm_s || $__fvm_s == *[!0-9]* || ${#__fvm_s} -gt 9 ]] || (( 10#$__fvm_s < 1 )); then __fvm_s=2000; fi
     while (( __fvm_f < __fvm_n )); do
@@ -815,7 +903,7 @@ fv.fm._push() {
         if ! [ "${__fvm_w[Title]-}" = "${__FV_FM_D[$1]-}" ]; then
             __fvm_w[Title]=${__FV_FM_D[$1]-} __fvm_d[Dir]=${__FV_FM_D[$1]-}
             if [[ -n ${__fvm_w[Frame]-} && -n ${__FV_VW_LIVE[${__fvm_w[Frame]}]-} ]]; then fv.views.drawView "${__fvm_w[Frame]}" || :; fi
-            if [[ -n $__FV_FM_CMD && -n ${__FV_VW_LIVE[$__FV_FM_CMD]-} ]]; then fv.views.drawView "$__FV_FM_CMD" || :; fi
+            fv.fm._clShow
         fi
     fi
     RESULT=$__fvm_r
@@ -1137,6 +1225,7 @@ fv.fm._barDraw() {
             __fmr_t[1]+="  ${__FV_FM_PAD:0:7-${#__fvm_s}}$__fvm_s $__fvm_t${__FV_FM_PAD:0:16-${#__fvm_t}}"
         fi
     fi
+    if [[ -n $__FV_FM_ST ]] && [ "$__FV_FM_SN" = "$__fvm_n" ]; then fv.fm._cut "$__FV_FM_ST" "$__fvm_w"; __fmr_t[1]=${REPLY#*/}; fi   # (a command's status, stage 11)
     if [ "$__FV_FM_QN" = "$__fvm_n" ]; then fv.fm._cut "Search: $__FV_FM_QP" "$__fvm_w"; __fmr_t[1]=${REPLY#*/}; fi   # (the quick search's prefix, in place of the entry)
     if [ "$__FV_FM_SO" = 1 ]; then fv.views.writeLine 0 1 1 "${__fmr_t[1]}" "${__fmr_a[1]}" || :
     else fv.views.writeLines 0 0 __fmr_t __fmr_a || :; fi
@@ -1161,10 +1250,11 @@ fv.fm._bars() {
 # view's Focused / TopItem, the model's FOC / TOP follow at the next call.
 #
 #   Enter         a folder (kind d, or a link to one: _ld 1): in; `..`: up,
-#                 the focus on the folder we came from; a file: nothing yet
-#                 (stage 11 runs it); a link to nothing: a message box
+#                 the focus on the folder we came from; an executable file:
+#                 `./NAME` run (stage 11); a link to nothing: a message box
 #   Ctrl+PgDn     in, as Enter, but `..` and files do nothing (MC)
-#   Ctrl+PgUp     up, as Enter on `..` (nothing in a root)
+#   Ctrl+PgUp     up, as Enter on `..` (nothing in a root); Backspace too
+#                 while the command line is empty (stage 11, §8.1)
 #   Ctrl+R        the panel read again; a folder gone (or unreadable): the
 #                 nearest parent that can be read, the focus on the folder
 #   Ctrl+U        the panels swapped (folders, settings, marks, focus; the
@@ -1175,10 +1265,11 @@ fv.fm._bars() {
 #                 left alone there)
 #   double click  Enter on the row under the mouse (a click below the last
 #                 row only focuses)
-#   Ins, Space    on `..`: nothing is marked (Ins moves down, as MC); on any
-#                 other row TListViewer's, for stage 9
+#   Ins           on `..`: nothing is marked (Ins moves down, as MC); on any
+#                 other row TListViewer's, for stage 9 (Space: the same, but
+#                 stage 11's command line takes every Space first)
 #   Ctrl+D E X A F G V   taken and dropped: TListViewer maps them to
-#                 cursor keys and marks (stage 11 gives Ctrl+X a meaning);
+#                 cursor keys and marks (Ctrl+X: TFmApp takes it first);
 #                 Ctrl+C is TFmApp's, Ctrl+H is Backspace. Ctrl+S is the
 #                 quick search (stage 8, "quick search" below), taken by
 #                 TFmApp.HandleEvent before it gets here
@@ -1219,13 +1310,15 @@ fv.fm._go() {
 # fv.fm._enter N IN — the focused row of panel N: a folder or a link to one
 # is entered (the path joined as §5.4 says: `/` + NAME at the root); `..` goes
 # up when IN is 1 (Enter), else nothing (Ctrl+PgDn); a link to nothing: a
-# message box; a file: nothing (stage 11)
+# message box; with IN 1 an executable file (an x bit): `./NAME` run as a
+# command (fv.fm._exec, stage 11); another file: nothing
 fv.fm._enter() {
-    local -n __fvm_or=__FMFV_${1}_ord __fvm_nm=__FMFV_${1}_name __fvm_kd=__FMFV_${1}_kind __fvm_ld=__FMFV_${1}_ld
-    local __fvm_e __fvm_d=${__FV_FM_D[$1]}
+    local -n __fvm_or=__FMFV_${1}_ord __fvm_nm=__FMFV_${1}_name __fvm_kd=__FMFV_${1}_kind __fvm_ld=__FMFV_${1}_ld __fvm_md=__FMFV_${1}_mode
+    local __fvm_e __fvm_x __fvm_d=${__FV_FM_D[$1]}
     fv.fm._pull "$1"
     __fvm_e=${__fvm_or[${__FV_FM_FOC[$1]:-0}]-}
     if [[ -z $__fvm_e ]]; then return 0; fi   # (a root whose entries are all hidden: no row, and kd[] would read entry 0)
+    __fvm_x=${__fvm_md[__fvm_e]-}
     if fv.fm._isUp "$1" "$__fvm_e"; then
         if [ "$2" = 1 ]; then fv.fm._up "$1"; fi
     elif [ "${__fvm_kd[__fvm_e]-}" = d ] || [ "${__fvm_ld[__fvm_e]-}" = 1 ]; then
@@ -1234,6 +1327,11 @@ fv.fm._enter() {
         fv.fm._go "$1" "$REPLY" || :
     elif [ "${__fvm_ld[__fvm_e]-}" = 2 ] && [ "$2" = 1 ]; then
         fv.fm._msg 'Cannot open %s: the link points to nothing' "${__fvm_nm[__fvm_e]}"
+    elif [ "$2" = 1 ] && [ "${__fvm_kd[__fvm_e]-}" = f ] && [[ $__fvm_x != *[!01234567]* && ${#__fvm_x} -le 6 ]] && (( 8#${__fvm_x:-0} & 8#111 )); then
+        # (an executable, stage 11: `./NAME` run as a command, into the history)
+        printf -v __fvm_d './%q' "${__fvm_nm[__fvm_e]}"
+        fv.histlist.historyAdd "$__FV_FM_HLI" "$__fvm_d" || :
+        fv.fm._exec "$1" "$__fvm_d"
     fi
     return 0
 }
@@ -1289,7 +1387,7 @@ fv.fm._swap() {
     fv.fm._pull 0
     fv.fm._pull 1
     for __fvm_s in name kind size mtime mode ld ord dn mk fsz fdt fnm marks; do fv.fm._xchg "__FMFV_0_$__fvm_s" "__FMFV_1_$__fvm_s"; done
-    for __fvm_s in SORT REV DF HID INC UP D FOC TOP MODE FOLD MCN MSZ; do
+    for __fvm_s in SORT REV DF HID INC UP D FOC TOP MODE FOLD MCN MSZ OLD; do
         __fvm_a="__FV_FM_$__fvm_s[0]" __fvm_b="__FV_FM_$__fvm_s[1]" __fvm_t=${!__fvm_a-}
         printf -v "$__fvm_a" '%s' "${!__fvm_b-}"
         printf -v "$__fvm_b" '%s' "$__fvm_t"
@@ -1351,6 +1449,7 @@ fv.fm._pAct() {
             kbCtrlPgUp) __fvm_a=up ;;
             kbCtrlR) __fvm_a=reread ;;
             kbCtrlU) __fvm_a=swap ;;
+            kbBack) __fvm_a=up ;;
             kbAltPeriod) __fvm_a=dot ;;
             kbAltF1) __fvm_a=drive0 ;;
             kbAltF2) __fvm_a=drive1 ;;
@@ -1411,9 +1510,9 @@ fv.fm._pAct() {
 # ---- selection (stage 9, PLAN §8.1, §8.3; MC's Insert, right click, `+` `-` `*`) ----------
 # The marks' truth is _marks (by name), its mirror _mk (by row); every change
 # goes through fv.fm._markAt / _markAll, which keep both and the totals
-# (MCN, MSZ). Ins (mark, focus down) and Space (mark, the focus stays; stage
-# 11 routes Space to the command line, Q9) are TListViewer's own keys, whose
-# SelectItem is fv.fm._pSel; a right click marks the row under it and moves
+# (MCN, MSZ). Ins (mark, focus down) is TListViewer's own key (its Space
+# never reaches a panel: stage 11 routes every Space to the command line,
+# PLAN §8 / Q9), whose SelectItem is fv.fm._pSel; a right click marks the row under it and moves
 # the focus below it (fv.fm._pAct); `..` is never marked (Ins on it just moves
 # down). `+` / `-` ask for a mask (an input box, default `*`), `*` inverts the
 # files: fv.fm._sel. They act only while the quick search is off (with it on
@@ -1524,8 +1623,8 @@ fv.fm._pEvent() {
 
 # ---- quick search (stage 8, PLAN §8.2) -----------------------------------------------------
 # Ctrl+S, or Alt+<a typable character> (Alt+X quits and Alt+. toggles the dot
-# names: neither starts it; a later stage's Alt key is excluded in fv.fm._qs
-# the same way), starts it in the active panel (QN = its number, QP = the prefix, ''):
+# names, Alt+P / N / H are the command line's history: none starts it)
+# starts it in the active panel (QN = its number, QP = the prefix, ''):
 # the mini status's entry row shows `Search: PREFIX` in place of the focused
 # entry (fv.fm._barDraw), and the keys go here first — TFmApp.HandleEvent
 # calls fv.fm._qs before anything else, so the F-keys, Tab and the other
@@ -1538,7 +1637,8 @@ fv.fm._pEvent() {
 # matches is not taken (the focus and the prefix stay: MC beeps). Backspace
 # shortens it (the first match for the shorter prefix; an empty prefix leaves
 # the focus), Ctrl+S goes to the next match after the focus (wrapping), Esc
-# ends it (focus stays). Any other key, and a mouse click, ends it and then
+# ends it (focus stays), Ctrl+C too (counted in NCC; the command line keeps
+# its text). Any other key, and a mouse click, ends it and then
 # does what it does (Enter enters, Down moves, F5 acts, Tab switches). Moves
 # go through the list's FocusItem: rule 4 (the old and the new row, the
 # page only when the match is off it), then the status row
@@ -1599,13 +1699,14 @@ fv.fm._qs() {
     fi
     if [[ $__fvm_c == ? ]]; then
         if [ "$__fvm_k" = kbChar ]; then __fvm_t=1
-        elif [[ $__fvm_k == kbAlt* ]] && ! [ "$__fvm_k" = kbAltX ] && ! [ "$__fvm_k" = kbAltPeriod ]; then __fvm_t=2; fi
+        elif [[ $__fvm_k == kbAlt* ]] && ! [ "$__fvm_k" = kbAltX ] && ! [ "$__fvm_k" = kbAltPeriod ] && [[ $__fvm_k != kbAlt[PNH] ]]; then __fvm_t=2; fi
     fi
     if [ "$FV_EV_WHAT" = evMouseDown ] || { [[ -n $__fvm_n ]] && ! [ "$__fvm_u" = "$__fvm_n" ]; }; then __fvm_a=end
     elif [[ -n $__fvm_n ]]; then
         if [ "$__fvm_k" = kbCtrlS ]; then __fvm_a=next
         elif [ "$__fvm_k" = kbBack ]; then __fvm_a=back
         elif [ "$__fvm_k" = kbEsc ]; then __fvm_a=esc
+        elif [ "$__fvm_k" = kbCtrlC ]; then __fvm_a=esc __FV_FM_NCC=$(( __FV_FM_NCC + 1 ))
         elif (( __fvm_t )); then __fvm_a=add
         else __fvm_a=end; fi
     elif [[ -n $__fvm_u ]]; then
@@ -1635,36 +1736,426 @@ fv.fm._qs() {
     if (( __fvm_s )) || ! [ "$__FV_FM_QP" = "$__fvm_p" ]; then fv.fm._qsBar "$__fvm_n"; fi
 }
 
+# ---- the command line (stage 11, PLAN §7.1-§7.3, §7.5, Q2, Q9, Q14) ---------------------
+# TCmdLine (a TInputLine) right of the prompt; the panels keep the focus and
+# TFmApp routes the keys (fv.fm._clRoute, after the quick search), E = the
+# line holds text:
+#   a typed character  the line's, Space too (PLAN §8, Q9: Ins and a right
+#                 click mark); but `+` `-` `*` while not E: the panel's (the
+#                 masks, stage 9); a typed byte that is not UTF-8 (kbUnknown
+#                 of a non-ESC sequence): refused with a message box
+#   Left Right Home End Backspace Del Ctrl+Left Ctrl+Right Ctrl+Y   the
+#                 line's while E, else the panel's (Backspace: `..`, §8.1)
+#   Up Down PgUp PgDn Ins, the F keys, Tab ...   always the panel's / the app's
+#   Shift+Ins, a bracketed paste   the line's (fv.fm._clPaste: a TAB a blank;
+#                 a line break or a byte that is not UTF-8: refused whole)
+#   Enter         E: run (fv.fm._run; blanks only: emptied, then the panel's
+#                 Enter); else the panel's (a folder in, an executable run)
+#   Ctrl+X p / t  the focused name / the marked names (none: the focused one)
+#                 inserted, each `printf %q` + a blank (MC; refused whole
+#                 when they do not fit in MaxLen); Ctrl+X Ctrl+P / Ctrl+T the
+#                 other panel's; Ctrl+X + any other key: nothing
+#   Alt+Enter     the focused name (as Ctrl+X p)
+#   Alt+P / Alt+N the history back / forth (the line's own text comes back
+#                 after the newest); Alt+H the history list (TFmHist)
+#   Ctrl+C        the line emptied (TFmApp.HandleEvent, counted in NCC)
+# The history is fv.histlist's list HLI (in-session): each command run, each
+# `cd` and each executable run by Enter. The terminal cursor stays at the
+# line's edit position while a panel has the focus (MC): fv.fm.main names
+# the line fv.views' cursor view (fv.views.cursorView) and fv.fm._clCur keeps
+# its CursorX.
+
+# TCmdLine.GetPalette (func) — FM-O3: the app palette's entry 8 for all five
+fv.fm._clPal() { RESULT='8 8 8 8 8'; }
+
+# TCmdLine.HandleEvent — fv.dialogs' TInputLine body with sfSelected on
+# for the call only (set for good, an sfActive change would SelectAll it),
+# then the cursor's place (fv.fm._clCur)
+fv.fm._clEvent() {
+    local -n __fvm_cd=${1}_data
+    __fvm_cd[State]=$(( ${__fvm_cd[State]:-0} | FV_SF_SELECTED ))
+    fv.dialogs._ilEvent "$1"
+    if [[ -n ${__FV_VW_LIVE[$1]-} ]]; then
+        __fvm_cd[State]=$(( ${__fvm_cd[State]:-0} & ~FV_SF_SELECTED ))
+        fv.fm._clCur "$1"
+    fi
+}
+# fv.fm._clCur V — V's CursorX as TInputLine sets it for a focused line (1 +
+# the cells from FirstPos to CurPos; -1 when CurPos lies before FirstPos:
+# hidden), CursorY 0: TInputLine places it only while focused, and the
+# panels keep the focus
+fv.fm._clCur() {
+    local -n __fvm_cd=${1}_data __fvm_cw=${1}_cw
+    local __fvm_i=${__fvm_cd[FirstPos]:-0} __fvm_p=${__fvm_cd[CurPos]:-0} __fvm_x=1
+    if (( __fvm_p < __fvm_i )); then __fvm_x=-1; fi
+    for (( ; __fvm_i < __fvm_p; __fvm_i++ )); do __fvm_x=$(( __fvm_x + ${__fvm_cw[__fvm_i]:-1} )); done
+    __fvm_cd[CursorX]=$__fvm_x __fvm_cd[CursorY]=0
+}
+
+# fv.fm._clSet TEXT — the line's text := TEXT (fv.dialogs.setText), then End
+# (the cursor after it, nothing selected); fv.fm._clIns TEXT — TEXT inserted
+# at the cursor as a paste (cmPasteText). Both through TCmdLine.HandleEvent,
+# the caller's event put back
+fv.fm._clSet() {
+    local FV_EV_WHAT=evKeyDown FV_EV_KEY=kbEnd FV_EV_CHAR=''
+    fv.dialogs.setText "$__FV_FM_CMD" "$1" || return 0
+    fv.views._virt "$__FV_FM_CMD" HandleEvent || :
+}
+fv.fm._clIns() {
+    local FV_EV_WHAT=evCommand FV_EV_COMMAND=cmPasteText FV_EV_INFO=$1
+    fv.views._virt "$__FV_FM_CMD" HandleEvent || :
+}
+# fv.fm._clPaste TEXT — a paste into the line (a bracketed paste, Shift+Ins):
+# each TAB a blank; a CR or an LF (a second command the run would start
+# unseen) or a byte that is not UTF-8 / a character the line shows as `?`
+# (fv.video's clusters do not join back to the text): the paste refused
+# whole, a message box; the other control characters dropped (TInputLine's
+# paste rule); the rest inserted at the cursor (fv.fm._clIns). The locals
+# are __fmc_*: clusters refuses array names starting with __fv
+fv.fm._clPaste() {
+    local __fmc_s=$1 IFS=''
+    local -a __fmc_l=() __fmc_c=()
+    __fmc_s=${__fmc_s//$'\t'/' '}
+    if [[ $__fmc_s == *[$'\r\n']* ]]; then
+        fv.fm._msg '%s' 'Not pasted: the text holds a line break (the command line takes one line)'
+        return 0
+    fi
+    __fmc_s=${__fmc_s//[$'\001'-$'\037\177']/}
+    if [[ -z $__fmc_s ]]; then return 0; fi
+    if [[ $__fmc_s == $__FV_VS_PNA ]]; then
+        fv.video.clusters "$__fmc_s" __fmc_l __fmc_c || return 0
+        if ! [ "${__fmc_l[*]}" = "$__fmc_s" ]; then
+            fv.fm._msg '%s' 'Not pasted: the text holds a byte that is not UTF-8 or a character the command line cannot show'
+            return 0
+        fi
+    fi
+    fv.fm._clIns "$__fmc_s"
+}
+
+# fv.fm._clRoute APP — the command line's keys (the table above); a key
+# taken is cleared. Only while a panel is the desktop's current window
+fv.fm._clRoute() {
+    local __fvm_an __fvm_k=${FV_EV_KEY-} __fvm_c=${FV_EV_CHAR-} __fvm_a='' __fvm_e=0
+    [[ -n $__FV_FM_CMD && -n ${__FV_VW_LIVE[$__FV_FM_CMD]-} ]] || return 0
+    fv.fm._act
+    [[ -n $__fvm_an ]] || return 0
+    local -n __fvm_cl=${__FV_FM_CMD}_cl
+    if (( ${#__fvm_cl[@]} )); then __fvm_e=1; fi
+    if [ "$FV_EV_WHAT" = evCommand ]; then __fvm_a=paste
+    elif [[ -n $__FV_FM_CX ]] && ! [ "$__fvm_k" = kbCtrlC ]; then
+        __FV_FM_CX='' __fvm_a=drop
+        if [ "$__fvm_k" = kbChar ] && { [ "$__fvm_c" = p ] || [ "$__fvm_c" = P ]; }; then __fvm_a=p
+        elif [ "$__fvm_k" = kbChar ] && { [ "$__fvm_c" = t ] || [ "$__fvm_c" = T ]; }; then __fvm_a=t
+        elif [ "$__fvm_k" = kbCtrlP ]; then __fvm_a=P
+        elif [ "$__fvm_k" = kbCtrlT ]; then __fvm_a=T; fi
+    else
+        case $__fvm_k in
+            kbCtrlX) __fvm_a=cx ;;
+            kbAltEnter) __fvm_a=p ;;
+            kbAltP) __fvm_a=old ;;
+            kbAltN) __fvm_a=new ;;
+            kbAltH) __fvm_a=list ;;
+            kbShiftIns) __fvm_a=clip ;;
+            kbChar) if (( __fvm_e )) || ! [[ $__fvm_c == [-+*] ]]; then __fvm_a=key; fi ;;
+            # (a byte that is not UTF-8: fv.keyboard's kbUnknown with the raw bytes; an unknown ESC sequence is a key)
+            kbUnknown) if [[ -n ${FV_KEY_SEQ-} && ${FV_KEY_SEQ:0:1} != $'\e' ]]; then __fvm_a=bad; fi ;;
+            kbEnter)
+                if (( __fvm_e )); then
+                    fv.dialogs.getText "$__FV_FM_CMD"
+                    if [[ $RESULT == *[![:blank:]]* ]]; then __fvm_a=run; else fv.fm._clSet ''; fi
+                fi ;;
+            *) if (( __fvm_e )) && [[ ' kbLeft kbRight kbHome kbEnd kbBack kbDel kbCtrlLeft kbCtrlRight kbCtrlY ' == *" $__fvm_k "* ]]; then __fvm_a=key; fi ;;
+        esac
+    fi
+    case $__fvm_a in
+        '') return 0 ;;
+        key) fv.views._virt "$__FV_FM_CMD" HandleEvent || : ;;
+        paste) fv.fm._clPaste "${FV_EV_INFO-}" ;;
+        clip) fv.fm._clPaste "${FV_CLIPBOARD-}" ;;
+        bad) fv.fm._msg '%s' 'Not typed: a byte that is not UTF-8 (the command line takes UTF-8 text only)' ;;
+        cx) __FV_FM_CX=1 ;;
+        [pt]) fv.fm._names "$__fvm_an" "$__fvm_a" ;;
+        [PT]) fv.fm._names "$(( 1 - __fvm_an ))" "${__fvm_a,}" ;;
+        old) fv.fm._hist 1 ;;
+        new) fv.fm._hist -1 ;;
+        list) fv.fm._hlist ;;
+        run) fv.fm._run "$__fvm_an" ;;
+    esac
+    fv.views.clearEvent "$1"
+}
+
+# fv.fm._names N p|t — panel N's focused name (p), or its marked names in
+# display order (t; none marked: the focused one), each `printf %q` and a
+# blank, inserted at the cursor (no fork: printf -v). Text whose clusters
+# do not fit in the room MaxLen leaves: refused whole (a message box), never
+# a cut name
+fv.fm._names() {
+    local -n __fvm_dn=__FMFV_${1}_dn __fvm_mk=__FMFV_${1}_mk __fvm_cd=${__FV_FM_CMD}_data __fvm_cl=${__FV_FM_CMD}_cl
+    local __fvm_k __fvm_q __fvm_s='' __fvm_f __fvm_n
+    local -a __fvm_r=() __fmc_l=() __fmc_c=()
+    fv.fm._pull "$1"
+    __fvm_f=${__FV_FM_FOC[$1]:-0}
+    if [ "$2" = t ]; then for __fvm_k in "${!__fvm_mk[@]}"; do __fvm_r+=("${__fvm_dn[__fvm_k]}"); done; fi
+    if (( ! ${#__fvm_r[@]} )) && [[ -n ${__fvm_dn[__fvm_f]+x} ]]; then __fvm_r=("${__fvm_dn[__fvm_f]}"); fi
+    for __fvm_k in ${__fvm_r[@]+"${__fvm_r[@]}"}; do printf -v __fvm_q '%q ' "$__fvm_k"; __fvm_s+=$__fvm_q; done
+    if [[ -z $__fvm_s ]]; then return 0; fi
+    __fvm_n=${#__fvm_s}
+    if [[ $__fvm_s == $__FV_VS_PNA ]] && fv.video.clusters "$__fvm_s" __fmc_l __fmc_c; then __fvm_n=${#__fmc_l[@]}; fi
+    if (( __fvm_n > ${__fvm_cd[MaxLen]:-0} - ${#__fvm_cl[@]} )); then
+        fv.fm._msg 'Not inserted: the names take %s characters, the command line has room for %s' "$__fvm_n" "$(( ${__fvm_cd[MaxLen]:-0} - ${#__fvm_cl[@]} ))"
+        return 0
+    fi
+    fv.fm._clIns "$__fvm_s"
+}
+
+# fv.fm._hist STEP — Alt+P (1: older) / Alt+N (-1: newer): the history's
+# string HI + STEP on the line; past the newest the line's own text (HD,
+# kept when Alt+P first left it); past either end: nothing
+fv.fm._hist() {
+    local __fvm_i=$(( __FV_FM_HI + $1 ))
+    fv.histlist.historyCount "$__FV_FM_HLI" || return 0
+    if (( __fvm_i < -1 || __fvm_i >= RESULT )); then return 0; fi
+    if (( __FV_FM_HI < 0 )); then fv.dialogs.getText "$__FV_FM_CMD"; __FV_FM_HD=$RESULT; fi
+    __FV_FM_HI=$__fvm_i
+    if (( __fvm_i < 0 )); then fv.fm._clSet "$__FV_FM_HD"
+    elif fv.histlist.historyStr "$__FV_FM_HLI" "$__fvm_i"; then fv.fm._clSet "$RESULT"; fi
+}
+
+# fv.fm._hlist — Alt+H: the history in a TFmHist (fv.dialogs'
+# THistoryWindow in dialog colours; the newest first and focused) on the
+# desktop's bottom left, at most 64 x 16; Enter or a double click: that
+# string on the line; Esc or Ctrl+C: nothing. No history: nothing
+fv.fm._hlist() {
+    local __fvm_w __fvm_h __fvm_y __fvm_v __fvm_s __fvm_t=''
+    fv.histlist.historyCount "$__FV_FM_HLI" || return 0
+    if (( ! RESULT )); then return 0; fi
+    local -n __fvm_g=${FV_DESKTOP}_data
+    __fvm_h=$(( RESULT + 2 )) __fvm_w=${__fvm_g[SizeX]:-0} __fvm_y=${__fvm_g[SizeY]:-0}
+    if (( __fvm_h > 16 )); then __fvm_h=16; fi
+    if (( __fvm_h > __fvm_y )); then __fvm_h=$__fvm_y; fi
+    if (( __fvm_w > 64 )); then __fvm_w=64; fi
+    # (a plain name: under the desktop's reserved __fv… name the viewer's
+    # List would be one too, and fv.views._lvName refuses those)
+    __fvm_v=fvfmhist
+    TFmHist.new "$__fvm_v" 0 "$(( __fvm_y - __fvm_h ))" "$__fvm_w" "$__fvm_y" "$__FV_FM_HLI" || return 0
+    [[ -n ${__FV_VW_LIVE[$__fvm_v]-} ]] || return 0
+    if [[ -n ${__FV_VW_LIVE[${__fvm_v}__fvviewer]-} ]]; then fv.views.listFocusItem "${__fvm_v}__fvviewer" 0 || :; fi
+    fv.views.execView "$FV_DESKTOP" "$__fvm_v" || :
+    __fvm_s=${RESULT-}
+    if [ "$__fvm_s" = cmOK ]; then fv.views._virt "$__fvm_v" GetSelection || :; __fvm_t=$RESULT; fi
+    if [[ -n ${__FV_VW_LIVE[$__fvm_v]-} ]]; then "$__fvm_v.delete" || :; fi
+    if [ "$__fvm_s" = cmOK ]; then __FV_FM_HI=-1; fv.fm._clSet "$__fvm_t"; fi
+}
+# TFmHist.GetPalette (func) — FV's gray dialog's history window: CHistoryWindow
+# 19 19 21 24 25 19 20 through CGrayDialog (dialog entry K = the app
+# palette's 31 + K); the viewer's focus bar is its entry 7 (app 51)
+fv.fm._hPal() { RESULT='50 50 52 55 56 50 51'; }
+# TFmHist.HandleEvent — Ctrl+C (Q14: never a quit) ends it as Esc does
+# (EndModal cmCancel; counted in NCC), else TWindow's
+fv.fm._hEvent() {
+    if [ "$FV_EV_WHAT" = evKeyDown ] && [ "$FV_EV_KEY" = kbCtrlC ]; then
+        __FV_FM_NCC=$(( __FV_FM_NCC + 1 ))
+        fv.views._virt "$1" EndModal cmCancel || :
+        fv.views.clearEvent "$1"
+        return 0
+    fi
+    fv.views._windowEvent "$@"
+}
+
+# fv.fm._run N — Enter with text: the text into the history, the line
+# emptied; a lone `cd` (fv.fm._cdw) moves panel N (fv.fm._go: a folder that
+# cannot be read is the message box), anything else runs (fv.fm._exec)
+fv.fm._run() {
+    local __fvm_t
+    fv.dialogs.getText "$__FV_FM_CMD"
+    __fvm_t=$RESULT __FV_FM_HI=-1
+    fv.histlist.historyAdd "$__FV_FM_HLI" "$__fvm_t" || :
+    fv.fm._clSet ''
+    if fv.fm._cdw "$1" "$__fvm_t"; then
+        if [[ -n $REPLY ]]; then fv.fm._go "$1" "$REPLY" || :; fi
+        return 0
+    fi
+    fv.fm._exec "$1" "$__fvm_t"
+}
+
+# fv.fm._exec N CMD — CMD run in panel N's folder by fv.app.dosShell (§7.2:
+# the terminal handed over, `bash -c CMD` in the foreground, Ctrl+C its
+# own; fv.fm._shell); panel N's mini status shows `Exit status RC` (`Not
+# run`: the folder is gone — the message box, nothing run — or dosShell
+# refused) until the next key or press (ST, SN); both panels read again
+# (fv.fm._reread: the focus and the marks kept by name, a folder gone: its
+# nearest parent). The terminal not back (dosShell's 1): nothing more, the
+# loops end
+fv.fm._exec() {
+    local __fvm_r=0
+    if [[ -d ${__FV_FM_D[$1]} ]]; then fv.fm._shell "$1" "$2" || __fvm_r=$?
+    else fv.fm._cannot "${__FV_FM_D[$1]}"; __fvm_r=2; fi
+    if (( __fvm_r == 1 )); then return 0; fi
+    __FV_FM_ST='Not run' __FV_FM_SN=$1
+    if (( ! __fvm_r )); then __FV_FM_ST="Exit status $FV_APP_SHELL_RC"; fi
+    fv.fm._reread 0
+    fv.fm._reread 1
+}
+# fv.fm._shell N CMD — fv.app.dosShell -C D[N] -- CMD with the child's
+# environment as kfm's caller gave it: KBOOL_HOME (kbool.sh's export) and an
+# LC_CTYPE=C.UTF-8 that kk.localeDefault exported (LC_ALL and LANG empty)
+# not exported for the call; PWD = OLD[N] for the call, so the child's
+# OLDPWD is the panel's previous folder (cd sets it from PWD), unset when
+# there is none. rc dosShell's
+fv.fm._shell() {
+    local __fvm_r=0 __fvm_h=0 __fvm_l=0 PWD=${__FV_FM_OLD[$1]-}
+    local -x OLDPWD
+    if [[ -z $PWD ]]; then unset PWD OLDPWD; fi
+    if [[ ${KBOOL_HOME[@]@a} == *x* ]]; then __fvm_h=1; export -n KBOOL_HOME; fi
+    if [[ ${LC_CTYPE[@]@a} == *x* && ${LC_CTYPE-} == C.UTF-8 && -z ${LC_ALL-}${LANG-} ]]; then __fvm_l=1; export -n LC_CTYPE; fi
+    fv.app.dosShell -C "${__FV_FM_D[$1]}" -- "$2" || __fvm_r=$?
+    if (( __fvm_h )); then export KBOOL_HOME; fi
+    if (( __fvm_l )); then export LC_CTYPE; fi
+    return "$__fvm_r"
+}
+
+# fv.fm._cdw N TEXT — rc 0 when TEXT (blanks around it ignored) is a lone
+# `cd` (Q2: it moves the panel, a child's cd would not): REPLY = the folder
+# for panel N, absolute (fv.fm._abs), or '' (`cd -` before any change:
+# nothing). The words after `cd` are split and quote-removed first (as bash
+# reads them: blanks between words; 'single quoted', "double quoted" with
+# \" \\ \$ \` escaped, \X for X outside quotes), then bash's cd rules apply
+# to the values: a first word `--` is skipped; no word: $HOME; `-` (quoted
+# or not, after `--` too): OLD[N]; a `~` first and unquoted, alone or before
+# an unquoted `/`: $HOME there. A relative folder (not `/`, `.`, `..`,
+# `./…`, `../…`) is looked up in CDPATH as bash does (each entry, `:`
+# apart: an empty one is panel N's folder, a relative one from it; the
+# first that is a folder), then from panel N's folder — never from kfm's
+# own $PWD. On the Windows runtimes `\` is `/`, and a drive path (C:, C:/…,
+# C:\…) or a UNC path (//host…, \\host…) is absolute as it is.
+# rc 1 (run as a command): anything else — an option (a value starting with
+# `-` before `--`), two words, an expansion or a substitution (an unquoted
+# or double-quoted $ or `), a pattern (* ? [ ] { } unquoted), an operator
+# (; & | < > ( ) unquoted), a comment (`#` starting a word), `~user`, a `~`
+# unquoted elsewhere (bash expands `a=~/x`), `cd ''`, a quote left open,
+# $HOME unset or empty where it is needed, a drive-relative C:x
+fv.fm._cdw() {
+    local __fvm_s=$2 __fvm_w='' __fvm_c __fvm_q='' __fvm_i=0 __fvm_n __fvm_in=0 __fvm_o=0 __fvm_wr=0 __fvm_d __fvm_p
+    local __fvm_x=$';&|<>()$`*?[]{}' __fvm_l=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz __fvm_e='"\$`'
+    local -a __fvm_a=()
+    __fvm_s=${__fvm_s#"${__fvm_s%%[![:blank:]]*}"} __fvm_s=${__fvm_s%"${__fvm_s##*[![:blank:]]}"}
+    if ! [ "${__fvm_s:0:2}" = cd ] || [[ -n ${__fvm_s:2:1} && ${__fvm_s:2:1} != [[:blank:]] ]]; then return 1; fi
+    __fvm_s=${__fvm_s:2} __fvm_n=${#__fvm_s}
+    # (the words: quote removal, a character at a time)
+    while (( __fvm_i < __fvm_n )); do
+        __fvm_c=${__fvm_s:__fvm_i:1} __fvm_i=$(( __fvm_i + 1 ))
+        if [ "$__fvm_q" = "'" ]; then
+            if [ "$__fvm_c" = "'" ]; then __fvm_q=''; else __fvm_w+=$__fvm_c; fi
+        elif [ "$__fvm_q" = '"' ]; then
+            if [ "$__fvm_c" = '"' ]; then __fvm_q=''
+            elif [ "$__fvm_c" = '$' ] || [ "$__fvm_c" = '`' ]; then return 1
+            elif [ "$__fvm_c" = '\' ] && [[ -n ${__fvm_s:__fvm_i:1} && $__fvm_e == *"${__fvm_s:__fvm_i:1}"* ]]; then
+                __fvm_w+=${__fvm_s:__fvm_i:1} __fvm_i=$(( __fvm_i + 1 ))
+            else __fvm_w+=$__fvm_c; fi
+        elif [[ $__fvm_c == [[:blank:]] ]]; then
+            if (( __fvm_in )); then __fvm_a+=("$__fvm_w"); __fvm_w='' __fvm_in=0; fi
+        else
+            if (( ! __fvm_in )); then
+                __fvm_in=1
+                if [ "$__fvm_c" = '#' ]; then return 1; fi
+                if [ "$__fvm_c" = '~' ]; then
+                    # (a tilde prefix: `~` alone or before `/`; ~user, ~+, ~- run as a command)
+                    __fvm_p=${__fvm_s:__fvm_i:1}
+                    if [[ -n $__fvm_p && $__fvm_p != / && $__fvm_p != [[:blank:]] ]]; then return 1; fi
+                    [[ -n ${HOME-} ]] || return 1
+                    __fvm_w=${HOME%/}
+                    if [[ -z $__fvm_w && $__fvm_p != / ]]; then __fvm_w=/; fi
+                    continue
+                fi
+            fi
+            if [ "$__fvm_c" = "'" ] || [ "$__fvm_c" = '"' ]; then __fvm_q=$__fvm_c
+            elif [ "$__fvm_c" = '\' ]; then
+                if (( __fvm_i >= __fvm_n )); then return 1; fi
+                __fvm_w+=${__fvm_s:__fvm_i:1} __fvm_i=$(( __fvm_i + 1 ))
+            elif [ "$__fvm_c" = '~' ] || [[ $__fvm_x == *"$__fvm_c"* ]]; then return 1
+            else __fvm_w+=$__fvm_c; fi
+        fi
+    done
+    if [[ -n $__fvm_q ]]; then return 1; fi
+    if (( __fvm_in )); then __fvm_a+=("$__fvm_w"); fi
+    # (the values: bash's cd)
+    if (( ${#__fvm_a[@]} )) && [ "${__fvm_a[0]}" = -- ]; then __fvm_o=1 __fvm_a=("${__fvm_a[@]:1}"); fi
+    if (( ${#__fvm_a[@]} > 1 )); then return 1; fi
+    if (( ! ${#__fvm_a[@]} )); then
+        [[ -n ${HOME-} ]] || return 1
+        __fvm_w=$HOME
+    else
+        __fvm_w=${__fvm_a[0]}
+        if [ "$__fvm_w" = - ]; then REPLY=${__FV_FM_OLD[$1]-}; return 0; fi
+        if [[ -z $__fvm_w ]] || { (( ! __fvm_o )) && [[ $__fvm_w == -* ]]; }; then return 1; fi
+    fi
+    if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then
+        __fvm_wr=1
+        # (a lone `//`: Cygwin's list of the network's hosts, not a folder)
+        if [[ $__fvm_w == [/\\][/\\] ]]; then return 1; fi
+        if [[ $__fvm_w == ["$__fvm_l"]: || $__fvm_w == ["$__fvm_l"]:[/\\]* || $__fvm_w == [/\\][/\\][!/\\]* ]]; then
+            fv.fm._abs "$__fvm_w"
+            return 0
+        fi
+        if [[ $__fvm_w == ["$__fvm_l"]:* ]]; then return 1; fi
+        __fvm_w=${__fvm_w//\\//}
+    fi
+    if [[ $__fvm_w == /* ]]; then fv.fm._abs "$__fvm_w"; return 0; fi
+    __fvm_d=${__FV_FM_D[$1]%/}
+    if [[ -n ${CDPATH-} ]] && ! [[ $__fvm_w == . || $__fvm_w == .. || $__fvm_w == ./* || $__fvm_w == ../* ]]; then
+        __fvm_s=${CDPATH}:
+        while [[ -n $__fvm_s ]]; do
+            __fvm_p=${__fvm_s%%:*} __fvm_s=${__fvm_s#*:}
+            # (an empty entry: from the panel's folder, as a relative one)
+            if ! [[ $__fvm_p == /* ]] && ! { (( __fvm_wr )) && [[ $__fvm_p == ["$__fvm_l"]:[/\\]* ]]; }; then __fvm_p=$__fvm_d/$__fvm_p; fi
+            if [[ -d ${__fvm_p%/}/$__fvm_w ]]; then fv.fm._abs "${__fvm_p%/}/$__fvm_w"; return 0; fi
+        done
+    fi
+    fv.fm._abs "$__fvm_d/$__fvm_w"
+}
+
 # TFmWindow.GetPalette / TFilePanel.GetPalette, TFmBar.GetPalette (funcs)
 fv.fm._wPal() { RESULT='8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23'; }
 fv.fm._pPal() { RESULT='9 10 11 12 13 14 15 16'; }
 
-# TFmWindow.GetTitle MAXSIZE (func) — the Title; one wider than MAXSIZE
-# cells: `…` and its last clusters that fit in MAXSIZE-1 (fv.fm._cl's)
+# TFmWindow.GetTitle MAXSIZE (func) — the Title through fv.fm._lcut (a
+# MAXSIZE that is not digits: the Title as it is). REPLY kept
 fv.fm._wTitle() {
     local -n __fvm_d=${1}_data
-    local __fvm_t=${__fvm_d[Title]-} __fvm_m=${2-} __fmc_k __fmc_n=0 __fmc_o=0 __fmc_s='' IFS=''
-    local -a __fmc_l=() __fmc_c=()
-    RESULT=$__fvm_t
+    local __fvm_m=${2-} __fvm_y=${REPLY-}
+    RESULT=${__fvm_d[Title]-}
     if [[ -z $__fvm_m || $__fvm_m == *[!0123456789]* || ${#__fvm_m} -gt 9 ]]; then return 0; fi
-    __fvm_m=$(( 10#$__fvm_m ))
-    if [[ $__fvm_t != $__FV_VS_PNA ]]; then
-        if (( ${#__fvm_t} > __fvm_m )); then
-            if (( __fvm_m > 1 )); then RESULT=…${__fvm_t:${#__fvm_t}-__fvm_m+1}; else RESULT=${__fvm_t:0:__fvm_m}; fi
+    fv.fm._lcut "$RESULT" "$(( 10#$__fvm_m ))"
+    RESULT=$REPLY REPLY=$__fvm_y
+}
+
+# fv.fm._lcut TEXT M — REPLY = TEXT in at most M cells (M >= 0), LW = its
+# cells: TEXT as it is when it fits; wider, `…` and its last characters
+# that fit in M-1 (M 1 or 0: its first M). Any other than printable ASCII
+# goes by fv.fm._cl's clusters (a control or format character, an invalid
+# byte each `?`); clusters refusing TEXT: TEXT as it is, LW its characters
+fv.fm._lcut() {
+    local __fvm_m=$2 __fmc_k __fmc_n=0 __fmc_o=0 __fmc_s='' IFS=''
+    local -a __fmc_l=() __fmc_c=()
+    REPLY=$1 __FV_FM_LW=${#1}
+    if [[ $1 != $__FV_VS_PNA ]]; then
+        if (( ${#1} > __fvm_m )); then
+            if (( __fvm_m > 1 )); then REPLY=…${1:${#1}-__fvm_m+1}; else REPLY=${1:0:__fvm_m}; fi
+            __FV_FM_LW=$__fvm_m
         fi
         return 0
     fi
-    fv.fm._cl "$__fvm_t" || return 0
+    fv.fm._cl "$1" || return 0
     for __fmc_k in "${__fmc_c[@]}"; do __fmc_n=$(( __fmc_n + __fmc_k )); done
-    RESULT=${__fmc_l[*]}
+    REPLY=${__fmc_l[*]} __FV_FM_LW=$__fmc_n
     if (( __fmc_n <= __fvm_m )); then return 0; fi
     __fmc_n=0
     for (( __fmc_k = ${#__fmc_l[@]} - 1; __fmc_k >= 0; __fmc_k-- )); do
         if (( __fmc_n + __fmc_c[__fmc_k] > __fvm_m - 1 )); then break; fi
         __fmc_s=${__fmc_l[__fmc_k]}$__fmc_s __fmc_n=$(( __fmc_n + __fmc_c[__fmc_k] ))
     done
-    RESULT=''
-    if (( __fvm_m >= 1 )); then RESULT=…$__fmc_s; fi
+    REPLY='' __FV_FM_LW=0
+    if (( __fvm_m >= 1 )); then REPLY=…$__fmc_s __FV_FM_LW=$(( __fmc_n + 1 )); fi
 }
 
 # fv.fm._colors — the panel colours into the app palette's entries 16-23
@@ -1778,27 +2269,34 @@ fv.fm._panels() {
 # fv.fm._say MSG — one `kfm: MSG` line on stderr
 fv.fm._say() { printf 'kfm: %s\n' "$1" >&2; }
 
-# fv.fm.main [--fv-headless [--fv-keys FILE] [--fv-size WxH] [--fv-out FILE]]
+# fv.fm.main [--fv-headless [--fv-keys FILE] [--fv-size WxH] [--fv-out FILE]] [--cwd-file F]
 #     [--] [DIR1 [DIR2]] — one kfm session (bin/kfm's face): the global
 # GLOBSORT='' (§5.3: a readonly one is left alone), the panels' SORT, REV,
 # DF, HID, INC and MODE at their defaults, then the session in the
 # locale scope of fv.video._gu (fv.serve's way). --fv-headless as fvdlg's: no
 # terminal, the size (80x24), the frames to FILE (/dev/null), the keys from
-# FILE (/dev/null; their end quits with 255). rc: the header's "Status"
+# FILE (/dev/null; their end quits with 255). --cwd-file F: the active
+# panel's folder and a NUL into F whenever it changes (fv.fm._cwdw, as `>|`).
+# F refused (255, one stderr line, nothing made) when it is empty, or exists
+# and is not a regular file (a folder, a FIFO, a device; /dev/null allowed);
+# it is made or emptied only once the DIRs and the terminal are fine, with
+# the start folder (255 when that write fails). rc: the header's "Status"
 fv.fm.main() {
     local __fvm_s=0
     [[ ${GLOBSORT[@]@a} == *r* ]] || GLOBSORT=
     __FV_FM_SORT=(name name) __FV_FM_REV=(0 0) __FV_FM_DF=(1 1) __FV_FM_HID=(1 1) __FV_FM_INC=(0 0) __FV_FM_MODE=(full full)
+    __FV_FM_D=('' '') __FV_FM_OLD=('' '')
     fv.video._gu fv.fm._main "$@" || __fvm_s=$?
     return "$__fvm_s"
 }
 
-# fv.fm._opt OPTION — rc 0 for one of the headless options' names (the
-# caller's __fvm_t = its key in __fvm_o)
+# fv.fm._opt OPTION — rc 0 for an option with a value: the headless ones and
+# --cwd-file (the caller's __fvm_t = its key in __fvm_o)
 fv.fm._opt() {
     if [ "$1" = --fv-keys ]; then __fvm_t=keys
     elif [ "$1" = --fv-out ]; then __fvm_t=out
     elif [ "$1" = --fv-size ]; then __fvm_t=size
+    elif [ "$1" = --cwd-file ]; then __fvm_t=cwd
     else return 1; fi
 }
 
@@ -1824,6 +2322,15 @@ fv.fm._main() {
         if [[ $__fvm_a == -?* ]]; then fv.fm._say "unknown option '$__fvm_a' (see kfm --help)"; return 255; fi
         __fvm_d+=("$__fvm_a")
     done
+    if [[ -n ${__fvm_set[cwd]-} ]]; then
+        __fvm_t=${__fvm_o[cwd]}
+        if [[ -z $__fvm_t ]]; then fv.fm._say "cannot write the cwd file ''"; return 255; fi
+        if [[ -e $__fvm_t && ! -f $__fvm_t ]] && ! [ "$__fvm_t" = /dev/null ]; then
+            fv.fm._say "the cwd file '$__fvm_t' is not a regular file"
+            return 255
+        fi
+        unset '__fvm_set[cwd]'
+    fi
     if (( ${#__fvm_set[@]} && ! __fvm_hl )); then fv.fm._say '--fv-keys, --fv-size and --fv-out are for --fv-headless'; return 255; fi
     __fvm_t=${__fvm_o[size]}
     __fvm_x=${__fvm_t%%x*} __fvm_y=${__fvm_t#*x}
@@ -1859,32 +2366,49 @@ fv.fm._main() {
     # (FM-D14: Ctrl+C a key — fv.video's option, read by the initVideo of the
     # application's constructor below; a readonly one is left alone)
     [[ ${FV_VIDEO_CTRLC[@]@a} == *r* ]] || local FV_VIDEO_CTRLC=key
-    if [[ -z ${__FV_VW_IMPL[TFmApp.HandleEvent]-} || -z ${__FV_VW_IMPL[TCmdLine.Draw]-} || -z ${__FV_VW_IMPL[TFmBar.Draw]-} ]]; then fv.fm._register; fi
-    __FV_FM_NCC=0 __FV_FM_ACT='' __FV_FM_CMD='' __FV_FM_QN='' __FV_FM_QP=''
+    for __fvm_t in "${!__FV_FM_IMPL[@]}"; do
+        if ! [ "${__FV_VW_IMPL[$__fvm_t]-}" = "${__FV_FM_IMPL[$__fvm_t]}" ]; then fv.fm._register; break; fi
+    done
+    __FV_FM_NCC=0 __FV_FM_CMD='' __FV_FM_PRM='' __FV_FM_PK='' __FV_FM_QN='' __FV_FM_QP='' __FV_FM_CX='' __FV_FM_HI=-1 __FV_FM_ST='' __FV_FM_SN=''
+    __FV_FM_CWF=${__fvm_o[cwd]-} __FV_FM_CWD=''
     if fv.views._newReserved '' fmapp TFmApp; then
         __FV_FM_APP=$RESULT
+        # (the cwd file made now: the DIRs and the terminal are fine)
+        if [[ -n $__FV_FM_CWF ]] && ! fv.fm._cwdw "${__fvm_d[0]}"; then __fvm_rc=254; fi
         fv.fm._colors
         local -n __fvm_ad=${__FV_FM_APP}_data
         __fvm_x=${__fvm_ad[SizeX]:-0} __fvm_y=$(( ${__fvm_ad[SizeY]:-0} - 2 ))
         if (( __fvm_y < 0 )); then __fvm_y=0; fi
-        if fv.fm._panels "$__FV_FM_APP" "${__fvm_d[0]}" "${__fvm_d[1]}" \
-            && fv.views._newReserved "$__FV_FM_APP" fmcmd TCmdLine 0 "$__fvm_y" "$__fvm_x" "$(( __fvm_y + 1 ))"; then
+        # (the prompt view and the command line on row H-2, the line from the blank after `$`: fv.fm._prompt)
+        if (( ! __fvm_rc )) && fv.fm._panels "$__FV_FM_APP" "${__fvm_d[0]}" "${__fvm_d[1]}" && fv.fm._prompt 0 "$__fvm_x" \
+            && fv.views._newReserved "$__FV_FM_APP" fmprompt TFmPrompt 0 "$__fvm_y" "$__FV_FM_PW" "$(( __fvm_y + 1 ))" && __FV_FM_PRM=$RESULT \
+            && fv.views._newReserved "$__FV_FM_APP" fmcmd TCmdLine "$__FV_FM_PW" "$__fvm_y" "$__fvm_x" "$(( __fvm_y + 1 ))" 32767; then
             __FV_FM_CMD=$RESULT
+            printf -v "${__FV_FM_PRM}_data[GrowMode]" '%s' "$(( FV_GF_GROWLOY | FV_GF_GROWHIY ))"
             printf -v "${__FV_FM_CMD}_data[GrowMode]" '%s' "$(( FV_GF_GROWLOY | FV_GF_GROWHIX | FV_GF_GROWHIY ))"
-            if ! fv.views.insert "$__FV_FM_APP" "$__FV_FM_CMD"; then "$__FV_FM_CMD.delete" || :; __FV_FM_CMD=''; fi
+            __fvm_t="${__FV_FM_CMD}_data[Options]"
+            printf -v "$__fvm_t" '%s' "$(( ${!__fvm_t:-0} & ~FV_OF_SELECTABLE ))"
+            for __fvm_t in __FV_FM_PRM __FV_FM_CMD; do
+                if ! fv.views.insert "$__FV_FM_APP" "${!__fvm_t}"; then "${!__fvm_t}.delete" || :; printf -v "$__fvm_t" '%s' ''; fi
+            done
+            # (the terminal cursor at the line's edit position while a panel has the focus: MC's)
+            if [[ -n $__FV_FM_CMD ]]; then fv.fm._clCur "$__FV_FM_CMD"; fv.views.cursorView "$__FV_FM_CMD" || :; fi
             fv.views._virt "$__FV_FM_APP" Run || :
+            fv.views.cursorView || :
             __fvm_eof=${__FV_VW_EOF:-0}
-        else
+        elif (( ! __fvm_rc )); then
+            if [[ -n $__FV_FM_PRM ]]; then "$__FV_FM_PRM.delete" || :; fi
             fv.fm._say 'cannot build the panels'
             __fvm_rc=255
         fi
         "$__FV_FM_APP.delete" || :
+        if (( __fvm_rc == 254 )); then fv.fm._say "cannot write the cwd file '$__FV_FM_CWF'"; __fvm_rc=255; fi
         if (( __fvm_eof && ! __fvm_rc )); then __fvm_rc=255; fi
     else
         fv.fm._say "no terminal (${FV_TTY:-/dev/tty})"
         __fvm_rc=255
     fi
-    __FV_FM_APP='' __FV_FM_CMD='' __FV_FM_ACT='' __FV_FM_W=() __FV_FM_P=() __FV_FM_H=() __FV_FM_S=()
+    __FV_FM_APP='' __FV_FM_CMD='' __FV_FM_PRM='' __FV_FM_PK='' __FV_FM_CWF='' __FV_FM_W=() __FV_FM_P=() __FV_FM_H=() __FV_FM_S=()
     if [[ -n $__fvm_kfd ]]; then exec {__fvm_kfd}<&- {__fvm_ofd}>&-; fi
     return "$__fvm_rc"
 }

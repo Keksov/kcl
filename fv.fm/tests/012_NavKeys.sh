@@ -8,7 +8,7 @@
 #     titles and prompt follow; twice is the identity;
 #   * Alt+.: dot names off and on in the active panel only, `..` and the
 #     focus (by name) kept;
-#   * Ins and Space on `..` mark nothing (Ins moves down, Space stays; an
+#   * Ins on `..` marks nothing (it moves down; Space is the command line's; an
 #     Ins on another row still moves down); Ctrl+S D E X A F G V are dropped
 #     (the WordStar maps TListViewer would act on: moves, a mark; brief mode
 #     so that the column moves show); Ctrl+R re-reads, it is not PgUp;
@@ -122,7 +122,7 @@ if [[ $FM_RC == 0 && ${DUMP[6]-?} == '' && ${DUMP[8]-?} == '' && $m == sub ]]; t
 go space f3
 getd "$TMP/d.1"
 mini0; m=$REPLY
-kt_test_start "Space on '..': nothing marked, the focus stays on '..'"
+kt_test_start "Space on '..': the command line's (stage 11, Q9): nothing marked, the focus stays on '..'"
 if [[ $FM_RC == 0 && ${DUMP[6]-?} == '' && ${DUMP[8]-?} == '' && $m == .. && ${DUMP[2]-} == 0 ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [${DUMP[6]-?}] [${DUMP[8]-?}] [$m]"; fi
 go down ins
 mini0; m=$REPLY
@@ -419,8 +419,8 @@ kt_test_start "Ins on a row that is not '..' is the list's own: the row is marke
 if [[ $FM_RC == 0 && ${DUMP[6]-} == 1 && ${DUMP[2]-} == 2 ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC mirror [${DUMP[6]-}] focus [${DUMP[2]-}]"; fi
 go down space f3
 getd "$TMP/d.1"
-kt_test_start "Space on a row that is not '..' is the list's own: the row is marked (mirror), the focus stays"
-if [[ $FM_RC == 0 && ${DUMP[6]-} == 1 && ${DUMP[2]-} == 1 ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC mirror [${DUMP[6]-}] focus [${DUMP[2]-}]"; fi
+kt_test_start "Space on a row that is not '..': the command line's (stage 11, Q9), no mark, the focus stays"
+if [[ $FM_RC == 0 && ${DUMP[6]-?} == "" && ${DUMP[2]-} == 1 ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC mirror [${DUMP[6]-}] focus [${DUMP[2]-}]"; fi
 
 kt_test_section "012: fv.fm._push's scroll rules and the model without a view"
 DIRS=("$BIG" "$OTHER")
@@ -475,9 +475,9 @@ kt_test_start "a double click on a scrolled page (three quick wheel notches: 1 +
 if [[ $FM_RC == 0 && $t == *"/dmany/d09" ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$t]"; fi
 DIRS=("$FIX" "$OTHER")
 HK[kbF3]='dump "$TMP/d.1"; HK[kbF3]=""'
-go click:6:7 click:6:7 down space f3
+go click:6:7 click:6:7 down ins f3
 getd "$TMP/d.1"
-kt_test_start "after a double click on a file the list's marks work again: Down, Space marks the next row (b.txt, row 5)"
+kt_test_start "after a double click on a file the list's marks work again: Down, Ins marks the next row (b.txt, row 5)"
 if [[ $FM_RC == 0 && ${DUMP[6]-} == 5 ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC mirror [${DUMP[6]-}]"; fi
 RUNENV=()
 INJ[a.txt]='l 2'

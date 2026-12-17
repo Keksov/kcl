@@ -222,6 +222,8 @@ __FV_VW_DEX+=() __FV_VW_FRL+=() __FV_VW_OEX+=() __FV_VW_PNT+=()
 #             no redraw of it or inside it meanwhile (fv.views._drawable)
 #   CPEND     a view whose tree waits for resetCursor at the end of the held
 #             sequence (fv.views._cursorLater)
+#   CURV      the application's cursor view (fv.views.cursorView): its cursor
+#             shows when the focused leaf has none
 #   EH        the holds of the terminal update the modal loops keep while a
 #             handler runs (one update per event: fv.views._showNow)
 #   CMDOFF    the disabled commands (names; FV's CurCommandSet is the
@@ -242,7 +244,7 @@ __FV_VW_DEX+=() __FV_VW_FRL+=() __FV_VW_OEX+=() __FV_VW_PNT+=()
 # change; fv.app's Idle broadcasts cmCommandSetChanged and clears it.
 # (OWNER and FV_COMMANDSETCHANGED: the settings hook above)
 declare -g __FV_VW_PEND=${__FV_VW_PEND:-0} __FV_VW_SKIP=${__FV_VW_SKIP-} __FV_VW_TOPVIEW=${__FV_VW_TOPVIEW-}
-declare -g __FV_VW_CPEND=${__FV_VW_CPEND-} __FV_VW_EH=${__FV_VW_EH:-0}
+declare -g __FV_VW_CPEND=${__FV_VW_CPEND-} __FV_VW_EH=${__FV_VW_EH:-0} __FV_VW_CURV=${__FV_VW_CURV-}
 declare -g __FV_VW_GETEVENT=${__FV_VW_GETEVENT:-fv.drivers.getEvent} __FV_VW_PUTEVENT=${__FV_VW_PUTEVENT:-fv.drivers.putEvent}
 declare -g __FV_VW_EOF=${__FV_VW_EOF:-0} __FV_VW_CMDINIT=${__FV_VW_CMDINIT-}
 # RESIZES (stage 2f): the count of terminal resizes the event source handled
@@ -1017,6 +1019,7 @@ fv.views._detach() {
 # goes through a per-view removal), its list freed; the private entries go
 fv.views._free() {
     local __fvw_k
+    if [ "$__FV_VW_CURV" = "$1" ]; then __FV_VW_CURV=''; fi
     if [[ -n ${__FV_VW_GRP[$1]-} ]]; then
         # (FV TGroup.Done hides each subview first: its Current loses the
         # focus and the selection, so a window's commands are disabled
@@ -4150,7 +4153,7 @@ fv.views.resetCursor() {
 }
 fv.views._resetCursor() {
     local __fvw_v=$1 __fvw_x=0 __fvw_y=0 __fvw_t=0 __fvw_o __fvw_i __fvw_k __fvw_j __fvw_n __fvw_c=0 __fvw_rr=${RESULT-}
-    local __fvw_m=$(( FV_SF_VISIBLE | FV_SF_CURSORVIS | FV_SF_FOCUSED )) __fvw_g=0
+    local __fvw_m=$(( FV_SF_VISIBLE | FV_SF_CURSORVIS | FV_SF_FOCUSED )) __fvw_g=0 __fvw_r
     # (each walk bounded: a cycle in the Owner / Current chain - a tree made
     # wrong by hand - must not hang the event loop)
     while (( __fvw_g++ < 4096 )); do
@@ -4159,7 +4162,7 @@ fv.views._resetCursor() {
         if [[ -z $__fvw_o ]]; then break; fi
         __fvw_v=$__fvw_o
     done
-    __fvw_g=0
+    __fvw_g=0 __fvw_r=$__fvw_v
     if (( ${__fvw_cd[State]:-0} & FV_SF_FOCUSED )); then
         while [[ -n ${__FV_VW_GRP[$__fvw_v]-} ]] && (( __fvw_g++ < 4096 )); do
             __fvw_k=${__fvw_cd[Current]-}
@@ -4169,7 +4172,13 @@ fv.views._resetCursor() {
             __fvw_v=$__fvw_k
             local -n __fvw_cd=${__fvw_v}_data
         done
-        if (( (${__fvw_cd[State]:-0} & __fvw_m) == __fvw_m )); then fv.views._cursorAt; fi
+        if (( (${__fvw_cd[State]:-0} & __fvw_m) == __fvw_m )); then fv.views._cursorAt
+        # (the leaf asks for no cursor: the application's cursor view's, fv.views.cursorView)
+        elif [[ -n $__FV_VW_CURV ]] && fv.views._curvOk "$__fvw_r"; then
+            __fvw_v=$__FV_VW_CURV
+            local -n __fvw_cd=${__fvw_v}_data
+            if (( (${__fvw_cd[State]:-0} & (FV_SF_VISIBLE | FV_SF_CURSORVIS)) == (FV_SF_VISIBLE | FV_SF_CURSORVIS) )); then fv.views._cursorAt; fi
+        fi
     fi
     # (fv.video's cursor state read as a friend: __FV_VS_CURX / _CURY / _CURT)
     if (( __fvw_t )); then
@@ -4184,6 +4193,34 @@ fv.views._resetCursor() {
     fi
     if (( __fvw_c )); then fv.views._flush; fi
     RESULT=$__fvw_rr
+}
+
+# fv.views.cursorView [V] — the application's cursor view (not FV; MC's
+# command line): while the focused leaf of V's tree asks for no cursor (no
+# sfCursorVis), resetCursor shows V's at its CursorX / CursorY — V visible
+# with sfCursorVis, focused or not, the clip and the views in front as for
+# the leaf — unless a modal view runs (execView) that V does not lie in. One
+# per process; V '' (or no V) ends it, and so does V's destruction. The
+# cursor itself follows at the next resetCursor. rc 2: V not a view
+fv.views.cursorView() {
+    if (( $# > 1 )); then fv.views._bad "${FUNCNAME#fv.views.}" 'wrong argument count'; return; fi
+    if [[ -n ${1-} ]]; then fv.views._view "$1" cursorView || return; fi
+    __FV_VW_CURV=${1-}
+    return 0
+}
+# fv.views._curvOk ROOT — rc 0 when CURV is in ROOT's tree and the modal
+# view running (TOPVIEW; none: the root's own loop) is CURV or holds it
+# (CURV is always live: fv.views._free ends it)
+fv.views._curvOk() {
+    local __fvw_u=$__FV_VW_CURV __fvw_tv=${__FV_VW_TOPVIEW-} __fvw_in=0 __fvw_q=0
+    if [[ -z $__fvw_tv || -z ${__FV_VW_LIVE[$__fvw_tv]-} ]]; then __fvw_in=1; fi
+    while (( __fvw_q++ < 4096 )); do
+        if [ "$__fvw_u" = "$__fvw_tv" ]; then __fvw_in=1; fi
+        local -n __fvw_ud=${__fvw_u}_data
+        if [[ -z ${__fvw_ud[Owner]-} ]]; then break; fi
+        __fvw_u=${__fvw_ud[Owner]}
+    done
+    [ "$__fvw_u" = "$1" ] && (( __fvw_in ))
 }
 
 # fv.views._cursorAt — _resetCursor's visible cursor (its locals: __fvw_v

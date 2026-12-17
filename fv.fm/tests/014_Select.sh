@@ -5,9 +5,10 @@
 # model, the marks' two sides checked against each other (the truth _marks by
 # name, the mirror _mk by row, the running totals MCN / MSZ recomputed from
 # the arrays: fmsel_chk) and the frames so far:
-#   * Ins marks the focused row and moves down, Space marks and stays, both
-#     toggle; `..` is never marked (Ins on it just moves down, Space does
-#     nothing); a folder is marked like a file; on the last row Ins stays;
+#   * Ins marks the focused row and moves down, toggles; Space is the command
+#     line's (stage 11, Q9: no mark, no repaint); `..` is never marked (Ins
+#     on it just moves down); a folder is marked like a file; on the last row
+#     Ins stays;
 #   * a right click marks the row under the mouse and moves the focus below it
 #     (the last row: stays), on `..` it only moves down, below the last row
 #     it does nothing, on the other panel it makes that panel current; twice
@@ -32,7 +33,7 @@
 #     folders add a file and no bytes, sizes of any width up to the cap, ` 3
 #     files ` where the full text does not fit, nothing where even that does
 #     not, nothing for an incomplete read, brief mode too;
-#   * rule 4: Ins, Space and a right click repaint only the rows that change
+#   * rule 4: Ins and a right click repaint only the rows that change
 #     plus one write of the mini status; PATH='': the whole flow without a fork.
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_testlib.sh"
@@ -144,7 +145,7 @@ lrow() { REPLY=${FM_ROW[$1]:1:38}; }
 rrow() { REPLY=${FM_ROW[$1]:41:38}; }
 POST='__FV_FM_FOLD=(0 0)'
 
-kt_test_section "014: Ins and Space (TListViewer's keys, SelectItem through the model)"
+kt_test_section "014: Ins (TListViewer's key, SelectItem through the model); Space is the command line's (stage 11, Q9)"
 sgo ins
 want "Ins on '..': nothing marked, the focus moves down to Bdir" '' Bdir 0/0
 sgo space
@@ -154,9 +155,9 @@ want "Ins on a folder (Bdir) marks it (a folder is one entry, no bytes) and move
 sgo down down down down ins
 want "Ins on README marks it (6 bytes) and moves down to a.txt" 'README|' a.txt 1/6
 sgo down space
-want "Space on Bdir marks it, the focus stays" 'Bdir|' Bdir 1/0
+want "Space on Bdir: the command line's, nothing marked, the focus stays" '' Bdir 0/0
 sgo down space space
-want "Space twice toggles: unmarked, truth and mirror both empty, totals 0" '' Bdir 0/0
+want "Space twice: still nothing marked" '' Bdir 0/0
 sgo down ins up ins
 want "Ins, Up, Ins on the same row: unmarked again (the focus ends on adir)" '' adir 0/0
 sgo "$K_END" ins
@@ -164,7 +165,7 @@ want "Ins on the last row marks it (0 bytes in 1 file) and the focus stays" 'wit
 sgo down down down down ins ins ins
 want "three Ins in a row (README, a.txt, abc): 6 + 4 + 1 bytes in 3 files, the focus on b.txt" 'README|a.txt|abc|' b.txt 3/11
 sgo down ins down down down down down down ins up up space
-want "marks on rows apart (Bdir, c.log), then Space two rows above c.log (b.txt): marked too, the focus stays on it; totals 3 entries, 1010 bytes" 'Bdir|b.txt|c.log|' b.txt 3/1010
+want "marks on rows apart (Bdir, c.log), then Space two rows above c.log (b.txt): the command line's, b.txt not marked; totals 2 entries, 1000 bytes" 'Bdir|c.log|' b.txt 2/1000
 sgo ins ins
 want "Ins on '..' (moves down), then Ins on Bdir: only Bdir is marked" 'Bdir|' adir 1/0
 
@@ -528,7 +529,7 @@ sgo down ins ins
 lrow 19; a=$REPLY
 kt_test_start "two folders: ' 0 bytes in 2 files '"
 if [[ $a == '─ 0 bytes in 2 files ┴────────────────' ]]; then kt_test_pass ok; else kt_test_fail "[$a]"; fi
-sgo down ins up space
+sgo down ins up ins
 lrow 19; a=$REPLY
 kt_test_start "the line is plain again when the last mark is gone"
 if [[ $a == '─────────────┴───────┴────────────────' ]]; then kt_test_pass ok; else kt_test_fail "[$a]"; fi
@@ -573,7 +574,7 @@ if [[ $FM_RC == 255 && -z $FM_ERR && -z $FM_VT && $a != *files* ]]; then kt_test
 SW=80 SH=24 SZ=()
 POST='__FV_FM_FOLD=(0 0)'
 
-kt_test_section "014: rule 4 (Ins, Space, right click repaint the rows that change, one status write)"
+kt_test_section "014: rule 4 (Ins and a right click repaint the rows that change, one status write; Space reaches no panel)"
 DIRS=("$M" "$M")
 PLOG=$TMP/paint.log
 eval "fm_pt_$(declare -f fv.fm._paint)"
@@ -619,11 +620,11 @@ plog ins
 kt_test_start "Ins on '..' (nothing marked): rows 0-1 and the entry row only, as a Down"
 if [[ $REPLY == 'p0 0 2 1|b0 1|' ]]; then kt_test_pass ok; else kt_test_fail "[$REPLY]"; fi
 plog down space
-kt_test_start "Space on row 1: the one row (1-1), then the whole status once"
-if [[ $REPLY == 'p0 0 2 1|b0 1|p0 1 2 1|b0 0|' ]]; then kt_test_pass ok; else kt_test_fail "[$REPLY]"; fi
+kt_test_start "Space on row 1: the command line's (stage 11, Q9): no row painted, no status write after the Down's"
+if [[ $REPLY == 'p0 0 2 1|b0 1|' ]]; then kt_test_pass ok; else kt_test_fail "[$REPLY]"; fi
 plog space
-kt_test_start "Space on '..': nothing marked: the list repaints the row it stays on (as it always did), no status write"
-if [[ $REPLY == 'p0 0 1 0|' ]]; then kt_test_pass ok; else kt_test_fail "[$REPLY]"; fi
+kt_test_start "Space on '..': the command line's: nothing painted"
+if [[ -z $REPLY ]]; then kt_test_pass ok; else kt_test_fail "[$REPLY]"; fi
 rcl 6 5; plog "$REPLY"
 kt_test_start "right click on row 2 (the focus on '..'): row 2 painted marked, then the focus move (rows 0 and 3), then the status once (whole)"
 if [[ $REPLY == 'p0 2 3 0|p0 0 1 3|p0 3 4 3|b0 0|' ]]; then kt_test_pass ok; else kt_test_fail "[$REPLY]"; fi
@@ -633,9 +634,9 @@ if [[ $REPLY == 'p0 0 2 1|b0 1|p0 1 3 2|b0 1|p0 1 3 1|b0 1|' ]]; then kt_test_pa
 rcl 6 5; plog down "$REPLY"
 kt_test_start "right click on row 2 while the focus is on row 1: row 2 painted marked, the focus move (rows 1 and 3), the whole status once"
 if [[ $REPLY == 'p0 0 2 1|b0 1|p0 2 3 1|p0 1 2 3|p0 3 4 3|b0 0|' ]]; then kt_test_pass ok; else kt_test_fail "[$REPLY]"; fi
-plog down down ins up space
-kt_test_start "Ins, Up, Space on a marked row: the row painted and the whole status each time (the count changed), Up the entry row only"
-if [[ $REPLY == 'p0 0 2 1|b0 1|p0 1 3 2|b0 1|p0 2 4 3|b0 0|p0 2 4 2|b0 1|p0 2 3 2|b0 0|' ]]; then kt_test_pass ok; else kt_test_fail "[$REPLY]"; fi
+plog down down ins up ins
+kt_test_start "Ins, Up, Ins on a marked row: the rows painted and the whole status each time (the count changed), Up the entry row only"
+if [[ $REPLY == 'p0 0 2 1|b0 1|p0 1 3 2|b0 1|p0 2 4 3|b0 0|p0 2 4 2|b0 1|p0 2 4 3|b0 0|' ]]; then kt_test_pass ok; else kt_test_fail "[$REPLY]"; fi
 H4='fv.views._virt "${__FV_FM_P[0]}" SelectItem 3'
 plog f4
 kt_test_start "SelectItem called from outside the key handler (a broadcast, a script): the row itself is repainted (row 3, the focus stays on row 0), nothing else"
@@ -661,15 +662,15 @@ DIRS=("$M" "$M")
 PLOG=''
 DIRS=("$S" "$S")
 
-kt_test_section "014: PATH='' (no fork on Ins, Space, a right click, the mask box, '*')"
+kt_test_section "014: PATH='' (no fork on Ins, a right click, the mask box, '*')"
 rcl 6 5; r1=$REPLY
-KEYS=(ins down ins down space "$r1" raw:+); typ 'a*'; KEYS+=(enter raw:- raw:a "$K_BS" enter raw:\* ctrl:s raw:z "$K_ESC" raw:\* raw:+ enter)
+KEYS=(ins down ins down ins "$r1" raw:+); typ 'a*'; KEYS+=(enter raw:- raw:a "$K_BS" enter raw:\* ctrl:s raw:z "$K_ESC" raw:\* raw:+ enter)
 POST=''
 go "${KEYS[@]}"
 GF=$FM_GRID rcf=$FM_RC
 POST="PATH=''"
 go "${KEYS[@]}"
-kt_test_start "a whole flow (Ins, Space, a right click, + a*, - with a mask, * twice, a search, + with the default) under PATH='': rc 0, nothing on stderr, the screen as with a PATH"
+kt_test_start "a whole flow (Ins, a right click, + a*, - with a mask, * twice, a search, + with the default) under PATH='': rc 0, nothing on stderr, the screen as with a PATH"
 if [[ $rcf == 0 && $FM_RC == 0 && -z $FM_ERR && -z $FM_VT && $FM_GRID == "$GF" ]]; then kt_test_pass ok
 else kt_test_fail "rc $rcf / $FM_RC err [$FM_ERR] vt [$FM_VT]: same screen=$([[ $FM_GRID == "$GF" ]] && echo 1 || echo 0)"; fi
 POST=''

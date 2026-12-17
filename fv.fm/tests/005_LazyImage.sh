@@ -5,9 +5,9 @@
 # stdout, stderr and frames, byte for byte; a plain load (KBOOL_IMAGE=off) is
 # the reference for one. The harness is fv.dlg's (fv.dlg/tests/lazyimg_lib.sh:
 # each image written once, in this file's own folder; every start must hit).
-#   * the eager hint (`kk.lazy --eager --own TFmApp TFmWindow TFilePanel TFmBar TCmdLine
-#     TApplication TDesktop TBackground TWindow TFrame TListViewer
-#     TStatusLine`, PLAN §11 stage 2): the v2 start loads exactly those,
+#   * the eager hint (`kk.lazy --eager --own TFmApp TFmWindow TFilePanel TFmBar TFmPrompt TCmdLine
+#     TInputLine TApplication TDesktop TBackground TWindow TFrame TListViewer
+#     TStatusLine`, PLAN §11 stage 2; TFmPrompt, TInputLine stage 11): the v2 start loads exactly those,
 #     their parents (TProgram TGroup TView) and the static tdirectory and
 #     tpath; the image carries no `__kk_lz_` text for the hint's classes; a
 #     start + Tab + Down + Alt+X loads no lazy class, the others stay lazy;
@@ -61,7 +61,7 @@ lzi_info hint on
 # classes of fv.fm's kk.uses, keep a lazy text in the image but are loaded by
 # the start all the same — kkore README: a v2 start loads the classes of the
 # instances the units made)
-HINT="TApplication TBackground TCmdLine TDesktop TFilePanel TFmApp TFmBar TFmWindow TFrame TGroup TListViewer TProgram TStatusLine TView TWindow"
+HINT="TApplication TBackground TCmdLine TDesktop TFilePanel TFmApp TFmBar TFmPrompt TFmWindow TFrame TGroup TInputLine TListViewer TProgram TStatusLine TView TWindow"
 WANT_EAGER="$HINT tdirectory tpath"
 NLZ=0 BADLZ="" LZN="" LZE=0
 while IFS= read -r l; do

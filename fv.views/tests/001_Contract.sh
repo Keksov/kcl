@@ -36,7 +36,7 @@ for f in insert insertBefore delete makeFirst putInFrontOf first last next prev 
     writeStr writeChar writeCStr writeLine writeLines writeRows fill _frameBorder \
     message clearEvent setState select focus focusNext selectNext \
     enableCommands disableCommands commandEnabled getCommands setCommands \
-    resetCursor setCursor showCursor hideCursor blockCursor normalCursor \
+    resetCursor setCursor showCursor hideCursor blockCursor normalCursor cursorView \
     execView endModal topView mouseEvent dragView \
     ctrlToArrow scrollBarSet standardScrollBar listFocusItem listSetRange listSetTopItem listDrawItem \
     _virt _changed _setCurrent _newReserved; do
@@ -113,6 +113,7 @@ fv.views.message desk evBroadcast cmSelectWindowNum 1 || :
 FV_EV_WHAT=evKeyDown FV_EV_KEY=kbTab; fv.views._virt desk HandleEvent
 fv.views.disableCommands cmX; fv.views.enableCommands cmX; fv.views.commandEnabled cmQuit; fv.views.getCommands; fv.views.setCommands cmZoom
 fv.views.setCursor tw 1 1; fv.views.showCursor tw; fv.views.blockCursor tw; fv.views.normalCursor tw; fv.views.hideCursor tw; fv.views.resetCursor tw
+fv.views.cursorView w1; fv.views.resetCursor tw; fv.views.cursorView
 eofev() { FV_EV_WHAT=evNothing; return 1; }; __FV_VW_GETEVENT=eofev
 TWindow.new dl 5 5 20 10 Dlg 0; fv.views.execView desk dl; [[ \$RESULT == cmCancel ]]; desk.ExecView dl >/dev/null
 fv.views.mouseEvent tw 4 || :; fv.views.endModal tw cmQuit; [[ \${desk_data[EndState]} == cmQuit ]]

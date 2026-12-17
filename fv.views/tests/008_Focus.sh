@@ -208,6 +208,34 @@ if [[ ${r1##*:} == 0 && $r2 == '37:8:1' && ${r3##*:} == 0 && $r4 == '37:8:1' && 
 else kt_test_fail "outside [$r1] visible [$r2] covered [$r3] back [$r4] unfocused [$r5] refocused [$r6]"; fi
 fv.views.hideCursor w1l
 
+kt_test_start "cursorView: an unfocused view's cursor shows while the focused leaf asks for none (the clip, the views in front, a foreign modal view hide it); '' / its deletion end it; rc 2 for a bad view"
+# (w1 in front, w1l focused with no cursor; w2l behind, not focused)
+ax=${__FV_VW_AX[w2l]} ay=${__FV_VW_AY[w2l]}
+fv.views.cursorView w2l; r0=$?
+fv.views.setCursor w2l 30 12; fv.views.resetCursor app; cur; r1=$REPLY
+fv.views.showCursor w2l; fv.views.resetCursor app; cur; r2=$REPLY
+fv.views.blockCursor w2l; fv.views.resetCursor app; cur; r3=$REPLY
+fv.views.normalCursor w2l
+fv.views.setCursor w1l 1 1; fv.views.showCursor w1l; cur; r4=$REPLY
+fv.views.hideCursor w1l; cur; r5=$REPLY
+fv.views.setCursor w2l "$(( 37 - ax ))" "$(( 8 - ay ))"; fv.views.resetCursor app; cur; r6=$REPLY   # under w1
+fv.views.setCursor w2l 30 12
+tv=$__FV_VW_TOPVIEW; __FV_VW_TOPVIEW=w1; fv.views.resetCursor app; cur; r7=$REPLY
+__FV_VW_TOPVIEW=w2; fv.views.resetCursor app; cur; r8=$REPLY; __FV_VW_TOPVIEW=$tv
+fv.views.cursorView; fv.views.resetCursor app; cur; r9=$REPLY
+fv.views.cursorView nosuch; r10=$?; fv.views.cursorView w2l w1l; r10+=",$?"
+TView.new cvx 0 0 1 1; fv.views.cursorView cvx; cvx.delete; r11="[$__FV_VW_CURV]"
+fv.views.cursorView w2l; fv.views.hide w2; fv.views.resetCursor app; cur; r12=$REPLY
+fv.views.show w2
+# (a view of another tree: app's resetCursor does not show it)
+TView.new cvy 0 0 5 1; fv.views.setCursor cvy 2 0; fv.views.showCursor cvy
+fv.views.cursorView cvy; fv.views.resetCursor app; cur; r13=$REPLY; fv.views.cursorView; cvy.delete
+fv.views.select w1; fv.views.cursorView; fv.views.hideCursor w2l
+want="$(( ax + 30 )):$(( ay + 12 ))"
+if [[ $r0 == 0 && ${r1##*:} == 0 && $r2 == "$want:1" && $r3 == "$want:2" && $r4 == '4:3:1' && $r5 == "$want:1" && ${r6##*:} == 0 \
+      && ${r7##*:} == 0 && $r8 == "$want:1" && ${r9##*:} == 0 && $r10 == '2,2' && $r11 == '[]' && ${r12##*:} == 0 && ${r13##*:} == 0 ]] && fvw_full app; then kt_test_pass "ok"
+else kt_test_fail "set $r0 no-vis [$r1] shown [$r2] block [$r3] leaf [$r4] back [$r5] covered [$r6] modal-out [$r7] modal-in [$r8] none [$r9] bad [$r10] deleted $r11 hidden-owner [$r12] other-tree [$r13] diff [$FVW_DIFF]"; fi
+
 kt_test_start "setState is virtual-aware: an override sees each bit change of a select (FV's order) and keeps the behaviour with inherited"
 class TSeen : TWindow
     public
