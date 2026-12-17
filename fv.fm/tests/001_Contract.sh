@@ -12,7 +12,9 @@
 # globals of a run put back: APP / CMD / W / P empty); GLOBSORT: fv.fm.main
 # assigns the global (empty), a readonly one is left alone, no `local
 # GLOBSORT` anywhere in the unit (§5.3); fork-free: PATH='' over the main
-# path and the static scan (no forking construct, no stty, no trap: FM-D14
+# path and the static scan (no forking construct but the one `sort -z` line
+# of fv.fm._sortz — the model's sort above SZT entries, §5.3 —, no stty,
+# no trap: FM-D14
 # is fv.video's FV_VIDEO_CTRLC=key, set for the initVideo of kfm's start and
 # only there); the refusals' words (rc 255, one stderr line, no view made),
 # also inside a running kfm; a failed panel build leaves no view behind;
@@ -125,7 +127,7 @@ compgen -A function | LC_ALL=C sort > '$TMP/f1'
 printf '%s|%s|%s|%s|%s|' \"\${GLOBSORT-unset}\" \"\$__FV_FM_APP\" \"\$__FV_FM_CMD\" \"\${#__FV_FM_W[@]}\" \"\${#__FV_FM_P[@]}\"
 for v in \"\${!__FV_VW_LIVE[@]}\"; do [[ \$v == *__fvfm* ]] && printf '%s ' \"\$v\"; done
 " 2>&1)"
-newv="$(comm -13 "$TMP/v0" "$TMP/v1" | grep -vE '^(__FV_FM_[A-Z]+|__FMFV_[01]_(name|kind|size|mtime|mode)|T(FmApp|FilePanel|CmdLine)_[A-Za-z_]+|GLOBSORT|BASH_REMATCH|RESULT|REPLY|KK_UNIT_DIR|__FV_(VW|VS|VI|DR|KB|KL|MS|UN|UC|HL|DG|AP|MN)_[A-Za-z0-9_]+|FV_[A-Z0-9_]+|__KK_SITE_[A-Z0-9]+|__TD_[A-Z_]+|__kk_ft|__kk_[a-z_]+)$' | tr '\n' ' ')"
+newv="$(comm -13 "$TMP/v0" "$TMP/v1" | grep -vE '^(__FV_FM_[A-Z]+|__FMFV_[01]_(name|kind|size|mtime|mode|dir|ord|dn|mk|marks|fsz|fdt|ld)|T(FmApp|FilePanel|CmdLine)_[A-Za-z_]+|GLOBSORT|BASH_REMATCH|RESULT|REPLY|KK_UNIT_DIR|__FV_(VW|VS|VI|DR|KB|KL|MS|UN|UC|HL|DG|AP|MN)_[A-Za-z0-9_]+|FV_[A-Z0-9_]+|__KK_SITE_[A-Z0-9]+|__TD_[A-Z_]+|__kk_ft|__kk_[a-z_]+)$' | tr '\n' ' ')"
 newf="$(comm -13 "$TMP/f0" "$TMP/f1" | grep -vE '^(fv\.fm\..*|T(FmApp|FilePanel|CmdLine)\..*|__kk[cm]\.T(FmApp|FilePanel|CmdLine).*)$' | tr '\n' ' ')"
 if [[ $out == '|||0|0|' && -z $newv && -z $newf ]]; then kt_test_pass ok; else kt_test_fail "stray vars: [$newv] functions: [$newf] output: [$out]"; fi
 
@@ -165,18 +167,20 @@ $MAIN
 printf done" 2>&1)"
 if [[ $out == done ]]; then kt_test_pass ok; else kt_test_fail "out='$out'"; fi
 
-kt_test_start "the static scan: no forking construct, no stty and no trap on a code line of fv.fm.sh; FV_VIDEO_CTRLC=key set once, in fv.fm._main (FM-D14)"
-bad='' n=0 fn='' cc=''
+kt_test_start "the static scan: no forking construct (but the one line of fv.fm._sortz, §5.3), no stty and no trap on a code line of fv.fm.sh; FV_VIDEO_CTRLC=key set once, in fv.fm._main (FM-D14)"
+bad='' n=0 fn='' cc='' nz=0
 while IFS= read -r l || [[ -n $l ]]; do
     n=$(( n + 1 ))
     if [[ $l =~ ^([A-Za-z_][A-Za-z0-9_.]*)\(\)\ \{ ]]; then fn=${BASH_REMATCH[1]}; fi
     [[ $l =~ ^[[:space:]]*(#|$) ]] && continue
-    if fvw_forks "$l"; then bad+=" $n(${fn:-file}):[$l]"; fi
+    if fvw_forks "$l"; then
+        if [ "$fn" = fv.fm._sortz ]; then nz=$(( nz + 1 )); else bad+=" $n(${fn:-file}):[$l]"; fi
+    fi
     if [[ $l =~ (^|[^A-Za-z0-9_.])(stty|trap)([^A-Za-z0-9_]|$) ]]; then bad+=" $n(${fn:-file}):[$l]"; fi
     if [[ $l == *FV_VIDEO_CTRLC* ]]; then cc+="$fn:${l#"${l%%[![:space:]]*}"}|"; fi
 done < "$UNIT"
 want="fv.fm._main:[[ \${FV_VIDEO_CTRLC[@]@a} == *r* ]] || local FV_VIDEO_CTRLC=key|"
-if [[ -z $bad && $cc == "$want" ]] && (( n > 200 )); then kt_test_pass "$n lines clean"; else kt_test_fail "${bad:-only $n lines} ctrlc [$cc]"; fi
+if [[ -z $bad && $cc == "$want" && $nz == 1 ]] && (( n > 200 )); then kt_test_pass "$n lines clean"; else kt_test_fail "${bad:-only $n lines} ctrlc [$cc] sortz forks $nz"; fi
 
 kt_test_start "the start's initVideo sees FV_VIDEO_CTRLC=key; the caller's FV_VIDEO_CTRLC is its own after (also a readonly one: left alone)"
 out="$(bash -c "

@@ -268,6 +268,12 @@ tdirectory._entriesArgs() {
     if [[ -n "$__td_r" ]]; then
         __td_d="$__td_r"
     fi
+    # A drive's root (C:/, C:\) stays one on the Windows runtimes: a bare C:
+    # is that drive's current directory there, which `-d` refuses. (Here, not
+    # in _trimSeps: delete must keep refusing a drive root.)
+    if (( __TPATH_IS_WINDOWS )) && [[ "$__td_d" == [A-Za-z]: && "$1" != "$__td_d" ]]; then
+        __td_d+=/
+    fi
     if [[ ! -d "$__td_d" ]]; then
         tdirectory._debug "Error: Directory does not exist: $__td_d"
         tpath._ret "" 1
@@ -278,12 +284,13 @@ tdirectory._entriesArgs() {
 }
 
 # DIR -> __td_cd (see _entriesArgs) and __td_pfx = DIR/ ("/" stays "/": "//"
-# is a network path on cygwin). A drive or backslash root counts as absolute
-# only on the Windows runtimes, as bash's own cd reads it there.
+# is a network path on cygwin; a drive's root C:/ stays C:/). A drive or
+# backslash root counts as absolute only on the Windows runtimes, as bash's
+# own cd reads it there.
 tdirectory._dirForms() {
     __td_pfx="$1/"
-    if [[ "$1" == "/" ]]; then
-        __td_pfx="/"
+    if [[ "$1" == "/" || "$1" == */ ]]; then
+        __td_pfx="$1"
     fi
     __td_cd="$1"
     if [[ "$1" == /* ]] || { (( __TPATH_IS_WINDOWS )) && tpath._rooted "$1"; }; then

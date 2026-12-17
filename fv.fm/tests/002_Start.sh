@@ -7,7 +7,8 @@
 #     folder; the left one active: double lines), the command line on row
 #     H-2 with the prompt `DIR$ ` ($HOME as `~`), the key bar on row H-1
 #     (`1Help 2Menu … 10Quit`), no menu bar (X6), at 80x24 and at 100x30;
-#   * the panels' names: every entry, in byte order (§5.3: `Makefile
+#   * the panels' names: `..`, the folders, then the files (stage 4, X2),
+#     each in byte order (§5.3: `Makefile
 #     README.md Zed _x a.txt …`), the control characters as `?`, and the
 #     frame bytes never carry the name's ESC sequence raw;
 #   * X9: no folder = $PWD in both, one = both, two = left and right; a
@@ -29,7 +30,8 @@ fm_mk "$TMP/empty"
 fm_mk "$TMP/other" o1 o2/
 fm_keys "$TMP/f10.keys" f10
 KEYBAR=' 1Help  2Menu  3View  4Edit  5Copy  6RenMov  7Mkdir  8Delete  9PullDn  10Quit   '
-WANT=(Makefile README.md Zed _x a.txt b.txt 'esc?[31mred' 'new?line' sub 'two words')
+# (stage 4: `..` first, then the folders (X2), then the files, each in bytes)
+WANT=(.. sub Makefile README.md Zed _x a.txt b.txt 'esc?[31mred' 'new?line' 'two words')
 
 kt_test_section "002: the layout (80x24)"
 fm_run HOME="$TMP" -- --fv-keys "$TMP/f10.keys" "$FIX"
@@ -54,7 +56,7 @@ kt_test_start "row 22: the command line, the prompt '~/fix\$ ' (HOME = the test 
 want=$(printf '%-80s' '~/fix$ ')
 if [[ ${FM_ROW[22]} == "$want" && ${FM_ROW[23]} == "$KEYBAR" ]]; then kt_test_pass ok; else kt_test_fail "[${FM_ROW[22]}] [${FM_ROW[23]}]"; fi
 
-kt_test_start "the names in both panels, byte order (§5.3), control characters as '?', nothing more"
+kt_test_start "the names in both panels: '..', the folders, the files, each in byte order (§5.3, X2), control characters as '?', nothing more"
 bad=''
 for (( i = 0; i < 20; i++ )); do
     fm_left $(( i + 1 )); l=$REPLY
@@ -73,14 +75,14 @@ if [[ ${FM_ROW[0]} != *' File '* && ${FM_ROW[0]:0:1} == '╔' ]]; then kt_test_p
 kt_test_section "002: X9, the folders"
 fm_run HOME="$TMP" -- --fv-keys "$TMP/f10.keys" "$FIX" "$TMP/other"
 kt_test_start "two folders: the left panel DIR1's names, the right one DIR2's"
-fm_left 1; a=$REPLY; fm_right 1; b=$REPLY; fm_right 2; c=$REPLY; fm_right 3; d=$REPLY
-if [[ $FM_RC == 0 && $a == Makefile && $b == o1 && $c == o2 && -z $d ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$a] [$b] [$c] [$d]"; fi
+fm_left 3; a=$REPLY; fm_right 1; b=$REPLY; fm_right 2; c=$REPLY; fm_right 3; d=$REPLY; fm_right 4; e=$REPLY
+if [[ $FM_RC == 0 && $a == Makefile && $b == .. && $c == o2 && $d == o1 && -z $e ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$a] [$b] [$c] [$d] [$e]"; fi
 
 kt_test_start "no folder: \$PWD in both panels; the prompt shows it"
 ( cd "$TMP/other" && fm_run HOME=/nonexistent -- --fv-keys "$TMP/f10.keys" )
 fm_screen "$TMP/fm.out" 80 24
 P=$(cd "$TMP/other" && pwd)
-fm_left 1; a=$REPLY; fm_right 1; b=$REPLY
+fm_left 3; a=$REPLY; fm_right 3; b=$REPLY
 # (a prompt over two thirds of the row is cut from the left with '…')
 if [[ $a == o1 && $b == o1 ]] && [[ ${FM_ROW[22]} == "$P\$ "* || ( ${FM_ROW[22]} == '…'*'/other$ '* && $P == *"${FM_ROW[22]:1:20}"* ) ]]; then kt_test_pass "${FM_ROW[22]%%  *}"
 else kt_test_fail "[$a] [$b] [${FM_ROW[22]}]"; fi
@@ -92,13 +94,13 @@ kt_test_start "a relative folder and 'sub/..' are shown as the absolute logical 
 ( cd "$TMP" && fm_run HOME=/nonexistent -- --fv-keys "$TMP/f10.keys" fix/sub/.. other )
 fm_screen "$TMP/fm.out" 80 24
 P=$(cd "$TMP" && pwd)
-fm_right 1; b=$REPLY
+fm_right 3; b=$REPLY
 if [[ ${FM_ROW[22]} == "$P/fix\$ "* || ( ${FM_ROW[22]} == '…'*"/fix\$ "* && ${FM_ROW[22]} != *'/sub'* && ${FM_ROW[22]} != *'..'* ) ]] && [[ $b == o1 ]]; then kt_test_pass "${FM_ROW[22]%%  *}"; else kt_test_fail "[${FM_ROW[22]}] [$b]"; fi
 
-kt_test_start "an empty folder: empty panels, rc 0, nothing on stderr"
+kt_test_start "an empty folder: empty panels but '..', rc 0, nothing on stderr"
 fm_run -- --fv-keys "$TMP/f10.keys" "$TMP/empty"
-fm_left 1; a=$REPLY
-if [[ $FM_RC == 0 && -z $FM_ERR && -z $a && ${FM_ROW[23]} == "$KEYBAR" ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$a] err [$FM_ERR]"; fi
+fm_left 1; a=$REPLY; fm_left 2; b=$REPLY
+if [[ $FM_RC == 0 && -z $FM_ERR && $a == .. && -z $b && ${FM_ROW[23]} == "$KEYBAR" ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$a] [$b] err [$FM_ERR]"; fi
 
 kt_test_section "002: other sizes"
 fm_run HOME="$TMP" -- --fv-keys "$TMP/f10.keys" --fv-size 100x30 "$FIX"

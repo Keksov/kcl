@@ -21,18 +21,20 @@ kk.unit fv.fm || return $__kk_unit_rc
 # cmMenu, which nothing handles yet; F10 and Alt+X post cmQuit).
 #
 # The panels (X9): the left one shows DIR1 (default $PWD), the right one
-# DIR2 (default DIR1). A panel is a TListViewer whose List is the folder's
-# names from tdirectory.getEntriesInfo — names only, drawn by TListViewer's
-# own Draw, so a control character or an invalid UTF-8 byte in a name
-# reaches the terminal only through fv.video's checked path (as `?`). The
-# model (sizes, sort modes, `..`, marks) is stage 4, the painter stage 6.
+# DIR2 (default DIR1). A panel is a TListViewer over the panel model (stage
+# 4, "the panel model" below: the listing read in slices, `..`, the sort
+# modes, dirs first, the hidden filter, marks and focus kept by name). Its
+# List is the model's display-ordered names (_dn) and its Marks the model's
+# mirror (_mk) — names only, drawn by TListViewer's own Draw until stage 6's
+# painter, so a control character or an invalid UTF-8 byte in a name
+# reaches the terminal only through fv.video's checked path (as `?`).
 #
 # Name order (§5.3, FM-D6): the glob's, in bytes. fv.fm.main sets a global
 # `GLOBSORT=` once (bash 5.3 imports GLOBSORT from the environment and an
 # imported value sorts only after the shell's first assignment of it — so
 # never a `local GLOBSORT=`, whose restore on return would switch the
 # imported value on) and fv.fm._read pins the collation with a guarded
-# `local LC_ALL=C` around the lister call (a readonly LC_ALL is left alone:
+# `local LC_ALL=C` around the lister calls (a readonly LC_ALL is left alone:
 # kcl README §1.6).
 #
 # Ctrl+C (FM-D14, §7.3) is a key, as in Midnight Commander: fv.fm._main sets
@@ -64,7 +66,10 @@ kk.unit fv.fm || return $__kk_unit_rc
 # the panels' arrays `__FMFV_<N>_*` (fv.views refuses List names that start
 # with _fv / __fv); the views by reserved names (fv.views._newReserved:
 # `__fvfmapp`, `__fvfmapp__fvfmw0`, …), so fv.fm.main in a bash of yours
-# never meets a view of yours; fork-free on every path; set -eu clean; names
+# never meets a view of yours; fork-free on every path but the listing's
+# `stat` (tdirectory's) and a size / mtime sort of more than SZT entries or
+# of keys that are not all plain integers (one `sort -z`: fv.fm._sortz);
+# set -eu clean; names
 # and options compared with `[ "$a" = "$b" ]` (nocasematch). Friend uses (the
 # same framework): fv.views' __FV_VW_IMPL (the elision table: TFmApp's and
 # TCmdLine's bodies are registered there, as fv.dlg's and fv.serve's),
@@ -82,12 +87,55 @@ kk.lazy --eager --own TFmApp TFilePanel TCmdLine TApplication TDesktop TBackgrou
 # CMD       the command line view; W[] / P[] the panels' windows / panels
 #           (index 0 left, 1 right)
 # ACT       the window whose folder the prompt shows (TCmdLine's last draw)
-# __FMFV_<N>_name/_kind/_size/_mtime/_mode  panel N's listing (getEntriesInfo)
-declare -g __FV_FM_NCC=0 __FV_FM_APP='' __FV_FM_CMD='' __FV_FM_ACT=''
+# The panel model, per panel N (0 left, 1 right; §5.1), plain data:
+# __FMFV_<N>_name/_kind/_size/_mtime/_mode  the listing (tdirectory's chunk
+#           API; getEntriesInfo's five arrays), in the glob's byte order, and
+#           `..` appended LAST (kind d, empty details) unless the folder is a
+#           root (fv.fm._root): UP[N] = its index ('' none; fv.fm._isUp is
+#           the test). _dir is entriesBegin's state
+# __FMFV_<N>_ld     entry index -> 1 for a link (kind l) to a folder (`-d`,
+#           once per read): kind stays l for the painter, dirs first takes it
+#           as a folder
+# __FMFV_<N>_ord    the display order: indices into the five (`..` first)
+# __FMFV_<N>_dn     the display names, _dn[k] = _name[_ord[k]]: the panel's
+#           TListViewer List as long as TListViewer draws the rows itself
+#           (stage 6's painter reads _ord)
+# __FMFV_<N>_marks  the marks, keyed by NAME (assoc; value 1, '' = unmarked):
+#           the truth; holds only names shown (fv.fm._view drops the rest);
+#           an unmarked name may stay with the value '': test `= 1`
+# __FMFV_<N>_mk     its mirror, display index -> 1: the panel's Marks.
+#           Rebuilt O(n) by fv.fm._view, else changed one row at a time
+#           (fv.fm._markAt). (TListViewer's own Ins / Space toggles only the
+#           mirror: stage 9's SelectItem override goes through _markAt)
+# __FMFV_<N>_fsz/_fdt  size / date strings per entry index (stage 6 fills
+#           them), emptied by every read
+# SORT[N]   name | ext | size | mtime | unsorted (name); REV[N] 1 reversed;
+# DF[N]     1 directories first (X2); HID[N] 1 dot names shown (X1);
+#           (fv.fm.main starts every session with these and INC at their
+#           defaults)
+# INC[N]    1 the last read was stopped (incomplete), or the folder could
+#           not be listed (fv.fm._load's 0); D[N] its folder;
+# FOC[N] / TOP[N]  the focused row and the top row (fv.fm._pull / _push
+#           copy them from / to the panel's view)
+# Knobs: SLICE the entries one entriesStat reads (2000); SZT the entry
+# count above which a size / mtime sort is one `sort -z` (§5.3: 20000; 40000
+# on the Windows runtimes, where a fork costs more; tests lower it); POLL
+# the function called between two slices with N (rc 0 = stop; '' none). POLL
+# must not dispatch events or draw: the read is half done then (_ord, _dn,
+# _mk empty, the view's Range stale until fv.fm._push)
+declare -g __FV_FM_NCC=0 __FV_FM_APP='' __FV_FM_CMD='' __FV_FM_ACT='' __FV_FM_SLICE=2000 __FV_FM_SZT=20000 \
+    __FV_FM_POLL=fv.fm._pollEsc __FMFV_0_dir='' __FMFV_1_dir=''
+if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __FV_FM_SZT=40000; fi
 declare -ga __FV_FM_W __FV_FM_P __FMFV_0_name __FMFV_0_kind __FMFV_0_size __FMFV_0_mtime __FMFV_0_mode \
-    __FMFV_1_name __FMFV_1_kind __FMFV_1_size __FMFV_1_mtime __FMFV_1_mode
+    __FMFV_1_name __FMFV_1_kind __FMFV_1_size __FMFV_1_mtime __FMFV_1_mode __FMFV_0_ord __FMFV_0_dn __FMFV_0_mk \
+    __FMFV_0_fsz __FMFV_0_fdt __FMFV_1_ord __FMFV_1_dn __FMFV_1_mk __FMFV_1_fsz __FMFV_1_fdt __FMFV_0_ld __FMFV_1_ld
+declare -ga __FV_FM_SORT=(name name) __FV_FM_REV=(0 0) __FV_FM_DF=(1 1) __FV_FM_HID=(1 1) __FV_FM_INC=(0 0) \
+    __FV_FM_UP=('' '') __FV_FM_D=('' '') __FV_FM_FOC=(0 0) __FV_FM_TOP=(0 0)
+declare -gA __FMFV_0_marks __FMFV_1_marks
 __FV_FM_W+=() __FV_FM_P+=() __FMFV_0_name+=() __FMFV_0_kind+=() __FMFV_0_size+=() __FMFV_0_mtime+=() __FMFV_0_mode+=()
-__FMFV_1_name+=() __FMFV_1_kind+=() __FMFV_1_size+=() __FMFV_1_mtime+=() __FMFV_1_mode+=()
+__FMFV_1_name+=() __FMFV_1_kind+=() __FMFV_1_size+=() __FMFV_1_mtime+=() __FMFV_1_mode+=() __FMFV_0_marks+=() __FMFV_1_marks+=()
+__FMFV_0_ord+=() __FMFV_0_dn+=() __FMFV_0_mk+=() __FMFV_0_fsz+=() __FMFV_0_fdt+=()
+__FMFV_1_ord+=() __FMFV_1_dn+=() __FMFV_1_mk+=() __FMFV_1_fsz+=() __FMFV_1_fdt+=() __FMFV_0_ld+=() __FMFV_1_ld+=()
 
 # ---- the classes ------------------------------------------------------------------
 # TFmApp : TApplication — kfm's application (§4.2). InitStatusLine: the key
@@ -108,7 +156,8 @@ TFmApp.HandleEvent() { fv.fm._appEvent "$this" "$@" || return; }
 build TFmApp
 
 # TFilePanel : TListViewer — a panel (§4.2): Dir its folder; its List the
-# names (stage 2: TListViewer's own Draw; the model is stage 4)
+# model's display names (_dn), its Marks the model's mirror (_mk); drawn by
+# TListViewer's own Draw until stage 6
 class TFilePanel : TListViewer
     public
         var Dir
@@ -221,21 +270,411 @@ fv.fm._prompt() {
     if (( ${#REPLY} > __fvm_m )); then REPLY="…${REPLY:${#REPLY}-__fvm_m+1}"; fi
 }
 
-# ---- the panels ------------------------------------------------------------------------
-# fv.fm._read N DIR — panel N's listing: the five __FMFV_<N>_* arrays (empty
-# for a folder that cannot be listed), the names in byte order (the global
-# GLOBSORT='' of fv.fm.main, LC_ALL=C here unless readonly); RESULT = the
-# count. (stdout to /dev/null: tdirectory answers on stdout too inside $( ),
-# the kcl contract's subshell rule)
+# ---- the panel model (stage 4, PLAN §5) ------------------------------------------------
+# The state is described under "state" above. N is 0 or 1 (the callers'
+# word: not checked). No kklass call and no fork per row (fv rule 2); every
+# rebuild is O(entries) once per read, sort or filter, never per key.
+
+# fv.fm._read N DIR [0] — panel N's listing read again (DIR absolute, as
+# fv.fm._abs gives it; D[N] = DIR): entriesBegin (the glob), entriesStat in
+# slices of SLICE entries by index, the hook POLL between two slices — its
+# rc 0 stops the read (INC[N]=1): the entries stat-ed so far are kept, the
+# rest dropped (a failing entriesStat, DIR gone or no stat, the same from
+# that slice on) — then entriesEnd (vanished entries dropped: no kind `-`
+# left); _ld set for the links to folders; `..` appended unless DIR is a
+# root (UP[N]); _ord, _dn, _mk, _fsz, _fdt emptied before the first slice
+# (the display is rebuilt by fv.fm._view). Names in byte order: the global
+# GLOBSORT='' of fv.fm.main, LC_ALL=C here unless readonly. RESULT = the
+# entries (`..` not counted). rc 1, nothing changed (arrays, settings,
+# RESULT): DIR not a folder this user may list (`-r` and `-x`, no fork) or
+# entriesBegin refused it. With 0: DIR is not listed (no entries, INC[N]=1;
+# `..` as above), rc 0. (stdout to /dev/null: tdirectory answers on stdout
+# too inside $( ), the kcl contract's subshell rule)
 fv.fm._read() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
-    if ! tdirectory.getEntriesInfo "$2" "__FMFV_$1" >/dev/null 2>&1; then
-        local -n __fvm_n=__FMFV_${1}_name __fvm_k=__FMFV_${1}_kind __fvm_s=__FMFV_${1}_size \
-            __fvm_t=__FMFV_${1}_mtime __fvm_o=__FMFV_${1}_mode
-        __fvm_n=() __fvm_k=() __fvm_s=() __fvm_t=() __fvm_o=()
-        RESULT=0
+    local __fvm_p=__FMFV_$1 __fvm_f=0 __fvm_n=0 __fvm_s=${__FV_FM_SLICE-} __fvm_i __fvm_x=0 __fvm_d
+    local -n __fvm_nm=${__fvm_p}_name __fvm_kd=${__fvm_p}_kind __fvm_sz=${__fvm_p}_size __fvm_tm=${__fvm_p}_mtime \
+        __fvm_md=${__fvm_p}_mode __fvm_fs=${__fvm_p}_fsz __fvm_fd=${__fvm_p}_fdt __fvm_ld=${__fvm_p}_ld \
+        __fvm_or=${__fvm_p}_ord __fvm_dn=${__fvm_p}_dn __fvm_mk=${__fvm_p}_mk __fvm_dr=${__fvm_p}_dir
+    if [ "${3-}" = 0 ]; then
+        __fvm_nm=() __fvm_kd=() __fvm_sz=() __fvm_tm=() __fvm_md=() __fvm_x=1
+    elif ! [[ -d $2 && -r $2 && -x $2 ]] || ! tdirectory.entriesBegin "$2" "$__fvm_p" >/dev/null 2>&1; then
+        return 1
+    else
+        __fvm_n=$RESULT
+    fi
+    __fvm_or=() __fvm_dn=() __fvm_mk=() __fvm_fs=() __fvm_fd=() __fvm_ld=()
+    __FV_FM_INC[$1]=$__fvm_x __FV_FM_UP[$1]='' __FV_FM_D[$1]=$2
+    if [[ -z $__fvm_s || $__fvm_s == *[!0-9]* || ${#__fvm_s} -gt 9 ]] || (( 10#$__fvm_s < 1 )); then __fvm_s=2000; fi
+    while (( __fvm_f < __fvm_n )); do
+        if ! tdirectory.entriesStat "$__fvm_p" "$__fvm_f" "$__fvm_s" >/dev/null 2>&1; then __FV_FM_INC[$1]=1; break; fi
+        __fvm_f=$(( __fvm_f + 10#$__fvm_s ))
+        if (( __fvm_f < __fvm_n )) && [[ -n ${__FV_FM_POLL-} ]] && "$__FV_FM_POLL" "$1"; then __FV_FM_INC[$1]=1; break; fi
+    done
+    if (( ! __fvm_x )); then
+        for (( __fvm_i = __fvm_f; __fvm_i < __fvm_n; __fvm_i++ )); do unset '__fvm_nm[__fvm_i]'; done
+        tdirectory.entriesEnd "$__fvm_p" >/dev/null 2>&1 || :
+        __fvm_n=${#__fvm_nm[@]} __fvm_d=$__fvm_dr
+        if [[ $__fvm_d != */ ]]; then __fvm_d+=/; fi
+        for (( __fvm_i = 0; __fvm_i < __fvm_n; __fvm_i++ )); do
+            if [ "${__fvm_kd[__fvm_i]}" = l ] && [[ -d $__fvm_d${__fvm_nm[__fvm_i]} ]]; then __fvm_ld[__fvm_i]=1; fi
+        done
+    fi
+    if ! fv.fm._root "$2"; then
+        __FV_FM_UP[$1]=$__fvm_n
+        __fvm_nm+=(..) __fvm_kd+=(d) __fvm_sz+=('') __fvm_tm+=('') __fvm_md+=('')
+    fi
+    RESULT=$__fvm_n
+}
+
+# fv.fm._isUp N I — rc 0 when entry I of panel N (an index into the five
+# arrays, as _ord holds) is the `..` row: what every command that must
+# refuse `..` (stages 13-20: copy, move, delete, mark) asks
+fv.fm._isUp() {
+    [[ -n ${__FV_FM_UP[$1]-} ]] && [ "$2" = "${__FV_FM_UP[$1]}" ]
+}
+
+# fv.fm._root DIR — rc 0 when DIR (fv.fm._abs's form) has no `..` row: `/`;
+# on the Windows runtimes (OSTYPE cygwin* / msys*) also a drive's root (C:,
+# C:/) and a UNC root (//host, //host/share)
+fv.fm._root() {
+    local __fvm_l=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz __fvm_r
+    if [ "$1" = / ]; then return 0; fi
+    [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]] || return 1
+    if [[ $1 == ["$__fvm_l"]: || $1 == ["$__fvm_l"]:/ ]]; then return 0; fi
+    [[ $1 == //[!/]* ]] || return 1
+    __fvm_r=${1#//} __fvm_r=${__fvm_r%/}
+    [[ ${__fvm_r#*/} != */* ]]
+}
+
+# fv.fm._pollEsc N — POLL's default: rc 0 (stop) when the next key of the
+# running fv application is Esc or Ctrl+C (a key: FM-D14)
+# (fv.keyboard.pollKeyEvent: a `read -t 0` probe, no fork; the key is
+# taken). Any other key stays queued for the application — and hides an
+# Esc typed after it until the read ends. No application: rc 1. RESULT kept
+fv.fm._pollEsc() {
+    [[ -n ${FV_APP-} && -n ${__FV_VW_LIVE[$FV_APP]-} ]] || return 1
+    local __fvm_r=${RESULT-} __fvm_rc=1
+    if fv.keyboard.pollKeyEvent 2>/dev/null && { [ "$FV_KEY" = kbEsc ] || [ "$FV_KEY" = kbCtrlC ]; }; then
+        fv.keyboard.getKeyEvent 0 2>/dev/null || :
+        __fvm_rc=0
+    fi
+    RESULT=$__fvm_r
+    return "$__fvm_rc"
+}
+
+# fv.fm._view N [NAME] — panel N's display rebuilt from its listing and
+# settings (§5.3): the entries (dot names left out unless HID[N]) in
+# SORT[N]'s order — name, unsorted: the read's (the glob's bytes: GLOBSORT
+# is pinned, so the two are one order here); ext: fv.fm._ext; size, mtime:
+# fv.fm._byKey — ties in name order; read backwards for REV[N]; then for
+# DF[N] the directories (kind d, or a link to one: _ld) before the rest, a
+# stable partition; `..` first, always. _ord, _dn and the mirror _mk
+# rebuilt; _marks keeps the marked names shown, nothing else. The focus
+# follows its name (NAME, else the focused row's before): FOC[N] = that
+# name's row, else the old row clamped; TOP[N] keeps its distance above the
+# focus. RESULT = the rows
+fv.fm._view() {
+    local __fvm_p=__FMFV_$1 __fvm_i __fvm_k __fvm_up=${__FV_FM_UP[$1]-} __fvm_s=${__FV_FM_SORT[$1]-}
+    local -n __fvm_nm=${__fvm_p}_name __fvm_kd=${__fvm_p}_kind __fvm_or=${__fvm_p}_ord __fvm_dn=${__fvm_p}_dn \
+        __fvm_mk=${__fvm_p}_mk __fvm_ma=${__fvm_p}_marks __fvm_ld=${__fvm_p}_ld
+    local -a __fvm_c=() __fvm_r=()
+    local -A __fvm_m2=()
+    local __fvm_n=${__fvm_up:-${#__fvm_nm[@]}} __fvm_f=${__FV_FM_FOC[$1]-} __fvm_t=${__FV_FM_TOP[$1]-} __fvm_fn __fvm_nf=-1
+    if [[ -z $__fvm_f || $__fvm_f == *[!0-9]* || ${#__fvm_f} -gt 9 ]]; then __fvm_f=0; fi
+    if [[ -z $__fvm_t || $__fvm_t == *[!0-9]* || ${#__fvm_t} -gt 9 ]]; then __fvm_t=$__fvm_f; fi
+    __fvm_f=$(( 10#$__fvm_f )) __fvm_t=$(( 10#$__fvm_t ))
+    __fvm_fn=${2-${__fvm_dn[__fvm_f]-}}
+    for (( __fvm_i = 0; __fvm_i < __fvm_n; __fvm_i++ )); do
+        if [ "${__FV_FM_HID[$1]-}" = 0 ] && [[ ${__fvm_nm[__fvm_i]} == .* ]]; then continue; fi
+        __fvm_c+=("$__fvm_i")
+    done
+    if [ "$__fvm_s" = ext ]; then fv.fm._ext
+    elif [ "$__fvm_s" = size ]; then fv.fm._byKey "${__fvm_p}_size"
+    elif [ "$__fvm_s" = mtime ]; then fv.fm._byKey "${__fvm_p}_mtime"; fi
+    if [ "${__FV_FM_REV[$1]-}" = 1 ]; then
+        for (( __fvm_i = ${#__fvm_c[@]} - 1; __fvm_i >= 0; __fvm_i-- )); do __fvm_r+=("${__fvm_c[__fvm_i]}"); done
+        __fvm_c=(${__fvm_r[@]+"${__fvm_r[@]}"}) __fvm_r=()
+    fi
+    __fvm_or=()
+    if [[ -n $__fvm_up ]]; then __fvm_or=("$__fvm_up"); fi
+    if [ "${__FV_FM_DF[$1]-}" = 0 ]; then __fvm_or+=(${__fvm_c[@]+"${__fvm_c[@]}"})
+    else
+        for __fvm_i in ${__fvm_c[@]+"${__fvm_c[@]}"}; do
+            if [ "${__fvm_kd[__fvm_i]-}" = d ] || [ "${__fvm_ld[__fvm_i]-}" = 1 ]; then __fvm_or+=("$__fvm_i"); else __fvm_r+=("$__fvm_i"); fi
+        done
+        __fvm_or+=(${__fvm_r[@]+"${__fvm_r[@]}"})
+    fi
+    __fvm_dn=() __fvm_mk=()
+    for (( __fvm_k = 0; __fvm_k < ${#__fvm_or[@]}; __fvm_k++ )); do
+        __fvm_i=${__fvm_or[__fvm_k]}
+        __fvm_dn[__fvm_k]=${__fvm_nm[__fvm_i]}
+        if (( __fvm_nf < 0 )) && [ "${__fvm_nm[__fvm_i]}" = "$__fvm_fn" ]; then __fvm_nf=$__fvm_k; fi
+        if [ "${__fvm_ma["${__fvm_nm[__fvm_i]}"]-}" = 1 ] && ! [ "$__fvm_i" = "$__fvm_up" ]; then
+            __fvm_mk[__fvm_k]=1 __fvm_m2["${__fvm_nm[__fvm_i]}"]=1
+        fi
+    done
+    __fvm_ma=()
+    for __fvm_i in "${!__fvm_m2[@]}"; do __fvm_ma["$__fvm_i"]=1; done
+    if (( __fvm_nf < 0 )); then __fvm_nf=$__fvm_f; fi
+    if (( __fvm_nf >= ${#__fvm_or[@]} )); then __fvm_nf=$(( ${#__fvm_or[@]} - 1 )); fi
+    if (( __fvm_nf < 0 )); then __fvm_nf=0; fi
+    __fvm_t=$(( __fvm_nf - (__fvm_f > __fvm_t ? __fvm_f - __fvm_t : 0) ))
+    __FV_FM_FOC[$1]=$__fvm_nf __FV_FM_TOP[$1]=$(( __fvm_t < 0 ? 0 : __fvm_t ))
+    RESULT=${#__fvm_or[@]}
+}
+
+# fv.fm._byKey ARRAY — the caller's __fvm_c (entry indices in name order)
+# sorted by ARRAY[i] (_size or _mtime), ties in name order. Up to SZT
+# entries, every key a decimal integer of at most 18 digits (no leading
+# zero) and (max - min) <= 2^62 / M: the sparse index sort
+# s[(v - min) * M + i] = i, M the power of ten above the entry count, read
+# back in key order (§5.3). The keys are checked FIRST: a bad subscript
+# would unwind the caller (critic M2). Anything else: fv.fm._sortz
+fv.fm._byKey() {
+    local -n __fvm_kv=$1
+    local -a __fvm_s=()
+    local __fvm_i __fvm_v __fvm_u __fvm_lo='' __fvm_hi='' __fvm_m=10 __fvm_z=${__FV_FM_SZT-} __fvm_q=0
+    if [[ -z $__fvm_z || $__fvm_z == *[!0-9]* || ${#__fvm_z} -gt 9 ]]; then __fvm_z=20000; fi
+    if (( ${#__fvm_c[@]} > 10#$__fvm_z )); then __fvm_q=1; fi
+    for __fvm_i in ${__fvm_c[@]+"${__fvm_c[@]}"}; do
+        if (( __fvm_q )); then break; fi
+        __fvm_v=${__fvm_kv[__fvm_i]-} __fvm_u=${__fvm_v#-}
+        if [[ -z $__fvm_u || $__fvm_u == *[!0-9]* || $__fvm_u == 0?* || ${#__fvm_u} -gt 18 ]]; then __fvm_q=1; break; fi
+        if [[ -z $__fvm_lo ]] || (( __fvm_v < __fvm_lo )); then __fvm_lo=$__fvm_v; fi
+        if [[ -z $__fvm_hi ]] || (( __fvm_v > __fvm_hi )); then __fvm_hi=$__fvm_v; fi
+    done
+    while (( __fvm_m <= ${#__fvm_nm[@]} )); do __fvm_m=$(( __fvm_m * 10 )); done
+    if (( ! __fvm_q )) && [[ -n $__fvm_lo ]] && (( __fvm_hi - __fvm_lo > (1 << 62) / __fvm_m )); then __fvm_q=1; fi
+    if (( __fvm_q )); then fv.fm._sortz; return 0; fi
+    for __fvm_i in ${__fvm_c[@]+"${__fvm_c[@]}"}; do
+        __fvm_v=$(( (__fvm_kv[__fvm_i] - __fvm_lo) * __fvm_m + __fvm_i ))
+        __fvm_s[__fvm_v]=$__fvm_i
+    done
+    __fvm_c=(${__fvm_s[@]+"${__fvm_s[@]}"})
+}
+
+# fv.fm._sortz — the caller's __fvm_c sorted by __fvm_kv[i] with one
+# construct: `env LC_ALL=C SORT -z` of the records F<TAB>KEY<TAB>i
+# (NUL-terminated; F 0 for an integer key of any length — sort -n reads it
+# as digits, no overflow — 1 for any other key, after the numbers), numeric
+# on all three fields: ties keep name order, as the sparse sort's. Its cost:
+# three forks (the process substitution, the pipe's two sides) and env's
+# exec of SORT. SORT is the first executable `sort` on PATH outside a
+# folder named System32 or SysWOW64 (Windows' sort.exe takes no -z; a PATH
+# walk per call, no fork). No SORT, a sort that fails or answers short:
+# __fvm_c as it was (name order). The model's one fork construct (001's
+# static scan knows this function)
+fv.fm._sortz() {
+    local __fvm_i __fvm_v __fvm_u __fvm_tb=$'\t' __fvm_x=''
+    local -a __fvm_q=() __fvm_o=()
+    for __fvm_i in ${__fvm_c[@]+"${__fvm_c[@]}"}; do
+        __fvm_v=${__fvm_kv[__fvm_i]-} __fvm_u=${__fvm_v#-}
+        if [[ -n $__fvm_u && $__fvm_u != *[!0-9]* ]]; then __fvm_q+=(0 "$__fvm_v" "$__fvm_i"); else __fvm_q+=(1 0 "$__fvm_i"); fi
+    done
+    if (( ! ${#__fvm_q[@]} )); then return 0; fi
+    __fvm_i=${PATH-}:
+    while [[ -n $__fvm_i && -z $__fvm_x ]]; do
+        __fvm_v=${__fvm_i%%:*} __fvm_i=${__fvm_i#*:}
+        __fvm_u=${__fvm_v,,}
+        if [[ -n $__fvm_v && $__fvm_u != */system32 && $__fvm_u != */syswow64 && -x $__fvm_v/sort && ! -d $__fvm_v/sort ]]; then __fvm_x=$__fvm_v/sort; fi
+    done
+    if [[ -z $__fvm_x ]]; then return 0; fi
+    mapfile -d '' -t __fvm_o < <(printf '%s\t%s\t%s\0' "${__fvm_q[@]}" | env LC_ALL=C "$__fvm_x" -z -t "$__fvm_tb" -k1,1n -k2,2n -k3,3n 2>/dev/null)
+    if (( ${#__fvm_o[@]} == ${#__fvm_c[@]} )); then __fvm_c=("${__fvm_o[@]##*"$__fvm_tb"}"); fi
+}
+
+# fv.fm._ext — the caller's __fvm_c by extension (§5.3): the part after the
+# last `.` that is not the name's first character ('' for none: first);
+# one bucket per extension in name order, the extensions in bytes
+# (fv.fm._ssort), the buckets concatenated. O(1) per entry: a bucket is its
+# size (b[.EXT]) and its members g[K/EXT] (K its K-th entry; hashed, no
+# string grown per entry)
+fv.fm._ext() {
+    local __fvm_i __fvm_e __fvm_x __fvm_o
+    local -a __fvm_l=() __fvm_r=()
+    local -A __fvm_b=() __fvm_g=()
+    for __fvm_i in ${__fvm_c[@]+"${__fvm_c[@]}"}; do
+        __fvm_x=${__fvm_nm[__fvm_i]:1} __fvm_e=''
+        if [[ $__fvm_x == *.* ]]; then __fvm_e=${__fvm_x##*.}; fi
+        __fvm_o=${__fvm_b[".$__fvm_e"]-}
+        if [[ -z $__fvm_o ]]; then __fvm_o=0 __fvm_l+=("$__fvm_e"); fi
+        __fvm_g["$__fvm_o/$__fvm_e"]=$__fvm_i __fvm_b[".$__fvm_e"]=$(( __fvm_o + 1 ))
+    done
+    fv.fm._ssort __fvm_l
+    for __fvm_e in ${__fvm_l[@]+"${__fvm_l[@]}"}; do
+        __fvm_x=${__fvm_b[".$__fvm_e"]}
+        for (( __fvm_o = 0; __fvm_o < __fvm_x; __fvm_o++ )); do __fvm_r+=("${__fvm_g["$__fvm_o/$__fvm_e"]}"); done
+    done
+    __fvm_c=(${__fvm_r[@]+"${__fvm_r[@]}"})
+}
+
+# fv.fm._ssort ARRAY — ARRAY's strings in byte order: a bottom-up merge
+# sort on the test builtin's `\<` (strcmp in every locale outside posix
+# mode, which is turned off here: kcl README §1.6), no fork
+fv.fm._ssort() {
+    local -
+    set +o posix
+    local -n __fvm_a=$1
+    local -a __fvm_t=()
+    local __fvm_n=${#__fvm_a[@]} __fvm_w=1 __fvm_lo __fvm_md __fvm_hi __fvm_i __fvm_j
+    while (( __fvm_w < __fvm_n )); do
+        __fvm_t=()
+        for (( __fvm_lo = 0; __fvm_lo < __fvm_n; __fvm_lo += 2 * __fvm_w )); do
+            __fvm_i=$__fvm_lo __fvm_md=$(( __fvm_lo + __fvm_w )) __fvm_hi=$(( __fvm_lo + 2 * __fvm_w ))
+            if (( __fvm_md > __fvm_n )); then __fvm_md=$__fvm_n; fi
+            if (( __fvm_hi > __fvm_n )); then __fvm_hi=$__fvm_n; fi
+            __fvm_j=$__fvm_md
+            while (( __fvm_i < __fvm_md || __fvm_j < __fvm_hi )); do
+                if (( __fvm_j >= __fvm_hi )) || { (( __fvm_i < __fvm_md )) && ! [ "${__fvm_a[__fvm_j]}" \< "${__fvm_a[__fvm_i]}" ]; }; then
+                    __fvm_t+=("${__fvm_a[__fvm_i]}") __fvm_i=$(( __fvm_i + 1 ))
+                else
+                    __fvm_t+=("${__fvm_a[__fvm_j]}") __fvm_j=$(( __fvm_j + 1 ))
+                fi
+            done
+        done
+        __fvm_a=("${__fvm_t[@]}") __fvm_w=$(( __fvm_w * 2 ))
+    done
+}
+
+# fv.fm._find N NAME — RESULT = NAME's row in panel N (display index; exact
+# bytes: `[ = ]`, which nocasematch cannot widen), rc 1 and -1 when it is
+# not shown. O(rows)
+fv.fm._find() {
+    local -n __fvm_dn=__FMFV_${1}_dn
+    local __fvm_k
+    for (( __fvm_k = 0; __fvm_k < ${#__fvm_dn[@]}; __fvm_k++ )); do
+        if [ "${__fvm_dn[__fvm_k]}" = "$2" ]; then RESULT=$__fvm_k; return 0; fi
+    done
+    RESULT=-1
+    return 1
+}
+
+# fv.fm._markAt N K [1|0|t] — row K of panel N marked (1, the default),
+# unmarked (0) or toggled (t), in the truth (_marks, by name) and in the
+# mirror (_mk[K]); O(1). rc 1, nothing changed: `..`, K not a row
+fv.fm._markAt() {
+    local __fvm_p=__FMFV_$1 __fvm_s=${3:-1} __fvm_k=$2
+    local -n __fvm_or=${__fvm_p}_ord __fvm_dn=${__fvm_p}_dn __fvm_mk=${__fvm_p}_mk __fvm_ma=${__fvm_p}_marks
+    if [[ -z $__fvm_k || $__fvm_k == *[!0-9]* || ${#__fvm_k} -gt 9 ]] || (( 10#$__fvm_k >= ${#__fvm_or[@]} )); then return 1; fi
+    __fvm_k=$(( 10#$__fvm_k ))
+    if fv.fm._isUp "$1" "${__fvm_or[__fvm_k]}"; then return 1; fi
+    if [ "$__fvm_s" = t ]; then
+        if [ "${__fvm_mk[__fvm_k]-}" = 1 ]; then __fvm_s=0; else __fvm_s=1; fi
+    fi
+    if [ "$__fvm_s" = 1 ]; then __fvm_mk[__fvm_k]=1 __fvm_ma["${__fvm_dn[__fvm_k]}"]=1
+    else
+        unset '__fvm_mk[__fvm_k]'
+        __fvm_ma["${__fvm_dn[__fvm_k]}"]=''
     fi
 }
+
+# fv.fm._mark N STATE NAME... — by name: each NAME's row marked (1),
+# unmarked (0) or toggled (t) through fv.fm._markAt; rc 1 when a NAME is
+# not shown or is `..` (the others are done). O(rows) per NAME
+fv.fm._mark() {
+    local __fvm_n=$1 __fvm_s=$2 __fvm_rc=0 __fvm_x
+    shift 2
+    for __fvm_x; do
+        if ! fv.fm._find "$__fvm_n" "$__fvm_x" || ! fv.fm._markAt "$__fvm_n" "$RESULT" "$__fvm_s"; then __fvm_rc=1; fi
+    done
+    return "$__fvm_rc"
+}
+
+# fv.fm._markAll N 1|0 — every row of panel N but `..` marked (1), or no
+# mark left (0)
+fv.fm._markAll() {
+    local -n __fvm_or=__FMFV_${1}_ord __fvm_dn=__FMFV_${1}_dn __fvm_mk=__FMFV_${1}_mk __fvm_ma=__FMFV_${1}_marks
+    local __fvm_k
+    __fvm_mk=() __fvm_ma=()
+    if ! [ "$2" = 1 ]; then return 0; fi
+    for (( __fvm_k = 0; __fvm_k < ${#__fvm_or[@]}; __fvm_k++ )); do
+        if [ "${__fvm_or[__fvm_k]}" = "${__FV_FM_UP[$1]-}" ]; then continue; fi
+        __fvm_mk[__fvm_k]=1 __fvm_ma["${__fvm_dn[__fvm_k]}"]=1
+    done
+}
+
+# fv.fm._focus N NAME — the focus on NAME's row (FOC[N]; the view follows:
+# fv.fm._push); rc 1, nothing changed, when NAME is not shown
+fv.fm._focus() {
+    fv.fm._find "$1" "$2" || return 1
+    __FV_FM_FOC[$1]=$RESULT
+    fv.fm._push "$1"
+}
+
+# fv.fm._load N DIR [0] — panel N on DIR, fresh: fv.fm._read (0: DIR not
+# listed, `..` only), then no marks, the focus on row 0, fv.fm._view,
+# fv.fm._push. RESULT = the entries. rc 1, the panel as it was: DIR cannot
+# be listed (fv.fm._read's rc 1)
+fv.fm._load() {
+    local -n __fvm_ma=__FMFV_${1}_marks
+    local __fvm_c
+    fv.fm._read "$1" "$2" "${3-}" || return 1
+    __fvm_c=$RESULT __fvm_ma=() __FV_FM_FOC[$1]=0 __FV_FM_TOP[$1]=0
+    fv.fm._view "$1" ''
+    fv.fm._push "$1"
+    RESULT=$__fvm_c
+}
+
+# fv.fm._refresh N — panel N's folder read again (§6.9): the focus stays on
+# its name (gone: the same row, clamped), the top row keeps its distance
+# above it, the marks stay on the names still shown, the settings as they
+# are. RESULT = the entries. rc 1, the panel as it was: the folder cannot be
+# listed now
+fv.fm._refresh() {
+    local -n __fvm_dn=__FMFV_${1}_dn
+    local __fvm_c __fvm_f
+    fv.fm._pull "$1"
+    __fvm_f=${__FV_FM_FOC[$1]-}
+    if [[ -z $__fvm_f || $__fvm_f == *[!0-9]* || ${#__fvm_f} -gt 9 ]]; then __fvm_f=0; fi
+    __fvm_f=${__fvm_dn[10#$__fvm_f]-}
+    fv.fm._read "$1" "${__FV_FM_D[$1]}" || return 1
+    __fvm_c=$RESULT
+    fv.fm._view "$1" "$__fvm_f"
+    fv.fm._push "$1"
+    RESULT=$__fvm_c
+}
+
+# fv.fm._set N KEY VALUE — one setting of panel N: sort (name ext size
+# mtime unsorted), rev / df / hid (0 1); then the display rebuilt, the
+# focus kept by name. rc 2, nothing changed, for another KEY or VALUE
+fv.fm._set() {
+    local __fvm_k __fvm_v __fvm_ok=0
+    if [ "$2" = sort ]; then
+        __fvm_k=SORT
+        for __fvm_v in name ext size mtime unsorted; do if [ "$3" = "$__fvm_v" ]; then __fvm_ok=1; fi; done
+    else
+        if [ "$2" = rev ]; then __fvm_k=REV; elif [ "$2" = df ]; then __fvm_k=DF; elif [ "$2" = hid ]; then __fvm_k=HID; fi
+        if [[ -n ${__fvm_k-} ]] && { [ "$3" = 0 ] || [ "$3" = 1 ]; }; then __fvm_ok=1; fi
+    fi
+    if (( ! __fvm_ok )); then return 2; fi
+    fv.fm._pull "$1"
+    printf -v "__FV_FM_${__fvm_k}[$1]" '%s' "$3"
+    fv.fm._view "$1"
+    fv.fm._push "$1"
+}
+
+# fv.fm._pull N / fv.fm._push N — FOC[N] / TOP[N] from / to panel N's view
+# (P[N], when it is live). _push also names the model's lists (List _dn,
+# Marks _mk) and sets the range (fv.views.listSetRange: clamped, drawn).
+# RESULT kept
+fv.fm._pull() {
+    local __fvm_v=${__FV_FM_P[$1]-}
+    if [[ -z $__fvm_v || -z ${__FV_VW_LIVE[$__fvm_v]-} ]]; then return 0; fi
+    local -n __fvm_d=${__fvm_v}_data
+    __FV_FM_FOC[$1]=${__fvm_d[Focused]:-0} __FV_FM_TOP[$1]=${__fvm_d[TopItem]:-0}
+}
+fv.fm._push() {
+    local __fvm_v=${__FV_FM_P[$1]-} __fvm_r=${RESULT-}
+    if [[ -z $__fvm_v || -z ${__FV_VW_LIVE[$__fvm_v]-} ]]; then return 0; fi
+    local -n __fvm_d=${__fvm_v}_data __fvm_or=__FMFV_${1}_ord
+    __fvm_d[List]=__FMFV_${1}_dn __fvm_d[Marks]=__FMFV_${1}_mk
+    __fvm_d[Focused]=${__FV_FM_FOC[$1]:-0} __fvm_d[TopItem]=${__FV_FM_TOP[$1]:-0}
+    fv.views.listSetRange "$__fvm_v" "${#__fvm_or[@]}" || :
+    RESULT=$__fvm_r
+}
+
+# ---- the panels ------------------------------------------------------------------------
 
 # fv.fm._abs DIR — REPLY = DIR as an absolute path, logically (as `cd -L`
 # reads it, no fork, symlinks not resolved): relative to $PWD, `.` and empty
@@ -274,8 +713,10 @@ fv.fm._abs() {
 
 # fv.fm._panels APP DIR0 DIR1 — the two panels on the desktop: a TWindow
 # each (titled DIR, no number, no icons: Flags 0; FV's GrowMode), holding a
-# TFilePanel over the window's inside (List = the names, Dir = DIR); the
-# left one selected. W[] / P[] = their names
+# TFilePanel over the window's inside (the model of DIR loaded first:
+# fv.fm._load; a folder that cannot be listed: `..` only, INC 1 — a start
+# never fails for it; List = its _dn, Marks = its _mk, Dir = DIR); the left
+# one selected. W[] / P[] = their names
 fv.fm._panels() {
     local -n __fvm_dd=${FV_DESKTOP}_data
     local __fvm_w=${__fvm_dd[SizeX]:-0} __fvm_h=${__fvm_dd[SizeY]:-0} __fvm_i __fvm_ax __fvm_bx __fvm_n __fvm_wn __fvm_pn __fvm_iw __fvm_ih
@@ -283,8 +724,8 @@ fv.fm._panels() {
     __FV_FM_W=() __FV_FM_P=()
     for __fvm_i in 0 1; do
         __fvm_ax=$(( __fvm_i * (__fvm_w / 2) )) __fvm_bx=$(( __fvm_w / 2 + __fvm_i * (__fvm_w - __fvm_w / 2) ))
-        fv.fm._read "$__fvm_i" "${__fvm_dir[__fvm_i]}"
-        __fvm_n=$RESULT
+        fv.fm._load "$__fvm_i" "${__fvm_dir[__fvm_i]}" || fv.fm._load "$__fvm_i" "${__fvm_dir[__fvm_i]}" 0
+        if (( __fvm_i )); then __fvm_n=${#__FMFV_1_ord[@]}; else __fvm_n=${#__FMFV_0_ord[@]}; fi
         fv.views._newReserved "$1" "fmw$__fvm_i" TWindow "$__fvm_ax" 0 "$__fvm_bx" "$__fvm_h" "${__fvm_dir[__fvm_i]}" 0 || return
         __fvm_wn=$RESULT
         printf -v "${__fvm_wn}_data[Flags]" '%s' 0
@@ -297,7 +738,8 @@ fv.fm._panels() {
         fi
         __fvm_pn=$RESULT
         printf -v "${__fvm_pn}_data[GrowMode]" '%s' "$(( FV_GF_GROWHIX | FV_GF_GROWHIY ))"
-        printf -v "${__fvm_pn}_data[List]" '%s' "__FMFV_${__fvm_i}_name"
+        printf -v "${__fvm_pn}_data[List]" '%s' "__FMFV_${__fvm_i}_dn"
+        printf -v "${__fvm_pn}_data[Marks]" '%s' "__FMFV_${__fvm_i}_mk"
         printf -v "${__fvm_pn}_data[Dir]" '%s' "${__fvm_dir[__fvm_i]}"
         fv.views.listSetRange "$__fvm_pn" "$__fvm_n" || :
         # (a view not in the tree is freed here: app.delete frees the tree only)
@@ -321,13 +763,15 @@ fv.fm._say() { printf 'kfm: %s\n' "$1" >&2; }
 
 # fv.fm.main [--fv-headless [--fv-keys FILE] [--fv-size WxH] [--fv-out FILE]]
 #     [--] [DIR1 [DIR2]] — one kfm session (bin/kfm's face): the global
-# GLOBSORT='' (§5.3: a readonly one is left alone), then the session in the
+# GLOBSORT='' (§5.3: a readonly one is left alone), the panels' SORT, REV,
+# DF, HID and INC at their defaults, then the session in the
 # locale scope of fv.video._gu (fv.serve's way). --fv-headless as fvdlg's: no
 # terminal, the size (80x24), the frames to FILE (/dev/null), the keys from
 # FILE (/dev/null; their end quits with 255). rc: the header's "Status"
 fv.fm.main() {
     local __fvm_s=0
     [[ ${GLOBSORT[@]@a} == *r* ]] || GLOBSORT=
+    __FV_FM_SORT=(name name) __FV_FM_REV=(0 0) __FV_FM_DF=(1 1) __FV_FM_HID=(1 1) __FV_FM_INC=(0 0)
     fv.video._gu fv.fm._main "$@" || __fvm_s=$?
     return "$__fvm_s"
 }

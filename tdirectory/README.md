@@ -178,7 +178,9 @@ tdirectory.entriesEnd P
 
 * `entriesBegin` fills `PREFIX_name`, **empties** the four detail arrays (a
   second `entriesBegin` with the same `PREFIX` starts over) and sets
-  `PREFIX_dir`: `DIR` without trailing separators, a relative `DIR` made
+  `PREFIX_dir`: `DIR` without trailing separators (a drive's root `C:/` or
+  `C:\` stays `C:/` on the Windows runtimes, as `getEntriesInfo` lists it
+  too), a relative `DIR` made
   absolute with `$PWD`, so a `cd` before `entriesStat` changes nothing. This
   scalar is the state between the calls; it lives where the arrays live, so
   a caller that declares the five arrays and `PREFIX_dir` `local` keeps the

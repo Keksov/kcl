@@ -10,7 +10,9 @@
 #                                      getEntriesInfo leaves them
 #
 # The oracle is getEntriesInfo, which 038 holds equal to the body it
-# replaced. No timing here: the costs checked are stat calls, counted.
+# replaced. No timing here: the costs checked are stat calls, counted. A
+# drive's root (C:/, C:\, C://) lists as that root on the Windows runtimes
+# (kfm stage 4; a SKIP elsewhere).
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 KTESTS_LIB_DIR="$SCRIPT_DIR/../../../ktests"
@@ -99,6 +101,23 @@ fi
 eq "entriesBegin: PREFIX_dir = DIR" "$X" "$P_dir"
 tdirectory.entriesBegin "$X//" P
 eq "entriesBegin: PREFIX_dir without trailing separators" "$X" "$P_dir"
+
+# a drive's root (C:/, C:\) on the Windows runtimes: listed as the root, not
+# as the bare `C:` (that drive's current directory, which -d refuses)
+kt_test_start "entriesBegin / entriesStat of a drive's root (C:/ and C:\\): names, PREFIX_dir C:/"
+if (( __TPATH_IS_WINDOWS )) && DRV=$(cygpath -m "$W" 2>/dev/null) && [[ $DRV == [A-Za-z]:/* ]]; then
+    DRV=${DRV:0:2} got=''
+    for d in "$DRV/" "$DRV\\" "$DRV//"; do
+        tdirectory.entriesBegin "$d" R >/dev/null 2>&1; rc=$? n=${RESULT:-0}
+        tdirectory.entriesStat R 0 3 >/dev/null 2>&1; rs=$?
+        got+="[$rc ${n:+n} $R_dir $rs ${#R_kind[@]}]"
+        (( n > 0 )) || got+='(empty)'
+    done
+    want="[0 n $DRV/ 0 3][0 n $DRV/ 0 3][0 n $DRV/ 0 3]"
+    if [[ $got == "$want" ]]; then kt_test_pass "$DRV/"; else kt_test_fail "got $got want $want"; fi
+else
+    kt_test_pass "SKIP: ENV, not a Windows runtime (OSTYPE $OSTYPE)"
+fi
 
 # --- slices of every size cover the range -------------------------------------
 kt_test_start "slices of 1, 2, 3, 7, 16, 49, 50, 64, 100: RESULT per slice, aligned, End = getEntriesInfo"
