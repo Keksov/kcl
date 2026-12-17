@@ -3,7 +3,7 @@
   "project": "kcl/fv.fm + bin/kfm - a two-panel file manager (MC / NC style) in bash on the fv.* units",
   "created": "2026-12-15",
   "updated": "2026-12-17",
-  "status": "stage 1 done 2026-12-17; next: stage 2 (fv.fm skeleton + bin/kfm)",
+  "status": "stage 2 done 2026-12-17; next: stage 3 (fm_testlib.sh)",
   "plan": "PLAN.md",
   "origin": "fv PLAN D4: after v1 the file manager gets its own plan (on tdirectory.getEntriesInfo); fv v1 released in kbool 0.2.0 (2026-12-14)",
   "decisions": {
@@ -81,7 +81,7 @@
       "name": "fv.fm x skeleton (unit, TFmApp, layout, key bar, bin/kfm with the fvdlg prologue + kk.image, headless options)",
       "lines": 300,
       "core": false,
-      "status": "committed 2026-12-17, full CI pending",
+      "status": "done 2026-12-17 (kcl 5529fd7, kbool 02468a0; ci 49939445287 green on 16 rows; FLAKY-on-rerun outside the change: ktests 045 cygwin, ktests 044 git-bash, kcl tqueuestack 105 msys2, fv.keyboard 015_EscWaits freebsd gnu)",
       "work": "Opus worker; fv.fm.sh 428 lines, bin/kfm 115, tests 001-006 (~1 090 lines); fv.video option FV_VIDEO_CTRLC=key (+16 lines, test 029)",
       "critic": "round 1: H1 Ctrl+C via intr undef in initVideo raw stty (fv.video FV_VIDEO_CTRLC=key) instead of SIGINT counting - keeps FM-D14 incl. kill -INT quits (PLAN 7.3 rev 3b); M1 caller INT trap kept; M2 pty test 006 + _abs rows; L1 docs; L3 UNC / C:; L4 ESC in folder paths; L5 leak on insert failure; L6 nested start refused. Round 2 skipped: the fv.video diff is +16 lines, reviewed by the supervisor; the fix round was the critic proposal verbatim"
     },
