@@ -3,7 +3,7 @@
   "project": "kcl/fv.fm + bin/kfm - a two-panel file manager (MC / NC style) in bash on the fv.* units",
   "created": "2026-12-15",
   "updated": "2026-12-17",
-  "status": "stages 0-6 done 2026-12-17; stage 7 committed (CI pending); stage 8 in progress",
+  "status": "stages 0-7 done 2026-12-17; stage 8 in progress",
   "plan": "PLAN.md",
   "origin": "fv PLAN D4: after v1 the file manager gets its own plan (on tdirectory.getEntriesInfo); fv v1 released in kbool 0.2.0 (2026-12-14)",
   "decisions": {
@@ -126,7 +126,7 @@
       "name": "fv.fm x navigation, key interceptions (C2A map, Ctrl+PgUp, Space), unreadable dirs, drive dialog, mouse",
       "lines": 300,
       "core": false,
-      "status": "committed 2026-12-17 (kcl 6a19880, kbool 30e1d7d); full CI pending",
+      "status": "committed 2026-12-17 (kcl 6a19880, kbool 30e1d7d); done 2026-12-17, ci 49999601476 green on 16 rows",
       "work": "Sonnet worker; fv.fm.sh +300 lines incl. comments, tests 011_Nav (26), 012_NavKeys (73), fm_navlib.sh",
       "critic": "not core: reviewed by the supervisor (real-link expectations checked by hand)"
     },
