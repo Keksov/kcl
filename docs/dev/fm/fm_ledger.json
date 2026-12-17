@@ -3,7 +3,7 @@
   "project": "kcl/fv.fm + bin/kfm - a two-panel file manager (MC / NC style) in bash on the fv.* units",
   "created": "2026-12-15",
   "updated": "2026-12-17",
-  "status": "stage 2 done 2026-12-17; next: stage 3 (fm_testlib.sh)",
+  "status": "stages 0-6 committed 2026-12-17 (3-6 await a green full CI); next: stage 7 (navigation)",
   "plan": "PLAN.md",
   "origin": "fv PLAN D4: after v1 the file manager gets its own plan (on tdirectory.getEntriesInfo); fv v1 released in kbool 0.2.0 (2026-12-14)",
   "decisions": {
@@ -90,28 +90,36 @@
       "name": "fv.fm tests x fm_testlib.sh (fixture builder, manifest, jail assertion, slow-cp shim, mutant harness)",
       "lines": 250,
       "core": false,
-      "status": "planned"
+      "status": "committed 2026-12-17 (kcl 6104e4a + BSD fixes 26be1dc, odd-name create fix; kbool 8b608a1); full CI pending",
+      "work": "Sonnet worker; fm_testlib.sh fmt_* helpers (+346), 007_TestLib (15 tests), mutants.sh; supervisor fixes: shim -t order, cksum escape fallback, EPOCHREALTIME comma",
+      "critic": "not core: reviewed by the supervisor"
     },
     {
       "id": "4",
       "name": "fv.fm x panel model (chunked read, .., byte order under local LC_ALL=C GLOBSORT=, sort with key checks / sort -z, dirs first, hidden filter, marks by name + display mirror, focus by name, refresh)",
       "lines": 300,
       "core": true,
-      "status": "planned"
+      "status": "committed 2026-12-17 (kcl 1e91a09, kbool 176f3e4); full CI pending",
+      "work": "Opus worker; fv.fm.sh +300 code lines, tests 008 / 009; tdirectory: C:/ stays a drive root (+6)",
+      "critic": "round 1: M1 drive roots empty, M2 display arrays stale during POLL, M3 unlistable = rc 1 panel untouched, M4 ext sort quadratic; deviation 5 changed (links to folders count in dirs first); LOWs + survivors. Round 2 skipped: the supervisor reviewed _read and the tdirectory change; the critic mutants were rerun by the worker (65/72 killed, survivors: 3 _pull/_push for stage 7, 1 needs real links)"
     },
     {
       "id": "5",
       "name": "fv.views x TListViewer Painter field (_lvDraw / _lvRows use it; rule 4 kept for custom rows)",
       "lines": 120,
       "core": true,
-      "status": "planned"
+      "status": "committed 2026-12-17 (kcl 025ea9f, kbool 30323fd); full CI pending",
+      "work": "Sonnet worker; fv.views +36 code lines (_lvPaint), test 030_Painter (7)",
+      "critic": "skipped: 36-line diff reviewed by the supervisor (cursor formula checked against _lvDrawX)"
     },
     {
       "id": "6",
       "name": "fv.fm x panel painter (full / brief, header, titles, per-row colours, mini status, sanitized names, caches)",
       "lines": 300,
       "core": true,
-      "status": "planned"
+      "status": "committed 2026-12-17 (kcl 66a9391); full CI pending",
+      "work": "Opus worker; fv.fm.sh +357 / -35 code lines, test 010_Paint (40)",
+      "critic": "round 1: H1 a leading zero-width / combining char left its row undrawn; H2 real-link test rows; M1 mtime -1/-2; M2 survivors; M3 bidi / zero-width / U+F0xx shown as ?; LOWs (title cut by cells, BCAST row, status cost, MC passive panel, MC link colours + stale links, cannot read). Round 2 skipped: fixes follow the critic proposals; 49/52 mutants killed (survivors: 1 equivalent, 1 real dangling links only, 1 defensive guard)"
     },
     {
       "id": "7",
@@ -339,6 +347,7 @@
   },
   "open_items": [
     "FM-O1 Windows console runtimes without a pty (conhost / WT native console): does a typed Ctrl+C still raise SIGINT with intr undef? VM probe before stage L",
-    "FM-O2 fv.serve README claim that Cygwin ptys send SIGINT whatever the settings is contradicted for intr undef: re-probe / reword fv.serve"
+    "FM-O2 fv.serve README claim that Cygwin ptys send SIGINT whatever the settings is contradicted for intr undef: re-probe / reword fv.serve",
+    "FM-O3 stage 11: TCmdLine as a TInputLine needs its own GetPalette (app entries 16-23 are now kfm panel colours; THistory 22 / 23 likewise)"
   ]
 }
