@@ -406,6 +406,17 @@ so any fv app can list without freezing:
   followed (a link named `out` inside the jail is an entry, its target outside is not entered). Every
   test sets it to its fixture directory; a user may set it too. Tests touch only trees under
   `kt_fixture_tmpdir`.
+* *As built (stage 13, S1 S6 S7 S8):* `fv.fm._join` / `_epath` (S1), `_walk` (X, X/.., X/../.. tested
+  with `-ef`, never dirname: a link in the middle fools textual parents), `_jail` (a source; the last
+  component never followed; the jail root refused) / `_jailD` (a target folder, followed), `_into`
+  (rc 1 `itself`, rc 2 `same` for stage 19), `_keep` (S7, a per-panel cache). `KFM_JAIL` unset: no
+  jail; set but not an absolute folder: everything refused. On the Windows runtimes every path is
+  first canonicalized (`_canon`): `\` as `/`, `C:/…` (where `..` is **textual**), `/c/…` and the
+  mount points of `/proc/mounts` (`/`, `/tmp`, `/usr/bin` …) become `/proc/cygdrive/x/…`, where `..`
+  is physical; a POSIX path with the table unreadable is refused. Not covered: Linux bind mounts
+  (the walk follows the mount's namespace) and synthetic inode numbers (FAT, some SMB shares: the
+  jail fails closed, S6 / S7 open). Reason words: outside, jail, jailroot, dots, notdir, deep, path,
+  itself, same, keep.
 * **S9** Job children (`cp`, `mv`, `rm`, `find`, `stat`) read `</dev/null` and are killed on every exit
   path; shell-out children (§7) get the terminal, after `doneVideo`.
 * **S10** Tool messages are read in the C locale (`LC_ALL=C` for the child; the readonly guard form is

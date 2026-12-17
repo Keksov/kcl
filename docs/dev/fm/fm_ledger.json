@@ -3,7 +3,7 @@
   "project": "kcl/fv.fm + bin/kfm - a two-panel file manager (MC / NC style) in bash on the fv.* units",
   "created": "2026-12-15",
   "updated": "2026-12-18",
-  "status": "stages 0-12 done 2026-12-18 (M1, M2); stage 13 in review",
+  "status": "stages 0-13 done 2026-12-18 (M1, M2); stage 14 in progress",
   "plan": "PLAN.md",
   "origin": "fv PLAN D4: after v1 the file manager gets its own plan (on tdirectory.getEntriesInfo); fv v1 released in kbool 0.2.0 (2026-12-14)",
   "decisions": {
@@ -180,7 +180,9 @@
       "name": "fv.fm x physical path checks (jail S8, into-itself S6, join rule, no-follow last component)",
       "lines": 150,
       "core": true,
-      "status": "planned"
+      "status": "committed 2026-12-18 (kcl b456908, kbool 880c824); done 2026-12-18, ci 50173876641 green on 16 rows",
+      "work": "Opus worker; fv.fm.sh +~340 incl. contracts (_join, _epath, _walk X/.. physical, _jailOk, _jail, _jailD, _into itself|same, _keep + _kc per-panel cache, _mnt /proc/mounts once, _canon on the Windows runtimes); test 019_Paths (53 on Windows); 001 allow-list kc; probe: .. after a junction / Cygwin link is physical, C:/ form is TEXTUAL, /proc/cygdrive -ef / on Git-bash",
+      "critic": "round 1: H1 drive form C:/ resolves .. textually -> jail / into fail open; M1 backslash separator; M2 runtime mount points (/tmp, /, /usr/bin) are not physical parents; M3 A:/B: not kept; M4 _keep 5-8 ms per entry; L1 walk order unpinned; L2 synthetic inodes; L3 merge into a link target (stages 18-20); L4 local REPLY / _fold join unpinned. All fixed by _canon + _kc; 91 mutants, survivors explained (W_order no-op on Windows, read-no-kk-reset, R_noreply). Round 2 skipped: every finding pinned by a test"
     },
     {
       "id": "14",
@@ -363,6 +365,8 @@
     "FM-O3 CLOSED 2026-12-17 (stage 11): TCmdLine.GetPalette = 8 8 8 8 8; the history window TFmHist has the gray dialog history mapping",
     "FM-O4 fv.drivers keeps no record of its event mode: after dosShell / showMainScreen an application that ran initEvents any gets plain initEvents back (kfm does not use any); a 3-line mode record in fv.drivers",
     "FM-O5 fvdlg fallback (no less): a file fvdlg refuses (binary, > 1 MiB) exits 255 like Esc; kfm shows no status, the message is only on the main screen (Ctrl+O). Fix: a pre-check in fv.fm._open or a distinct fvdlg status",
-    "FM-O6 test hook keys: 011-017 use F3 / F4 (and others) as hook keys; stages 14+ bind F5-F8: move hook keys to keys nothing binds (F11 / F12) before they clash (stage 14 card)"
+    "FM-O6 test hook keys: 011-017 use F3 / F4 (and others) as hook keys; stages 14+ bind F5-F8: move hook keys to keys nothing binds (F11 / F12) before they clash (stage 14 card)",
+    "FM-N1 (stages 18-20, critic L3 of stage 13): _jailD T alone does not cover a merge into an existing T/d that is a link pointing out, or a write through an existing target link (Q15): each folder a merge walks into and each followed target needs its own _jailD",
+    "FM-N2 (stages 15-17): walk once per folder, not per item; _keep costs ~35 stats per entry (per-panel _kc cache); a selection shares its folder: _jailD once + the dots test per name"
   ]
 }
