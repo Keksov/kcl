@@ -225,7 +225,7 @@ everything it needs, so a script names only the top units it calls.
 | [fv.msgbox](../fv.msgbox/README.md) | `messageBox`, `inputBox` and their `…Rect` forms | `MsgBox` |
 | [fv.dlg](../fv.dlg/README.md) | whiptail- and dialog-compatible dialogs: `fv.dlg.run`, sessions, the command `bin/fvdlg` | — |
 | [fv.serve](../fv.serve/README.md) | the dialog server `bin/fvserve` and its line protocol | — |
-| [fv.fm](../fv.fm/README.md) | in progress: the two-panel file manager `bin/kfm` (Midnight Commander's layout and keys; today a two-panel browser: navigation, sort modes, hidden files, quick search, selection, the mouse) | — |
+| [fv.fm](../fv.fm/README.md) | in progress: the two-panel file manager `bin/kfm` (Midnight Commander's layout and keys; today a two-panel browser: navigation, sort modes, hidden files, quick search, selection, the mouse; the command line, Ctrl+O, F3 / F4 / Shift+F4 through `$PAGER` and `$EDITOR`) | — |
 
 ## From Free Vision to bash
 

@@ -641,6 +641,13 @@ for `intr undef` (fv.video 029, fv.fm 006 on Cygwin): a follow-up for fv.serve.
   name is one argument; `$PAGER` / `$EDITOR` with options are split into words, as git does.
 * No pager: `bin/fvdlg --textbox FILE 0 0` (a separate process: fv.dlg is not loaded into fv.fm). No
   editor: a message. Shift+F4: a new file name, then the editor.
+* As built (stage 12): F3 on a folder (or a link to one) enters it, as MC does; on `..`, a device, a
+  pipe: nothing. The value of `$PAGER` / `$VISUAL` / `$EDITOR` is split at blanks with no quote
+  removal and no `eval` (a value that is itself an executable file is one word); the first word is
+  found by `type -P`. The name is the last word, `./NAME` when it begins with `-` or `+`. fvdlg comes
+  from `$KBOOL_HOME/bin` (run by `$BASH`), else `PATH`, else a message. Shift+F4 is `cmFmNew`; the
+  editor is looked up before the name is asked. Status 0 shows nothing; fvdlg's status never
+  (FM-O5: a file it refuses looks like Esc).
 
 ### 7.5 `cd` on exit
 

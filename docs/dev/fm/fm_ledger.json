@@ -2,8 +2,8 @@
   "schema_version": 1,
   "project": "kcl/fv.fm + bin/kfm - a two-panel file manager (MC / NC style) in bash on the fv.* units",
   "created": "2026-12-15",
-  "updated": "2026-12-17",
-  "status": "stages 0-11 done 2026-12-17 (M1); stage 12 (M2) in progress",
+  "updated": "2026-12-18",
+  "status": "stages 0-12 done 2026-12-18 (M1, M2); stage 13 in review",
   "plan": "PLAN.md",
   "origin": "fv PLAN D4: after v1 the file manager gets its own plan (on tdirectory.getEntriesInfo); fv v1 released in kbool 0.2.0 (2026-12-14)",
   "decisions": {
@@ -54,7 +54,7 @@
   ],
   "milestones": {
     "M1": "browser (stages 1-9); absorbs fv P6's two-panel viewer example if Q11 = a; DONE 2026-12-17 (bin/kfm)",
-    "M2": "shell (stages 10-12)",
+    "M2": "shell (stages 10-12); DONE 2026-12-18 (F3 / F4 / Shift+F4, the command line, Ctrl+O)",
     "M3": "operations (stages 13-20) = v1 feature-complete"
   },
   "stages": [
@@ -171,7 +171,9 @@
       "name": "fv.fm x F3 / F4 / Shift+F4 via $PAGER / $EDITOR, fvdlg --textbox fallback - M2 done",
       "lines": 120,
       "core": false,
-      "status": "planned"
+      "status": "committed 2026-12-17 (kcl 0a8c349, kbool 1350da6); done 2026-12-18, ci 50148934955 green on 16 rows",
+      "work": "Sonnet worker; fv.fm.sh +84 (fv.fm._open view|edit|new, fv.fm._tool word split without eval, _exec 3rd word 0|a, cmFmNew on Shift+F4); README section; test 018_ViewEdit (48); fm_navlib FMN_OPEN (011-017 keep F3/F4 as hook keys); bin/kfm --help rows by the supervisor; decisions: F3 on a folder enters it (MC), ./NAME before - or +, fvdlg from $KBOOL_HOME/bin then PATH via $BASH",
+      "critic": "not core: supervisor review only; mutants 26/28 killed, 2 equivalent (cancel-runs, up-row-runs)"
     },
     {
       "id": "13",
@@ -359,6 +361,8 @@
     "FM-O1 Windows console runtimes without a pty (conhost / WT native console): does a typed Ctrl+C still raise SIGINT with intr undef? VM probe before stage L",
     "FM-O2 fv.serve README claim that Cygwin ptys send SIGINT whatever the settings is contradicted for intr undef: re-probe / reword fv.serve",
     "FM-O3 CLOSED 2026-12-17 (stage 11): TCmdLine.GetPalette = 8 8 8 8 8; the history window TFmHist has the gray dialog history mapping",
-    "FM-O4 fv.drivers keeps no record of its event mode: after dosShell / showMainScreen an application that ran initEvents any gets plain initEvents back (kfm does not use any); a 3-line mode record in fv.drivers"
+    "FM-O4 fv.drivers keeps no record of its event mode: after dosShell / showMainScreen an application that ran initEvents any gets plain initEvents back (kfm does not use any); a 3-line mode record in fv.drivers",
+    "FM-O5 fvdlg fallback (no less): a file fvdlg refuses (binary, > 1 MiB) exits 255 like Esc; kfm shows no status, the message is only on the main screen (Ctrl+O). Fix: a pre-check in fv.fm._open or a distinct fvdlg status",
+    "FM-O6 test hook keys: 011-017 use F3 / F4 (and others) as hook keys; stages 14+ bind F5-F8: move hook keys to keys nothing binds (F11 / F12) before they clash (stage 14 card)"
   ]
 }
