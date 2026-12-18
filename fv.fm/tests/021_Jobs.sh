@@ -844,6 +844,10 @@ TICK='if [[ -s $R/t.pid && -n ${__FV_FM_JR[wfd]} ]]; then fv.fm._jwdoff; fi'
 t_go
 TICK=''
 t_gone "$R/t.pid" "$R/o.pid"; g=$?
+# the watchdog removes the folder after its whole kill (the grace sweeps):
+# up to 15 s (wall clock) for that on a loaded runner
+e=$(( ${EPOCHREALTIME//[!0123456789]/} + 15000000 ))
+while [[ -e $S ]] && (( ${EPOCHREALTIME//[!0123456789]/} < e )); do sleep 0.05; done
 t_clear; nz=$REPLY
 t_pid "$R/o.pid"; op=$REPLY
 if (( MK )); then
