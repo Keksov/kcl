@@ -24,8 +24,8 @@ TMP=$FVW_TMP
 A=$TMP/a
 fmt_tree "$A" d:sub f:one f:three f:two >/dev/null
 DIRS=("$A" "$A")
-HK[kbF3]='dump "$TMP/d.1"; printf "%s\0%s\0" "$__FV_FM_QN" "$__FV_FM_QP" > "$TMP/q.1"'
-HK[kbF4]='dump "$TMP/d.2"'
+HK[kbF12]='dump "$TMP/d.1"; printf "%s\0%s\0" "$__FV_FM_QN" "$__FV_FM_QP" > "$TMP/q.1"'
+HK[kbShiftF11]='dump "$TMP/d.2"'
 
 ALTL=$'\e[?1049l' ALTH=$'\e[?1049h'
 # (the view sends with ESC[?1049l the mouse off and the cursor shown: VIEW; headless the
@@ -44,7 +44,7 @@ run() {
 
 kt_test_section "015: Ctrl+O, the main-screen view"
 
-run down down ins f3 ctrl:O down f4 f10
+run down down ins f12 ctrl:O down sf11 f10
 getd "$TMP/d.1"; d1=("${DUMP[@]}")
 getd "$TMP/d.2"; d2=("${DUMP[@]}")
 fr=$FM_FRAMES
@@ -65,7 +65,7 @@ if grid "$whole"; then g1=$REPLY; else g1="ERR $VT_ERR"; fi
 if grid "$tail"; then g2=$REPLY; else g2="ERR $VT_ERR"; fi
 if [[ $g1 != ERR* && $g1 == "$g2" ]]; then kt_test_pass ok; else kt_test_fail "whole [${g1:0:120}] tail [${g2:0:120}]"; fi
 
-run ctrl:s raw:t ctrl:O raw:w f3 f10
+run ctrl:s raw:t ctrl:O raw:w f12 f10
 getd "$TMP/d.1"
 q=()
 mapfile -d '' -t q < "$TMP/q.1" 2>/dev/null || :

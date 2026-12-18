@@ -34,7 +34,6 @@
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_testlib.sh"
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_navlib.sh"
 fm_init "$(basename "$0" .sh)" "$@"
-FMN_OPEN=1   # (F3 / F4 / Shift+F4 are the thing under test here)
 fmn_init
 
 # FM_FIRSTFAIL=1 in the environment: the first failed test ends the file (rc 1) - mutants.sh
@@ -77,9 +76,9 @@ RUNENV=("${BASE[@]}")
 # every run: KBOOL_HOME is the fake root (a stray fvdlg would be the fake, never the real one)
 POST='KBOOL_HOME=$FR'
 
-# the F2 hook: the state at that point (the model's dump, the frames so far)
+# the F11 hook: the state at that point (the model's dump, the frames so far)
 snap() { SN=$(( ${SN:-0} + 1 )); dump "$TMP/d.$SN"; cp -- "$TMP/fm.out" "$TMP/f.$SN"; }
-HK[kbF2]=snap
+HK[kbF11]=snap
 typ() { local i; for (( i = 0; i < ${#1}; i++ )); do KEYS+=("raw:${1:i:1}"); done; }
 
 # envset VAR=V... — a run's environment: BASE and these
@@ -118,56 +117,56 @@ fcp() { local x; IFS= read -r -d '' x < "$2"; printf '%s' "$x" > "$3"; }
 
 kt_test_section "018: F3 runs the pager"
 envset "PAGER=$BIN/fakepager"
-rl down down down f3 f2
+rl down down down f3 f11
 wr fakepager "$S" a.txt
 chklog "F3 on a.txt: PAGER (an absolute path) once, in the panel's folder, the name one argument"
 at 1
 mini0
 ok "no program status shown after 0 (the mini status shows the focused name)" '[ "$REPLY" = a.txt ]'
 envset "PAGER=fakepager -R"
-rl down down down f3 f2
+rl down down down f3 f11
 wr fakepager "$S" -R a.txt
 chklog "PAGER='fakepager -R' (a name on PATH): split into words, the file last"
 envset "PAGER=fakepager   -R   --long=1"
-rl down down down down f3 f2
+rl down down down down f3 f11
 wr fakepager "$S" -R --long=1 b.txt
 chklog "runs of blanks are one separator; b.txt"
 envset "PAGER=$BINSP/fakepager"
-rl down down down f3 f2
+rl down down down f3 f11
 wr fakepager "$S" a.txt
 chklog "a PAGER that is one executable file with a blank in its path: one word"
 envset
-rl down down down f3 f2
+rl down down down f3 f11
 wr less "$S" a.txt
 chklog "PAGER empty: the default \`less\` (a fake on PATH)"
 envset "PAGER=$BIN/fakepager" FAKE_RC=3
-rl down down down f3 f2
+rl down down down f3 f11
 at 1
 st0
 ok "status 3: 'Exit status 3' in the left mini status" '[[ $REPLY == *"Exit status 3"* ]]'
 envset "PAGER=$BIN/fakepager"
-rl tab down down down f3 f2
+rl tab down down down f3 f11
 wr fakepager "$S" a.txt
 chklog "on the right panel (Tab): that panel's folder"
 DIRS=("$S" "$S/sub")
 fmt_tree "$S/sub" f:in.txt >/dev/null
-rl tab down f3 f2
+rl tab down f3 f11
 wr fakepager "$S/sub" in.txt
 chklog "the right panel on another folder: its own folder and file"
 DIRS=("$S" "$S")
 
 kt_test_section "018: F3 on '..', a folder, a dead link"
-rl f3 f2
+rl f3 f11
 chklog "F3 on '..': nothing run"
 at 1
 ok "… the panel stays" '[ "${DUMP[0]}" = "$S" ]'
-rl down f3 f2
+rl down f3 f11
 chklog "F3 on a folder ('sp ace'): nothing run"
 at 1
 ok "… the folder is entered (MC)" '[ "${DUMP[0]}" = "$S/sp ace" ]'
 INJ[b.txt]='l 2'
 SNAP=$TMP/snap
-rl down down down down f3 enter f2
+rl down down down down f3 enter f11
 SNAP=''
 INJ=()
 chklog "F3 on a link to nothing: nothing run"
@@ -175,11 +174,11 @@ boxtext 1
 ok "… a message box says so" '[[ $REPLY == *Cannotopenb.txt*pointstonothing* ]]'
 envset "PAGER=$BIN/fakepager" "VISUAL=$BIN/fakevisual"
 INJ[b.txt]='o -'
-rl down down down down f3 f4 f2
+rl down down down down f3 f4 f11
 INJ=()
 chklog "F3 and F4 on a device / pipe / socket (kind o): nothing run"
 INJ[b.txt]='l 1'
-rl down f4 f2   # (a link to a folder sorts among the folders: b.txt is row 1)
+rl down f4 f11   # (a link to a folder sorts among the folders: b.txt is row 1)
 INJ=()
 chklog "F4 on a link to a folder: nothing run"
 
@@ -210,41 +209,41 @@ ok "… the editor made nothing new (its argument was the file)" '[ "$REPLY" = "
 for i in "${!SORTED[@]}"; do if [[ ${SORTED[i]} == -x.txt ]]; then X=$(( i + 1 )); fi; done
 KEYS=(); for (( i = 0; i < X; i++ )); do KEYS+=(down); done
 envset PAGER=nosuchpager9
-rl "${KEYS[@]}" f3 f2
+rl "${KEYS[@]}" f3 f11
 wr fvdlg "$O" --textbox ./-x.txt 0 0
 chklog "no pager: fvdlg --textbox ./-x.txt 0 0 (a leading '-' is not an option)"
 DIRS=("$S" "$S")
 
 kt_test_section "018: F4 runs the editor"
 envset "VISUAL=$BIN/fakevisual" "EDITOR=$BIN/fakeeditor"
-rl down down down f4 f2
+rl down down down f4 f11
 wr fakevisual "$S" a.txt
 chklog "VISUAL before EDITOR"
 envset "EDITOR=$BIN/fakeeditor"
-rl down down down f4 f2
+rl down down down f4 f11
 wr fakeeditor "$S" a.txt
 chklog "VISUAL empty: EDITOR"
 envset "EDITOR=fakeeditor -w"
-rl down down down f4 f2
+rl down down down f4 f11
 wr fakeeditor "$S" -w a.txt
 chklog "EDITOR with an option: split"
 envset
-rl down down down f4 f2
+rl down down down f4 f11
 wr vi "$S" a.txt
 chklog "neither set: the default \`vi\`"
 envset "VISUAL=$BIN/fakevisual"
-rl f4 down f4 f2
+rl f4 down f4 f11
 chklog "F4 on '..' and on a folder: nothing run"
 at 1
 ok "… the folder was not entered" '[ "${DUMP[0]}" = "$S" ]'
 envset "VISUAL=$BIN/fakevisual" FAKE_RC=2
-rl down down down f4 f2
+rl down down down f4 f11
 at 1
 st0
 ok "status 2: 'Exit status 2'" '[[ $REPLY == *"Exit status 2"* ]]'
 envset "VISUAL=nosuchedit9"
 SNAP=$TMP/snap
-rl down down down f4 enter f2
+rl down down down f4 enter f11
 SNAP=''
 boxtext 1
 chklog "F4 with a VISUAL that is not found: nothing run"
@@ -252,7 +251,7 @@ ok "… a message box names it" '[[ $REPLY == *Cannotedit*nosuchedit9*wasnotfoun
 envset PATH=
 POST='KBOOL_HOME=$FR; cp() { fcp "$@"; }'
 SNAP=$TMP/snap
-rl down down down f4 enter f2
+rl down down down f4 enter f11
 SNAP='' POST='KBOOL_HOME=$FR'
 boxtext 1
 chklog "PATH='', no editor set (vi not found): nothing run"
@@ -262,7 +261,7 @@ kt_test_section "018: Shift+F4, both panels read again, the focus and the marks 
 fmt_tree "$S3" f:old.txt f:z.txt >/dev/null
 DIRS=("$S3" "$S3")
 envset "VISUAL=$BIN/fakevisual"
-KEYS=(down ins "$K_SF4"); typ 'made.txt'; KEYS+=(enter f2)
+KEYS=(down ins "$K_SF4"); typ 'made.txt'; KEYS+=(enter f11)
 rl "${KEYS[@]}"
 wr fakevisual "$S3" made.txt
 chklog "Shift+F4, 'made.txt', Enter: the editor on that name in the panel's folder"
@@ -271,7 +270,7 @@ lnames; l=$REPLY; rnames; r=$REPLY
 ok "the file it made shows in both panels" '[[ $l == *"|made.txt|"* && $r == *"|made.txt|"* ]]'
 ok "old.txt stays marked, the focus stays on z.txt" '[ "${DUMP[8]}" = old.txt ] && [ "${DUMP[18]}" = z.txt ]'
 rm -f -- "$S3/made.txt"
-KEYS=("$K_SF4"); typ 'new file.txt'; KEYS+=(enter f2)
+KEYS=("$K_SF4"); typ 'new file.txt'; KEYS+=(enter f11)
 rl "${KEYS[@]}"
 wr fakevisual "$S3" 'new file.txt'
 chklog "a name with a space: one argument"
@@ -279,24 +278,24 @@ at 1
 lnames
 ok "… made, shown" '[[ $REPLY == *"|new file.txt|"* ]]'
 rm -f -- "$S3/new file.txt"
-KEYS=("$K_SF4"); typ '-n.txt'; KEYS+=(enter f2)
+KEYS=("$K_SF4"); typ '-n.txt'; KEYS+=(enter f11)
 rl "${KEYS[@]}"
 wr fakevisual "$S3" ./-n.txt
 chklog "a leading '-': ./-n.txt"
 rm -f -- "$S3/-n.txt"
 U=$'\xc3\xbcn\xc3\xaf.txt'
-KEYS=("$K_SF4"); typ "$U"; KEYS+=(enter f2)
+KEYS=("$K_SF4"); typ "$U"; KEYS+=(enter f11)
 rl "${KEYS[@]}"
 wr fakevisual "$S3" "$U"
 chklog "a UTF-8 name"
 rm -f -- "$S3/$U"
-rl "$K_SF4" enter f2
+rl "$K_SF4" enter f11
 chklog "an empty name: nothing run"
-KEYS=("$K_SF4"); typ 'x.txt'; KEYS+=("$K_ESC" f2)
+KEYS=("$K_SF4"); typ 'x.txt'; KEYS+=("$K_ESC" f11)
 rl "${KEYS[@]}"
 chklog "Esc: nothing run"
 for n in . .. dir/ a/..; do
-    KEYS=("$K_SF4"); typ "$n"; KEYS+=(enter f2)
+    KEYS=("$K_SF4"); typ "$n"; KEYS+=(enter f11)
     rl "${KEYS[@]}"
     chklog "the name [$n]: nothing run"
 done
@@ -304,7 +303,7 @@ count "$S3"
 ok "nothing was made (old.txt, z.txt)" '[ "$REPLY" = 2 ]'
 envset "VISUAL=nosuchedit9"
 SNAP=$TMP/snap
-rl "$K_SF4" enter f2
+rl "$K_SF4" enter f11
 SNAP=''
 boxtext 1
 chklog "no editor: nothing run"
@@ -315,18 +314,18 @@ DIRS=("$S" "$S")
 
 kt_test_section "018: no pager: fvdlg --textbox"
 envset PAGER=nosuchpager9
-rl down down down f3 f2
+rl down down down f3 f11
 wr fvdlg "$S" --textbox a.txt 0 0
 chklog "PAGER not found: \$KBOOL_HOME/bin/fvdlg --textbox a.txt 0 0 in the panel's folder"
 at 1
 mini0
 ok "no status shown for it" '[ "$REPLY" = a.txt ]'
 envset "PAGER=$TMP/no/such/pager -R"
-rl down down down f3 f2
+rl down down down f3 f11
 wr fvdlg "$S" --textbox a.txt 0 0
 chklog "PAGER a path that is not a file: not run, fvdlg instead"
 envset PAGER=nosuchpager9 FAKE_RC=255
-rl down down down f3 f2
+rl down down down f3 f11
 wr fvdlg "$S" --textbox a.txt 0 0
 chklog "… status 255 (Esc): no status shown either"
 at 1
@@ -334,14 +333,14 @@ mini0
 ok "… the mini status shows the focused name" '[ "$REPLY" = a.txt ]'
 envset PAGER=nosuchpager9 "PATH=$BIN2:$PATH"
 POST='unset KBOOL_HOME'
-rl down down down f3 f2
+rl down down down f3 f11
 wr fvdlg "$S" --textbox a.txt 0 0
 chklog "no KBOOL_HOME: fvdlg found on PATH"
 envset PAGER=nosuchpager9
 HK[kbF3]='PATH='   # (the listing needs its tools: PATH goes at the key)
 POST='unset KBOOL_HOME; cp() { fcp "$@"; }'
 SNAP=$TMP/snap
-rl down down down f3 enter f2
+rl down down down f3 enter f11
 SNAP=''
 boxtext 1
 chklog "no pager, no fvdlg (PATH=''): nothing run"
@@ -352,13 +351,13 @@ ok "the real bin/fvdlg is where \$KBOOL_HOME/bin points in this tree" '[ -f "$FM
 
 kt_test_section "018: the key bar"
 envset "PAGER=$BIN/fakepager" "VISUAL=$BIN/fakevisual"
-rl down down down f2
+rl down down down f11
 at 1
 ok "the key bar shows 3View and 4Edit" '[[ ${FM_ROW[23]} == *3View* && ${FM_ROW[23]} == *4Edit* ]]'
 v=${FM_ROW[23]%%3View*} e=${FM_ROW[23]%%4Edit*}
-rl down down down "click:$(( ${#v} + 2 )):24" f2
+rl down down down "click:$(( ${#v} + 2 )):24" f11
 wr fakepager "$S" a.txt
 chklog "a click on '3View': the pager, as F3"
-rl down down down "click:$(( ${#e} + 2 )):24" f2
+rl down down down "click:$(( ${#e} + 2 )):24" f11
 wr fakevisual "$S" a.txt
 chklog "a click on '4Edit': the editor, as F4"

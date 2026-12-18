@@ -20,7 +20,8 @@ kk.unit fv.fm || return $__kk_unit_rc
 # 6RenMov 7Mkdir 8Delete 9PullDn 10Quit`; F1-F9 post the commands cmFmHelp
 # cmFmUserMenu cmFmView cmFmEdit cmFmCopy cmFmRenMov cmFmMkdir cmFmDelete
 # cmMenu (cmFmView and cmFmEdit are handled since stage 12: fv.fm._open; so is
-# Shift+F4, a key-only binding of cmFmNew; the rest nothing handles yet); F10
+# Shift+F4, a key-only binding of cmFmNew, and cmFmMkdir and cmFmDelete since
+# stage 14: fv.fm._mkdir, fv.fm._delete; the rest nothing handles yet); F10
 # and Alt+X post cmQuit).
 #
 # The panels (X9): the left one shows DIR1 (default $PWD), the right one
@@ -372,11 +373,13 @@ fv.fm._appEvent() {
     fi
     if ! [ "$FV_EV_WHAT" = evNothing ]; then fv.app._appEvent "$1"; fi
     if [ "$FV_EV_WHAT" = evCommand ]; then
-        # (stage 12: the key bar's commands the status line made of F3 / F4 / Shift+F4, or a click on it)
+        # (stage 12: the key bar's commands the status line made of F3 / F4 / Shift+F4, stage 14: F7 / F8; or a click on it)
         case ${FV_EV_COMMAND-} in
             cmFmView) fv.fm._open view; fv.views.clearEvent "$1" ;;
             cmFmEdit) fv.fm._open edit; fv.views.clearEvent "$1" ;;
             cmFmNew) fv.fm._open new; fv.views.clearEvent "$1" ;;
+            cmFmMkdir) fv.fm._mkdir; fv.views.clearEvent "$1" ;;
+            cmFmDelete) fv.fm._delete; fv.views.clearEvent "$1" ;;
         esac
     fi
     fv.fm._clShow
@@ -2423,6 +2426,252 @@ fv.fm._open() {
     else fv.fm._msg '%s' 'Cannot view: no pager ($PAGER, less) and no fvdlg found'; return 0; fi
     printf -v __fvm_c '%q ' "${__fvm_tw[@]}" --textbox "$__fvm_a" 0 0
     fv.fm._exec "$__fvm_an" "$__fvm_c" a
+}
+
+# ---- F7 mkdir and F8 delete's questions (stage 14, PLAN §6.1, §6.2, §6.9, X10) ------------
+# F7 (cmFmMkdir): an input box `Create a new folder`, EMPTY at the start (MC's
+# is too: Enter on it does nothing; a default name would make Enter Enter
+# a folder nobody asked for). Empty, Cancel, Esc: nothing. The name is a name
+# in the active panel's folder (fv.fm._join; a `\` is a `/` on the Windows
+# runtimes), or an absolute path (`/…`; C:/…, C:\…, //host/… there) as it is;
+# no `~` expansion (S1: a path is text). fv.fm._mkd makes it — see there —
+# and the panels are read again (§6.9: the focus and the marks kept), the
+# active one focusing the new folder: the first component of the name when it
+# lies in this panel's folder (`a` for `a/b/c`), else the panel stays as it
+# was. A folder that exists is an error box (MC's: Cannot create directory …
+# File exists), not a focus change. F8 (cmFmDelete): fv.fm._targets, then
+# fv.fm._confirm; the delete itself comes with stage 17 (job runner): on Yes
+# kfm says so and deletes nothing
+
+# fv.fm._nm TEXT W — REPLY = TEXT safe to show in a box: fv.fm._cut's
+# clusters (a control character, an invalid sequence, a format character each
+# `?`), cut to W cells with `…` at the end of a cut one, trailing blanks
+# dropped. RESULT is fv.video.strWidth's
+fv.fm._nm() {
+    local __fvm_t
+    fv.fm._cut "$1" 1000
+    __fvm_t=${REPLY#*/} __fvm_t=${__fvm_t%"${__fvm_t##*[! ]}"}
+    fv.video.strWidth "$__fvm_t" || RESULT=${#__fvm_t}
+    if (( RESULT > $2 )); then
+        fv.fm._cut "$1" "$(( $2 - 1 ))"
+        __fvm_t=${REPLY#*/} __fvm_t=${__fvm_t%"${__fvm_t##*[! ]}"}…
+    fi
+    REPLY=$__fvm_t
+}
+
+# fv.fm._mkd N NAME — F7's work, no dialog: NAME made in panel N's folder
+# (`mkdir -p --`, so `a/b/c` makes the chain). rc 0, REPLY = the path made
+# (fv.fm._abs's form). rc 1, REPLY = why not, a sentence for a message box,
+# nothing made: a name with a `.` or `..` component; the path exists (a
+# folder: "it already exists"; anything else there: "a file of that name
+# already exists"); the deepest folder of the path that exists is not inside
+# the jail (S8: fv.fm._jailD on it, the last component never made through a
+# link out; KFM_JAIL unset: allowed); or mkdir failed — its message, in the C
+# locale (S10: `env LC_ALL=C` for the child, whatever LC_ALL is here), last
+# `: ` part only, sanitized (fv.fm._nm). The one fork of F7: stdin /dev/null
+# (S9), stderr captured
+fv.fm._mkd() {
+    local __fvm_n=$2 __fvm_p __fvm_x __fvm_y __fvm_e __fvm_r=0
+    if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __fvm_n=${__fvm_n//\\//}; fi
+    if [[ -z $__fvm_n ]]; then REPLY='the name is empty'; return 1; fi
+    __fvm_p=/$__fvm_n/
+    if [[ $__fvm_p == */./* || $__fvm_p == */../* ]]; then REPLY='a name with "." or ".." in it is refused'; return 1; fi
+    if [[ $__fvm_n == /* || ( ( $OSTYPE == cygwin* || $OSTYPE == msys* ) && ( $__fvm_n == [A-Za-z]: || $__fvm_n == [A-Za-z]:/* ) ) ]]; then __fvm_p=$__fvm_n
+    else fv.fm._join "${__FV_FM_D[$1]-}" "$__fvm_n"; __fvm_p=$REPLY; fi
+    fv.fm._abs "$__fvm_p"
+    __fvm_p=$REPLY
+    if [[ -d $__fvm_p ]]; then REPLY='it already exists'; return 1; fi
+    if [[ -e $__fvm_p || -L $__fvm_p ]]; then REPLY='a file of that name already exists'; return 1; fi
+    # (the deepest folder that exists: where mkdir -p starts writing)
+    __fvm_x=$__fvm_p
+    while ! [[ -d $__fvm_x ]]; do
+        __fvm_y=${__fvm_x%/*}
+        if [ "$__fvm_y" = "$__fvm_x" ]; then __fvm_x=''; break; fi
+        __fvm_x=${__fvm_y:-/}
+        if [[ $__fvm_x == [A-Za-z]: ]]; then __fvm_x+=/; fi
+    done
+    if [[ -z $__fvm_x ]]; then REPLY='no folder to make it in'; return 1; fi
+    if ! fv.fm._jailD "$__fvm_x"; then
+        case $REPLY in
+            outside) REPLY='it is outside the jail (KFM_JAIL)' ;;
+            jail) REPLY='KFM_JAIL is not an absolute path of a folder' ;;
+            *) REPLY="the jail check refused it ($REPLY)" ;;
+        esac
+        return 1
+    fi
+    __fvm_e=$(exec env LC_ALL=C mkdir -p -- "$__fvm_p" 2>&1 </dev/null) || __fvm_r=$?
+    if (( __fvm_r )) || ! [[ -d $__fvm_p ]]; then
+        __fvm_e=${__fvm_e%%$'\n'*} __fvm_e=${__fvm_e##*: }
+        fv.fm._nm "${__fvm_e:-mkdir failed, status $__fvm_r}" 50
+        return 1
+    fi
+    REPLY=$__fvm_p
+}
+
+# fv.fm._mkdir — F7 in the active panel (see above)
+fv.fm._mkdir() {
+    local __fvm_an __fvm_p __fvm_d __fvm_w __fvm_f='' fmmk_name=''
+    fv.fm._act
+    if [[ -z $__fvm_an ]]; then return 0; fi
+    fv.msgbox.inputBox 'Create a new folder' '~F~older name' fmmk_name 255 || return 0
+    if ! [ "$RESULT" = cmOK ] || [[ -z $fmmk_name ]]; then return 0; fi
+    if ! fv.fm._mkd "$__fvm_an" "$fmmk_name"; then
+        __fvm_w=$REPLY
+        fv.fm._nm "$fmmk_name" 40
+        fv.fm._msg 'Cannot create folder %s: %s' "$REPLY" "$__fvm_w"
+        return 0
+    fi
+    __fvm_p=$REPLY __fvm_d=${__FV_FM_D[$__fvm_an]%/}/
+    if [[ $__fvm_p == "$__fvm_d"?* ]]; then __fvm_f=${__fvm_p#"$__fvm_d"} __fvm_f=${__fvm_f%%/*}; fi
+    fv.fm._reread 0
+    fv.fm._reread 1
+    if [[ -n $__fvm_f ]]; then fv.fm._focus "$__fvm_an" "$__fvm_f" || :; fi
+}
+
+# fv.fm._targets N ARR — F8's targets (stage 17's too): ARR, an indexed array
+# of the caller's (by name), = the entries of panel N to delete, as indexes
+# into the five arrays (what _ord holds), in display order: the marked rows,
+# or the focused row when none is marked, without the entries S7 keeps
+# (fv.fm._keep: `..` — never a target, not counted —, the panel's own folder
+# and its parents, a root). REPLY = how many S7 left out (`..` not counted).
+# rc 1: ARR is empty. The jail (S8) is the engine's: fv.fm._jail per target
+fv.fm._targets() {
+    local -n __fvm_tl=$2 __fvm_or=__FMFV_${1}_ord __fvm_mk=__FMFV_${1}_mk
+    local __fvm_k __fvm_e __fvm_x=0
+    local -a __fvm_c=()
+    fv.fm._pull "$1"
+    __fvm_tl=()
+    for __fvm_k in "${!__fvm_mk[@]}"; do
+        if [ "${__fvm_mk[__fvm_k]}" = 1 ] && [[ -n ${__fvm_or[__fvm_k]-} ]]; then __fvm_c+=("${__fvm_or[__fvm_k]}"); fi
+    done
+    if (( ! ${#__fvm_c[@]} )) && [[ -n ${__fvm_or[${__FV_FM_FOC[$1]:-0}]-} ]]; then __fvm_c=("${__fvm_or[${__FV_FM_FOC[$1]:-0}]}"); fi
+    for __fvm_e in ${__fvm_c[@]+"${__fvm_c[@]}"}; do
+        if fv.fm._isUp "$1" "$__fvm_e"; then continue; fi
+        if fv.fm._keep "$1" "$__fvm_e"; then __fvm_x=$(( __fvm_x + 1 )); else __fvm_tl+=("$__fvm_e"); fi
+    done
+    REPLY=$__fvm_x
+    (( ${#__fvm_tl[@]} ))
+}
+
+# fv.fm._full N E — rc 0 when entry E of panel N is a real folder (kind d: a
+# link to one is removed as a link, S2) that holds anything, a dot name too,
+# or cannot be listed (not empty as far as anyone knows); rc 1 otherwise.
+# The folder's own glob, no fork; dotglob / nullglob / failglob set for the
+# glob and put back as they were (`local -` keeps set options only, not shopt)
+fv.fm._full() {
+    local -n __fvm_kd=__FMFV_${1}_kind
+    local __fvm_f __fvm_s='' __fvm_r=1
+    if ! [ "${__fvm_kd[$2]-}" = d ]; then return 1; fi
+    fv.fm._epath "$1" "$2" || return 0
+    if [[ -L $REPLY ]]; then return 1; fi
+    if [[ -n ${GLOBIGNORE-} ]] || ! [[ -d $REPLY && -r $REPLY && -x $REPLY ]]; then return 0; fi   # (GLOBIGNORE would hide names: not known to be empty)
+    if shopt -q dotglob; then __fvm_s+=d; fi
+    if shopt -q nullglob; then __fvm_s+=n; fi
+    if shopt -q failglob; then __fvm_s+=f; fi
+    shopt -s dotglob nullglob
+    shopt -u failglob
+    for __fvm_f in "$REPLY"/*; do __fvm_r=0; break; done
+    if ! [[ $__fvm_s == *d* ]]; then shopt -u dotglob; fi
+    if ! [[ $__fvm_s == *n* ]]; then shopt -u nullglob; fi
+    if [[ $__fvm_s == *f* ]]; then shopt -s failglob; fi
+    return "$__fvm_r"
+}
+
+# fv.fm._ask TITLE TEXT — a Yes / No box for a question that destroys, over
+# the middle of the desktop (64 wide, 9 high, the whole desktop where it is
+# narrower: fv.fm._msg's frame), TEXT shown as it is (a caller passes names
+# through fv.fm._nm). No is the default and has the focus: Enter is No (a
+# permanent delete, Q10, is not one key away; MC's own default is not
+# checked). Y and N answer; Esc, and the end of the keys, are
+# a third answer. rc 0 Yes, 1 No, 2 Esc or no box
+fv.fm._ask() {
+    local -n __fvm_g=${FV_DESKTOP-}_data
+    local __fvm_w=${__fvm_g[SizeX]:-0} __fvm_x __fvm_y=$(( (${__fvm_g[SizeY]:-0} - 9) / 2 )) __fvm_d __fvm_r=2
+    if (( __fvm_w > 64 )); then __fvm_w=64; fi
+    __fvm_x=$(( (${__fvm_g[SizeX]:-0} - __fvm_w) / 2 ))
+    if (( __fvm_y < 0 )); then __fvm_y=0; fi
+    fv.views._newReserved "$FV_DESKTOP" fmask TDialog "$__fvm_x" "$__fvm_y" "$(( __fvm_x + __fvm_w ))" "$(( __fvm_y + 9 ))" "$1" || return 2
+    __fvm_d=$RESULT
+    fv.views._newReserved "$__fvm_d" text TStaticText 3 2 "$(( __fvm_w - 2 ))" 6 "$2" || :
+    fv.views.insert "$__fvm_d" "$RESULT" || :
+    __fvm_x=$(( (__fvm_w - 22) / 2 ))
+    fv.views._newReserved "$__fvm_d" yes TButton "$__fvm_x" 6 "$(( __fvm_x + 10 ))" 8 '~Y~es' cmYes 0 || :
+    fv.views.insert "$__fvm_d" "$RESULT" || :
+    fv.views._newReserved "$__fvm_d" no TButton "$(( __fvm_x + 12 ))" 6 "$(( __fvm_x + 22 ))" 8 '~N~o' cmNo "$FV_BF_DEFAULT" || :
+    fv.views.insert "$__fvm_d" "$RESULT" || :
+    fv.views.selectNext "$__fvm_d" 0 || :
+    fv.views.selectNext "$__fvm_d" 0 || :
+    fv.views.execView "$FV_DESKTOP" "$__fvm_d" || :
+    case ${RESULT-} in cmYes) __fvm_r=0 ;; cmNo) __fvm_r=1 ;; esac
+    if [[ -n ${__FV_VW_LIVE[$__fvm_d]-} ]]; then "$__fvm_d.delete" || :; fi
+    return "$__fvm_r"
+}
+
+# fv.fm._confirm N ARR — F8's questions over ARR (fv.fm._targets' list of
+# panel N; no engine yet, stage 17 calls this). 1. one target: `Delete NAME?`
+# (the name through fv.fm._nm); several: counts, `Delete 3 files and 2
+# folders?` (a real folder is a folder; a link, a file or anything else is a
+# file: a link to a folder is removed as a link) — a Yes / No box (fv.fm._ask,
+# No the default). 2. (X10, MC) for each target that is a non-empty real
+# folder (fv.fm._full: a link is never one) another box, `Folder NAME is not
+# empty. Delete it with everything in it?`: Yes keeps it in the list, No
+# takes it out of ARR (that folder is skipped, the others go on), Esc ends
+# the whole question. rc 0: ARR is what to delete (at least one entry), REPLY
+# = the folders skipped; rc 1: nothing to delete — No or Esc on the first
+# box, Esc on a second, or every target skipped. Nothing is deleted here and
+# ARR holds indexes only (as fv.fm._targets)
+fv.fm._confirm() {
+    local -n __fvm_cl=$2 __fvm_nm=__FMFV_${1}_name __fvm_kd=__FMFV_${1}_kind
+    local __fvm_e __fvm_f=0 __fvm_d=0 __fvm_t __fvm_a __fvm_s=0
+    local -a __fvm_k=()
+    REPLY=0
+    for __fvm_e in ${__fvm_cl[@]+"${__fvm_cl[@]}"}; do
+        if [ "${__fvm_kd[__fvm_e]-}" = d ]; then __fvm_d=$(( __fvm_d + 1 )); else __fvm_f=$(( __fvm_f + 1 )); fi
+    done
+    if (( __fvm_f + __fvm_d == 0 )); then return 1; fi
+    if (( __fvm_f + __fvm_d == 1 )); then
+        fv.fm._nm "${__fvm_nm[${__fvm_cl[0]}]}" 48
+        __fvm_t="Delete $REPLY?"
+    else
+        __fvm_t=''
+        if (( __fvm_f )); then __fvm_t="$__fvm_f file"; if (( __fvm_f > 1 )); then __fvm_t+=s; fi; fi
+        if (( __fvm_d )); then
+            if (( __fvm_f )); then __fvm_t+=' and '; fi
+            __fvm_t+="$__fvm_d folder"; if (( __fvm_d > 1 )); then __fvm_t+=s; fi
+        fi
+        __fvm_t="Delete $__fvm_t?"
+    fi
+    fv.fm._ask Delete "$__fvm_t" || return 1
+    for __fvm_e in "${__fvm_cl[@]}"; do
+        if fv.fm._full "$1" "$__fvm_e"; then
+            fv.fm._nm "${__fvm_nm[__fvm_e]}" 40
+            __fvm_a=0
+            fv.fm._ask Delete "Folder $REPLY is not empty. Delete it with everything in it?" || __fvm_a=$?
+            if (( __fvm_a == 2 )); then REPLY=0; return 1; fi
+            if (( __fvm_a )); then __fvm_s=$(( __fvm_s + 1 )); continue; fi
+        fi
+        __fvm_k+=("$__fvm_e")
+    done
+    __fvm_cl=(${__fvm_k[@]+"${__fvm_k[@]}"})
+    REPLY=$__fvm_s
+    (( ${#__fvm_cl[@]} ))
+}
+
+# fv.fm._delete — F8 in the active panel: fv.fm._targets, then
+# fv.fm._confirm; on Yes a message box that delete is not built yet (stage
+# 17) and nothing is deleted. No target (`..`): nothing, silently; targets
+# that S7 keeps and none other: a message box saying so
+fv.fm._delete() {
+    local __fvm_an
+    local -a __fvm_tg=()
+    fv.fm._act
+    if [[ -z $__fvm_an ]]; then return 0; fi
+    if ! fv.fm._targets "$__fvm_an" __fvm_tg; then
+        if (( REPLY )); then fv.fm._msg '%s' 'Cannot delete: a folder that holds this panel, or a root'; fi
+        return 0
+    fi
+    fv.fm._confirm "$__fvm_an" __fvm_tg || return 0
+    fv.fm._msg '%s' 'Delete is not built yet: nothing was deleted'
 }
 
 # fv.fm._cdw N TEXT — rc 0 when TEXT (blanks around it ignored) is a lone

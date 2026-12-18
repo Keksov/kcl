@@ -6,9 +6,10 @@
 # fm_init loaded).
 #
 #   HK[KEY]     code eval'd in the running kfm's application each time the key
-#               KEY (kbF2 … kbF8: posts a command nothing handles) is
+#               KEY (a key nothing in PLAN §8.1 binds, now or later: kbF11, kbF12,
+#               kbShiftF11, kbShiftF12; fm_keys f11 f12 sf11 sf12) is
 #               taken, before the application sees it; a hook that must run
-#               once clears itself (HK[kbF2]=''). The code runs in fm_run's
+#               once clears itself (HK[kbF11]=''). The code runs in fm_run's
 #               subshell: results come back through files
 #   dump FILE   (a hook's tool) the model's state into FILE, NUL-separated:
 #               D0 D1 FOC0 FOC1 TOP0 TOP1 MK0 MK1 MA0 MA1 SORT0 SORT1 REV0
@@ -31,17 +32,12 @@
 #   ttl0 / ttl1 REPLY = the window title with the frame and blanks removed
 #               (a long one is cut from the left: compare a suffix)
 #   boxtext N   REPLY = the text of snapshot N's message box, blanks removed
-#   FMN_OPEN    set before fmn_init: F3 / F4 / Shift+F4 do their work (018); else fv.fm._open is
-#               a no-op (011-017 take F3 / F4 as hook keys)
 
 declare -gA HK=() INJ=()
 NOREAD='' SNAP='' POST='' RUNENV=() DIRS=()
 DUMP=()
 
 fmn_init() {
-    # (stage 12: F3 / F4 view and edit the focused file; the tests that use those keys as hooks
-    # keep the old behaviour - nothing handles them - unless FMN_OPEN is set before fmn_init)
-    if [[ -z ${FMN_OPEN-} ]]; then fv.fm._open() { :; }; fi
     eval "fmn_ae_$(declare -f fv.fm._appEvent)"
     fv.fm._appEvent() {
         if [[ ${FV_EV_WHAT-} == evKeyDown && -n ${HK[${FV_EV_KEY-}]-} ]]; then
@@ -67,7 +63,7 @@ fmn_init() {
     fv.fm._panels() { fmn_pn_fv.fm._panels "$@" || return; if [[ -n $POST ]]; then eval "$POST"; fi; }
     eval "fmn_ge_$(declare -f fv.drivers.getEvent)"
     fv.drivers.getEvent() {
-        if [[ -n $SNAP && ( ${__FV_VW_TOPVIEW-} == *__fvmsgbox* || ${__FV_VW_TOPVIEW-} == *__fvfmdrive* || ${__FV_VW_TOPVIEW-} == *fvfmhist* ) ]]; then
+        if [[ -n $SNAP && ( ${__FV_VW_TOPVIEW-} == *__fvmsgbox* || ${__FV_VW_TOPVIEW-} == *__fvfmdrive* || ${__FV_VW_TOPVIEW-} == *fvfmask* || ${__FV_VW_TOPVIEW-} == *fvfmhist* ) ]]; then
             if [[ $__FV_VW_TOPVIEW != "${fmn_seen-}" ]]; then
                 fmn_seen=$__FV_VW_TOPVIEW fmn_n=$(( ${fmn_n:-0} + 1 ))
                 cp -- "$FVW_TMP/fm.out" "$SNAP.$fmn_n"

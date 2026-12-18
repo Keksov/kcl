@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # 013_Search.sh - the quick search (stage 8; PLAN §8.1, §8.2, §9.2), headless
 # through fm_run with the unit loaded in this shell (mutants.sh reaches every
-# assertion). A run's state is read at its last key, F3: the hook dumps the
+# assertion). A run's state is read at its last key, F12: the hook dumps the
 # model, the search's variables and the frames so far (the screen mid-search),
-# and F3 itself ends the search only after that:
+# and F12 itself ends the search only after that:
 #   * start: Ctrl+S, Alt+letter / digit / punctuation / space (the character
 #     typed, upper case kept); Alt+X (quit), Alt+. (dot names), Alt+Enter and
 #     a plain character do not start it; the prefix is in the mini status
@@ -51,7 +51,7 @@ fmt_tree "$U" f:$'\xd0\x9f\xd1\x80\xd0\xb8\xd0\xb2\xd0\xb5\xd1\x82' f:$'\xe6\x97
 RU=$'\xd0\x9f\xd1\x80\xd0\xb8\xd0\xb2\xd0\xb5\xd1\x82' CJK=$'\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e' LAT=$'\xc3\x9cn\xc3\xaf'
 DIRS=("$S" "$S")
 Q=()
-HK[kbF3]='dump "$TMP/d.1"; printf "%s\0%s\0%s\0%s\0%s\0" "$__FV_FM_QN" "$__FV_FM_QP" "${__FV_FM_FOLD[0]-}" "${__FV_FM_FOLD[1]-}" "$__FV_FM_NCC" > "$TMP/q.1"; cp -- "$TMP/fm.out" "$TMP/mid.out"'
+HK[kbF12]='dump "$TMP/d.1"; printf "%s\0%s\0%s\0%s\0%s\0" "$__FV_FM_QN" "$__FV_FM_QP" "${__FV_FM_FOLD[0]-}" "${__FV_FM_FOLD[1]-}" "$__FV_FM_NCC" > "$TMP/q.1"; cp -- "$TMP/fm.out" "$TMP/mid.out"'
 
 # typ STR — KEYS += the characters of STR, one raw key each
 typ() { local i; for (( i = 0; i < ${#1}; i++ )); do KEYS+=("raw:${1:i:1}"); done; }
@@ -62,10 +62,10 @@ fv.app._appEvent() {
 }
 # nesc — REPLY = the Esc keys that reached the application (TFmApp passes them on to fv.app)
 nesc() { REPLY=''; { IFS= read -r -d '' REPLY < "$TMP/esc.cnt"; } 2>/dev/null || :; REPLY=${#REPLY}; }
-# qgo KEY... — the keys, then F3; DUMP (the model), Q (QN QP FOLD0 FOLD1 NCC),
-# the screen of the F3 moment (FM_ROW); FM_RC 255 (the key file ended)
+# qgo KEY... — the keys, then F12; DUMP (the model), Q (QN QP FOLD0 FOLD1 NCC),
+# the screen of the F12 moment (FM_ROW); FM_RC 255 (the key file ended)
 qgo() {
-    fm_keys "$TMP/k.keys" "$@" f3 || return
+    fm_keys "$TMP/k.keys" "$@" f12 || return
     rm -f -- "$TMP/mid.out" "$TMP/d.1" "$TMP/q.1"
     fm_run HOME=/nonexistent "${RUNENV[@]}" -- --fv-keys "$TMP/k.keys" "${DIRS[@]}"
     getd "$TMP/d.1"
@@ -215,16 +215,16 @@ qkeys "Ctrl+S after a Backspace to empty: nothing (empty prefix)" alpha 'Search:
 qkeys "folding: 'a' Ctrl+S is the next: Avocado is a match too (alpha Avocado abc2 abd apple)" Avocado 'Search: a' 0 a 1 a ctrl:s
 qkeys "... and it wraps after 5" alpha 'Search: a' 0 a 1 a ctrl:s ctrl:s ctrl:s ctrl:s ctrl:s
 
-HK[kbF4]='__FV_FM_QN=0 __FV_FM_QP=zz; fv.fm._bars 0; fv.fm._bars 1; fv.video.updateScreen; cp -- "$TMP/fm.out" "$TMP/mid2.out"'
+HK[kbShiftF11]='__FV_FM_QN=0 __FV_FM_QP=zz; fv.fm._bars 0; fv.fm._bars 1; fv.video.updateScreen; cp -- "$TMP/fm.out" "$TMP/mid2.out"'
 POST='__FV_FM_FOLD=(0 0)'
 rm -f -- "$TMP/mid2.out"
-qgo f4
+qgo sf11
 fm_screen "$TMP/mid2.out" 80 24
 st1; r1=$REPLY
 st0; r0=$REPLY
 kt_test_start "while the left panel searches, a full redraw of both status rows shows the prefix in the left one only (the right one keeps its entry)"
 if [[ $r0 == 'Search: zz' && $r1 == '..'* ]]; then kt_test_pass ok; else kt_test_fail "left [$r0] right [$r1]"; fi
-HK[kbF4]=''
+HK[kbShiftF11]=''
 kt_test_section "013: Esc ends it, the focus stays"
 qkeys "Esc: the search is over (QN empty), the focus on alpha, the status back to the entry" alpha alpha '' '' 0 a "$K_ESC"
 qkeys "after Esc a typed character searches nothing (the focus stays on alpha)" alpha alpha '' '' 0 a "$K_ESC" raw:z
@@ -264,7 +264,7 @@ if [[ ${Q[0]-x} == '' && ${Q[1]-x} == '' && ${DUMP[18]-} == alpha && $REPLY == a
 qgo ctrl:s raw:a tab raw:z
 kt_test_start "... and a character typed in the right panel searches nothing there"
 if [[ ${Q[0]-x} == '' && ${DUMP[19]-} == .. ]]; then kt_test_pass ok; else kt_test_fail "[${Q[*]}] [${DUMP[19]-}]"; fi
-qkeys "an F key (F5, a command nothing handles yet): over, the focus stays" alpha alpha '' '' 0 a f5
+qkeys "an F key (Shift+F12, a key nothing handles): over, the focus stays" alpha alpha '' '' 0 a sf12
 qkeys "Ctrl+R: over, the panel read again, the focus stays on alpha" alpha alpha '' '' 0 a ctrlr
 qkeys "Ctrl+C is a key (counted) and ends it" alpha alpha '' '' 0 a ctrlc
 kt_test_start "... the counted Ctrl+C: NCC 1"

@@ -78,24 +78,24 @@ kt_test_start "… Ctrl+C counted, not a quit"
 if [[ $FM_NCC == 1 ]]; then kt_test_pass ok; else kt_test_fail "NCC [$FM_NCC]"; fi
 
 kt_test_section "017: SIGINT"
-HK[kbF4]='kill -INT $BASHPID'
+HK[kbShiftF11]='kill -INT $BASHPID'
 printf '%s\n' 'killed -' > "$TMP/fm.rc"
-fm_keys "$TMP/k.keys" tab f4 f10
+fm_keys "$TMP/k.keys" tab sf11 f10
 rm -f -- "$CW"
 fm_run HOME=/nonexistent -- --fv-keys "$TMP/k.keys" --cwd-file "$CW" "$S" "$S2"
-HK[kbF4]=''
+HK[kbShiftF11]=''
 cwdr "$CW"
 kt_test_start "kill -INT after Tab: the run ends there (no F10), the file holds the right panel's folder"
 if [[ $FM_RC != 0 && $CWOK == 1 && $REPLY == "$S2" ]]; then kt_test_pass "rc [$FM_RC]"
 else kt_test_fail "rc [$FM_RC] file ok=$CWOK [$REPLY]"; fi
 
 kt_test_section "017: the start's write"
-HK[kbF4]='kill -INT $BASHPID'
+HK[kbShiftF11]='kill -INT $BASHPID'
 printf '%s\n' 'killed -' > "$TMP/fm.rc"
-fm_keys "$TMP/k.keys" f4 f10
+fm_keys "$TMP/k.keys" sf11 f10
 rm -f -- "$CW"
 fm_run HOME=/nonexistent -- --fv-keys "$TMP/k.keys" --cwd-file "$CW" "$S" "$S2"
-HK[kbF4]=''
+HK[kbShiftF11]=''
 cwdr "$CW"
 kt_test_start "killed at the first key: the file already holds the start folder (written before the first event)"
 if [[ $FM_RC != 0 && $CWOK == 1 && $REPLY == "$S" ]]; then kt_test_pass "rc [$FM_RC]"

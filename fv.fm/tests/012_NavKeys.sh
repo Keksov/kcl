@@ -45,17 +45,17 @@ names=()
 for (( i = 1; i <= 60; i++ )); do printf -v n 'f%02d' "$i"; names+=("$n"); done
 fm_mk "$BIG" "${names[@]}"
 DIRS=("$FIX" "$OTHER")
-HK[kbF3]='dump "$TMP/d.1"; HK[kbF3]=""'
+HK[kbF12]='dump "$TMP/d.1"; HK[kbF12]=""'
 active() { [[ ${FM_ROW[0]:0:1} == '╔' ]] && REPLY=0 || REPLY=1; }
 
 kt_test_section "012: Ctrl+U swaps the panels"
-HK[kbF2]='fv.fm._set 0 rev 1; fv.fm._set 0 hid 0; fv.fm._set 0 sort ext; fv.fm._set 1 df 0; fv.fm._set 1 mode brief; fv.fm._mark 0 1 a.txt; fv.fm._focus 0 b.txt; HK[kbF2]=""'
-go f2 f3
+HK[kbF11]='fv.fm._set 0 rev 1; fv.fm._set 0 hid 0; fv.fm._set 0 sort ext; fv.fm._set 1 df 0; fv.fm._set 1 mode brief; fv.fm._mark 0 1 a.txt; fv.fm._focus 0 b.txt; HK[kbF11]=""'
+go f11 f12
 getd "$TMP/d.1"
 b0=("${DUMP[@]}")
 lnames; bl=$REPLY
 rnames; br=$REPLY
-go f2 ctrlu f3
+go f11 ctrlu f12
 getd "$TMP/d.1"
 ttl0; t0=$REPLY
 ttl1; t1=$REPLY
@@ -77,13 +77,13 @@ if [[ ${DUMP[10]-} == name && ${DUMP[11]-} == ext && ${DUMP[12]-} == 0 && ${DUMP
     && ${DUMP[2]-} == 0 && ${DUMP[3]-} == 3 && ${DUMP[18]-} == .. && ${DUMP[19]-} == b.txt && $m0 == .. && $m1 == b.txt ]]; then kt_test_pass ok
 else kt_test_fail "[${DUMP[*]}] [$m0] [$m1]"; fi
 
-go f2 ctrlu ctrlu f3
+go f11 ctrlu ctrlu f12
 kt_test_start "Ctrl+U twice is the identity: the screen as before"
 G=$FM_GRID
-go f2 f3
+go f11 f12
 if [[ $FM_RC == 0 && $G == "$FM_GRID" ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC: the screen differs"; fi
 
-HK[kbF2]=''
+HK[kbF11]=''
 go tab ctrlu
 ttl0; t0=$REPLY
 ttl1; t1=$REPLY
@@ -94,7 +94,7 @@ if [[ $FM_RC == 0 && $t0 == *"/other" && $t1 == *"/fix" && $ac == 1 && ${FM_ROW[
 kt_test_section "012: Alt+. toggles the dot names"
 go down down down down
 G4=$FM_GRID
-go down down down down altdot f3
+go down down down down altdot f12
 getd "$TMP/d.1"
 lnames; n=$REPLY
 rnames; rn=$REPLY
@@ -105,7 +105,7 @@ else kt_test_fail "rc $FM_RC [$n] [$m] [${DUMP[14]-}] [${DUMP[15]-}] [$rn]"; fi
 go down down down down altdot altdot
 kt_test_start "Alt+. twice: the dot names are back, the screen as before"
 if [[ $FM_RC == 0 && $FM_GRID == "$G4" ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC: the screen differs"; fi
-go tab altdot f3
+go tab altdot f12
 getd "$TMP/d.1"
 lnames; n=$REPLY
 rnames; rn=$REPLY
@@ -114,12 +114,12 @@ if [[ $FM_RC == 0 && $n == '..|sub|zdir|.hid|a.txt|b.txt|' && $rn == '..|os|o1|o
 else kt_test_fail "rc $FM_RC [$n] [$rn] [${DUMP[14]-}] [${DUMP[15]-}]"; fi
 
 kt_test_section "012: Ins and Space on '..', the WordStar keys, Ctrl+R"
-go ins f3
+go ins f12
 getd "$TMP/d.1"
 mini0; m=$REPLY
 kt_test_start "Ins on '..': nothing marked (mirror and names), the focus moves down to sub"
 if [[ $FM_RC == 0 && ${DUMP[6]-?} == '' && ${DUMP[8]-?} == '' && $m == sub ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [${DUMP[6]-?}] [${DUMP[8]-?}] [$m]"; fi
-go space f3
+go space f12
 getd "$TMP/d.1"
 mini0; m=$REPLY
 kt_test_start "Space on '..': the command line's (stage 11, Q9): nothing marked, the focus stays on '..'"
@@ -130,15 +130,15 @@ kt_test_start "Ins on another row still goes down (sub -> zdir)"
 if [[ $FM_RC == 0 && $m == zdir ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$m]"; fi
 
 DIRS=("$MANY" "$OTHER")
-HK[kbF2]='fv.fm._set 0 mode brief; HK[kbF2]=""'
-go f2 down down down down down f3
+HK[kbF11]='fv.fm._set 0 mode brief; HK[kbF11]=""'
+go f11 down down down down down f12
 getd "$TMP/d.1"
 GB=$FM_GRID
 kt_test_start "(the control for the WordStar keys: five Downs in brief mode: focus row 5, nothing marked)"
 if [[ $FM_RC == 0 && ${DUMP[2]-} == 5 && ${DUMP[6]-?} == '' ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [${DUMP[2]-}] [${DUMP[6]-?}]"; fi
 for L in s d e x a f g v; do
-    HK[kbF2]='fv.fm._set 0 mode brief; HK[kbF2]=""'
-    go f2 down down down down down "ctrl:$L" f3
+    HK[kbF11]='fv.fm._set 0 mode brief; HK[kbF11]=""'
+    go f11 down down down down down "ctrl:$L" f12
     getd "$TMP/d.1"
     kt_test_start "Ctrl+${L^^}: dropped (no move, no mark): the screen and the focus as without it"
     if [[ $FM_RC == 0 && -z $FM_ERR && $FM_GRID == "$GB" && ${DUMP[2]-} == 5 && ${DUMP[6]-?} == '' ]]; then kt_test_pass ok
@@ -146,46 +146,46 @@ for L in s d e x a f g v; do
 done
 DIRS=("$BIG" "$OTHER")
 HK=()
-HK[kbF3]='dump "$TMP/d.1"; HK[kbF3]=""'
-go pgdn pgdn f3
+HK[kbF12]='dump "$TMP/d.1"; HK[kbF12]=""'
+go pgdn pgdn f12
 GP=$FM_GRID
 getd "$TMP/d.1"
 f0=${DUMP[2]-}
-go pgdn pgdn ctrlr f3
+go pgdn pgdn ctrlr f12
 getd "$TMP/d.1"
 kt_test_start "Ctrl+R re-reads, it is not PgUp: after two PgDn and Ctrl+R the screen and the focus (row $f0) are as before"
 if [[ $FM_RC == 0 && $FM_GRID == "$GP" && ${DUMP[2]-} == "$f0" && $f0 != 0 ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC focus [${DUMP[2]-}] want [$f0]"; fi
 
 kt_test_section "012: the model and the view agree (fv.fm._pull / _push)"
-HK[kbF3]='dump "$TMP/d.1"; HK[kbF3]=""'
-go pgdn pgdn up up up up up f3
+HK[kbF12]='dump "$TMP/d.1"; HK[kbF12]=""'
+go pgdn pgdn up up up up up f12
 GS=$FM_GRID
 getd "$TMP/d.1"
 fs=${DUMP[2]-} ts=${DUMP[4]-}
 lnames 17; ns=$REPLY
 kt_test_start "(the control: PgDn PgDn, five Ups in a list of 61 rows: the focus row $fs, the page scrolled by $ts, not at its top)"
 if [[ $FM_RC == 0 && $fs != 0 && $ts != 0 && $fs -gt $ts ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC focus [$fs] top [$ts]"; fi
-go pgdn pgdn up up up up up altdot altdot f3
+go pgdn pgdn up up up up up altdot altdot f12
 getd "$TMP/d.1"
 kt_test_start "a toggle (_set) after keys moved the focus and scrolled the page keeps both: the screen, the focus row and the top row as before"
 if [[ $FM_RC == 0 && $FM_GRID == "$GS" && ${DUMP[2]-} == "$fs" && ${DUMP[4]-} == "$ts" ]]; then kt_test_pass ok
 else kt_test_fail "rc $FM_RC focus [${DUMP[2]-}] top [${DUMP[4]-}] want [$fs] [$ts]: same screen=$([[ $FM_GRID == "$GS" ]] && echo 1 || echo 0)"; fi
-go pgdn pgdn up up up up up ctrlr f3
+go pgdn pgdn up up up up up ctrlr f12
 getd "$TMP/d.1"
 kt_test_start "a re-read (_refresh) keeps the focus and the page the same way"
 if [[ $FM_RC == 0 && $FM_GRID == "$GS" && ${DUMP[2]-} == "$fs" && ${DUMP[4]-} == "$ts" ]]; then kt_test_pass ok
 else kt_test_fail "rc $FM_RC focus [${DUMP[2]-}] top [${DUMP[4]-}] want [$fs] [$ts]: same screen=$([[ $FM_GRID == "$GS" ]] && echo 1 || echo 0)"; fi
-go pgdn pgdn up up up up up ctrlu ctrlu f3
+go pgdn pgdn up up up up up ctrlu ctrlu f12
 getd "$TMP/d.1"
 kt_test_start "two swaps keep them too"
 if [[ $FM_RC == 0 && $FM_GRID == "$GS" && ${DUMP[2]-} == "$fs" && ${DUMP[4]-} == "$ts" ]]; then kt_test_pass ok
 else kt_test_fail "rc $FM_RC focus [${DUMP[2]-}] top [${DUMP[4]-}] want [$fs] [$ts]: same screen=$([[ $FM_GRID == "$GS" ]] && echo 1 || echo 0)"; fi
-HK[kbF2]='fv.fm._set 0 mode brief; HK[kbF2]=""'
-go f2 pgdn pgdn up f3
+HK[kbF11]='fv.fm._set 0 mode brief; HK[kbF11]=""'
+go f11 pgdn pgdn up f12
 GBR=$FM_GRID
 getd "$TMP/d.1"
 fb=${DUMP[2]-} tb=${DUMP[4]-}
-go f2 pgdn pgdn up altdot altdot f3
+go f11 pgdn pgdn up altdot altdot f12
 getd "$TMP/d.1"
 kt_test_start "brief mode (two columns): PgDn PgDn Up, then two toggles: the screen, the focus row and the top row as before"
 if [[ $FM_RC == 0 && $FM_GRID == "$GBR" && ${DUMP[2]-} == "$fb" && ${DUMP[4]-} == "$tb" && $fb != 0 ]]; then kt_test_pass ok
@@ -220,21 +220,21 @@ ttl0; t=$REPLY
 mini0; m=$REPLY
 kt_test_start "a double click on '..': up, the focus on the folder we came from"
 if [[ $FM_RC == 0 && $t == *"/fix" && $m == sub ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$t] [$m]"; fi
-HK[kbF3]='dump "$TMP/d.1"; HK[kbF3]=""'
-go click:6:7 click:6:7 f3
+HK[kbF12]='dump "$TMP/d.1"; HK[kbF12]=""'
+go click:6:7 click:6:7 f12
 getd "$TMP/d.1"
 ttl0; t=$REPLY
 mini0; m=$REPLY
 kt_test_start "a double click on a file (a.txt): focused, nothing run, nothing marked (the built-in mark toggle of a double click is off)"
 if [[ $FM_RC == 0 && -z $FM_ERR && $t == *"/fix" && $m == a.txt && ${DUMP[6]-?} == '' && ${DUMP[8]-?} == '' ]]; then kt_test_pass ok
 else kt_test_fail "rc $FM_RC [$t] [$m] [${DUMP[6]-?}] [${DUMP[8]-?}]"; fi
-HK[kbF2]='fv.fm._set 0 df 0; HK[kbF2]=""'
-go f2 click:6:13 click:6:13
+HK[kbF11]='fv.fm._set 0 df 0; HK[kbF11]=""'
+go f11 click:6:13 click:6:13
 ttl0; t=$REPLY
 mini0; m=$REPLY
 kt_test_start "a double click below the last row (a folder, zdir): the last row is focused, nothing is entered"
 if [[ $FM_RC == 0 && $t == *"/fix" && $m == zdir ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$t] [$m]"; fi
-HK[kbF2]=''
+HK[kbF11]=''
 RUNENV=(FV_DOUBLE_DELAY=0.000001)
 go click:6:4 click:6:4
 ttl0; t=$REPLY
@@ -346,8 +346,8 @@ RUNENV=()
 kt_test_section "012: Ctrl+U in detail (both views pulled, every array and flag travels)"
 DIRS=("$FIX" "$OTHER")
 HK=()
-HK[kbF3]='dump "$TMP/d.1"; HK[kbF3]=""'
-go down down tab down ctrlu f3
+HK[kbF12]='dump "$TMP/d.1"; HK[kbF12]=""'
+go down down tab down ctrlu f12
 getd "$TMP/d.1"
 mini0; m0=$REPLY
 mini1; m1=$REPLY
@@ -362,12 +362,12 @@ ttl0; t=$REPLY
 mini0; m=$REPLY
 kt_test_start "after Ctrl+U Enter on '..' goes up with the focus on 'other' (the '..' row moved with the listing)"
 if [[ $FM_RC == 0 && $t == *"${TMP##*/}" && $m == other ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$t] [$m]"; fi
-go ctrlu ins f3
+go ctrlu ins f12
 getd "$TMP/d.1"
 kt_test_start "after Ctrl+U Ins on '..' marks nothing (the '..' row moved with the listing)"
 if [[ $FM_RC == 0 && ${DUMP[6]-?} == '' && ${DUMP[8]-?} == '' ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [${DUMP[6]-?}] [${DUMP[8]-?}]"; fi
 INJ[sub]='l 1'
-go ctrlu f3
+go ctrlu f12
 rn=${FM_ROW[3]:40:40}
 kt_test_start "a link to a folder (injected) keeps its '~' mark and its place among the folders across Ctrl+U"
 if [[ $FM_RC == 0 && $rn == *'~sub'* ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$rn]"; fi
@@ -376,8 +376,8 @@ ttl1; t=$REPLY
 kt_test_start "... and Enter on it goes in (the link's flag came along): /fix/sub"
 if [[ $FM_RC == 0 && $t == *"/fix/sub" ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$t]"; fi
 INJ=()
-HK[kbF2]='__FV_FM_INC[0]=1; fv.fm._push 0; HK[kbF2]=""'
-go f2 ctrlu
+HK[kbF11]='__FV_FM_INC[0]=1; fv.fm._push 0; HK[kbF11]=""'
+go f11 ctrlu
 kt_test_start "the incomplete flag goes with its listing: the divider line says ' incomplete ' over the right panel after Ctrl+U, not the left one"
 if [[ $FM_RC == 0 && ${FM_ROW[19]:40:40} == *' incomplete '* && ${FM_ROW[19]:0:40} != *incomplete* ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [${FM_ROW[19]}]"; fi
 HK=()
@@ -400,24 +400,24 @@ go ctrlu
 kt_test_start "the cached size, date and name cells and the modes go with the listing: after Ctrl+U the left panel shows ${xm}ö1, 10 and 2001-01-01 01:01, the right one ä1 and 100"
 if [[ $FM_RC == 0 && ${FM_ROW[3]:0:40} == *"${xm}ö1 "*' 10│'*'2001-01-01 01:01'* && ${FM_ROW[3]:40:40} == *' ä1 '*' 100│'* ]]; then kt_test_pass ok
 else kt_test_fail "rc $FM_RC [${FM_ROW[3]}]"; fi
-HK[kbF2]='fv.fm._set 0 sort size; HK[kbF2]=""'
-go ctrlu f2
+HK[kbF11]='fv.fm._set 0 sort size; HK[kbF11]=""'
+go ctrlu f11
 lnames 3; n=$REPLY
 kt_test_start "after Ctrl+U a sort by size uses the swapped sizes (ö1 10 bytes before ö2 2000)"
 if [[ $FM_RC == 0 && $n == '..|ö1|ö2|' ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$n]"; fi
-HK[kbF2]='fv.fm._set 0 sort mtime; HK[kbF2]=""'
-go ctrlu f2
+HK[kbF11]='fv.fm._set 0 sort mtime; HK[kbF11]=""'
+go ctrlu f11
 lnames 3; n=$REPLY
 kt_test_start "... and a sort by modify time the swapped times (ö1 2001 before ö2 2003)"
 if [[ $FM_RC == 0 && $n == '..|ö1|ö2|' ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$n]"; fi
 HK=()
 DIRS=("$FIX" "$OTHER")
-HK[kbF3]='dump "$TMP/d.1"; HK[kbF3]=""'
-go down ins f3
+HK[kbF12]='dump "$TMP/d.1"; HK[kbF12]=""'
+go down ins f12
 getd "$TMP/d.1"
 kt_test_start "Ins on a row that is not '..' is the list's own: the row is marked (mirror) and the focus moves down"
 if [[ $FM_RC == 0 && ${DUMP[6]-} == 1 && ${DUMP[2]-} == 2 ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC mirror [${DUMP[6]-}] focus [${DUMP[2]-}]"; fi
-go down space f3
+go down space f12
 getd "$TMP/d.1"
 kt_test_start "Space on a row that is not '..': the command line's (stage 11, Q9), no mark, the focus stays"
 if [[ $FM_RC == 0 && ${DUMP[6]-?} == "" && ${DUMP[2]-} == 1 ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC mirror [${DUMP[6]-}] focus [${DUMP[2]-}]"; fi
@@ -425,34 +425,34 @@ if [[ $FM_RC == 0 && ${DUMP[6]-?} == "" && ${DUMP[2]-} == 1 ]]; then kt_test_pas
 kt_test_section "012: fv.fm._push's scroll rules and the model without a view"
 DIRS=("$BIG" "$OTHER")
 HK=()
-HK[kbF2]='__FV_FM_FOC[0]=50; __FV_FM_TOP[0]=0; fv.fm._push 0; HK[kbF2]=""'
-go f2
+HK[kbF11]='__FV_FM_FOC[0]=50; __FV_FM_TOP[0]=0; fv.fm._push 0; HK[kbF11]=""'
+go f11
 lnames 1; n=$REPLY
 kt_test_start "full: the focus (row 50) below the page: the page scrolls so that it is the last row (f34 first)"
 if [[ $FM_RC == 0 && $n == 'f34|' ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$n]"; fi
-HK[kbF2]='__FV_FM_FOC[0]=3; __FV_FM_TOP[0]=34; fv.fm._push 0; HK[kbF2]=""'
-go f2
+HK[kbF11]='__FV_FM_FOC[0]=3; __FV_FM_TOP[0]=34; fv.fm._push 0; HK[kbF11]=""'
+go f11
 lnames 1; n=$REPLY
 kt_test_start "full: the focus (row 3) above the page: the page scrolls so that it is the first row (f03 first)"
 if [[ $FM_RC == 0 && $n == 'f03|' ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$n]"; fi
-HK[kbF2]='__FV_FM_FOC[0]=60; __FV_FM_TOP[0]=60; fv.fm._push 0; HK[kbF2]=""'
-go f2
+HK[kbF11]='__FV_FM_FOC[0]=60; __FV_FM_TOP[0]=60; fv.fm._push 0; HK[kbF11]=""'
+go f11
 lnames 1; n=$REPLY
 kt_test_start "full: a top row past the list's last page is clamped (the page full: f44 first)"
 if [[ $FM_RC == 0 && $n == 'f44|' ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$n]"; fi
-HK[kbF2]='fv.fm._set 0 mode brief; __FV_FM_FOC[0]=50; __FV_FM_TOP[0]=0; fv.fm._push 0; HK[kbF2]=""'
-go f2
+HK[kbF11]='fv.fm._set 0 mode brief; __FV_FM_FOC[0]=50; __FV_FM_TOP[0]=0; fv.fm._push 0; HK[kbF11]=""'
+go f11
 lnames 1; n=$REPLY
 kt_test_start "brief: the focus (row 50) right of the page: the page scrolls by columns so that it is in the second one (f17 first)"
 if [[ $FM_RC == 0 && $n == 'f17|' ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$n]"; fi
-HK[kbF2]='fv.fm._set 0 mode brief; __FV_FM_FOC[0]=3; __FV_FM_TOP[0]=17; fv.fm._push 0; HK[kbF2]=""'
-go f2
+HK[kbF11]='fv.fm._set 0 mode brief; __FV_FM_FOC[0]=3; __FV_FM_TOP[0]=17; fv.fm._push 0; HK[kbF11]=""'
+go f11
 lnames 1; n=$REPLY
 kt_test_start "brief: the focus (row 3) left of the page: the page scrolls back to its column ('..' first)"
 if [[ $FM_RC == 0 && $n == '..|' ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$n]"; fi
 DIRS=("$MANY" "$OTHER")
-HK[kbF2]='fv.fm._set 0 mode brief; __FV_FM_FOC[0]=20; __FV_FM_TOP[0]=17; fv.fm._push 0; HK[kbF2]=""'
-go f2
+HK[kbF11]='fv.fm._set 0 mode brief; __FV_FM_FOC[0]=20; __FV_FM_TOP[0]=17; fv.fm._push 0; HK[kbF11]=""'
+go f11
 lnames 1; n=$REPLY
 kt_test_start "brief: a list that fits in the two columns (31 rows) has no top row scrolled off: '..' first"
 if [[ $FM_RC == 0 && $n == '..|' ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$n]"; fi
@@ -474,8 +474,8 @@ ttl0; t=$REPLY
 kt_test_start "a double click on a scrolled page (three quick wheel notches: 1 + 4 + 4 rows): the row under the mouse (the page's first, d09), not the list's first row"
 if [[ $FM_RC == 0 && $t == *"/dmany/d09" ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$t]"; fi
 DIRS=("$FIX" "$OTHER")
-HK[kbF3]='dump "$TMP/d.1"; HK[kbF3]=""'
-go click:6:7 click:6:7 down ins f3
+HK[kbF12]='dump "$TMP/d.1"; HK[kbF12]=""'
+go click:6:7 click:6:7 down ins f12
 getd "$TMP/d.1"
 kt_test_start "after a double click on a file the list's marks work again: Down, Ins marks the next row (b.txt, row 5)"
 if [[ $FM_RC == 0 && ${DUMP[6]-} == 5 ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC mirror [${DUMP[6]-}]"; fi
@@ -536,9 +536,9 @@ names=()
 for (( i = 1; i <= 60; i++ )); do printf -v n 'd%02d' "$i"; names+=("$n/"); done
 fm_mk "$DBIG" "${names[@]}"
 DIRS=("$DBIG" "$OTHER")
-HK[kbF2]='fv.fm._set 0 mode brief; __FV_FM_FOC[0]=60; __FV_FM_TOP[0]=0; fv.fm._push 0; HK[kbF2]=""'
+HK[kbF11]='fv.fm._set 0 mode brief; __FV_FM_FOC[0]=60; __FV_FM_TOP[0]=0; fv.fm._push 0; HK[kbF11]=""'
 RUNENV=(FV_DOUBLE_DELAY=1000)
-go f2 click:26:15 click:26:15
+go f11 click:26:15 click:26:15
 ttl0; t=$REPLY
 mini0; m=$REPLY
 kt_test_start "brief mode, scrolled to the end: a double click on the empty part of the second column (below the last row, past the list) enters nothing"
@@ -548,8 +548,8 @@ HK=()
 ONE=$TMP/one
 fm_mk "$ONE" d1/
 DIRS=("$ONE" "$OTHER")
-HK[kbF2]='__FMFV_0_ord=(); __FV_FM_UP[0]=; fv.fm._push 0; HK[kbF2]=""'
-go f2 enter ctrlpgdn
+HK[kbF11]='__FMFV_0_ord=(); __FV_FM_UP[0]=; fv.fm._push 0; HK[kbF11]=""'
+go f11 enter ctrlpgdn
 ttl0; t=$REPLY
 kt_test_start "a panel with no row at all (everything hidden in a root): Enter and Ctrl+PgDn do nothing, not enter the first entry of the arrays"
 if [[ $FM_RC == 0 && -z $FM_ERR && $t == *"/one" ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC err [$FM_ERR] [$t]"; fi

@@ -83,8 +83,8 @@ if [[ $FM_RC == 255 && -z $FM_ERR ]]; then kt_test_pass ok; else kt_test_fail "r
 
 grid_of
 g0=$FM_GRID
-grid_of f1 f2 f3 f4 f5 f6 f7 f8 f9
-kt_test_start "F1-F9: no quit (F10 after them quits: rc 0), the screen as it started"
+grid_of f11 f12 sf11 sf12
+kt_test_start "F11, F12, Shift+F11, Shift+F12 (keys nothing is bound to): no quit (F10 after them quits: rc 0), the screen as it started"
 if [[ $FM_RC == 0 && -z $FM_ERR && $FM_GRID == "$g0" ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$FM_ERR] same=$([[ $FM_GRID == "$g0" ]] && echo 1 || echo 0)"; fi
 
 kt_test_section "004: Ctrl+C is a key (FM-D14)"

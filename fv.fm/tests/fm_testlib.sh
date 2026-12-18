@@ -17,7 +17,7 @@
 #   fm_mk DIR NAME...     the fixture folder DIR (under $FVW_TMP only) with
 #                         an empty file per NAME; a NAME ending in / is a
 #                         folder. DIR is made empty first
-#   fm_keys FILE KEY...   the bytes a terminal sends for KEY (tab f1 … f10
+#   fm_keys FILE KEY...   the bytes a terminal sends for KEY (tab f1 … f12 sf11 sf12
 #                         altx ctrlc down up pgdn enter ins space ctrlpgup ctrlpgdn
 #                         ctrlr ctrlu altdot altf1 altf2, ctrl:L (Ctrl+letter),
 #                         click:X:Y (SGR press + release, 1-based cell),
@@ -108,6 +108,10 @@ fm_keys() {
             f8) s+=$'\e[19~' ;;
             f9) s+=$'\e[20~' ;;
             f10) s+=$'\e[21~' ;;
+            f11) s+=$'\e[23~' ;;
+            f12) s+=$'\e[24~' ;;
+            sf11) s+=$'\e[23;2~' ;;
+            sf12) s+=$'\e[24;2~' ;;
             ctrl:?) printf -v c '%d' "'${k#ctrl:}"; printf -v c '\\x%02x' "$(( c & 31 ))"; printf -v c "$c"; s+=$c ;;
             click:*:*) c=${k#click:}; s+=$'\e[<0;'${c%:*}';'${c#*:}$'M\e[<0;'${c%:*}';'${c#*:}m ;;
             wheel[ud]:*:*) c=${k#wheel?:}; if [[ $k == wheelu* ]]; then s+=$'\e[<64;'; else s+=$'\e[<65;'; fi; s+=${c%:*}';'${c#*:}M ;;

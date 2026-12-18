@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 014_Select.sh - selection (stage 9; PLAN §4.3, §8.1, §8.3, Q11), headless
 # through fm_run with the unit loaded in this shell (mutants.sh reaches every
-# assertion). A run's state is read at its last key, F3: a hook dumps the
+# assertion). A run's state is read at its last key, F12: a hook dumps the
 # model, the marks' two sides checked against each other (the truth _marks by
 # name, the mirror _mk by row, the running totals MCN / MSZ recomputed from
 # the arrays: fmsel_chk) and the frames so far:
@@ -84,7 +84,7 @@ fmsel_chk() {
     if (( ${__FV_FM_MSZ[n]} != s )); then bad+=" MSZ ${__FV_FM_MSZ[n]} want $s"; fi
     REPLY=${bad:-ok}
 }
-# fmsel_state — the F3 hook's record: Q[0] the left mirror's names ('|' after
+# fmsel_state — the F12 hook's record: Q[0] the left mirror's names ('|' after
 # each), Q[1] / Q[2] fmsel_chk 0 / 1, Q[3] Q[4] MCN MSZ of the left panel,
 # Q[5] Q[6] of the right one, Q[7] the right mirror's names, Q[8] Q[9] whether
 # extglob / nocasematch are on, Q[10] Q[11] the quick search's QN / QP, Q[12]
@@ -101,9 +101,9 @@ fmsel_state() {
     if [[ -n $FV_DESKTOP ]]; then local -n dk=${FV_DESKTOP}_data; if [[ ${dk[Current]-} == "${__FV_FM_W[1]-x}" ]]; then w=1; fi; fi
     printf '%s\0' "$a" "$c1" "$c2" "${__FV_FM_MCN[0]}" "${__FV_FM_MSZ[0]}" "${__FV_FM_MCN[1]}" "${__FV_FM_MSZ[1]}" "$b" "$e" "$m" "$__FV_FM_QN" "$__FV_FM_QP" "${#__FMFV_0_marks[@]}" "${__FV_FM_FOLD[0]-}" "$w"
 }
-HK[kbF3]='dump "$TMP/d.1"; fmsel_state > "$TMP/q.1"; cp -- "$TMP/fm.out" "$TMP/mid.out"'
-HK[kbF4]='eval "$H4"'
-HK[kbF5]='eval "$H5"'
+HK[kbF12]='dump "$TMP/d.1"; fmsel_state > "$TMP/q.1"; cp -- "$TMP/fm.out" "$TMP/mid.out"'
+HK[kbShiftF11]='eval "$H4"'
+HK[kbShiftF12]='eval "$H5"'
 H4='' H5=''
 # rn FROM TO — (a POST helper) panel 0's entry FROM renamed TO in the model: a
 # name no file system keeps everywhere (`*`, `?`) shows in the panel
@@ -116,9 +116,9 @@ rn() {
 typ() { local i; for (( i = 0; i < ${#1}; i++ )); do KEYS+=("raw:${1:i:1}"); done; }
 # rcl X Y — a right click at the 1-based cell (SGR button 2, press and release)
 rcl() { REPLY="raw:${ESC}[<2;$1;$2M${ESC}[<2;$1;$2m"; }
-# sgo KEY... — the keys, then F3; Q, DUMP, the screen of the F3 moment; FM_RC 255
+# sgo KEY... — the keys, then F12; Q, DUMP, the screen of the F12 moment; FM_RC 255
 sgo() {
-    fm_keys "$TMP/k.keys" "$@" f3 || return
+    fm_keys "$TMP/k.keys" "$@" f12 || return
     rm -f -- "$TMP/mid.out" "$TMP/d.1" "$TMP/q.1"
     fm_run HOME=/nonexistent "${RUNENV[@]}" -- --fv-keys "$TMP/k.keys" ${SZ[@]+"${SZ[@]}"} "${DIRS[@]}"
     getd "$TMP/d.1"
@@ -201,13 +201,13 @@ kt_test_section "014: truth and mirror agree, totals follow (sort, reverse, hide
 POST='__FV_FM_FOLD=(0 0); fv.fm._mark 0 1 Bdir a.txt c.log .hid'
 sgo
 want "_mark of four names (a folder, two files, a dot file): 4 entries, 0 + 4 + 1000 + 5 bytes" 'Bdir|.hid|a.txt|c.log|' '..' 4/1009
-H4='fv.fm._set 0 sort size'; sgo f4
+H4='fv.fm._set 0 sort size'; sgo sf11
 want "sort by size: the marks stay on their names (rows move: the folder, then a.txt 4, .hid 5, c.log 1000), the totals the same" 'Bdir|a.txt|.hid|c.log|' '..' 4/1009
-H4='fv.fm._set 0 rev 1'; sgo f4
+H4='fv.fm._set 0 rev 1'; sgo sf11
 want "reversed name order (folders stay first): the marks follow their names (Bdir, then c.log, a.txt, .hid), the totals the same" 'Bdir|c.log|a.txt|.hid|' '..' 4/1009
-H4='fv.fm._set 0 sort ext'; sgo f4
+H4='fv.fm._set 0 sort ext'; sgo sf11
 want "sort by extension (no extension first: .hid, then log, txt): the marks follow, 1009 bytes" 'Bdir|.hid|c.log|a.txt|' '..' 4/1009
-H4='fv.fm._set 0 sort mtime'; sgo f4
+H4='fv.fm._set 0 sort mtime'; sgo sf11
 kt_test_start "sort by mtime (the order depends on the file times): both sides agree, four marks, 1009 bytes"
 if [[ $FM_RC == 255 && -z $FM_ERR && ${Q[1]-} == ok && ${Q[3]-}/${Q[4]-} == 4/1009 ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$FM_ERR] chk [${Q[1]-}] [${Q[3]-}/${Q[4]-}]"; fi
 H4=''
@@ -215,10 +215,10 @@ sgo altdot
 want "dot names hidden (Alt+.): the dot file loses its mark: 3 entries, 1004 bytes" 'Bdir|a.txt|c.log|' '..' 3/1004
 sgo altdot altdot
 want "shown again: it does not come back marked" 'Bdir|a.txt|c.log|' '..' 3/1004
-H5='rm -f -- "$S/c.log"'; sgo f5 ctrlr
+H5='rm -f -- "$S/c.log"'; sgo sf12 ctrlr
 want "refresh (Ctrl+R) after c.log vanished: it loses its mark, the totals are rebuilt (Bdir, a.txt, .hid: 3 entries, 9 bytes)" 'Bdir|.hid|a.txt|' '..' 3/9
 fmt_tree "$S" size:c.log=1000 >/dev/null
-H5='printf "%s" aaaaaaaa > "$S/a.txt"'; sgo f5 ctrlr
+H5='printf "%s" aaaaaaaa > "$S/a.txt"'; sgo sf12 ctrlr
 want "refresh after a.txt grew (4 -> 8 bytes): the totals are the new size (0 + 8 + 5 + 1000)" 'Bdir|.hid|a.txt|c.log|' '..' 4/1013
 printf aaaa > "$S/a.txt"
 sgo ctrlu
@@ -396,11 +396,11 @@ mkeys + "a*\${x:=\$(touch $TMP/pwn3)}"; sgo "${KEYS[@]}"
 kt_test_start "+ with a parameter expansion that would run a command: no FILE, nothing marked"
 if [[ ! -e $TMP/pwn3 && ${Q[0]-x} == '' ]]; then kt_test_pass ok; else kt_test_fail "[${Q[0]-}]"; fi
 H4='shopt -s extglob nocasematch'
-mkeys + '@(a.txt|abc)'; sgo f4 "${KEYS[@]}"
+mkeys + '@(a.txt|abc)'; sgo sf11 "${KEYS[@]}"
 want "extglob on in the caller's shell: @(a.txt|abc) is no extended pattern (literal characters): nothing marked" '' '..' 0/0
 kt_test_start "... extglob and nocasematch are on again after the call (the caller's state is put back)"
 if [[ ${Q[8]-} == 1 && ${Q[9]-} == 1 ]]; then kt_test_pass ok; else kt_test_fail "[${Q[8]-}] [${Q[9]-}]"; fi
-mkeys + 'readme*'; sgo f4 "${KEYS[@]}"
+mkeys + 'readme*'; sgo sf11 "${KEYS[@]}"
 want "the caller's nocasematch on, a folder that does not fold: readme* marks readme.md only (README is a different name)" 'readme.md|' '..' 1/3
 H4=''
 mkeys + 'readme*'; sgo "${KEYS[@]}"
@@ -552,11 +552,11 @@ kt_test_start "an incomplete read: ' incomplete ' (not the totals) on the line, 
 if [[ $a == '─ incomplete ┴───────┴────────────────' ]]; then kt_test_pass ok; else kt_test_fail "[$a]"; fi
 POST='__FV_FM_FOLD=(0 0)'
 H4='fv.fm._set 0 mode brief'
-sgo down ins ins f4
+sgo down ins ins sf11
 lrow 19; a=$REPLY
 kt_test_start "brief mode: the totals are there too (' 0 bytes in 2 files ')"
 if [[ $a == *' 0 bytes in 2 files '* ]]; then kt_test_pass ok; else kt_test_fail "[$a]"; fi
-sgo down down down down down down ins f4
+sgo down down down down down down ins sf11
 lrow 19; a=$REPLY
 kt_test_start "brief mode, abc (1 byte) marked: ' 1 byte in 1 file ' and the first column's divider (cell 19) a '┴' right after it"
 if [[ $a == '─ 1 byte in 1 file ┴──────────────────' ]]; then kt_test_pass ok; else kt_test_fail "[$a]"; fi
@@ -638,7 +638,7 @@ plog down down ins up ins
 kt_test_start "Ins, Up, Ins on a marked row: the rows painted and the whole status each time (the count changed), Up the entry row only"
 if [[ $REPLY == 'p0 0 2 1|b0 1|p0 1 3 2|b0 1|p0 2 4 3|b0 0|p0 2 4 2|b0 1|p0 2 4 3|b0 0|' ]]; then kt_test_pass ok; else kt_test_fail "[$REPLY]"; fi
 H4='fv.views._virt "${__FV_FM_P[0]}" SelectItem 3'
-plog f4
+plog sf11
 kt_test_start "SelectItem called from outside the key handler (a broadcast, a script): the row itself is repainted (row 3, the focus stays on row 0), nothing else"
 if [[ $REPLY == 'p0 3 4 0|' ]]; then kt_test_pass ok; else kt_test_fail "[$REPLY]"; fi
 H4=''

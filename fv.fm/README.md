@@ -5,8 +5,9 @@
 > `docs/dev/fm/fm_ledger.json`). What follows is what exists now (stage 2,
 > the skeleton, stage 4, the panel model, stage 6, the panel painter, stage 7,
 > navigation, stage 8, the quick search, stage 9, selection, stage 11,
-> the command line, and stage 12, F3 / F4 / Shift+F4);
-> nothing here copies, moves or deletes a file yet.
+> the command line, stage 12, F3 / F4 / Shift+F4, and stage 14, F7 and the
+> questions of F8);
+> nothing here copies, moves or deletes a file yet (F7 makes folders).
 
 ```bash
 bin/kfm                 # both panels on the current folder
@@ -56,10 +57,12 @@ fm                      # the same through examples/kfm.bash: your shell then
 | a double click | Enter on the row under it (nothing below the last row); no mark toggled |
 | the wheel | scrolls the page, not the focus |
 | F3 / F4 / Shift+F4 | view / edit / new file: see "View and edit (stage 12)" below |
+| F7, a click on `7Mkdir` | make a folder: see "Mkdir and the delete questions (stage 14)" below |
+| F8, a click on `8Delete` | asks what to delete (nothing is deleted yet): same section |
 | F10, Alt+X, a click on `10Quit` | quit (status 0) |
 | Ctrl+C | a key (FM-D14): it empties the command line and stops a folder read in progress; it never quits |
 | Ctrl+O | the main screen (what the shell printed before kfm and the commands' output) until any key, which is taken (the mouse off and the cursor shown meanwhile; a paste is kept for kfm); then kfm again, repainted, nothing else changed (fv.app's `showMainScreen`: escape sequences, no process). A quick search ends first |
-| F1–F9 | nothing yet |
+| F1, F2, F5, F6, F9 | nothing yet |
 
 ### Navigation (stage 7)
 
@@ -297,6 +300,42 @@ status (Esc is 255) is not shown. fvdlg's text box takes files up to 1 MiB;
 a file it refuses (larger, or not text) ends it with its message on the main
 screen and status 255, which kfm does not tell from Esc: Ctrl+O shows the
 message (FM-O5).
+
+### Mkdir and the delete questions: F7, F8 (stage 14)
+
+Design: [fm PLAN §6.1, §6.2](../docs/dev/fm/PLAN.md), §6.9, X10, Q10. The first
+keys that write; the delete itself comes with stage 17.
+
+**F7**: an input box `Create a new folder`, empty at the start (MC's is too:
+Enter on it makes nothing). Esc, Cancel and an empty name do nothing. The name
+is made in the active panel's folder (`a/b/c` makes the chain, `mkdir -p --`),
+or is an absolute path (`/…`; `C:/…`, `C:\…`, `//host/…` on the Windows
+runtimes) as it is; `\` is `/` there; no `~` expansion. Refused, with a message
+box and nothing made: a name with a `.` or `..` component; a path that exists
+(a folder: `it already exists`; a file or a link: `a file of that name
+already exists`); with `KFM_JAIL` set, a path whose deepest existing folder is
+not physically inside the jail (a link out of it included); `mkdir`'s own
+failure (read-only parent, a file in the way: its message, last `: ` part
+only, in the C locale, sanitized). One `mkdir` fork per F7, stdin
+`/dev/null`. After it both panels are read again (focus and marks kept) and the
+active panel focuses the new folder: the first component of the name when it
+lies below this panel's folder, else the panel stays where it was.
+
+**F8**: the targets are the marked entries, or the focused one; `..`, the
+panel's own folder and its parents and a root are never targets (S7). A box
+`Delete NAME?` for one target, `Delete 3 files and 2 folders?` for several (a
+real folder is a folder; a link, even to a folder, is a file: it is removed as
+a link) with `Yes` and `No`; **No is the default and has the focus** (a permanent delete, Q10,
+is not one Enter away; MC lists Yes first, which is not checked here). `Y` and
+`N` answer; Esc is a third answer. For each target that is a non-empty real
+folder (a link is never one, a folder that cannot be listed counts as
+non-empty) a second box: `Folder NAME is not empty. Delete it with everything in
+it?`: Yes keeps it, No skips that folder, Esc ends the whole question. On Yes
+kfm says that delete is not built yet; nothing is deleted. For stage 17:
+`fv.fm._targets N ARR` (ARR = the entry indexes, in display order; REPLY = how
+many S7 left out; rc 1 none) and `fv.fm._confirm N ARR` (asks; ARR = what to
+delete; REPLY = the folders skipped; rc 0 at least one target is left, rc 1
+nothing to delete). The jail (S8) is the engine's: `fv.fm._jail` per target.
 
 ## Status
 

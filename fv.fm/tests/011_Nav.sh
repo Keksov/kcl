@@ -104,11 +104,11 @@ if [[ $FM_RC == 0 && $t == *"/fix" && $t1 == *"/other/os" && $rn == '..|x|' && $
 else kt_test_fail "rc $FM_RC [$t] [$t1] [$rn] [${FM_ROW[22]}]"; fi
 
 kt_test_section "011: marks, the page after going up"
-HK[kbF2]='fv.fm._mark 0 1 a.txt b.txt; HK[kbF2]=""'
-HK[kbF5]='dump "$TMP/d.0"; HK[kbF5]=""'
-HK[kbF3]='dump "$TMP/d.1"; HK[kbF3]=""'
-HK[kbF4]='dump "$TMP/d.2"; HK[kbF4]=""'
-go f2 f5 down enter f3 enter f4
+HK[kbF11]='fv.fm._mark 0 1 a.txt b.txt; HK[kbF11]=""'
+HK[kbShiftF12]='dump "$TMP/d.0"; HK[kbShiftF12]=""'
+HK[kbF12]='dump "$TMP/d.1"; HK[kbF12]=""'
+HK[kbShiftF11]='dump "$TMP/d.2"; HK[kbShiftF11]=""'
+go f11 sf12 down enter f12 enter sf11
 getd "$TMP/d.0"
 m0=${DUMP[8]-?}
 getd "$TMP/d.1"
@@ -124,22 +124,22 @@ names=()
 for (( i = 1; i <= 60; i++ )); do printf -v n 'd%02d' "$i"; names+=("$n/"); done
 fm_mk "$PAR" "${names[@]}"
 DIRS=("$PAR" "$OTHER")
-HK[kbF2]='fv.fm._focus 0 d40; HK[kbF2]=""'
-go f2 enter enter
+HK[kbF11]='fv.fm._focus 0 d40; HK[kbF11]=""'
+go f11 enter enter
 lnames 17; n=$REPLY
 mini0; m=$REPLY
 kt_test_start "going up to the 41st row: the page is centred on it (d32 first, d40 in the middle), not started at it"
 if [[ $FM_RC == 0 && $n == d32\|* && $n == *'|d40|'* && $n == *'|d48|' && $m == d40 ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$n] [$m]"; fi
 
-HK[kbF2]='fv.fm._focus 0 d60; HK[kbF2]=""'
-go f2 enter enter
+HK[kbF11]='fv.fm._focus 0 d60; HK[kbF11]=""'
+go f11 enter enter
 lnames 17; n=$REPLY
 mini0; m=$REPLY
 kt_test_start "going up to the last row: the page stays full (d44 … d60), the top row clamped"
 if [[ $FM_RC == 0 && $n == d44\|* && $n == *'|d60|' && $m == d60 ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$n] [$m]"; fi
 
-HK[kbF2]='fv.fm._set 0 mode brief; fv.fm._focus 0 d40; HK[kbF2]=""'
-go f2 enter enter
+HK[kbF11]='fv.fm._set 0 mode brief; fv.fm._focus 0 d40; HK[kbF11]=""'
+go f11 enter enter
 lnames 17; n=$REPLY
 mini0; m=$REPLY
 kt_test_start "brief mode: going up shows the focused row's column first (d34, 17 rows a column), the focus on d40"
@@ -148,10 +148,10 @@ HK=()
 DIRS=("$FIX" "$OTHER")
 
 kt_test_section "011: the roots and the join rule"
-HK[kbF3]='dump "$TMP/d.1"; HK[kbF3]=""'
-HK[kbF4]='dump "$TMP/d.2"; HK[kbF4]=""'
+HK[kbF12]='dump "$TMP/d.1"; HK[kbF12]=""'
+HK[kbShiftF11]='dump "$TMP/d.2"; HK[kbShiftF11]=""'
 DIRS=(/usr "$OTHER")
-go ctrlpgup ctrlpgup f3 enter f4
+go ctrlpgup ctrlpgup f12 enter sf11
 getd "$TMP/d.1"
 d1=${DUMP[0]-?} f1=${DUMP[18]-?}
 getd "$TMP/d.2"
@@ -183,9 +183,9 @@ else kt_test_pass "SKIP: ENV not a Windows runtime ($OSTYPE)"; fi
 
 kt_test_section "011: a folder that cannot be read: the box, the panel stays"
 rmdir "$FIX/zdir" 2>/dev/null; mkdir -p "$FIX/zdir"
-HK[kbF2]="rmdir '$FIX/zdir'; HK[kbF2]=''"
+HK[kbF11]="rmdir '$FIX/zdir'; HK[kbF11]=''"
 SNAP=$TMP/snap
-go down down f2 enter enter
+go down down f11 enter enter
 SNAP=''
 nsnap; ns=$REPLY
 boxtext 1; bt=$REPLY
@@ -254,10 +254,10 @@ rc=$?
 if (( rc == 3 )); then kt_test_pass "SKIP: ENV no symlinks here (${FMT_SKIP[*]})"
 else
     DIRS=("$TMP/rl" "$OTHER")
-    HK[kbF3]='dump "$TMP/d.1"; HK[kbF3]=""'
-    HK[kbF4]='dump "$TMP/d.2"; HK[kbF4]=""'
+    HK[kbF12]='dump "$TMP/d.1"; HK[kbF12]=""'
+    HK[kbShiftF11]='dump "$TMP/d.2"; HK[kbShiftF11]=""'
     SNAP=$TMP/snap
-    go down enter f3 ctrlpgup f4 down down enter enter
+    go down enter f12 ctrlpgup sf11 down down enter enter
     SNAP=''
     getd "$TMP/d.1"
     d1=${DUMP[0]-?}
@@ -275,9 +275,9 @@ fi
 HK=()
 
 kt_test_section "011: Ctrl+R"
-HK[kbF2]="fv.fm._focus 0 b.txt; fv.fm._mark 0 1 b.txt; : > '$FIX/aaa.new'; rm -f '$FIX/a.txt'; : > '$OTHER/zzz.new'; HK[kbF2]=''"
-HK[kbF3]='dump "$TMP/d.1"; HK[kbF3]=""'
-go f2 ctrlr f3
+HK[kbF11]="fv.fm._focus 0 b.txt; fv.fm._mark 0 1 b.txt; : > '$FIX/aaa.new'; rm -f '$FIX/a.txt'; : > '$OTHER/zzz.new'; HK[kbF11]=''"
+HK[kbF12]='dump "$TMP/d.1"; HK[kbF12]=""'
+go f11 ctrlr f12
 getd "$TMP/d.1"
 lnames; n=$REPLY
 rnames; rn=$REPLY
@@ -288,8 +288,8 @@ if [[ $FM_RC == 0 && $n == '..|sub|zdir|.hid|aaa.new|b.txt|' && $m == b.txt && $
 else kt_test_fail "rc $FM_RC [$n] [$m] [${DUMP[*]}] [$rn]"; fi
 rm -f "$FIX/aaa.new" "$OTHER/zzz.new"; mkfix
 
-HK[kbF2]="fv.fm._set 0 sort size; fv.fm._set 0 rev 1; fv.fm._focus 0 b.txt; : > '$FIX/aaa.new'; : > '$OTHER/zzz.new'; HK[kbF2]=''"
-go f2 tab ctrlr f3
+HK[kbF11]="fv.fm._set 0 sort size; fv.fm._set 0 rev 1; fv.fm._focus 0 b.txt; : > '$FIX/aaa.new'; : > '$OTHER/zzz.new'; HK[kbF11]=''"
+go f11 tab ctrlr f12
 getd "$TMP/d.1"
 lnames; n=$REPLY
 rnames; rn=$REPLY
@@ -301,10 +301,10 @@ HK=()
 
 VAN=$TMP/van
 rm -rf "$VAN"; fmt_tree "$VAN" d:a/b/c f:a/b/c/leaf >/dev/null
-HK[kbF2]="rm -rf '$VAN/a/b/c'; HK[kbF2]=''"
-HK[kbF3]='dump "$TMP/d.1"; HK[kbF3]=""'
+HK[kbF11]="rm -rf '$VAN/a/b/c'; HK[kbF11]=''"
+HK[kbF12]='dump "$TMP/d.1"; HK[kbF12]=""'
 DIRS=("$VAN/a/b" "$OTHER")
-go down enter f2 ctrlr f3
+go down enter f11 ctrlr f12
 getd "$TMP/d.1"
 ttl0; t=$REPLY
 lnames; n=$REPLY
@@ -313,9 +313,9 @@ if [[ $FM_RC == 0 && $t == *"/van/a/b" && ${FM_ROW[22]} == *'/van/a/b$ '* && ${D
 else kt_test_fail "rc $FM_RC [$t] [${FM_ROW[22]}] [${DUMP[0]-}] [$n]"; fi
 
 rm -rf "$VAN"; fmt_tree "$VAN" d:a/b/c f:a/b/c/leaf >/dev/null
-HK[kbF2]="rm -rf '$VAN/a'; HK[kbF2]=''"
+HK[kbF11]="rm -rf '$VAN/a'; HK[kbF11]=''"
 DIRS=("$VAN" "$OTHER")
-go down enter down enter down enter f2 ctrlr f3
+go down enter down enter down enter f11 ctrlr f12
 getd "$TMP/d.1"
 ttl0; t=$REPLY
 lnames; n=$REPLY
@@ -334,12 +334,12 @@ for n in "${FMT_ODD[@]}"; do
     { mkdir -- "$ODD/$n" && : > "$ODD/$n/inside.txt"; } 2>/dev/null && ONAMES+=("$n")
 done
 IDX=0
-HK[kbF2]='fv.fm._focus 0 "${ONAMES[IDX]}"'
-HK[kbF3]='dump "$TMP/d.in.$IDX"'
-HK[kbF4]='dump "$TMP/d.up.$IDX"; IDX=$(( IDX + 1 ))'
+HK[kbF11]='fv.fm._focus 0 "${ONAMES[IDX]}"'
+HK[kbF12]='dump "$TMP/d.in.$IDX"'
+HK[kbShiftF11]='dump "$TMP/d.up.$IDX"; IDX=$(( IDX + 1 ))'
 DIRS=("$ODD" "$OTHER")
 ks=()
-for n in "${ONAMES[@]}"; do ks+=(f2 enter f3 enter f4); done
+for n in "${ONAMES[@]}"; do ks+=(f11 enter f12 enter sf11); done
 go "${ks[@]}"
 bad='' made=0
 for (( i = 0; i < ${#ONAMES[@]}; i++ )); do

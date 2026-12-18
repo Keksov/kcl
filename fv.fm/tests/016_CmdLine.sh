@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 016_CmdLine.sh - the command line (stage 11; PLAN §7.1-§7.3, Q2, Q9, Q14,
 # FM-O3), headless through fm_run with the unit loaded in this shell
-# (mutants.sh reaches every assertion). A run's state is taken at each F3 (a
+# (mutants.sh reaches every assertion). A run's state is taken at each F12 (a
 # hook: the line's text and cursor, the active panel, the run status, NCC,
 # the history's count, fm_navlib's dump of the model, the frames so far):
 #   * the routing table, each key on an empty line and on a line with text:
@@ -82,7 +82,7 @@ fmt_tree "$S2" f:x.txt 'f:y z.txt' >/dev/null
 fmt_tree "$H" d:hsub d:hsub/deep >/dev/null
 U=$'\xc3\xbcn\xc3\xaf'
 
-# the F3 hook: c.N = text, CurPos, the active panel, ST, SN, NCC, the
+# the F12 hook: c.N = text, CurPos, the active panel, ST, SN, NCC, the
 # history's count; d.N = fm_navlib's dump; f.N = the frames so far
 cdump() {
     local __fvm_an t
@@ -95,11 +95,11 @@ cdump() {
     dump "$TMP/d.$CN"
     cp -- "$TMP/fm.out" "$TMP/f.$CN"
 }
-HK[kbF3]=cdump
+HK[kbF12]=cdump
 run() { rm -f -- "$TMP"/c.* "$TMP"/d.* "$TMP"/f.* "$TMP"/snap.*; go "$@"; }
 typ() { local i; for (( i = 0; i < ${#1}; i++ )); do KEYS+=("raw:${1:i:1}"); done; }
 
-# chk N KEY=VALUE... — REPLY = '' or what differs at the F3 dump N. KEYs: t
+# chk N KEY=VALUE... — REPLY = '' or what differs at the F12 dump N. KEYs: t
 # (text) p (CurPos) a (active) st sn ncc h (history count) sel (sfSelected) d0 d1 f0 f1 (focus)
 # n0 n1 (focused name) ma0 (marked names) mc0 (how many marked); stp: ST
 # matched as a pattern
@@ -138,8 +138,8 @@ DIRS=("$S" "$S2")
 RUNENV=()
 
 kt_test_section "016: the routing, an empty line"
-KEYS=(f3 down f3 "$EN" f3 "$HM" f3 pgdn f3 up f3 space f3 ctrlc ins f3 'raw:*' f3 raw:- enter f3 raw:+ enter f3
-    "$LEFT" f3 "$RIGHT" f3 "$DEL" f3 ctrl:X raw:p f3 ctrlc f3 "$BS" f3 enter f3)
+KEYS=(f12 down f12 "$EN" f12 "$HM" f12 pgdn f12 up f12 space f12 ctrlc ins f12 'raw:*' f12 raw:- enter f12 raw:+ enter f12
+    "$LEFT" f12 "$RIGHT" f12 "$DEL" f12 ctrl:X raw:p f12 ctrlc f12 "$BS" f12 enter f12)
 run "${KEYS[@]}"
 step "the start: an empty line, the left panel active, the focus on '..'" 1 t= p=0 a=0 f0=0 d0="$S" ncc=0
 step "Down: the panel's" 2 t= f0=1
@@ -163,8 +163,8 @@ kt_test_start "the run: rc 0, nothing on stderr"
 if [[ $FM_RC == 0 && -z $FM_ERR ]]; then kt_test_pass ok; else kt_test_fail "rc [$FM_RC] err [$FM_ERR]"; fi
 
 kt_test_section "016: the routing, a line with text"
-KEYS=(raw:ab f3 "$LEFT" f3 raw:X f3 "$HM" f3 "$EN" f3); typ '+-* '; KEYS+=(f3 "$BS" f3 "$HM" "$DEL" f3 down f3 pgdn f3 up f3 ins f3
-    ctrlc f3 space f3 "$BS" raw:a space "$HM" "$DEL" f3 "$PGUP" enter f3 "$RIGHT" raw:q "$EN" ctrl:Y f3)
+KEYS=(raw:ab f12 "$LEFT" f12 raw:X f12 "$HM" f12 "$EN" f12); typ '+-* '; KEYS+=(f12 "$BS" f12 "$HM" "$DEL" f12 down f12 pgdn f12 up f12 ins f12
+    ctrlc f12 space f12 "$BS" raw:a space "$HM" "$DEL" f12 "$PGUP" enter f12 "$RIGHT" raw:q "$EN" ctrl:Y f12)
 run "${KEYS[@]}"
 step "typed: the line's, the panel unmoved" 1 t=ab p=2 f0=0
 step "Left: the line's" 2 t=ab p=1
@@ -188,8 +188,8 @@ if [[ $FM_RC == 0 && -z $FM_ERR ]]; then kt_test_pass ok; else kt_test_fail "rc 
 
 kt_test_section "016: Enter runs the text"
 rm -f -- "$S/made.txt" "$S2/new2.txt" "$S2/where.txt"
-KEYS=(down down down down down down down ins up up); typ 'echo hi > made.txt; : > ../s2/new2.txt'; KEYS+=(enter f3)
-typ 'exit 3'; KEYS+=(enter f3 raw:x f3 ctrlc tab); typ 'pwd > where.txt'; KEYS+=(enter f3)
+KEYS=(down down down down down down down ins up up); typ 'echo hi > made.txt; : > ../s2/new2.txt'; KEYS+=(enter f12)
+typ 'exit 3'; KEYS+=(enter f12 raw:x f12 ctrlc tab); typ 'pwd > where.txt'; KEYS+=(enter f12)
 run "${KEYS[@]}"
 step "a command: run (status 0), the line emptied, the focus (b.txt) and the mark (c.txt) kept, in the history" 1 t= st='Exit status 0' sn=0 n0=b.txt ma0=c.txt d0="$S" h=1
 kt_test_start "it ran in the left panel's folder"
@@ -221,8 +221,8 @@ CDS=('cd -' 'cd sub' 'cd ..' "cd 'sp ace'" 'cd -' 'cd "sp ace"' 'cd ..' 'cd sp\ 
 WANT=("$S" "$S/sub" "$S" "$S/sp ace" "$S" "$S/sp ace" "$S" "$S/sp ace" "$S/-dash" "$S/$U" "$H"
     "$S" "$H" "$H/hsub" "$H" "$TMP" "$S" "$S" "$S" "$S" "$S" "$S")
 KEYS=()
-for c in "${CDS[@]}"; do typ "$c"; KEYS+=(enter f3); done
-typ 'cd nope'; KEYS+=(enter enter f3)
+for c in "${CDS[@]}"; do typ "$c"; KEYS+=(enter f12); done
+typ 'cd nope'; KEYS+=(enter enter f12)
 SNAP=$TMP/snap
 run "${KEYS[@]}"
 SNAP=''
@@ -241,12 +241,12 @@ kt_test_start "the prompt follows the panel ('~' for HOME: '~/hsub\$' after cd ~
 if [[ ${FM_ROW[22]} == '~/hsub$ '* ]]; then kt_test_pass ok; else kt_test_fail "[${FM_ROW[22]}]"; fi
 RUNENV=()
 
-# cds TITLE — the CDS run (each `cd …` + Enter + F3; the start: DIRS), then a
+# cds TITLE — the CDS run (each `cd …` + Enter + F12; the start: DIRS), then a
 # step per CDS[i]: the panel on WANT[i]; RUN[i] 1: ran as a command (a status)
 cds() {
     local i st w
     KEYS=()
-    for c in "${CDS[@]}"; do typ "$c"; KEYS+=(enter f3); done
+    for c in "${CDS[@]}"; do typ "$c"; KEYS+=(enter f12); done
     run "${KEYS[@]}"
     for (( i = 0; i < ${#CDS[@]}; i++ )); do
         if [[ ${RUN[i]} == 1 ]]; then st='stp=Exit status *' w='runs as a command, the panel stays'; else st=st= w='moves the panel'; fi
@@ -269,8 +269,8 @@ CDS=('cd sub' 'cd ~' 'cd deep' 'cd ~' 'cd hsub' 'cd ..')
 WANT=("$S/sub" "$H" "$H/hsub/deep" "$H" "$H/hsub" "$H")
 RUN=(0 0 0 0 0 0)
 KEYS=()
-for c in "${CDS[@]}"; do typ "$c"; KEYS+=(enter f3); done
-typ 'cd ./sub'; KEYS+=(enter enter f3)
+for c in "${CDS[@]}"; do typ "$c"; KEYS+=(enter f12); done
+typ 'cd ./sub'; KEYS+=(enter enter f12)
 SNAP=$TMP/snap
 run "${KEYS[@]}"
 SNAP=''
@@ -309,15 +309,15 @@ else
 fi
 
 kt_test_section "016: cd - after Ctrl+R (the folder unchanged) and Ctrl+U (the panels' previous folders swapped too)"
-KEYS=(); typ 'cd sub'; KEYS+=(enter ctrlr); typ 'cd -'; KEYS+=(enter f3); typ 'cd sub'; KEYS+=(enter ctrlu); typ 'cd -'; KEYS+=(enter f3)
+KEYS=(); typ 'cd sub'; KEYS+=(enter ctrlr); typ 'cd -'; KEYS+=(enter f12); typ 'cd sub'; KEYS+=(enter ctrlu); typ 'cd -'; KEYS+=(enter f12)
 run "${KEYS[@]}"
 step "cd sub, Ctrl+R, cd -: back where it was" 1 d0="$S"
 step "cd sub, Ctrl+U, cd -: the left panel's previous folder is the right one's (none): it stays" 2 d0="$S2" d1="$S/sub"
 
 kt_test_section "016: Ctrl+X p / t, Alt+Enter"
 rm -f -- "$S2/new2.txt" "$S2/where.txt"
-KEYS=(tab down down tab down down down down down ctrl:X raw:p f3 ctrl:X ctrl:P f3 ctrl:X raw:t f3 ins ins ctrl:X raw:t f3
-    ctrl:X ctrl:T f3 ctrl:X raw:q f3 "$ALTENT" f3 ctrl:X raw:P f3 ctrl:X ctrlc f3 raw:z raw:z "$HM" ctrl:X raw:p f3)
+KEYS=(tab down down tab down down down down down ctrl:X raw:p f12 ctrl:X ctrl:P f12 ctrl:X raw:t f12 ins ins ctrl:X raw:t f12
+    ctrl:X ctrl:T f12 ctrl:X raw:q f12 "$ALTENT" f12 ctrl:X raw:P f12 ctrl:X ctrlc f12 raw:z raw:z "$HM" ctrl:X raw:p f12)
 run "${KEYS[@]}"
 YZ='y\ z.txt '
 step "Ctrl+X p: the focused name" 1 t='a.txt ' n0=a.txt n1='y z.txt'
@@ -335,8 +335,8 @@ if [[ $FM_RC == 0 && -z $FM_ERR ]]; then kt_test_pass ok; else kt_test_fail "rc 
 
 kt_test_section "016: the Ctrl+X prefix ends at a click, a quick search, a paste; Ctrl+C in a quick search"
 PASTE=raw:$'\e[200~PASTED\e[201~'
-KEYS=(ctrl:X click:10:5 raw:p f3 ctrlc ctrl:X ctrl:S "$K_ESC" raw:p f3 ctrlc ctrl:X "$PASTE" raw:p f3 ctrlc
-    ctrl:X raw:$'\ea' "$K_ESC" raw:p f3 ctrlc raw:ab ctrl:S raw:x ctrlc f3 raw:c f3)
+KEYS=(ctrl:X click:10:5 raw:p f12 ctrlc ctrl:X ctrl:S "$K_ESC" raw:p f12 ctrlc ctrl:X "$PASTE" raw:p f12 ctrlc
+    ctrl:X raw:$'\ea' "$K_ESC" raw:p f12 ctrlc raw:ab ctrl:S raw:x ctrlc f12 raw:c f12)
 run "${KEYS[@]}"
 step "Ctrl+X, a click, p: p typed" 1 t=p ncc=0
 step "Ctrl+X, Ctrl+S, Esc, p: p typed" 2 t=p ncc=1
@@ -347,8 +347,8 @@ step "… the next character is the line's again" 6 t=abc
 
 kt_test_section "016: a paste into the line (bracketed, Shift+Ins)"
 SHINS=raw:$'\e[2;2~'
-KEYS=("$PASTE" f3 "$HM" raw:$'\e[200~ab\e[201~' f3 ctrlc "$SHINS" f3 raw:x "$SHINS" f3 ctrlc raw:$'\e[200~a\tb\e[201~' f3 ctrlc
-    raw:q raw:$'\e[200~x\ny\e[201~' enter f3 raw:$'\e[200~a\xffb\e[201~' enter f3 raw:$'\xff' enter f3)
+KEYS=("$PASTE" f12 "$HM" raw:$'\e[200~ab\e[201~' f12 ctrlc "$SHINS" f12 raw:x "$SHINS" f12 ctrlc raw:$'\e[200~a\tb\e[201~' f12 ctrlc
+    raw:q raw:$'\e[200~x\ny\e[201~' enter f12 raw:$'\e[200~a\xffb\e[201~' enter f12 raw:$'\xff' enter f12)
 POST="FV_CLIPBOARD=CLIP"
 SNAP=$TMP/snap
 run "${KEYS[@]}"
@@ -370,11 +370,11 @@ kt_test_start "the terminal cursor is hidden while the message box runs (not on 
 if [[ $VT_VIS == l ]]; then kt_test_pass ok; else kt_test_fail "cursor $VT_VIS at $VT_X,$VT_Y"; fi
 
 kt_test_section "016: Ctrl+X p / t whose names do not fit in MaxLen: refused whole"
-HK[kbF4]='printf -v "${__FV_FM_CMD}_data[MaxLen]" %s 7'
+HK[kbShiftF11]='printf -v "${__FV_FM_CMD}_data[MaxLen]" %s 7'
 SNAP=$TMP/snap
-run f4 down down ctrl:X raw:p enter f3 down down down ctrl:X raw:p f3 ctrl:X raw:p enter f3 ctrl:X raw:t enter f3
+run sf11 down down ctrl:X raw:p enter f12 down down down ctrl:X raw:p f12 ctrl:X raw:p enter f12 ctrl:X raw:t enter f12
 SNAP=''
-HK[kbF4]=''
+HK[kbShiftF11]=''
 step "MaxLen 7, 'sp\\ ace ' (8): refused, nothing cut in" 1 t= n0='sp ace'
 step "'a.txt ' (6): in" 2 t='a.txt ' n0=a.txt
 step "again (room 1): refused" 3 t='a.txt '
@@ -392,7 +392,7 @@ curat() {   # N CHARS-BEFORE-THE-CURSOR -> REPLY '' or what differs
     REPLY=''
     if [[ $VT_VIS != h || $VT_Y != 22 || $VT_X != $(( ${#p} + 2 + $2 )) ]]; then REPLY=" dump $1: cursor $VT_VIS $VT_X,$VT_Y want h $(( ${#p} + 2 + $2 )),22"; fi
 }
-run f3 raw:ab f3 "$LEFT" f3 down f3 tab f3 "$HM" f3
+run f12 raw:ab f12 "$LEFT" f12 down f12 tab f12 "$HM" f12
 r=''
 curat 1 0; r+=$REPLY; curat 2 2; r+=$REPLY; curat 3 1; r+=$REPLY; curat 4 1; r+=$REPLY; curat 5 1; r+=$REPLY; curat 6 0; r+=$REPLY
 kt_test_start "on the line while the panels keep the focus: empty, after 'ab', Left, a panel's Down, Tab (the other prompt), Home"
@@ -403,11 +403,11 @@ G=$TMP/g
 rm -rf -- "$G"
 fmt_tree "$G" d:gone/inner f:keep.txt >/dev/null
 DIRS=("$G/gone" "$S2")
-HK[kbF4]="rmdir -- '$G/gone/inner' '$G/gone'"
-KEYS=(f4); typ 'echo hi > hi.txt'; KEYS+=(enter enter f3)
+HK[kbShiftF11]="rmdir -- '$G/gone/inner' '$G/gone'"
+KEYS=(sf11); typ 'echo hi > hi.txt'; KEYS+=(enter enter f12)
 SNAP=$TMP/snap
 run "${KEYS[@]}"
-SNAP='' HK[kbF4]=''
+SNAP='' HK[kbShiftF11]=''
 DIRS=("$S" "$S2")
 step "Enter: the message box, 'Not run', the panel on the nearest parent, the line emptied" 1 st='Not run' sn=0 d0="$G" t=
 boxtext 1
@@ -444,7 +444,7 @@ else
 fi
 
 kt_test_section "016: the history list (TFmHist): dialog colours, Ctrl+C closes it"
-KEYS=(); typ 'echo 1 > h1.txt'; KEYS+=(enter); typ 'echo 2 > h2.txt'; KEYS+=(enter "$ALTH" ctrlc f3)
+KEYS=(); typ 'echo 1 > h1.txt'; KEYS+=(enter); typ 'echo 2 > h2.txt'; KEYS+=(enter "$ALTH" ctrlc f12)
 SNAP=$TMP/snap
 run "${KEYS[@]}"
 SNAP=''
@@ -464,7 +464,7 @@ if [[ -n $fa && $fa != "$na" && $pc != *" $fa "* && $pc != *" $na "* ]]; then kt
 else kt_test_fail "rows $fy/$ny [${FM_ROW[fy]-}] focus $fa rows $na"; fi
 
 kt_test_section "016: the line selected only for its own calls"
-run raw:ab tab tab raw:c f3
+run raw:ab tab tab raw:c f12
 step "'ab', Tab, Tab, 'c': appended (the text was not left selected; sfSelected off between calls)" 1 t=abc p=3 sel=0
 
 kt_test_section "016: the odd names through a real run (Ctrl+X t)"
@@ -472,13 +472,13 @@ O=$TMP/odd
 rm -rf -- "$O" "$TMP/odd.bin"
 fmt_oddnames "$O"
 DIRS=("$O" "$O")
-# (the model's names, F5: what Ctrl+X t quotes; Cygwin lists a name with a
+# (the model's names, Shift+F12: what Ctrl+X t quotes; Cygwin lists a name with a
 # bad byte by its U+F0xx alias, the same file — tdirectory's, not stage 11's)
-HK[kbF5]='printf "%s\0" "${__FMFV_0_dn[@]:1}" > "$TMP/dn.bin"'
-KEYS=(raw:+ enter f5); typ "printf '%s\\0' "; KEYS+=(ctrl:X raw:t); typ '> ../odd.bin'; KEYS+=(enter f3)
+HK[kbShiftF12]='printf "%s\0" "${__FMFV_0_dn[@]:1}" > "$TMP/dn.bin"'
+KEYS=(raw:+ enter sf12); typ "printf '%s\\0' "; KEYS+=(ctrl:X raw:t); typ '> ../odd.bin'; KEYS+=(enter f12)
 rm -f -- "$TMP/dn.bin"
 run "${KEYS[@]}"
-HK[kbF5]=''
+HK[kbShiftF12]=''
 DIRS=("$S" "$S2")
 got=() dn=()
 mapfile -d '' -t got < "$TMP/odd.bin" 2>/dev/null
@@ -493,8 +493,8 @@ else kt_test_fail "missing:$miss got ${#got[@]} panel ${#dn[@]} rc [$FM_RC] $REP
 
 kt_test_section "016: the history"
 KEYS=(); typ 'echo 1 > h1.txt'; KEYS+=(enter); typ 'echo 2 > h2.txt'; KEYS+=(enter); typ 'cd sub'; KEYS+=(enter raw:z)
-KEYS+=("$ALTP" f3 "$ALTP" f3 "$ALTP" "$ALTP" f3 "$ALTN" f3 "$ALTN" "$ALTN" f3 "$ALTN" f3 "$ALTP" f3 ctrlc "$ALTH" down enter f3
-    "$ALTH" "$K_ESC" f3 ctrlc); typ 'echo 1 > h1.txt'; KEYS+=(enter f3 "$ALTP" f3)
+KEYS+=("$ALTP" f12 "$ALTP" f12 "$ALTP" "$ALTP" f12 "$ALTN" f12 "$ALTN" "$ALTN" f12 "$ALTN" f12 "$ALTP" f12 ctrlc "$ALTH" down enter f12
+    "$ALTH" "$K_ESC" f12 ctrlc); typ 'echo 1 > h1.txt'; KEYS+=(enter f12 "$ALTP" f12)
 run "${KEYS[@]}"
 step "Alt+P: the newest (cd sub)" 1 t='cd sub' h=3 d0="$S/sub"
 step "Alt+P again: the one before" 2 t='echo 2 > h2.txt'
@@ -516,7 +516,7 @@ rm -rf -- "$X"
 fmt_tree "$X" "x:run.sh=#!/bin/sh"$'\n'"echo ran > ran.txt"$'\n' "f:plain.txt=echo ran > ran2.txt"$'\n' >/dev/null
 DIRS=("$X" "$X")
 # (rows: 1 plain.txt, 2 run.sh)
-run down enter f3 down enter f3 "$ALTP" f3
+run down enter f12 down enter f12 "$ALTP" f12
 DIRS=("$S" "$S2")
 step "Enter on a file without an x bit: nothing runs" 1 st= h=0
 kt_test_start "… (no ran2.txt)"
@@ -543,7 +543,7 @@ if [[ -z $bad && $a != G/G/G ]]; then kt_test_pass "$a"; else kt_test_fail "prom
 
 kt_test_section "016: PATH=''"
 KEYS=(); typ 'cd -'; KEYS+=(enter); typ 'echo p'; KEYS+=("$LEFT" "$HM" ctrl:X raw:p "$EN" ctrl:X ctrl:T "$ALTENT" "$BS" ctrlc "$ALTP" "$ALTN" "$ALTP" "$ALTH" "$K_ESC" raw:/)
-HK[kbF3]=''
+HK[kbF12]=''
 POST=''
 go "${KEYS[@]}"
 GF=$FM_GRID rcf=$FM_RC ef=$FM_ERR GR=("${FM_ROW[@]}")
@@ -554,6 +554,6 @@ kt_test_start "typing, editing, Ctrl+X p / Ctrl+T, Alt+Enter, Ctrl+C, a lone cd 
 if [[ $rcf == 0 && $FM_RC == 0 && -z $ef && -z $FM_ERR && -z $FM_VT && $FM_GRID == "$GF" ]]; then kt_test_pass ok
 else d=; for (( y = 0; y < 24; y++ )); do [[ ${GR[y]-} == "${FM_ROW[y]-}" ]] || d+=" $y:[${GR[y]-}]/[${FM_ROW[y]-}]"; done
     kt_test_fail "rc $rcf / $FM_RC err [$ef] [$FM_ERR] vt [$FM_VT] rows:$d"; fi
-HK[kbF3]=cdump
+HK[kbF12]=cdump
 
 kt_test_log "016_CmdLine.sh completed"

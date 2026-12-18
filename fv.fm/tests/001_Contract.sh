@@ -15,7 +15,8 @@
 # assigns the global (empty), a readonly one is left alone, no `local
 # GLOBSORT` anywhere in the unit (§5.3); fork-free: PATH='' over the main
 # path and the static scan (no forking construct but the one `sort -z` line
-# of fv.fm._sortz — the model's sort above SZT entries, §5.3 —, no stty,
+# of fv.fm._sortz — the model's sort above SZT entries, §5.3 —, and the one
+# `mkdir` line of fv.fm._mkd — F7, stage 14 —, no stty,
 # no trap: FM-D14
 # is fv.video's FV_VIDEO_CTRLC=key, set for the initVideo of kfm's start and
 # only there); the refusals' words (rc 255, one stderr line, no view made),
@@ -182,20 +183,20 @@ $MAIN
 printf done" 2>&1)"
 if [[ $out == done ]]; then kt_test_pass ok; else kt_test_fail "out='$out'"; fi
 
-kt_test_start "the static scan: no forking construct (but the one line of fv.fm._sortz, §5.3), no stty and no trap on a code line of fv.fm.sh; FV_VIDEO_CTRLC=key set once, in fv.fm._main (FM-D14)"
-bad='' n=0 fn='' cc='' nz=0
+kt_test_start "the static scan: no forking construct (but the one line of fv.fm._sortz, §5.3, and the one of fv.fm._mkd: F7's mkdir), no stty and no trap on a code line of fv.fm.sh; FV_VIDEO_CTRLC=key set once, in fv.fm._main (FM-D14)"
+bad='' n=0 fn='' cc='' nz=0 nm=0
 while IFS= read -r l || [[ -n $l ]]; do
     n=$(( n + 1 ))
     if [[ $l =~ ^([A-Za-z_][A-Za-z0-9_.]*)\(\)\ \{ ]]; then fn=${BASH_REMATCH[1]}; fi
     [[ $l =~ ^[[:space:]]*(#|$) ]] && continue
     if fvw_forks "$l"; then
-        if [ "$fn" = fv.fm._sortz ]; then nz=$(( nz + 1 )); else bad+=" $n(${fn:-file}):[$l]"; fi
+        if [ "$fn" = fv.fm._sortz ]; then nz=$(( nz + 1 )); elif [ "$fn" = fv.fm._mkd ]; then nm=$(( nm + 1 )); else bad+=" $n(${fn:-file}):[$l]"; fi
     fi
     if [[ $l =~ (^|[^A-Za-z0-9_.])(stty|trap)([^A-Za-z0-9_]|$) ]]; then bad+=" $n(${fn:-file}):[$l]"; fi
     if [[ $l == *FV_VIDEO_CTRLC* ]]; then cc+="$fn:${l#"${l%%[![:space:]]*}"}|"; fi
 done < "$UNIT"
 want="fv.fm._main:[[ \${FV_VIDEO_CTRLC[@]@a} == *r* ]] || local FV_VIDEO_CTRLC=key|"
-if [[ -z $bad && $cc == "$want" && $nz == 1 ]] && (( n > 200 )); then kt_test_pass "$n lines clean"; else kt_test_fail "${bad:-only $n lines} ctrlc [$cc] sortz forks $nz"; fi
+if [[ -z $bad && $cc == "$want" && $nz == 1 && $nm == 1 ]] && (( n > 200 )); then kt_test_pass "$n lines clean"; else kt_test_fail "${bad:-only $n lines} ctrlc [$cc] sortz forks $nz mkdir forks $nm"; fi
 
 kt_test_start "the start's initVideo sees FV_VIDEO_CTRLC=key; the caller's FV_VIDEO_CTRLC is its own after (also a readonly one: left alone)"
 out="$(bash -c "

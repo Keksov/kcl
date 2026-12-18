@@ -59,7 +59,7 @@ C_FILE=7/4/0 C_DIR=15/4/1 C_EXE=10/4/1 C_LINK=7/4/0 C_MARK=11/4/1 C_FOC=0/6/0 C_
 #              (names no file system here keeps)
 #   NOREAD     a folder fv.fm._read refuses (rc 1) but with its 0
 #   FM_POST    code eval'd after fv.fm._panels (before the first paint)
-#   FM_KEY     code eval'd once in the application's HandleEvent at F2 (a
+#   FM_KEY     code eval'd once in the application's HandleEvent at F11 (a
 #              call of the unit's API in the middle of a session)
 #   PLOG       a file: one line per Painter call, `ROLE Y1 Y2 Focused CursorX
 #              CursorY`, one per mini status draw `bP SO`
@@ -102,7 +102,7 @@ fv.fm._barDraw() {
 }
 eval "fm_ae_$(declare -f fv.fm._appEvent)"
 fv.fm._appEvent() {
-    if [[ -n $FM_KEY && ( ${FV_EV_KEY-} == kbF2 || ${FV_EV_COMMAND-} == cmFmUserMenu ) ]]; then eval "$FM_KEY"; FM_KEY=''; fi
+    if [[ -n $FM_KEY && ( ${FV_EV_KEY-} == kbF11 ) ]]; then eval "$FM_KEY"; FM_KEY=''; fi
     fm_ae_fv.fm._appEvent "$@"
 }
 # at X Y [W] — REPLY = the cell's FG/BG/BOLD (screen width W, 80)
@@ -265,11 +265,11 @@ lrow 2; a=$REPLY; at 22 8; b=$REPLY
 if [[ $a == ' f17               │ f34              ' && ${FM_ROW[8]:22:3} == f40 && $b == "$C_FOC" ]]; then kt_test_pass ok
 else kt_test_fail "[$a] [${FM_ROW[8]:0:40}] [$b]"; fi
 
-fm_keys "$TMP/f2.keys" f2 f10
+fm_keys "$TMP/f11.keys" f11 f10
 FM_KEY='fv.fm._set 0 mode brief'
-fm_run HOME="$TMP" -- --fv-keys "$TMP/f2.keys" "$MANY"
+fm_run HOME="$TMP" -- --fv-keys "$TMP/f11.keys" "$MANY"
 FM_KEY=''
-kt_test_start "fv.fm._set 0 mode brief in the middle of a session (at F2): the column titles, the rows and the divider line drawn again for two columns"
+kt_test_start "fv.fm._set 0 mode brief in the middle of a session (at F11): the column titles, the rows and the divider line drawn again for two columns"
 lrow 1; a=$REPLY; lrow 2; b=$REPLY; lrow 19; c=$REPLY
 if [[ $FM_RC == 0 && $a == '       Name        │       Name       ' && $b == '/..                │ f17              ' && $c == '───────────────────┴──────────────────' ]]; then kt_test_pass ok
 else kt_test_fail "rc $FM_RC [$a] [$b] [$c]"; fi
