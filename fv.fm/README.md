@@ -364,7 +364,9 @@ prompt), `TCmdLine` (TInputLine, the command line: its own palette, entry 8
 of the app palette for all five colours, FM-O3, as kfm's panel colours own
 entries 16-23; its HandleEvent is TInputLine's with `sfSelected` on for the
 call only), `TFmHist` (THistoryWindow: the history list in a gray dialog's
-colours, Ctrl+C closes it). `bin/kfm` starts from a load image (`kk.image --background
+colours, Ctrl+C closes it), `TFmProgress` (TDialog: a job's progress box,
+Ctrl+C cancels, Enter does nothing; `TFmApp`'s Idle and GetEvent poll the job behind it: "The
+job runner"). `bin/kfm` starts from a load image (`kk.image --background
 fv.fm`) with the start set eager (`kk.lazy --eager`).
 
 ### The panel model (stage 4)
@@ -513,6 +515,93 @@ keeps). Limits: a Linux bind mount is not seen through; a file system with
 synthetic inode numbers (Cygwin on FAT, exFAT, some SMB shares) can make
 `-ef` false for one folder in two spellings (the jail then refuses; into
 itself and S7 can miss).
+
+### The job runner (stage 15)
+
+Design: [fm PLAN §6.2](../docs/dev/fm/PLAN.md) S4 S5 S9–S12, §6.3, Q3. What
+delete, copy, move and rename (stages 17–20) run their tools with; no key
+reaches it yet. Contracts in `fv.fm.sh` ("the job runner"). One job at a
+time; a job is open from `fv.fm.jobNew` to `fv.fm.jobEnd`; every call
+returns (none exits).
+
+| Call | What | Status |
+|---|---|---|
+| `fv.fm.jobNew [-s] TITLE` | a job; TITLE the dialog's title; `-s`: a failing tool's batch stops the job | 1 one is open |
+| `fv.fm.jobStage T` | the staging folder `T/.kfm-job-PID-K` (plain `mkdir`, on T's file system), the watchdog started; `REPLY` its path | 1: `REPLY` busy, notdir, mkdir or the jail's word |
+| `fv.fm.jobFolds` | does T fold case (the staging name case-swapped, `-e` and `-ef`): the fold probe of stage 19 | 0 yes, 1 no, 2 no staging folder |
+| `fv.fm.jobScan ITEMS` | the pre-scan of the absolute paths in the array ITEMS: scan batches of `find -P`, run at once in the box (`Scanning…`, the count; cancel works); per item `JE` entries, `JZ` bytes and `JX` (a mount point inside) where `find -printf` works (`''` without); `JR[ents]` | 0 (`REPLY` find's status), 1 cancelled, 2 a path that is not absolute, 3 no open job or batches waiting |
+| `fv.fm.jobSplit ITEMS [N [B]]` | `JSP` = each batch's first index, then the count: at most N items (200) and B bytes (65536, C-locale bytes + 1 each); an item is never split | 0 |
+| `fv.fm.jobBatches [-s] PRE POST ITEMS` | a batch per split: the words of PRE, the items, the words of POST (arrays by name); weight the item count, `-s` the scan's entries | 2 (jobAdd's) |
+| `fv.fm.jobAdd [-w W] [--] TOOL ARG…` | one batch | 2 bad: TOOL empty, `-…`, `…=…`; no open job |
+| `fv.fm.jobRun` | the batches not run yet | 0 all ran (`REPLY` the failed ones), 1 cancelled, 2 stopped (`-s`), 3 no open job |
+| `fv.fm.jobEnd` | the staging folder removed, the watchdog stopped | 1 the folder is still there (`REPLY` kept / refused / stuck) |
+
+Each batch is one tool run, `exec env LC_ALL=C
+MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict [stdbuf -oL]
+TOOL ARG… 2>&1 </dev/null` in a process substitution that first closes
+every fd of kfm's but 0–2 (`stdbuf -oL` for a tool's batch where `type -P`
+finds it, not on macOS: GNU cp's `-v` line then comes before the copy, not
+after it). Its output is read in the C locale in 4 KiB slices that cut
+their own lines (an LF is stored before a timeout is seen; bash < 5.3 rules
+on every bash); at its end the tool is waited for **by pid** — never a bare
+`wait`, and again when a trapped signal cut the wait short — once it is
+gone (a tool that closed its output and runs on is looked at again by the
+next polls, never waited for in one), and the next batch starts in the same
+poll. A batch whose status is not 0 is recorded (`JRC[b]`; the tool's lines
+that are not progress lines, sanitized, in `JL`, their batches in `JLB`)
+and the job goes on (`-s`: it stops; `jobRun` again goes on from the next
+batch). A tool that cannot be found is status 127.
+
+The scan's batches are `find -P ITEMS… -printf '%d %D %y%s\n'`: one record
+per entry, no name in it, so a name with a newline is safe; where find has
+no `-printf` (macOS) `-print`, and there a name with a newline counts as
+more than one entry. The counts are display only.
+
+With the application running, `jobRun` shows the modal `TFmProgress` box:
+the title, the current item (from the last `-v` line, crude and bounded:
+its last 256 bytes, the destination's last component, quotes dropped,
+`\NNN` decoded there; `…` when nothing is left), `n of N` (the progress
+lines, at least the batches done), a bar, and [Cancel] (not the default
+button: an Enter typed ahead of the box does nothing). A scan shows
+`Scanning…` and the entries counted so far. The box is display only:
+nothing decides by it. Its polls come from `TFmApp.Idle` and, after an event
+when the last poll is 0.1 s old, from `TFmApp.GetEvent` (a held key keeps the
+job moving); a poll reads for at most ~30 ms, and only a chained batch's
+start forks in one (a test runs the polls with a PATH that holds no tool).
+When the key input ends (headless runs) the job runs on to its end without
+keys. Without an application (tests) `jobRun` polls by itself.
+
+Cancel — Esc, **Ctrl+C** (in the box it cancels; it is never SIGINT, X10),
+Alt+C or a click on [Cancel] — first freezes the tool's tree: SIGSTOP to the
+tool, then rounds that read every process's parent (`/proc`; macOS and
+FreeBSD: `ps -A -o pid= -o ppid=`) and stop the new children, until two
+rounds find none and every one shows stopped. Then SIGTERM and SIGCONT to
+the tree; 0.5 s later, rounds of: the tree stopped and frozen again (a tool
+that ignores SIGTERM and forks meanwhile does not get away), SIGKILL. The
+tool is waited for by pid, the staging folder removed, and `jobRun` returns
+1. The first signal goes only to a pid that is still the tool (alive, kfm's
+child). A tool that still runs after all that (a D-state one) is not waited
+for: `JRC` empty, `JR[stuck]` its pid, the staging folder left to the
+watchdog (`jobEnd` says `stuck`). Only the staging folder is ever removed:
+the path the job's own `mkdir` made, named `.kfm-job-*`, a folder and not a
+link, inside T; anything else is refused and left. Every job runs a
+watchdog process (it ignores INT, TERM, HUP and the like): when kfm ends
+with a job running — it returns, exits, or is killed, SIGKILL too — the
+watchdog's pipe closes and it kills the tool's tree (the pid's parent kfm
+or 1, or its start time the one noted at the start) and removes the
+staging folder.
+
+Reading speed: the Windows runtimes read a pipe a byte a syscall (about 15
+KB/s in a UI poll's slices), so a tool's output is read slower there than
+it is written; a tool with a lot of `-v` output waits on its pipe.
+
+How the stages call it: delete (17) `jobNew Delete; jobScan items` (1:
+cancelled), `jobBatches -s (rm -rf --one-file-system --) () items; jobRun;
+jobEnd`; copy (18) `jobNew Copy; jobStage T` (`REPLY` = S), `jobScan;
+jobBatches -s (cp -R -P -p -v --) (S/) items; jobRun` (1: cancelled, the
+staging folder is gone), then the finish as more batches of the same job
+(`jobAdd -- mv -n -- … T/; jobRun`), `jobEnd`; conflicts (19) ask `jobFolds`
+after `jobStage` (the fold probe); move (20) runs its tools the same way.
 
 ```bash
 bash kcl/fv.fm/tests/tests.sh

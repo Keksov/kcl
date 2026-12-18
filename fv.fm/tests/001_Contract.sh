@@ -16,8 +16,16 @@
 # GLOBSORT` anywhere in the unit (§5.3); fork-free: PATH='' over the main
 # path and the static scan (no forking construct but the one `sort -z` line
 # of fv.fm._sortz — the model's sort above SZT entries, §5.3 —, and the one
-# `mkdir` line of fv.fm._mkd — F7, stage 14 —, no stty,
-# no trap: FM-D14
+# `mkdir` line of fv.fm._mkd — F7, stage 14 —, and the job runner's lines of
+# stage 15: the batch's process substitution in fv.fm._jstart — the one fork
+# a poll can make, a chained batch's start; the first batch's start is
+# jobRun's —, the watchdog's in fv.fm._jwdon (once a job, jobStage or
+# jobRun), the `ps` of fv.fm._jfrz (a cancel's tree freeze without /proc);
+# the runner's plain commands, which this scan does not see: jobStage's
+# `mkdir`, fv.fm._jrm's `rm -rf` / `chmod -R` (jobEnd, a cancel, the
+# watchdog), jobScan's `find` probe (once a session); 021 pins the polls at
+# run time (PATH without tools) —, no stty, no trap — but the two lines of
+# the watchdog process fv.fm._jdog, a child —: FM-D14
 # is fv.video's FV_VIDEO_CTRLC=key, set for the initVideo of kfm's start and
 # only there); the refusals' words (rc 255, one stderr line, no view made),
 # also inside a running kfm; a failed panel build leaves no view behind;
@@ -40,11 +48,11 @@ if err="$(bash -n "$UNIT" 2>&1)"; then kt_test_pass "bash -n clean"; else kt_tes
 
 kt_test_start "the API and the classes; fv.app and tdirectory loaded"
 miss=''
-for f in fv.fm.main TFmApp.new TFmWindow.new TFilePanel.new TFmBar.new TFmPrompt.new TCmdLine.new TFmHist.new TApplication.new TInputLine.new TListViewer.new TStatusLine.new tdirectory.getEntriesInfo; do
+for f in fv.fm.main TFmApp.new TFmWindow.new TFilePanel.new TFmBar.new TFmPrompt.new TCmdLine.new TFmHist.new TFmProgress.new TApplication.new TInputLine.new TListViewer.new TStatusLine.new tdirectory.getEntriesInfo; do
     declare -F "$f" >/dev/null || miss+=" $f"
 done
-s="${TFmApp_parent_class-} ${TFmWindow_parent_class-} ${TFilePanel_parent_class-} ${TFmBar_parent_class-} ${TFmPrompt_parent_class-} ${TCmdLine_parent_class-} ${TFmHist_parent_class-}"
-[[ $s == 'TApplication TWindow TListViewer TView TView TInputLine THistoryWindow' ]] || miss+=" parents[$s]"
+s="${TFmApp_parent_class-} ${TFmWindow_parent_class-} ${TFilePanel_parent_class-} ${TFmBar_parent_class-} ${TFmPrompt_parent_class-} ${TCmdLine_parent_class-} ${TFmHist_parent_class-} ${TFmProgress_parent_class-}"
+[[ $s == 'TApplication TWindow TListViewer TView TView TInputLine THistoryWindow TDialog' ]] || miss+=" parents[$s]"
 if [[ -z $miss ]]; then kt_test_pass ok; else kt_test_fail "missing / wrong:$miss"; fi
 
 kt_test_start "the elision: each override's body registered in fv.views' __FV_VW_IMPL, each override owned by its class, the panel's broadcast row TListViewer's"
@@ -53,14 +61,16 @@ declare -A impl=([TFmApp.InitStatusLine]=fv.fm._initStatus [TFmApp.InitDesktop]=
     [TFmApp.HandleEvent]=fv.fm._appEvent [TFmPrompt.Draw]=fv.fm._clDraw [TFmWindow.GetPalette]=fv.fm._wPal
     [TFmWindow.GetTitle]=fv.fm._wTitle [TFilePanel.GetPalette]=fv.fm._pPal [TFilePanel.HandleEvent]=fv.fm._pEvent
     [TFmBar.Draw]=fv.fm._barDraw [TFmBar.GetPalette]=fv.fm._pPal
-    [TCmdLine.GetPalette]=fv.fm._clPal [TCmdLine.HandleEvent]=fv.fm._clEvent [TFmHist.GetPalette]=fv.fm._hPal [TFmHist.HandleEvent]=fv.fm._hEvent)
+    [TCmdLine.GetPalette]=fv.fm._clPal [TCmdLine.HandleEvent]=fv.fm._clEvent [TFmHist.GetPalette]=fv.fm._hPal [TFmHist.HandleEvent]=fv.fm._hEvent
+    [TFmApp.Idle]=fv.fm._appIdle [TFmApp.GetEvent]=fv.fm._appGetEvent [TFmProgress.HandleEvent]=fv.fm._jEvent)
 for k in "${!impl[@]}"; do
     [[ ${__FV_VW_IMPL[$k]-} == "${impl[$k]}" ]] || miss+=" IMPL[$k]=${__FV_VW_IMPL[$k]-unset}"
     o="${k%%.*}_class_method_owner[${k#*.}]"
     [[ ${!o-} == "${k%%.*}" ]] || miss+=" $o=${!o-unset}"
 done
-# (GetEvent is TProgram's: Ctrl+C a key needs no event source of kfm's own)
-[[ ${TFmApp_class_method_owner[GetEvent]-} == TProgram ]] || miss+=" GetEvent owner=${TFmApp_class_method_owner[GetEvent]-unset}"
+# (Ctrl+C a key needs no event source of kfm's own: TFmApp's GetEvent, stage 15,
+# is TProgram's but while a job's dialog runs, its D40 polls)
+[[ ${TFmApp_class_method_owner[GetEvent]-} == TFmApp ]] || miss+=" GetEvent owner=${TFmApp_class_method_owner[GetEvent]-unset}"
 # (TFilePanel's HandleEvent takes TListViewer's broadcast row: the rest skip the panel)
 [[ ${__FV_VW_BCAST[fv.fm._pEvent]-unset} == "${__FV_VW_BCAST[fv.views._lvEvent]}" ]] || miss+=" BCAST[fv.fm._pEvent]=${__FV_VW_BCAST[fv.fm._pEvent]-unset}"
 if [[ -z $miss ]]; then kt_test_pass ok; else kt_test_fail "wrong:$miss"; fi
@@ -143,8 +153,8 @@ compgen -A function | LC_ALL=C sort > '$TMP/f1'
 printf '%s|%s|%s|%s|%s|%s|%s|' \"\${GLOBSORT-unset}\" \"\$__FV_FM_APP\" \"\$__FV_FM_CMD\" \"\${#__FV_FM_W[@]}\" \"\${#__FV_FM_P[@]}\" \"\${#__FV_FM_H[@]}\" \"\${#__FV_FM_S[@]}\"
 for v in \"\${!__FV_VW_LIVE[@]}\"; do [[ \$v == *__fvfm* ]] && printf '%s ' \"\$v\"; done
 " 2>&1)"
-newv="$(comm -13 "$TMP/v0" "$TMP/v1" | grep -vE '^(__FV_FM_[A-Z]+|__FMFV_drv|__FMFV_[01]_(name|kind|size|mtime|mode|dir|ord|dn|mk|marks|fsz|fdt|fnm|ld|kc)|T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmHist)_[A-Za-z_]+|GLOBSORT|BASH_REMATCH|RESULT|REPLY|KK_UNIT_DIR|__FV_(VW|VS|VI|DR|KB|KL|MS|UN|UC|HL|DG|AP|MN)_[A-Za-z0-9_]+|FV_[A-Z0-9_]+|__KK_SITE_[A-Z0-9]+|__TD_[A-Z_]+|__kk_ft|__kk_[a-z_]+)$' | tr '\n' ' ')"
-newf="$(comm -13 "$TMP/f0" "$TMP/f1" | grep -vE '^(fv\.fm\..*|T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmHist)\..*|__kk[cm]\.T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmHist).*)$' | tr '\n' ' ')"
+newv="$(comm -13 "$TMP/v0" "$TMP/v1" | grep -vE '^(__FV_FM_[A-Z]+|__FMFV_drv|__FMFV_[01]_(name|kind|size|mtime|mode|dir|ord|dn|mk|marks|fsz|fdt|fnm|ld|kc)|T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmHist|FmProgress)_[A-Za-z_]+|GLOBSORT|BASH_REMATCH|RESULT|REPLY|KK_UNIT_DIR|__FV_(VW|VS|VI|DR|KB|KL|MS|UN|UC|HL|DG|AP|MN)_[A-Za-z0-9_]+|FV_[A-Z0-9_]+|__KK_SITE_[A-Z0-9]+|__TD_[A-Z_]+|__kk_ft|__kk_[a-z_]+)$' | tr '\n' ' ')"
+newf="$(comm -13 "$TMP/f0" "$TMP/f1" | grep -vE '^(fv\.fm\..*|T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmHist|FmProgress)\..*|__kk[cm]\.T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmHist|FmProgress).*)$' | tr '\n' ' ')"
 if [[ $out == '|||0|0|0|0|' && -z $newv && -z $newf ]]; then kt_test_pass ok; else kt_test_fail "stray vars: [$newv] functions: [$newf] output: [$out]"; fi
 
 kt_test_section "001: GLOBSORT (§5.3)"
@@ -183,20 +193,23 @@ $MAIN
 printf done" 2>&1)"
 if [[ $out == done ]]; then kt_test_pass ok; else kt_test_fail "out='$out'"; fi
 
-kt_test_start "the static scan: no forking construct (but the one line of fv.fm._sortz, §5.3, and the one of fv.fm._mkd: F7's mkdir), no stty and no trap on a code line of fv.fm.sh; FV_VIDEO_CTRLC=key set once, in fv.fm._main (FM-D14)"
+kt_test_start "the static scan: no forking construct (but the one line of fv.fm._sortz, §5.3, the one of fv.fm._mkd: F7's mkdir, and the job runner's: one in fv.fm._jstart, one in fv.fm._jwdon, one in fv.fm._jfrz), no stty and no trap on a code line of fv.fm.sh (but two in the watchdog process fv.fm._jdog); FV_VIDEO_CTRLC=key set once, in fv.fm._main (FM-D14)"
 bad='' n=0 fn='' cc='' nz=0 nm=0
+declare -A jf=([fv.fm._jstart]=0 [fv.fm._jwdon]=0 [fv.fm._jfrz]=0 [fv.fm._jdog]=0)
 while IFS= read -r l || [[ -n $l ]]; do
     n=$(( n + 1 ))
     if [[ $l =~ ^([A-Za-z_][A-Za-z0-9_.]*)\(\)\ \{ ]]; then fn=${BASH_REMATCH[1]}; fi
     [[ $l =~ ^[[:space:]]*(#|$) ]] && continue
     if fvw_forks "$l"; then
-        if [ "$fn" = fv.fm._sortz ]; then nz=$(( nz + 1 )); elif [ "$fn" = fv.fm._mkd ]; then nm=$(( nm + 1 )); else bad+=" $n(${fn:-file}):[$l]"; fi
+        if [ "$fn" = fv.fm._sortz ]; then nz=$(( nz + 1 )); elif [ "$fn" = fv.fm._mkd ]; then nm=$(( nm + 1 )); elif [[ -n ${jf[$fn]+x} && $fn != fv.fm._jdog ]]; then jf[$fn]=$(( jf[$fn] + 1 )); else bad+=" $n(${fn:-file}):[$l]"; fi
     fi
-    if [[ $l =~ (^|[^A-Za-z0-9_.])(stty|trap)([^A-Za-z0-9_]|$) ]]; then bad+=" $n(${fn:-file}):[$l]"; fi
+    if [[ $l =~ (^|[^A-Za-z0-9_.])(stty|trap)([^A-Za-z0-9_]|$) ]] && [ "$fn" = fv.fm._jdog ] && [[ $l != *stty* ]]; then jf[$fn]=$(( jf[$fn] + 1 ))
+    elif [[ $l =~ (^|[^A-Za-z0-9_.])(stty|trap)([^A-Za-z0-9_]|$) ]]; then bad+=" $n(${fn:-file}):[$l]"; fi
     if [[ $l == *FV_VIDEO_CTRLC* ]]; then cc+="$fn:${l#"${l%%[![:space:]]*}"}|"; fi
 done < "$UNIT"
 want="fv.fm._main:[[ \${FV_VIDEO_CTRLC[@]@a} == *r* ]] || local FV_VIDEO_CTRLC=key|"
-if [[ -z $bad && $cc == "$want" && $nz == 1 && $nm == 1 ]] && (( n > 200 )); then kt_test_pass "$n lines clean"; else kt_test_fail "${bad:-only $n lines} ctrlc [$cc] sortz forks $nz mkdir forks $nm"; fi
+jw="${jf[fv.fm._jstart]} ${jf[fv.fm._jwdon]} ${jf[fv.fm._jfrz]} ${jf[fv.fm._jdog]}"
+if [[ -z $bad && $cc == "$want" && $nz == 1 && $nm == 1 && $jw == '1 1 1 2' ]] && (( n > 200 )); then kt_test_pass "$n lines clean"; else kt_test_fail "${bad:-only $n lines} ctrlc [$cc] sortz forks $nz mkdir forks $nm job [$jw]"; fi
 
 kt_test_start "the start's initVideo sees FV_VIDEO_CTRLC=key; the caller's FV_VIDEO_CTRLC is its own after (also a readonly one: left alone)"
 out="$(bash -c "
