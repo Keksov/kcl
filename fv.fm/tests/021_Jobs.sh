@@ -77,24 +77,34 @@ R=$TMP/run
 # MSYS, CYGWIN, _STDBUF_O, a read of stdin "rc:text", the open fds), close
 # (stdout and stderr to /dev/null), sig:SIG:PID, trapterm (SIGTERM ignored,
 # also by what it starts), termgc:FILE (on SIGTERM: a gc:FILE child, after
-# the signal), touch:FILE, wf:FILE (waits up to 10 s for it), exit:N. Its
-# own PATH (this shell's first one) is in it: it runs under any PATH.
+# the signal), orphan:FILE (ft sleeping 60 s, its output /dev/null, from a
+# subshell that ends at once: 1's child; its pid in FILE, FILE.term written
+# when it gets SIGTERM), termorph:FILE (on SIGTERM: an orphan:FILE, then
+# exit 143), termlog:FILE (on SIGTERM: FILE written, exit 143), touch:FILE,
+# wf:FILE (waits up to 10 s for it), exit:N. Its
+# own PATH (this shell's first one) is in it: it runs under any PATH. The
+# nonce: in its command line, and KFMT_NONCE in the environment of all it
+# starts (never argv[0]: a multi-call coreutils, Alpine's, dispatches on it).
 # fa LOG ARG... — appends "@@" ARG... (NUL-ended) to LOG
 BIN=$TMP/bin
 mkdir -p -- "$BIN"
 {
     printf '#!%s\n' "$BASH"
-    printf 'FT=%q PATH=%q\n' "$BIN/ft" "$PATH"
+    printf 'FT=%q PATH=%q\nexport KFMT_NONCE=%q\n' "$BIN/ft" "$PATH" "$NONCE"
     cat <<'EOF'
 gcf() { "$FT" "$1" sleep:60 & printf '%s' "$!" > "$2"; }
+orf() { ( "$FT" "$1" "termlog:$2.term" sleep:60 >/dev/null 2>&1 & printf '%s' "$!" > "$2" ); }
 for op; do
     case $op in
         nonce:*) ;;
         p:*) printf '%b' "${op#p:}" ;;
         rep:*) v=${op#rep:}; printf -v s '%*s' "${v%%:*}" ''; printf '%s' "${s// /${v#*:}}" ;;
-        sleep:*) ( exec -a "$1" sleep "${op#sleep:}" ) ;;
+        sleep:*) sleep "${op#sleep:}" ;;
         pid:*) printf '%s' "$$" > "${op#pid:}" ;;
         gc:*) gcf "$1" "${op#gc:}" ;;
+        orphan:*) orf "$1" "${op#orphan:}" ;;
+        termorph:*) to=${op#termorph:}; trap 'orf "$1" "$to"; exit 143' TERM ;;
+        termlog:*) tl=${op#termlog:}; trap 'printf t > "$tl"; exit 143' TERM ;;
         env:*)
             x='' r=0
             IFS= read -r x || r=$?
@@ -121,7 +131,7 @@ EOF
 # argument the records `0 5 d` and `1 9 f4` (the item on device 5, an entry
 # of 4 bytes on device 9; without -printf: the path and path/x); FMSG=1: a
 # message of find's after them (stderr); FSLEEP=FILE: its pid there, then it
-# sleeps 60 s (exec, the nonce its name); rc FEXIT (0)
+# sleeps 60 s (exec, the nonce in its environment); rc FEXIT (0)
 FB=$TMP/fbin
 mkdir -p -- "$FB"
 {
@@ -132,7 +142,7 @@ p=0
 for a; do if [ "$a" = -maxdepth ]; then exit 0; elif [ "$a" = -printf ]; then p=1; fi; done
 for a; do if [[ $a == /* ]]; then if (( p )); then printf '0 5 d\n1 9 f4\n'; else printf '%s\n' "$a" "$a/x"; fi; fi; done
 if [[ -n ${FMSG-} ]]; then printf "find: '/x': Permission denied\n" >&2; fi
-if [[ -n ${FSLEEP-} ]]; then printf '%s' "$$" > "$FSLEEP"; exec -a "$NONCE" sleep 60; fi
+if [[ -n ${FSLEEP-} ]]; then printf '%s' "$$" > "$FSLEEP"; export KFMT_NONCE=$NONCE; exec sleep 60; fi
 exit "${FEXIT:-0}"
 EOF
 } > "$FB/find" && chmod +x "$FB/find" || exit 1
@@ -185,17 +195,23 @@ t_clear() {
         sleep 0.05
     done
 }
-# t_nonce — REPLY = the pids whose command line holds this file's nonce ('' none, or no /proc)
+# t_nonce — REPLY = the pids whose command line holds this file's nonce, or
+# whose environment KFMT_NONCE is it ('' none, or no /proc)
 t_nonce() {
-    local d
-    local -a c=()
+    local d e m
+    local -a c=() v=()
     REPLY=''
     (( PROC )) || return 0
     for d in /proc/[0123456789]*; do
-        [[ -r $d/cmdline ]] || continue
-        c=()
+        [[ -r $d/cmdline && ${d#/proc/} != "$BASHPID" ]] || continue
+        c=() v=() m=0
         mapfile -d '' -t c 2>/dev/null < "$d/cmdline" || continue
-        if [[ " ${c[*]-} " == *"$NONCE"* && ${d#/proc/} != "$BASHPID" ]] && t_alive "${d#/proc/}"; then REPLY+="${d#/proc/} "; fi
+        if [[ " ${c[*]-} " == *"$NONCE"* ]]; then m=1
+        else
+            mapfile -d '' -t v 2>/dev/null < "$d/environ" || :
+            for e in ${v[@]+"${v[@]}"}; do if [[ $e == "KFMT_NONCE=$NONCE" ]]; then m=1; break; fi; done
+        fi
+        if (( m )) && t_alive "${d#/proc/}"; then REPLY+="${d#/proc/} "; fi
     done
 }
 # t_reap — every process this file started that is left (by the pid files
@@ -276,6 +292,21 @@ if [[ $rc == 0 && $S == "$T/.kfm-job-$BASHPID-"* && -d $S && ! -L $S && ${__FV_F
     && t_alive "${__FV_FM_JR[wpid]}"; then kt_test_pass "${S##*/}"
 else kt_test_fail "rc $rc [$S] stage [${__FV_FM_JR[stage]}] wpid [${__FV_FM_JR[wpid]}]"; fi
 WP=${__FV_FM_JR[wpid]}
+# the signals sent once the watchdog ran its trap line (SigIgn in its
+# /proc/PID/status: HUP INT PIPE TERM, 0x5003 everywhere; without one, 0.3 s):
+# before it, they end it (README: a known limit)
+t_ign() {
+    local l f=0 e=$(( ${EPOCHREALTIME//[!0123456789]/} + 5000000 ))
+    while [[ -r /proc/$1/status ]] && (( ${EPOCHREALTIME//[!0123456789]/} < e )); do
+        while IFS= read -r l; do
+            if [[ $l == SigIgn:* ]]; then f=1 l=${l#SigIgn:} l=${l//[[:space:]]/}; if (( (16#$l & 0x5003) == 0x5003 )); then return 0; fi; break; fi
+        done < "/proc/$1/status"
+        (( f )) || break
+        sleep 0.02
+    done
+    (( f )) || sleep 0.3
+}
+t_ign "$WP"
 { kill -TERM "$WP"; kill -INT "$WP"; kill -HUP "$WP"; kill -PIPE "$WP"; } 2>/dev/null
 sleep 0.3
 ok "the watchdog ignores TERM, INT, HUP, PIPE (a signal to kfm's group must not end it first)" 't_alive "$WP"'
@@ -535,15 +566,26 @@ ok "-s: stopped after the failed batch: rc 2, st stop, the third not run" '[[ $R
 fv.fm.jobRun; rc=$?
 ok "… jobRun again: the batches left (the third), rc 0, the failure still counted" '[[ $rc == 0 && $REPLY == 1 && "${__FV_FM_JRC[*]}" == "0 5 0" && -e $R/b3 ]]' "rc $rc $REPLY ${__FV_FM_JRC[*]}"
 fv.fm.jobEnd
-t_clean
-fv.fm.jobNew Missing
-fv.fm.jobAdd -- "kfm-no-such-tool-$NONCE" a
-jb p:'bad\x1b[31mmsg\tx\n'
-t_go
-ok "a tool not on PATH: 127 (env's message kept); a message's control characters '?'" \
-    '[[ $RC == 0 && "${__FV_FM_JRC[*]}" == "127 0" && ${#__FV_FM_JL[@]} == 2 && ${__FV_FM_JL[0]} == *kfm-no-such-tool* && ${__FV_FM_JL[1]} == "bad?[31mmsg?x" ]]' \
-    "rc $RC ${__FV_FM_JRC[*]} JL [${__FV_FM_JL[*]}]"
-fv.fm.jobEnd
+# both ways a batch can start (JSB forced; 1 only where stdbuf is: its own
+# message names no tool on GNU, its status is 2 on FreeBSD — kfm's lookup
+# comes first)
+SB0=$__FV_FM_JSB
+for SBM in 0 1; do
+    if (( SBM )) && { [[ $OSTYPE == darwin* ]] || ! type -P stdbuf >/dev/null; }; then
+        kt_test_start "a tool not on PATH, stdbuf on"; kt_test_pass "SKIP: ENV no stdbuf here"; continue
+    fi
+    t_clean
+    fv.fm.jobNew Missing
+    fv.fm.jobAdd -- "kfm-no-such-tool-$NONCE" a
+    jb p:'bad\x1b[31mmsg\tx\n'
+    __FV_FM_JSB=$SBM
+    t_go
+    __FV_FM_JSB=$SB0
+    ok "a tool not on PATH (JSB $SBM): 127, the message names it (kfm's own: nothing run); a message's control characters '?'" \
+        '[[ $RC == 0 && "${__FV_FM_JRC[*]}" == "127 0" && ${#__FV_FM_JL[@]} == 2 && ${__FV_FM_JL[0]} == "kfm-no-such-tool-$NONCE: command not found" && ${__FV_FM_JL[1]} == "bad?[31mmsg?x" ]]' \
+        "rc $RC ${__FV_FM_JRC[*]} JL [${__FV_FM_JL[*]}]"
+    fv.fm.jobEnd
+done
 t_clean
 __FV_FM_JLMAX=3
 fv.fm.jobNew Lots
@@ -753,10 +795,95 @@ jb "termgc:$R/g.pid" "pid:$R/t.pid" "sleep:$LONG" "sleep:$LONG"
 TICK='if [[ -s $R/t.pid ]]; then fv.fm._jcancel; fi'
 t_go
 TICK=''
+# 137; or, a loaded runner's cancel past its deadline, stuck (a legal end:
+# JRC '', the pid in JR[stuck]) and jobEnd's watchdog ends the tree — either
+# way nothing is left
+j0=${__FV_FM_JRC[0]-} sk=${__FV_FM_JR[stuck]}
+t_pid "$R/t.pid"; tp=$REPLY
+fv.fm.jobEnd
 t_gone "$R/t.pid" "$R/g.pid"; g=$?
 t_clear; nz=$REPLY
-ok "a tool that forks on SIGTERM (its trap starts a child after the signal, then it sleeps on): the tree frozen again before each SIGKILL takes the new processes (M1): 137, nothing left" \
-    '[[ $RC == 1 && ${__FV_FM_JRC[0]} == 137 && -s $R/g.pid && $g == 0 ]] && { (( ! PROC )) || [[ -z $nz ]]; }' "rc $RC JRC ${__FV_FM_JRC[*]} gc $([[ -s $R/g.pid ]] && echo forked) gone $g left [$nz] $(t_desc $nz)"
+ok "a tool that forks on SIGTERM (its trap starts a child after the signal, then it sleeps on): the tree frozen again before each SIGKILL takes the new processes (M1): 137 (or stuck, the watchdog's), nothing left" \
+    '[[ $RC == 1 && $g == 0 ]] && { [[ $j0 == 137 && -s $R/g.pid ]] || [[ -z $j0 && -n $tp && $sk == "$tp" ]]; } && { (( ! PROC )) || [[ -z $nz ]]; }' "rc $RC JRC [$j0] stuck [$sk] gc $([[ -s $R/g.pid ]] && echo forked) gone $g left [$nz] $(t_desc $nz)"
+t_reap
+# an orphan (its parent ended before the cancel: 1's child) is not in the
+# tree; the job's mark in its environment (/proc/PID/environ) finds it
+MK=0
+if (( PROC )) && [[ -r /proc/$BASHPID/environ ]]; then MK=1; fi
+t_clean
+fv.fm.jobNew Cancel
+jb "orphan:$R/o.pid" "pid:$R/t.pid" "sleep:$LONG"
+TICK='if [[ -s $R/t.pid ]]; then fv.fm._jcancel; fi'
+t_go
+TICK=''
+t_gone "$R/t.pid" "$R/o.pid"; g=$?
+t_clear; nz=$REPLY
+t_pid "$R/o.pid"; op=$REPLY
+if (( MK )); then
+    ok "cancel: an orphan of the tool's (1's child, out of the tree) joins the frozen tree by the job's mark (__KFM_JOB in its environment) and gets its SIGTERM: 143, nothing left" \
+        '[[ $RC == 1 && ${__FV_FM_JRC[0]} == 143 && -n $op && -s $R/o.pid.term && $g == 0 && -z $nz ]]' "rc $RC JRC ${__FV_FM_JRC[*]} orphan $op term $([[ -s $R/o.pid.term ]] && echo got) gone $g left [$nz] $(t_desc $nz)"
+else
+    kt_test_start "cancel: an orphan of the tool's killed by the job's mark"; kt_test_pass "SKIP: ENV no /proc/PID/environ here"
+fi
+t_reap
+fv.fm.jobEnd
+t_clean
+fv.fm.jobNew Dog
+fv.fm.jobStage "$T"; S=$REPLY
+jb "orphan:$R/o.pid" "pid:$R/t.pid" "sleep:$LONG"
+TICK='if [[ -s $R/t.pid && -n ${__FV_FM_JR[wfd]} ]]; then fv.fm._jwdoff; fi'
+t_go
+TICK=''
+t_gone "$R/t.pid" "$R/o.pid"; g=$?
+t_clear; nz=$REPLY
+t_pid "$R/o.pid"; op=$REPLY
+if (( MK )); then
+    ok "the watchdog at the end of its pipe with a tool running (as when kfm is gone): the tool (143), an orphan of its (the mark) and the staging folder gone" \
+        '[[ ${__FV_FM_JRC[0]} == 143 && -n $op && -s $R/o.pid.term && $g == 0 && -z $nz && ! -e $S ]]' "JRC ${__FV_FM_JRC[*]} orphan $op gone $g left [$nz] stage $([[ -e $S ]] && echo kept)"
+else
+    kt_test_start "the watchdog: an orphan of the tool's killed by the job's mark"; kt_test_pass "SKIP: ENV no /proc/PID/environ here"
+fi
+t_reap
+fv.fm.jobEnd >/dev/null || :
+rm -rf -- "$S"
+# an orphan made after the tree is gone (the tool's SIGTERM trap starts it,
+# then the tool exits): only the sweeps after the tree's end find it
+t_clean
+fv.fm.jobNew Cancel
+jb "termorph:$R/o.pid" "pid:$R/t.pid" "sleep:$LONG"
+TICK='if [[ -s $R/t.pid ]]; then fv.fm._jcancel; fi'
+t_go
+TICK=''
+t_gone "$R/t.pid" "$R/o.pid"; g=$?
+t_clear; nz=$REPLY
+t_pid "$R/o.pid"; op=$REPLY
+if (( MK )); then
+    ok "cancel: an orphan the tool makes as it ends (after the SIGTERM): found by the sweeps after the tree's end (the mark), killed; 143, nothing left" \
+        '[[ $RC == 1 && ${__FV_FM_JRC[0]} == 143 && -n $op && $g == 0 && -z $nz ]]' "rc $RC JRC ${__FV_FM_JRC[*]} orphan $op gone $g left [$nz] $(t_desc $nz)"
+else
+    kt_test_start "cancel: an orphan the tool makes as it ends"; kt_test_pass "SKIP: ENV no /proc/PID/environ here"
+fi
+t_reap
+fv.fm.jobEnd
+# a tool gone already (it ended, its orphan runs on): fv.fm._jkill of its
+# pid still sweeps for the mark (the watchdog's case: kfm and the tool gone)
+t_clean
+fv.fm.jobNew Left
+jb "orphan:$R/o.pid" "pid:$R/t.pid"
+t_go
+t_pid "$R/t.pid"; tp=$REPLY
+t_pid "$R/o.pid"; op=$REPLY
+a=''
+if t_alive "$op"; then a=alive; fi
+fv.fm._jkill "$tp" "$BASHPID"; rc=$?
+t_gone "$R/o.pid"; g=$?
+t_clear; nz=$REPLY
+if (( MK )); then
+    ok "fv.fm._jkill of a tool that has ended: its orphan (alive till then) killed by the mark, rc 0" \
+        '[[ $RC == 0 && -n $tp && $a == alive && $rc == 0 && $g == 0 && -z $nz ]]' "rc $RC orphan $op [$a] kill rc $rc gone $g left [$nz]"
+else
+    kt_test_start "fv.fm._jkill of a tool that has ended: its orphan killed by the mark"; kt_test_pass "SKIP: ENV no /proc/PID/environ here"
+fi
 t_reap
 fv.fm.jobEnd
 # the tree read with ps (JPS forces it; where /proc is, a fake ps that reads it)
@@ -981,7 +1108,7 @@ for k in kbEsc kbCtrlC kbAltC click enter; do
         *) w=$k ;;
     esac
     kt_test_start "$w in the dialog: rc 1, the tool and its grandchild killed, the staging folder gone, the next batch never run$([[ $k == kbCtrlC ]] && echo ", the application's Ctrl+C count untouched")"
-    if [[ ${TR[0]-} == 1 && ${TR[1]-} == cancel && ${TR[2]-} -gt 128 && -n $tp && -z $st && ! -e $R/never && ! -e $R/bound && $dt -lt 15 && $FM_NCC == 0 && $g == 0 ]] \
+    if [[ ${TR[0]-} == 1 && ${TR[1]-} == cancel && ${TR[2]-} =~ ^[0123456789]+$ && ${TR[2]} -gt 128 && -n $tp && -z $st && ! -e $R/never && ! -e $R/bound && $dt -lt 15 && $FM_NCC == 0 && $g == 0 ]] \
         && [[ $k != enter || $sn == run ]] && ! t_alive "$tp" && { (( ! PROC )) || [[ -z $nz ]]; }; then kt_test_pass "JRC ${TR[2]}, ${dt} s"
     else kt_test_fail "res [${TR[*]-}] snap [$sn] tool $tp gone $g stages [$st] never $([[ -e $R/never ]] && echo ran) ${dt} s ncc $FM_NCC rc $FM_RC err [$FM_ERR] left [$nz]"; fi
     t_reap
@@ -1002,7 +1129,10 @@ ok "a held key (no evNothing, so no Idle): GetEvent polls (D40), the job ends be
     '[[ ${TR[0]-} == 0 && ${TR[2]-} == "0 0" && ${TR[7]:-0} -gt 0 && ${TR[8]-} == 0 && ! -e $R/bound ]]' "res [${TR[*]-}] bound $([[ -e $R/bound ]] && echo yes)"
 
 kt_test_section "021: kfm leaving in the middle of a job (S9: no process left)"
-TJOB='fv.fm.jobAdd -- "${F[@]}" "pid:$R/t.pid" "gc:$R/g.pid" "sleep:$LONG"'
+# (where the mark works, an orphan of the tool's too: only the watchdog's sweep finds it)
+OR=()
+if (( MK )); then OR=("orphan:$R/o.pid"); fi
+TJOB='fv.fm.jobAdd -- "${F[@]}" ${OR[@]+"${OR[@]}"} "pid:$R/t.pid" "gc:$R/g.pid" "sleep:$LONG"'
 for TSTAGE in 1 0; do
     if (( TSTAGE )); then ws='with a staging folder'; else ws='without a staging folder (the watchdog from jobRun)'; fi
     # (exit: the JTICK hook of a headless run in a subshell ends it)
@@ -1012,7 +1142,7 @@ for TSTAGE in 1 0; do
         TICK='if [[ -s $R/g.pid ]]; then exit 0; fi'
         tjob
     ) </dev/null >/dev/null 2>&1
-    t_gone "$R/t.pid" "$R/g.pid" "$R/wd.pid"; g=$?
+    t_gone "$R/t.pid" "$R/g.pid" "$R/o.pid" "$R/wd.pid"; g=$?
     for (( i = 0; i < 100; i++ )); do t_stages; [[ -z $REPLY ]] && break; sleep 0.05; done
     st=$REPLY
     t_clear; nz=$REPLY
@@ -1029,7 +1159,7 @@ for TSTAGE in 1 0; do
         bg=$!
         for (( i = 0; i < 200; i++ )); do [[ -s $R/g.pid ]] && break; sleep 0.05; done
         { kill -"$sig" "$bg"; wait "$bg"; } 2>/dev/null
-        t_gone "$R/t.pid" "$R/g.pid" "$R/wd.pid"; g=$?
+        t_gone "$R/t.pid" "$R/g.pid" "$R/o.pid" "$R/wd.pid"; g=$?
         for (( i = 0; i < 100; i++ )); do t_stages; [[ -z $REPLY ]] && break; sleep 0.05; done
         st=$REPLY
         t_clear; nz=$REPLY

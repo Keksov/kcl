@@ -2720,9 +2720,10 @@ fv.fm._delete() {
 
 # ---- the job runner (stage 15, PLAN §6.2 S4 S5 S9-S12, §6.3, Q3) -----------------------
 # A job is a list of batches, each ONE tool run (an argv: TOOL ARGS…, TOOL
-# found on PATH by env; never a word with `=` or a leading `-`), run one
-# after the other from this process, each as
-#   exec {fd}< <(fv.video._fdclose; exec env LC_ALL=C MSYS=winsymlinks:nativestrict
+# found on PATH — `type -P` first: not found, 127 and nothing run; never a
+# word with `=` or a leading `-`), run one after the other from this
+# process, each as
+#   exec {fd}< <(fv.video._fdclose; exec env __KFM_JOB=MARK LC_ALL=C MSYS=winsymlinks:nativestrict
 #       CYGWIN=winsymlinks:nativestrict [stdbuf -oL] TOOL ARGS… 2>&1 </dev/null)
 # — S9 stdin /dev/null and none of kfm's other fds (the terminal, the
 # reader's pipes, the watchdog's), S10 the C locale, S11 links as links;
@@ -2776,7 +2777,7 @@ fv.fm._delete() {
 #                still there (REPLY kept / refused / stuck: left to the
 #                watchdog). The results stay until the next jobNew
 # Results: JRC[b] the status of batch b (wait's: 128+N killed by signal N,
-# 126 could not start, 127 env found no TOOL; '' a tool a cancel could not
+# 126 could not start, 127 no TOOL on PATH; '' a tool a cancel could not
 # kill: its pid in JR[stuck]); JL[] the tool lines that are not progress
 # lines (fv.fm._jline: its messages, control characters `?`, at most JLMAX,
 # JR[lost] the rest), JLB[] their batches; JR[fail] the tools' failed
@@ -2786,6 +2787,8 @@ fv.fm._delete() {
 # scan's; polls, epolls (GetEvent's), last (its time, us), more (a poll
 # stopped on its budget); buf, cur (the last progress line), pcur; pid, fd,
 # tool the running batch; stuck; wpid, wfd, own the watchdog and kfm's pid;
+# mark the job's tag, `__KFM_JOB=mark` in its tools' environment (see
+# fv.fm._jsw);
 # stage, T; dlg, t0-t2, s0-s2 the dialog, its rows and their texts.
 #
 # How the stages call it: delete (17): jobNew Delete; jobScan items (rc 1:
@@ -2804,7 +2807,8 @@ fv.fm.jobNew() {
     if ! [ "${__FV_FM_JR[st]:-idle}" = idle ]; then return 1; fi
     __FV_FM_JR=([st]=new [title]=${1-} [stop]=$__fvm_s [b]=0 [q]=0 [n]=0 [tw]=0 [dw]=0 [ents]='' [sj]=-1 [sd]='' [polls]=0
         [epolls]=0 [last]=0 [more]=0 [fail]=0 [lost]=0 [buf]='' [cur]='' [pcur]='' [pid]='' [fd]='' [tool]='' [stuck]=''
-        [wpid]='' [wfd]='' [own]='' [stage]='' [T]='' [dlg]='' [s0]='' [s1]='' [s2]='')
+        [wpid]='' [wfd]='' [own]='' [stage]='' [T]='' [dlg]='' [s0]='' [s1]='' [s2]=''
+        [mark]=$BASHPID-${EPOCHREALTIME//[!0123456789]/}-${SRANDOM:-$RANDOM}$RANDOM$RANDOM)
     __FV_FM_JA=() __FV_FM_JO=() __FV_FM_JN=() __FV_FM_JW=() __FV_FM_JQ=() __FV_FM_JRC=() __FV_FM_JST=() __FV_FM_JEN=()
     __FV_FM_JL=() __FV_FM_JLB=() __FV_FM_JE=() __FV_FM_JZ=() __FV_FM_JX=() __FV_FM_JI=() __FV_FM_JIP=()
 }
@@ -3042,8 +3046,9 @@ fv.fm._jwdoff() {
 # fv.fm._jdog — the watchdog process (fv.video's reader watchdog's pattern,
 # S9 "killed on every exit path"): stdin the pipe only kfm writes; INT TERM
 # HUP QUIT TSTP WINCH PIPE ignored (a signal to kfm's group must not end it
-# first), only fd 0 kept (stdout, stderr /dev/null). It reads the messages
-# (blocking, the C locale; a tool's start time noted, fv.fm._jst) and at the
+# first; one before this first line does: README's known limit), only fd
+# 0 kept (stdout, stderr /dev/null). It reads the messages (blocking, the C
+# locale; a tool's start time noted, fv.fm._jst) and at the
 # end of its pipe — kfm done, gone, or killed outright — kills the running
 # tool's tree (fv.fm._jkill: its parent kfm or 1, or the same start time)
 # and removes the staging folder (fv.fm._jrm), the last it was told of
@@ -3073,38 +3078,54 @@ fv.fm._jst() {
     if [[ $__fvm_v =~ $__fvm_re ]]; then REPLY=${BASH_REMATCH[2]}; fi
 }
 
-# fv.fm._jkill PID OWNER [STIME] — the tool PID and its descendants (the
-# tree) killed. Nothing when PID is gone, or its parent is known and is
-# neither OWNER nor 1 and its start time (fv.fm._jst) is not STIME: the pid
-# is no longer the tool's (L1; fv.video._wdstop's check). PID gets SIGSTOP
-# and the tree is frozen (fv.fm._jfrz, at most 1 s: a process forked while
-# the tree was read is in it, and a parent killed first cannot orphan its
-# children out of it); then SIGTERM, SIGCONT and up to 0.5 s for all to go;
-# then rounds 0.1 s apart for up to 1.5 s more, each one the tree stopped,
-# frozen again (what a tool that ignores SIGTERM forked meanwhile joins it:
-# M1) and sent SIGKILL (a signal that meets a Cygwin exec under way can be
-# lost). Fork-free spins (fv.video._wdstop's way). At a cancel only, never
-# in a poll. rc 1: a process of the tree still runs
+# fv.fm._jkill PID OWNER [STIME] — the tool PID, its descendants and every
+# process with the job's mark (the tree) killed. PID joins it while it runs
+# and is the tool's: its parent unknown, OWNER or 1, or its start time
+# (fv.fm._jst) STIME (L1; fv.video._wdstop's check). PID gets SIGSTOP and
+# the tree is frozen (fv.fm._jfrz, at most 1 s: a process forked while the
+# tree was read is in it, and a parent killed first cannot orphan its
+# children out of it; the marked ones join it, fv.fm._jsw); then SIGTERM,
+# SIGCONT and up to 0.5 s for all to go; then rounds 0.1 s apart for up to
+# 1.5 s more (3.5 s on the Windows runtimes: a loaded one forks and reads
+# /proc slowly), each one the tree stopped, frozen again (what a tool that
+# ignores SIGTERM forked meanwhile joins it: M1) and sent SIGKILL (a signal
+# that meets a Cygwin exec under way can be lost). Once all of it is gone,
+# 3 sweeps 0.1 s apart (within the same deadline) for a marked process seen
+# late: one found is frozen and killed with its tree, and the sweeps start
+# over. Fork-free spins (fv.video._wdstop's way). At a cancel and in the
+# watchdog only, never in a poll. rc 1: a process of the tree still runs
 fv.fm._jkill() {
-    local __fvm_d __fvm_e __fvm_w __fvm_a __fvv_pp IFS=' '
-    local -a __fvm_t=("$1")
-    local -A __fvm_s=(["$1"]=1)
-    fv.video._alive "$1" || return 0
-    fv.video._ppid "$1"
-    if [[ -n $__fvv_pp && $__fvv_pp != "$2" && $__fvv_pp != 1 ]]; then
-        fv.fm._jst "$1"
-        if [[ -z ${3-} || $REPLY != "$3" ]]; then return 0; fi
+    local __fvm_d __fvm_e __fvm_w __fvm_a __fvm_g=0 __fvv_pp IFS=' '
+    local -a __fvm_t=()
+    local -A __fvm_s=()
+    if fv.video._alive "$1"; then
+        fv.video._ppid "$1"
+        if [[ -z $__fvv_pp || $__fvv_pp == "$2" || $__fvv_pp == 1 ]] || { fv.fm._jst "$1"; [[ -n ${3-} && $REPLY == "$3" ]]; }; then
+            __fvm_t=("$1") __fvm_s=(["$1"]=1)
+            kill -STOP "$1" 2>/dev/null || :
+        fi
     fi
-    kill -STOP "$1" 2>/dev/null || :
+    if (( ! ${#__fvm_t[@]} )) && ! fv.fm._jsw; then return 0; fi
     fv.fm._jfrz "$(( ${EPOCHREALTIME//[!0123456789]/} + 1000000 ))"
     kill -TERM "${__fvm_t[@]}" 2>/dev/null || :
     kill -CONT "${__fvm_t[@]}" 2>/dev/null || :
     __fvm_e=$(( ${EPOCHREALTIME//[!0123456789]/} + 500000 ))
     __fvm_w=$(( __fvm_e + 1500000 ))
+    if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __fvm_w=$(( __fvm_w + 2000000 )); fi
     while :; do
         __fvm_a=0
         for __fvm_d in "${__fvm_t[@]}"; do if fv.video._alive "$__fvm_d"; then __fvm_a=1; break; fi; done
-        if (( ! __fvm_a )); then return 0; fi
+        if (( ! __fvm_a )); then
+            if (( __fvm_g >= 3 || ${EPOCHREALTIME//[!0123456789]/} >= __fvm_w )); then return 0; fi
+            __fvm_e=$(( ${EPOCHREALTIME//[!0123456789]/} + 100000 ))
+            while (( ${EPOCHREALTIME//[!0123456789]/} < __fvm_e )); do :; done
+            if fv.fm._jsw; then
+                fv.fm._jfrz "$__fvm_w"
+                kill -KILL "${__fvm_t[@]}" 2>/dev/null || :
+                __fvm_g=0
+            else __fvm_g=$(( __fvm_g + 1 )); fi
+            continue
+        fi
         if (( ${EPOCHREALTIME//[!0123456789]/} >= __fvm_w )); then return 1; fi
         if (( ${EPOCHREALTIME//[!0123456789]/} >= __fvm_e )); then
             kill -STOP "${__fvm_t[@]}" 2>/dev/null || :
@@ -3115,6 +3136,36 @@ fv.fm._jkill() {
     done
 }
 
+# fv.fm._jsw — a sweep for fv.fm._jkill (its arrays: dynamic scope): every
+# process not in the tree whose environment holds the job's mark — the
+# exact entry `__KFM_JOB=JR[mark]`, which fv.fm._jstart gives each tool and
+# all it starts inherit; a mark of kfm's pid, the time and 3 random numbers
+# no other process has — joins it, stopped (SIGSTOP): an orphan (its parent
+# killed before it was seen: 1's child now) or a child that showed late (a
+# loaded Windows runtime). Only where /proc/PID/environ is readable (Linux,
+# the Windows runtimes; the tree alone elsewhere, and for a tool that clears
+# its environment). Fork-free (mapfile). rc 0: one joined
+fv.fm._jsw() {
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local __fvm_d __fvm_v __fvm_m=__KFM_JOB=${__FV_FM_JR[mark]-} __fvm_r=1
+    local -a __fvm_z=()
+    if [[ -z ${__FV_FM_JR[mark]-} || ! -r /proc/$BASHPID/environ ]]; then return 1; fi
+    for __fvm_d in /proc/[0123456789]*; do
+        __fvm_d=${__fvm_d#/proc/}
+        if [[ -n ${__fvm_s[$__fvm_d]-} || $__fvm_d == "$BASHPID" ]]; then continue; fi
+        __fvm_z=()
+        { mapfile -d '' -t __fvm_z < "/proc/$__fvm_d/environ"; } 2>/dev/null || continue
+        for __fvm_v in ${__fvm_z[@]+"${__fvm_z[@]}"}; do
+            if [ "$__fvm_v" = "$__fvm_m" ]; then
+                __fvm_s[$__fvm_d]=1 __fvm_r=0 __fvm_t+=("$__fvm_d")
+                kill -STOP "$__fvm_d" 2>/dev/null || :
+                break
+            fi
+        done
+    done
+    return "$__fvm_r"
+}
+
 # fv.fm._jfrz DEADLINE — fv.fm._jkill's tree (its arrays: dynamic scope)
 # frozen: rounds 30 ms apart, each one reading every process's parent
 # (/proc through fv.video._ppid; without /proc/PID/stat — macOS, FreeBSD —
@@ -3123,7 +3174,8 @@ fv.fm._jkill() {
 # processes not in it yet, until two rounds in a row find none and every one
 # is stopped (`T` in its stat, where there is one: Cygwin and MSYS2 hold a
 # signal back while a fork is under way, and the child shows a little
-# after), or DEADLINE (us)
+# after) and then a sweep for the job's mark (fv.fm._jsw) finds none, or
+# DEADLINE (us)
 fv.fm._jfrz() {
     local __fvm_q=0 __fvm_n __fvm_e __fvm_d __fvm_v __fvm_y=0 __fvv_pp __fvm_re='([0123456789]+)[[:space:]]+([0123456789]+)'
     local -A __fvm_c=()
@@ -3149,6 +3201,7 @@ fv.fm._jfrz() {
             if [[ -n $__fvm_v && $__fvm_v != [TtZX]* ]]; then __fvm_n=1; fi
         done
         if (( __fvm_n )); then __fvm_q=0; else __fvm_q=$(( __fvm_q + 1 )); fi
+        if (( __fvm_q == 2 )) && fv.fm._jsw; then __fvm_q=0; fi
     done
 }
 
@@ -3166,7 +3219,10 @@ fv.fm._jwait() {
 
 # fv.fm._jstart — batch JR[b] started (the form at the top): its words from
 # JA by index (not a ${a[@]:o:n} slice: FM-P10), JST[b] = this poll, JR fd /
-# pid / tool / q, the watchdog told. rc 1: no pipe (nothing started)
+# pid / tool / q, the watchdog told. The tool looked up first (`type -P`, a
+# builtin): one not found is the message `TOOL: command not found` and rc 127
+# with nothing forked (env and stdbuf word theirs each their own way, stdbuf
+# without the name or with status 2). rc 126: no pipe (nothing started)
 fv.fm._jstart() {
     local __fvm_b=${__FV_FM_JR[b]} __fvm_k __fvm_o __fvm_f=''
     local -a __fvm_a=() __fvm_s=()
@@ -3174,18 +3230,19 @@ fv.fm._jstart() {
     for (( __fvm_k = __fvm_o; __fvm_k < __fvm_o + __FV_FM_JN[__fvm_b]; __fvm_k++ )); do __fvm_a+=("${__FV_FM_JA[__fvm_k]}"); done
     if [ "$__FV_FM_JSB" = 1 ] && (( ! __FV_FM_JQ[__fvm_b] )); then __fvm_s=(stdbuf -oL); fi
     __FV_FM_JR[tool]=${__fvm_a[0]##*/} __FV_FM_JR[q]=${__FV_FM_JQ[__fvm_b]} __FV_FM_JR[buf]='' __FV_FM_JST[__fvm_b]=${__FV_FM_JR[polls]}
-    { exec {__fvm_f}< <(fv.video._fdclose; exec env LC_ALL=C MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict ${__fvm_s[@]+"${__fvm_s[@]}"} "${__fvm_a[@]}" 2>&1 </dev/null); } 2>/dev/null || __fvm_f=''
-    if [[ -z $__fvm_f ]]; then return 1; fi
+    if ! type -P -- "${__fvm_a[0]}" >/dev/null 2>&1; then fv.fm._jline "${__fvm_a[0]}: command not found"; return 127; fi
+    { exec {__fvm_f}< <(fv.video._fdclose; exec env "__KFM_JOB=${__FV_FM_JR[mark]}" LC_ALL=C MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict ${__fvm_s[@]+"${__fvm_s[@]}"} "${__fvm_a[@]}" 2>&1 </dev/null); } 2>/dev/null || __fvm_f=''
+    if [[ -z $__fvm_f ]]; then return 126; fi
     __FV_FM_JR[fd]=$__fvm_f __FV_FM_JR[pid]=$!
     fv.fm._jwd "p $!"
 }
 
 # fv.fm._jgo — the next batch (JR[b]) started; none left: st done. One that
-# cannot start: status 126 (fv.fm._jdone), the next
+# cannot start: its status (fv.fm._jstart's 126 / 127, fv.fm._jdone), the next
 fv.fm._jgo() {
     while (( __FV_FM_JR[b] < ${#__FV_FM_JO[@]} )); do
-        if fv.fm._jstart; then return 0; fi
-        fv.fm._jdone 126 || return 0
+        fv.fm._jstart && return 0
+        fv.fm._jdone "$?" || return 0
     done
     __FV_FM_JR[st]=done
 }

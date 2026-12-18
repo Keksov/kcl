@@ -536,7 +536,7 @@ returns (none exits).
 | `fv.fm.jobRun` | the batches not run yet | 0 all ran (`REPLY` the failed ones), 1 cancelled, 2 stopped (`-s`), 3 no open job |
 | `fv.fm.jobEnd` | the staging folder removed, the watchdog stopped | 1 the folder is still there (`REPLY` kept / refused / stuck) |
 
-Each batch is one tool run, `exec env LC_ALL=C
+Each batch is one tool run, `exec env __KFM_JOB=MARK LC_ALL=C
 MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict [stdbuf -oL]
 TOOL ARG… 2>&1 </dev/null` in a process substitution that first closes
 every fd of kfm's but 0–2 (`stdbuf -oL` for a tool's batch where `type -P`
@@ -550,7 +550,10 @@ next polls, never waited for in one), and the next batch starts in the same
 poll. A batch whose status is not 0 is recorded (`JRC[b]`; the tool's lines
 that are not progress lines, sanitized, in `JL`, their batches in `JLB`)
 and the job goes on (`-s`: it stops; `jobRun` again goes on from the next
-batch). A tool that cannot be found is status 127.
+batch). A tool that cannot be found (`type -P`, before anything is started) is
+status 127 with the message `TOOL: command not found` on every platform
+(env and stdbuf word it each their own way, some without the name or with
+status 2).
 
 The scan's batches are `find -P ITEMS… -printf '%d %D %y%s\n'`: one record
 per entry, no name in it, so a name with a newline is safe; where find has
@@ -575,21 +578,37 @@ Cancel — Esc, **Ctrl+C** (in the box it cancels; it is never SIGINT, X10),
 Alt+C or a click on [Cancel] — first freezes the tool's tree: SIGSTOP to the
 tool, then rounds that read every process's parent (`/proc`; macOS and
 FreeBSD: `ps -A -o pid= -o ppid=`) and stop the new children, until two
-rounds find none and every one shows stopped. Then SIGTERM and SIGCONT to
-the tree; 0.5 s later, rounds of: the tree stopped and frozen again (a tool
-that ignores SIGTERM and forks meanwhile does not get away), SIGKILL. The
-tool is waited for by pid, the staging folder removed, and `jobRun` returns
-1. The first signal goes only to a pid that is still the tool (alive, kfm's
-child). A tool that still runs after all that (a D-state one) is not waited
+rounds find none and every one shows stopped. Each tool also runs with
+`__KFM_JOB=MARK` in its environment (MARK: kfm's pid, the time and three
+random numbers, one per job), which everything it starts inherits. Where
+`/proc/PID/environ` can be read (Linux, Cygwin, MSYS2) a sweep of it adds
+every process with that exact entry to the tree: an orphan whose parent
+died before it was seen (now a child of 1), or a child that showed up late.
+The sweep runs once the parent rounds are quiet, and again 3 times, 0.1 s
+apart, after the whole tree is gone. It reads `/proc` without forking, and
+only at a cancel and in the watchdog, never in a poll. On macOS and FreeBSD,
+or for a tool that clears its environment, only the tree of parents
+counts. Then SIGTERM and SIGCONT to the tree; 0.5 s later, rounds of: the
+tree stopped and frozen again (a tool that ignores SIGTERM and forks
+meanwhile does not get away), SIGKILL, for up to 1.5 s more (3.5 s on the
+Windows runtimes). The tool is waited for by pid, the staging folder
+removed, and `jobRun` returns 1. The first signal goes only to a pid that
+is still the tool (alive, kfm's child) or carries the mark. A tool that
+still runs after all that (a D-state one) is not waited
 for: `JRC` empty, `JR[stuck]` its pid, the staging folder left to the
 watchdog (`jobEnd` says `stuck`). Only the staging folder is ever removed:
 the path the job's own `mkdir` made, named `.kfm-job-*`, a folder and not a
 link, inside T; anything else is refused and left. Every job runs a
 watchdog process (it ignores INT, TERM, HUP and the like): when kfm ends
 with a job running — it returns, exits, or is killed, SIGKILL too — the
-watchdog's pipe closes and it kills the tool's tree (the pid's parent kfm
+watchdog's pipe closes and it kills the tool's tree, marked ones too (the pid's parent kfm
 or 1, or its start time the one noted at the start) and removes the
-staging folder.
+staging folder. A known limit: the watchdog ignores those signals from its
+first line on, so one sent to kfm's process group in the moment between
+its fork and that line (right after `jobStage` or a job's start) ends it.
+Closing that window would take the signals ignored in kfm itself around
+the fork, losing kfm's own (a resize, a TERM) instead. A group signal then
+also ends kfm, and the job's tool and staging folder are left behind.
 
 Reading speed: the Windows runtimes read a pipe a byte a syscall (about 15
 KB/s in a UI poll's slices), so a tool's output is read slower there than
