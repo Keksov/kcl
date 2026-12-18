@@ -81,7 +81,7 @@ R=$TMP/run
 # subshell that ends at once: 1's child; its pid in FILE, FILE.term written
 # when it gets SIGTERM), termorph:FILE (on SIGTERM: an orphan:FILE, then
 # exit 143), termlog:FILE (on SIGTERM: FILE written, exit 143), touch:FILE,
-# wf:FILE (waits up to 10 s for it), exit:N. Its
+# wf:FILE (waits up to 10 s for it), deaf:FILE (dff below), exit:N. Its
 # own PATH (this shell's first one) is in it: it runs under any PATH. The
 # nonce: in its command line, and KFMT_NONCE in the environment of all it
 # starts (never argv[0]: a multi-call coreutils, Alpine's, dispatches on it).
@@ -94,12 +94,36 @@ mkdir -p -- "$BIN"
     cat <<'EOF'
 gcf() { "$FT" "$1" sleep:60 & printf '%s' "$!" > "$2"; }
 orf() { ( "$FT" "$1" "termlog:$2.term" sleep:60 >/dev/null 2>&1 & printf '%s' "$!" > "$2" ); }
+# dff FILE: a child deaf to every signal, its pid in FILE (FILE.none: none in
+# 40 tries); the Windows runtimes only. A bash that writes its pid and execs
+# sleep gets SIGSTOP 0-3 ms after the write (its exec under way), then
+# fv.fm._jkill's order: 30 ms, TERM + CONT, STOP + KILL rounds. One still
+# alive after them is stopped for good: only kill -f (TerminateProcess) ends it
+dff() {
+    local j n p e
+    for (( j = 0; j < 40; j++ )); do
+        rm -f -- "$1.p"
+        bash -c 'printf "%s" "$$" > "$1"; exec sleep 60' x "$1.p" </dev/null >/dev/null 2>&1 &
+        p=$!
+        for (( n = 0; n < 100000; n++ )); do [[ -s $1.p ]] && break; done
+        e=$(( ${EPOCHREALTIME//[!0123456789]/} + RANDOM % 3000 )); while (( ${EPOCHREALTIME//[!0123456789]/} < e )); do :; done
+        kill -STOP "$p" 2>/dev/null
+        e=$(( ${EPOCHREALTIME//[!0123456789]/} + 30000 )); while (( ${EPOCHREALTIME//[!0123456789]/} < e )); do :; done
+        kill -TERM "$p" 2>/dev/null; kill -CONT "$p" 2>/dev/null
+        for (( n = 0; n < 10; n++ )); do kill -0 "$p" 2>/dev/null || break; sleep 0.05; done
+        for (( n = 0; n < 5; n++ )); do kill -0 "$p" 2>/dev/null || break; kill -STOP "$p" 2>/dev/null; kill -KILL "$p" 2>/dev/null; sleep 0.1; done
+        if kill -0 "$p" 2>/dev/null; then rm -f -- "$1.p"; printf '%s' "$p" > "$1"; return 0; fi
+        wait "$p" 2>/dev/null
+    done
+    rm -f -- "$1.p"; : > "$1.none"
+}
 for op; do
     case $op in
         nonce:*) ;;
         p:*) printf '%b' "${op#p:}" ;;
         rep:*) v=${op#rep:}; printf -v s '%*s' "${v%%:*}" ''; printf '%s' "${s// /${v#*:}}" ;;
         sleep:*) sleep "${op#sleep:}" ;;
+        deaf:*) dff "${op#deaf:}" ;;
         pid:*) printf '%s' "$$" > "${op#pid:}" ;;
         gc:*) gcf "$1" "${op#gc:}" ;;
         orphan:*) orf "$1" "${op#orphan:}" ;;
@@ -225,6 +249,13 @@ t_reap() {
     done
     t_nonce
     for p in $REPLY; do kill -KILL "$p" 2>/dev/null; done
+    # (a process stopped in its exec on a Windows runtime takes no signal: the
+    # runtime's kill -f, TerminateProcess)
+    if (( WIN )); then
+        for f in "$R"/*.pid; do [[ -e $f ]] || continue; t_pid "$f"; if t_alive "$REPLY"; then env kill -f -KILL "$REPLY" >/dev/null 2>&1; fi; done
+        t_nonce
+        for p in $REPLY; do env kill -f -KILL "$p" >/dev/null 2>&1; done
+    fi
 }
 t=$(trap -p EXIT)
 eval "set -- $t"
@@ -437,12 +468,16 @@ ok "-print, a message of find's after the records (find: …): not an entry, the
 fv.fm.jobEnd
 t_clean
 fv.fm.jobNew Scan
-TICK='if [[ -s $R/f.pid ]]; then fv.fm._jcancel; fi'
+# (cancelled once find's pid is written and its records were read: they
+# come before it, and a poll may run the hook before it reads them)
+TICK='if [[ -s $R/f.pid && ${__FV_FM_JE[1]-} == 2 ]]; then fv.fm._jcancel; fi'
 FSLEEP=$R/f.pid PATH="$FB:$PATH" fv.fm.jobScan IP; rc=$?
 TICK=''
 t_gone "$R/f.pid"; g=$?
-ok "cancel in the middle of a scan: rc 1, st cancel, find killed (JRC > 128), the records so far counted (JE 2 2 0)" \
-    '[[ $rc == 1 && ${__FV_FM_JR[st]} == cancel && $g == 0 && ${__FV_FM_JRC[0]:-0} -gt 128 && "${__FV_FM_JE[*]}" == "2 2 0" ]]' \
+# JRC > 128; on the Windows runtimes 0 too: a find stopped in its exec of
+# sleep ends only by fv.fm._jkill's `kill -f`, whose status reads 0
+ok "cancel in the middle of a scan: rc 1, st cancel, find killed (JRC > 128; 0 after a Windows runtime's kill -f), the records so far counted (JE 2 2 0)" \
+    '[[ $rc == 1 && ${__FV_FM_JR[st]} == cancel && $g == 0 && -n ${__FV_FM_JRC[0]-} && "${__FV_FM_JE[*]}" == "2 2 0" ]] && { (( __FV_FM_JRC[0] > 128 )) || (( WIN && __FV_FM_JRC[0] == 0 )); }' \
     "rc $rc st ${__FV_FM_JR[st]} gone $g JRC [${__FV_FM_JRC[*]}] JE ${__FV_FM_JE[*]}"
 t_reap
 fv.fm.jobEnd
@@ -711,10 +746,11 @@ fv.fm.jobEnd
 # ms can take — it returns with the batch running and output unread. BL the
 # lines: what a 3 s budget would read all of (the Windows runtimes read a
 # pipe a byte a syscall, ~15 KB/s; elsewhere ~1 MB/s), 15 times what 30 ms
-# reads
+# reads. BU the most one poll may take: BL/4 (BL/2 on the Windows runtimes:
+# a quick moment there took 260 of 1000 lines, the slice over its budget)
 t_clean
-BT='' BM='' BS='' BN='' BL=80000
-if (( WIN )); then BL=1000; fi
+BT='' BM='' BS='' BN='' BL=80000 BU=20000
+if (( WIN )); then BL=1000 BU=500; fi
 fv.fm.jobNew Budget
 jb "pid:$R/t.pid" sleep:0.5 "rep:$BL:x -> y
 "
@@ -731,7 +767,7 @@ TICK='if [[ -z $BT && -s $R/t.pid ]]; then BT=1; t_inpipe "${__FV_FM_JR[fd]}"; s
 t_go
 TICK=''
 ok "one UI poll with $BL lines waiting: it stops on its budget (JR[more] 1; a slice that timed out with bytes does not end it), the batch still running, a part of the lines taken" \
-    '[[ $BT == 1 && $BM == 1 && $BS == run && ${BN:-0} -gt 0 && ${BN:-0} -lt $(( BL / 4 )) ]]' "more [$BM] st [$BS] lines [$BN]"
+    '[[ $BT == 1 && $BM == 1 && $BS == run && ${BN:-0} -gt 0 && ${BN:-0} -lt $BU ]]' "more [$BM] st [$BS] lines [$BN] (fewer than $BU)"
 t_reap
 fv.fm.jobEnd
 
@@ -851,8 +887,11 @@ while [[ -e $S ]] && (( ${EPOCHREALTIME//[!0123456789]/} < e )); do sleep 0.05; 
 t_clear; nz=$REPLY
 t_pid "$R/o.pid"; op=$REPLY
 if (( MK )); then
+    # (no SIGTERM asked of the orphan here: a slow runner's 1 s freeze can end
+    # before the sweep, and a grace sweep's SIGKILL is as good; the cancel
+    # variant above pins the SIGTERM)
     ok "the watchdog at the end of its pipe with a tool running (as when kfm is gone): the tool (143), an orphan of its (the mark) and the staging folder gone" \
-        '[[ ${__FV_FM_JRC[0]} == 143 && -n $op && -s $R/o.pid.term && $g == 0 && -z $nz && ! -e $S ]]' "JRC ${__FV_FM_JRC[*]} orphan $op gone $g left [$nz] stage $([[ -e $S ]] && echo kept)"
+        '[[ ${__FV_FM_JRC[0]} == 143 && -n $op && $g == 0 && -z $nz && ! -e $S ]]' "JRC ${__FV_FM_JRC[*]} orphan $op gone $g left [$nz] stage $([[ -e $S ]] && echo kept)"
 else
     kt_test_start "the watchdog: an orphan of the tool's killed by the job's mark"; kt_test_pass "SKIP: ENV no /proc/PID/environ here"
 fi
@@ -938,6 +977,33 @@ if [[ -n $RP ]]; then
 else
     kt_test_start "the tree frozen after two quiet rounds"; kt_test_pass "SKIP: ENV no ps here"
 fi
+# a tool cancelled as it execs: on the Windows runtimes a SIGSTOP that meets
+# the exec leaves the new image stopped for good, deaf to every signal (a
+# probe under load: 1-10 in 25 tries; the window is a few ms, so a cancel
+# here meets it by chance only). ft's dff makes such a process for certain
+# (a child of the tool's, in its tree): the cancel's later KILL rounds must
+# end it with the runtime's kill -f; the tool itself ends by its TERM. Some
+# of these never show stopped (state S): a freeze unbounded until the
+# deadline left one KILL round and no kill -f (2 of 3 runs on Git-bash)
+kt_test_start "a tool's child deaf to every signal (a STOP met its exec): the cancel ends it (kill -f), rc 1, the tool > 128, none stuck, nothing left"
+if (( WIN )); then
+    t_clean
+    fv.fm.jobNew Deaf
+    jb "pid:$R/t.pid" "deaf:$R/d.pid" "sleep:$LONG"
+    TICK='if [[ -s $R/d.pid || -e $R/d.pid.none ]]; then fv.fm._jcancel; fi'
+    t_go
+    TICK=''
+    jrc=${__FV_FM_JRC[0]-} stk=${__FV_FM_JR[stuck]-}
+    t_pid "$R/d.pid"; dp=$REPLY
+    g=0
+    if [[ -n $dp ]]; then t_gone "$R/d.pid"; g=$?; fi
+    t_reap
+    fv.fm.jobEnd
+    t_clear; nz=$REPLY
+    if [[ -z $dp ]]; then kt_test_pass "SKIP: no deaf child in 40 tries (rc $RC JRC [$jrc])"
+    elif [[ $RC == 1 && -n $jrc ]] && (( jrc > 128 )) && [[ -z $stk && $g == 0 && -z $nz ]]; then kt_test_pass "JRC $jrc"
+    else kt_test_fail "rc $RC JRC [$jrc] stuck [$stk] child $dp gone $g left [$nz]"; fi
+else kt_test_pass "SKIP: ENV not a Windows runtime (no STOP lost in an exec)"; fi
 # a tool the cancel cannot kill (L2: a D-state one; here kfm's own kill made a no-op)
 t_clean
 fv.fm.jobNew Stuck

@@ -3088,15 +3088,20 @@ fv.fm._jst() {
 # SIGCONT and up to 0.5 s for all to go; then rounds 0.1 s apart for up to
 # 1.5 s more (3.5 s on the Windows runtimes: a loaded one forks and reads
 # /proc slowly), each one the tree stopped, frozen again (what a tool that
-# ignores SIGTERM forked meanwhile joins it: M1) and sent SIGKILL (a signal
-# that meets a Cygwin exec under way can be lost). Once all of it is gone,
+# ignores SIGTERM forked meanwhile joins it: M1; at most 0.5 s, so the rounds
+# go on past a process that never shows stopped) and sent SIGKILL (a signal
+# that meets a Cygwin exec under way can be lost; on the Windows runtimes a
+# SIGSTOP that meets one leaves the new image stopped for good, deaf to
+# every signal: from the second round on, those still alive also get the
+# runtime's own `kill -f -KILL` — TerminateProcess, a fork, only then; their
+# status reads 0). Once all of it is gone,
 # 3 sweeps 0.1 s apart (within the same deadline) for a marked process seen
 # late: one found is frozen and killed with its tree, and the sweeps start
 # over. Fork-free spins (fv.video._wdstop's way). At a cancel and in the
 # watchdog only, never in a poll. rc 1: a process of the tree still runs
 fv.fm._jkill() {
-    local __fvm_d __fvm_e __fvm_w __fvm_a __fvm_g=0 __fvv_pp IFS=' '
-    local -a __fvm_t=()
+    local __fvm_d __fvm_e __fvm_w __fvm_a __fvm_g=0 __fvm_k=0 __fvv_pp IFS=' '
+    local -a __fvm_t=() __fvm_z=()
     local -A __fvm_s=()
     if fv.video._alive "$1"; then
         fv.video._ppid "$1"
@@ -3120,7 +3125,8 @@ fv.fm._jkill() {
             __fvm_e=$(( ${EPOCHREALTIME//[!0123456789]/} + 100000 ))
             while (( ${EPOCHREALTIME//[!0123456789]/} < __fvm_e )); do :; done
             if fv.fm._jsw; then
-                fv.fm._jfrz "$__fvm_w"
+                __fvm_e=$(( ${EPOCHREALTIME//[!0123456789]/} + 500000 ))
+                fv.fm._jfrz "$(( __fvm_e < __fvm_w ? __fvm_e : __fvm_w ))"
                 kill -KILL "${__fvm_t[@]}" 2>/dev/null || :
                 __fvm_g=0
             else __fvm_g=$(( __fvm_g + 1 )); fi
@@ -3129,8 +3135,14 @@ fv.fm._jkill() {
         if (( ${EPOCHREALTIME//[!0123456789]/} >= __fvm_w )); then return 1; fi
         if (( ${EPOCHREALTIME//[!0123456789]/} >= __fvm_e )); then
             kill -STOP "${__fvm_t[@]}" 2>/dev/null || :
-            fv.fm._jfrz "$__fvm_w"
+            __fvm_e=$(( ${EPOCHREALTIME//[!0123456789]/} + 500000 ))
+            fv.fm._jfrz "$(( __fvm_e < __fvm_w ? __fvm_e : __fvm_w ))"
             kill -KILL "${__fvm_t[@]}" 2>/dev/null || :
+            if (( __fvm_k++ )) && [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then
+                __fvm_z=()
+                for __fvm_d in "${__fvm_t[@]}"; do if fv.video._alive "$__fvm_d"; then __fvm_z+=("$__fvm_d"); fi; done
+                if (( ${#__fvm_z[@]} )); then env kill -f -KILL "${__fvm_z[@]}" >/dev/null 2>&1 || :; fi
+            fi
             __fvm_e=$(( ${EPOCHREALTIME//[!0123456789]/} + 100000 ))
         fi
     done
