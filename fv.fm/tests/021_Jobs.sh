@@ -718,7 +718,16 @@ if (( WIN )); then BL=1000; fi
 fv.fm.jobNew Budget
 jb "pid:$R/t.pid" sleep:0.5 "rep:$BL:x -> y
 "
-TICK='if [[ -z $BT && -s $R/t.pid ]]; then BT=1; sleep 1.5; fv.fm._jread 0; BM=${__FV_FM_JR[more]} BS=${__FV_FM_JR[st]} BN=${__FV_FM_JR[n]}; fv.fm._jcancel; fi'
+# (the measured poll once the output is in the pipe — ft builds its lines
+# first, slowly on some runtimes — and a moment more for the pipe to fill)
+t_inpipe() {
+    local e=$(( ${EPOCHREALTIME//[!0123456789]/} + 20000000 ))
+    until read -t 0 -u "$1" 2>/dev/null; do
+        if (( ${EPOCHREALTIME//[!0123456789]/} >= e )); then return 1; fi
+        sleep 0.05
+    done
+}
+TICK='if [[ -z $BT && -s $R/t.pid ]]; then BT=1; t_inpipe "${__FV_FM_JR[fd]}"; sleep 0.3; fv.fm._jread 0; BM=${__FV_FM_JR[more]} BS=${__FV_FM_JR[st]} BN=${__FV_FM_JR[n]}; fv.fm._jcancel; fi'
 t_go
 TICK=''
 ok "one UI poll with $BL lines waiting: it stops on its budget (JR[more] 1; a slice that timed out with bytes does not end it), the batch still running, a part of the lines taken" \
@@ -858,8 +867,11 @@ t_gone "$R/t.pid" "$R/o.pid"; g=$?
 t_clear; nz=$REPLY
 t_pid "$R/o.pid"; op=$REPLY
 if (( MK )); then
-    ok "cancel: an orphan the tool makes as it ends (after the SIGTERM): found by the sweeps after the tree's end (the mark), killed; 143, nothing left" \
-        '[[ $RC == 1 && ${__FV_FM_JRC[0]} == 143 && -n $op && $g == 0 && -z $nz ]]' "rc $RC JRC ${__FV_FM_JRC[*]} orphan $op gone $g left [$nz] $(t_desc $nz)"
+    # 143: the trap ran to its end, the orphan made; 137: its two forks took
+    # longer than the 0.5 s SIGTERM grace (a slow runner) and SIGKILL came
+    # first, an orphan made or not — nothing left either way
+    ok "cancel: an orphan the tool makes as it ends (after the SIGTERM): found by the sweeps after the tree's end (the mark), killed; 143 (137: its trap outlasted the grace), nothing left" \
+        '[[ $RC == 1 && $g == 0 && -z $nz ]] && { [[ ${__FV_FM_JRC[0]} == 143 && -n $op ]] || [[ ${__FV_FM_JRC[0]} == 137 ]]; }' "rc $RC JRC ${__FV_FM_JRC[*]} orphan $op gone $g left [$nz] $(t_desc $nz)"
 else
     kt_test_start "cancel: an orphan the tool makes as it ends"; kt_test_pass "SKIP: ENV no /proc/PID/environ here"
 fi
@@ -935,10 +947,16 @@ TICK=''
 eval "$JK0"
 t_pid "$R/t.pid"; tp=$REPLY
 a="$RC|${__FV_FM_JR[stuck]}|${__FV_FM_JRC[0]-x}|$(t_alive "$tp" && echo alive)|$([[ -d $S ]] && echo kept)"
+wp=${__FV_FM_JR[wpid]}
 fv.fm.jobEnd; rc=$?; y=$REPLY
 t_gone "$R/t.pid"; g=$?
-ok "a tool a cancel cannot kill: rc 1, not waited for (JRC ''), its pid in JR[stuck], the staging folder kept; jobEnd rc 1 stuck, the watchdog then kills it and removes the folder" \
-    '[[ -n $tp && $a == "1|$tp||alive|kept" && $rc == 1 && $y == stuck && $g == 0 && ! -e $S ]]' "[$a] jobEnd $rc [$y] gone $g stage $([[ -e $S ]] && echo kept)"
+# the folder goes when the watchdog's kill is over (the sweeps after the
+# tree's end too), then the watchdog ends: up to 15 s for that (wall clock)
+e=$(( ${EPOCHREALTIME//[!0123456789]/} + 15000000 ))
+while t_alive "$wp" && (( ${EPOCHREALTIME//[!0123456789]/} < e )); do sleep 0.05; done
+w=$(t_alive "$wp" && echo alive)
+ok "a tool a cancel cannot kill: rc 1, not waited for (JRC ''), its pid in JR[stuck], the staging folder kept; jobEnd rc 1 stuck, the watchdog then kills it, removes the folder and ends" \
+    '[[ -n $tp && $a == "1|$tp||alive|kept" && $rc == 1 && $y == stuck && $g == 0 && -n $wp && -z $w && ! -e $S ]]' "[$a] jobEnd $rc [$y] gone $g watchdog $wp [$w] stage $([[ -e $S ]] && echo kept)"
 t_reap
 # the first signal only to a pid that is still the tool's (L1): a process
 # whose parent is neither OWNER nor 1 is left, unless its start time is the
@@ -988,6 +1006,9 @@ fv.fm.jobEnd
 ok "… jobEnd: the staging folder and the copy in it gone" '[[ ! -e $S ]]'
 fv.fm.jobNew Copy
 fv.fm.jobStage "$T"; S=$REPLY
+# (this job's own staging folder: the last one's is gone — a cp let start
+# into it would make it again, outside every job)
+POSTC=("$S/")
 fv.fm.jobBatches PREC POSTC IC
 TICK='fmt_slow_count "$TMP/slow/slow.log"; if (( REPLY >= 1 )); then fv.fm._jcancel; fi'
 : > "$TMP/slow/slow.log"
@@ -997,8 +1018,9 @@ sleep 0.5
 fmt_slow_count "$TMP/slow/slow.log"; n=$REPLY
 mapfile -t SL < "$TMP/slow/slow.log"
 fmt_manifest "$CS" CSM2
-ok "cancelled after the first item started: rc 1, no item done, none started after, the staging folder gone, the sources as they were" \
-    '[[ $rc == 1 && $n == 1 && "${SL[*]}" != *done* && ! -e $S && $CSM2 == "$CSM" ]]' "rc $rc n $n [${SL[*]}]"
+t_stages; st=$REPLY
+ok "cancelled after the first item started: rc 1, no item done, none started after, the staging folder gone (no .kfm-job-* in T), the sources as they were" \
+    '[[ $rc == 1 && $n == 1 && "${SL[*]}" != *done* && ! -e $S && -z $st && $CSM2 == "$CSM" ]]' "rc $rc n $n [${SL[*]}] stages [$st]"
 fv.fm.jobEnd
 
 # ---- the TUI --------------------------------------------------------------------------
