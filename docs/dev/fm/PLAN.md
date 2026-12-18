@@ -472,6 +472,28 @@ from the lines that arrive; no decision reads them. Per platform (rev 3, stage 0
 The parser reads both line forms: GNU `'SRC' -> 'DST'` (shell-style quoting) and BSD `SRC -> DST`;
 only the item count and the shown name come from it, so a name it cannot split shows as "…".
 
+**As built (stage 15, 2026-12-18; fv.fm README "The job runner").** `jobNew` / `jobAdd` /
+`jobSplit` (by bytes) / `jobBatches` / `jobScan` / `jobStage` / `jobFolds` / `jobRun` / `jobEnd`.
+The pre-scan is not one blocking `find`: `jobScan` runs `find -P ITEMS -printf '%d %D %y%s\n'` (or
+`-print` where there is no `-printf`: macOS) as scan batches through the same runner, so it shows
+progress and can be cancelled; records carry no names, so newline names cannot fake a count.
+A tool that does not exist is found with `type -P` before the fork (127, `TOOL: command not found`,
+the same with or without `stdbuf`). Each job's tools carry `__KFM_JOB=MARK` (kfm's pid, the time,
+3 random numbers) in their environment. Cancel (Esc, Ctrl+C, Alt+C, a click on [Cancel]; Enter
+does nothing, [Cancel] is not the default): SIGSTOP the tool, freeze its tree (ppid rounds 30 ms
+apart until two are quiet; `ps -A -o pid= -o ppid=` once per round where there is no /proc), plus
+a sweep of `/proc/*/environ` for the mark (Linux and the Windows runtimes: orphans re-parented to 1
+and children that show late); then TERM + CONT, 0.5 s, then KILL rounds that re-freeze and sweep
+(deadline 1.5 s, 3.5 s on the Windows runtimes), then 3 grace sweeps. A tool that still lives is
+`stuck`: not waited for, left with the staging folder to the watchdog. The watchdog (one process
+substitution per job, ignores INT TERM HUP QUIT TSTP WINCH PIPE) kills the tree and removes the
+staging folder when its pipe ends: kfm done, gone or killed (known limit: a group signal in the
+instant between its fork and its `trap` line ends it with kfm). The staging folder is removed only
+through `_jsafe` (`T/.kfm-job-PID-K`, a folder, not a link, its parent `-ef` T). UI polls read at
+most 30 ms and never fork; the reader cuts a line at 16 KiB. Measured (stage 15): the Windows
+runtimes read a pipe one byte per syscall, ~15–19 KB/s, which caps how fast `cp -v` output is read
+(stage 18). Test 021_Jobs (93), 71 + 6 mutants killed.
+
 ### 6.4 Conflicts (Q4, Q13, Q15)
 
 Asked of the file system, per item (critic H3):

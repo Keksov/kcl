@@ -2,8 +2,8 @@
   "schema_version": 1,
   "project": "kcl/fv.fm + bin/kfm - a two-panel file manager (MC / NC style) in bash on the fv.* units",
   "created": "2026-12-15",
-  "updated": "2026-12-18",
-  "status": "stages 0-14 done 2026-12-18 (M1, M2); stage 15 (core, job runner) in progress",
+  "updated": "2026-12-19",
+  "status": "stages 0-15 done 2026-12-19 (M1, M2); stage 16 (core, verify and errors) in progress",
   "plan": "PLAN.md",
   "origin": "fv PLAN D4: after v1 the file manager gets its own plan (on tdirectory.getEntriesInfo); fv v1 released in kbool 0.2.0 (2026-12-14)",
   "decisions": {
@@ -198,7 +198,9 @@
       "name": "fv.fm x job runner (staging lifecycle, -print0 pre-scan, chained batches with cp -R, polling with bash<5.3 rules, wait by pid, TFmProgress, cancel / Ctrl+C = remove staging)",
       "lines": 300,
       "core": true,
-      "status": "planned"
+      "status": "committed 2026-12-18 (kcl 9d60fce, f2965d9, 6cfb5e8 + a 021 fix; kbool e97dcc7, 83a3ae7, …); done 2026-12-19, ci 50380613146 green on 16 rows (021 rerun-passed on msys2 + cygwin: FM-N4)",
+      "work": "Opus worker, 4 fix rounds; fv.fm.sh runner section ~526 code lines (jobNew/jobAdd/jobSplit/jobBatches/jobScan/jobStage/jobFolds/jobRun/jobEnd; _jkill/_jfrz/_jsw; watchdog _jdog; TFmProgress _jdlg); test 021_Jobs (93); 001 pins. CI rounds: stdbuf path (missing tool: type -P first, 127 everywhere), Alpine multi-call coreutils in tests (no exec -a), watchdog trap readiness, MSYS late/orphan children (env mark __KFM_JOB + /proc environ sweep, 3.5 s KILL deadline on Windows), test races (cp into the last job's stage, waits for the watchdog, data in pipe)",
+      "critic": "critic round 1: no High; M1-M4, L1-L8 fixed; S4/S5 held (nothing written or removed outside staging). Mutants: 71/73 + 6/6 (survivors: jrm_nochmod NTFS-only, jwdoff_nowait unobservable; jkill_norefreeze covered by the sweep on /proc rows)"
     },
     {
       "id": "16",
@@ -369,6 +371,8 @@
     "FM-O5 fvdlg fallback (no less): a file fvdlg refuses (binary, > 1 MiB) exits 255 like Esc; kfm shows no status, the message is only on the main screen (Ctrl+O). Fix: a pre-check in fv.fm._open or a distinct fvdlg status",
     "FM-O6 CLOSED 2026-12-18 (stage 14): test hook keys are F11 / F12 / Shift+F11 / Shift+F12; FMN_OPEN removed",
     "FM-N1 (stages 18-20, critic L3 of stage 13): _jailD T alone does not cover a merge into an existing T/d that is a link pointing out, or a write through an existing target link (Q15): each folder a merge walks into and each followed target needs its own _jailD",
-    "FM-N2 (stages 15-17): walk once per folder, not per item; _keep costs ~35 stats per entry (per-panel _kc cache); a selection shares its folder: _jailD once + the dots test per name"
+    "FM-N2 (stages 15-17): walk once per folder, not per item; _keep costs ~35 stats per entry (per-panel _kc cache); a selection shares its folder: _jailD once + the dots test per name",
+    "FM-N3 (stage 16): JL lines can be faked by a file name with an LF (BSD cp -v, find -print): tool output never decides; names only through NUL-safe paths",
+    "FM-N4 (stage 15 follow-up): 021 flakes on Windows CI rows: msys2 watchdog-orphan .term (orphan found by a grace sweep gets KILL only: legal); cygwin scan cancel left the fake find (exec sleep) alive > 8 s (SIGSTOP during a Cygwin exec?)"
   ]
 }
