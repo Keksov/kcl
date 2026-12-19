@@ -3,7 +3,7 @@
   "project": "kcl/fv.fm + bin/kfm - a two-panel file manager (MC / NC style) in bash on the fv.* units",
   "created": "2026-12-15",
   "updated": "2026-12-19",
-  "status": "stages 0-15 done 2026-12-19 (M1, M2); stage 16 (core, verify and errors) in progress",
+  "status": "stages 0-16 done 2026-12-19 (M1, M2); stage 17 (core, delete on the runner) next",
   "plan": "PLAN.md",
   "origin": "fv PLAN D4: after v1 the file manager gets its own plan (on tdirectory.getEntriesInfo); fv v1 released in kbool 0.2.0 (2026-12-14)",
   "decisions": {
@@ -207,7 +207,9 @@
       "name": "fv.fm x verify and errors (recursive manifests, TFmErrors, Retry failed)",
       "lines": 250,
       "core": true,
-      "status": "planned"
+      "status": "committed 2026-12-19 (kcl e7c250c, 3afb37a, 1e8680a, 35dab02); done 2026-12-19, ci 50437014737 green on 16 rows (fv.fm first-time pass on all)",
+      "work": "Opus worker, 4 rounds; jobManifest (NUL-safe sinks in S/.kfm-mf-*, exact find -printf / stat probes, cooperative parse + compare), mfCompare A B P (placed set, kept / alias / alike), mfWhy, errNew/errAdd/errRetry/errEnd, TFmErrors; runner: stuck list to the watchdog (z PID STIME), start time decides kills, next job waits for a lingering watchdog; test 022_Verify (88). CI rounds: macOS stat probe in tests, FreeBSD find -printf ends its format at a NUL escape (exact probe), msys2 nativestrict dangling links in the test fixture, Windows 021 timing",
+      "critic": "critic round 1: H1 S3 data loss (a B entry not placed by the job verified its source: late conflict, merge skip, case folding) -> placed set P; M1-M4, L1-L9 fixed. Round 2: H1' alias guard locale-dependent (,, under LC_ALL=C) -> -ef grouping by kind+size; M-a P fail-open -> rc 2 + '.' marker; M-b watchdog reused pid -> start time decides; L-a..L-d fixed. Mutants: 59 (56 killed) + 27 (26) + 19 (19); survivor noClobber (race only)"
     },
     {
       "id": "17",
@@ -372,7 +374,8 @@
     "FM-O6 CLOSED 2026-12-18 (stage 14): test hook keys are F11 / F12 / Shift+F11 / Shift+F12; FMN_OPEN removed",
     "FM-N1 (stages 18-20, critic L3 of stage 13): _jailD T alone does not cover a merge into an existing T/d that is a link pointing out, or a write through an existing target link (Q15): each folder a merge walks into and each followed target needs its own _jailD",
     "FM-N2 (stages 15-17): walk once per folder, not per item; _keep costs ~35 stats per entry (per-panel _kc cache); a selection shares its folder: _jailD once + the dots test per name",
-    "FM-N3 (stage 16): JL lines can be faked by a file name with an LF (BSD cp -v, find -print): tool output never decides; names only through NUL-safe paths",
-    "FM-N4 (stage 15 follow-up): 021 flakes on Windows CI rows: msys2 watchdog-orphan .term (orphan found by a grace sweep gets KILL only: legal); cygwin scan cancel left the fake find (exec sleep) alive > 8 s (SIGSTOP during a Cygwin exec?)"
+    "FM-N3 (stage 16 done: no name through the LF reader in verify; errAdd messages display only): JL lines can be faked by a file name with an LF; tool output never decides",
+    "FM-N4 CLOSED 2026-12-19 (kcl 546533e): SIGSTOP meeting a Cygwin/MSYS exec leaves a deaf process -> kill -f from the 2nd KILL round; KILL-round freeze capped 0.5 s; 021 Windows timing tests relaxed",
+    "FM-N5 (stage 20, move): between mfCompare and the rm -f -- batches of VF / rmdir -- of VD a folder inside the source can be replaced by a link (TOCTOU) and rm -f then removes the file at the link target. Before each batch check that no folder on its paths (up to the item) has become a link, or remove relative to a held, checked folder; record the choice in the stage 20 design"
   ]
 }

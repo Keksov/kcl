@@ -568,6 +568,24 @@ The end-of-job dialog lists every item that is not complete with the tool's mess
 "Copied 117 of 120; 3 failed: b.txt — Permission denied … [Retry failed] [Close]". Retry runs a new job
 over those items with the same answers.
 
+**As built (stage 16, 2026-12-19; fv.fm README "Verify and errors").** `jobManifest ITEMS M` (needs a
+staging folder): find through the runner, stdout into sink files in `S/.kfm-mf-PID-K/` (stages 18–20
+leave that folder out); `-printf '%y%s %p\0'` only when an exact probe on a 4-byte file of the job's
+gets exactly that NUL-ended record (FreeBSD's find ends the format at `\0`: JPV 0), else `-print0`
+plus `stat` batches (`-c %s` / `-f %z`, each probed exactly; none: sizes `?`, which never match).
+No name passes the LF reader (FM-N3); the parse and the compare are cooperative work batches
+(progress, cancel). `mfCompare A B P`: P (`P_i`, `P_p`; `.` = the whole item) is what this job
+placed — an entry not covered is `kept`; a bad P is rc 2; no P verifies nothing. Aliases found
+without the locale: B's items grouped by kind and size, `-ef` pairwise (capped: past the cap
+`alike`). Reasons: gone, unreadable, error (every unflagged item of a failed or cut batch), copy-*,
+missing, kind, size, kept, alias, alike; `extra` is information only (VE). VF / VD (bottom-up) list
+only complete items' entries (S3). `errNew` / `errAdd` (one row per path) / `errRetry FN ARG…` /
+`errEnd VERB TOTAL` with `TFmErrors` (64 wide, Close default, [Retry failed] only with a hook; a
+hook that fails gives back every path it did not list). Runner: every tree member alive after a
+cancel is `stuck` and handed to the watchdog (`z PID STIME`); a known start time alone decides a
+kill (reused pids spared); a watchdog still running after jobEnd's wait is waited for by the next
+job. Open for stage 20: FM-N5 (TOCTOU between the compare and `rm`). Test 022_Verify (88).
+
 ### 6.9 Refresh
 
 After a job, a command, F7, F8 and Ctrl+R: both panels are read again, focus kept on the same name (or
