@@ -840,16 +840,19 @@ jb "termgc:$R/g.pid" "pid:$R/t.pid" "sleep:$LONG" "sleep:$LONG"
 TICK='if [[ -s $R/t.pid ]]; then fv.fm._jcancel; fi'
 t_go
 TICK=''
-# 137; or, a loaded runner's cancel past its deadline, stuck (a legal end:
-# JRC '', the pid in JR[stuck]) and jobEnd's watchdog ends the tree — either
-# way nothing is left
+# 137 (its child forked, or not yet: a slow Windows fork in the trap that
+# SIGKILL overtook); on the Windows runtimes also 0 with no child (the trap's
+# fork lost to the kill rounds, the tool's own SIGKILL with it: it ran on to
+# its end, its sleeps killed); or, a loaded runner's cancel past its
+# deadline, stuck (a legal end: JRC '', the pid in JR[stuck]) and jobEnd's
+# watchdog ends the tree — every way nothing is left
 j0=${__FV_FM_JRC[0]-} sk=${__FV_FM_JR[stuck]}
 t_pid "$R/t.pid"; tp=$REPLY
 fv.fm.jobEnd
 t_gone "$R/t.pid" "$R/g.pid"; g=$?
 t_clear; nz=$REPLY
-ok "a tool that forks on SIGTERM (its trap starts a child after the signal, then it sleeps on): the tree frozen again before each SIGKILL takes the new processes (M1): 137 (or stuck, the watchdog's), nothing left" \
-    '[[ $RC == 1 && $g == 0 ]] && { [[ $j0 == 137 && -s $R/g.pid ]] || [[ -z $j0 && -n $tp && $sk == "$tp"* ]]; } && { (( ! PROC )) || [[ -z $nz ]]; }' "rc $RC JRC [$j0] stuck [$sk] gc $([[ -s $R/g.pid ]] && echo forked) gone $g left [$nz] $(t_desc $nz)"
+ok "a tool that forks on SIGTERM (its trap starts a child after the signal, then it sleeps on): the tree frozen again before each SIGKILL takes the new processes (M1): 137 (its child made or not; on Windows also 0 with none; or stuck, the watchdog's), nothing left" \
+    '[[ $RC == 1 && $g == 0 ]] && { [[ $j0 == 137 ]] || [[ $j0 == 0 && $WIN == 1 && ! -s $R/g.pid ]] || [[ -z $j0 && -n $tp && $sk == "$tp"* ]]; } && { (( ! PROC )) || [[ -z $nz ]]; }' "rc $RC JRC [$j0] stuck [$sk] gc $([[ -s $R/g.pid ]] && echo forked) gone $g left [$nz] $(t_desc $nz)"
 t_reap
 # an orphan (its parent ended before the cancel: 1's child) is not in the
 # tree; the job's mark in its environment (/proc/PID/environ) finds it
@@ -928,8 +931,14 @@ jb "orphan:$R/o.pid" "pid:$R/t.pid"
 t_go
 t_pid "$R/t.pid"; tp=$REPLY
 t_pid "$R/o.pid"; op=$REPLY
-a=''
-if t_alive "$op"; then a=alive; fi
+# (the orphan alive first: waited for, 5 s at most — a Windows fork and
+# exec can lag its pid file)
+a='' e=$(( ${EPOCHREALTIME//[!0123456789]/} + 5000000 ))
+while [[ -n $op ]]; do
+    if t_alive "$op"; then a=alive; break; fi
+    if (( ${EPOCHREALTIME//[!0123456789]/} >= e )); then break; fi
+    sleep 0.05
+done
 fv.fm._jkill "$tp" "$BASHPID"; rc=$?
 t_gone "$R/o.pid"; g=$?
 t_clear; nz=$REPLY

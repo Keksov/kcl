@@ -3873,7 +3873,8 @@ fv.fm._jsink() {
 # truncation, so a caller's noclobber does not refuse it; no `>|`, which
 # 001's scan reads as a pipe). JPV 1: `find -P F -printf '%y%s %p\0'` wrote
 # exactly F's record (`f4 F`, NUL); else 0 (a find that takes -printf but
-# not this format: FreeBSD's). Where JPV is not 1, JSF 1: `stat -c %s -- F`
+# not this format: FreeBSD's, which ends the format at `\0` — its records
+# have no NUL). Where JPV is not 1, JSF 1: `stat -c %s -- F`
 # wrote exactly `4`, one line; else 2: `stat -f %z -- F` did; else 0 (no
 # stat: every size `?`). A status not 0 or any other output: not that one
 # (fail-safe). rc 1: no file made (fv.fm._jsink; nothing probed)

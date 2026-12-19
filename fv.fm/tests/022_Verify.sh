@@ -86,8 +86,9 @@ mkdir -p -- "$BIN"
 # item's own record again, then the end mark's; FTRUNC=1: after
 # the real records a last one cut (`f3 LAST/partial`, no NUL), no end mark;
 # FBIG=N: after the real records N more, files in the last item; FPBAD=1: a
-# find that takes -printf but not kfm's format (FreeBSD's): `-printf FMT`
-# runs as -print0
+# find that takes -printf but not kfm's format: `-printf FMT` runs as
+# -print0; FPNUL=1: FreeBSD's find, whose format ends at `\0` (a C string):
+# `-printf FMT` runs with FMT cut there, records with no NUL
 FB=$TMP/fbin
 mkdir -p -- "$FB"
 {
@@ -99,6 +100,11 @@ if [[ -n ${VANISH-} ]]; then rm -rf -- "$VANISH"; fi
 if [[ -n ${FPBAD-} ]]; then
     a=() s=0
     for x; do if (( s )); then s=0; elif [ "$x" = -printf ]; then a+=(-print0) s=1; else a+=("$x"); fi; done
+    exec "$RFIND" "${a[@]}"
+fi
+if [[ -n ${FPNUL-} ]]; then
+    a=() s=0
+    for x; do if (( s )); then s=0 a+=("${x%%\\0*}"); elif [ "$x" = -printf ]; then a+=(-printf) s=1; else a+=("$x"); fi; done
     exec "$RFIND" "${a[@]}"
 fi
 if [[ -n ${FJUNK-}${FTRUNC-}${FBIG-} ]]; then
@@ -274,10 +280,12 @@ for n in $'q\n'"$SRC/d/a" $'x\nf999 '"$SRC/d/zz" $'nl\ndir/in'; do
     if ! { mkdir -p -- "$SRC/d/${n%/*}" && printf 'n' > "$SRC/d/$n"; } 2>/dev/null || ! [[ -f $SRC/d/$n ]]; then NLOK=0; fi
 done
 NLN=''; (( NLOK )) || NLN=' (SKIP: ENV no names with an LF here)'
-# (JPF0: this find's -printf writes kfm's format: tried on a file of 4 bytes)
-JPF0=0 v=''
+# (JPF0: this find's -printf writes kfm's format: tried on a file of 4 bytes,
+# its record NUL-ended and alone — FreeBSD's find ends the format at `\0`:
+# its records have no NUL)
+JPF0=0 v='' w=''
 printf kfmx > "$TMP/fp.probe"
-if "$RFIND" -P "$TMP/fp.probe" -printf '%y%s %p\0' > "$TMP/fp.out" 2>/dev/null && { IFS= read -r -d '' v || :; } < "$TMP/fp.out" && [[ $v == "f4 $TMP/fp.probe" ]]; then JPF0=1; fi
+if "$RFIND" -P "$TMP/fp.probe" -printf '%y%s %p\0' > "$TMP/fp.out" 2>/dev/null && { IFS= read -r -d '' v && ! IFS= read -r -d '' w; } < "$TMP/fp.out" && [[ $v == "f4 $TMP/fp.probe" && -z $w ]]; then JPF0=1; fi
 IS=("$SRC/d" "$SRC/top" "$SRC/missing")
 
 kt_test_section "022: the batch output file (JOF) and fv.fm._jsink (S4)"
@@ -419,16 +427,20 @@ fv.fm.jobManifest IS MA; rc=$?
 set +C
 ok "… the same under the caller's noclobber (set -C)" '[[ $rc == 0 && $__FV_FM_JPV == "$JPF0" && $__FV_FM_JSF == "$sj" ]]' "rc $rc JPV $__FV_FM_JPV JSF $__FV_FM_JSF"
 fv.fm.jobEnd
-t_clean
-__FV_FM_JPV=''
-t_job
-FPBAD=1 PATH="$FB:$PATH" fv.fm.jobManifest IS MA; rc=$?
-mset MA; got=$REPLY
-expect IS; want=$REPLY
-sdiff "$want" "$got"
-ok "a find that takes -printf but writes another format (FreeBSD's): JPV 0, -print0 and stat instead, the manifest right" \
-    '[[ $rc == 0 && $__FV_FM_JPV == 0 && "${MA_x[*]}" == "  gone" && ( $got == "$want" || -n $RSN ) ]]' "rc $rc JPV $__FV_FM_JPV x [${MA_x[*]}] diff [$REPLY]"
-fv.fm.jobEnd
+for fm in FPBAD FPNUL; do
+    t_clean
+    __FV_FM_JPV=''
+    t_job
+    declare -x "$fm=1"
+    PATH="$FB:$PATH" fv.fm.jobManifest IS MA; rc=$?
+    unset "$fm"
+    mset MA; got=$REPLY
+    expect IS; want=$REPLY
+    sdiff "$want" "$got"
+    ok "a find that takes -printf but writes another format ($fm; FPNUL: FreeBSD's, no NUL): JPV 0, -print0 and stat instead, the manifest right" \
+        '[[ $rc == 0 && $__FV_FM_JPV == 0 && "${MA_x[*]}" == "  gone" && ( $got == "$want" || -n $RSN ) ]]' "rc $rc JPV $__FV_FM_JPV x [${MA_x[*]}] diff [$REPLY]"
+    fv.fm.jobEnd
+done
 for sm in gnu-bad gnu-rc; do
     if [[ -n $RSN ]]; then kt_test_start "the stat probe ($sm)"; kt_test_pass "$RSN"; continue; fi
     t_clean

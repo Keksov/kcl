@@ -661,19 +661,20 @@ goes to the pipe as the job's messages. **Stages 18–20 must leave that
 folder out** of whatever they move or list from S (`JR[mfd]` names it; it
 goes with S at `jobEnd`). A find batch is `find -P ITEMS… FILE -printf '%y%s
 %p\0'` where that very format works (GNU, Cygwin, MSYS2), else `-print0`
-(macOS; FreeBSD, whose `-printf` takes other formats) with the kinds from bash's own tests (`-L -d -f -p -S -b -c`, no
-fork) and the files' sizes from `stat` batches (GNU `-c %s`, BSD `-f %z`):
-digits only, one line per path given; a
-batch whose status is not 0 or whose line count is not its path count gives
-its files the size `?`, which never matches. FILE, the batch's own output
+(macOS; FreeBSD, whose `-printf` ends the format at `\0`: records with no
+NUL) with the kinds from bash's own tests (`-L -d -f -p -S -b -c`, no fork)
+and the files' sizes from `stat` batches (GNU `-c %s`, BSD `-f %z`): digits
+only, one line per path given; a batch whose status is not 0 or whose line
+count is not its path count gives its files the size `?`, which never
+matches. FILE, the batch's own output
 file, is find's last path: its record is the end mark. Output without it
 was cut; its last record, which may be partial, is dropped, and the batch
 counts as failed. A record that names no item, or whose size is not
 digits, is skipped. Both tools are probed once a session, before the first
 run, by the very call a batch makes on a file of the job's own (4 bytes),
 its output parsed (`fv.fm._jprobe`: `JPV`, `JSF`): a find that takes
-`-printf` but writes anything else than that file's one record gets
-`-print0`; no stat that writes exactly `4` leaves every size `?`.
+`-printf` but writes anything else than that file's one NUL-ended record
+gets `-print0`; no stat that writes exactly `4` leaves every size `?`.
 
 **Cost, cooperative.** Reading the records and comparing run as work
 batches of the job (`fv.fm._jwork`): a bounded part a call (64 records, or
