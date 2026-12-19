@@ -222,9 +222,10 @@ __FMFV_1_ord+=() __FMFV_1_dn+=() __FMFV_1_mk+=() __FMFV_1_fsz+=() __FMFV_1_fdt+=
 # lines kept (1000), JTICK a function the headless run calls after each poll
 # ('' none), JPS non-empty: a cancel reads the tree with ps (the tests' seams).
 # Stage 16 ("verify and errors" below): JOF[b] the file batch b's stdout goes
-# to ('' the pipe); JSF the stat flavour ('' probe once, 0 none, 1 GNU -c, 2
-# BSD -f); VR[k] / VF / VD the last compare's verdicts, verified files and
-# folders bottom-up; the error list EP / EM / ET (paths, kfm's reasons, the
+# to ('' the pipe); JPV the manifest's `find -printf` ('' probe once, 1: its
+# exact format works, else not; the scan's JPF says less); JSF the stat
+# flavour ('' probe once, 0 none, 1 GNU -c, 2 BSD -f); VR[k] / VF / VD the
+# last compare's verdicts, verified files and folders bottom-up; the error list EP / EM / ET (paths, kfm's reasons, the
 # tools' messages), EH the retry hook, ERI the items a retry runs over, EIN 1
 # while a retry runs, EPX the list's row of each path (`k` + the path); EX
 # the JL index of errAdd (fv.fm._eidx: EXN the lines in it, EXL the last);
@@ -237,7 +238,7 @@ declare -ga __FV_FM_JA __FV_FM_JO __FV_FM_JN __FV_FM_JW __FV_FM_JQ __FV_FM_JRC _
     __FV_FM_JE __FV_FM_JZ __FV_FM_JX __FV_FM_JSP __FV_FM_JI __FV_FM_JIP __FV_FM_JOF __FV_FM_VR __FV_FM_VE __FV_FM_VF __FV_FM_VD \
     __FV_FM_EP __FV_FM_EM __FV_FM_ET __FV_FM_EH __FV_FM_ERI __FMFV_err
 declare -g __FV_FM_JK=0 __FV_FM_JSB='' __FV_FM_JPF='' __FV_FM_JMN=200 __FV_FM_JMB=65536 __FV_FM_JLMAX=1000 __FV_FM_JTICK='' __FV_FM_JPS='' \
-    __FV_FM_JSF='' __FV_FM_EIN=0 __FV_FM_EXN=0 __FV_FM_EXL='' __FV_FM_JWP='' __FV_FM_JWE=0 __FV_FM_VAC=20000
+    __FV_FM_JPV='' __FV_FM_JSF='' __FV_FM_EIN=0 __FV_FM_EXN=0 __FV_FM_EXL='' __FV_FM_JWP='' __FV_FM_JWE=0 __FV_FM_VAC=20000
 __FV_FM_JA+=() __FV_FM_JO+=() __FV_FM_JN+=() __FV_FM_JW+=() __FV_FM_JQ+=() __FV_FM_JRC+=() __FV_FM_JST+=() __FV_FM_JEN+=()
 __FV_FM_JL+=() __FV_FM_JLB+=() __FV_FM_JE+=() __FV_FM_JZ+=() __FV_FM_JX+=() __FV_FM_JSP+=() __FV_FM_JI+=() __FV_FM_JIP+=()
 __FV_FM_JOF+=() __FV_FM_VR+=() __FV_FM_VF+=() __FV_FM_VD+=() __FV_FM_EP+=() __FV_FM_EM+=() __FV_FM_ET+=() __FV_FM_EH+=()
@@ -3716,13 +3717,14 @@ fv.fm._jEvent() {
 # to the pipe as messages (JL); a find batch's file is read back with
 # `mapfile -d '' -n` a part a call (untimed, from a plain file: none of bash
 # < 5.3's timed-read traps), one NUL-ended record per entry:
-#   find -P ITEMS… FILE -printf '%y%s %p\0'  where -printf works (JPF, the
-#            scan's probe): the kind letter, the size, a blank, the path
+#   find -P ITEMS… FILE -printf '%y%s %p\0'  where this very format works
+#            (JPV, fv.fm._jprobe): the kind letter, the size, a blank, the
+#            path
 #   find -P ITEMS… FILE -print0  elsewhere (macOS, FreeBSD, busybox): the
 #            path only; the kinds from bash's own tests (-L -d -f -p -S -b
 #            -c -e, no fork; o another kind), the regular files' sizes from
 #            `stat` batches into files of their own (GNU `-c %s`, BSD `-f
-#            %z`: JSF, probed once a session, before the run; no stat: every
+#            %z`: JSF, probed the same way; no stat: every
 #            size `?`) — digits only, one LF-ended line per path given, so
 #            nothing there can be a name; a batch whose status is not 0 or
 #            whose line count is not its path count gives its files the size
@@ -3863,6 +3865,44 @@ fv.fm._jsink() {
     return 1
 }
 
+# fv.fm._jprobe — the manifest's tools, probed once a session (JPV, then JSF
+# where JPV is not 1; '' until then), before the run, never in a poll: each by
+# the very call a batch makes, on a file of the job's own (fv.fm._jsink: F,
+# 4 bytes written; each probe's output to a new file of its own, all made
+# first), its output parsed (`1<>`: a new empty file opened as it is, no
+# truncation, so a caller's noclobber does not refuse it; no `>|`, which
+# 001's scan reads as a pipe). JPV 1: `find -P F -printf '%y%s %p\0'` wrote
+# exactly F's record (`f4 F`, NUL); else 0 (a find that takes -printf but
+# not this format: FreeBSD's). Where JPV is not 1, JSF 1: `stat -c %s -- F`
+# wrote exactly `4`, one line; else 2: `stat -f %z -- F` did; else 0 (no
+# stat: every size `?`). A status not 0 or any other output: not that one
+# (fail-safe). rc 1: no file made (fv.fm._jsink; nothing probed)
+fv.fm._jprobe() {
+    local __fvm_f __fvm_v __fvm_w __fvm_j
+    local -a __fvm_a=() __fvm_o=()
+    # (F, then the outputs: find's, stat -c's, stat -f's)
+    for __fvm_j in 0 1 2 3; do fv.fm._jsink || return 1; __fvm_o+=("$REPLY"); done
+    __fvm_f=${__fvm_o[0]}
+    { printf 'kfmx' 1<> "$__fvm_f"; } 2>/dev/null || :
+    if [[ -z $__FV_FM_JPV ]]; then
+        __FV_FM_JPV=0 __fvm_v='' __fvm_w=''
+        if find -P "$__fvm_f" -printf '%y%s %p\0' </dev/null 1<> "${__fvm_o[1]}" 2>/dev/null \
+            && { IFS= read -r -d '' __fvm_v && ! IFS= read -r -d '' __fvm_w; } < "${__fvm_o[1]}" \
+            && [[ $__fvm_v == "f4 $__fvm_f" && -z $__fvm_w ]]; then __FV_FM_JPV=1; fi
+    fi
+    if ! [ "$__FV_FM_JPV" = 1 ] && [[ -z $__FV_FM_JSF ]]; then
+        __FV_FM_JSF=0
+        for __fvm_j in 1 2; do
+            __fvm_a=(-c %s) __fvm_v='' __fvm_w=''
+            if (( __fvm_j == 2 )); then __fvm_a=(-f %z); fi
+            if stat "${__fvm_a[@]}" -- "$__fvm_f" </dev/null 1<> "${__fvm_o[__fvm_j + 1]}" 2>/dev/null \
+                && { IFS= read -r __fvm_v && ! IFS= read -r -d '' __fvm_w; } < "${__fvm_o[__fvm_j + 1]}" \
+                && [[ $__fvm_v == 4 && -z $__fvm_w ]]; then __FV_FM_JSF=$__fvm_j; break; fi
+        done
+    fi
+    return 0
+}
+
 # fv.fm._mname M — rc 0: M can name a manifest or a list (an identifier; not
 # __fvm…, which this unit's namerefs and work state would meet as their own)
 fv.fm._mname() {
@@ -3927,14 +3967,9 @@ fv.fm.jobManifest() {
         if [[ -e ${__fvmw_r[__fvm_k]} || -L ${__fvmw_r[__fvm_k]} ]]; then __fvmw_pp+=("${__fvmw_r[__fvm_k]}") __fvmw_pi+=("$__fvm_k"); fi
     done
     if (( ${#__fvmw_pp[@]} )); then
-        if [[ -z $__FV_FM_JPF ]]; then if find / -maxdepth 0 -printf '' </dev/null >/dev/null 2>&1; then __FV_FM_JPF=1; else __FV_FM_JPF=0; fi; fi
-        if (( __FV_FM_JPF )); then __fvm_a=(-printf '%y%s %p\0')
-        elif [[ -z $__FV_FM_JSF ]]; then
-            # (the stat flavour, once a session: here, never in a poll)
-            if stat -c %s -- / </dev/null >/dev/null 2>&1; then __FV_FM_JSF=1
-            elif stat -f %z -- / </dev/null >/dev/null 2>&1; then __FV_FM_JSF=2
-            else __FV_FM_JSF=0; fi
-        fi
+        # (the tools probed once a session: here, never in a poll)
+        if [[ -z $__FV_FM_JPV ]] || { ! [ "$__FV_FM_JPV" = 1 ] && [[ -z $__FV_FM_JSF ]]; }; then fv.fm._jprobe || return 3; fi
+        if [ "$__FV_FM_JPV" = 1 ]; then __fvm_a=(-printf '%y%s %p\0'); fi
         # (the find batches: one file each, all made before the first is
         # added; the file is each one's last path)
         fv.fm.jobSplit __fvmw_pp "${#__fvmw_pp[@]}"
@@ -3978,7 +4013,7 @@ fv.fm._mfw() {
         1)
             if (( __fvmw_j + 1 >= ${#__fvmw_fb[@]} )); then
                 __fvmw_ph=4 __fvmw_i=0 __FV_FM_JR[wn]=0 __FV_FM_JR[wm]=${#__fvmw_ei[@]}
-                if (( ! __FV_FM_JPF )); then __fvmw_ph=2; fi
+                if ! [ "$__FV_FM_JPV" = 1 ]; then __fvmw_ph=2; fi
                 return 0
             fi
             if (( ! __fvmw_ld )); then
@@ -3999,14 +4034,14 @@ fv.fm._mfw() {
             if (( ${#__fvmw_rs[@]} )); then __fvmw_hd=${__fvmw_rs[${#__fvmw_rs[@]} - 1]} __fvmw_hv=1; unset '__fvmw_rs[-1]'; fi
             if (( __fvm_q < 64 )); then
                 __fvm_v=$__fvmw_hd
-                if (( __FV_FM_JPF )); then __fvm_v=${__fvm_v#*' '}; fi
+                if [ "$__FV_FM_JPV" = 1 ]; then __fvm_v=${__fvm_v#*' '}; fi
                 if (( ! __fvmw_hv )) || ! [ "$__fvm_v" = "${__fvmw_sk[__fvmw_j]}" ]; then __fvmw_tr[__fvmw_j]=1; fi
                 exec {__fvmw_fd}<&-
                 __fvmw_fd='' __fvmw_ld=0 __fvmw_hv=0 __fvmw_j=$(( __fvmw_j + 1 ))
             fi
             for __fvm_v in ${__fvmw_rs[@]+"${__fvmw_rs[@]}"}; do
                 __fvm_k='' __fvm_z='' __fvm_p=$__fvm_v
-                if (( __FV_FM_JPF )); then
+                if [ "$__FV_FM_JPV" = 1 ]; then
                     if [[ $__fvm_v != *' '* ]]; then continue; fi
                     __fvm_z=${__fvm_v%%' '*} __fvm_p=${__fvm_v#*' '}
                     __fvm_k=${__fvm_z:0:1} __fvm_z=${__fvm_z:1}

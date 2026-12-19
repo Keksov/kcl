@@ -31,8 +31,9 @@
 # and `stat` run as the runner's batches (their stdout into a file of the
 # job's, made by noclobber, no fork, in the job's manifest folder: the plain
 # `mkdir` of fv.fm._jmfd, once a job), its parse and the compare as work
-# batches in the polls (no fork), plus jobManifest's `find` / `stat`
-# flavour probes (once a session) —, no stty, no trap — but the two lines of
+# batches in the polls (no fork), plus fv.fm._jprobe's `find` / `stat`
+# probes (once a session, before the run, output to a file of the job's)
+# —, no stty, no trap — but the two lines of
 # the watchdog process fv.fm._jdog, a child —: FM-D14
 # is fv.video's FV_VIDEO_CTRLC=key, set for the initVideo of kfm's start and
 # only there); the refusals' words (rc 255, one stderr line, no view made),

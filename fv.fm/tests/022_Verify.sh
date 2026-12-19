@@ -85,7 +85,9 @@ mkdir -p -- "$BIN"
 # `f1 LASTx` (a path that only begins like the last item's), the last
 # item's own record again, then the end mark's; FTRUNC=1: after
 # the real records a last one cut (`f3 LAST/partial`, no NUL), no end mark;
-# FBIG=N: after the real records N more, files in the last item
+# FBIG=N: after the real records N more, files in the last item; FPBAD=1: a
+# find that takes -printf but not kfm's format (FreeBSD's): `-printf FMT`
+# runs as -print0
 FB=$TMP/fbin
 mkdir -p -- "$FB"
 {
@@ -94,6 +96,11 @@ mkdir -p -- "$FB"
     cat <<'EOF'
 if [[ -n ${FSLEEP-} ]]; then for a; do if [ "$a" = -maxdepth ]; then exec "$RFIND" "$@"; fi; done; printf '%s' "$$" > "$FSLEEP"; export KFMT_NONCE=$NONCE; exec sleep 60; fi
 if [[ -n ${VANISH-} ]]; then rm -rf -- "$VANISH"; fi
+if [[ -n ${FPBAD-} ]]; then
+    a=() s=0
+    for x; do if (( s )); then s=0; elif [ "$x" = -printf ]; then a+=(-print0) s=1; else a+=("$x"); fi; done
+    exec "$RFIND" "${a[@]}"
+fi
 if [[ -n ${FJUNK-}${FTRUNC-}${FBIG-} ]]; then
     a=("$@")
     for (( i = 1; i < ${#a[@]}; i++ )); do if [[ ${a[i]} == -* ]]; then break; fi; done
@@ -114,22 +121,31 @@ fi
 exit "$r"
 EOF
 } > "$FB/find" && chmod +x "$FB/find" || exit 1
-# stat (in SB): SMODE gnu-drop (the real GNU output less its last line, rc
+# stat (in SB): SMODE gnu-drop (the real stat's output less its last line, rc
 # SRC), gnu-bad (the first line `12a`), gnu-rc (all lines, rc 1), bsd
-# (only `-f %z --` is known: the sizes by the real stat; `-c` refused),
-# none (every call fails)
+# (only `-f %z` is known; `-c` refused), none (every call fails); every
+# other mode knows `-c %s` only. The sizes come from the real stat in its
+# own flavour (RSA: GNU `-c %s` or BSD `-f %z`, probed here; none: the
+# tests of the fake skip)
+RSA=()
+printf kfmx > "$TMP/st.probe"
+if [[ $("$RSTAT" -c %s -- "$TMP/st.probe" 2>/dev/null) == 4 ]]; then RSA=(-c %s)
+elif [[ $("$RSTAT" -f %z -- "$TMP/st.probe" 2>/dev/null) == 4 ]]; then RSA=(-f %z); fi
+RSN=''; (( ${#RSA[@]} )) || RSN='SKIP: ENV no stat here that gives a size'
 SB=$TMP/sbin
 mkdir -p -- "$SB"
 {
     printf '#!%s\n' "$BASH"
     printf 'RSTAT=%q\n' "$RSTAT"
+    declare -p RSA
     cat <<'EOF'
 case ${SMODE-} in
     none) exit 1 ;;
-    bsd) if [ "$1" = -f ] && [ "$2" = %z ]; then shift 2; [ "$1" = -- ] && shift; exec "$RSTAT" -c %s -- "$@"; fi; exit 1 ;;
+    bsd) if [ "$1" = -f ] && [ "$2" = %z ]; then shift 2; exec "$RSTAT" "${RSA[@]}" "$@"; fi; exit 1 ;;
 esac
-if ! [ "$1" = -c ]; then exit 1; fi
-o=$("$RSTAT" "$@"); r=$?
+if ! { [ "$1" = -c ] && [ "$2" = %s ]; }; then exit 1; fi
+shift 2
+o=$("$RSTAT" "${RSA[@]}" "$@"); r=$?
 mapfile -t l <<< "$o"
 case ${SMODE-} in
     gnu-drop) unset 'l[${#l[@]}-1]'; printf '%s\n' "${l[@]}"; exit "${SRX:-0}" ;;
@@ -164,8 +180,9 @@ set --
 TICK=''
 t_tick() { if [[ -n $TICK ]]; then eval "$TICK"; fi; }
 __FV_FM_JTICK=t_tick
-# t_clean — the pid files gone, the job closed, the knobs back
-t_clean() { rm -f -- "$R"/*; fv.fm.jobEnd >/dev/null 2>&1 || :; __FV_FM_JPF='' __FV_FM_JSF='' __FV_FM_JMB=65536; }
+# t_clean — the pid files gone, the job closed, the knobs back (JPV as
+# probed here: no fake find meets kfm's probe; JSF probed again)
+t_clean() { rm -f -- "$R"/*; fv.fm.jobEnd >/dev/null 2>&1 || :; __FV_FM_JPV=$JPF0 __FV_FM_JSF='' __FV_FM_JMB=65536; }
 # t_stages — REPLY = the .kfm-job-* entries in T
 t_stages() { local e; REPLY=''; fmt__gl; for e in "$T"/.kfm-job-*; do REPLY+="${e##*/} "; done; fmt__gl_off; }
 # t_job — a job with a staging folder in T: S its path
@@ -257,8 +274,10 @@ for n in $'q\n'"$SRC/d/a" $'x\nf999 '"$SRC/d/zz" $'nl\ndir/in'; do
     if ! { mkdir -p -- "$SRC/d/${n%/*}" && printf 'n' > "$SRC/d/$n"; } 2>/dev/null || ! [[ -f $SRC/d/$n ]]; then NLOK=0; fi
 done
 NLN=''; (( NLOK )) || NLN=' (SKIP: ENV no names with an LF here)'
-JPF0=1
-if ! "$RFIND" / -maxdepth 0 -printf '' </dev/null >/dev/null 2>&1; then JPF0=0; fi
+# (JPF0: this find's -printf writes kfm's format: tried on a file of 4 bytes)
+JPF0=0 v=''
+printf kfmx > "$TMP/fp.probe"
+if "$RFIND" -P "$TMP/fp.probe" -printf '%y%s %p\0' > "$TMP/fp.out" 2>/dev/null && { IFS= read -r -d '' v || :; } < "$TMP/fp.out" && [[ $v == "f4 $TMP/fp.probe" ]]; then JPF0=1; fi
 IS=("$SRC/d" "$SRC/top" "$SRC/missing")
 
 kt_test_section "022: the batch output file (JOF) and fv.fm._jsink (S4)"
@@ -338,8 +357,8 @@ ok "_jsink without a staging folder: rc 1" '! fv.fm._jsink && [[ -z $REPLY ]]'
 kt_test_section "022: the manifest"
 for pf in 1 0; do
     t_clean
-    if (( pf && ! JPF0 )); then kt_test_start "the manifest with -printf"; kt_test_pass "SKIP: ENV this find has no -printf"; continue; fi
-    __FV_FM_JPF=$pf
+    if (( pf && ! JPF0 )); then kt_test_start "the manifest with -printf"; kt_test_pass "SKIP: ENV this find's -printf does not write kfm's format"; continue; fi
+    __FV_FM_JPV=$pf
     w='-printf'; (( pf )) || w='-print0, kinds by bash, sizes by stat'
     t_job
     fv.fm.jobManifest IS MA; rc=$?; n=$REPLY
@@ -362,18 +381,69 @@ for pf in 1 0; do
         '[[ "${__FV_FM_JQ[*]}" == "2 3"$( (( pf )) || echo " 2 3") && "${__FV_FM_JRC[*]}" == "0 0"$( (( pf )) || echo " 0 0") && ${#__FV_FM_JL[@]} == 0 && $sok == 1 ]]' "JQ ${__FV_FM_JQ[*]} JRC ${__FV_FM_JRC[*]} JL [${__FV_FM_JL[*]-}]"
     fv.fm.jobEnd
 done
+if [[ -n $RSN ]]; then
+    kt_test_start "-print0 with a BSD stat"; kt_test_pass "$RSN"
+else
+    t_clean
+    __FV_FM_JPV=0
+    SMODE=bsd PATH="$SB:$PATH" t_job
+    SMODE=bsd PATH="$SB:$PATH" fv.fm.jobManifest IS MA; rc=$?
+    mset MA; got=$REPLY
+    expect IS; want=$REPLY
+    sdiff "$want" "$got"
+    ok "-print0 with a BSD stat (only \`-f %z\`): the flavour probed (2), the sizes as GNU's" '[[ $rc == 0 && $__FV_FM_JSF == 2 && $got == "$want" ]]' "rc $rc JSF $__FV_FM_JSF diff [$REPLY]"
+    fv.fm.jobEnd
+fi
+# (the probes, fv.fm._jprobe: once a session, by the batch's very call on a
+# file of the job's, the output parsed)
 t_clean
-__FV_FM_JPF=0
-SMODE=bsd PATH="$SB:$PATH" t_job
-SMODE=bsd PATH="$SB:$PATH" fv.fm.jobManifest IS MA; rc=$?
+__FV_FM_JPV=''
+t_job
+fv.fm.jobManifest IS MA; rc=$?
 mset MA; got=$REPLY
 expect IS; want=$REPLY
 sdiff "$want" "$got"
-ok "-print0 with a BSD stat (only \`-f %z\`): the flavour probed (2), the sizes as GNU's" '[[ $rc == 0 && $__FV_FM_JSF == 2 && $got == "$want" ]]' "rc $rc JSF $__FV_FM_JSF diff [$REPLY]"
+sj=''
+if (( ! JPF0 )); then
+    sj=0
+    if [ "${RSA[0]-}" = -c ]; then sj=1; elif [ "${RSA[0]-}" = -f ]; then sj=2; fi
+fi
+ok "the probes with this host's tools: JPV as this test finds -printf ($JPF0), JSF only where that is 0 (as this test finds stat: '$sj'), the manifest right" \
+    '[[ $rc == 0 && $__FV_FM_JPV == "$JPF0" && $__FV_FM_JSF == "$sj" && ( $got == "$want" || -n $RSN ) ]]' "rc $rc JPV $__FV_FM_JPV JSF $__FV_FM_JSF diff [$REPLY]"
 fv.fm.jobEnd
 t_clean
-__FV_FM_JPF=1
-(( JPF0 )) || __FV_FM_JPF=0
+__FV_FM_JPV=''
+t_job
+set -C
+fv.fm.jobManifest IS MA; rc=$?
+set +C
+ok "… the same under the caller's noclobber (set -C)" '[[ $rc == 0 && $__FV_FM_JPV == "$JPF0" && $__FV_FM_JSF == "$sj" ]]' "rc $rc JPV $__FV_FM_JPV JSF $__FV_FM_JSF"
+fv.fm.jobEnd
+t_clean
+__FV_FM_JPV=''
+t_job
+FPBAD=1 PATH="$FB:$PATH" fv.fm.jobManifest IS MA; rc=$?
+mset MA; got=$REPLY
+expect IS; want=$REPLY
+sdiff "$want" "$got"
+ok "a find that takes -printf but writes another format (FreeBSD's): JPV 0, -print0 and stat instead, the manifest right" \
+    '[[ $rc == 0 && $__FV_FM_JPV == 0 && "${MA_x[*]}" == "  gone" && ( $got == "$want" || -n $RSN ) ]]' "rc $rc JPV $__FV_FM_JPV x [${MA_x[*]}] diff [$REPLY]"
+fv.fm.jobEnd
+for sm in gnu-bad gnu-rc; do
+    if [[ -n $RSN ]]; then kt_test_start "the stat probe ($sm)"; kt_test_pass "$RSN"; continue; fi
+    t_clean
+    __FV_FM_JPV=0
+    SMODE=$sm PATH="$SB:$PATH" t_job
+    SMODE=$sm PATH="$SB:$PATH" fv.fm.jobManifest IS MA; rc=$?
+    zs=''
+    for j in "${!MA_k[@]}"; do if [[ ${MA_k[j]} == f ]]; then zs+="${MA_z[j]} "; fi; done
+    ok "the stat probe: a stat that writes something else than the size (gnu-bad: \`12a\`) or fails (gnu-rc) is none (JSF 0): every size ?" \
+        '[[ $rc == 0 && $__FV_FM_JSF == 0 && $zs =~ ^(\?\ )+$ ]]' "rc $rc JSF $__FV_FM_JSF sizes [$zs]"
+    fv.fm.jobEnd
+done
+t_clean
+__FV_FM_JPV=1
+(( JPF0 )) || __FV_FM_JPV=0
 __FV_FM_JMB=1
 t_job
 fv.fm.jobManifest IS MA; rc=$?
@@ -421,7 +491,7 @@ else
     for pf in 1 0; do
         if (( pf && ! JPF0 )); then continue; fi
         t_clean
-        __FV_FM_JPF=$pf
+        __FV_FM_JPV=$pf
         t_job
         fv.fm.jobManifest IC MA; rc=$?
         ok "a folder inside that cannot be read (JPF $pf): its item unreadable, the other items of the failed find batch error" '[[ $rc == 0 && "${MA_x[*]}" == "unreadable error error" ]]' "rc $rc x [${MA_x[*]}] JRC ${__FV_FM_JRC[*]}"
@@ -448,7 +518,7 @@ t_clean
 __FV_FM_JMB=1
 t_job
 FEXIT=1 FFAIL=$CH/b PATH="$FB:$PATH" fv.fm.jobManifest IC MA; rc=$?
-ok "… with a find batch per item: only the failed batch's item" '[[ $rc == 0 && "${MA_x[*]}" == " error " ]] && { (( ! __FV_FM_JPF )) || [[ ${#__FV_FM_JO[@]} == 4 ]]; }' "rc $rc x [${MA_x[*]}] batches ${#__FV_FM_JO[@]}"
+ok "… with a find batch per item: only the failed batch's item" '[[ $rc == 0 && "${MA_x[*]}" == " error " ]] && { (( ! __FV_FM_JPV )) || [[ ${#__FV_FM_JO[@]} == 4 ]]; }' "rc $rc x [${MA_x[*]}] batches ${#__FV_FM_JO[@]}"
 fv.fm.jobEnd
 t_clean
 fv.fm.jobNew -s Verify; fv.fm.jobStage "$T"; S=$REPLY
@@ -466,31 +536,32 @@ ok "an item gone during the walk (gone) and the next item of the same failed fin
 fv.fm.jobEnd
 if (( JPF0 )); then
     t_clean
-    __FV_FM_JPF=1
+    __FV_FM_JPV=1
     t_job
     fv.fm.jobManifest IC MA; n0=$REPLY
     mset MA; want=$REPLY
     fv.fm.jobEnd
     t_clean
-    __FV_FM_JPF=1
+    __FV_FM_JPV=1
     t_job
     FJUNK=${IC[0]} PATH="$FB:$PATH" fv.fm.jobManifest IC MA; rc=$? n=$REPLY
     mset MA; got=$REPLY
     ok "junk records (a size not digits, a path of no item, the last item's own path again): skipped, the manifest as without them" '[[ $rc == 0 && $n == "$n0" && $got == "$want" && "${MA_x[*]}" == "  " ]]' "rc $rc n $n/$n0 x [${MA_x[*]}] diff [$(sdiff "$want" "$got"; printf '%s' "$REPLY")]"
     fv.fm.jobEnd
     t_clean
-    __FV_FM_JPF=1
+    __FV_FM_JPV=1
     t_job
     FTRUNC=1 PATH="$FB:$PATH" fv.fm.jobManifest IC MA; rc=$? n=$REPLY
     mset MA; got=$REPLY
     ok "output cut (a last record with no NUL, no end mark): that record dropped, the batch's items error" '[[ $rc == 0 && $n == "$n0" && $got == "$want" && "${MA_x[*]}" == "error error error" ]]' "rc $rc n $n/$n0 x [${MA_x[*]}]"
     fv.fm.jobEnd
 else
-    kt_test_start "junk records"; kt_test_pass "SKIP: ENV this find has no -printf"
+    kt_test_start "junk records"; kt_test_pass "SKIP: ENV this find's -printf does not write kfm's format"
 fi
 for sm in gnu-drop:0 gnu-drop:1 gnu-bad:0 gnu-rc:0 none:0; do
+    if [[ -n $RSN && $sm != none:0 ]]; then kt_test_start "stat that cannot be trusted ($sm)"; kt_test_pass "$RSN"; continue; fi
     t_clean
-    __FV_FM_JPF=0
+    __FV_FM_JPV=0
     # (a stat that passes the flavour probe, then fails in the batch; none:
     # the probe finds no stat)
     sj=0
@@ -509,7 +580,7 @@ done
 # file closed, rc 1, the staging folder gone)
 if (( JPF0 )); then
     t_clean
-    __FV_FM_JPF=1
+    __FV_FM_JPV=1
     t_job
     fds() { local f; REPLY=''; for f in /dev/fd/*; do REPLY+="${f##*/} "; done; }
     fds; f0=$REPLY
@@ -538,6 +609,19 @@ t_clean
 rm -rf -- "$DST"; mkdir -p -- "$DST"
 if (( LNKN )); then MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict cp -R -P -p -- "$SRC/d" "$SRC/top" "$DST/" 2>/dev/null
 else env -u MSYS -u CYGWIN cp -R -P -p -- "$SRC/d" "$SRC/top" "$DST/" 2>/dev/null; fi
+# (cp -R -P makes each link as it meets it, in its own order: under
+# nativestrict one whose target is not copied yet fails on MSYS2 / Cygwin
+# (fmt_tree's note) — the copy's links made again here, after their targets,
+# the way the source's were)
+if (( LNK )); then
+    for l in lnk:a sub/up:../a dl:sub; do
+        p=$DST/d/${l%%:*}
+        [[ -L $p ]] && continue
+        rm -rf -- "$p"
+        if (( LNKN )); then MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict ln -s -- "${l#*:}" "$p" 2>/dev/null
+        else env -u MSYS -u CYGWIN ln -s -- "${l#*:}" "$p" 2>/dev/null; fi
+    done
+fi
 ID=("$DST/d" "$DST/top" "$DST/missing")
 # (P: what the job placed — here each item whole, `.`)
 PW_i=(0 1 2) PW_p=(. . .)
@@ -551,9 +635,16 @@ for j in "${!MA_i[@]}"; do
     p=${MA_r[MA_i[j]]}${MA_p[j]:+/${MA_p[j]}}
     if [[ ${MA_k[j]} == d ]]; then nd=$(( nd + 1 )); inarr __FV_FM_VD "$p" || dbad+="[$p]"; else nf=$(( nf + 1 )); inarr __FV_FM_VF "$p" || fbad+="[$p]"; fi
 done
-ok "an exact copy (cp -R -P -p), each item placed whole: items 0 and 1 complete, the missing item gone (REPLY 2), nothing extra (VE 0 0 0)" '[[ $rc == 0 && $n == 2 && -z ${__FV_FM_VR[0]} && -z ${__FV_FM_VR[1]} && ${__FV_FM_VR[2]} == gone && "${__FV_FM_VE[*]}" == "0 0 0" ]]' "rc $rc n $n VR [${__FV_FM_VR[*]}] VE [${__FV_FM_VE[*]}]"
+# (cbad: what the copy lacks, by bash's own tests: a test-side check)
+cbad=''
+for j in "${!MA_i[@]}"; do
+    [[ ${MA_i[j]} == 2 ]] && continue
+    p=${ID[MA_i[j]]}${MA_p[j]:+/${MA_p[j]}}
+    [[ -e $p || -L $p ]] || cbad+="[$p]"
+done
+ok "an exact copy (cp -R -P -p), each item placed whole: items 0 and 1 complete, the missing item gone (REPLY 2), nothing extra (VE 0 0 0)" '[[ $rc == 0 && $n == 2 && -z ${__FV_FM_VR[0]} && -z ${__FV_FM_VR[1]} && ${__FV_FM_VR[2]} == gone && "${__FV_FM_VE[*]}" == "0 0 0" ]]' "rc $rc n $n VR [${__FV_FM_VR[*]}] VE [${__FV_FM_VE[*]}] copy lacks [$cbad]"
 ok "… VF = every non-folder source entry (the LF names whole), VD = every source folder, nothing else" '[[ -z $fbad && -z $dbad && ${#__FV_FM_VF[@]} == "$nf" && ${#__FV_FM_VD[@]} == "$nd" ]]' "VF ${#__FV_FM_VF[@]}/$nf VD ${#__FV_FM_VD[@]}/$nd miss F $fbad D $dbad"
-ok "… VD bottom-up (no folder before one inside it), the item's own folder last of its item" 'bottomup __FV_FM_VD && [[ ${__FV_FM_VD[${#__FV_FM_VD[@]}-1]} == "$SRC/d" ]]'
+ok "… VD bottom-up (no folder before one inside it), the item's own folder last of its item" 'bottomup __FV_FM_VD && (( ${#__FV_FM_VD[@]} )) && [[ ${__FV_FM_VD[${#__FV_FM_VD[@]}-1]} == "$SRC/d" ]]'
 bad=''; for p in "${__FV_FM_VF[@]}"; do if [[ $p != "$SRC/"* ]]; then bad+="[$p]"; fi; done
 ok "… only source paths" '[[ -z $bad ]]' "$bad"
 fv.fm.mfCompare MA MB; rc=$?; n=$REPLY
