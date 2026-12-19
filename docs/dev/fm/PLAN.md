@@ -355,6 +355,9 @@ so any fv app can list without freezing:
   item's error, the job goes on.
 * Device numbers (`stat -c %d`, one fork per operation) tell a cross-device move (P5: `/`, `/c`, `/tmp`
   share a device on Git-bash, `/d` differs).
+* Not detected (a known limit, stage 17): a bind mount of a folder of the same file system (the same
+  device): find's `%D` and rm's `--one-file-system` see no change of device, so a delete goes into it
+  as into any folder (S7 still refuses the panel's own folder and its ancestors by `-ef`).
 
 ### 5.6 Windows runtime specifics
 
@@ -561,6 +564,27 @@ with sources not yet deleted: nothing is lost either way).
 * Errors: the items still present after the batch (`-e` test) are the error list.
 * Delete does not stage (nothing is written); cancel stops after the running batch's tool is killed —
   what was deleted is gone, what was not stays (stated in the confirmation's help text).
+
+**As built (stage 17, 2026-12-20; fv.fm README "Delete: F8 (stage 17)").** `fv.fm.delItems ITEMS
+[REF [KINDS [YES]]]`; F8 passes the held panel folder as REF and the kinds the question saw
+(`d` asked, `e` empty: must stay empty, `l`, `f`). At the job's start (and after the mount question)
+each item is re-checked: absolute, no trailing `/`, not `.` / `..`, its folder still the held one,
+the jail, S7 (no root, no ancestor of the panel), the kind unchanged; refused items are listed, never
+run. Devices: `find -printf %D`, else `stat -c|-f %d` per item, else none; a mount below an item or
+the item itself a mount point (a TOP device record) is **always asked** (default No), whatever rm's
+flags (uutils rm accepts `--one-file-system` and ignores it); unknown devices, a failed TOP batch or
+a record shift ask "cannot tell" for real folders, and the note is shown when there is no device
+source. rm flags (`--one-file-system` / `-x`, `--preserve-root=all`) are probed exactly, once per
+session, in a private temp folder that carries a marker and is always removed. Batches run inside the
+held folder (`cd -P`, checked) with `./NAME` operands: pinned by the fd (`-ef /dev/fd/N`), or where
+`/dev/fd` does not name folder fds (macOS) by the physical path kept at hold time; on the Windows
+runtimes the operands are held open so the folder cannot be renamed mid-batch, and an operand that
+cannot be held (a link) runs alone; a folder that moved never counts as deleted. Empty folders go to
+`rmdir`. What is still there is listed (also after a cancel or Esc: `not deleted (cancelled)`);
+Retry is never weaker than the first run (the kinds and Yes answers carried, Yes valid only while the
+item is the same folder; refusals listed only). Both panels reread, focus kept. Known limits: on
+Windows the window between the last check and one lone link's unlink; on macOS a folder replaced by
+another at the same physical path; bind mounts of the same file system (§5.5). Test 023_Delete (111).
 
 ### 6.8 Errors and Retry
 

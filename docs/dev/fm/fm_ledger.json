@@ -2,8 +2,8 @@
   "schema_version": 1,
   "project": "kcl/fv.fm + bin/kfm - a two-panel file manager (MC / NC style) in bash on the fv.* units",
   "created": "2026-12-15",
-  "updated": "2026-12-19",
-  "status": "stages 0-16 done 2026-12-19 (M1, M2); stage 17 (core, delete on the runner) next",
+  "updated": "2026-12-20",
+  "status": "stages 0-17 done 2026-12-20 (M1, M2); paused before stage 18 (owner)",
   "plan": "PLAN.md",
   "origin": "fv PLAN D4: after v1 the file manager gets its own plan (on tdirectory.getEntriesInfo); fv v1 released in kbool 0.2.0 (2026-12-14)",
   "decisions": {
@@ -216,7 +216,9 @@
       "name": "fv.fm x delete on the runner (batched rm -rf with --one-file-system / -x or mount warning, S2 / S7)",
       "lines": 150,
       "core": true,
-      "status": "planned"
+      "status": "committed 2026-12-19/20 (kcl c33687a, 4b6a5a4, 11cfd13; kbool bin/kfm --help F8, progress-box cancel, KFM_JAIL); done 2026-12-20, ci 50535330908 green on 16 rows (021 rerun-passed on git-bash: FM-N6)",
+      "work": "Opus worker, 3 rounds + BSD iteration via partial CI (suites=kcl/fv.fm); delItems ITEMS [REF [KINDS [YES]]], _delChk re-check (folder held: fd or physical path on macOS; jail; S7; kind seen by the question), device detection (find %D / stat %d / TOP record; always ask on a mount, cannot-tell otherwise), exact rm flag probes in a marked private temp folder, batches inside the held folder with ./NAME (Windows: operands held open, links alone), rmdir for empty folders, errEnd always, Retry never weaker; test 023_Delete (111)",
+      "critic": "critic round 1: H1 Retry deleted refused items; H2 uutils rm ignores --one-file-system (silent mount wipe); M1 panel folder swapped between batches -> deletes outside the jail (proven); M2 stale panel kind skipped the not-empty question; L1-L7. Round 2: H1 all-link batch on Windows still escaped the jail mid-batch (proven); M1 macOS item-is-a-mount-point with no question; L1 empty folder filled after the check (proven); L2-L5. All fixed. Mutants: 34 (32) + 35 + 94 (92 killed; survivors: a masked double check, a safe-direction probe)"
     },
     {
       "id": "18",
@@ -376,6 +378,8 @@
     "FM-N2 (stages 15-17): walk once per folder, not per item; _keep costs ~35 stats per entry (per-panel _kc cache); a selection shares its folder: _jailD once + the dots test per name",
     "FM-N3 (stage 16 done: no name through the LF reader in verify; errAdd messages display only): JL lines can be faked by a file name with an LF; tool output never decides",
     "FM-N4 CLOSED 2026-12-19 (kcl 546533e): SIGSTOP meeting a Cygwin/MSYS exec leaves a deaf process -> kill -f from the 2nd KILL round; KILL-round freeze capped 0.5 s; 021 Windows timing tests relaxed",
-    "FM-N5 (stage 20, move): between mfCompare and the rm -f -- batches of VF / rmdir -- of VD a folder inside the source can be replaced by a link (TOCTOU) and rm -f then removes the file at the link target. Before each batch check that no folder on its paths (up to the item) has become a link, or remove relative to a held, checked folder; record the choice in the stage 20 design"
+    "FM-N5 (stage 20, move): between mfCompare and the rm -f -- batches of VF / rmdir -- of VD a folder inside the source can be replaced by a link (TOCTOU) and rm -f then removes the file at the link target. Before each batch check that no folder on its paths (up to the item) has become a link, or remove relative to a held, checked folder; record the choice in the stage 20 design",
+    "FM-N6 (small, before stage 18): 021 \"closes its output and runs on 3 s\" needs > 15 polls; a loaded Git-bash runner got 14 (CI 50535330908): loosen the bound on the Windows runtimes",
+    "FM-N7 (small, before stage 18): fv.fm._rows TEXT 1 (width 1) loops forever (c = c - w + 1 never decreases); found in stage 17"
   ]
 }
