@@ -5328,8 +5328,11 @@ fv.fm._delRetry() {
 # job, never in a poll: in a folder of kfm's own (`.kfm-rx-PID-K`, made by
 # mkdir without -p in TMPDIR — an absolute folder — else /tmp, and held
 # open, fv.fm._hold: only that very folder is removed at the end — rm -rf,
-# else find -depth -delete —, whatever the probe ended with; one made but
-# not held is removed at once by rmdir: none left behind), each tool run as a
+# else find -depth -delete —, whatever the probe ended with, while it holds
+# the mark kfm put in it (`.kfm-id-…`: where the hold is by physical path,
+# JFD 0, a folder swapped in at that path has none); one made but not held
+# is removed at once by rmdir: none left behind — but one someone else moved
+# away, which kfm cannot find), each tool run as a
 # batch runs it (fv.fm._jtool: env, never a shell function; the fds closed;
 # its output into a file of that folder). JSD: `stat -c %d -- F` (GNU), then
 # `stat -f %d -- F` (BSD) on that folder: the first whose status is 0 and
@@ -5342,7 +5345,7 @@ fv.fm._delRetry() {
 # without a flag; fv.fm._delete probes again at the next F8, critic L5): no
 # folder could be made, or S not (JSD then stays '': not known)
 fv.fm._delRx() {
-    local __fvm_t=${TMPDIR-} __fvm_p='' __fvm_i __fvm_f __fvm_r __fvm_n=0 __fvm_h='' __fvm_x=0 __fvm_v __fvm_w
+    local __fvm_t=${TMPDIR-} __fvm_p='' __fvm_i __fvm_f __fvm_r __fvm_n=0 __fvm_h='' __fvm_x=0 __fvm_v __fvm_w __fvm_m=.kfm-id-$RANDOM$RANDOM$RANDOM
     fv.fm._jpf
     if [[ -z $__FV_FM_JRX ]]; then __fvm_x=1; fi
     if (( ! __fvm_x )) && { (( __FV_FM_JPF )) || [[ -n $__FV_FM_JSD ]]; }; then [[ $__FV_FM_JRX != '?' ]]; return; fi
@@ -5357,6 +5360,8 @@ fv.fm._delRx() {
             fv.fm._hold "$__fvm_p"; __fvm_h=$REPLY
             # (made but not held: removed again — rmdir: an empty folder only, never through a link)
             if [[ -z $__fvm_h ]]; then fv.fm._jtool /dev/null rmdir -- "$__fvm_p" || :; fi
+            # (a mark of its own inside: where the hold is by physical path — JFD 0 — another folder put at that path has none)
+            if [[ -n $__fvm_h ]]; then { : > "$__fvm_p/$__fvm_m"; } 2>/dev/null || :; fi
         fi
         if [[ -z $__fvm_h ]]; then __fvm_p=''; fi
         break
@@ -5398,7 +5403,7 @@ fv.fm._delRx() {
         if [[ -z $__FV_FM_JRX ]]; then __FV_FM_JRX='?'; fi
         if [[ -z $__FV_FM_JRP ]]; then __FV_FM_JRP=-; fi
     fi
-    if [[ ${__fvm_p##*/} == .kfm-rx-* && -d $__fvm_p && ! -L $__fvm_p ]] && fv.fm._held "$__fvm_p" "$__fvm_h"; then fv.fm._jtool /dev/null rm -rf -- "$__fvm_p" || fv.fm._jtool /dev/null find -P "$__fvm_p" -depth -delete || :; fi
+    if [[ ${__fvm_p##*/} == .kfm-rx-* && -d $__fvm_p && ! -L $__fvm_p && -f $__fvm_p/$__fvm_m && ! -L $__fvm_p/$__fvm_m ]] && fv.fm._held "$__fvm_p" "$__fvm_h"; then fv.fm._jtool /dev/null rm -rf -- "$__fvm_p" || fv.fm._jtool /dev/null find -P "$__fvm_p" -depth -delete || :; fi
     exec {__fvm_h}<&-
     [[ $__FV_FM_JRX != '?' ]]
 }
