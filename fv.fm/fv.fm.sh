@@ -245,26 +245,34 @@ __FMFV_1_ord+=() __FMFV_1_dn+=() __FMFV_1_mk+=() __FMFV_1_fsz+=() __FMFV_1_fdt+=
 # (its pid, the time by which it ends: the next one waits for it); VAC the
 # compare's alias checks at most (20000). Stage 17 ("delete" below): JRX the
 # rm flag that keeps rm on its file system ('' probe once a session, `-` none,
-# `?` the probe could not run: unproven, not probed again, else
+# `?` the probe could not run: unproven, probed again at the next F8, else
 # `--one-file-system` or `-x`: fv.fm._delRx), JRP `--preserve-root=all` where
 # that rm takes it (else `-`); per batch JCD[b] / JCH[b] the folder it runs in
 # and the fd that folder must be (jobAdd -c, fv.fm._jcd; '' none); DYF the fds
 # a delete holds for its Yes answers (fv.fm._delYdrop); FDP the folder of the
 # fd paths (/dev/fd; a seam); DNOTE the note under F8's question (what a cancel
-# does), DNOX the one added where a mount point cannot be seen
+# does), DNOX the one added where a mount point cannot be seen (no device
+# source: JPF 0, JSD not 1 or 2); JSD the stat that reads a device (''
+# probe once, with JRX: fv.fm._delRx; 0 none, 1 GNU `stat -c %d`, 2 BSD
+# `stat -f %d`), the scan's source where find has no -printf; per scan
+# batch JSI[b] / JSN[b] its first item (into JI) and their count, JZC[b] the
+# item starts it printed (fv.fm.jobScan, fv.fm._jrec)
 declare -g __FV_FM_JRX='' __FV_FM_JRP='' __FV_FM_FDP=/dev/fd \
     __FV_FM_DNOTE='It cannot be undone. A cancel stops it: what is deleted by then is gone, the rest stays.' \
     __FV_FM_DNOX='kfm cannot tell here whether a folder holds a mount point (another file system): what is on it would be deleted too.'
 declare -gA __FV_FM_JR=([st]=idle [dlg]='') __FV_FM_EPX=() __FV_FM_EX=()
+declare -gA __FV_FM_HP
+__FV_FM_HP+=()
 declare -ga __FV_FM_JA __FV_FM_JO __FV_FM_JN __FV_FM_JW __FV_FM_JQ __FV_FM_JRC __FV_FM_JST __FV_FM_JEN __FV_FM_JL __FV_FM_JLB \
     __FV_FM_JE __FV_FM_JZ __FV_FM_JX __FV_FM_JSP __FV_FM_JI __FV_FM_JIP __FV_FM_JOF __FV_FM_VR __FV_FM_VE __FV_FM_VF __FV_FM_VD \
-    __FV_FM_EP __FV_FM_EM __FV_FM_ET __FV_FM_EH __FV_FM_ERI __FMFV_err __FV_FM_JCD __FV_FM_JCH __FV_FM_DYF
+    __FV_FM_EP __FV_FM_EM __FV_FM_ET __FV_FM_EH __FV_FM_ERI __FMFV_err __FV_FM_JCD __FV_FM_JCH __FV_FM_DYF \
+    __FV_FM_JSI __FV_FM_JSN __FV_FM_JZC
 declare -g __FV_FM_JK=0 __FV_FM_JSB='' __FV_FM_JPF='' __FV_FM_JMN=200 __FV_FM_JMB=65536 __FV_FM_JLMAX=1000 __FV_FM_JTICK='' __FV_FM_JPS='' \
-    __FV_FM_JPV='' __FV_FM_JSF='' __FV_FM_EIN=0 __FV_FM_EXN=0 __FV_FM_EXL='' __FV_FM_JWP='' __FV_FM_JWE=0 __FV_FM_VAC=20000
+    __FV_FM_JPV='' __FV_FM_JSF='' __FV_FM_JSD='' __FV_FM_JFD='' __FV_FM_EIN=0 __FV_FM_EXN=0 __FV_FM_EXL='' __FV_FM_JWP='' __FV_FM_JWE=0 __FV_FM_VAC=20000
 __FV_FM_JA+=() __FV_FM_JO+=() __FV_FM_JN+=() __FV_FM_JW+=() __FV_FM_JQ+=() __FV_FM_JRC+=() __FV_FM_JST+=() __FV_FM_JEN+=()
 __FV_FM_JL+=() __FV_FM_JLB+=() __FV_FM_JE+=() __FV_FM_JZ+=() __FV_FM_JX+=() __FV_FM_JSP+=() __FV_FM_JI+=() __FV_FM_JIP+=()
 __FV_FM_JOF+=() __FV_FM_VR+=() __FV_FM_VF+=() __FV_FM_VD+=() __FV_FM_EP+=() __FV_FM_EM+=() __FV_FM_ET+=() __FV_FM_EH+=()
-__FV_FM_ERI+=() __FV_FM_VE+=() __FMFV_err+=() __FV_FM_JCD+=() __FV_FM_JCH+=() __FV_FM_DYF+=()
+__FV_FM_ERI+=() __FV_FM_VE+=() __FMFV_err+=() __FV_FM_JCD+=() __FV_FM_JCH+=() __FV_FM_DYF+=() __FV_FM_JSI+=() __FV_FM_JSN+=() __FV_FM_JZC+=()
 
 # ---- the classes ------------------------------------------------------------------
 # TFmApp : TApplication — kfm's application (§4.2). InitStatusLine: the key
@@ -2719,12 +2727,19 @@ fv.fm._ask() {
 # blank — which starts the next row — else inside the word; LF ends a row).
 # No fork
 fv.fm._rows() {
-    local __fvm_s=$1 __fvm_p __fvm_c __fvm_n=0 __fvm_w=$2 IFS=" "
+    local __fvm_s=$1 __fvm_p __fvm_q __fvm_c __fvm_n=0 __fvm_w=$2
     local -a __fvm_a=()
     if (( __fvm_w < 1 )); then __fvm_w=1; fi
     while :; do
         __fvm_p=${__fvm_s%%$'\n'*} __fvm_c=0
-        read -r -a __fvm_a <<< "$__fvm_p" || :
+        # (the row's words, blanks apart: no read, so no locale in it)
+        __fvm_a=() __fvm_q=$__fvm_p
+        while :; do
+            __fvm_q=${__fvm_q#"${__fvm_q%%[! ]*}"}
+            [[ -n $__fvm_q ]] || break
+            __fvm_a+=("${__fvm_q%% *}")
+            __fvm_q=${__fvm_q:${#__fvm_a[${#__fvm_a[@]} - 1]}}
+        done
         __fvm_n=$(( __fvm_n + 1 ))
         for __fvm_p in ${__fvm_a[@]+"${__fvm_a[@]}"}; do
             if (( __fvm_c && __fvm_c + 1 + ${#__fvm_p} >= __fvm_w )); then __fvm_n=$(( __fvm_n + 1 )) __fvm_c=0; fi
@@ -2809,12 +2824,15 @@ fv.fm._confirm() {
 # (fv.fm._hold, no fork) and its FDP/FD is the engine's reference (-ef: a
 # folder renamed or replaced by another of the same path while the box waits
 # is not the reference; the batches run in it); where that cannot be (no
-# read right; a runtime whose /dev/fd/FD is not the folder just opened) the
-# reference is the path, a weaker check. The fd is closed when the engine
+# read right) the reference is the path, a weaker check; where /dev/fd/FD
+# does not name the folder (JFD 0: macOS) fv.fm._hold keeps its physical path
+# with the fd (fv.fm._held). The fd is closed when the engine
 # returns (its Retry runs inside, before that), and a Retry hook naming it
-# is dropped (critic L5). Where find cannot see a mount point (JPF 0) and
-# no proven rm flag guards it (JRX `-` or `?`), the first question says so
-# (DNOX). No target (`..`): nothing, silently; targets that S7 keeps and
+# is dropped (critic L5). A flag probe that ended `?` (unproven) runs again
+# (critic L5, round 2). Where kfm cannot read devices (find without -printf,
+# JPF 0, and no stat that reads one, JSD not 1 or 2) the first question says
+# so (DNOX), whatever the flag (BSD -x does not stop at an operand that is
+# itself a mount point). No target (`..`): nothing, silently; targets that S7 keeps and
 # none other: a message box saying so
 fv.fm._delete() {
     local __fvm_an __fvm_d __fvm_e __fvm_f='' __fvm_ref __fvm_n=$__FV_FM_DNOTE
@@ -2829,9 +2847,11 @@ fv.fm._delete() {
     fv.fm._hold "$__fvm_d"
     __fvm_f=$REPLY
     if [[ -n $__fvm_f ]]; then __fvm_ref=$__FV_FM_FDP/$__fvm_f; fi
-    fv.fm._jpf
+    # (a probe that ended `?` — unproven — is run again at each F8: critic L5)
+    if [ "$__FV_FM_JRX" = "?" ]; then __FV_FM_JRX='' __FV_FM_JRP=''; fi
     fv.fm._delRx || :
-    if (( ! __FV_FM_JPF )) && [[ $__FV_FM_JRX == [-?] ]]; then __fvm_n+=$'\n'$__FV_FM_DNOX; fi
+    # (no device source — find without -printf, no stat that reads one —: the scan cannot tell a mount point, whatever the flag)
+    if (( ! __FV_FM_JPF )) && ! [[ $__FV_FM_JSD == [12] ]]; then __fvm_n+=$'\n'$__FV_FM_DNOX; fi
     if fv.fm._confirm "$__fvm_an" __fvm_tg "$__fvm_n" fmdl_kk; then
         for __fvm_e in "${!__fvm_tg[@]}"; do
             fv.fm._epath "$__fvm_an" "${__fvm_tg[__fvm_e]}" || continue
@@ -2941,7 +2961,7 @@ fv.fm.jobNew() {
     if ! [ "${__FV_FM_JR[st]:-idle}" = idle ]; then return 1; fi
     __FV_FM_JR=([st]=new [title]=${1-} [stop]=$__fvm_s [b]=0 [q]=0 [n]=0 [tw]=0 [dw]=0 [ents]='' [sj]=-1 [sd]='' [polls]=0
         [epolls]=0 [last]=0 [more]=0 [fail]=0 [lost]=0 [buf]='' [cur]='' [pcur]='' [pid]='' [fd]='' [tool]='' [stuck]=''
-        [wpid]='' [wfd]='' [own]='' [stage]='' [T]='' [dlg]='' [s0]='' [s1]='' [s2]='' [m0]=0 [wk]='' [wn]=0 [wm]=0 [mfd]='' [say]='' [td]=''
+        [wpid]='' [wfd]='' [own]='' [stage]='' [T]='' [dlg]='' [s0]='' [s1]='' [s2]='' [m0]=0 [wk]='' [wn]=0 [wm]=0 [mfd]='' [say]='' [td]='' [sm]=0 [sb]=''
         [mark]=$BASHPID-${EPOCHREALTIME//[!0123456789]/}-${SRANDOM:-$RANDOM}$RANDOM$RANDOM)
     __FV_FM_JA=() __FV_FM_JO=() __FV_FM_JN=() __FV_FM_JW=() __FV_FM_JQ=() __FV_FM_JRC=() __FV_FM_JST=() __FV_FM_JEN=()
     __FV_FM_JL=() __FV_FM_JLB=() __FV_FM_JE=() __FV_FM_JZ=() __FV_FM_JX=() __FV_FM_JI=() __FV_FM_JIP=() __FV_FM_JOF=()
@@ -3022,77 +3042,133 @@ fv.fm.jobBatches() {
 # paths of the array ITEMS (by name; indexed 0 … n-1; each absolute, `/…` or
 # `X:/…` on the Windows runtimes: never a find option or operator): the
 # items there (-e or a link: JI their indexes, JIP their paths; each one
-# entry already) split (fv.fm.jobSplit: B bytes, no count limit) into scan
-# batches of `find -P PATHS… -printf '%d %D %y%s\n'` — an LF-ended record
-# per entry, no name in it (where -printf works, JPF: one probe `find` per
-# session; not macOS' find), else `-print` — run at once (fv.fm.jobRun: the
-# box, cancel). Per item k: JE[k] its entries (itself too; 0: it was not
-# there); with -printf JZ[k] the bytes of its regular files and JX[k] 1
-# when an entry under it lies on another device than the item (a mount
-# point inside: §6.7's warning), 2 when the item itself lies on another
-# device than TOP (an absolute folder, the items' own: one more scan batch,
-# `find -P TOP -maxdepth 0`, first; the item is a mount point), else 0;
-# without, both ''. JR[ents] the
-# total. Display only, and loose where it cannot be exact: with -print a
-# name with an LF counts as more entries, and an item whose own name holds
-# one is not seen to start (its entries count for the item before); an
-# item gone between the -e check and find's visit shifts the rest (find's
-# records go by order). rc 0, REPLY the first scan batch's status that is
-# not 0 (find's, by pid) or 0; 1 cancelled; 2 an item that is not an
-# absolute path (nothing run); 3 no open job, or batches not run yet.
-# Conflicts are stage 19's
+# entry already), scanned at once (fv.fm.jobRun: the box, cancel) by the
+# first of (JR[sm]):
+#   1 `find -P PATHS… -printf '%d %D %y%s\n'` (where -printf works, JPF: one
+#     probe `find` a session; not macOS' find): an LF-ended record per entry,
+#     no name in it; the items split (fv.fm.jobSplit: B bytes, no count
+#     limit) into batches;
+#   2 `find -P PATH -exec stat FMT {} +` (JSD, fv.fm._delRx's probe: GNU
+#     `stat -c %d`, BSD `stat -f %d`), one batch an item: a line per entry,
+#     its device, the item's own first;
+#   0 `find -P PATHS… -print` (no device seen).
+# Per item k: JE[k] its entries (itself too; 0: it was not there); JZ[k] the
+# bytes of its regular files (1 only, else ''); JX[k] (1, 2; else '') 1 when
+# an entry under it lies on another device than the item (a mount point
+# inside: §6.7's warning), 2 when the item itself lies on another device
+# than TOP (an absolute folder, the items' own: one more batch first, `find
+# -P TOP -maxdepth 0 -printf 'T %D\n'` or `stat FMT -- TOP` with `T %d`; the
+# item is a mount point), 0 neither, '' not known: never seen (gone
+# meanwhile, its batch failed; one not there at all is 0), its batch's item starts not one each
+# (critic L4: an item gone between the -e check and find's visit shifts the
+# records of the rest of its batch: none of them is trusted), or TOP's
+# device not read (critic L3: then a JX 0 is '' too). JR[ents] the total.
+# Display only, and loose where it cannot be exact: with -print a name with
+# an LF counts as more entries, and an item whose own name holds one is not
+# seen to start (its entries count for the item before). rc 0, REPLY the
+# first scan batch's status that is not 0 (find's, by pid) or 0; 1
+# cancelled; 2 an item that is not an absolute path (nothing run); 3 no
+# open job, or batches not run yet. Conflicts are stage 19's
 fv.fm.jobScan() {
     local -n __fvm_ci=$1
-    local __fvm_k __fvm_j __fvm_r=0 __fvm_b=${__FV_FM_JR[b]-0}
-    local -a __fvm_a=(-printf '%d %D %y%s\n') __fvm_c=()
+    local __fvm_k __fvm_j __fvm_r=0 __fvm_b=${__FV_FM_JR[b]-0} __fvm_m=0 __fvm_t=0
+    local -a __fvm_a=(-print) __fvm_c=() __fvm_s=()
     if ! fv.fm._jopen || (( __FV_FM_JR[b] < ${#__FV_FM_JO[@]} )); then return 3; fi
     fv.fm._jpf
-    if (( ! __FV_FM_JPF )); then __fvm_a=(-print); fi
-    __FV_FM_JE=() __FV_FM_JZ=() __FV_FM_JX=() __FV_FM_JI=() __FV_FM_JIP=() __FV_FM_JR[sj]=-1 __FV_FM_JR[sd]='' __FV_FM_JR[td]='' REPLY=0
+    if (( __FV_FM_JPF )); then __fvm_m=1 __fvm_a=(-printf '%d %D %y%s\n')
+    elif [ "$__FV_FM_JSD" = 1 ]; then __fvm_m=2 __fvm_s=(stat -c)
+    elif [ "$__FV_FM_JSD" = 2 ]; then __fvm_m=2 __fvm_s=(stat -f); fi
+    __FV_FM_JE=() __FV_FM_JZ=() __FV_FM_JX=() __FV_FM_JI=() __FV_FM_JIP=() __FV_FM_JSI=() __FV_FM_JSN=() __FV_FM_JZC=()
+    __FV_FM_JR[sj]=-1 __FV_FM_JR[sd]='' __FV_FM_JR[td]='' __FV_FM_JR[sb]='' __FV_FM_JR[sm]=$__fvm_m REPLY=0
     for (( __fvm_k = 0; __fvm_k < ${#__fvm_ci[@]}; __fvm_k++ )); do
         if ! [[ ${__fvm_ci[__fvm_k]} == /* || ( ( $OSTYPE == cygwin* || $OSTYPE == msys* ) && ${__fvm_ci[__fvm_k]} == [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]:/* ) ]]; then return 2; fi
         __FV_FM_JE[__fvm_k]=0 __FV_FM_JZ[__fvm_k]='' __FV_FM_JX[__fvm_k]=''
-        if (( __FV_FM_JPF )); then __FV_FM_JZ[__fvm_k]=0 __FV_FM_JX[__fvm_k]=0; fi
-        if [[ -e ${__fvm_ci[__fvm_k]} || -L ${__fvm_ci[__fvm_k]} ]]; then __FV_FM_JE[__fvm_k]=1 __FV_FM_JI+=("$__fvm_k") __FV_FM_JIP+=("${__fvm_ci[__fvm_k]}"); fi
+        if (( __fvm_m == 1 )); then __FV_FM_JZ[__fvm_k]=0; fi
+        # (an item not there: nothing on any device, JX 0 where devices are read)
+        if [[ -e ${__fvm_ci[__fvm_k]} || -L ${__fvm_ci[__fvm_k]} ]]; then __FV_FM_JE[__fvm_k]=1 __FV_FM_JI+=("$__fvm_k") __FV_FM_JIP+=("${__fvm_ci[__fvm_k]}")
+        elif (( __fvm_m )); then __FV_FM_JX[__fvm_k]=0; fi
     done
     __FV_FM_JR[ents]=${#__FV_FM_JI[@]}
     if (( ! ${#__FV_FM_JI[@]} )); then return 0; fi
-    if (( __FV_FM_JPF )) && [[ ${2-} == /* || ( ( $OSTYPE == cygwin* || $OSTYPE == msys* ) && ${2-} == [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]:/* ) ]]; then fv.fm._jadd 1 0 find -P "$2" -maxdepth 0 -printf 'T %D\n'; fi
-    fv.fm.jobSplit __FV_FM_JIP "${#__FV_FM_JIP[@]}"
-    for (( __fvm_j = 0; __fvm_j + 1 < ${#__FV_FM_JSP[@]}; __fvm_j++ )); do
-        __fvm_c=(find -P)
-        for (( __fvm_k = __FV_FM_JSP[__fvm_j]; __fvm_k < __FV_FM_JSP[__fvm_j + 1]; __fvm_k++ )); do __fvm_c+=("${__FV_FM_JIP[__fvm_k]}"); done
-        fv.fm._jadd 1 0 "${__fvm_c[@]}" "${__fvm_a[@]}"
-    done
+    if (( __fvm_m )) && [[ ${2-} == /* || ( ( $OSTYPE == cygwin* || $OSTYPE == msys* ) && ${2-} == [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]:/* ) ]]; then
+        __fvm_t=1
+        if (( __fvm_m == 1 )); then fv.fm._jadd 1 0 find -P "$2" -maxdepth 0 -printf 'T %D\n'
+        else fv.fm._jadd 1 0 "${__fvm_s[@]}" 'T %d' -- "$2"; fi
+    fi
+    if (( __fvm_m == 2 )); then
+        for (( __fvm_k = 0; __fvm_k < ${#__FV_FM_JIP[@]}; __fvm_k++ )); do
+            __FV_FM_JSI[${#__FV_FM_JO[@]}]=$__fvm_k __FV_FM_JSN[${#__FV_FM_JO[@]}]=1
+            fv.fm._jadd 1 0 find -P "${__FV_FM_JIP[__fvm_k]}" -exec "${__fvm_s[@]}" %d '{}' +
+        done
+    else
+        fv.fm.jobSplit __FV_FM_JIP "${#__FV_FM_JIP[@]}"
+        for (( __fvm_j = 0; __fvm_j + 1 < ${#__FV_FM_JSP[@]}; __fvm_j++ )); do
+            __fvm_c=(find -P)
+            for (( __fvm_k = __FV_FM_JSP[__fvm_j]; __fvm_k < __FV_FM_JSP[__fvm_j + 1]; __fvm_k++ )); do __fvm_c+=("${__FV_FM_JIP[__fvm_k]}"); done
+            __FV_FM_JSI[${#__FV_FM_JO[@]}]=${__FV_FM_JSP[__fvm_j]} __FV_FM_JSN[${#__FV_FM_JO[@]}]=$(( __FV_FM_JSP[__fvm_j + 1] - __FV_FM_JSP[__fvm_j] ))
+            fv.fm._jadd 1 0 "${__fvm_c[@]}" "${__fvm_a[@]}"
+        done
+    fi
     fv.fm.jobRun || __fvm_r=$?
     for (( __fvm_k = __fvm_b; __fvm_k < ${#__FV_FM_JO[@]}; __fvm_k++ )); do
         if [[ -n ${__FV_FM_JRC[__fvm_k]-} && ${__FV_FM_JRC[__fvm_k]} != 0 ]]; then REPLY=${__FV_FM_JRC[__fvm_k]}; break; fi
     done
+    # (what cannot be trusted: a batch whose item starts are not one each; every JX 0 without TOP's device)
+    if (( __fvm_m )); then
+        for __fvm_k in "${!__FV_FM_JSI[@]}"; do
+            if [ "${__FV_FM_JZC[__fvm_k]:-0}" = "${__FV_FM_JSN[__fvm_k]}" ]; then continue; fi
+            for (( __fvm_j = __FV_FM_JSI[__fvm_k]; __fvm_j < __FV_FM_JSI[__fvm_k] + __FV_FM_JSN[__fvm_k]; __fvm_j++ )); do __FV_FM_JX[${__FV_FM_JI[__fvm_j]}]=''; done
+        done
+        if (( __fvm_t )) && [[ -z ${__FV_FM_JR[td]} ]]; then
+            for __fvm_k in "${!__FV_FM_JX[@]}"; do if [ "${__FV_FM_JX[__fvm_k]}" = 0 ]; then __FV_FM_JX[__fvm_k]=''; fi; done
+        fi
+    fi
     return "$(( __fvm_r == 1 ))"
 }
 
-# fv.fm._jrec LINE — one record of a scan batch (fv.fm.jobScan's): a
-# depth-0 record (-printf), or the next item's own path (-print), is that
-# item's start (JR[sj] into JI; JR[sd] its device; its entry counted
-# already), any other an entry of the item started last (JE, JR[ents]; JZ,
-# JX: -printf). A record `T DEV` is TOP's device (JR[td]). JX 2 (the
-# item on another device than TOP) stays rc 1: not a record (find's message: fv.fm._jline keeps it)
+# fv.fm._jrec LINE — one record of a scan batch (fv.fm.jobScan's; JR[b] the
+# running batch): `T DEV` is TOP's device (JR[td]); in a batch of items
+# (JSI[b] its first index into JI, JSN[b] how many) a depth-0 record (1),
+# the batch's first line (2) or the next item's own path (0) is that item's
+# start (JR[sj] into JI, from JSI[b] - 1 at the batch's first line; JR[sd]
+# its device; JZC[b] counts them; its entry counted already: JX 0, or 2 on
+# another device than TOP), any other an entry of the item started last (JE,
+# JR[ents]; JZ; JX 1 on another device than its item). A start past the
+# batch's items is ignored. rc 1: not a record (find's or stat's message:
+# fv.fm._jline keeps it)
 fv.fm._jrec() {
-    local __fvm_k=${__FV_FM_JR[sj]} __fvm_y='' __fvm_v='' __fvm_z=0 __fvm_re='^([0123456789]+) ([0123456789]+) (.)([0123456789]*)$'
-    if (( __FV_FM_JPF )); then
-        if [[ $1 == 'T '* && ${1:2} != *[!0123456789]* && -n ${1:2} ]]; then __FV_FM_JR[td]=${1:2}; return 0; fi
-        [[ $1 =~ $__fvm_re ]] || return 1
-        __fvm_y=${BASH_REMATCH[2]} __fvm_v=${BASH_REMATCH[3]}${BASH_REMATCH[4]}
-        if [ "${BASH_REMATCH[1]}" = 0 ]; then __fvm_k=$(( __fvm_k + 1 )) __fvm_z=1 __FV_FM_JR[sd]=$__fvm_y; fi
-    elif [[ $1 == 'find: '* ]]; then return 1
-    elif [ "$1" = "${__FV_FM_JIP[__fvm_k + 1]-}" ]; then __fvm_k=$(( __fvm_k + 1 )) __fvm_z=1; fi
+    local __fvm_k __fvm_b=${__FV_FM_JR[b]} __fvm_y='' __fvm_v='' __fvm_z=0 __fvm_re='^([0123456789]+) ([0123456789]+) (.)([0123456789]*)$'
+    if (( __FV_FM_JR[sm] )) && [[ $1 == 'T '* && ${1:2} != *[!0123456789]* && -n ${1:2} ]]; then __FV_FM_JR[td]=${1:2}; return 0; fi
+    if [[ -z ${__FV_FM_JSI[__fvm_b]-} ]]; then return 1; fi
+    if ! [ "${__FV_FM_JR[sb]}" = "$__fvm_b" ]; then __FV_FM_JR[sb]=$__fvm_b __FV_FM_JR[sj]=$(( __FV_FM_JSI[__fvm_b] - 1 )); fi
+    __fvm_k=${__FV_FM_JR[sj]}
+    case ${__FV_FM_JR[sm]} in
+        1)
+            [[ $1 =~ $__fvm_re ]] || return 1
+            __fvm_y=${BASH_REMATCH[2]} __fvm_v=${BASH_REMATCH[3]}${BASH_REMATCH[4]}
+            if [ "${BASH_REMATCH[1]}" = 0 ]; then __fvm_z=1; fi ;;
+        2)
+            [[ -n $1 && $1 != *[!0123456789]* ]] || return 1
+            __fvm_y=$1
+            if [ "${__FV_FM_JZC[__fvm_b]:-0}" = 0 ]; then __fvm_z=1; fi ;;
+        *)
+            if [[ $1 == 'find: '* ]]; then return 1; fi
+            if [ "$1" = "${__FV_FM_JIP[__fvm_k + 1]-}" ]; then __fvm_z=1; fi ;;
+    esac
+    if (( __fvm_z )); then
+        __fvm_k=$(( __fvm_k + 1 )) __FV_FM_JZC[__fvm_b]=$(( ${__FV_FM_JZC[__fvm_b]:-0} + 1 ))
+        if [[ -n $__fvm_y ]]; then __FV_FM_JR[sd]=$__fvm_y; fi
+    fi
     __FV_FM_JR[sj]=$__fvm_k
-    if (( __fvm_k < 0 || __fvm_k >= ${#__FV_FM_JI[@]} )); then return 0; fi
+    if (( __fvm_k < __FV_FM_JSI[__fvm_b] || __fvm_k >= __FV_FM_JSI[__fvm_b] + __FV_FM_JSN[__fvm_b] )); then return 0; fi
     __fvm_k=${__FV_FM_JI[__fvm_k]}
     if (( ! __fvm_z )); then __FV_FM_JE[__fvm_k]=$(( __FV_FM_JE[__fvm_k] + 1 )) __FV_FM_JR[ents]=$(( __FV_FM_JR[ents] + 1 )); fi
     if [[ $__fvm_v == f?* ]]; then __FV_FM_JZ[__fvm_k]=$(( __FV_FM_JZ[__fvm_k] + 10#${__fvm_v:1} )); fi
-    if (( __fvm_z )) && [[ -n $__fvm_y && -n ${__FV_FM_JR[td]} && $__fvm_y != "${__FV_FM_JR[td]}" ]]; then __FV_FM_JX[__fvm_k]=2
-    elif [[ -n $__fvm_y && $__fvm_y != "${__FV_FM_JR[sd]}" ]] && ! [ "${__FV_FM_JX[__fvm_k]}" = 2 ]; then __FV_FM_JX[__fvm_k]=1; fi
+    if [[ -z $__fvm_y ]]; then return 0; fi
+    if (( __fvm_z )); then
+        __FV_FM_JX[__fvm_k]=0
+        if [[ -n ${__FV_FM_JR[td]} && $__fvm_y != "${__FV_FM_JR[td]}" ]]; then __FV_FM_JX[__fvm_k]=2; fi
+    elif [[ $__fvm_y != "${__FV_FM_JR[sd]}" ]] && ! [ "${__FV_FM_JX[__fvm_k]}" = 2 ]; then __FV_FM_JX[__fvm_k]=1; fi
 }
 
 # fv.fm._jpf — JPF: whether find takes -printf (one probe `find` a session)
@@ -3455,24 +3531,54 @@ fv.fm._jstart() {
 # `./NAME` operand after `--` (in the array ARGV, by name) that is a real
 # folder or a regular file is held open (`exec {h}<`) — Windows refuses to
 # rename a folder while something inside it is open, so its path stays that
-# folder until the tool has removed the last held operand (fv.fm.delItems
-# puts those last) — and the check is made again. rc 1: refused (one line on
-# stdout, the batch's message; the tool not run)
+# folder until the tool has removed the last held operand —, and in a batch
+# of more than one operand each one that could not be held is taken out of
+# ARGV (a line `kfm: cannot hold './NAME' open: not run`: rm, which goes in
+# order, would reach it with nothing held; fv.fm.delItems runs such an
+# operand in a batch of its own: critic H1); then the check is made again
+# (fv.fm._jcdgap between the two: a seam). What is left (a known limit, on
+# the Windows runtimes): the time between that last check and the unlink of
+# a batch's one operand that cannot be held, and of a batch's last held one.
+# rc 1: refused (one line on stdout, the batch's message; the tool not run)
 fv.fm._jcd() {
     local -n __fvm_ca=$3
-    local __fvm_o=0 __fvm_h __fvm_p
-    if { cd -P -- "$1" && [[ . -ef $__FV_FM_FDP/$2 ]]; } 2>/dev/null; then
+    local __fvm_o=0 __fvm_h __fvm_p __fvm_n=0 __fvm_k
+    local -a __fvm_c=()
+    if { cd -P -- "$1" && fv.fm._jcdok "$2"; } 2>/dev/null; then
+        fv.fm._jcdgap
         if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then
+            for __fvm_p in "${__fvm_ca[@]}"; do if (( __fvm_o )); then __fvm_n=$(( __fvm_n + 1 )); fi; if [ "$__fvm_p" = -- ]; then __fvm_o=1; fi; done
+            __fvm_o=0
             for __fvm_p in "${__fvm_ca[@]}"; do
-                if (( __fvm_o )) && [[ $__fvm_p == ./* && ! -L $__fvm_p ]] && [[ -d $__fvm_p || -f $__fvm_p ]]; then { exec {__fvm_h}<"$__fvm_p"; } 2>/dev/null || :; fi
+                __fvm_k=0
+                if (( __fvm_o )) && [[ $__fvm_p == ./* ]]; then
+                    if [[ ! -L $__fvm_p ]] && [[ -d $__fvm_p || -f $__fvm_p ]] && { exec {__fvm_h}<"$__fvm_p"; } 2>/dev/null; then __fvm_k=1; fi
+                    if (( ! __fvm_k && __fvm_n > 1 )); then printf '%s\n' "kfm: cannot hold '$__fvm_p' open: not run"; continue; fi
+                fi
                 if [ "$__fvm_p" = -- ]; then __fvm_o=1; fi
+                __fvm_c+=("$__fvm_p")
             done
+            if [ "${__fvm_c[${#__fvm_c[@]} - 1]}" = -- ]; then return 1; fi
+            __fvm_ca=("${__fvm_c[@]}")
         fi
-        if [[ . -ef $__FV_FM_FDP/$2 ]]; then return 0; fi
+        if fv.fm._jcdok "$2"; then return 0; fi
     fi
     printf '%s\n' 'kfm: the folder is no longer the one it was asked in: nothing run'
     return 1
 }
+
+# fv.fm._jcdok FD — in fv.fm._jcd, after its cd: rc 0 when the working
+# folder is the folder fd FD holds: `.` -ef FDP/FD, or where fv.fm._hold kept
+# HP[FD], `cd -P .` (the working folder's path resolved again: on the Windows
+# runtimes the path string, elsewhere the folder itself) gives HP[FD]
+fv.fm._jcdok() {
+    if [[ -n ${__FV_FM_HP[$1]+x} ]]; then { builtin cd -P . ; } 2>/dev/null && [ "$PWD" = "${__FV_FM_HP[$1]}" ]; return; fi
+    [[ . -ef $__FV_FM_FDP/$1 ]]
+}
+
+# fv.fm._jcdgap — nothing: called by fv.fm._jcd between its first check and
+# the holds (a seam: a test moves the folder there)
+fv.fm._jcdgap() { :; }
 
 # fv.fm._jgo — the next batch (JR[b]) started; none left: st done. One that
 # cannot start: its status (fv.fm._jstart's 126 / 127, fv.fm._jdone), the next
@@ -4750,40 +4856,55 @@ fv.fm._eEvent() {
 #    question ran).
 # 2. The pre-scan (jobScan with the items' folder as TOP: the counts; JX 1
 #    another device under an item, 2 the item itself on another device than
-#    its folder — a mount point), the box `Scanning…`. Cancelled: rc 1.
+#    its folder — a mount point —, '' not known: a scan whose TOP batch
+#    failed, a batch whose item records do not match its items, no device
+#    source), the box `Scanning…`. Cancelled: rc 1, every item not refused
+#    listed `not deleted (cancelled)` (critic L2: the box counts none
+#    deleted). The devices: find's -printf %D, else (macOS, FreeBSD,
+#    busybox) per item `find -P PATH -exec stat -c|-f %d {} +` — the stat
+#    fv.fm._delRx proved (JSD) —, else none.
 # 3. The mount question (§6.7, critic H2): each item JX marks asks
 #    (fv.fm._ask, No the default) `Folder D holds a mount point (another file
 #    system): what is on it may be deleted too. Delete it?` (`is a mount
 #    point` for JX 2), whatever the flag below: an rm that takes the flag
-#    may ignore it (uutils). No skips it (not listed, not counted), Yes
-#    deletes it, Esc ends the delete (rc 1). JX '' (find without -printf:
-#    macOS, FreeBSD, busybox) cannot tell: fv.fm._delete says so under the
-#    first question when no proven flag guards it. Then the flags, probed
-#    once a session (fv.fm._delRx): `--one-file-system` (GNU) or `-x` (BSD),
-#    which keep rm on the item's file system, and GNU's
-#    `--preserve-root=all`, which refuses an item that is itself a mount
-#    point: a second belt. Not detected (a known limit): a bind mount of the
-#    same file system (the same device).
-# 4. The batches: `rm -rf [FLAG] [--preserve-root=all] -- NAMES…` through
-#    jobSplit and jobAdd -w (the scan's entries) and jobRun: the box
-#    `Deleting…`, `n of N` (entries, a batch at a time: no -v, whose output
-#    the Windows runtimes would read a byte a syscall). With REF each batch
-#    runs in the held folder (jobAdd -c: fv.fm._jcd — cd -P to the folder's
-#    path, `-ef` the held fd, else the batch is not run) over `./NAME`
-#    operands (critic M1: the folder's path swapped between batches deletes
-#    nothing elsewhere); the Windows runtimes resolve `./NAME` through the
-#    working folder's path, so there the batch holds its operands open, which
-#    makes Windows refuse to rename the folder (the operands that can be held
-#    — real folders, regular files — go last in each batch). No staging
+#    may ignore it (uutils), and BSD's -x does not stop at an operand that is
+#    itself a mount point. JX '' asks `kfm cannot tell whether folder D is or
+#    holds a mount point …` for an item that is a real folder (not an `e`
+#    one: rmdir below), whatever the flag; fv.fm._delete puts the same note
+#    under the first question when there is no device source. No skips it
+#    (not listed, not counted), Yes deletes it, Esc ends the delete (rc 1,
+#    the rest listed `not deleted (cancelled)`). Then the flags, probed
+#    once a session (fv.fm._delRx; one that ended `?` again at the next F8):
+#    `--one-file-system` (GNU) or `-x` (BSD), which keep rm on the item's
+#    file system, and GNU's `--preserve-root=all`, which refuses an item that
+#    is itself a mount point: a second belt. Not detected (a known limit): a
+#    bind mount of the same file system (the same device).
+# 4. The batches: `rm -rf [FLAG] [--preserve-root=all] -- NAMES…`, and
+#    `rmdir -- NAMES…` for the `e` items (empty at the question: one filled
+#    since stays, critic L1), through jobSplit and jobAdd -w (the scan's
+#    entries) and jobRun: the box `Deleting…`, `n of N` (entries, a batch at
+#    a time: no -v, whose output the Windows runtimes would read a byte a
+#    syscall). With REF each batch runs in the held folder (jobAdd -c:
+#    fv.fm._jcd — cd -P to the folder's path, `-ef` the held fd, else the
+#    batch is not run) over `./NAME` operands (critic M1: the folder's path
+#    swapped between batches deletes nothing elsewhere); the Windows
+#    runtimes resolve `./NAME` through the working folder's path, so there
+#    the batch holds its operands open, which makes Windows refuse to rename
+#    the folder, and an operand that cannot be held (a link, no read right)
+#    runs in a batch of its own (critic H1), checked right before it. What
+#    is left there (a known limit): the time between that check and the
+#    unlink of such an operand, or of a batch's last held one. No staging
 #    folder: nothing is written. Cancel (Esc, Ctrl+C, [Cancel]: stage 15)
 #    kills the running rm: what it deleted is gone, the rest stays (DNOTE).
-# 5. The file system decides (§6.7): each item still there after the job (-e
-#    or -L, while its folder's path is still the held folder; else a batch
-#    whose status is 0 deleted its items and another one's are `not checked`)
-#    is errAdd-ed — `not deleted (cancelled)` after a cancel, else `is a
-#    mount point` / `holds a mount point` where JX marked it, else `not
-#    deleted` —, rm's message attached for display only (FM-N3: errAdd's JL
-#    index, `./NAME` too). jobEnd always.
+# 5. The file system decides (§6.7): while the folder's path is still the
+#    held folder, each item still there after the job (-e or -L) is
+#    errAdd-ed — `not deleted (cancelled)` after a cancel, else `is a mount
+#    point` / `holds a mount point` where JX marked it, else `not deleted` —,
+#    rm's message attached for display only (FM-N3: errAdd's JL index,
+#    `./NAME` too). Once the path is not the held folder no status says an
+#    item went (critic H1): each is `not checked: its folder moved during the
+#    delete`, or `not deleted: its folder is no longer the one it was asked
+#    in` where its batch was refused (125). jobEnd always.
 # 6. Both panels read again (§6.9; fv.fm._reread, as F7 and the command line
 #    do: the focus on the same name, else on the row it was on — the next
 #    name —, the marks on the names still there), then errEnd `Deleted D of
@@ -4809,8 +4930,10 @@ fv.fm.delItems() {
     local __fvmd_ref=${2-} __fvm_r=0 __fvm_k __fvm_j __fvm_i __fvm_w __fvm_p __fvm_t __fvm_q __fvm_g='' __fvm_cx=0 __fvm_s=0
     local __fvm_hf='' __fvm_own=0 __fvm_out=0 __fvm_d='' __fvm_top='' __fvm_y __fvm_fs=1 __fvm_n
     local -a __fvmd_it=() __fvmd_kd=() __fvmd_ok=() __fvm_sc=() __fvm_jx=() __fvm_je=() __fvm_yr=() __fvm_pre=() __fvm_a=() __fvm_o=()
-    local -a __fvm_bi=() __fvm_hk=() __fvm_l1=() __fvm_l2=()
+    local -a __fvm_bi=() __fvm_hk=() __fvm_gr=() __fvm_sk=()
     local -A __fvmd_rf=() __fvm_ix=()
+    local __fvm_wr=0
+    if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __fvm_wr=1; fi
     if ! fv.fm._mname "${1-}" || { [[ -n ${3-} ]] && ! fv.fm._mname "$3"; } || { [[ -n ${4-} ]] && ! fv.fm._mname "$4"; }; then return 2; fi
     if ! [ "${__FV_FM_JR[st]:-idle}" = idle ]; then return 2; fi
     local -n __fvm_ia=$1
@@ -4829,6 +4952,8 @@ fv.fm.delItems() {
     __fvmd_ok=(${__fvmd_it[@]+"${!__fvmd_it[@]}"})
     fv.fm._delChk
     if (( ${#__fvmd_ok[@]} )); then
+        # (the flags and the device reader, probed once a session: before the job, never in a poll)
+        fv.fm._delRx || :
         fv.fm.jobNew Delete || return 2
         __FV_FM_JR[say]='Deleting…'
         for __fvm_k in "${__fvmd_ok[@]}"; do __fvm_sc+=("${__fvmd_it[__fvm_k]}"); done
@@ -4846,24 +4971,36 @@ fv.fm.delItems() {
             __fvm_k=${__fvmd_ok[__fvm_j]}
             __fvm_jx[__fvm_k]=${__FV_FM_JX[__fvm_j]-} __fvm_je[__fvm_k]=${__FV_FM_JE[__fvm_j]:-1}
         done
-        # (the mount question, flag or not: a Yes held by its fd while the item is that folder)
+        # (the mount question, flag or not: a Yes held by its fd while the item is that folder;
+        # JX '' — not known — asks for a real folder rm -rf would go into, not for an `e` one: rmdir)
         for (( __fvm_j = 0; __fvm_r == 0 && __fvm_j < ${#__fvmd_ok[@]}; __fvm_j++ )); do
             __fvm_k=${__fvmd_ok[__fvm_j]} __fvm_p=${__fvmd_it[__fvmd_ok[__fvm_j]]}
-            if [ "${__fvm_jx[__fvm_k]:-0}" = 0 ]; then __fvm_o+=("$__fvm_k"); continue; fi
-            if [[ -n ${__fvm_yr[__fvm_k]} && $__fvm_p -ef ${__fvm_yr[__fvm_k]} ]]; then __fvm_o+=("$__fvm_k"); continue; fi
+            if [ "${__fvm_jx[__fvm_k]}" = 0 ]; then __fvm_o+=("$__fvm_k"); continue; fi
+            if [[ -z ${__fvm_jx[__fvm_k]} ]] && { [ "${__fvmd_kd[__fvm_k]}" = e ] || [[ -L $__fvm_p || ! -d $__fvm_p ]]; }; then __fvm_o+=("$__fvm_k"); continue; fi
+            if [[ -n ${__fvm_yr[__fvm_k]} ]] && fv.fm._heldp "$__fvm_p" "${__fvm_yr[__fvm_k]}"; then __fvm_o+=("$__fvm_k"); continue; fi
             __fvm_yr[__fvm_k]=''
             fv.fm._nm "${__fvm_p##*/}" 40
-            __fvm_w='holds a mount point'
-            if [ "${__fvm_jx[__fvm_k]}" = 2 ]; then __fvm_w='is a mount point'; fi
+            case ${__fvm_jx[__fvm_k]} in
+                2) __fvm_w="Folder $REPLY is a mount point (another file system): what is on it may be deleted too. Delete it?" ;;
+                1) __fvm_w="Folder $REPLY holds a mount point (another file system): what is on it may be deleted too. Delete it?" ;;
+                *) __fvm_w="kfm cannot tell whether folder $REPLY is or holds a mount point (another file system): what is on it would be deleted too. Delete it?" ;;
+            esac
             __fvm_q=0
-            fv.fm._ask Delete "Folder $REPLY $__fvm_w (another file system): what is on it may be deleted too. Delete it?" || __fvm_q=$?
+            fv.fm._ask Delete "$__fvm_w" || __fvm_q=$?
             if (( __fvm_q == 2 )); then fv.fm.jobEnd || :; __fvm_r=1; break; fi
-            if (( __fvm_q )); then __fvm_s=$(( __fvm_s + 1 )); continue; fi
+            if (( __fvm_q )); then __fvm_s=$(( __fvm_s + 1 )) __fvm_sk[__fvm_k]=1; continue; fi
             fv.fm._hold "$__fvm_p"
             if [[ -n $REPLY ]]; then __FV_FM_DYF+=("$REPLY") __fvm_yr[__fvm_k]=$__FV_FM_FDP/$REPLY; fi
             __fvm_o+=("$__fvm_k")
         done
-        if (( ! __fvm_r )); then
+        # (nothing run — the scan cancelled, Esc —: what passed the re-check and was not skipped by No is listed, for a Retry: critic L2)
+        if (( __fvm_r )); then
+            for __fvm_k in "${__fvmd_ok[@]}"; do
+                __fvm_p=${__fvmd_it[__fvm_k]}
+                if [[ -n ${__fvm_sk[__fvm_k]-} ]] || ! [[ -e $__fvm_p || -L $__fvm_p ]]; then continue; fi
+                fv.fm.errAdd "$__fvm_p" 'not deleted (cancelled)'
+            done
+        else
             __fvmd_ok=(${__fvm_o[@]+"${__fvm_o[@]}"})
             fv.fm._delRx || :
             __fvm_g=$__FV_FM_JRX
@@ -4875,40 +5012,49 @@ fv.fm.delItems() {
             if [[ -n $__fvm_g ]]; then __fvm_pre+=("$__fvm_g"); fi
             if [[ -n $__FV_FM_JRP && $__FV_FM_JRP != - ]]; then __fvm_pre+=("$__FV_FM_JRP"); fi
             __fvm_pre+=(--)
-            # (pinned: `./NAME`, what can be held open last; else the paths as they are)
-            __fvm_sc=() __fvm_o=()
+            # (the groups: 0 rm, 1 rmdir — an `e` item, a folder empty at the question: rmdir leaves it
+            # if it was filled since (critic L1) —, batched; pinned on the Windows runtimes, an operand
+            # that cannot be held open runs alone, 2 rm, 3 rmdir (critic H1: a batch of operands none of
+            # which is held would not stop a rename of the folder halfway))
             for __fvm_k in "${__fvmd_ok[@]}"; do
-                __fvm_p=${__fvmd_it[__fvm_k]}
-                if [[ -z $__fvm_hf ]]; then __fvm_sc+=("$__fvm_p") __fvm_o+=("$__fvm_k")
-                elif [[ ! -L $__fvm_p ]] && [[ -d $__fvm_p || -f $__fvm_p ]]; then __fvm_l2+=("$__fvm_k")
-                else __fvm_l1+=("$__fvm_k"); fi
+                __fvm_p=${__fvmd_it[__fvm_k]} __fvm_n=0
+                if [ "${__fvmd_kd[__fvm_k]}" = e ]; then __fvm_n=1; fi
+                if [[ -n $__fvm_hf ]] && (( __fvm_wr )) && ! { [[ ! -L $__fvm_p && -r $__fvm_p ]] && [[ -f $__fvm_p || ( -d $__fvm_p && -x $__fvm_p ) ]]; }; then __fvm_n=$(( __fvm_n + 2 )); fi
+                __fvm_gr[__fvm_k]=$__fvm_n
             done
-            for __fvm_k in ${__fvm_l1[@]+"${__fvm_l1[@]}"} ${__fvm_l2[@]+"${__fvm_l2[@]}"}; do
-                __fvm_p=${__fvmd_it[__fvm_k]}
-                __fvm_sc+=("./${__fvm_p##*/}") __fvm_o+=("$__fvm_k")
-            done
-            __fvmd_ok=("${__fvm_o[@]}")
-            fv.fm.jobSplit __fvm_sc
-            for (( __fvm_j = 0; __fvm_j + 1 < ${#__FV_FM_JSP[@]}; __fvm_j++ )); do
-                __fvm_a=("${__fvm_pre[@]}") __fvm_w=0
-                for (( __fvm_i = __FV_FM_JSP[__fvm_j]; __fvm_i < __FV_FM_JSP[__fvm_j + 1]; __fvm_i++ )); do
-                    __fvm_a+=("${__fvm_sc[__fvm_i]}") __fvm_w=$(( __fvm_w + __fvm_je[__fvmd_ok[__fvm_i]] )) __fvm_bi[__fvmd_ok[__fvm_i]]=${#__FV_FM_JO[@]}
+            for __fvm_i in 0 1 2 3; do
+                __fvm_sc=() __fvm_o=()
+                for __fvm_k in "${__fvmd_ok[@]}"; do
+                    if ! [ "${__fvm_gr[__fvm_k]}" = "$__fvm_i" ]; then continue; fi
+                    __fvm_p=${__fvmd_it[__fvm_k]}
+                    if [[ -n $__fvm_hf ]]; then __fvm_p=./${__fvm_p##*/}; fi
+                    __fvm_sc+=("$__fvm_p") __fvm_o+=("$__fvm_k")
                 done
-                if [[ -n $__fvm_hf ]]; then fv.fm.jobAdd -w "$__fvm_w" -c "$__fvm_d" "$__fvm_hf" -- "${__fvm_a[@]}" || :
-                else fv.fm.jobAdd -w "$__fvm_w" -- "${__fvm_a[@]}" || :; fi
+                if (( ! ${#__fvm_o[@]} )); then continue; fi
+                if (( __fvm_i < 2 )); then fv.fm.jobSplit __fvm_sc
+                else __FV_FM_JSP=(); for (( __fvm_j = 0; __fvm_j <= ${#__fvm_o[@]}; __fvm_j++ )); do __FV_FM_JSP+=("$__fvm_j"); done; fi
+                for (( __fvm_j = 0; __fvm_j + 1 < ${#__FV_FM_JSP[@]}; __fvm_j++ )); do
+                    __fvm_a=("${__fvm_pre[@]}") __fvm_w=0
+                    if (( __fvm_i % 2 )); then __fvm_a=(rmdir --); fi
+                    for (( __fvm_y = __FV_FM_JSP[__fvm_j]; __fvm_y < __FV_FM_JSP[__fvm_j + 1]; __fvm_y++ )); do
+                        __fvm_a+=("${__fvm_sc[__fvm_y]}") __fvm_w=$(( __fvm_w + __fvm_je[__fvm_o[__fvm_y]] )) __fvm_bi[__fvm_o[__fvm_y]]=${#__FV_FM_JO[@]}
+                    done
+                    if [[ -n $__fvm_hf ]]; then fv.fm.jobAdd -w "$__fvm_w" -c "$__fvm_d" "$__fvm_hf" -- "${__fvm_a[@]}" || :
+                    else fv.fm.jobAdd -w "$__fvm_w" -- "${__fvm_a[@]}" || :; fi
+                done
             done
             __fvm_q=0
             fv.fm.jobRun || __fvm_q=$?
             if (( __fvm_q == 1 )); then __fvm_cx=1; fi
-            # (the file system says what is left: through the folder's path while it is the held one)
-            if [[ -n $__fvm_hf ]] && ! [[ $__fvm_d -ef $__FV_FM_FDP/$__fvm_hf ]]; then __fvm_fs=0; fi
+            # (the file system says what is left: through the folder's path while it is the held one;
+            # once it is not, no status says an item went: each is `not checked` (critic H1), or, its
+            # batch refused (125), `not deleted`)
+            if [[ -n $__fvm_hf ]] && ! fv.fm._held "$__fvm_d" "$__fvm_hf"; then __fvm_fs=0; fi
             for __fvm_k in "${__fvmd_ok[@]}"; do
                 __fvm_p=${__fvmd_it[__fvm_k]}
                 if (( ! __fvm_fs )); then
-                    __fvm_w=${__FV_FM_JRC[${__fvm_bi[__fvm_k]}]-}
-                    if [ "$__fvm_w" = 0 ]; then continue; fi
-                    if [ "$__fvm_w" = 125 ]; then __fvm_w='not deleted: its folder is no longer the one it was asked in'
-                    else __fvm_w='not checked: its folder is no longer the one it was asked in'; fi
+                    __fvm_w='not checked: its folder moved during the delete'
+                    if [ "${__FV_FM_JRC[${__fvm_bi[__fvm_k]}]-}" = 125 ]; then __fvm_w='not deleted: its folder is no longer the one it was asked in'; fi
                 elif ! [[ -e $__fvm_p || -L $__fvm_p ]]; then continue
                 elif (( __fvm_cx )); then __fvm_w='not deleted (cancelled)'
                 elif [ "${__fvm_jx[__fvm_k]-}" = 2 ]; then __fvm_w='is a mount point'
@@ -4951,15 +5097,70 @@ fv.fm._delYdrop() {
     fi
 }
 
-# fv.fm._hold PATH — REPLY = an fd open on PATH (read-only) that is PATH
-# (`-ef` FDP/FD), else '' (none could be opened, or FDP/FD is not it here:
-# the fd closed)
+# fv.fm._hold PATH — REPLY = an fd open on PATH (read-only) that is PATH,
+# else '' (none could be opened, or it is not PATH here: the fd closed).
+# Where FDP/FD names what the fd holds (JFD 1: Linux, the Windows runtimes,
+# FreeBSD with fdescfs) `-ef` FDP/FD tells, now and later (fv.fm._held).
+# Where it does not (JFD 0: macOS' /dev/fd for a folder, FreeBSD without
+# fdescfs) a folder's physical path at this moment is kept instead (HP[FD],
+# fv.fm._phys), and fv.fm._held compares a later path's with it: a path
+# swapped for a link to elsewhere — or with a link on it — is refused; a
+# folder replaced by another real one at the same physical path is not (a
+# known limit there). No fork
 fv.fm._hold() {
     local __fvm_f=''
     REPLY=''
     { exec {__fvm_f}<"$1"; } 2>/dev/null || return 0
+    unset "__FV_FM_HP[$__fvm_f]"
     if [[ $__FV_FM_FDP/$__fvm_f -ef $1 ]]; then REPLY=$__fvm_f; return 0; fi
+    fv.fm._jfd
+    if (( ! __FV_FM_JFD )) && [[ -d $1 ]] && fv.fm._phys "$1"; then __FV_FM_HP[$__fvm_f]=$REPLY REPLY=$__fvm_f; return 0; fi
+    REPLY=''
     exec {__fvm_f}<&-
+}
+
+# fv.fm._held PATH FD — rc 0 when PATH is the folder fd FD holds
+# (fv.fm._hold's): `-ef` FDP/FD, or where HP[FD] is kept, PATH a folder whose
+# physical path is HP[FD]. REPLY kept
+fv.fm._held() {
+    local __fvm_r=$REPLY __fvm_k=1
+    if [[ -z ${__FV_FM_HP[$2]+x} ]]; then [[ $1 -ef $__FV_FM_FDP/$2 ]]; return; fi
+    if [[ -d $1 ]] && fv.fm._phys "$1" && [ "$REPLY" = "${__FV_FM_HP[$2]}" ]; then __fvm_k=0; fi
+    REPLY=$__fvm_r
+    return "$__fvm_k"
+}
+
+# fv.fm._heldp PATH REF — fv.fm._held for a REF of the form FDP/FD, else
+# `-ef` REF. REPLY kept
+fv.fm._heldp() {
+    if [[ $2 == "$__FV_FM_FDP"/* && -n ${2##*/} && ${2##*/} != *[!0123456789]* ]]; then fv.fm._held "$1" "${2##*/}"; return; fi
+    [[ $1 -ef $2 ]]
+}
+
+# fv.fm._jfd — JFD: whether FDP/N is what fd N holds, a folder too (an fd
+# on `/`, `-ef`), probed once a session; 0 not (fv.fm._hold then keeps
+# physical paths)
+fv.fm._jfd() {
+    local __fvm_f=''
+    if [[ -n $__FV_FM_JFD ]]; then return 0; fi
+    __FV_FM_JFD=0
+    { exec {__fvm_f}</; } 2>/dev/null || return 0
+    if [[ $__FV_FM_FDP/$__fvm_f -ef / ]]; then __FV_FM_JFD=1; fi
+    exec {__fvm_f}<&-
+}
+
+# fv.fm._phys DIR — REPLY = the physical path of the folder DIR (absolute:
+# `cd -P` to it and back, the shell's working folder, PWD and OLDPWD as they
+# were; CDPATH off), rc 1 '' when it cannot be entered. No fork
+fv.fm._phys() {
+    local __fvm_o=$PWD __fvm_q=${OLDPWD-} __fvm_u=${OLDPWD+x} __fvm_r=1 CDPATH=''
+    REPLY=''
+    if { builtin cd -P -- "$1"; } 2>/dev/null; then
+        REPLY=$PWD __fvm_r=0
+        { builtin cd -- "$__fvm_o"; } 2>/dev/null || :
+    fi
+    if [[ -n $__fvm_u ]]; then OLDPWD=$__fvm_q; else unset OLDPWD; fi
+    return "$__fvm_r"
 }
 
 # fv.fm._delEt PATH — the row of PATH without a tool's message: the message
@@ -5003,7 +5204,7 @@ fv.fm._delChk() {
             if [[ -n $__fvmd_ref ]]; then
                 if [[ -z ${__fvm_fe[k$__fvm_f]+x} ]]; then
                     __fvm_fe[k$__fvm_f]=0
-                    if [[ $__fvm_f -ef $__fvmd_ref ]]; then __fvm_fe[k$__fvm_f]=1; fi
+                    if fv.fm._heldp "$__fvm_f" "$__fvmd_ref"; then __fvm_fe[k$__fvm_f]=1; fi
                 fi
                 if [ "${__fvm_fe[k$__fvm_f]}" = 0 ]; then __fvm_w=moved; fi
             fi
@@ -5093,12 +5294,12 @@ fv.fm._delWhy() {
 # whose triple has a KIND (`''`, d, e, l, f) are deleted again by
 # fv.fm.delItems with REF, their KINDS and their YES (FDP/FD: the Yes holds
 # while the item is that folder); a refused one (KIND `x`, YES its reason)
-# and one the hook does not know are listed again, never run. A run that
-# deleted nothing (its scan cancelled, Esc on a question) lists what it did
-# not run as `not deleted (cancelled)`. The hook it leaves covers every row.
+# and one the hook does not know are listed again, never run (a run that
+# deleted nothing lists itself what it did not run: fv.fm.delItems). The
+# hook it leaves covers every row.
 # rc 0 (its list is the whole truth); 1 a bad call (nothing run)
 fv.fm._delRetry() {
-    local __fvm_r=0 __fvm_k __fvm_p __fvm_n=$# __fvm_e
+    local __fvm_k __fvm_p __fvm_n=$#
     if (( __fvm_n < 2 || (__fvm_n - 2) % 3 )); then return 1; fi
     local -n __fvm_rl=${!__fvm_n}
     local -a __fvm_h=("${@:2:__fvm_n - 2}") fmdr_i=() fmdr_k=() fmdr_y=() __fvm_x=()
@@ -5111,15 +5312,7 @@ fv.fm._delRetry() {
         else fmdr_i+=("$__fvm_p") fmdr_k+=("${__fvm_h[__fvm_k + 1]}") fmdr_y+=("${__fvm_h[__fvm_k + 2]}"); fi
     done
     if (( ${#fmdr_i[@]} )); then
-        fv.fm.delItems fmdr_i "$1" fmdr_k fmdr_y || __fvm_r=$?
-        if (( __fvm_r == 1 )); then
-            for (( __fvm_k = 0; __fvm_k < ${#fmdr_i[@]}; __fvm_k++ )); do
-                __fvm_p=${fmdr_i[__fvm_k]}
-                if [[ -n ${__FV_FM_EPX[k$__fvm_p]-} ]] || ! [[ -e $__fvm_p || -L $__fvm_p ]]; then continue; fi
-                fv.fm.errAdd "$__fvm_p" 'not deleted (cancelled)'
-                __fvm_x+=("$__fvm_p" "${fmdr_k[__fvm_k]}" "${fmdr_y[__fvm_k]}")
-            done
-        fi
+        fv.fm.delItems fmdr_i "$1" fmdr_k fmdr_y || :
     fi
     if ! [ "${__FV_FM_EH[0]-}" = fv.fm._delRetry ]; then fv.fm.errRetry fv.fm._delRetry "$1" || :; fi
     for (( __fvm_k = 0; __fvm_k + 2 < ${#__fvm_x[@]}; __fvm_k += 3 )); do
@@ -5130,21 +5323,29 @@ fv.fm._delRetry() {
     return 0
 }
 
-# fv.fm._delRx — the rm flags (JRX, JRP), probed once a session, before the
-# batches, never in a poll: in a folder of kfm's own (`.kfm-rx-PID-K`, made
-# by mkdir without -p in TMPDIR — an absolute folder — else /tmp, and held
-# open: only that very folder is removed at the end), S a folder with a file
-# in it, then `rm -rf FLAG -- S` run as a batch runs it (fv.fm._jtool: env,
-# never a shell function; the fds closed; its output into a file of that
-# folder) for FLAG `--one-file-system` (GNU), then `-x` (BSD): the first whose
-# status is 0, whose output is empty and after which S is gone is JRX; none:
-# `-`. Then the same for `[JRX] --preserve-root=all` (GNU: an operand that is
-# itself a mount point is refused): JRP, else `-`. rc 1, JRX `?` (unproven:
-# the delete then runs without a flag, and is not probed again): no folder
-# could be made, or S not
+# fv.fm._delRx — the rm flags (JRX, JRP) and, where find has no -printf (JPF
+# 0), the stat that reads a device (JSD), probed once a session, before the
+# job, never in a poll: in a folder of kfm's own (`.kfm-rx-PID-K`, made by
+# mkdir without -p in TMPDIR — an absolute folder — else /tmp, and held
+# open, fv.fm._hold: only that very folder is removed at the end — rm -rf,
+# else find -depth -delete —, whatever the probe ended with; one made but
+# not held is removed at once by rmdir: none left behind), each tool run as a
+# batch runs it (fv.fm._jtool: env, never a shell function; the fds closed;
+# its output into a file of that folder). JSD: `stat -c %d -- F` (GNU), then
+# `stat -f %d -- F` (BSD) on that folder: the first whose status is 0 and
+# whose output is one line of digits (1, 2), else 0. JRX: S a folder with a
+# file in it, `rm -rf FLAG -- S` for FLAG `--one-file-system` (GNU), then
+# `-x` (BSD): the first whose status is 0, whose output is empty and after
+# which S is gone; none: `-`. Then the same for `[JRX]
+# --preserve-root=all` (GNU: an operand that is itself a mount point is
+# refused): JRP, else `-`. rc 1, JRX `?` (unproven: the delete then runs
+# without a flag; fv.fm._delete probes again at the next F8, critic L5): no
+# folder could be made, or S not (JSD then stays '': not known)
 fv.fm._delRx() {
-    local __fvm_t=${TMPDIR-} __fvm_p='' __fvm_i __fvm_f __fvm_r __fvm_n=0 __fvm_h=''
-    if [[ -n $__FV_FM_JRX ]]; then [[ $__FV_FM_JRX != '?' ]]; return; fi
+    local __fvm_t=${TMPDIR-} __fvm_p='' __fvm_i __fvm_f __fvm_r __fvm_n=0 __fvm_h='' __fvm_x=0 __fvm_v __fvm_w
+    fv.fm._jpf
+    if [[ -z $__FV_FM_JRX ]]; then __fvm_x=1; fi
+    if (( ! __fvm_x )) && { (( __FV_FM_JPF )) || [[ -n $__FV_FM_JSD ]]; }; then [[ $__FV_FM_JRX != '?' ]]; return; fi
     if ! [[ $__fvm_t == /* && -d $__fvm_t ]]; then __fvm_t=/tmp; fi
     for (( __fvm_i = 0; __fvm_i < 16; __fvm_i++ )); do
         if ! [[ -d $__fvm_t ]]; then break; fi
@@ -5152,12 +5353,31 @@ fv.fm._delRx() {
         fv.fm._join "$__fvm_t" ".kfm-rx-$BASHPID-$__FV_FM_JK"
         __fvm_p=$REPLY
         if [[ -e $__fvm_p || -L $__fvm_p ]]; then __fvm_p=''; continue; fi
-        if fv.fm._jtool /dev/null mkdir -- "$__fvm_p" && [[ -d $__fvm_p && ! -L $__fvm_p ]]; then fv.fm._hold "$__fvm_p"; __fvm_h=$REPLY; fi
+        if fv.fm._jtool /dev/null mkdir -- "$__fvm_p" && [[ -d $__fvm_p && ! -L $__fvm_p ]]; then
+            fv.fm._hold "$__fvm_p"; __fvm_h=$REPLY
+            # (made but not held: removed again — rmdir: an empty folder only, never through a link)
+            if [[ -z $__fvm_h ]]; then fv.fm._jtool /dev/null rmdir -- "$__fvm_p" || :; fi
+        fi
         if [[ -z $__fvm_h ]]; then __fvm_p=''; fi
         break
     done
-    if [[ -z $__fvm_p ]]; then __FV_FM_JRX='?' __FV_FM_JRP=-; return 1; fi
+    if [[ -z $__fvm_p ]]; then
+        if (( __fvm_x )); then __FV_FM_JRX='?' __FV_FM_JRP=-; fi
+        [[ $__FV_FM_JRX != '?' ]]
+        return
+    fi
+    if (( ! __FV_FM_JPF )) && [[ -z $__FV_FM_JSD ]]; then
+        __FV_FM_JSD=0
+        for __fvm_i in 1 2; do
+            __fvm_f=-c __fvm_v='' __fvm_w=''
+            if (( __fvm_i == 2 )); then __fvm_f=-f; fi
+            if fv.fm._jtool "$__fvm_p/d$__fvm_i" stat "$__fvm_f" %d -- "$__fvm_p" \
+                && { IFS= read -r __fvm_v && ! IFS= read -r -d '' __fvm_w; } < "$__fvm_p/d$__fvm_i" \
+                && [[ -n $__fvm_v && $__fvm_v != *[!0123456789]* && -z $__fvm_w ]]; then __FV_FM_JSD=$__fvm_i; break; fi
+        done
+    fi
     for __fvm_f in --one-file-system -x '' --preserve-root=all; do
+        if (( ! __fvm_x )); then break; fi
         if [[ -z $__fvm_f ]]; then
             # (the flag known: now --preserve-root=all, after it)
             if [[ -z $__FV_FM_JRX ]] && (( __fvm_n == 2 )); then __FV_FM_JRX=-; fi
@@ -5174,9 +5394,11 @@ fv.fm._delRx() {
             if [ "$__fvm_f" = --preserve-root=all ]; then __FV_FM_JRP=$__fvm_f; else __FV_FM_JRX=$__fvm_f; fi
         else fv.fm._jtool /dev/null rm -rf -- "$__fvm_p/s" || :; fi
     done
-    if [[ -z $__FV_FM_JRX ]]; then __FV_FM_JRX='?'; fi
-    if [[ -z $__FV_FM_JRP ]]; then __FV_FM_JRP=-; fi
-    if [[ ${__fvm_p##*/} == .kfm-rx-* && -d $__fvm_p && ! -L $__fvm_p && $__fvm_p -ef $__FV_FM_FDP/$__fvm_h ]]; then fv.fm._jtool /dev/null rm -rf -- "$__fvm_p" || :; fi
+    if (( __fvm_x )); then
+        if [[ -z $__FV_FM_JRX ]]; then __FV_FM_JRX='?'; fi
+        if [[ -z $__FV_FM_JRP ]]; then __FV_FM_JRP=-; fi
+    fi
+    if [[ ${__fvm_p##*/} == .kfm-rx-* && -d $__fvm_p && ! -L $__fvm_p ]] && fv.fm._held "$__fvm_p" "$__fvm_h"; then fv.fm._jtool /dev/null rm -rf -- "$__fvm_p" || fv.fm._jtool /dev/null find -P "$__fvm_p" -depth -delete || :; fi
     exec {__fvm_h}<&-
     [[ $__FV_FM_JRX != '?' ]]
 }

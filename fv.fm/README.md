@@ -347,11 +347,15 @@ folder joined with each name, never a trailing `/`), each with the kind the
 question saw — the panel's, never read again: `d` a real folder the `is not
 empty` question was asked about, `e` a real folder it was not (empty), `l` a
 link, `f` anything else — and the panel's folder held open (`exec {fd}<DIR`,
-before the question: `/dev/fd/N` is that folder even after a rename; where
-`/dev/fd/N -ef DIR` does not hold right after the open, the path). The fd is
-closed when the delete returns. Where `find` cannot see a mount point (no
-`-printf`: macOS, FreeBSD, busybox) and no rm flag below is proven, the first
-box adds `kfm cannot tell here whether a folder holds a mount point (another
+before the question: `/dev/fd/N` is that folder even after a rename). Where
+`/dev/fd/N` does not name what fd N holds — macOS' `/dev/fd` for a folder,
+FreeBSD without fdescfs: probed once (`JFD`) — the folder's physical path at
+that moment is kept with the fd instead (`cd -P`, no fork), and every later
+check compares a path's physical path with it: a path swapped for a link to
+elsewhere is refused; a folder replaced by another real one at the same
+physical path is not (a known limit there). The fd is closed when the delete
+returns. Where kfm has no way to read devices (`find` without `-printf` —
+macOS, FreeBSD, busybox — and no `stat` that reads one), the first box adds `kfm cannot tell here whether a folder holds a mount point (another
 file system): what is on it would be deleted too.` (the box grows to show its
 text whole, up to the desktop's height).
 
@@ -372,12 +376,23 @@ text whole, up to the desktop's height).
    Esc on the mount question too.
 2. **The pre-scan** (`jobScan` with the items' folder as TOP: entry counts
    for the progress; `JX` 1 a mount point below an item — an entry on
-   another device —, 2 the item itself on another device than its folder).
+   another device —, 2 the item itself on another device than its folder,
+   `''` not known). The devices come from `find -printf %D`, else per item
+   from `find -P ITEM -exec stat -c|-f %d {} +` (GNU's or BSD's `stat`,
+   probed with the flags), else from nothing. Not trusted, so `''`: every
+   item when the TOP batch failed, every item of a batch whose item records
+   are not one each (an item gone meanwhile shifts the rest). A scan
+   cancelled: nothing run, every item not refused listed `not deleted
+   (cancelled)` (the box says `Deleted 0 of N`).
 3. **The mount question**, for every item `JX` marks, whatever rm flag
-   there is (an rm may take the flag and ignore it: uutils): `Folder NAME
-   holds a mount point (another file system): what is on it may be deleted
-   too. Delete it?` (`is a mount point` for `JX` 2), No the default. No skips
-   it (not listed, not counted), Esc ends the delete (nothing deleted), Yes
+   there is (an rm may take the flag and ignore it: uutils; BSD's `-x` does
+   not stop at an operand that is itself a mount point): `Folder NAME holds
+   a mount point (another file system): what is on it may be deleted too.
+   Delete it?` (`is a mount point` for `JX` 2; for `JX` `''` and a real
+   folder of kind `d`: `kfm cannot tell whether folder NAME is or holds a
+   mount point …`), No the default. No skips it (not listed, not counted),
+   Esc ends the delete (nothing deleted; the rest listed `not deleted
+   (cancelled)`), Yes
    holds that folder open: the answer is good for that very folder only
    (`-ef`), during this delete and its Retry in the error box; once the
    delete returns, the fds are closed and a later Retry asks again. Then
@@ -389,19 +404,30 @@ text whole, up to the desktop's height).
    for `--one-file-system` (GNU), then `-x` (BSD): the first that returns 0,
    writes nothing and removes S is used; none (busybox): `-`. Then GNU's
    `--preserve-root=all` (an operand that is itself a mount point is
-   refused) the same way. A probe that cannot run (no folder could be made)
-   leaves the flag unproven (`?`) for the session: no flag, not probed
-   again. Not detected (a known limit): a bind mount of the same file system
+   refused) the same way; and, where `find` has no `-printf`, `stat -c %d`
+   then `stat -f %d` on that folder (one line of digits: the device reader).
+   The folder is removed at the end whatever the probe found (`rm -rf`, else
+   `find -depth -delete`; one made but not held: `rmdir`). A probe that
+   cannot run (no folder could be made or held) leaves the flag unproven
+   (`?`): no flag; the next F8 probes again. Not detected (a known limit): a bind mount of the same file system
    (the same device).
-4. **The batches**: `rm -rf [FLAG] [--preserve-root=all] -- ./NAME…`
-   (`jobSplit`: at most 200 items and 64 KiB a batch; weights the scanned
-   entries), each run in the held folder (`jobAdd -c`: `cd -P` to the
-   folder's path, then `-ef` the held fd, else the batch is not run, status
-   125 — the folder's path renamed and replaced, or made a link, between
-   batches deletes nothing elsewhere). On the Windows runtimes `./NAME`
-   resolves through the working folder's path, so there each batch holds its
-   real folders and regular files open (the folder cannot be renamed while
-   they are), and puts the others first. Where there is no folder reference
+4. **The batches**: `rm -rf [FLAG] [--preserve-root=all] -- ./NAME…`, and
+   `rmdir -- ./NAME…` for the `e` items (empty at the question: one filled
+   since is left, not taken with what was written into it) (`jobSplit`: at
+   most 200 items and 64 KiB a batch; weights the scanned entries), each run
+   in the held folder (`jobAdd -c`: `cd -P` to the folder's path, then `-ef`
+   the held fd — or the kept physical path —, else the batch is not run,
+   status 125 — the folder's path renamed and replaced, or made a link,
+   between batches deletes nothing elsewhere). On the Windows runtimes
+   `./NAME` resolves through the working folder's path, so there each batch
+   holds its operands open (real folders, regular files: the folder cannot
+   be renamed while they are) and is checked again after the holds; an
+   operand that cannot be held (a link, no read right) runs in a batch of its
+   own, checked right before it (in a batch of more than one it is not run:
+   `kfm: cannot hold './NAME' open: not run`). **A known limit** there: the
+   time between that last check and the unlink of such an operand (or of a
+   batch's last held one) — a rename of the folder in that window still
+   sends it through the new path. Where there is no folder reference
    (REF `''`) or it cannot be held, the paths as they are. The box
    `Deleting…` and `n of N`. Cancel (Esc, Ctrl+C, [Cancel]) kills the running
    rm: what it deleted is gone, the rest stays and is listed `not deleted
@@ -411,9 +437,10 @@ text whole, up to the desktop's height).
    in the error list — `not deleted (cancelled)`, `is a mount point`, `holds a
    mount point` (where the scan saw it), else `not deleted` —, with rm's
    message for display only (FM-N3); if the folder's path is not the held
-   folder any more, a batch whose status is 0 deleted its items and the
-   others' are `not deleted: its folder is no longer the one it was asked
-   in` (125) or `not checked: …`. Then both panels are read again (the focus
+   folder any more, no status counts as a delete: every item is listed —
+   `not deleted: its folder is no longer the one it was asked in` where its
+   batch was refused (125), else `not checked: its folder moved during the
+   delete`. Then both panels are read again (the focus
    on the same name, else on the row it had: the neighbour), and the error
    box `Deleted N of TOTAL; F failed` with [Retry failed], which runs the
    delete again over the failed items — every check again, with their kinds
@@ -618,10 +645,10 @@ returns (none exits).
 | `fv.fm.jobNew [-s] TITLE` | a job; TITLE the dialog's title; `-s`: a failing tool's batch stops the job | 1 one is open |
 | `fv.fm.jobStage T` | the staging folder `T/.kfm-job-PID-K` (plain `mkdir`, on T's file system), the watchdog started; `REPLY` its path | 1: `REPLY` busy, notdir, mkdir or the jail's word |
 | `fv.fm.jobFolds` | does T fold case (the staging name case-swapped, `-e` and `-ef`): the fold probe of stage 19 | 0 yes, 1 no, 2 no staging folder |
-| `fv.fm.jobScan ITEMS [TOP]` | the pre-scan of the absolute paths in the array ITEMS: scan batches of `find -P`, run at once in the box (`Scanning…`, the count; cancel works); per item `JE` entries, `JZ` bytes and `JX` where `find -printf` works (`''` without): 1 a mount point inside (an entry on another device), 2 the item itself on another device than TOP (an absolute folder, the items' own: one more batch, `find -P TOP -maxdepth 0`, first); `JR[ents]` | 0 (`REPLY` find's status), 1 cancelled, 2 a path that is not absolute, 3 no open job or batches waiting |
+| `fv.fm.jobScan ITEMS [TOP]` | the pre-scan of the absolute paths in the array ITEMS: scan batches of `find -P`, run at once in the box (`Scanning…`, the count; cancel works); per item `JE` entries, `JZ` bytes and `JX` where devices can be read — `find -printf`, else a `stat` per item batch (`find -P ITEM -exec stat -c|-f %d {} +`, `JSD`) — (`''` without, or not trusted: a failed TOP batch, a batch whose item records are not one each): 1 a mount point inside (an entry on another device), 2 the item itself on another device than TOP (an absolute folder, the items' own: one more batch, `find -P TOP -maxdepth 0` or `stat … -- TOP`, first); `JR[ents]` | 0 (`REPLY` find's status), 1 cancelled, 2 a path that is not absolute, 3 no open job or batches waiting |
 | `fv.fm.jobSplit ITEMS [N [B]]` | `JSP` = each batch's first index, then the count: at most N items (200) and B bytes (65536, C-locale bytes + 1 each); an item is never split | 0 |
 | `fv.fm.jobBatches [-s] PRE POST ITEMS` | a batch per split: the words of PRE, the items, the words of POST (arrays by name); weight the item count, `-s` the scan's entries | 2 (jobAdd's) |
-| `fv.fm.jobAdd [-w W] [-c DIR FD] [--] TOOL ARG…` | one batch; `-c`: run in DIR, which must be `-ef /dev/fd/FD` after `cd -P` (else status 125, nothing run; on the Windows runtimes its `./NAME` operands that are real folders or regular files held open) | 2 bad: TOOL empty, `-…`, `…=…`; no open job |
+| `fv.fm.jobAdd [-w W] [-c DIR FD] [--] TOOL ARG…` | one batch; `-c`: run in DIR, which must be `-ef /dev/fd/FD` after `cd -P` (or, where `fv.fm._hold` kept its physical path, be that path; else status 125, nothing run; on the Windows runtimes its `./NAME` operands that are real folders or regular files held open, in a batch of more than one those that cannot be held not run, and the check made again) | 2 bad: TOOL empty, `-…`, `…=…`; no open job |
 | `fv.fm.jobRun` | the batches not run yet | 0 all ran (`REPLY` the failed ones), 1 cancelled, 2 stopped (`-s`), 3 no open job |
 | `fv.fm.jobEnd` | the staging folder removed, the watchdog stopped | 1 the folder is still there (`REPLY` kept / refused / stuck) |
 
@@ -717,7 +744,8 @@ it is written; a tool with a lot of `-v` output waits on its pipe.
 
 How the stages call it: delete (17, `fv.fm.delItems`) `jobNew Delete;
 jobScan items DIR/.` (1: cancelled), `jobSplit items; jobAdd -w W -c DIR FD -- rm -rf
-[--one-file-system | -x] [--preserve-root=all] -- ./NAME…` per batch, `jobRun; jobEnd`; copy (18) `jobNew Copy; jobStage T` (`REPLY` = S), `jobScan;
+[--one-file-system | -x] [--preserve-root=all] -- ./NAME…` (`rmdir -- ./NAME…` for
+empty folders; on the Windows runtimes one batch an operand that cannot be held) per batch, `jobRun; jobEnd`; copy (18) `jobNew Copy; jobStage T` (`REPLY` = S), `jobScan;
 jobBatches -s (cp -R -P -p -v --) (S/) items; jobRun` (1: cancelled, the
 staging folder is gone), then the finish as more batches of the same job
 (`jobAdd -- mv -n -- … T/; jobRun`), `jobEnd`; conflicts (19) ask `jobFolds`

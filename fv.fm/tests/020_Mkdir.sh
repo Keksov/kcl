@@ -80,14 +80,14 @@ fv.fm.delItems() {
     local t_i
     printf '%s\0' "$2" >> "$TMP/del.log"
     for t_i in "${!t_di[@]}"; do printf '%s\0%s\0' "${t_di[t_i]}" "${t_dk[t_i]-}" >> "$TMP/del.log"; done
-    if [[ $2 == /dev/fd/* && $2 -ef ${t_di[0]%/*} ]]; then printf '%s\0' held >> "$TMP/del.log"; fi
+    if [[ $2 == /dev/fd/* ]] && fv.fm._heldp "${t_di[0]%/*}" "$2"; then printf '%s\0' held >> "$TMP/del.log"; fi
 }
 MSG=() ASK=() N0=() N1=() DEL=()
 # ui KEY... — a run on DIRS (F10 added): DUMP (the state at the F12 key),
 # N0 / N1 the names of the two panels then, MSG the text of every message
 # box, ASK the questions: TITLE TEXT RC, RC 0 Yes, 1 No, 2 Esc; DEL the
-# engine's call (REF PATH KIND …, then `held` when REF is /dev/fd/N -ef
-# the first path's folder)
+# engine's call (REF PATH KIND …, then `held` when REF is /dev/fd/N and holds
+# the first path's folder: fv.fm._heldp — -ef, or on macOS its physical path)
 ui() {
     rm -f -- "$TMP"/d.1 "$TMP"/n0.bin "$TMP"/n1.bin "$TMP"/msg.log "$TMP"/ask.log "$TMP"/del.log
     go "$@"
