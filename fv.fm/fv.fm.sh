@@ -21,7 +21,8 @@ kk.unit fv.fm || return $__kk_unit_rc
 # cmFmUserMenu cmFmView cmFmEdit cmFmCopy cmFmRenMov cmFmMkdir cmFmDelete
 # cmMenu (cmFmView and cmFmEdit are handled since stage 12: fv.fm._open; so is
 # Shift+F4, a key-only binding of cmFmNew, and cmFmMkdir and cmFmDelete since
-# stage 14: fv.fm._mkdir, fv.fm._delete; the rest nothing handles yet); F10
+# stage 14: fv.fm._mkdir, fv.fm._delete — which deletes since stage 17; the
+# rest nothing handles yet); F10
 # and Alt+X post cmQuit).
 #
 # The panels (X9): the left one shows DIR1 (default $PWD), the right one
@@ -85,7 +86,7 @@ kk.unit fv.fm || return $__kk_unit_rc
 # job's own mkdir made, the pre-scan (batches of find), the TFmProgress box
 # polled from TFmApp's Idle / GetEvent (display only), cancel (Esc, Ctrl+C,
 # [Cancel]: the tool's tree killed, the staging folder removed) and a
-# watchdog per job for kfm's own end. No key reaches it yet.
+# watchdog per job for kfm's own end. F8 reaches it since stage 17.
 #
 # Verify and errors (stage 16, "verify and errors" below): a tree's manifest
 # (jobManifest — find -printf or find + stat run as the runner's batches,
@@ -93,7 +94,16 @@ kk.unit fv.fm || return $__kk_unit_rc
 # the compare of a source's and a copy's manifests (mfCompare: a verdict
 # per item, the verified files and folders a move may remove), the error
 # list (errNew / errAdd / errEnd) and its TFmErrors box ([Retry failed]
-# through a hook, errRetry). No key reaches it yet.
+# through a hook, errRetry). F8's delete uses the error list (stage 17).
+#
+# Delete (stage 17, "delete" below): F8, after its questions, runs
+# fv.fm.delItems over the confirmed entries' paths — each re-checked at the
+# job's start (its folder still the one the question was asked in, the jail,
+# never `.` / `..` / a root / a folder holding the panel, the kind the
+# question saw), the pre-scan, batches of `rm -rf [--one-file-system | -x]
+# -- ITEMS…` (the flag probed once a session; without one a mount point
+# inside is asked about), every item still there afterwards in the error
+# list (Retry: the same answers), both panels read again.
 #
 # Conventions (as the other fv units): locals `__fvm_*`, globals `__FV_FM_*`,
 # the panels' arrays `__FMFV_<N>_*` (fv.views refuses List names that start
@@ -103,7 +113,8 @@ kk.unit fv.fm || return $__kk_unit_rc
 # `stat` (tdirectory's) and a size / mtime sort of more than SZT entries or
 # of keys that are not all plain integers (one `sort -z`: fv.fm._sortz),
 # and the writing keys' tools (F7's mkdir; the job runner's, listed there:
-# in a poll only a chained batch's start); set -eu clean; names
+# in a poll only a chained batch's start; F8's rm flag probe, once a session:
+# fv.fm._delRx); set -eu clean; names
 # and options compared with `[ "$a" = "$b" ]` (nocasematch). Friend uses (the
 # same framework): fv.views' __FV_VW_IMPL (the elision table: TFmApp's,
 # TCmdLine's, TFmProgress's and TFmErrors's bodies are registered there,
@@ -232,17 +243,28 @@ __FMFV_1_ord+=() __FMFV_1_dn+=() __FMFV_1_mk+=() __FMFV_1_fsz+=() __FMFV_1_fdt+=
 # VE[k] the last compare's extras (information); __FMFV_err the error
 # dialog's rows; JWP / JWE a last job's watchdog still at work after jobEnd
 # (its pid, the time by which it ends: the next one waits for it); VAC the
-# compare's alias checks at most (20000)
+# compare's alias checks at most (20000). Stage 17 ("delete" below): JRX the
+# rm flag that keeps rm on its file system ('' probe once a session, `-` none,
+# `?` the probe could not run: unproven, not probed again, else
+# `--one-file-system` or `-x`: fv.fm._delRx), JRP `--preserve-root=all` where
+# that rm takes it (else `-`); per batch JCD[b] / JCH[b] the folder it runs in
+# and the fd that folder must be (jobAdd -c, fv.fm._jcd; '' none); DYF the fds
+# a delete holds for its Yes answers (fv.fm._delYdrop); FDP the folder of the
+# fd paths (/dev/fd; a seam); DNOTE the note under F8's question (what a cancel
+# does), DNOX the one added where a mount point cannot be seen
+declare -g __FV_FM_JRX='' __FV_FM_JRP='' __FV_FM_FDP=/dev/fd \
+    __FV_FM_DNOTE='It cannot be undone. A cancel stops it: what is deleted by then is gone, the rest stays.' \
+    __FV_FM_DNOX='kfm cannot tell here whether a folder holds a mount point (another file system): what is on it would be deleted too.'
 declare -gA __FV_FM_JR=([st]=idle [dlg]='') __FV_FM_EPX=() __FV_FM_EX=()
 declare -ga __FV_FM_JA __FV_FM_JO __FV_FM_JN __FV_FM_JW __FV_FM_JQ __FV_FM_JRC __FV_FM_JST __FV_FM_JEN __FV_FM_JL __FV_FM_JLB \
     __FV_FM_JE __FV_FM_JZ __FV_FM_JX __FV_FM_JSP __FV_FM_JI __FV_FM_JIP __FV_FM_JOF __FV_FM_VR __FV_FM_VE __FV_FM_VF __FV_FM_VD \
-    __FV_FM_EP __FV_FM_EM __FV_FM_ET __FV_FM_EH __FV_FM_ERI __FMFV_err
+    __FV_FM_EP __FV_FM_EM __FV_FM_ET __FV_FM_EH __FV_FM_ERI __FMFV_err __FV_FM_JCD __FV_FM_JCH __FV_FM_DYF
 declare -g __FV_FM_JK=0 __FV_FM_JSB='' __FV_FM_JPF='' __FV_FM_JMN=200 __FV_FM_JMB=65536 __FV_FM_JLMAX=1000 __FV_FM_JTICK='' __FV_FM_JPS='' \
     __FV_FM_JPV='' __FV_FM_JSF='' __FV_FM_EIN=0 __FV_FM_EXN=0 __FV_FM_EXL='' __FV_FM_JWP='' __FV_FM_JWE=0 __FV_FM_VAC=20000
 __FV_FM_JA+=() __FV_FM_JO+=() __FV_FM_JN+=() __FV_FM_JW+=() __FV_FM_JQ+=() __FV_FM_JRC+=() __FV_FM_JST+=() __FV_FM_JEN+=()
 __FV_FM_JL+=() __FV_FM_JLB+=() __FV_FM_JE+=() __FV_FM_JZ+=() __FV_FM_JX+=() __FV_FM_JSP+=() __FV_FM_JI+=() __FV_FM_JIP+=()
 __FV_FM_JOF+=() __FV_FM_VR+=() __FV_FM_VF+=() __FV_FM_VD+=() __FV_FM_EP+=() __FV_FM_EM+=() __FV_FM_ET+=() __FV_FM_EH+=()
-__FV_FM_ERI+=() __FV_FM_VE+=() __FMFV_err+=()
+__FV_FM_ERI+=() __FV_FM_VE+=() __FMFV_err+=() __FV_FM_JCD+=() __FV_FM_JCH+=() __FV_FM_DYF+=()
 
 # ---- the classes ------------------------------------------------------------------
 # TFmApp : TApplication — kfm's application (§4.2). InitStatusLine: the key
@@ -2518,8 +2540,8 @@ fv.fm._open() {
 # lies in this panel's folder (`a` for `a/b/c`), else the panel stays as it
 # was. A folder that exists is an error box (MC's: Cannot create directory …
 # File exists), not a focus change. F8 (cmFmDelete): fv.fm._targets, then
-# fv.fm._confirm; the delete itself comes with stage 17 (job runner): on Yes
-# kfm says so and deletes nothing
+# fv.fm._confirm, then (stage 17) the engine fv.fm.delItems ("delete"
+# below): fv.fm._delete
 
 # fv.fm._nm TEXT W — REPLY = TEXT safe to show in a box: fv.fm._cut's
 # clusters (a control character, an invalid sequence, a format character each
@@ -2655,27 +2677,34 @@ fv.fm._full() {
     return "$__fvm_r"
 }
 
-# fv.fm._ask TITLE TEXT — a Yes / No box for a question that destroys, over
-# the middle of the desktop (64 wide, 9 high, the whole desktop where it is
-# narrower: fv.fm._msg's frame), TEXT shown as it is (a caller passes names
-# through fv.fm._nm). No is the default and has the focus: Enter is No (a
+# fv.fm._ask TITLE TEXT [NOTE] — a Yes / No box for a question that destroys, over
+# the middle of the desktop (64 wide, the whole desktop where it is
+# narrower: fv.fm._msg's frame; 9 high, higher when the text wraps to more
+# than 4 rows: fv.fm._rows, at most the desktop), TEXT shown as it is (a
+# caller passes names through fv.fm._nm), NOTE (stage 17: what a cancel
+# does) on the lines after it. No is the default and has the focus: Enter is No (a
 # permanent delete, Q10, is not one key away; MC's own default is not
 # checked). Y and N answer; Esc, and the end of the keys, are
 # a third answer. rc 0 Yes, 1 No, 2 Esc or no box
 fv.fm._ask() {
     local -n __fvm_g=${FV_DESKTOP-}_data
-    local __fvm_w=${__fvm_g[SizeX]:-0} __fvm_x __fvm_y=$(( (${__fvm_g[SizeY]:-0} - 9) / 2 )) __fvm_d __fvm_r=2
+    local __fvm_w=${__fvm_g[SizeX]:-0} __fvm_x __fvm_y __fvm_h=9 __fvm_d __fvm_r=2 __fvm_t
     if (( __fvm_w > 64 )); then __fvm_w=64; fi
-    __fvm_x=$(( (${__fvm_g[SizeX]:-0} - __fvm_w) / 2 ))
+    __fvm_t=$2
+    if [[ -n ${3-} ]]; then __fvm_t+=$'\n'$3; fi
+    fv.fm._rows "$__fvm_t" "$(( __fvm_w - 5 ))"
+    if (( REPLY > 4 )); then __fvm_h=$(( REPLY + 5 )); fi
+    if (( __fvm_h > ${__fvm_g[SizeY]:-0} && ${__fvm_g[SizeY]:-0} >= 9 )); then __fvm_h=${__fvm_g[SizeY]}; fi
+    __fvm_x=$(( (${__fvm_g[SizeX]:-0} - __fvm_w) / 2 )) __fvm_y=$(( (${__fvm_g[SizeY]:-0} - __fvm_h) / 2 ))
     if (( __fvm_y < 0 )); then __fvm_y=0; fi
-    fv.views._newReserved "$FV_DESKTOP" fmask TDialog "$__fvm_x" "$__fvm_y" "$(( __fvm_x + __fvm_w ))" "$(( __fvm_y + 9 ))" "$1" || return 2
+    fv.views._newReserved "$FV_DESKTOP" fmask TDialog "$__fvm_x" "$__fvm_y" "$(( __fvm_x + __fvm_w ))" "$(( __fvm_y + __fvm_h ))" "$1" || return 2
     __fvm_d=$RESULT
-    fv.views._newReserved "$__fvm_d" text TStaticText 3 2 "$(( __fvm_w - 2 ))" 6 "$2" || :
+    fv.views._newReserved "$__fvm_d" text TStaticText 3 2 "$(( __fvm_w - 2 ))" "$(( __fvm_h - 3 ))" "$__fvm_t" || :
     fv.views.insert "$__fvm_d" "$RESULT" || :
     __fvm_x=$(( (__fvm_w - 22) / 2 ))
-    fv.views._newReserved "$__fvm_d" yes TButton "$__fvm_x" 6 "$(( __fvm_x + 10 ))" 8 '~Y~es' cmYes 0 || :
+    fv.views._newReserved "$__fvm_d" yes TButton "$__fvm_x" "$(( __fvm_h - 3 ))" "$(( __fvm_x + 10 ))" "$(( __fvm_h - 1 ))" '~Y~es' cmYes 0 || :
     fv.views.insert "$__fvm_d" "$RESULT" || :
-    fv.views._newReserved "$__fvm_d" no TButton "$(( __fvm_x + 12 ))" 6 "$(( __fvm_x + 22 ))" 8 '~N~o' cmNo "$FV_BF_DEFAULT" || :
+    fv.views._newReserved "$__fvm_d" no TButton "$(( __fvm_x + 12 ))" "$(( __fvm_h - 3 ))" "$(( __fvm_x + 22 ))" "$(( __fvm_h - 1 ))" '~N~o' cmNo "$FV_BF_DEFAULT" || :
     fv.views.insert "$__fvm_d" "$RESULT" || :
     fv.views.selectNext "$__fvm_d" 0 || :
     fv.views.selectNext "$__fvm_d" 0 || :
@@ -2685,23 +2714,53 @@ fv.fm._ask() {
     return "$__fvm_r"
 }
 
-# fv.fm._confirm N ARR — F8's questions over ARR (fv.fm._targets' list of
-# panel N; no engine yet, stage 17 calls this). 1. one target: `Delete NAME?`
-# (the name through fv.fm._nm); several: counts, `Delete 3 files and 2
-# folders?` (a real folder is a folder; a link, a file or anything else is a
-# file: a link to a folder is removed as a link) — a Yes / No box (fv.fm._ask,
-# No the default). 2. (X10, MC) for each target that is a non-empty real
+# fv.fm._rows TEXT W — REPLY = the rows TEXT takes word-wrapped at W cells
+# (TStaticText's wrap, estimated: a character a cell, a break at the last
+# blank — which starts the next row — else inside the word; LF ends a row).
+# No fork
+fv.fm._rows() {
+    local __fvm_s=$1 __fvm_p __fvm_c __fvm_n=0 __fvm_w=$2 IFS=" "
+    local -a __fvm_a=()
+    if (( __fvm_w < 1 )); then __fvm_w=1; fi
+    while :; do
+        __fvm_p=${__fvm_s%%$'\n'*} __fvm_c=0
+        read -r -a __fvm_a <<< "$__fvm_p" || :
+        __fvm_n=$(( __fvm_n + 1 ))
+        for __fvm_p in ${__fvm_a[@]+"${__fvm_a[@]}"}; do
+            if (( __fvm_c && __fvm_c + 1 + ${#__fvm_p} >= __fvm_w )); then __fvm_n=$(( __fvm_n + 1 )) __fvm_c=0; fi
+            if (( __fvm_c )); then __fvm_c=$(( __fvm_c + 1 )); fi
+            __fvm_c=$(( __fvm_c + ${#__fvm_p} ))
+            while (( __fvm_c >= __fvm_w )); do __fvm_n=$(( __fvm_n + 1 )) __fvm_c=$(( __fvm_c - __fvm_w + 1 )); done
+        done
+        [[ $__fvm_s == *$'\n'* ]] || break
+        __fvm_s=${__fvm_s#*$'\n'}
+    done
+    REPLY=$__fvm_n
+}
+
+# fv.fm._confirm N ARR [NOTE [KINDS]] — F8's questions over ARR (fv.fm._targets' list of
+# panel N; fv.fm._delete asks them before the engine). 1. one target:
+# `Delete NAME?` (the name through fv.fm._nm); several: counts, `Delete 3
+# files and 2 folders?` (a real folder is a folder; a link, a file or
+# anything else is a file: a link to a folder is removed as a link) — a Yes
+# / No box (fv.fm._ask, No the default), NOTE under it (default DNOTE: it
+# cannot be undone, and what a cancel does, §6.7: what is deleted by then is
+# gone, the rest stays). 2. (X10, MC) for each target that is a non-empty real
 # folder (fv.fm._full: a link is never one) another box, `Folder NAME is not
 # empty. Delete it with everything in it?`: Yes keeps it in the list, No
 # takes it out of ARR (that folder is skipped, the others go on), Esc ends
 # the whole question. rc 0: ARR is what to delete (at least one entry), REPLY
 # = the folders skipped; rc 1: nothing to delete — No or Esc on the first
 # box, Esc on a second, or every target skipped. Nothing is deleted here and
-# ARR holds indexes only (as fv.fm._targets)
+# ARR holds indexes only (as fv.fm._targets). KINDS (an array by name) gets,
+# aligned with ARR, what the question saw of each (fv.fm.delItems' KINDS): d a
+# folder the X10 question was asked about, e a folder it was not (empty), l
+# a link, f anything else — the panel's kind, never re-read here
 fv.fm._confirm() {
     local -n __fvm_cl=$2 __fvm_nm=__FMFV_${1}_name __fvm_kd=__FMFV_${1}_kind
     local __fvm_e __fvm_f=0 __fvm_d=0 __fvm_t __fvm_a __fvm_s=0
     local -a __fvm_k=()
+    local -a __fvm_q=()
     REPLY=0
     for __fvm_e in ${__fvm_cl[@]+"${__fvm_cl[@]}"}; do
         if [ "${__fvm_kd[__fvm_e]-}" = d ]; then __fvm_d=$(( __fvm_d + 1 )); else __fvm_f=$(( __fvm_f + 1 )); fi
@@ -2719,7 +2778,7 @@ fv.fm._confirm() {
         fi
         __fvm_t="Delete $__fvm_t?"
     fi
-    fv.fm._ask Delete "$__fvm_t" || return 1
+    fv.fm._ask Delete "$__fvm_t" "${3-$__FV_FM_DNOTE}" || return 1
     for __fvm_e in "${__fvm_cl[@]}"; do
         if fv.fm._full "$1" "$__fvm_e"; then
             fv.fm._nm "${__fvm_nm[__fvm_e]}" 40
@@ -2727,29 +2786,64 @@ fv.fm._confirm() {
             fv.fm._ask Delete "Folder $REPLY is not empty. Delete it with everything in it?" || __fvm_a=$?
             if (( __fvm_a == 2 )); then REPLY=0; return 1; fi
             if (( __fvm_a )); then __fvm_s=$(( __fvm_s + 1 )); continue; fi
-        fi
+            __fvm_q+=(d)
+        elif [ "${__fvm_kd[__fvm_e]-}" = d ]; then __fvm_q+=(e)
+        elif [ "${__fvm_kd[__fvm_e]-}" = l ]; then __fvm_q+=(l)
+        else __fvm_q+=(f); fi
         __fvm_k+=("$__fvm_e")
     done
     __fvm_cl=(${__fvm_k[@]+"${__fvm_k[@]}"})
     REPLY=$__fvm_s
+    if [[ -n ${4-} ]]; then local -n __fvm_ko=$4; __fvm_ko=(${__fvm_q[@]+"${__fvm_q[@]}"}); fi
     (( ${#__fvm_cl[@]} ))
 }
 
-# fv.fm._delete — F8 in the active panel: fv.fm._targets, then
-# fv.fm._confirm; on Yes a message box that delete is not built yet (stage
-# 17) and nothing is deleted. No target (`..`): nothing, silently; targets
-# that S7 keeps and none other: a message box saying so
+# fv.fm._delete — F8 in the active panel (stage 17): fv.fm._targets, then
+# fv.fm._confirm, then the engine, fv.fm.delItems (the job, the error list,
+# both panels read again), over the confirmed entries as paths (fv.fm._epath:
+# the panel's folder joined with each name, never a trailing `/`), each
+# with the kind the question saw — the panel's, and for a folder whether
+# the X10 question was asked (fv.fm._confirm's KINDS) —: an entry that is
+# something else by then is refused (critic M2: a stale panel never skips
+# the X10 question). Before the question the panel's folder is held open
+# (fv.fm._hold, no fork) and its FDP/FD is the engine's reference (-ef: a
+# folder renamed or replaced by another of the same path while the box waits
+# is not the reference; the batches run in it); where that cannot be (no
+# read right; a runtime whose /dev/fd/FD is not the folder just opened) the
+# reference is the path, a weaker check. The fd is closed when the engine
+# returns (its Retry runs inside, before that), and a Retry hook naming it
+# is dropped (critic L5). Where find cannot see a mount point (JPF 0) and
+# no proven rm flag guards it (JRX `-` or `?`), the first question says so
+# (DNOX). No target (`..`): nothing, silently; targets that S7 keeps and
+# none other: a message box saying so
 fv.fm._delete() {
-    local __fvm_an
-    local -a __fvm_tg=()
+    local __fvm_an __fvm_d __fvm_e __fvm_f='' __fvm_ref __fvm_n=$__FV_FM_DNOTE
+    local -a __fvm_tg=() fmdl_kk=() fmdl_it=() fmdl_kd=()
     fv.fm._act
     if [[ -z $__fvm_an ]]; then return 0; fi
     if ! fv.fm._targets "$__fvm_an" __fvm_tg; then
         if (( REPLY )); then fv.fm._msg '%s' 'Cannot delete: a folder that holds this panel, or a root'; fi
         return 0
     fi
-    fv.fm._confirm "$__fvm_an" __fvm_tg || return 0
-    fv.fm._msg '%s' 'Delete is not built yet: nothing was deleted'
+    __fvm_d=${__FV_FM_D[$__fvm_an]} __fvm_ref=${__FV_FM_D[$__fvm_an]}
+    fv.fm._hold "$__fvm_d"
+    __fvm_f=$REPLY
+    if [[ -n $__fvm_f ]]; then __fvm_ref=$__FV_FM_FDP/$__fvm_f; fi
+    fv.fm._jpf
+    fv.fm._delRx || :
+    if (( ! __FV_FM_JPF )) && [[ $__FV_FM_JRX == [-?] ]]; then __fvm_n+=$'\n'$__FV_FM_DNOX; fi
+    if fv.fm._confirm "$__fvm_an" __fvm_tg "$__fvm_n" fmdl_kk; then
+        for __fvm_e in "${!__fvm_tg[@]}"; do
+            fv.fm._epath "$__fvm_an" "${__fvm_tg[__fvm_e]}" || continue
+            fmdl_it+=("$REPLY") fmdl_kd+=("${fmdl_kk[__fvm_e]-}")
+        done
+        fv.fm.delItems fmdl_it "$__fvm_ref" fmdl_kd || :
+    fi
+    if [[ -n $__fvm_f ]]; then
+        exec {__fvm_f}<&-
+        if [ "${__FV_FM_EH[0]-}" = fv.fm._delRetry ] && [ "${__FV_FM_EH[1]-}" = "$__fvm_ref" ]; then __FV_FM_EH=(); fi
+    fi
+    return 0
 }
 
 # ---- the job runner (stage 15, PLAN §6.2 S4 S5 S9-S12, §6.3, Q3) -----------------------
@@ -2828,12 +2922,13 @@ fv.fm._delete() {
 # and kfm's pid;
 # mark the job's tag, `__KFM_JOB=mark` in its tools' environment (see
 # fv.fm._jsw);
-# stage, T; dlg, t0-t2, s0-s2 the dialog, its rows and their texts.
+# stage, T; dlg, t0-t2, s0-s2 the dialog, its rows and their texts; say
+# the item row of a tool's batch until a progress line comes (stage 17).
 #
-# How the stages call it: delete (17): jobNew Delete; jobScan items (rc 1:
-# cancelled; the JX mount check); jobBatches -s pre=(rm -rf
-# --one-file-system --) post=() items; jobRun; the `-e` check per item;
-# jobEnd. Copy (18): jobNew Copy; jobStage T (REPLY = S); jobScan; jobBatches
+# How the stages call it: delete (17, fv.fm.delItems): jobNew Delete;
+# jobScan items (rc 1: cancelled; the JX mount check); jobSplit + jobAdd -w
+# (rm -rf [--one-file-system | -x] -- items…); jobRun; the `-e` check per
+# item; jobEnd. Copy (18): jobNew Copy; jobStage T (REPLY = S); jobScan; jobBatches
 # -s pre=(cp -R -P -p -v --) post=("S/") items; jobRun (rc 1: cancelled,
 # staging gone: done); the finish as more batches of the same job (jobAdd --
 # mv -n -- staged… T/; jobRun); jobEnd. Conflicts (19) ask jobFolds after
@@ -2846,26 +2941,34 @@ fv.fm.jobNew() {
     if ! [ "${__FV_FM_JR[st]:-idle}" = idle ]; then return 1; fi
     __FV_FM_JR=([st]=new [title]=${1-} [stop]=$__fvm_s [b]=0 [q]=0 [n]=0 [tw]=0 [dw]=0 [ents]='' [sj]=-1 [sd]='' [polls]=0
         [epolls]=0 [last]=0 [more]=0 [fail]=0 [lost]=0 [buf]='' [cur]='' [pcur]='' [pid]='' [fd]='' [tool]='' [stuck]=''
-        [wpid]='' [wfd]='' [own]='' [stage]='' [T]='' [dlg]='' [s0]='' [s1]='' [s2]='' [m0]=0 [wk]='' [wn]=0 [wm]=0 [mfd]=''
+        [wpid]='' [wfd]='' [own]='' [stage]='' [T]='' [dlg]='' [s0]='' [s1]='' [s2]='' [m0]=0 [wk]='' [wn]=0 [wm]=0 [mfd]='' [say]='' [td]=''
         [mark]=$BASHPID-${EPOCHREALTIME//[!0123456789]/}-${SRANDOM:-$RANDOM}$RANDOM$RANDOM)
     __FV_FM_JA=() __FV_FM_JO=() __FV_FM_JN=() __FV_FM_JW=() __FV_FM_JQ=() __FV_FM_JRC=() __FV_FM_JST=() __FV_FM_JEN=()
     __FV_FM_JL=() __FV_FM_JLB=() __FV_FM_JE=() __FV_FM_JZ=() __FV_FM_JX=() __FV_FM_JI=() __FV_FM_JIP=() __FV_FM_JOF=()
-    __FV_FM_EX=() __FV_FM_EXN=0 __FV_FM_EXL=''
+    __FV_FM_EX=() __FV_FM_EXN=0 __FV_FM_EXL='' __FV_FM_JCD=() __FV_FM_JCH=()
 }
 
 # fv.fm._jopen — rc 0: a job is open and not running (st new, done, stop)
 fv.fm._jopen() { [[ ${__FV_FM_JR[st]:-idle} == new || ${__FV_FM_JR[st]} == done || ${__FV_FM_JR[st]} == stop ]]; }
 
-# fv.fm.jobAdd [-w W] [--] TOOL ARGS… — one batch appended (a job that is
-# new, done or stopped), W its weight in `n of N` (default 1). rc 2: no
-# TOOL, a TOOL with `=` or a leading `-` (env would take it for its own), no
-# open job
+# fv.fm.jobAdd [-w W] [-c DIR FD] [--] TOOL ARGS… — one batch appended (a job
+# that is new, done or stopped), W its weight in `n of N` (default 1); -c:
+# it runs in the folder DIR, which must then be the folder the fd FD holds
+# (fv.fm._jcd: else not run, status 125), its operands relative to it
+# (stage 17). rc 2: no TOOL, a TOOL with `=` or a leading `-` (env would
+# take it for its own), FD not a number, no open job
 fv.fm.jobAdd() {
-    local __fvm_w=1
-    if [ "${1-}" = -w ]; then __fvm_w=$2; shift 2; fi
+    local __fvm_w=1 __fvm_cd='' __fvm_ch=''
+    while :; do
+        if [ "${1-}" = -w ]; then __fvm_w=$2; shift 2
+        elif [ "${1-}" = -c ]; then __fvm_cd=${2-} __fvm_ch=${3-}; shift 3 || return 2
+            if [[ -z $__fvm_cd || -z $__fvm_ch || $__fvm_ch == *[!0123456789]* ]]; then return 2; fi
+        else break; fi
+    done
     if [ "${1-}" = -- ]; then shift; fi
     if [[ -z ${1-} || $1 == -* || $1 == *=* ]] || ! fv.fm._jopen; then return 2; fi
     fv.fm._jadd 0 "$__fvm_w" "$@"
+    if [[ -n $__fvm_cd ]]; then __FV_FM_JCD[${#__FV_FM_JO[@]} - 1]=$__fvm_cd __FV_FM_JCH[${#__FV_FM_JO[@]} - 1]=$__fvm_ch; fi
 }
 # fv.fm._jadd Q W TOOL ARGS… — the batch appended as it is: Q 1 a scan's
 # (its lines are find's records: fv.fm._jrec), W its weight
@@ -2915,7 +3018,7 @@ fv.fm.jobBatches() {
     done
 }
 
-# fv.fm.jobScan ITEMS — the pre-scan (§6.3 step 1, critic L5, M2) of the
+# fv.fm.jobScan ITEMS [TOP] — the pre-scan (§6.3 step 1, critic L5, M2) of the
 # paths of the array ITEMS (by name; indexed 0 … n-1; each absolute, `/…` or
 # `X:/…` on the Windows runtimes: never a find option or operator): the
 # items there (-e or a link: JI their indexes, JIP their paths; each one
@@ -2926,7 +3029,10 @@ fv.fm.jobBatches() {
 # box, cancel). Per item k: JE[k] its entries (itself too; 0: it was not
 # there); with -printf JZ[k] the bytes of its regular files and JX[k] 1
 # when an entry under it lies on another device than the item (a mount
-# point inside: §6.7's warning), else 0; without, both ''. JR[ents] the
+# point inside: §6.7's warning), 2 when the item itself lies on another
+# device than TOP (an absolute folder, the items' own: one more scan batch,
+# `find -P TOP -maxdepth 0`, first; the item is a mount point), else 0;
+# without, both ''. JR[ents] the
 # total. Display only, and loose where it cannot be exact: with -print a
 # name with an LF counts as more entries, and an item whose own name holds
 # one is not seen to start (its entries count for the item before); an
@@ -2940,9 +3046,9 @@ fv.fm.jobScan() {
     local __fvm_k __fvm_j __fvm_r=0 __fvm_b=${__FV_FM_JR[b]-0}
     local -a __fvm_a=(-printf '%d %D %y%s\n') __fvm_c=()
     if ! fv.fm._jopen || (( __FV_FM_JR[b] < ${#__FV_FM_JO[@]} )); then return 3; fi
-    if [[ -z $__FV_FM_JPF ]]; then if find / -maxdepth 0 -printf '' </dev/null >/dev/null 2>&1; then __FV_FM_JPF=1; else __FV_FM_JPF=0; fi; fi
+    fv.fm._jpf
     if (( ! __FV_FM_JPF )); then __fvm_a=(-print); fi
-    __FV_FM_JE=() __FV_FM_JZ=() __FV_FM_JX=() __FV_FM_JI=() __FV_FM_JIP=() __FV_FM_JR[sj]=-1 __FV_FM_JR[sd]='' REPLY=0
+    __FV_FM_JE=() __FV_FM_JZ=() __FV_FM_JX=() __FV_FM_JI=() __FV_FM_JIP=() __FV_FM_JR[sj]=-1 __FV_FM_JR[sd]='' __FV_FM_JR[td]='' REPLY=0
     for (( __fvm_k = 0; __fvm_k < ${#__fvm_ci[@]}; __fvm_k++ )); do
         if ! [[ ${__fvm_ci[__fvm_k]} == /* || ( ( $OSTYPE == cygwin* || $OSTYPE == msys* ) && ${__fvm_ci[__fvm_k]} == [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]:/* ) ]]; then return 2; fi
         __FV_FM_JE[__fvm_k]=0 __FV_FM_JZ[__fvm_k]='' __FV_FM_JX[__fvm_k]=''
@@ -2951,6 +3057,7 @@ fv.fm.jobScan() {
     done
     __FV_FM_JR[ents]=${#__FV_FM_JI[@]}
     if (( ! ${#__FV_FM_JI[@]} )); then return 0; fi
+    if (( __FV_FM_JPF )) && [[ ${2-} == /* || ( ( $OSTYPE == cygwin* || $OSTYPE == msys* ) && ${2-} == [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]:/* ) ]]; then fv.fm._jadd 1 0 find -P "$2" -maxdepth 0 -printf 'T %D\n'; fi
     fv.fm.jobSplit __FV_FM_JIP "${#__FV_FM_JIP[@]}"
     for (( __fvm_j = 0; __fvm_j + 1 < ${#__FV_FM_JSP[@]}; __fvm_j++ )); do
         __fvm_c=(find -P)
@@ -2968,10 +3075,12 @@ fv.fm.jobScan() {
 # depth-0 record (-printf), or the next item's own path (-print), is that
 # item's start (JR[sj] into JI; JR[sd] its device; its entry counted
 # already), any other an entry of the item started last (JE, JR[ents]; JZ,
-# JX: -printf). rc 1: not a record (find's message: fv.fm._jline keeps it)
+# JX: -printf). A record `T DEV` is TOP's device (JR[td]). JX 2 (the
+# item on another device than TOP) stays rc 1: not a record (find's message: fv.fm._jline keeps it)
 fv.fm._jrec() {
     local __fvm_k=${__FV_FM_JR[sj]} __fvm_y='' __fvm_v='' __fvm_z=0 __fvm_re='^([0123456789]+) ([0123456789]+) (.)([0123456789]*)$'
     if (( __FV_FM_JPF )); then
+        if [[ $1 == 'T '* && ${1:2} != *[!0123456789]* && -n ${1:2} ]]; then __FV_FM_JR[td]=${1:2}; return 0; fi
         [[ $1 =~ $__fvm_re ]] || return 1
         __fvm_y=${BASH_REMATCH[2]} __fvm_v=${BASH_REMATCH[3]}${BASH_REMATCH[4]}
         if [ "${BASH_REMATCH[1]}" = 0 ]; then __fvm_k=$(( __fvm_k + 1 )) __fvm_z=1 __FV_FM_JR[sd]=$__fvm_y; fi
@@ -2982,7 +3091,14 @@ fv.fm._jrec() {
     __fvm_k=${__FV_FM_JI[__fvm_k]}
     if (( ! __fvm_z )); then __FV_FM_JE[__fvm_k]=$(( __FV_FM_JE[__fvm_k] + 1 )) __FV_FM_JR[ents]=$(( __FV_FM_JR[ents] + 1 )); fi
     if [[ $__fvm_v == f?* ]]; then __FV_FM_JZ[__fvm_k]=$(( __FV_FM_JZ[__fvm_k] + 10#${__fvm_v:1} )); fi
-    if [[ -n $__fvm_y && $__fvm_y != "${__FV_FM_JR[sd]}" ]]; then __FV_FM_JX[__fvm_k]=1; fi
+    if (( __fvm_z )) && [[ -n $__fvm_y && -n ${__FV_FM_JR[td]} && $__fvm_y != "${__FV_FM_JR[td]}" ]]; then __FV_FM_JX[__fvm_k]=2
+    elif [[ -n $__fvm_y && $__fvm_y != "${__FV_FM_JR[sd]}" ]] && ! [ "${__FV_FM_JX[__fvm_k]}" = 2 ]; then __FV_FM_JX[__fvm_k]=1; fi
+}
+
+# fv.fm._jpf — JPF: whether find takes -printf (one probe `find` a session)
+fv.fm._jpf() {
+    if [[ -n $__FV_FM_JPF ]]; then return 0; fi
+    if find / -maxdepth 0 -printf '' </dev/null >/dev/null 2>&1; then __FV_FM_JPF=1; else __FV_FM_JPF=0; fi
 }
 
 # fv.fm.jobStage T — see above
@@ -3309,10 +3425,12 @@ fv.fm._jwait() {
 # there (`>|`: a noclobber of the caller's does not refuse kfm's own empty
 # file), its stderr still to the pipe; a JOF that is no longer a plain file
 # (a link: S4) is the message `TOOL: no output file` and rc 126; one that
-# cannot be opened (no write right) is status 126 (the tool not run). A work
+# cannot be opened (no write right) is status 126 (the tool not run). A batch
+# of jobAdd -c first goes to its folder (fv.fm._jcd; refused: status 125,
+# the tool not run), the fd it checks against kept open for it. A work
 # batch (JQ 3, stage 16: fv.fm._jwork): JR[wk] its function, nothing forked
 fv.fm._jstart() {
-    local __fvm_b=${__FV_FM_JR[b]} __fvm_k __fvm_o __fvm_f='' __fvm_x
+    local __fvm_b=${__FV_FM_JR[b]} __fvm_k __fvm_o __fvm_f='' __fvm_x __fvm_cd=${__FV_FM_JCD[${__FV_FM_JR[b]}]-} __fvm_ch=${__FV_FM_JCH[${__FV_FM_JR[b]}]-}
     local -a __fvm_a=() __fvm_s=()
     __fvm_o=${__FV_FM_JO[__fvm_b]} __fvm_x=${__FV_FM_JOF[__fvm_b]-}
     for (( __fvm_k = __fvm_o; __fvm_k < __fvm_o + __FV_FM_JN[__fvm_b]; __fvm_k++ )); do __fvm_a+=("${__FV_FM_JA[__fvm_k]}"); done
@@ -3321,10 +3439,39 @@ fv.fm._jstart() {
     if [ "${__FV_FM_JQ[__fvm_b]}" = 3 ]; then __FV_FM_JR[wk]=${__fvm_a[0]}; return 0; fi
     if ! type -P -- "${__fvm_a[0]}" >/dev/null 2>&1; then fv.fm._jline "${__fvm_a[0]}: command not found"; return 127; fi
     if [[ -n $__fvm_x ]] && { [[ -L $__fvm_x ]] || ! [[ -f $__fvm_x ]]; }; then fv.fm._jline "${__FV_FM_JR[tool]}: no output file"; return 126; fi
-    { exec {__fvm_f}< <(fv.video._fdclose; exec 2>&1 </dev/null; if [[ -n $__fvm_x ]]; then exec >|"$__fvm_x" || exit 126; fi; exec env "__KFM_JOB=${__FV_FM_JR[mark]}" LC_ALL=C MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict ${__fvm_s[@]+"${__fvm_s[@]}"} "${__fvm_a[@]}"); } 2>/dev/null || __fvm_f=''
+    { exec {__fvm_f}< <(fv.video._fdclose "$__fvm_ch"; exec 2>&1 </dev/null; if [[ -n $__fvm_cd ]]; then fv.fm._jcd "$__fvm_cd" "$__fvm_ch" __fvm_a || exit 125; fi; if [[ -n $__fvm_x ]]; then exec >|"$__fvm_x" || exit 126; fi; exec env "__KFM_JOB=${__FV_FM_JR[mark]}" LC_ALL=C MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict ${__fvm_s[@]+"${__fvm_s[@]}"} "${__fvm_a[@]}"); } 2>/dev/null || __fvm_f=''
     if [[ -z $__fvm_f ]]; then return 126; fi
     __FV_FM_JR[fd]=$__fvm_f __FV_FM_JR[pid]=$!
     fv.fm._jwd "p $!"
+}
+
+# fv.fm._jcd DIR FD ARGV — in a batch's process (fv.fm._jstart, a batch of
+# jobAdd -c), before its tool: cd -P to DIR, which must be the folder the fd
+# FD holds (`-ef` FDP/FD: a folder renamed and replaced since, even by a
+# link to elsewhere, is refused). The tool's `./NAME` operands are then
+# resolved from that working folder: on Linux, macOS and the BSDs that is
+# the folder itself, whatever becomes of its path. The Windows runtimes
+# resolve a relative path through the working folder's path, so there each
+# `./NAME` operand after `--` (in the array ARGV, by name) that is a real
+# folder or a regular file is held open (`exec {h}<`) — Windows refuses to
+# rename a folder while something inside it is open, so its path stays that
+# folder until the tool has removed the last held operand (fv.fm.delItems
+# puts those last) — and the check is made again. rc 1: refused (one line on
+# stdout, the batch's message; the tool not run)
+fv.fm._jcd() {
+    local -n __fvm_ca=$3
+    local __fvm_o=0 __fvm_h __fvm_p
+    if { cd -P -- "$1" && [[ . -ef $__FV_FM_FDP/$2 ]]; } 2>/dev/null; then
+        if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then
+            for __fvm_p in "${__fvm_ca[@]}"; do
+                if (( __fvm_o )) && [[ $__fvm_p == ./* && ! -L $__fvm_p ]] && [[ -d $__fvm_p || -f $__fvm_p ]]; then { exec {__fvm_h}<"$__fvm_p"; } 2>/dev/null || :; fi
+                if [ "$__fvm_p" = -- ]; then __fvm_o=1; fi
+            done
+        fi
+        if [[ . -ef $__FV_FM_FDP/$2 ]]; then return 0; fi
+    fi
+    printf '%s\n' 'kfm: the folder is no longer the one it was asked in: nothing run'
+    return 1
 }
 
 # fv.fm._jgo — the next batch (JR[b]) started; none left: st done. One that
@@ -3572,9 +3719,10 @@ fv.fm._jdlg() {
 # text changed (fv.fm._jset). A scan's batch: `Scanning…`, `E entries` (the
 # count so far), the bar by the items reached. A tool's: the current item —
 # fv.fm._jsrc of the last progress line cut from the left to the row
-# (fv.fm._lcut: the name's end shows), `…` when it gives none; `n of N` (n
-# the progress lines, at least the weight of the batches done, at most N,
-# the job's weight); a manifest's (stage 16): `Verifying…`, `n of N` of its
+# (fv.fm._lcut: the name's end shows), `…` when it gives none — before any
+# progress line JR[say] when set (stage 17: `Deleting…`, rm has no -v);
+# `n of N` (n the progress lines, at least the weight of the batches done,
+# at most N, the job's weight); a manifest's (stage 16): `Verifying…`, `n of N` of its
 # batches' weight (items, then files: JR[m0] the weight done before it); a
 # work batch's (fv.fm._jwork): `Verifying…`, `wn of wm`; the
 # bar (fv.dlg's TDlgGauge's look; ASCII mode # and :)
@@ -3599,7 +3747,8 @@ fv.fm._jshow() {
         fv.fm._jset 1 "$__fvm_n of $__fvm_m"
     else
         if (( __fvm_n < __FV_FM_JR[dw] )); then __fvm_n=${__FV_FM_JR[dw]}; fi
-        if ! [ "${__FV_FM_JR[cur]}" = "${__FV_FM_JR[pcur]}" ]; then
+        if [[ -z ${__FV_FM_JR[cur]} && -n ${__FV_FM_JR[say]-} ]]; then fv.fm._jset 0 "${__FV_FM_JR[say]}"
+        elif ! [ "${__FV_FM_JR[cur]}" = "${__FV_FM_JR[pcur]}" ]; then
             __FV_FM_JR[pcur]=${__FV_FM_JR[cur]} __fvm_t=…
             if fv.fm._jsrc "${__FV_FM_JR[cur]}"; then fv.fm._lcut "$REPLY" "$__fvm_w"; __fvm_t=$REPLY; fi
             fv.fm._jset 0 "$__fvm_t"
@@ -4565,6 +4714,481 @@ fv.fm._eEvent() {
         return 0
     fi
     fv.dialogs._dlgEvent "$@"
+}
+
+# ---- delete (stage 17, PLAN §6.2 S1 S2 S7 S8, §6.7, §6.8, §6.9, §5.5) -------------------------
+# F8's engine (fv.fm._delete calls it after the questions), on the job runner
+# (stage 15) and the error list (stage 16):
+#
+#   fv.fm.delItems ITEMS [REF [KINDS [YES]]]
+#
+# ITEMS (an array by name; not __fvm…: fv.fm._mname) the absolute paths to
+# delete, each an entry of a folder: the panel's folder joined with a name
+# (fv.fm._join, S1), never a trailing `/` (S2). REF the folder they must lie
+# in: a path, or FDP/FD (/dev/fd/FD) of one the caller holds open
+# (fv.fm._delete: the folder as it was when the question was asked); '' no
+# such check (and no pinning: 4.). KINDS (an array by name, ITEMS' indexes):
+# each item's kind as the question saw it (the panel's) — d a real folder
+# (non-empty, or not readable: the X10 question was asked), e a real folder
+# that was empty (no X10 question: it must still be empty), l a link, f
+# anything else; '' not checked. YES (an array by name, ITEMS' indexes): ''
+# or FDP/FD, a folder held open whose mount question (3.) was answered Yes —
+# it holds only while the item is still that very folder (`-ef`).
+#
+# 1. The re-check (fv.fm._delChk), per item: a path of an entry (absolute,
+#    no trailing `/`, its name not `.` or `..`); still there (-e or -L; gone:
+#    "it is no longer there", §5.5); its folder (the path less its last
+#    component, textually) -ef REF — a folder renamed and replaced, or a link
+#    on the path retargeted, is not; inside the jail (S8: fv.fm._jail's
+#    answers, the folder walked once per folder, FM-N2); not a root
+#    (fv.fm._root) and, a real folder, not REF's folder nor one of its
+#    physical ancestors (S7, fv.fm._kc's list); the kind KINDS says (an item
+#    swapped for a link, a link or a file for a folder, an empty folder
+#    filled, after the question). Refused: never run, errAdd with the reason,
+#    and never retried (the Retry hook lists it again, 6.). Run before the
+#    scan and again right before the batches (a swap while the scan or a
+#    question ran).
+# 2. The pre-scan (jobScan with the items' folder as TOP: the counts; JX 1
+#    another device under an item, 2 the item itself on another device than
+#    its folder — a mount point), the box `Scanning…`. Cancelled: rc 1.
+# 3. The mount question (§6.7, critic H2): each item JX marks asks
+#    (fv.fm._ask, No the default) `Folder D holds a mount point (another file
+#    system): what is on it may be deleted too. Delete it?` (`is a mount
+#    point` for JX 2), whatever the flag below: an rm that takes the flag
+#    may ignore it (uutils). No skips it (not listed, not counted), Yes
+#    deletes it, Esc ends the delete (rc 1). JX '' (find without -printf:
+#    macOS, FreeBSD, busybox) cannot tell: fv.fm._delete says so under the
+#    first question when no proven flag guards it. Then the flags, probed
+#    once a session (fv.fm._delRx): `--one-file-system` (GNU) or `-x` (BSD),
+#    which keep rm on the item's file system, and GNU's
+#    `--preserve-root=all`, which refuses an item that is itself a mount
+#    point: a second belt. Not detected (a known limit): a bind mount of the
+#    same file system (the same device).
+# 4. The batches: `rm -rf [FLAG] [--preserve-root=all] -- NAMES…` through
+#    jobSplit and jobAdd -w (the scan's entries) and jobRun: the box
+#    `Deleting…`, `n of N` (entries, a batch at a time: no -v, whose output
+#    the Windows runtimes would read a byte a syscall). With REF each batch
+#    runs in the held folder (jobAdd -c: fv.fm._jcd — cd -P to the folder's
+#    path, `-ef` the held fd, else the batch is not run) over `./NAME`
+#    operands (critic M1: the folder's path swapped between batches deletes
+#    nothing elsewhere); the Windows runtimes resolve `./NAME` through the
+#    working folder's path, so there the batch holds its operands open, which
+#    makes Windows refuse to rename the folder (the operands that can be held
+#    — real folders, regular files — go last in each batch). No staging
+#    folder: nothing is written. Cancel (Esc, Ctrl+C, [Cancel]: stage 15)
+#    kills the running rm: what it deleted is gone, the rest stays (DNOTE).
+# 5. The file system decides (§6.7): each item still there after the job (-e
+#    or -L, while its folder's path is still the held folder; else a batch
+#    whose status is 0 deleted its items and another one's are `not checked`)
+#    is errAdd-ed — `not deleted (cancelled)` after a cancel, else `is a
+#    mount point` / `holds a mount point` where JX marked it, else `not
+#    deleted` —, rm's message attached for display only (FM-N3: errAdd's JL
+#    index, `./NAME` too). jobEnd always.
+# 6. Both panels read again (§6.9; fv.fm._reread, as F7 and the command line
+#    do: the focus on the same name, else on the row it was on — the next
+#    name —, the marks on the names still there), then errEnd `Deleted D of
+#    T` (T: the items less those a No skipped) — after a cancelled scan or an
+#    Esc too, for the refusals — with the Retry hook `fv.fm._delRetry REF
+#    (PATH KIND YES)…`: per failed item its kind (KINDS') and its Yes, or for
+#    a refused one `x` and the reason (listed again, not retried). A retry is
+#    the delete again, every check again; a Yes still holds while its fd is
+#    open: the outermost delItems (EIN 0) closes the fds of its Yes answers
+#    (DYF) at its end and drops them from the hook (a later retry asks).
+#
+# rc 0 it ran (the list holds every failure); 1 nothing deleted — the scan
+# cancelled, Esc on a mount question (the refusals listed); 2 a bad call,
+# nothing run (ITEMS, KINDS or YES not a name, a job open); 3 cancelled while
+# deleting (the list holds every item still there). Without a live
+# application (tests) the same, but no box and no question (fv.fm._ask: Esc)
+# and errEnd keeping the list. Forks: the runner's (the scan's finds, the
+# batches' rm), fv.fm._delRx's once a session (fv.fm._jtool)
+
+# fv.fm.delItems ITEMS [REF [KINDS [YES]]] — see above. Its __fvmd_* locals
+# are fv.fm._delChk's input and output (dynamic scope)
+fv.fm.delItems() {
+    local __fvmd_ref=${2-} __fvm_r=0 __fvm_k __fvm_j __fvm_i __fvm_w __fvm_p __fvm_t __fvm_q __fvm_g='' __fvm_cx=0 __fvm_s=0
+    local __fvm_hf='' __fvm_own=0 __fvm_out=0 __fvm_d='' __fvm_top='' __fvm_y __fvm_fs=1 __fvm_n
+    local -a __fvmd_it=() __fvmd_kd=() __fvmd_ok=() __fvm_sc=() __fvm_jx=() __fvm_je=() __fvm_yr=() __fvm_pre=() __fvm_a=() __fvm_o=()
+    local -a __fvm_bi=() __fvm_hk=() __fvm_l1=() __fvm_l2=()
+    local -A __fvmd_rf=() __fvm_ix=()
+    if ! fv.fm._mname "${1-}" || { [[ -n ${3-} ]] && ! fv.fm._mname "$3"; } || { [[ -n ${4-} ]] && ! fv.fm._mname "$4"; }; then return 2; fi
+    if ! [ "${__FV_FM_JR[st]:-idle}" = idle ]; then return 2; fi
+    local -n __fvm_ia=$1
+    if [[ -n ${3-} ]]; then local -n __fvm_ka=$3; else local -a __fvm_ka=(); fi
+    if [[ -n ${4-} ]]; then local -n __fvm_ya=$4; else local -a __fvm_ya=(); fi
+    for __fvm_k in "${!__fvm_ia[@]}"; do __fvmd_it+=("${__fvm_ia[__fvm_k]}") __fvmd_kd+=("${__fvm_ka[__fvm_k]-}") __fvm_yr+=("${__fvm_ya[__fvm_k]-}"); done
+    # (a retry runs inside the outermost call's errEnd: that call owns DYF)
+    if (( ! __FV_FM_EIN )); then __fvm_out=1; fi
+    __fvm_t=${#__fvmd_it[@]}
+    fv.fm.errNew
+    # (REF held: an fd of the caller's, else one of ours, -ef REF or none)
+    if [[ -n $__fvmd_ref ]]; then
+        if [[ $__fvmd_ref == "$__FV_FM_FDP"/* && ${__fvmd_ref##*/} != *[!0123456789]* ]]; then __fvm_hf=${__fvmd_ref##*/}
+        else fv.fm._hold "$__fvmd_ref"; __fvm_hf=$REPLY; if [[ -n $__fvm_hf ]]; then __fvm_own=1; fi; fi
+    fi
+    __fvmd_ok=(${__fvmd_it[@]+"${!__fvmd_it[@]}"})
+    fv.fm._delChk
+    if (( ${#__fvmd_ok[@]} )); then
+        fv.fm.jobNew Delete || return 2
+        __FV_FM_JR[say]='Deleting…'
+        for __fvm_k in "${__fvmd_ok[@]}"; do __fvm_sc+=("${__fvmd_it[__fvm_k]}"); done
+        # (the items' folder — one with REF: they all are its entries — for the batches and TOP)
+        if [[ -n $__fvmd_ref ]]; then
+            __fvm_d=${__fvmd_it[__fvmd_ok[0]]%/*}
+            if [[ -z $__fvm_d ]]; then __fvm_d=/; elif [[ $__fvm_d == [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]: ]]; then __fvm_d+=/; fi
+            __fvm_top=${__fvm_d%/}/.
+        fi
+        __fvm_q=0
+        fv.fm.jobScan __fvm_sc "$__fvm_top" || __fvm_q=$?
+        if (( __fvm_q )); then fv.fm.jobEnd || :; __fvm_r=1; fi
+        # (the scan's answers by item, ITEMS' index: the list shrinks below)
+        for (( __fvm_j = 0; __fvm_r == 0 && __fvm_j < ${#__fvmd_ok[@]}; __fvm_j++ )); do
+            __fvm_k=${__fvmd_ok[__fvm_j]}
+            __fvm_jx[__fvm_k]=${__FV_FM_JX[__fvm_j]-} __fvm_je[__fvm_k]=${__FV_FM_JE[__fvm_j]:-1}
+        done
+        # (the mount question, flag or not: a Yes held by its fd while the item is that folder)
+        for (( __fvm_j = 0; __fvm_r == 0 && __fvm_j < ${#__fvmd_ok[@]}; __fvm_j++ )); do
+            __fvm_k=${__fvmd_ok[__fvm_j]} __fvm_p=${__fvmd_it[__fvmd_ok[__fvm_j]]}
+            if [ "${__fvm_jx[__fvm_k]:-0}" = 0 ]; then __fvm_o+=("$__fvm_k"); continue; fi
+            if [[ -n ${__fvm_yr[__fvm_k]} && $__fvm_p -ef ${__fvm_yr[__fvm_k]} ]]; then __fvm_o+=("$__fvm_k"); continue; fi
+            __fvm_yr[__fvm_k]=''
+            fv.fm._nm "${__fvm_p##*/}" 40
+            __fvm_w='holds a mount point'
+            if [ "${__fvm_jx[__fvm_k]}" = 2 ]; then __fvm_w='is a mount point'; fi
+            __fvm_q=0
+            fv.fm._ask Delete "Folder $REPLY $__fvm_w (another file system): what is on it may be deleted too. Delete it?" || __fvm_q=$?
+            if (( __fvm_q == 2 )); then fv.fm.jobEnd || :; __fvm_r=1; break; fi
+            if (( __fvm_q )); then __fvm_s=$(( __fvm_s + 1 )); continue; fi
+            fv.fm._hold "$__fvm_p"
+            if [[ -n $REPLY ]]; then __FV_FM_DYF+=("$REPLY") __fvm_yr[__fvm_k]=$__FV_FM_FDP/$REPLY; fi
+            __fvm_o+=("$__fvm_k")
+        done
+        if (( ! __fvm_r )); then
+            __fvmd_ok=(${__fvm_o[@]+"${__fvm_o[@]}"})
+            fv.fm._delRx || :
+            __fvm_g=$__FV_FM_JRX
+            if [[ $__fvm_g == [-?] ]]; then __fvm_g=''; fi
+            fv.fm._delChk
+        fi
+        if (( ! __fvm_r && ${#__fvmd_ok[@]} )); then
+            __fvm_pre=(rm -rf)
+            if [[ -n $__fvm_g ]]; then __fvm_pre+=("$__fvm_g"); fi
+            if [[ -n $__FV_FM_JRP && $__FV_FM_JRP != - ]]; then __fvm_pre+=("$__FV_FM_JRP"); fi
+            __fvm_pre+=(--)
+            # (pinned: `./NAME`, what can be held open last; else the paths as they are)
+            __fvm_sc=() __fvm_o=()
+            for __fvm_k in "${__fvmd_ok[@]}"; do
+                __fvm_p=${__fvmd_it[__fvm_k]}
+                if [[ -z $__fvm_hf ]]; then __fvm_sc+=("$__fvm_p") __fvm_o+=("$__fvm_k")
+                elif [[ ! -L $__fvm_p ]] && [[ -d $__fvm_p || -f $__fvm_p ]]; then __fvm_l2+=("$__fvm_k")
+                else __fvm_l1+=("$__fvm_k"); fi
+            done
+            for __fvm_k in ${__fvm_l1[@]+"${__fvm_l1[@]}"} ${__fvm_l2[@]+"${__fvm_l2[@]}"}; do
+                __fvm_p=${__fvmd_it[__fvm_k]}
+                __fvm_sc+=("./${__fvm_p##*/}") __fvm_o+=("$__fvm_k")
+            done
+            __fvmd_ok=("${__fvm_o[@]}")
+            fv.fm.jobSplit __fvm_sc
+            for (( __fvm_j = 0; __fvm_j + 1 < ${#__FV_FM_JSP[@]}; __fvm_j++ )); do
+                __fvm_a=("${__fvm_pre[@]}") __fvm_w=0
+                for (( __fvm_i = __FV_FM_JSP[__fvm_j]; __fvm_i < __FV_FM_JSP[__fvm_j + 1]; __fvm_i++ )); do
+                    __fvm_a+=("${__fvm_sc[__fvm_i]}") __fvm_w=$(( __fvm_w + __fvm_je[__fvmd_ok[__fvm_i]] )) __fvm_bi[__fvmd_ok[__fvm_i]]=${#__FV_FM_JO[@]}
+                done
+                if [[ -n $__fvm_hf ]]; then fv.fm.jobAdd -w "$__fvm_w" -c "$__fvm_d" "$__fvm_hf" -- "${__fvm_a[@]}" || :
+                else fv.fm.jobAdd -w "$__fvm_w" -- "${__fvm_a[@]}" || :; fi
+            done
+            __fvm_q=0
+            fv.fm.jobRun || __fvm_q=$?
+            if (( __fvm_q == 1 )); then __fvm_cx=1; fi
+            # (the file system says what is left: through the folder's path while it is the held one)
+            if [[ -n $__fvm_hf ]] && ! [[ $__fvm_d -ef $__FV_FM_FDP/$__fvm_hf ]]; then __fvm_fs=0; fi
+            for __fvm_k in "${__fvmd_ok[@]}"; do
+                __fvm_p=${__fvmd_it[__fvm_k]}
+                if (( ! __fvm_fs )); then
+                    __fvm_w=${__FV_FM_JRC[${__fvm_bi[__fvm_k]}]-}
+                    if [ "$__fvm_w" = 0 ]; then continue; fi
+                    if [ "$__fvm_w" = 125 ]; then __fvm_w='not deleted: its folder is no longer the one it was asked in'
+                    else __fvm_w='not checked: its folder is no longer the one it was asked in'; fi
+                elif ! [[ -e $__fvm_p || -L $__fvm_p ]]; then continue
+                elif (( __fvm_cx )); then __fvm_w='not deleted (cancelled)'
+                elif [ "${__fvm_jx[__fvm_k]-}" = 2 ]; then __fvm_w='is a mount point'
+                elif [ "${__fvm_jx[__fvm_k]-}" = 1 ]; then __fvm_w='holds a mount point'
+                else __fvm_w='not deleted'; fi
+                fv.fm.errAdd "$__fvm_p" "$__fvm_w"
+                fv.fm._delEt "$__fvm_p"
+            done
+        fi
+        if (( ! __fvm_r )); then fv.fm.jobEnd || :; fi
+    fi
+    # (the hook: per row its kind and Yes, a refusal `x` and its reason)
+    for __fvm_k in "${!__fvmd_it[@]}"; do if [[ -z ${__fvm_ix[k${__fvmd_it[__fvm_k]}]+x} ]]; then __fvm_ix[k${__fvmd_it[__fvm_k]}]=$__fvm_k; fi; done
+    for __fvm_p in ${__FV_FM_EP[@]+"${__FV_FM_EP[@]}"}; do
+        if [[ -n ${__fvmd_rf[k$__fvm_p]+x} ]]; then __fvm_hk+=("$__fvm_p" x "${__fvmd_rf[k$__fvm_p]}"); continue; fi
+        __fvm_n=${__fvm_ix[k$__fvm_p]-}
+        if [[ -z $__fvm_n ]]; then continue; fi
+        __fvm_hk+=("$__fvm_p" "${__fvmd_kd[__fvm_n]}" "${__fvm_yr[__fvm_n]}")
+    done
+    fv.fm.errRetry fv.fm._delRetry "$__fvmd_ref" ${__fvm_hk[@]+"${__fvm_hk[@]}"} || :
+    for __fvm_i in 0 1; do if [[ -n ${__FV_FM_D[__fvm_i]-} ]]; then fv.fm._reread "$__fvm_i"; fi; done
+    fv.fm.errEnd Deleted "$(( __fvm_t - __fvm_s ))"
+    if (( __fvm_out )); then fv.fm._delYdrop; fi
+    if (( __fvm_own )); then exec {__fvm_hf}<&-; fi
+    if (( __fvm_cx )); then __fvm_r=3; fi
+    return "$__fvm_r"
+}
+
+# fv.fm._delYdrop — the end of the outermost delete: the fds DYF holds (its
+# Yes answers) closed, and the Retry hook's Yes fields emptied (FDP/FD would
+# name whatever that fd is next): a later retry asks again
+fv.fm._delYdrop() {
+    local __fvm_f __fvm_k
+    for __fvm_f in ${__FV_FM_DYF[@]+"${__FV_FM_DYF[@]}"}; do exec {__fvm_f}<&-; done
+    __FV_FM_DYF=()
+    if [ "${__FV_FM_EH[0]-}" = fv.fm._delRetry ]; then
+        for (( __fvm_k = 2; __fvm_k + 2 < ${#__FV_FM_EH[@]}; __fvm_k += 3 )); do
+            if ! [ "${__FV_FM_EH[__fvm_k + 1]}" = x ]; then __FV_FM_EH[__fvm_k + 2]=''; fi
+        done
+    fi
+}
+
+# fv.fm._hold PATH — REPLY = an fd open on PATH (read-only) that is PATH
+# (`-ef` FDP/FD), else '' (none could be opened, or FDP/FD is not it here:
+# the fd closed)
+fv.fm._hold() {
+    local __fvm_f=''
+    REPLY=''
+    { exec {__fvm_f}<"$1"; } 2>/dev/null || return 0
+    if [[ $__FV_FM_FDP/$__fvm_f -ef $1 ]]; then REPLY=$__fvm_f; return 0; fi
+    exec {__fvm_f}<&-
+}
+
+# fv.fm._delEt PATH — the row of PATH without a tool's message: the message
+# that names `./NAME` (a pinned batch's operand) taken (fv.fm.errAdd's rule)
+fv.fm._delEt() {
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local __fvm_i=${__FV_FM_EPX[k$1]-} __fvm_n=./${1##*/} __fvm_j
+    if [[ -z $__fvm_i || -n ${__FV_FM_ET[__fvm_i]} ]]; then return 0; fi
+    __fvm_n=${__fvm_n//[[:cntrl:]]/?}
+    __fvm_j=${__FV_FM_EX[k$__fvm_n]-}
+    if [[ -n $__fvm_j ]]; then __FV_FM_ET[__fvm_i]=${__FV_FM_JL[__fvm_j]##*': '}; fi
+}
+
+# fv.fm._delChk — the re-check (1. above) of the items __fvmd_ok lists
+# (indexes into __fvmd_it; __fvmd_kd, __fvmd_ref: fv.fm.delItems' locals, by
+# dynamic scope): those that pass stay in __fvmd_ok, in order; each other is
+# errAdd-ed with its reason (fv.fm._delWhy) and noted in __fvmd_rf (`k` +
+# its path). Once per folder (an item's path less its last component): the
+# -ef REF, the jail's walk (FM-N2), the S7 list (the folder's physical
+# ancestors, the drive roots, `/`: fv.fm._walk, as fv.fm._kc; a walk that
+# does not reach a root keeps every real folder). Per item a few stats (a
+# glob for an `e` kind). No fork
+fv.fm._delChk() {
+    local __fvm_k __fvm_p __fvm_n __fvm_f __fvm_c __fvm_w __fvm_x __fvm_e __fvm_j='' __fvm_cf='' __fvm_cr=0
+    local __fvm_l=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz __fvm_wr=0
+    local -a __fvm_o=() __fvm_an=()
+    local -A __fvm_fe=() __fvm_jd=()
+    if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __fvm_wr=1; fi
+    if [[ -n ${KFM_JAIL+x} ]] && fv.fm._jailOk; then __fvm_j=$REPLY; fi
+    for __fvm_k in ${__fvmd_ok[@]+"${__fvmd_ok[@]}"}; do
+        __fvm_p=${__fvmd_it[__fvm_k]} __fvm_w=''
+        __fvm_n=${__fvm_p##*/}
+        if ! [[ $__fvm_p == /* ]] && ! { (( __fvm_wr )) && [[ $__fvm_p == ["$__fvm_l"]:/* ]]; }; then __fvm_w=path
+        elif [[ $__fvm_p == */ ]]; then __fvm_w=slash
+        elif [ "$__fvm_n" = . ] || [ "$__fvm_n" = .. ]; then __fvm_w=dots
+        elif ! [[ -e $__fvm_p || -L $__fvm_p ]]; then __fvm_w=gone
+        else
+            __fvm_f=${__fvm_p%/*}
+            if [[ -z $__fvm_f ]]; then __fvm_f=/; elif [[ $__fvm_f == ["$__fvm_l"]: ]]; then __fvm_f+=/; fi
+            # (still in the folder the question was asked in)
+            if [[ -n $__fvmd_ref ]]; then
+                if [[ -z ${__fvm_fe[k$__fvm_f]+x} ]]; then
+                    __fvm_fe[k$__fvm_f]=0
+                    if [[ $__fvm_f -ef $__fvmd_ref ]]; then __fvm_fe[k$__fvm_f]=1; fi
+                fi
+                if [ "${__fvm_fe[k$__fvm_f]}" = 0 ]; then __fvm_w=moved; fi
+            fi
+            # (S8: fv.fm._jail's answers — the last component never followed —, the walk once a folder)
+            if [[ -z $__fvm_w && -n ${KFM_JAIL+x} ]]; then
+                if ! fv.fm._canon "$__fvm_p"; then __fvm_w=path
+                else
+                    __fvm_c=$REPLY __fvm_x=${REPLY##*/}
+                    if [[ -z $__fvm_x ]] || [ "$__fvm_x" = . ] || [ "$__fvm_x" = .. ]; then __fvm_w=dots
+                    elif [[ -n $__fvm_j ]] && ! [[ -L $__fvm_c ]] && [[ $__fvm_c -ef $__fvm_j ]]; then __fvm_w=jailroot
+                    else
+                        __fvm_x=.
+                        if [[ $__fvm_c == */* ]]; then __fvm_x=${__fvm_c%/*}/; fi
+                        if [[ -z ${__fvm_jd[k$__fvm_x]+x} ]]; then
+                            if fv.fm._jailD "$__fvm_x"; then __fvm_jd[k$__fvm_x]=''; else __fvm_jd[k$__fvm_x]=${REPLY:-outside}; fi
+                        fi
+                        __fvm_w=${__fvm_jd[k$__fvm_x]}
+                    fi
+                fi
+            fi
+            # (S7: a root; a real folder that holds the folder the items are in)
+            if [[ -z $__fvm_w ]] && fv.fm._root "$__fvm_p"; then __fvm_w=keep; fi
+            if [[ -z $__fvm_w && -d $__fvm_p && ! -L $__fvm_p ]]; then
+                if ! [ "$__fvm_cf" = "k$__fvm_f" ]; then
+                    __fvm_cf=k$__fvm_f __fvm_an=() __fvm_cr=9
+                    if fv.fm._canon "$__fvm_f"; then __fvm_cr=0; fv.fm._walk "$REPLY" '' __fvm_an || __fvm_cr=$?; fi
+                    __fvm_an+=(${__FV_FM_DRV[@]+"${__FV_FM_DRV[@]}"} /)
+                fi
+                if (( __fvm_cr != 1 )); then __fvm_w=keep
+                else
+                    for __fvm_e in "${__fvm_an[@]}"; do if [[ $__fvm_p -ef $__fvm_e ]]; then __fvm_w=keep; break; fi; done
+                fi
+            fi
+            # (the kind the question saw: d a real folder, e one that was empty, l a link, f anything else)
+            if [[ -z $__fvm_w && -n ${__fvmd_kd[__fvm_k]-} ]]; then
+                if [[ -L $__fvm_p ]]; then __fvm_x=l; elif [[ -d $__fvm_p ]]; then __fvm_x=d; else __fvm_x=f; fi
+                if [ "$__fvm_x" = d ] && [ "${__fvmd_kd[__fvm_k]}" = e ] && fv.fm._mt "$__fvm_p"; then __fvm_x=e; fi
+                if ! [ "$__fvm_x" = "${__fvmd_kd[__fvm_k]}" ]; then __fvm_w=kind; fi
+            fi
+        fi
+        if [[ -z $__fvm_w ]]; then __fvm_o+=("$__fvm_k"); continue; fi
+        fv.fm._delWhy "$__fvm_w"
+        fv.fm.errAdd "$__fvm_p" "$REPLY"
+        __fvmd_rf[k$__fvm_p]=$REPLY
+    done
+    __fvmd_ok=(${__fvm_o[@]+"${__fvm_o[@]}"})
+}
+
+# fv.fm._mt DIR — rc 0: DIR is a folder that can be listed and holds
+# nothing (dot names count; GLOBIGNORE set: not known, rc 1). A glob, no fork
+fv.fm._mt() {
+    local __fvm_f __fvm_s='' __fvm_r=0
+    if [[ -n ${GLOBIGNORE-} ]] || ! [[ -d $1 && -r $1 && -x $1 ]]; then return 1; fi
+    if shopt -q dotglob; then __fvm_s+=d; fi
+    if shopt -q nullglob; then __fvm_s+=n; fi
+    if shopt -q failglob; then __fvm_s+=f; fi
+    shopt -s dotglob nullglob
+    shopt -u failglob
+    for __fvm_f in "$1"/*; do __fvm_r=1; break; done
+    if ! [[ $__fvm_s == *d* ]]; then shopt -u dotglob; fi
+    if ! [[ $__fvm_s == *n* ]]; then shopt -u nullglob; fi
+    if [[ $__fvm_s == *f* ]]; then shopt -s failglob; fi
+    return "$__fvm_r"
+}
+
+# fv.fm._delWhy WORD — REPLY = the error list's text for a refusal's word
+# (fv.fm._delChk; the path checks' words, stage 13)
+fv.fm._delWhy() {
+    case $1 in
+        gone) REPLY='it is no longer there' ;;
+        moved) REPLY='refused: its folder is no longer the one it was asked in' ;;
+        kind) REPLY='refused: it changed after the question' ;;
+        slash) REPLY='refused: a path that ends in /' ;;
+        dots) REPLY='refused: . or ..' ;;
+        keep) REPLY='refused: a folder that holds this panel, or a root' ;;
+        outside) REPLY='refused: it is outside the jail (KFM_JAIL)' ;;
+        jail) REPLY='refused: KFM_JAIL is not an absolute path of a folder' ;;
+        jailroot) REPLY='refused: it is the jail (KFM_JAIL)' ;;
+        notdir) REPLY='refused: its folder is gone' ;;
+        deep) REPLY='refused: too deep to check' ;;
+        *) REPLY='refused: a path that cannot be checked' ;;
+    esac
+}
+
+# fv.fm._delRetry REF (PATH KIND YES)… LIST — the Retry hook (errRetry;
+# stage 16's contract), never weaker than the first run: the paths of LIST
+# whose triple has a KIND (`''`, d, e, l, f) are deleted again by
+# fv.fm.delItems with REF, their KINDS and their YES (FDP/FD: the Yes holds
+# while the item is that folder); a refused one (KIND `x`, YES its reason)
+# and one the hook does not know are listed again, never run. A run that
+# deleted nothing (its scan cancelled, Esc on a question) lists what it did
+# not run as `not deleted (cancelled)`. The hook it leaves covers every row.
+# rc 0 (its list is the whole truth); 1 a bad call (nothing run)
+fv.fm._delRetry() {
+    local __fvm_r=0 __fvm_k __fvm_p __fvm_n=$# __fvm_e
+    if (( __fvm_n < 2 || (__fvm_n - 2) % 3 )); then return 1; fi
+    local -n __fvm_rl=${!__fvm_n}
+    local -a __fvm_h=("${@:2:__fvm_n - 2}") fmdr_i=() fmdr_k=() fmdr_y=() __fvm_x=()
+    local -A __fvm_ki=()
+    for (( __fvm_k = 0; __fvm_k + 2 < ${#__fvm_h[@]}; __fvm_k += 3 )); do __fvm_ki[k${__fvm_h[__fvm_k]}]=$__fvm_k; done
+    for __fvm_p in ${__fvm_rl[@]+"${__fvm_rl[@]}"}; do
+        __fvm_k=${__fvm_ki[k$__fvm_p]-}
+        if [[ -z $__fvm_k ]]; then __fvm_x+=("$__fvm_p" x 'refused: not one this delete asked about')
+        elif [ "${__fvm_h[__fvm_k + 1]}" = x ]; then __fvm_x+=("$__fvm_p" x "${__fvm_h[__fvm_k + 2]}")
+        else fmdr_i+=("$__fvm_p") fmdr_k+=("${__fvm_h[__fvm_k + 1]}") fmdr_y+=("${__fvm_h[__fvm_k + 2]}"); fi
+    done
+    if (( ${#fmdr_i[@]} )); then
+        fv.fm.delItems fmdr_i "$1" fmdr_k fmdr_y || __fvm_r=$?
+        if (( __fvm_r == 1 )); then
+            for (( __fvm_k = 0; __fvm_k < ${#fmdr_i[@]}; __fvm_k++ )); do
+                __fvm_p=${fmdr_i[__fvm_k]}
+                if [[ -n ${__FV_FM_EPX[k$__fvm_p]-} ]] || ! [[ -e $__fvm_p || -L $__fvm_p ]]; then continue; fi
+                fv.fm.errAdd "$__fvm_p" 'not deleted (cancelled)'
+                __fvm_x+=("$__fvm_p" "${fmdr_k[__fvm_k]}" "${fmdr_y[__fvm_k]}")
+            done
+        fi
+    fi
+    if ! [ "${__FV_FM_EH[0]-}" = fv.fm._delRetry ]; then fv.fm.errRetry fv.fm._delRetry "$1" || :; fi
+    for (( __fvm_k = 0; __fvm_k + 2 < ${#__fvm_x[@]}; __fvm_k += 3 )); do
+        __fvm_p=${__fvm_x[__fvm_k]}
+        if [ "${__fvm_x[__fvm_k + 1]}" = x ]; then fv.fm.errAdd "$__fvm_p" "${__fvm_x[__fvm_k + 2]}"; fi
+        __FV_FM_EH+=("$__fvm_p" "${__fvm_x[__fvm_k + 1]}" "${__fvm_x[__fvm_k + 2]}")
+    done
+    return 0
+}
+
+# fv.fm._delRx — the rm flags (JRX, JRP), probed once a session, before the
+# batches, never in a poll: in a folder of kfm's own (`.kfm-rx-PID-K`, made
+# by mkdir without -p in TMPDIR — an absolute folder — else /tmp, and held
+# open: only that very folder is removed at the end), S a folder with a file
+# in it, then `rm -rf FLAG -- S` run as a batch runs it (fv.fm._jtool: env,
+# never a shell function; the fds closed; its output into a file of that
+# folder) for FLAG `--one-file-system` (GNU), then `-x` (BSD): the first whose
+# status is 0, whose output is empty and after which S is gone is JRX; none:
+# `-`. Then the same for `[JRX] --preserve-root=all` (GNU: an operand that is
+# itself a mount point is refused): JRP, else `-`. rc 1, JRX `?` (unproven:
+# the delete then runs without a flag, and is not probed again): no folder
+# could be made, or S not
+fv.fm._delRx() {
+    local __fvm_t=${TMPDIR-} __fvm_p='' __fvm_i __fvm_f __fvm_r __fvm_n=0 __fvm_h=''
+    if [[ -n $__FV_FM_JRX ]]; then [[ $__FV_FM_JRX != '?' ]]; return; fi
+    if ! [[ $__fvm_t == /* && -d $__fvm_t ]]; then __fvm_t=/tmp; fi
+    for (( __fvm_i = 0; __fvm_i < 16; __fvm_i++ )); do
+        if ! [[ -d $__fvm_t ]]; then break; fi
+        __FV_FM_JK=$(( __FV_FM_JK + 1 ))
+        fv.fm._join "$__fvm_t" ".kfm-rx-$BASHPID-$__FV_FM_JK"
+        __fvm_p=$REPLY
+        if [[ -e $__fvm_p || -L $__fvm_p ]]; then __fvm_p=''; continue; fi
+        if fv.fm._jtool /dev/null mkdir -- "$__fvm_p" && [[ -d $__fvm_p && ! -L $__fvm_p ]]; then fv.fm._hold "$__fvm_p"; __fvm_h=$REPLY; fi
+        if [[ -z $__fvm_h ]]; then __fvm_p=''; fi
+        break
+    done
+    if [[ -z $__fvm_p ]]; then __FV_FM_JRX='?' __FV_FM_JRP=-; return 1; fi
+    for __fvm_f in --one-file-system -x '' --preserve-root=all; do
+        if [[ -z $__fvm_f ]]; then
+            # (the flag known: now --preserve-root=all, after it)
+            if [[ -z $__FV_FM_JRX ]] && (( __fvm_n == 2 )); then __FV_FM_JRX=-; fi
+            if [[ -z $__FV_FM_JRX ]]; then break; fi
+            continue
+        fi
+        if [[ $__fvm_f != --preserve-root=all && -n $__FV_FM_JRX ]]; then continue; fi
+        if ! { fv.fm._jtool /dev/null mkdir -- "$__fvm_p/s" && : > "$__fvm_p/s/f"; } 2>/dev/null; then break; fi
+        __fvm_r=0 __fvm_n=$(( __fvm_n + 1 ))
+        if [ "$__fvm_f" = --preserve-root=all ] && [[ $__FV_FM_JRX != - ]]; then
+            fv.fm._jtool "$__fvm_p/o$__fvm_n" rm -rf "$__FV_FM_JRX" "$__fvm_f" -- "$__fvm_p/s" || __fvm_r=$?
+        else fv.fm._jtool "$__fvm_p/o$__fvm_n" rm -rf "$__fvm_f" -- "$__fvm_p/s" || __fvm_r=$?; fi
+        if (( ! __fvm_r )) && ! [[ -e $__fvm_p/s || -L $__fvm_p/s || -s $__fvm_p/o$__fvm_n ]]; then
+            if [ "$__fvm_f" = --preserve-root=all ]; then __FV_FM_JRP=$__fvm_f; else __FV_FM_JRX=$__fvm_f; fi
+        else fv.fm._jtool /dev/null rm -rf -- "$__fvm_p/s" || :; fi
+    done
+    if [[ -z $__FV_FM_JRX ]]; then __FV_FM_JRX='?'; fi
+    if [[ -z $__FV_FM_JRP ]]; then __FV_FM_JRP=-; fi
+    if [[ ${__fvm_p##*/} == .kfm-rx-* && -d $__fvm_p && ! -L $__fvm_p && $__fvm_p -ef $__FV_FM_FDP/$__fvm_h ]]; then fv.fm._jtool /dev/null rm -rf -- "$__fvm_p" || :; fi
+    exec {__fvm_h}<&-
+    [[ $__FV_FM_JRX != '?' ]]
+}
+
+# fv.fm._jtool OUT TOOL ARGS… — TOOL run once, as a batch's tool runs (env:
+# never a shell function of that name; LC_ALL=C, MSYS / CYGWIN as there;
+# stdin /dev/null; the shell's other fds closed, fv.video._fdclose), its
+# stdout and stderr into OUT. rc its status. The probes' only fork (one a call)
+fv.fm._jtool() {
+    local __fvm_o=$1
+    shift
+    ( fv.video._fdclose; exec env LC_ALL=C MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict "$@" </dev/null >"$__fvm_o" 2>&1 )
 }
 
 # fv.fm._cdw N TEXT — rc 0 when TEXT (blanks around it ignored) is a lone

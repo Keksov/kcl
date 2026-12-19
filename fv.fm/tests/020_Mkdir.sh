@@ -25,8 +25,10 @@
 #     texts (one name, counts), No the default (Enter), Y / N / Esc, a
 #     second box for a non-empty real folder (Yes, No = skipped, Esc =
 #     everything), a link to a folder asked once, a long and an odd name
-#     sanitized and cut; Yes says delete is not built yet and the tree stays
-#     byte for byte what it was; the key bar's items.
+#     sanitized and cut; Yes hands the confirmed entries to the engine
+#     (fv.fm.delItems, stubbed here: 023_Delete tests it) as paths, with
+#     their kinds and the folder held open, and the tree stays byte for
+#     byte what it was; the key bar's items.
 # Links: a native one (nativestrict), else the runtime's own, else on the
 # Windows runtimes a junction; none: SKIP: ENV with the reason.
 
@@ -70,12 +72,24 @@ HK[kbF11]='fv.fm._focus 0 "$FNAME"'
 FNAME=''
 typ() { local i; for (( i = 0; i < ${#1}; i++ )); do KEYS+=("raw:${1:i:1}"); done; }
 
-MSG=() ASK=() N0=() N1=()
+# the engine stubbed (stage 17; 023 tests it): its call into del.log — REF
+# (/dev/fd/N: the folder held open, F8's; the path where that cannot be),
+# then PATH KIND per item; it deletes nothing
+fv.fm.delItems() {
+    local -n t_di=$1 t_dk=$3
+    local t_i
+    printf '%s\0' "$2" >> "$TMP/del.log"
+    for t_i in "${!t_di[@]}"; do printf '%s\0%s\0' "${t_di[t_i]}" "${t_dk[t_i]-}" >> "$TMP/del.log"; done
+    if [[ $2 == /dev/fd/* && $2 -ef ${t_di[0]%/*} ]]; then printf '%s\0' held >> "$TMP/del.log"; fi
+}
+MSG=() ASK=() N0=() N1=() DEL=()
 # ui KEY... — a run on DIRS (F10 added): DUMP (the state at the F12 key),
 # N0 / N1 the names of the two panels then, MSG the text of every message
-# box, ASK the questions: TITLE TEXT RC, RC 0 Yes, 1 No, 2 Esc
+# box, ASK the questions: TITLE TEXT RC, RC 0 Yes, 1 No, 2 Esc; DEL the
+# engine's call (REF PATH KIND …, then `held` when REF is /dev/fd/N -ef
+# the first path's folder)
 ui() {
-    rm -f -- "$TMP"/d.1 "$TMP"/n0.bin "$TMP"/n1.bin "$TMP"/msg.log "$TMP"/ask.log
+    rm -f -- "$TMP"/d.1 "$TMP"/n0.bin "$TMP"/n1.bin "$TMP"/msg.log "$TMP"/ask.log "$TMP"/del.log
     go "$@"
     DUMP=()
     if [[ -f $TMP/d.1 ]]; then getd "$TMP/d.1"; fi
@@ -84,6 +98,8 @@ ui() {
     if [[ -f $TMP/ask.log ]]; then mapfile -d '' -t ASK < "$TMP/ask.log"; fi
     if [[ -f $TMP/n0.bin ]]; then mapfile -d '' -t N0 < "$TMP/n0.bin"; fi
     if [[ -f $TMP/n1.bin ]]; then mapfile -d '' -t N1 < "$TMP/n1.bin"; fi
+    DEL=()
+    if [[ -f $TMP/del.log ]]; then mapfile -d '' -t DEL < "$TMP/del.log"; fi
 }
 ok() { kt_test_start "$1"; if eval "$2"; then kt_test_pass ok; else kt_test_fail "$2 [REPLY=$REPLY] msg [${MSG[*]}] ask [${ASK[*]}] rc [$FM_RC] err [$FM_ERR]"; fi; }
 # inl ARRAY WORD — rc 0 when WORD is an element
@@ -546,8 +562,8 @@ rm -rf -- "$J/dotted"
 __FV_FM_D[0]=''; __FV_FM_D[1]=''
 
 
-kt_test_section "020: F8, the questions (nothing is deleted)"
-NB='Delete is not built yet: nothing was deleted'
+kt_test_section "020: F8, the questions (the engine stubbed: nothing is deleted)"
+# (Yes: no message any more; the stubbed engine records its call, DEL)
 fx
 DIRS=("$J" "$J")
 # rows: .. empty/ full/ sub/ a.txt b.txt c.txt (empty has nothing, full and sub a file each)
@@ -561,13 +577,13 @@ boxtext 1
 ok "… the box shows the question" '[[ $REPLY == *Deletea.txt?* ]]'
 fm_screen "$TMP/snap.1" 80 24
 ok "… and a Yes and a No button" '[[ ${FM_ROW[12]}${FM_ROW[13]}${FM_ROW[14]}${FM_ROW[15]} == *Yes*No* ]]'
-ui down down down down f8 raw:y enter f12
-ok "Y: Yes (rc 0), then a message that delete is not built yet" '[[ ${ASK[2]} == 0 && ${#ASK[@]} == 3 && ${#MSG[@]} == 1 && ${MSG[0]} == "$NB" ]]'
+ui down down down down f8 raw:y f12
+ok "Y: Yes (rc 0), then the engine gets a.txt's path (kind f) and the panel's folder held open (/dev/fd/N), no message" '[[ ${ASK[2]} == 0 && ${#ASK[@]} == 3 && ${#MSG[@]} == 0 && ${DEL[0]} == /dev/fd/* && ${DEL[1]} == "$J/a.txt" && ${DEL[2]} == f && ${DEL[3]-} == held && ${#DEL[@]} == 4 ]]'
 same "… nothing deleted: the tree is byte for byte as it was"
 ui down down down down f8 raw:n f12
-ok "N: No (rc 1), no message" '[[ ${ASK[2]} == 1 && ${#MSG[@]} == 0 ]]'
+ok "N: No (rc 1), no message, no engine" '[[ ${ASK[2]} == 1 && ${#MSG[@]} == 0 && ${#DEL[@]} == 0 ]]'
 ui down down down down f8 "$K_ESC" f12
-ok "Esc: the third answer (rc 2), no message" '[[ ${ASK[2]} == 2 && ${#MSG[@]} == 0 ]]'
+ok "Esc: the third answer (rc 2), no message, no engine" '[[ ${ASK[2]} == 2 && ${#MSG[@]} == 0 && ${#DEL[@]} == 0 ]]'
 same "… the tree is as it was"
 ui down down down down ins ins ins f8 enter f12
 ok "three files marked: 'Delete 3 files?'" '[[ ${ASK[1]} == "Delete 3 files?" && ${ASK[2]} == 1 && ${#ASK[@]} == 3 ]]'
@@ -575,8 +591,8 @@ ui down down down down ins f8 enter f12
 ok "a.txt marked, the focus moved on to b.txt: the marked one is the target" '[[ ${ASK[1]} == "Delete a.txt?" && ${#ASK[@]} == 3 ]]'
 ui down down ins ins f8 raw:n f12
 ok "two folders marked (full, sub): 'Delete 2 folders?'" '[[ ${ASK[1]} == "Delete 2 folders?" && ${#ASK[@]} == 3 ]]'
-ui down ins down down ins f8 raw:y enter f12
-ok "a folder and a file: 'Delete 1 file and 1 folder?' (the folder is empty: no second box), Yes: the message" '[[ ${ASK[1]} == "Delete 1 file and 1 folder?" && ${ASK[2]} == 0 && ${#ASK[@]} == 3 && ${MSG[0]-} == "$NB" ]]'
+ui down ins down down ins f8 raw:y f12
+ok "a folder and a file: 'Delete 1 file and 1 folder?' (the folder is empty: no second box), Yes: the engine gets both, in display order, with the kinds the question saw (e: a folder not asked about)" '[[ ${ASK[1]} == "Delete 1 file and 1 folder?" && ${ASK[2]} == 0 && ${#ASK[@]} == 3 && ${DEL[1]-} == "$J/empty" && ${DEL[2]-} == e && ${DEL[3]-} == "$J/a.txt" && ${DEL[4]-} == f && ${#MSG[@]} == 0 ]]'
 ui down ins down down ins ins f8 raw:n f12
 ok "a folder and two files: 'Delete 2 files and 1 folder?'" '[[ ${ASK[1]} == "Delete 2 files and 1 folder?" ]]'
 ui down ins ins down ins f8 raw:n f12
@@ -584,23 +600,23 @@ ok "two folders and a file: 'Delete 1 file and 2 folders?'" '[[ ${ASK[1]} == "De
 ui ins ins ins ins ins ins ins f8 raw:n f12
 ok "everything marked: 'Delete 3 files and 3 folders?'" '[[ ${ASK[1]} == "Delete 3 files and 3 folders?" ]]'
 same "… the tree is as it was"
-ui down down f8 raw:y raw:y enter f12
-ok "a non-empty folder (full): 'Delete full?', then 'Folder full is not empty. Delete it with everything in it?'; Yes, Yes: the message" '[[ ${#ASK[@]} == 6 && ${ASK[1]} == "Delete full?" && ${ASK[2]} == 0 && ${ASK[4]} == "Folder full is not empty. Delete it with everything in it?" && ${ASK[5]} == 0 && ${MSG[0]-} == "$NB" ]]'
+ui down down f8 raw:y raw:y f12
+ok "a non-empty folder (full): 'Delete full?', then 'Folder full is not empty. Delete it with everything in it?'; Yes, Yes: the engine gets full" '[[ ${#ASK[@]} == 6 && ${ASK[1]} == "Delete full?" && ${ASK[2]} == 0 && ${ASK[4]} == "Folder full is not empty. Delete it with everything in it?" && ${ASK[5]} == 0 && ${DEL[1]-} == "$J/full" && ${DEL[2]-} == d ]]'
 same "… the tree is as it was"
 ui down down f8 raw:y enter f12
-ok "… Yes, then Enter on the second box (No is its default too): skipped, nothing is left, no message" '[[ ${#ASK[@]} == 6 && ${ASK[5]} == 1 && ${#MSG[@]} == 0 ]]'
+ok "… Yes, then Enter on the second box (No is its default too): skipped, nothing is left, no message, no engine" '[[ ${#ASK[@]} == 6 && ${ASK[5]} == 1 && ${#MSG[@]} == 0 && ${#DEL[@]} == 0 ]]'
 ui down down f8 raw:y "$K_ESC" f12
-ok "… Yes, then Esc on the second box: the whole question ends, no message" '[[ ${#ASK[@]} == 6 && ${ASK[5]} == 2 && ${#MSG[@]} == 0 ]]'
+ok "… Yes, then Esc on the second box: the whole question ends, no message, no engine" '[[ ${#ASK[@]} == 6 && ${ASK[5]} == 2 && ${#MSG[@]} == 0 && ${#DEL[@]} == 0 ]]'
 ui down down ins ins f8 raw:y "$K_ESC" f12
 ok "… two non-empty folders marked, Yes, then Esc on the FIRST second box: the whole question ends, the other folder is not asked" '[[ ${#ASK[@]} == 6 && ${ASK[5]} == 2 && ${#MSG[@]} == 0 ]]'
 ui down down ins ins f8 raw:y raw:n "$K_ESC" f12
 ok "… Yes, No on the first, Esc on the second folder: the whole question ends, no message" '[[ ${#ASK[@]} == 9 && ${ASK[5]} == 1 && ${ASK[8]} == 2 && ${#MSG[@]} == 0 ]]'
 ui down down f8 enter f12
 ok "… No on the first box: the second is not asked" '[[ ${#ASK[@]} == 3 && ${ASK[2]} == 1 && ${#MSG[@]} == 0 ]]'
-ui down down ins ins ins f8 raw:y raw:n raw:y enter f12
-ok "full, sub and a.txt marked: both folders are asked, in order; No on full skips it only, Yes on sub keeps it: the message" '[[ ${#ASK[@]} == 9 && ${ASK[1]} == "Delete 1 file and 2 folders?" && ${ASK[4]} == "Folder full is not empty."* && ${ASK[5]} == 1 && ${ASK[7]} == "Folder sub is not empty."* && ${ASK[8]} == 0 && ${MSG[0]-} == "$NB" ]]'
-ui down f8 raw:y enter f12
-ok "an empty folder: one question only, then the message" '[[ ${#ASK[@]} == 3 && ${ASK[1]} == "Delete empty?" && ${MSG[0]-} == "$NB" ]]'
+ui down down ins ins ins f8 raw:y raw:n raw:y f12
+ok "full, sub and a.txt marked: both folders are asked, in order; No on full skips it only, Yes on sub keeps it: the engine gets sub and a.txt" '[[ ${#ASK[@]} == 9 && ${ASK[1]} == "Delete 1 file and 2 folders?" && ${ASK[4]} == "Folder full is not empty."* && ${ASK[5]} == 1 && ${ASK[7]} == "Folder sub is not empty."* && ${ASK[8]} == 0 && ${DEL[1]-} == "$J/sub" && ${DEL[3]-} == "$J/a.txt" && ${DEL[5]-} == held && ${#DEL[@]} == 6 ]]'
+ui down f8 raw:y f12
+ok "an empty folder: one question only, then the engine" '[[ ${#ASK[@]} == 3 && ${ASK[1]} == "Delete empty?" && ${DEL[1]-} == "$J/empty" && ${#MSG[@]} == 0 ]]'
 same "… the tree is as it was"
 ui f8 f12
 ok "F8 on '..': nothing at all (no question, no message)" '[[ ${#ASK[@]} == 0 && ${#MSG[@]} == 0 ]]'
@@ -610,8 +626,8 @@ ok "Ins on '..' only moves down: F8 then asks for the row below" '[[ ${ASK[1]} =
 if mkl "$J/lk" "$J/full"; then
     fmt_manifest "$J" M0
     # rows: .. empty full lk sub a.txt b.txt c.txt
-    ui down down down f8 raw:y enter f12
-    ok "a link to a non-empty folder: ONE question, 'Delete lk?' (it is removed as a link); Yes: the message" '[[ ${#ASK[@]} == 3 && ${ASK[1]} == "Delete lk?" && ${MSG[0]-} == "$NB" ]]'
+    ui down down down f8 raw:y f12
+    ok "a link to a non-empty folder: ONE question, 'Delete lk?' (it is removed as a link); Yes: the engine gets lk, kind l" '[[ ${#ASK[@]} == 3 && ${ASK[1]} == "Delete lk?" && ${DEL[1]-} == "$J/lk" && ${DEL[2]-} == l ]]'
     same "… the link and the folder are as they were"
     rm -f -- "$J/lk"; if [[ -e $J/lk ]]; then rmdir -- "$J/lk" 2>/dev/null || :; fi
 else kt_test_start "a link to a folder"; kt_test_pass "$NOLINK"; fi

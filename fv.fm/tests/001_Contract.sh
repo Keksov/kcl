@@ -32,7 +32,12 @@
 # job's, made by noclobber, no fork, in the job's manifest folder: the plain
 # `mkdir` of fv.fm._jmfd, once a job), its parse and the compare as work
 # batches in the polls (no fork), plus fv.fm._jprobe's `find` / `stat`
-# probes (once a session, before the run, output to a file of the job's)
+# probes (once a session, before the run, output to a file of the job's);
+# stage 17 adds one: the subshell of fv.fm._jtool, which runs fv.fm._delRx's
+# probe tools (mkdir, rm: once a session, before the batches; env, the fds
+# closed); the delete's `rm -rf` runs as the runner's batches (a batch's
+# folder check, fv.fm._jcd, inside the batch's own process substitution),
+# the re-check fv.fm._delChk forks nothing (023 pins it with PATH='')
 # —, no stty, no trap — but the two lines of
 # the watchdog process fv.fm._jdog, a child —: FM-D14
 # is fv.video's FV_VIDEO_CTRLC=key, set for the initVideo of kfm's start and
@@ -203,9 +208,9 @@ $MAIN
 printf done" 2>&1)"
 if [[ $out == done ]]; then kt_test_pass ok; else kt_test_fail "out='$out'"; fi
 
-kt_test_start "the static scan: no forking construct (but the one line of fv.fm._sortz, §5.3, the one of fv.fm._mkd: F7's mkdir, and the job runner's: one in fv.fm._jstart, one in fv.fm._jwdon, one in fv.fm._jfrz), no stty and no trap on a code line of fv.fm.sh (but two in the watchdog process fv.fm._jdog); FV_VIDEO_CTRLC=key set once, in fv.fm._main (FM-D14)"
+kt_test_start "the static scan: no forking construct (but the one line of fv.fm._sortz, §5.3, the one of fv.fm._mkd: F7's mkdir, and the job runner's: one in fv.fm._jstart, one in fv.fm._jwdon, one in fv.fm._jfrz; the one subshell of fv.fm._jtool, the rm probe's tool runner, stage 17), no stty and no trap on a code line of fv.fm.sh (but two in the watchdog process fv.fm._jdog); FV_VIDEO_CTRLC=key set once, in fv.fm._main (FM-D14)"
 bad='' n=0 fn='' cc='' nz=0 nm=0
-declare -A jf=([fv.fm._jstart]=0 [fv.fm._jwdon]=0 [fv.fm._jfrz]=0 [fv.fm._jdog]=0)
+declare -A jf=([fv.fm._jstart]=0 [fv.fm._jwdon]=0 [fv.fm._jfrz]=0 [fv.fm._jdog]=0 [fv.fm._jtool]=0)
 while IFS= read -r l || [[ -n $l ]]; do
     n=$(( n + 1 ))
     if [[ $l =~ ^([A-Za-z_][A-Za-z0-9_.]*)\(\)\ \{ ]]; then fn=${BASH_REMATCH[1]}; fi
@@ -218,8 +223,8 @@ while IFS= read -r l || [[ -n $l ]]; do
     if [[ $l == *FV_VIDEO_CTRLC* ]]; then cc+="$fn:${l#"${l%%[![:space:]]*}"}|"; fi
 done < "$UNIT"
 want="fv.fm._main:[[ \${FV_VIDEO_CTRLC[@]@a} == *r* ]] || local FV_VIDEO_CTRLC=key|"
-jw="${jf[fv.fm._jstart]} ${jf[fv.fm._jwdon]} ${jf[fv.fm._jfrz]} ${jf[fv.fm._jdog]}"
-if [[ -z $bad && $cc == "$want" && $nz == 1 && $nm == 1 && $jw == '1 1 1 2' ]] && (( n > 200 )); then kt_test_pass "$n lines clean"; else kt_test_fail "${bad:-only $n lines} ctrlc [$cc] sortz forks $nz mkdir forks $nm job [$jw]"; fi
+jw="${jf[fv.fm._jstart]} ${jf[fv.fm._jwdon]} ${jf[fv.fm._jfrz]} ${jf[fv.fm._jdog]} ${jf[fv.fm._jtool]}"
+if [[ -z $bad && $cc == "$want" && $nz == 1 && $nm == 1 && $jw == '1 1 1 2 1' ]] && (( n > 200 )); then kt_test_pass "$n lines clean"; else kt_test_fail "${bad:-only $n lines} ctrlc [$cc] sortz forks $nz mkdir forks $nm job [$jw]"; fi
 
 kt_test_start "the start's initVideo sees FV_VIDEO_CTRLC=key; the caller's FV_VIDEO_CTRLC is its own after (also a readonly one: left alone)"
 out="$(bash -c "

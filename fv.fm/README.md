@@ -5,9 +5,9 @@
 > `docs/dev/fm/fm_ledger.json`). What follows is what exists now (stage 2,
 > the skeleton, stage 4, the panel model, stage 6, the panel painter, stage 7,
 > navigation, stage 8, the quick search, stage 9, selection, stage 11,
-> the command line, stage 12, F3 / F4 / Shift+F4, and stage 14, F7 and the
-> questions of F8);
-> nothing here copies, moves or deletes a file yet (F7 makes folders).
+> the command line, stage 12, F3 / F4 / Shift+F4, stage 14, F7 and the
+> questions of F8, and stage 17, delete);
+> nothing here copies or moves a file yet (F7 makes folders, F8 deletes).
 
 ```bash
 bin/kfm                 # both panels on the current folder
@@ -58,7 +58,7 @@ fm                      # the same through examples/kfm.bash: your shell then
 | the wheel | scrolls the page, not the focus |
 | F3 / F4 / Shift+F4 | view / edit / new file: see "View and edit (stage 12)" below |
 | F7, a click on `7Mkdir` | make a folder: see "Mkdir and the delete questions (stage 14)" below |
-| F8, a click on `8Delete` | asks what to delete (nothing is deleted yet): same section |
+| F8, a click on `8Delete` | delete the marked entries or the focused one, after asking: see "Mkdir and the delete questions (stage 14)" and "Delete: F8 (stage 17)" below |
 | F10, Alt+X, a click on `10Quit` | quit (status 0) |
 | Ctrl+C | a key (FM-D14): it empties the command line and stops a folder read in progress; it never quits |
 | Ctrl+O | the main screen (what the shell printed before kfm and the commands' output) until any key, which is taken (the mouse off and the cursor shown meanwhile; a paste is kept for kfm); then kfm again, repainted, nothing else changed (fv.app's `showMainScreen`: escape sequences, no process). A quick search ends first |
@@ -304,7 +304,7 @@ message (FM-O5).
 ### Mkdir and the delete questions: F7, F8 (stage 14)
 
 Design: [fm PLAN §6.1, §6.2](../docs/dev/fm/PLAN.md), §6.9, X10, Q10. The first
-keys that write; the delete itself comes with stage 17.
+keys that write; the delete itself is stage 17's ("Delete: F8 (stage 17)" below).
 
 **F7**: an input box `Create a new folder`, empty at the start (MC's is too:
 Enter on it makes nothing). Esc, Cancel and an empty name do nothing. The name
@@ -330,12 +330,100 @@ is not one Enter away; MC lists Yes first, which is not checked here). `Y` and
 `N` answer; Esc is a third answer. For each target that is a non-empty real
 folder (a link is never one, a folder that cannot be listed counts as
 non-empty) a second box: `Folder NAME is not empty. Delete it with everything in
-it?`: Yes keeps it, No skips that folder, Esc ends the whole question. On Yes
-kfm says that delete is not built yet; nothing is deleted. For stage 17:
+it?`: Yes keeps it, No skips that folder, Esc ends the whole question. The
+first box says under its question: `It cannot be undone. A cancel stops it:
+what is deleted by then is gone, the rest stays.` On Yes the delete runs
+(stage 17, below). The questions' parts:
 `fv.fm._targets N ARR` (ARR = the entry indexes, in display order; REPLY = how
 many S7 left out; rc 1 none) and `fv.fm._confirm N ARR` (asks; ARR = what to
 delete; REPLY = the folders skipped; rc 0 at least one target is left, rc 1
-nothing to delete). The jail (S8) is the engine's: `fv.fm._jail` per target.
+nothing to delete). The jail (S8) is the engine's: its re-check.
+
+### Delete: F8 (stage 17)
+
+Design: [fm PLAN §6.2](../docs/dev/fm/PLAN.md) S1 S2 S7 S8, §6.7, §6.8, §6.9,
+§5.5. On F8's Yes the entries are handed over as full paths (the panel's
+folder joined with each name, never a trailing `/`), each with the kind the
+question saw — the panel's, never read again: `d` a real folder the `is not
+empty` question was asked about, `e` a real folder it was not (empty), `l` a
+link, `f` anything else — and the panel's folder held open (`exec {fd}<DIR`,
+before the question: `/dev/fd/N` is that folder even after a rename; where
+`/dev/fd/N -ef DIR` does not hold right after the open, the path). The fd is
+closed when the delete returns. Where `find` cannot see a mount point (no
+`-printf`: macOS, FreeBSD, busybox) and no rm flag below is proven, the first
+box adds `kfm cannot tell here whether a folder holds a mount point (another
+file system): what is on it would be deleted too.` (the box grows to show its
+text whole, up to the desktop's height).
+
+1. **The re-check**, at the job's start and again after the mount question,
+   per item (no fork; a folder's checks once per folder, FM-N2): an
+   absolute path not ending in `/`, not `.` or `..`, still there; its
+   folder still the one the question was asked in (`-ef` the held one); with
+   `KFM_JAIL` set, inside the jail as stage 13 says (the last component not
+   followed: a link inside the jail to outside, or to the jail itself, is
+   removed as a link), not the jail itself; not a root (`/`, a drive's root,
+   `//HOST/SHARE`) and not a real folder that holds the items' folder (S7:
+   the folder's physical ancestors from `fv.fm._walk`, the drive roots, `/`;
+   a walk that does not reach a root keeps every real folder; a link is
+   never followed); still of the kind the question saw (a folder swapped for
+   a link, a file for a folder, an empty folder filled meanwhile: refused).
+   A refused item is never run and goes into the error list with its reason
+   (`refused: …`, `it is no longer there`) — after a cancelled scan or an
+   Esc on the mount question too.
+2. **The pre-scan** (`jobScan` with the items' folder as TOP: entry counts
+   for the progress; `JX` 1 a mount point below an item — an entry on
+   another device —, 2 the item itself on another device than its folder).
+3. **The mount question**, for every item `JX` marks, whatever rm flag
+   there is (an rm may take the flag and ignore it: uutils): `Folder NAME
+   holds a mount point (another file system): what is on it may be deleted
+   too. Delete it?` (`is a mount point` for `JX` 2), No the default. No skips
+   it (not listed, not counted), Esc ends the delete (nothing deleted), Yes
+   holds that folder open: the answer is good for that very folder only
+   (`-ef`), during this delete and its Retry in the error box; once the
+   delete returns, the fds are closed and a later Retry asks again. Then
+   **the rm flags**, probed once a session (`fv.fm._delRx`): in a folder of
+   kfm's own in `TMPDIR` (else `/tmp`; made by `mkdir` without `-p`, held
+   open, used only while it is a real folder, removed only while it is that
+   very folder), `rm -rf FLAG -- S` on a scratch folder S with a file in it,
+   as a batch runs it (by `env`: never a shell function; none of kfm's fds),
+   for `--one-file-system` (GNU), then `-x` (BSD): the first that returns 0,
+   writes nothing and removes S is used; none (busybox): `-`. Then GNU's
+   `--preserve-root=all` (an operand that is itself a mount point is
+   refused) the same way. A probe that cannot run (no folder could be made)
+   leaves the flag unproven (`?`) for the session: no flag, not probed
+   again. Not detected (a known limit): a bind mount of the same file system
+   (the same device).
+4. **The batches**: `rm -rf [FLAG] [--preserve-root=all] -- ./NAME…`
+   (`jobSplit`: at most 200 items and 64 KiB a batch; weights the scanned
+   entries), each run in the held folder (`jobAdd -c`: `cd -P` to the
+   folder's path, then `-ef` the held fd, else the batch is not run, status
+   125 — the folder's path renamed and replaced, or made a link, between
+   batches deletes nothing elsewhere). On the Windows runtimes `./NAME`
+   resolves through the working folder's path, so there each batch holds its
+   real folders and regular files open (the folder cannot be renamed while
+   they are), and puts the others first. Where there is no folder reference
+   (REF `''`) or it cannot be held, the paths as they are. The box
+   `Deleting…` and `n of N`. Cancel (Esc, Ctrl+C, [Cancel]) kills the running
+   rm: what it deleted is gone, the rest stays and is listed `not deleted
+   (cancelled)`.
+5. **The result** is the file system's: every item still there (`-e` or
+   `-L`) after the run, while the folder's path is still the held folder, is
+   in the error list — `not deleted (cancelled)`, `is a mount point`, `holds a
+   mount point` (where the scan saw it), else `not deleted` —, with rm's
+   message for display only (FM-N3); if the folder's path is not the held
+   folder any more, a batch whose status is 0 deleted its items and the
+   others' are `not deleted: its folder is no longer the one it was asked
+   in` (125) or `not checked: …`. Then both panels are read again (the focus
+   on the same name, else on the row it had: the neighbour), and the error
+   box `Deleted N of TOTAL; F failed` with [Retry failed], which runs the
+   delete again over the failed items — every check again, with their kinds
+   and their mount answers (while held) —; a refused item is listed again,
+   never run.
+
+| Call | What | Status |
+|---|---|---|
+| `fv.fm.delItems ITEMS [REF [KINDS [YES]]]` | the engine (what F8 calls): ITEMS the array of absolute paths; REF the folder they must still be in (`/dev/fd/N` of a folder the caller holds, or a path, which it holds itself; `''` no such check, no pinning); KINDS per item `d` / `e` / `l` / `f` (`''` not checked); YES per item `''` or `/dev/fd/N` of a folder held open whose mount question was answered Yes. `errNew` first, `errEnd Deleted TOTAL` at the end, always (TOTAL less the items skipped by No) | 0 ran (failures in the list), 1 nothing deleted (the scan cancelled, Esc on the mount question; the refusals listed), 2 a bad call (not array names, a `__fvm…` name, a job open), 3 cancelled while deleting |
+| `fv.fm._delRetry REF (PATH KIND YES)… LIST` | the Retry hook (`errRetry`): per failed item its kind and its Yes (`''` or `/dev/fd/N`); a refused one `x` and its reason, listed again, never run; a path it does not know listed `refused: not one this delete asked about` | 0 (its list the whole truth), 1 a bad call |
 
 ## Status
 
@@ -530,10 +618,10 @@ returns (none exits).
 | `fv.fm.jobNew [-s] TITLE` | a job; TITLE the dialog's title; `-s`: a failing tool's batch stops the job | 1 one is open |
 | `fv.fm.jobStage T` | the staging folder `T/.kfm-job-PID-K` (plain `mkdir`, on T's file system), the watchdog started; `REPLY` its path | 1: `REPLY` busy, notdir, mkdir or the jail's word |
 | `fv.fm.jobFolds` | does T fold case (the staging name case-swapped, `-e` and `-ef`): the fold probe of stage 19 | 0 yes, 1 no, 2 no staging folder |
-| `fv.fm.jobScan ITEMS` | the pre-scan of the absolute paths in the array ITEMS: scan batches of `find -P`, run at once in the box (`Scanning…`, the count; cancel works); per item `JE` entries, `JZ` bytes and `JX` (a mount point inside) where `find -printf` works (`''` without); `JR[ents]` | 0 (`REPLY` find's status), 1 cancelled, 2 a path that is not absolute, 3 no open job or batches waiting |
+| `fv.fm.jobScan ITEMS [TOP]` | the pre-scan of the absolute paths in the array ITEMS: scan batches of `find -P`, run at once in the box (`Scanning…`, the count; cancel works); per item `JE` entries, `JZ` bytes and `JX` where `find -printf` works (`''` without): 1 a mount point inside (an entry on another device), 2 the item itself on another device than TOP (an absolute folder, the items' own: one more batch, `find -P TOP -maxdepth 0`, first); `JR[ents]` | 0 (`REPLY` find's status), 1 cancelled, 2 a path that is not absolute, 3 no open job or batches waiting |
 | `fv.fm.jobSplit ITEMS [N [B]]` | `JSP` = each batch's first index, then the count: at most N items (200) and B bytes (65536, C-locale bytes + 1 each); an item is never split | 0 |
 | `fv.fm.jobBatches [-s] PRE POST ITEMS` | a batch per split: the words of PRE, the items, the words of POST (arrays by name); weight the item count, `-s` the scan's entries | 2 (jobAdd's) |
-| `fv.fm.jobAdd [-w W] [--] TOOL ARG…` | one batch | 2 bad: TOOL empty, `-…`, `…=…`; no open job |
+| `fv.fm.jobAdd [-w W] [-c DIR FD] [--] TOOL ARG…` | one batch; `-c`: run in DIR, which must be `-ef /dev/fd/FD` after `cd -P` (else status 125, nothing run; on the Windows runtimes its `./NAME` operands that are real folders or regular files held open) | 2 bad: TOOL empty, `-…`, `…=…`; no open job |
 | `fv.fm.jobRun` | the batches not run yet | 0 all ran (`REPLY` the failed ones), 1 cancelled, 2 stopped (`-s`), 3 no open job |
 | `fv.fm.jobEnd` | the staging folder removed, the watchdog stopped | 1 the folder is still there (`REPLY` kept / refused / stuck) |
 
@@ -627,9 +715,9 @@ Reading speed: the Windows runtimes read a pipe a byte a syscall (about 15
 KB/s in a UI poll's slices), so a tool's output is read slower there than
 it is written; a tool with a lot of `-v` output waits on its pipe.
 
-How the stages call it: delete (17) `jobNew Delete; jobScan items` (1:
-cancelled), `jobBatches -s (rm -rf --one-file-system --) () items; jobRun;
-jobEnd`; copy (18) `jobNew Copy; jobStage T` (`REPLY` = S), `jobScan;
+How the stages call it: delete (17, `fv.fm.delItems`) `jobNew Delete;
+jobScan items DIR/.` (1: cancelled), `jobSplit items; jobAdd -w W -c DIR FD -- rm -rf
+[--one-file-system | -x] [--preserve-root=all] -- ./NAME…` per batch, `jobRun; jobEnd`; copy (18) `jobNew Copy; jobStage T` (`REPLY` = S), `jobScan;
 jobBatches -s (cp -R -P -p -v --) (S/) items; jobRun` (1: cancelled, the
 staging folder is gone), then the finish as more batches of the same job
 (`jobAdd -- mv -n -- … T/; jobRun`), `jobEnd`; conflicts (19) ask `jobFolds`
@@ -638,8 +726,8 @@ after `jobStage` (the fold probe); move (20) runs its tools the same way.
 ### Verify and errors (stage 16)
 
 Design: [fm PLAN §6.6, §6.8](../docs/dev/fm/PLAN.md), S3, S4, FM-D4. What
-move's verify (stage 20) and the end of every engine (17–20) build on; no
-key reaches it yet. Contracts in `fv.fm.sh` ("verify and errors").
+move's verify (stage 20) and the end of every engine (17–20) build on; F8's
+delete (17) uses the error list and its Retry. Contracts in `fv.fm.sh` ("verify and errors").
 
 | Call | What | Status |
 |---|---|---|
