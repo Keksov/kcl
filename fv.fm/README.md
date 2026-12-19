@@ -366,7 +366,8 @@ entries 16-23; its HandleEvent is TInputLine's with `sfSelected` on for the
 call only), `TFmHist` (THistoryWindow: the history list in a gray dialog's
 colours, Ctrl+C closes it), `TFmProgress` (TDialog: a job's progress box,
 Ctrl+C cancels, Enter does nothing; `TFmApp`'s Idle and GetEvent poll the job behind it: "The
-job runner"). `bin/kfm` starts from a load image (`kk.image --background
+job runner"), `TFmErrors` (TDialog: the end-of-job error list, Ctrl+C closes
+it: "Verify and errors"). `bin/kfm` starts from a load image (`kk.image --background
 fv.fm`) with the start set eager (`kk.lazy --eager`).
 
 ### The panel model (stage 4)
@@ -590,20 +591,27 @@ only at a cancel and in the watchdog, never in a poll. On macOS and FreeBSD,
 or for a tool that clears its environment, only the tree of parents
 counts. Then SIGTERM and SIGCONT to the tree; 0.5 s later, rounds of: the
 tree stopped and frozen again (a tool that ignores SIGTERM and forks
-meanwhile does not get away), SIGKILL, for up to 1.5 s more (3.5 s on the
-Windows runtimes). The tool is waited for by pid, the staging folder
-removed, and `jobRun` returns 1. The first signal goes only to a pid that
-is still the tool (alive, kfm's child) or carries the mark. A tool that
-still runs after all that (a D-state one) is not waited
-for: `JRC` empty, `JR[stuck]` its pid, the staging folder left to the
+meanwhile does not get away; each round's freeze at most 0.5 s), SIGKILL,
+for up to 1.5 s more (3.5 s on the Windows runtimes). On the Windows
+runtimes a SIGSTOP that meets an exec under way can leave the new image
+stopped for good, deaf to every signal: from the second KILL round on, the
+members still alive there also get the runtime's own `kill -f -KILL`
+(TerminateProcess; their status then reads 0). The tool is waited for by
+pid, the staging folder removed, and `jobRun` returns 1. The first signal
+goes only to a pid that is still the tool (alive, kfm's child) or carries
+the mark. A process of the tree that still runs after all that (a D-state
+one) is stuck: the tool, if it is one, is not waited for (`JRC` empty);
+`JR[stuck]` lists their pids (the tool first), each is told to the
+watchdog (its start time with it), and the staging folder is left to the
 watchdog (`jobEnd` says `stuck`). Only the staging folder is ever removed:
 the path the job's own `mkdir` made, named `.kfm-job-*`, a folder and not a
 link, inside T; anything else is refused and left. Every job runs a
 watchdog process (it ignores INT, TERM, HUP and the like): when kfm ends
 with a job running — it returns, exits, or is killed, SIGKILL too — the
 watchdog's pipe closes and it kills the tool's tree, marked ones too (the pid's parent kfm
-or 1, or its start time the one noted at the start) and removes the
-staging folder. A known limit: the watchdog ignores those signals from its
+or 1, or its start time the one noted at the start), and each stuck
+process a cancel told it of (the same check), and removes the staging
+folder. A known limit: the watchdog ignores those signals from its
 first line on, so one sent to kfm's process group in the moment between
 its fork and that line (right after `jobStage` or a job's start) ends it.
 Closing that window would take the signals ignored in kfm itself around
@@ -621,6 +629,112 @@ jobBatches -s (cp -R -P -p -v --) (S/) items; jobRun` (1: cancelled, the
 staging folder is gone), then the finish as more batches of the same job
 (`jobAdd -- mv -n -- … T/; jobRun`), `jobEnd`; conflicts (19) ask `jobFolds`
 after `jobStage` (the fold probe); move (20) runs its tools the same way.
+
+### Verify and errors (stage 16)
+
+Design: [fm PLAN §6.6, §6.8](../docs/dev/fm/PLAN.md), S3, S4, FM-D4. What
+move's verify (stage 20) and the end of every engine (17–20) build on; no
+key reaches it yet. Contracts in `fv.fm.sh` ("verify and errors").
+
+| Call | What | Status |
+|---|---|---|
+| `fv.fm.jobManifest ITEMS M` | the manifest of the absolute paths in the array ITEMS, run at once as batches of the open job (the box shows `Verifying…`; cancel works): `M_r` the items, `M_x` per item (`''`, `gone`, `unreadable`, `error`), per entry `M_i` (its item), `M_p` (its path relative to the item, `''` the item itself), `M_k` (find's `%y` letter: `f` `d` `l` `p` `s` `b` `c` …; `-` gone meanwhile), `M_z` (a file's size, `?` not known); `REPLY` the entries | 1 cancelled, 2 a bad M or ITEMS (not a name, not absolute, ending in `/`, twice, one inside another; nothing run), 3 no open job, batches waiting, no staging folder |
+| `fv.fm.mfCompare A B [P]` | item k of manifest A (the source) against item k of B (its copy), P what this job placed (`P_i` an item, `P_p` a path relative to it, `''` the whole item): `VR[k]` `''` complete, else its reasons; `VE[k]` the copy's entries the source lacks (information only); `VF` the complete items' non-folder entries, `VD` their folders bottom-up; `REPLY` the complete items | 1 cancelled (in a job), 2 a bad name, not the same item count |
+| `fv.fm.mfWhy K` | `REPLY` = `VR[K]` in words (`2 missing in the copy; 1 of another size in the copy`) | 1 K is not a number |
+| `fv.fm.errNew` | the error list emptied, no hook | 0 |
+| `fv.fm.errRetry FN ARG…` | the Retry hook: `FN ARG… LIST` (LIST the name of the array of the failed items' paths, each once) | 2 FN is not a function |
+| `fv.fm.errAdd PATH [TEXT]` | a failed item: PATH as the engine ran it, TEXT kfm's reason; a path added again joins its row (`; ` between texts); a tool line in `JL` that names it adds its message (display only) | 0 |
+| `fv.fm.errEnd VERB TOTAL` | the `TFmErrors` box while the list is not empty; without a live application nothing (the list kept) | 0 |
+
+**NUL-safe manifests.** A name may hold an LF (and can fake a tool's line,
+FM-N3), so no name is ever taken from the runner's LF-split reader. Each
+manifest batch's stdout goes to a file of the job's own: `m-K` in one
+folder per job, `S/.kfm-mf-PID-K` in the staging folder S (a plain `mkdir`,
+once a job; the files made exclusively by noclobber, no fork; a name
+already there is passed over, a link or a FIFO never opened). Its stderr
+goes to the pipe as the job's messages. **Stages 18–20 must leave that
+folder out** of whatever they move or list from S (`JR[mfd]` names it; it
+goes with S at `jobEnd`). A find batch is `find -P ITEMS… FILE -printf '%y%s
+%p\0'` where `-printf` works (GNU, Cygwin, MSYS2), else `-print0` (macOS,
+FreeBSD) with the kinds from bash's own tests (`-L -d -f -p -S -b -c`, no
+fork) and the files' sizes from `stat` batches (GNU `-c %s`, BSD `-f %z`,
+the flavour probed once a session): digits only, one line per path given; a
+batch whose status is not 0 or whose line count is not its path count gives
+its files the size `?`, which never matches. FILE, the batch's own output
+file, is find's last path: its record is the end mark. Output without it
+was cut; its last record, which may be partial, is dropped, and the batch
+counts as failed. A record that names no item, or whose size is not
+digits, is skipped.
+
+**Cost, cooperative.** Reading the records and comparing run as work
+batches of the job (`fv.fm._jwork`): a bounded part a call (64 records, or
+128 to 256 entries, at most ~15 ms a call on Git-bash), called from the
+runner's polls within their budget (30 ms a UI poll, 0.1 s a headless
+one), so the box shows `Verifying…` with `n of N` and cancel works between
+parts. Measured on Git-bash (a laptop): a 50 000-entry manifest about 9 s
+(the reading most of it: the Windows runtimes read a file a byte a
+syscall), its compare about 6 s; Linux is several times faster. Without an
+open job the work runs in a loop.
+
+**What decides.** Only the file system and what the job did. A folder bash
+cannot read and enter (`-r` `-x`) makes its item `unreadable`; an item with
+no record is `gone`; a find batch whose status is not 0, or whose output
+was cut, makes every item of it that has no reason yet `error` (a gone item
+in it does not clear the others). An item of the compare is complete only
+when every entry of the source is in the copy with the same kind (and size,
+for a file), every non-folder entry of the copy was **placed by this job**
+(P names the item, the entry, or a folder above it; a prefix is a path, not
+a string: `su` does not cover `sub/c`), the copy is not the same file as
+the source or as another item's copy, and neither side has a flag. Its
+reasons else: the source's flag, the copy's as `copy-…`, `alias`,
+`missing=N`, `kind=N`, `size=N`, `kept=N` (entries in the copy this job did
+not put there). Extra entries in the copy (`VE`) are information only. Any
+reason keeps the item's whole source: `VF` and `VD` list nothing of it
+(S3). Without P nothing counts as placed: every item is `kept`. `alias`:
+the copy `-ef` the source, or two copies whose paths are equal ignoring
+case (folded in the caller's locale) `-ef` each other (a file system that
+folds case made them one file); a link is never followed — two links are
+the same only with the same name in the same folder (`-ef`). Not detected:
+names equal only after Unicode normalization (NFD/NFC), and an entry
+inside a copy that is another entry's alias (its sizes may match; the
+placed set still decides). `VD` is the reverse of find's preorder, each
+folder after everything inside it, for an `rmdir` that fails on anything
+left.
+
+**What the stages pass as P.** Copy (18) and move (20): a top-level item
+moved whole by `mv -n` from S to T and confirmed there (the staged copy no
+longer in S) is `P_i=K P_p=''`; one that `mv -n` left in S (a late
+conflict: T/name appeared meanwhile) is not in P, whatever T/name holds. A
+merge (19) lists each path it placed under the item: a file it wrote, a
+folder it made whole; a file it skipped or whose older target it kept is
+not in P.
+
+**Stage 20's open note (TOCTOU).** Between the compare and `rm -f` of `VF`,
+a folder inside the source can be replaced by a link to elsewhere; `rm -f
+-- PATH` then removes the file at the link's target. Stage 20 must check,
+right before each batch, that no folder on the batch's paths has become a
+link (or remove relative to a held folder), and say so in its design.
+
+**The error box.** `TFmErrors`: the summary (`Copied 117 of 120; 3
+failed`), a list of `name — message` (the item's last component and the
+tool's message where one names it, else kfm's reason; both through the
+name sanitizer of the panels; `-` for the dash in ASCII), [Retry failed]
+(only with a hook) and [Close], the default; at most 64 columns, 10 rows of
+list (a scroll bar past that), centred, never past the desktop (a small
+one: the box at its corner, its height, the rows past it cut). Close, Esc,
+Enter and Ctrl+C end it; Retry runs the hook over the failed items (each
+path once) with a new list, and its own `errEnd` returns at once: the box
+then shows what the retry left, with the counts of the whole operation. A
+hook that fails (status not 0) and lists nothing leaves the list and the
+hook as they were. `errAdd` finds a path's tool message through an index of
+`JL` built once a job and grown with it (no rescan per call: 5000 failures
+cost what 5000 lookups do).
+
+How the stages call it: move (20) after the finish `jobManifest SRC A;
+jobManifest PLACED B; mfCompare A B P`, then `rm -f --` batches of `VF` and
+`rmdir --` of `VD`, and per item with a reason `mfWhy K; errAdd`. Every
+engine: `errNew; errRetry FN ANSWERS…` before its job, `errAdd` per failed
+item, `jobEnd`, `errEnd VERB TOTAL`.
 
 ```bash
 bash kcl/fv.fm/tests/tests.sh

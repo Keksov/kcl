@@ -849,7 +849,7 @@ fv.fm.jobEnd
 t_gone "$R/t.pid" "$R/g.pid"; g=$?
 t_clear; nz=$REPLY
 ok "a tool that forks on SIGTERM (its trap starts a child after the signal, then it sleeps on): the tree frozen again before each SIGKILL takes the new processes (M1): 137 (or stuck, the watchdog's), nothing left" \
-    '[[ $RC == 1 && $g == 0 ]] && { [[ $j0 == 137 && -s $R/g.pid ]] || [[ -z $j0 && -n $tp && $sk == "$tp" ]]; } && { (( ! PROC )) || [[ -z $nz ]]; }' "rc $RC JRC [$j0] stuck [$sk] gc $([[ -s $R/g.pid ]] && echo forked) gone $g left [$nz] $(t_desc $nz)"
+    '[[ $RC == 1 && $g == 0 ]] && { [[ $j0 == 137 && -s $R/g.pid ]] || [[ -z $j0 && -n $tp && $sk == "$tp"* ]]; } && { (( ! PROC )) || [[ -z $nz ]]; }' "rc $RC JRC [$j0] stuck [$sk] gc $([[ -s $R/g.pid ]] && echo forked) gone $g left [$nz] $(t_desc $nz)"
 t_reap
 # an orphan (its parent ended before the cancel: 1's child) is not in the
 # tree; the job's mark in its environment (/proc/PID/environ) finds it
@@ -1027,6 +1027,40 @@ while t_alive "$wp" && (( ${EPOCHREALTIME//[!0123456789]/} < e )); do sleep 0.05
 w=$(t_alive "$wp" && echo alive)
 ok "a tool a cancel cannot kill: rc 1, not waited for (JRC ''), its pid in JR[stuck], the staging folder kept; jobEnd rc 1 stuck, the watchdog then kills it, removes the folder and ends" \
     '[[ -n $tp && $a == "1|$tp||alive|kept" && $rc == 1 && $y == stuck && $g == 0 && -n $wp && -z $w && ! -e $S ]]' "[$a] jobEnd $rc [$y] gone $g watchdog $wp [$w] stage $([[ -e $S ]] && echo kept)"
+t_reap
+# (A) the tool killed, another process of its tree still alive after the
+# kill (fv.fm._jkill rc 1, REPLY the pids; here the real kill of the tool,
+# then a process of the test's own named as the one left): stuck too —
+# JR[stuck] its pid, the watchdog told (`z PID STIME`), the staging folder
+# kept; jobEnd rc 1 stuck; the watchdog's end kills it and removes the folder
+t_clean
+"$BIN/ft" "nonce:$NONCE" "pid:$R/s.pid" "sleep:$LONG" </dev/null >/dev/null 2>&1 &
+SP=$!
+for (( i = 0; i < 200; i++ )); do [[ -s $R/s.pid ]] && break; sleep 0.05; done
+fv.fm.jobNew Stuck
+fv.fm.jobStage "$T"; S=$REPLY
+jb "pid:$R/t.pid" "sleep:$LONG"
+JK0=$(declare -f fv.fm._jkill)
+eval "${JK0/fv.fm._jkill/t_jk0}"
+fv.fm._jkill() { t_jk0 "$@" || :; REPLY="$1 $SP"; return 1; }
+TICK='if [[ -s $R/t.pid ]]; then fv.fm._jcancel; fi'
+t_go
+TICK=''
+eval "$JK0"
+t_pid "$R/t.pid"; tp=$REPLY
+sk=${__FV_FM_JR[stuck]}
+a="$RC|${__FV_FM_JRC[0]-x}|$(t_alive "$SP" && echo alive)|$([[ -d $S ]] && echo kept)"
+wp=${__FV_FM_JR[wpid]}
+fv.fm.jobEnd; rc=$?; y=$REPLY
+e=$(( ${EPOCHREALTIME//[!0123456789]/} + 15000000 ))
+while t_alive "$wp" && (( ${EPOCHREALTIME//[!0123456789]/} < e )); do sleep 0.05; done
+w=$(t_alive "$wp" && echo alive)
+t_gone "$R/s.pid" "$R/t.pid"; g=$?
+# (the tool itself: killed and waited for — 143 or 137 —, or, a loaded
+# runner's kill past its deadline, stuck before the other)
+ok "(A) a process of the tool's tree the kill left alive: rc 1, its pid in JR[stuck], the staging folder kept; jobEnd rc 1 stuck; the watchdog then kills it, removes the folder and ends" \
+    '[[ -n $tp && $a == "1|"*"|alive|kept" && $rc == 1 && $y == stuck && $g == 0 && -n $wp && -z $w && ! -e $S ]] && { [[ $sk == "$SP" && $a == "1|"1[34][37]"|"* ]] || [[ $sk == "$tp $SP" && $a == 1\|\|* ]]; }' "[$a] stuck [$sk] tool $tp other $SP jobEnd $rc [$y] gone $g watchdog $wp [$w] stage $([[ -e $S ]] && echo kept)"
+{ kill -KILL "$SP"; wait "$SP"; } 2>/dev/null
 t_reap
 # the first signal only to a pid that is still the tool's (L1): a process
 # whose parent is neither OWNER nor 1 is left, unless its start time is the

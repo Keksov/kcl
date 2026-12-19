@@ -3,8 +3,9 @@
 # (kcl/docs/dev/fm/PLAN.md §11): the source parses; the API (fv.fm.main),
 # the classes (TFmApp : TApplication, TFmWindow : TWindow, TFilePanel :
 # TListViewer with Dir and Num, TFmBar : TView, TFmPrompt : TView, TCmdLine :
-# TInputLine with its own GetPalette, FM-O3), fv.app, fv.dialogs, fv.histlist
-# and tdirectory loaded by name; the elision
+# TInputLine with its own GetPalette, FM-O3; TFmHist : THistoryWindow,
+# TFmProgress : TDialog, TFmErrors : TDialog — stage 16), fv.app,
+# fv.dialogs, fv.histlist and tdirectory loaded by name; the elision
 # (each override's body in fv.views' __FV_VW_IMPL, owned by its class; a
 # lost registration back with the next start); the unit loads under set -eu
 # (twice; by name; kk.unit --forget + a re-source); the main path (a headless
@@ -23,8 +24,15 @@
 # jobRun), the `ps` of fv.fm._jfrz (a cancel's tree freeze without /proc);
 # the runner's plain commands, which this scan does not see: jobStage's
 # `mkdir`, fv.fm._jrm's `rm -rf` / `chmod -R` (jobEnd, a cancel, the
-# watchdog), jobScan's `find` probe (once a session); 021 pins the polls at
-# run time (PATH without tools) —, no stty, no trap — but the two lines of
+# watchdog), jobScan's `find` probe (once a session), fv.fm._jkill's `env
+# kill -f` (the Windows runtimes only, from a cancel's second KILL round, at
+# a cancel or in the watchdog only); 021 pins the polls at run time (PATH
+# without tools); stage 16 adds no forking construct: the manifest's `find`
+# and `stat` run as the runner's batches (their stdout into a file of the
+# job's, made by noclobber, no fork, in the job's manifest folder: the plain
+# `mkdir` of fv.fm._jmfd, once a job), its parse and the compare as work
+# batches in the polls (no fork), plus jobManifest's `find` / `stat`
+# flavour probes (once a session) —, no stty, no trap — but the two lines of
 # the watchdog process fv.fm._jdog, a child —: FM-D14
 # is fv.video's FV_VIDEO_CTRLC=key, set for the initVideo of kfm's start and
 # only there); the refusals' words (rc 255, one stderr line, no view made),
@@ -48,11 +56,11 @@ if err="$(bash -n "$UNIT" 2>&1)"; then kt_test_pass "bash -n clean"; else kt_tes
 
 kt_test_start "the API and the classes; fv.app and tdirectory loaded"
 miss=''
-for f in fv.fm.main TFmApp.new TFmWindow.new TFilePanel.new TFmBar.new TFmPrompt.new TCmdLine.new TFmHist.new TFmProgress.new TApplication.new TInputLine.new TListViewer.new TStatusLine.new tdirectory.getEntriesInfo; do
+for f in fv.fm.main TFmApp.new TFmWindow.new TFilePanel.new TFmBar.new TFmPrompt.new TCmdLine.new TFmHist.new TFmProgress.new TFmErrors.new TApplication.new TInputLine.new TListViewer.new TStatusLine.new tdirectory.getEntriesInfo; do
     declare -F "$f" >/dev/null || miss+=" $f"
 done
-s="${TFmApp_parent_class-} ${TFmWindow_parent_class-} ${TFilePanel_parent_class-} ${TFmBar_parent_class-} ${TFmPrompt_parent_class-} ${TCmdLine_parent_class-} ${TFmHist_parent_class-} ${TFmProgress_parent_class-}"
-[[ $s == 'TApplication TWindow TListViewer TView TView TInputLine THistoryWindow TDialog' ]] || miss+=" parents[$s]"
+s="${TFmApp_parent_class-} ${TFmWindow_parent_class-} ${TFilePanel_parent_class-} ${TFmBar_parent_class-} ${TFmPrompt_parent_class-} ${TCmdLine_parent_class-} ${TFmHist_parent_class-} ${TFmProgress_parent_class-} ${TFmErrors_parent_class-}"
+[[ $s == 'TApplication TWindow TListViewer TView TView TInputLine THistoryWindow TDialog TDialog' ]] || miss+=" parents[$s]"
 if [[ -z $miss ]]; then kt_test_pass ok; else kt_test_fail "missing / wrong:$miss"; fi
 
 kt_test_start "the elision: each override's body registered in fv.views' __FV_VW_IMPL, each override owned by its class, the panel's broadcast row TListViewer's"
@@ -62,7 +70,8 @@ declare -A impl=([TFmApp.InitStatusLine]=fv.fm._initStatus [TFmApp.InitDesktop]=
     [TFmWindow.GetTitle]=fv.fm._wTitle [TFilePanel.GetPalette]=fv.fm._pPal [TFilePanel.HandleEvent]=fv.fm._pEvent
     [TFmBar.Draw]=fv.fm._barDraw [TFmBar.GetPalette]=fv.fm._pPal
     [TCmdLine.GetPalette]=fv.fm._clPal [TCmdLine.HandleEvent]=fv.fm._clEvent [TFmHist.GetPalette]=fv.fm._hPal [TFmHist.HandleEvent]=fv.fm._hEvent
-    [TFmApp.Idle]=fv.fm._appIdle [TFmApp.GetEvent]=fv.fm._appGetEvent [TFmProgress.HandleEvent]=fv.fm._jEvent)
+    [TFmApp.Idle]=fv.fm._appIdle [TFmApp.GetEvent]=fv.fm._appGetEvent [TFmProgress.HandleEvent]=fv.fm._jEvent
+    [TFmErrors.HandleEvent]=fv.fm._eEvent)
 for k in "${!impl[@]}"; do
     [[ ${__FV_VW_IMPL[$k]-} == "${impl[$k]}" ]] || miss+=" IMPL[$k]=${__FV_VW_IMPL[$k]-unset}"
     o="${k%%.*}_class_method_owner[${k#*.}]"
@@ -153,8 +162,8 @@ compgen -A function | LC_ALL=C sort > '$TMP/f1'
 printf '%s|%s|%s|%s|%s|%s|%s|' \"\${GLOBSORT-unset}\" \"\$__FV_FM_APP\" \"\$__FV_FM_CMD\" \"\${#__FV_FM_W[@]}\" \"\${#__FV_FM_P[@]}\" \"\${#__FV_FM_H[@]}\" \"\${#__FV_FM_S[@]}\"
 for v in \"\${!__FV_VW_LIVE[@]}\"; do [[ \$v == *__fvfm* ]] && printf '%s ' \"\$v\"; done
 " 2>&1)"
-newv="$(comm -13 "$TMP/v0" "$TMP/v1" | grep -vE '^(__FV_FM_[A-Z]+|__FMFV_drv|__FMFV_[01]_(name|kind|size|mtime|mode|dir|ord|dn|mk|marks|fsz|fdt|fnm|ld|kc)|T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmHist|FmProgress)_[A-Za-z_]+|GLOBSORT|BASH_REMATCH|RESULT|REPLY|KK_UNIT_DIR|__FV_(VW|VS|VI|DR|KB|KL|MS|UN|UC|HL|DG|AP|MN)_[A-Za-z0-9_]+|FV_[A-Z0-9_]+|__KK_SITE_[A-Z0-9]+|__TD_[A-Z_]+|__kk_ft|__kk_[a-z_]+)$' | tr '\n' ' ')"
-newf="$(comm -13 "$TMP/f0" "$TMP/f1" | grep -vE '^(fv\.fm\..*|T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmHist|FmProgress)\..*|__kk[cm]\.T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmHist|FmProgress).*)$' | tr '\n' ' ')"
+newv="$(comm -13 "$TMP/v0" "$TMP/v1" | grep -vE '^(__FV_FM_[A-Z]+|__FMFV_(drv|err)|__FMFV_[01]_(name|kind|size|mtime|mode|dir|ord|dn|mk|marks|fsz|fdt|fnm|ld|kc)|T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmHist|FmProgress|FmErrors)_[A-Za-z_]+|GLOBSORT|BASH_REMATCH|RESULT|REPLY|KK_UNIT_DIR|__FV_(VW|VS|VI|DR|KB|KL|MS|UN|UC|HL|DG|AP|MN)_[A-Za-z0-9_]+|FV_[A-Z0-9_]+|__KK_SITE_[A-Z0-9]+|__TD_[A-Z_]+|__kk_ft|__kk_[a-z_]+)$' | tr '\n' ' ')"
+newf="$(comm -13 "$TMP/f0" "$TMP/f1" | grep -vE '^(fv\.fm\..*|T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmHist|FmProgress|FmErrors)\..*|__kk[cm]\.T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmHist|FmProgress|FmErrors).*)$' | tr '\n' ' ')"
 if [[ $out == '|||0|0|0|0|' && -z $newv && -z $newf ]]; then kt_test_pass ok; else kt_test_fail "stray vars: [$newv] functions: [$newf] output: [$out]"; fi
 
 kt_test_section "001: GLOBSORT (§5.3)"
