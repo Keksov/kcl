@@ -1062,6 +1062,36 @@ ok "(A) a process of the tool's tree the kill left alive: rc 1, its pid in JR[st
     '[[ -n $tp && $a == "1|"*"|alive|kept" && $rc == 1 && $y == stuck && $g == 0 && -n $wp && -z $w && ! -e $S ]] && { [[ $sk == "$SP" && $a == "1|"1[34][37]"|"* ]] || [[ $sk == "$tp $SP" && $a == 1\|\|* ]]; }' "[$a] stuck [$sk] tool $tp other $SP jobEnd $rc [$y] gone $g watchdog $wp [$w] stage $([[ -e $S ]] && echo kept)"
 { kill -KILL "$SP"; wait "$SP"; } 2>/dev/null
 t_reap
+# (M-b) a last job's watchdog still at its kills after jobEnd (here its
+# _jkill made 4 s slow, past jobEnd's 3 s): JWP notes it, and the next job's
+# jobStage waits for it to end before anything of its own starts
+t_clean
+"$BIN/ft" "nonce:$NONCE" "pid:$R/s.pid" "sleep:$LONG" </dev/null >/dev/null 2>&1 &
+SP=$!
+for (( i = 0; i < 200; i++ )); do [[ -s $R/s.pid ]] && break; sleep 0.05; done
+JK0=$(declare -f fv.fm._jkill)
+eval "${JK0/fv.fm._jkill/t_jk0}"
+TP0=$BASHPID
+fv.fm._jkill() { if [[ $BASHPID != "$TP0" ]]; then sleep 4; t_jk0 "$@"; return; fi; t_jk0 "$@" || :; REPLY="$1 $SP"; return 1; }
+fv.fm.jobNew Stuck
+fv.fm.jobStage "$T"; S=$REPLY
+jb "pid:$R/t.pid" "sleep:$LONG"
+TICK='if [[ -s $R/t.pid ]]; then fv.fm._jcancel; fi'
+t_go
+TICK=''
+eval "$JK0"
+wp=${__FV_FM_JR[wpid]}
+fv.fm.jobEnd; rc=$?
+a=''; if [[ -n $wp && $__FV_FM_JWP == "$wp" ]] && t_alive "$wp"; then a=waiting; fi
+fv.fm.jobNew Next
+fv.fm.jobStage "$T"; S2=$REPLY
+b=$(t_alive "$wp" && echo alive)
+c=$(t_alive "$SP" && echo alive)
+fv.fm.jobEnd
+ok "a last job's watchdog still at work after jobEnd (JWP): the next jobStage waits for it to end; its kill of the stuck process done, the old staging folder gone" \
+    '[[ $RC == 1 && $rc == 1 && $a == waiting && -n $wp && -z $b && -z $c && -z $__FV_FM_JWP && ! -e $S && -n $S2 && ! -e $S2 ]]' "rc $RC/$rc [$a] watchdog $wp [$b] stuck $SP [$c] JWP [$__FV_FM_JWP] old stage $([[ -e $S ]] && echo kept)"
+{ kill -KILL "$SP"; wait "$SP"; } 2>/dev/null
+t_reap
 # the first signal only to a pid that is still the tool's (L1): a process
 # whose parent is neither OWNER nor 1 is left, unless its start time is the
 # one noted (the watchdog's case: the tool adopted by a subreaper)
@@ -1084,6 +1114,25 @@ else
     kt_test_start "_jkill of a pid whose parent is not OWNER"; kt_test_pass "SKIP: ENV no /proc here (the parent unknown: the pid is taken)"
 fi
 { kill -KILL "$FP"; wait "$FP"; } 2>/dev/null
+t_reap
+# (M-b) a start time given and known decides alone: an orphan of 1 (a pid
+# the watchdog was told of, reused) with another start time is spared; with
+# none given, its parent 1 lets it be taken
+t_clean
+( "$BIN/ft" "nonce:$NONCE" "pid:$R/o.pid" "sleep:$LONG" </dev/null >/dev/null 2>&1 & )
+for (( i = 0; i < 200; i++ )); do [[ -s $R/o.pid ]] && break; sleep 0.05; done
+t_pid "$R/o.pid"; op=$REPLY
+fv.fm._jst "$op"; ost=$REPLY
+if (( PROC )) && [[ -n $op && -n $ost ]]; then
+    fv.video._ppid "$op"; opp=$__fvv_pp
+    fv.fm._jkill "$op" "$BASHPID" 1
+    a=$(t_alive "$op" && echo alive)
+    fv.fm._jkill "$op" "$BASHPID"
+    t_gone "$R/o.pid"; g=$?
+    ok "_jkill of an orphan (its parent 1) with a stale start time given: spared; with none given: taken" '[[ $a == alive && $g == 0 ]]' "parent $opp [$a] gone $g"
+else
+    kt_test_start "_jkill of an orphan with a stale start time"; kt_test_pass "SKIP: ENV no /proc here (no start time: the parent decides)"
+fi
 t_reap
 
 # a cp job through fmt_slow_tools' shim (one real cp per item, 0.3 s before each)

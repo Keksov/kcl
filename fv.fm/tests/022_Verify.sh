@@ -384,6 +384,7 @@ fv.fm.jobEnd
 t_clean
 t_job
 n0=${#__FV_FM_JO[@]}
+MA_r=(stale) MA_x=(stale) MB_r=(stale) MB_i=(9)
 r=''
 for it in 'rel/x' "$SRC/d/" "$SRC/d|$SRC/d" "$SRC/d|$SRC/d/sub" "$SRC/d/sub|$SRC/d" "$SRC|$SRC/top" '/'; do
     IFS='|' read -r -a IB <<< "$it"
@@ -391,16 +392,20 @@ for it in 'rel/x' "$SRC/d/" "$SRC/d|$SRC/d" "$SRC/d|$SRC/d/sub" "$SRC/d/sub|$SRC
 done
 for m in __fvm_x 1abc '' 'a-b'; do fv.fm.jobManifest IS "$m"; r+="$?"; done
 for m in __fvm_ci 1abc ''; do fv.fm.jobManifest "$m" MA; r+="$?"; done
-ok "refused, rc 2, nothing run: a relative item, one ending in /, one twice, one inside another (either order), /, a bad M name, a bad ITEMS name" '[[ $r == 22222222222222 && ${#__FV_FM_JO[@]} == "$n0" ]]' "$r"
+ok "refused, rc 2, nothing run: a relative item, one ending in /, one twice, one inside another (either order), /, a bad M name, a bad ITEMS name; M emptied (L-c)" '[[ $r == 22222222222222 && ${#__FV_FM_JO[@]} == "$n0" && ${#MB_r[@]}${#MB_i[@]}${#MA_r[@]}${#MA_x[@]} == 0000 ]]' "$r M [${MB_r[*]-}] [${MA_r[*]-}]"
 fv.fm.jobAdd -- fo '' '' 0
-fv.fm.jobManifest IS MA; r=$?
+mz=''
+MA_r=(stale) MA_i=(9)
+fv.fm.jobManifest IS MA; r=$?; mz+=${#MA_r[@]}${#MA_i[@]}
 fv.fm.jobRun
 fv.fm.jobEnd
-fv.fm.jobManifest IS MA; r+=$?
+MA_r=(stale) MA_i=(9)
+fv.fm.jobManifest IS MA; r+=$?; mz+=${#MA_r[@]}${#MA_i[@]}
 fv.fm.jobNew Verify
-fv.fm.jobManifest IS MA; r+=$?
+MA_r=(stale) MA_i=(9)
+fv.fm.jobManifest IS MA; r+=$?; mz+=${#MA_r[@]}${#MA_i[@]}
 fv.fm.jobEnd
-ok "rc 3: batches waiting, no open job, no staging folder" '[[ $r == 333 ]]' "$r"
+ok "rc 3: batches waiting, no open job, no staging folder; M emptied each time" '[[ $r == 333 && $mz == 000000 ]]' "$r M [$mz]"
 
 kt_test_section "022: not complete, from the file system"
 t_clean
@@ -519,11 +524,12 @@ fi
 t_clean
 t_job
 TICK='if [[ -s $R/f.pid ]]; then fv.fm._jcancel; fi'
+MA_r=(stale) MA_i=(9)
 FSLEEP=$R/f.pid PATH="$FB:$PATH" fv.fm.jobManifest IS MA; rc=$?
 TICK=''
 t_gone "$R/f.pid"; g=$?
 t_stages; st=$REPLY
-ok "cancel during the manifest's find: rc 1, find killed, the staging folder (and its files) gone" '[[ $rc == 1 && $g == 0 && -z $st && ! -e $S ]]' "rc $rc gone $g stages [$st]"
+ok "cancel during the manifest's find: rc 1, find killed, the staging folder (and its files) gone, M empty" '[[ $rc == 1 && $g == 0 && -z $st && ! -e $S && ${#MA_r[@]}${#MA_i[@]} == 00 ]]' "rc $rc gone $g stages [$st]"
 t_reap
 fv.fm.jobEnd
 
@@ -533,8 +539,8 @@ rm -rf -- "$DST"; mkdir -p -- "$DST"
 if (( LNKN )); then MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict cp -R -P -p -- "$SRC/d" "$SRC/top" "$DST/" 2>/dev/null
 else env -u MSYS -u CYGWIN cp -R -P -p -- "$SRC/d" "$SRC/top" "$DST/" 2>/dev/null; fi
 ID=("$DST/d" "$DST/top" "$DST/missing")
-# (P: what the job placed — here each item whole)
-PW_i=(0 1 2) PW_p=('' '' '')
+# (P: what the job placed — here each item whole, `.`)
+PW_i=(0 1 2) PW_p=(. . .)
 t_job
 fv.fm.jobManifest IS MA
 fv.fm.jobManifest ID MB
@@ -566,7 +572,7 @@ rm -rf -- "$M/c/i2/k"; : > "$M/c/i2/k"
 rm -rf -- "$M/c/i5"
 IA=("$M/s/i0" "$M/s/i1" "$M/s/i2" "$M/s/i3" "$M/s/i4" "$M/s/i5")
 IB=("$M/c/i0" "$M/c/i1" "$M/c/i2" "$M/c/i3" "$M/c/i4" "$M/c/i5")
-PM_i=(0 1 2 3 4 5) PM_p=('' '' '' '' '' '')
+PM_i=(0 1 2 3 4 5) PM_p=(. . . . . .)
 t_job
 fv.fm.jobManifest IA MA
 fv.fm.jobManifest IB MB
@@ -594,6 +600,20 @@ fmt_tree "$H" f:s/y0=yy f:s/y1=yy f:t/y0=yy f:t/y1=yy f:s/d/a=1 f:s/d/b=22 f:s/d
 cp -p -- "$H/s1/README" "$H/t2/README"
 cp -p -- "$H/s2/Readme" "$H/t2/Readme"
 CF=0; if [[ $H/t2/README -ef $H/t2/Readme ]]; then CF=1; fi
+# (H1': folding needs no locale — Unicode case (Été / été), NFC / NFD,
+# two folders — each pair one file only where the file system folds it)
+NFC=$'\xc3\xa9' NFD=$'e\xcc\x81'
+mkdir -p -- "$H/s3" "$H/s4" "$H/s5" "$H/s6" "$H/t3" "$H/t4" "$H/s7/DIR" "$H/s8/dir" "$H/t5/DIR" "$H/t5/dir"
+printf cc > "$H/s3/Été"; printf dd > "$H/s4/été"
+cp -p -- "$H/s3/Été" "$H/t3/Été"; cp -p -- "$H/s4/été" "$H/t3/été"
+printf ee > "$H/s5/x$NFC"; printf ff > "$H/s6/x$NFD"
+cp -p -- "$H/s5/x$NFC" "$H/t4/x$NFC"; cp -p -- "$H/s6/x$NFD" "$H/t4/x$NFD"
+printf 1 > "$H/s7/DIR/a"; printf 22 > "$H/s7/DIR/b"; printf 1 > "$H/s8/dir/a"; printf 22 > "$H/s8/dir/b"
+cp -p -- "$H/s7/DIR/a" "$H/s7/DIR/b" "$H/t5/DIR/"; cp -p -- "$H/s8/dir/a" "$H/s8/dir/b" "$H/t5/dir/"
+CU=0; if [[ $H/t3/Été -ef $H/t3/été ]]; then CU=1; fi
+CN=0; if [[ $H/t4/x$NFC -ef $H/t4/x$NFD ]]; then CN=1; fi
+CD=0; if [[ $H/t5/DIR -ef $H/t5/dir ]]; then CD=1; fi
+mkdir -p -- "$H/s9"; printf zz > "$H/s9/mid"; cp -p -- "$H/s9/mid" "$H/t2/mid"
 HL=0; if ln -- "$H/s/h" "$H/t/h" 2>/dev/null && [[ $H/s/h -ef $H/t/h ]]; then HL=1; fi
 AL=0
 if ln -s -- "$H/x" "$H/s/la" 2>/dev/null &&
@@ -604,10 +624,14 @@ KA=("$H/s/d") KB=("$H/t/d")
 CA=("$H/s1/README" "$H/s2/Readme") CB=("$H/t2/README" "$H/t2/Readme")
 DA=("$H/s/y0" "$H/s/h") DB=("$H/s/y0" "$H/t/h")
 EA=("$H/s/la") EB=("$H/t/la")
+UA=("$H/s3/Été" "$H/s4/été") UB=("$H/t3/Été" "$H/t3/été")
+NA=("$H/s5/x$NFC" "$H/s6/x$NFD") NB=("$H/t4/x$NFC" "$H/t4/x$NFD")
+GA=("$H/s7/DIR" "$H/s8/dir") GB=("$H/t5/DIR" "$H/t5/dir")
+C3A=("$H/s1/README" "$H/s9/mid" "$H/s2/Readme") C3B=("$H/t2/README" "$H/t2/mid" "$H/t2/Readme")
 t_job
-for m in J K C D E; do fv.fm.jobManifest "${m}A" "M${m}A"; fv.fm.jobManifest "${m}B" "M${m}B"; done
+for m in J K C D E U N G C3; do fv.fm.jobManifest "${m}A" "M${m}A"; fv.fm.jobManifest "${m}B" "M${m}B"; done
 fv.fm.jobEnd
-P1_i=(0) P1_p=('')
+P1_i=(0) P1_p=(.)
 fv.fm.mfCompare MJA MJB P1; rc=$?; n=$REPLY
 ok "H1 a: a late conflict (item 1 not in P, its target there before, the same size): kept=1, its source out of VF; item 0 placed whole: complete" \
     '[[ $rc == 0 && $n == 1 && "${__FV_FM_VR[*]}" == " kept=1" && "${__FV_FM_VF[*]}" == "$H/s/y0" ]]' "rc $rc n $n VR [${__FV_FM_VR[*]}] VF [${__FV_FM_VF[*]}]"
@@ -621,7 +645,7 @@ for pp in 'b sub' 'a b sub' 'a b su' 'a b sub/c' ''; do
 done
 ok "H1 b: a merge, the target's a there before (the same size) — placed b and sub: a kept (kept=1); a b sub: complete; a b su (a prefix that is not a folder): sub/c and sub/cd kept; a b sub/c: sub/cd kept (a path covers what is inside it, not a longer name); nothing placed: kept=4" \
     '[[ $w == "kept=1||kept=2|kept=1|kept=4|" ]]' "$w"
-PD_i=(0 1) PD_p=('' '')
+PD_i=(0 1) PD_p=(. .)
 fv.fm.mfCompare MCA MCB PD; rc=$?
 if (( CF )); then
     ok "H1 c: two items copied to README and Readme where the case is folded (one file): both alias, nothing in VF" '[[ $rc == 0 && "${__FV_FM_VR[*]}" == "alias alias" && ${#__FV_FM_VF[@]} == 0 ]]' "VR [${__FV_FM_VR[*]}]"
@@ -630,6 +654,28 @@ if (( CF )); then
 else
     ok "H1 c: README and Readme two files here (the case kept): complete, no alias" '[[ $rc == 0 && "${__FV_FM_VR[*]}" == " " && ${#__FV_FM_VF[@]} == 2 ]]' "VR [${__FV_FM_VR[*]}]"
 fi
+# (H1': the compare in the C locale — no case folding there: the groups and
+# -ef find them all the same)
+w='' want=''
+for m in C U N G; do
+    LC_ALL=C fv.fm.mfCompare "M${m}A" "M${m}B" PD
+    w+="$m:${__FV_FM_VR[*]}|"
+    f=CF; case $m in U) f=CU ;; N) f=CN ;; G) f=CD ;; esac
+    if (( $f )); then want+="$m:alias alias|"; else want+="$m: |"; fi
+done
+ok "H1': under LC_ALL=C, README / Readme, Été / été, NFC / NFD é, DIR / dir (files then folders): alias where the file system made each pair one (here $CF$CU$CN$CD), else complete" '[[ $w == "$want" ]]' "[$w] want [$want]"
+# (a group of three: the pair that is one file the first and the last)
+P3_i=(0 1 2) P3_p=(. . .)
+LC_ALL=C fv.fm.mfCompare MC3A MC3B P3
+w=${__FV_FM_VR[*]} want='  '
+(( ! CF )) || want='alias  alias'
+ok "… a group of three of one size (README, mid, Readme): every pair checked — the first and the last alias where folded, the middle complete" '[[ $w == "$want" ]]' "[$w] want [$want]"
+# (VAC: the checks a compare makes at most; a group past them is alike)
+PJ_i=(0 1) PJ_p=(. .)
+__FV_FM_VAC=0; fv.fm.mfCompare MJA MJB PJ; w="${__FV_FM_VR[*]}|"; fv.fm.mfWhy 0; w+="$REPLY|${#__FV_FM_VF[@]}|"
+__FV_FM_VAC=1; fv.fm.mfCompare MJA MJB PJ; w+="${__FV_FM_VR[*]}|"
+__FV_FM_VAC=20000
+ok "VAC 0: a group (two files of one size) not checked — both alike (fail-safe), mfWhy says so, VF empty; VAC 1: its one check made, complete" '[[ $w == "alike alike|too many copies alike to check|0| |" ]]' "$w"
 fv.fm.mfCompare MDA MDB PD; rc=$?
 if (( HL )); then
     ok "H1 d: the copy the source itself, the copy a hard link to the source: both alias" '[[ $rc == 0 && "${__FV_FM_VR[*]}" == "alias alias" && ${#__FV_FM_VF[@]} == 0 ]]' "VR [${__FV_FM_VR[*]}]"
@@ -645,7 +691,7 @@ fi
 # (made by hand: sizes `?`, kinds `-`, flags; paths that are nowhere)
 hand() { HA_r=(/kfm-no/a /kfm-no/b /kfm-no/c /kfm-no/d /kfm-no/e) HA_x=('' '' unreadable error '') HA_i=(0 1 2 3 4) HA_p=('' '' '' '' '') HA_k=(f - f f f) HA_z=('?' '' 1 1 1)
     HB_r=(/kfm-no/A1 /kfm-no/B1 /kfm-no/C1 /kfm-no/D1 /kfm-no/E1) HB_x=('' '' '' '' error) HB_i=(0 1 2 3 4) HB_p=('' '' '' '' '') HB_k=(f - f f f) HB_z=('?' '' 1 1 1)
-    HP_i=(0 1 2 3 4) HP_p=('' '' '' '' ''); }
+    HP_i=(0 1 2 3 4) HP_p=(. . . . .); }
 hand
 fv.fm.mfCompare HA HB HP; rc=$?
 ok "never equal: a size ? on both sides, a kind - on both; the source's flags and the copy's (copy-…) keep their items; VF empty" \
@@ -658,13 +704,29 @@ fv.fm.mfCompare HA __fvm_x; r+=$?
 fv.fm.mfCompare '' HB; r+=$?
 fv.fm.mfCompare HA HB 1x; r+=$?
 ok "mfCompare refuses: item counts that differ, a bad name, a bad P name (rc 2), VR VF VD empty" '[[ $r == 2222 && ${#__FV_FM_VR[@]} == 0 && ${#__FV_FM_VF[@]} == 0 ]]' "$r"
+# (M-a: a P that is not whole and dense, or one with a bad entry: rc 2 — never
+# read as more than it says)
+qp() { fv.fm.mfCompare HA HB Q; r+=$?; }
+hand
+r=''
+Q_i=(0 1) Q_p=(.); qp
+Q_i=(0) Q_p=(. .); qp
+Q_i=([1]=0) Q_p=([1]=.); qp
+Q_i=(0 1) Q_p=([0]=. [2]=.); qp
+Q_i=(5) Q_p=(.); qp
+Q_i=(00) Q_p=(.); qp
+Q_i=(-1) Q_p=(.); qp
+for p in '' /a a/ a//b ./a a/.. .. a/./b; do Q_i=(0) Q_p=("$p"); qp; done
+n=${#__FV_FM_VR[@]}
+Q_i=(0 1) Q_p=(. a/b); fv.fm.mfCompare HA HB Q; r+=$?
+ok "a bad P: rc 2, VR empty — P_i and P_p of other lengths, either sparse, an item number out of range or not plain (00, -1), a path empty, with a / at an end, //, a . or .. part; a P in normal form: rc 0" '[[ $r == 2222222222222220 && $n == 0 ]]' "$r"
 # (M3: a big compare in a job is a work batch: cancel between its parts)
 big() {
     local i
     BA_r=(/kfm-no/a) BA_x=('') BA_i=() BA_p=() BA_k=() BA_z=()
     for (( i = 0; i < 5000; i++ )); do BA_i[i]=0 BA_p[i]=f$i BA_k[i]=f BA_z[i]=1; done
     BB_r=(/kfm-no/b) BB_x=('') BB_i=("${BA_i[@]}") BB_p=("${BA_p[@]}") BB_k=("${BA_k[@]}") BB_z=("${BA_z[@]}")
-    BP_i=(0) BP_p=('')
+    BP_i=(0) BP_p=(.)
 }
 big
 t_clean
@@ -715,6 +777,13 @@ fv.fm.errAdd /x/a
 fv.fm.errAdd /t/a
 ok "… a new job's JL (its lines not the ones indexed): indexed again" '[[ "${__FV_FM_ET[*]}" == "Full Full" ]]' "ET [${__FV_FM_ET[*]}]"
 fv.fm.errNew
+fv.fm.jobEnd >/dev/null 2>&1 || :
+__FV_FM_JL=("cp: cannot stat '/x/q': E")
+fv.fm.errAdd /x/q
+a="$__FV_FM_EXN ${#__FV_FM_EX[@]}"
+fv.fm.jobNew Verify; b="$__FV_FM_EXN ${#__FV_FM_EX[@]}"; fv.fm.jobEnd
+ok "jobNew empties errAdd's JL index" '[[ $a != "0 0" && $b == "0 0" ]]' "[$a] [$b]"
+fv.fm.errNew
 # fe A1 A2 LIST — the fake engine: its call into R/fe.N (N, A1, A2, EIN, the
 # items), the items with `bad` in them failed again, its hook again, its errEnd
 FE_N=0
@@ -762,6 +831,19 @@ fv.fm._eretry; rc=$?
 fv.fm.errAdd /x/a n
 ok "_eretry with a hook that fails (rc 1) and lists nothing: the list, its messages and the hook as they were (a path's row found again)" \
     '[[ $rc == 0 && $FE_N == 1 && "${__FV_FM_EP[*]}" == "/x/a /x/b" && "${__FV_FM_EM[*]}" == "m; n " && ${__FV_FM_ET[0]} == Denied && "${__FV_FM_EH[*]}" == "fz q" ]]' "rc $rc N $FE_N EP [${__FV_FM_EP[*]}] EM [${__FV_FM_EM[*]}] EH [${__FV_FM_EH[*]}]"
+fv.fm.errNew
+# (a hook that lists some and fails: the rest come back; one that returns 0:
+# its list is the truth)
+fh() { FE_N=$(( FE_N + 1 )); fv.fm.errNew; fv.fm.errAdd /x/b again; return 1; }
+FE_N=0
+fv.fm.errRetry fh
+fv.fm.errAdd /x/a m; fv.fm.errAdd /x/b n; fv.fm.errAdd /x/c
+fv.fm._eretry; rc=$?
+ok "_eretry with a hook that lists one and fails: its row, then every path it did not list (their texts kept), its hook kept" \
+    '[[ $rc == 0 && $FE_N == 1 && "${__FV_FM_EP[*]}" == "/x/b /x/a /x/c" && "${__FV_FM_EM[*]}" == "again m " && "${__FV_FM_EH[*]}" == fh ]]' "rc $rc EP [${__FV_FM_EP[*]}] EM [${__FV_FM_EM[*]}] EH [${__FV_FM_EH[*]}]"
+fg() { FE_N=$(( FE_N + 1 )); return 0; }
+fv.fm.errNew; fv.fm.errRetry fg; fv.fm.errAdd /x/a m; fv.fm._eretry
+ok "… a hook that returns 0 and lists nothing (it ran every item): the list empty" '[[ ${#__FV_FM_EP[@]} == 0 && $FE_N == 2 ]]' "EP [${__FV_FM_EP[*]}]"
 fv.fm.errNew
 
 kt_test_section "022: TFmErrors in kfm (fm_run, the scripted terminal)"

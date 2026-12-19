@@ -608,10 +608,15 @@ the path the job's own `mkdir` made, named `.kfm-job-*`, a folder and not a
 link, inside T; anything else is refused and left. Every job runs a
 watchdog process (it ignores INT, TERM, HUP and the like): when kfm ends
 with a job running — it returns, exits, or is killed, SIGKILL too — the
-watchdog's pipe closes and it kills the tool's tree, marked ones too (the pid's parent kfm
-or 1, or its start time the one noted at the start), and each stuck
-process a cancel told it of (the same check), and removes the staging
-folder. A known limit: the watchdog ignores those signals from its
+watchdog's pipe closes and it kills the tool's tree, marked ones too, and
+each stuck process a cancel told it of, and removes the staging folder. A
+pid it was told of is taken only while it is still that process: where
+the start time is known (`/proc`: Linux, the Windows runtimes) it must be
+the one noted — a reused pid, even an orphan of 1 or kfm's next tool, is
+spared; elsewhere (macOS, FreeBSD) its parent must be kfm or 1. A watchdog
+still at its kills when `jobEnd` stops waiting (3 s) is waited for by the
+next job's `jobStage` / `jobRun` (up to 6 s per process it was told of)
+before anything of that job starts. A known limit: the watchdog ignores those signals from its
 first line on, so one sent to kfm's process group in the moment between
 its fork and that line (right after `jobStage` or a job's start) ends it.
 Closing that window would take the signals ignored in kfm itself around
@@ -638,11 +643,11 @@ key reaches it yet. Contracts in `fv.fm.sh` ("verify and errors").
 
 | Call | What | Status |
 |---|---|---|
-| `fv.fm.jobManifest ITEMS M` | the manifest of the absolute paths in the array ITEMS, run at once as batches of the open job (the box shows `Verifying…`; cancel works): `M_r` the items, `M_x` per item (`''`, `gone`, `unreadable`, `error`), per entry `M_i` (its item), `M_p` (its path relative to the item, `''` the item itself), `M_k` (find's `%y` letter: `f` `d` `l` `p` `s` `b` `c` …; `-` gone meanwhile), `M_z` (a file's size, `?` not known); `REPLY` the entries | 1 cancelled, 2 a bad M or ITEMS (not a name, not absolute, ending in `/`, twice, one inside another; nothing run), 3 no open job, batches waiting, no staging folder |
-| `fv.fm.mfCompare A B [P]` | item k of manifest A (the source) against item k of B (its copy), P what this job placed (`P_i` an item, `P_p` a path relative to it, `''` the whole item): `VR[k]` `''` complete, else its reasons; `VE[k]` the copy's entries the source lacks (information only); `VF` the complete items' non-folder entries, `VD` their folders bottom-up; `REPLY` the complete items | 1 cancelled (in a job), 2 a bad name, not the same item count |
+| `fv.fm.jobManifest ITEMS M` | the manifest of the absolute paths in the array ITEMS, run at once as batches of the open job (the box shows `Verifying…`; cancel works): `M_r` the items, `M_x` per item (`''`, `gone`, `unreadable`, `error`), per entry `M_i` (its item), `M_p` (its path relative to the item, `''` the item itself), `M_k` (find's `%y` letter: `f` `d` `l` `p` `s` `b` `c` …; `-` gone meanwhile), `M_z` (a file's size, `?` not known); `REPLY` the entries | 1 cancelled, 2 a bad M or ITEMS (not a name, not absolute, ending in `/`, twice, one inside another; nothing run), 3 no open job, batches waiting, no staging folder; M is emptied first, so after any status but 0 it is empty |
+| `fv.fm.mfCompare A B [P]` | item k of manifest A (the source) against item k of B (its copy), P what this job placed (`P_i` an item number, `P_p` a path relative to it in normal form, `.` the whole item): `VR[k]` `''` complete, else its reasons; `VE[k]` the copy's entries the source lacks (information only); `VF` the complete items' non-folder entries, `VD` their folders bottom-up; `REPLY` the complete items | 1 cancelled (in a job), 2 a bad name, not the same item count, or a bad P: `P_i` and `P_p` of other lengths or sparse, an item number out of range or not plain, a path empty, with a `/` at an end, `//`, or a `.` or `..` part |
 | `fv.fm.mfWhy K` | `REPLY` = `VR[K]` in words (`2 missing in the copy; 1 of another size in the copy`) | 1 K is not a number |
 | `fv.fm.errNew` | the error list emptied, no hook | 0 |
-| `fv.fm.errRetry FN ARG…` | the Retry hook: `FN ARG… LIST` (LIST the name of the array of the failed items' paths, each once) | 2 FN is not a function |
+| `fv.fm.errRetry FN ARG…` | the Retry hook: `FN ARG… LIST` (LIST the name of the array of the failed items' paths, each once); FN's status 0: it ran every item and listed each that failed again; not 0: it did not (cancelled, stopped), and every path it did not list comes back | 2 FN is not a function |
 | `fv.fm.errAdd PATH [TEXT]` | a failed item: PATH as the engine ran it, TEXT kfm's reason; a path added again joins its row (`; ` between texts); a tool line in `JL` that names it adds its message (display only) | 0 |
 | `fv.fm.errEnd VERB TOTAL` | the `TFmErrors` box while the list is not empty; without a live application nothing (the list kept) | 0 |
 
@@ -690,20 +695,28 @@ reasons else: the source's flag, the copy's as `copy-…`, `alias`,
 `missing=N`, `kind=N`, `size=N`, `kept=N` (entries in the copy this job did
 not put there). Extra entries in the copy (`VE`) are information only. Any
 reason keeps the item's whole source: `VF` and `VD` list nothing of it
-(S3). Without P nothing counts as placed: every item is `kept`. `alias`:
-the copy `-ef` the source, or two copies whose paths are equal ignoring
-case (folded in the caller's locale) `-ef` each other (a file system that
-folds case made them one file); a link is never followed — two links are
-the same only with the same name in the same folder (`-ef`). Not detected:
-names equal only after Unicode normalization (NFD/NFC), and an entry
-inside a copy that is another entry's alias (its sizes may match; the
-placed set still decides). `VD` is the reverse of find's preorder, each
+(S3). Without P nothing counts as placed: every item is `kept`; P is
+taken only whole — one `P_i` per `P_p`, neither sparse, each path in normal
+form — else rc 2, never read as more than it says. `alias`: the copy `-ef`
+the source, or two copies that are one file (a file system that folds
+case, Unicode case or normalization made them so). No locale decides it:
+the copies are grouped by what one file has only once — its kind, a
+file's size, a folder's entry count and bytes — and checked pairwise with
+`-ef` within each group, at most `VAC` checks (20000) in all; a group past
+that is not checked and its items are `alike` (fail-safe: their sources
+stay). A link is never followed: a copy that is a link is the source only
+with the same name in the same folder; two copies that are links are one
+when in one folder their targets are alike (both there and `-ef`, or
+neither) — two links to one target in one folder count as one (fail-safe).
+Not detected: an entry inside a copy that is another entry's alias (the
+placed set still decides), and two names of one folder walked while it
+changed. `VD` is the reverse of find's preorder, each
 folder after everything inside it, for an `rmdir` that fails on anything
 left.
 
 **What the stages pass as P.** Copy (18) and move (20): a top-level item
 moved whole by `mv -n` from S to T and confirmed there (the staged copy no
-longer in S) is `P_i=K P_p=''`; one that `mv -n` left in S (a late
+longer in S) is `P_i=K P_p=.`; one that `mv -n` left in S (a late
 conflict: T/name appeared meanwhile) is not in P, whatever T/name holds. A
 merge (19) lists each path it placed under the item: a file it wrote, a
 folder it made whole; a file it skipped or whose older target it kept is
@@ -724,10 +737,13 @@ list (a scroll bar past that), centred, never past the desktop (a small
 one: the box at its corner, its height, the rows past it cut). Close, Esc,
 Enter and Ctrl+C end it; Retry runs the hook over the failed items (each
 path once) with a new list, and its own `errEnd` returns at once: the box
-then shows what the retry left, with the counts of the whole operation. A
-hook that fails (status not 0) and lists nothing leaves the list and the
-hook as they were. `errAdd` finds a path's tool message through an index of
-`JL` built once a job and grown with it (no rescan per call: 5000 failures
+then shows what the retry left, with the counts of the whole operation.
+The engine contract of a hook: status 0 only when it ran every item and
+`errAdd`-ed each that failed again (the list it leaves is the whole truth);
+any other status (the user cancelled the retry's job, it stopped, it
+refused) brings back every path it did not list, with its texts, after its
+own rows, and the hook when it set none. `errAdd` finds a path's tool message through an index of
+`JL` emptied by `jobNew` and grown with `JL` (no rescan per call: 5000 failures
 cost what 5000 lookups do).
 
 How the stages call it: move (20) after the finish `jobManifest SRC A;
