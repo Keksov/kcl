@@ -6,8 +6,9 @@
 > the skeleton, stage 4, the panel model, stage 6, the panel painter, stage 7,
 > navigation, stage 8, the quick search, stage 9, selection, stage 11,
 > the command line, stage 12, F3 / F4 / Shift+F4, stage 14, F7 and the
-> questions of F8, and stage 17, delete);
-> nothing here copies or moves a file yet (F7 makes folders, F8 deletes).
+> questions of F8, stage 17, delete, and stage 18, copy);
+> nothing here moves, overwrites or merges yet (F5 copies, F7 makes folders,
+> F8 deletes).
 
 ```bash
 bin/kfm                 # both panels on the current folder
@@ -57,12 +58,13 @@ fm                      # the same through examples/kfm.bash: your shell then
 | a double click | Enter on the row under it (nothing below the last row); no mark toggled |
 | the wheel | scrolls the page, not the focus |
 | F3 / F4 / Shift+F4 | view / edit / new file: see "View and edit (stage 12)" below |
+| F5, a click on `5Copy` | copy the marked entries or the focused one, asking where: see "Copy: F5 (stage 18)" below |
 | F7, a click on `7Mkdir` | make a folder: see "Mkdir and the delete questions (stage 14)" below |
 | F8, a click on `8Delete` | delete the marked entries or the focused one, after asking: see "Mkdir and the delete questions (stage 14)" and "Delete: F8 (stage 17)" below |
 | F10, Alt+X, a click on `10Quit` | quit (status 0) |
 | Ctrl+C | a key (FM-D14): it empties the command line and stops a folder read in progress; it never quits |
 | Ctrl+O | the main screen (what the shell printed before kfm and the commands' output) until any key, which is taken (the mouse off and the cursor shown meanwhile; a paste is kept for kfm); then kfm again, repainted, nothing else changed (fv.app's `showMainScreen`: escape sequences, no process). A quick search ends first |
-| F1, F2, F5, F6, F9 | nothing yet |
+| F1, F2, F6, F9 | nothing yet |
 
 ### Navigation (stage 7)
 
@@ -452,6 +454,97 @@ text whole, up to the desktop's height).
 | `fv.fm.delItems ITEMS [REF [KINDS [YES]]]` | the engine (what F8 calls): ITEMS the array of absolute paths; REF the folder they must still be in (`/dev/fd/N` of a folder the caller holds, or a path, which it holds itself; `''` no such check, no pinning); KINDS per item `d` / `e` / `l` / `f` (`''` not checked); YES per item `''` or `/dev/fd/N` of a folder held open whose mount question was answered Yes. `errNew` first, `errEnd Deleted TOTAL` at the end, always (TOTAL less the items skipped by No) | 0 ran (failures in the list), 1 nothing deleted (the scan cancelled, Esc on the mount question; the refusals listed), 2 a bad call (not array names, a `__fvm…` name, a job open), 3 cancelled while deleting |
 | `fv.fm._delRetry REF (PATH KIND YES)… LIST` | the Retry hook (`errRetry`): per failed item its kind and its Yes (`''` or `/dev/fd/N`); a refused one `x` and its reason, listed again, never run; a path it does not know listed `refused: not one this delete asked about` | 0 (its list the whole truth), 1 a bad call |
 
+### Copy: F5 (stage 18)
+
+Design: [fm PLAN §6.2](../docs/dev/fm/PLAN.md) S1–S6 S8, §6.3, §6.5 row 1,
+§6.6, §6.8, Q16-b. F5 copies the marked entries, else the focused one; `..`
+is never one (F5 on it does nothing). What F8 keeps from a delete may be
+copied. A box asks `Copy NAME to:` or `Copy 3 files and 2 folders to:`, the
+other panel's folder in the line, selected; Down on the line opens the
+history of the targets used in this session. Esc, Cancel and an empty line:
+nothing. The text:
+
+| Text | Means |
+|---|---|
+| an existing folder, or a link to one | copy into it |
+| one item, no such entry, its folder exists, no `/`, `.` or `..` at the end | copy it under that new name |
+| one item, an existing file | the error item `already exists in the target` |
+| anything else | a message (`no such folder (F7 makes one)`, `it is not a folder`), nothing done |
+
+A relative path starts at the active panel's folder, `..` is the string's
+parent (as everywhere in kfm); a `~` is a plain character. On the Windows
+runtimes `\` reads as `/`, `C:\x` and `\\host\share` are absolute, `C:x` is
+refused.
+
+The engine (`fv.fm.copyItems`) then works in this order:
+
+1. **The target folder T** is held open for the whole copy and checked: a
+   folder, the held one, inside the jail (`KFM_JAIL`). Every tool runs with T
+   as its working folder and only while that is the held folder, so a T that
+   is renamed, replaced or retargeted during the copy gets nothing written
+   to its old path: the items are listed `not copied: the target folder moved
+   during the copy`, and the staging folder is removed where T is now.
+2. **Per item**, before the scan and again after it: an absolute path of an
+   entry that is there; inside the jail; a real folder is not T nor a parent
+   of it; not onto itself; its name is free in T (a file, a folder, a link to
+   nothing: `already exists in the target`, never touched; overwriting and
+   merging are stage 19); no two items under one name — where T folds names
+   (case, Unicode forms) T's own file system is asked. A refused item is
+   listed, the others go on.
+3. **Staging**: `cp -R -P -p -v -- ITEMS… S/` in batches into the job's own
+   folder `S` = `T/.kfm-job-…` (a link is copied as a link, a FIFO as a FIFO;
+   modes and times kept). `-v` feeds the box only. On the Windows runtimes it
+   is dropped above 50 entries (`__FV_FM_CVM`): their pipe is read at 10 to
+   110 lines a second (300 small files on a laptop: 0.3 to 3 s without `-v`,
+   3 to 50 s with it). The box then shows the batch's items and moves by batch.
+4. **What came out** is asked of the file system, never of cp's words. The
+   items of a batch whose status is not 0 are compared with their staged
+   copies (`jobManifest`, `mfCompare`). A file that is not whole (a full
+   disk, a read error) is not placed. A folder is placed without the entries
+   that are missing, and listed: `copied without 2 entries: a (Permission
+   denied), b`; an inner copy of another size or kind is removed from S
+   first, so no truncated file is ever placed. An item whose copy cannot be
+   compared (its folder unreadable, the disk too full for the compare) is not
+   placed. A status that is not 0 with nothing missing (an owner not kept) is
+   shown in a message box.
+5. **Links the batches could not make** (MSYS2, Cygwin, Git-bash: a native
+   link needs its target there first) are made in S afterwards with `ln -s`,
+   from the target the source link has. One that still fails is listed with
+   its target and the reason: a link to nothing, or to something that is not
+   beside its copy, cannot be made on those runtimes.
+6. **The finish**: `mv -n` from S into T, one rename an item. A name taken in T
+   meanwhile stays: `appeared in the target during the copy`. A read-only
+   folder (0555) is given `u+w` for the rename and loses it after. On the
+   Windows runtimes a rename refused (a virus scanner has a new file in the
+   folder open) is tried 4 times more, half a second apart.
+7. **Cancel** (Esc, Ctrl+C, [Cancel]) before the finish leaves T as it was; in
+   the finish the items placed by then are complete, the rest is not there.
+   Both are listed `not copied (cancelled)`.
+8. Both panels are read again; the items copied whole lose their mark, the
+   failed ones keep it. The error box `Copied N of TOTAL; F failed` has [Retry
+   failed]: the same T (still the held folder), the same new name, every
+   check again. A refused item, and a folder placed incomplete, are listed
+   again, not run.
+
+Known limits. Where a folder cannot be held through `/dev/fd` (macOS, FreeBSD
+without fdescfs) T is known by its physical path: another real folder put at
+the same path is told apart only by the staging folder it lacks: nothing is
+copied into it, but a Retry takes it for T. T moved to another parent folder during
+the copy on macOS, FreeBSD or the Windows runtimes: the staging folder stays in
+it (a message says so). On the Windows runtimes a moment is left between a
+batch's check of T and its tool's start. BSD's `mv -n` takes a link to nothing
+for a free name: one made in T in the moment between kfm's look and the rename
+is replaced. An item with the BSD flag `uchg` is copied with it and cannot be
+renamed into place: listed, removed from S. A folder in an item that even its
+owner cannot read makes its copy unreadable too: that item is not placed. The
+second pass needs a `find` with `-printf '%l\0'` (GNU's); a link it makes has
+today's time. kfm killed in the finish can leave a 0555 folder with `u+w`.
+
+| Call | What | Status |
+|---|---|---|
+| `fv.fm.copyItems ITEMS T [NAME [REF]]` | the engine (what F5 calls): ITEMS the array of absolute paths (one given twice is one), T the target folder (absolute), NAME a new name for one item, REF `/dev/fd/N` of T held by the caller (a Retry's). `errNew` first, `errEnd Copied TOTAL` at the end; `__FV_FM_CPN` the notes the message box shows | 0 ran (failures in the list), 1 nothing copied (T refused or not writable, the scan cancelled; all listed), 2 a bad call (no items, two with a NAME, a NAME with `/`, `.` or `..`, a job open), 3 cancelled while copying |
+| `fv.fm._cpRetry T REF NAME (PATH KIND WHY)… LIST` | the Retry hook (`errRetry`): KIND `''` copied again, `x` listed again with WHY, never run; a path it does not know refused | 0 (its list the whole truth), 1 a bad call |
+
 ## Status
 
 0 a quit by the user; 255 a refusal (one `kfm: …` line on stderr: an unknown
@@ -745,10 +838,12 @@ it is written; a tool with a lot of `-v` output waits on its pipe.
 How the stages call it: delete (17, `fv.fm.delItems`) `jobNew Delete;
 jobScan items DIR/.` (1: cancelled), `jobSplit items; jobAdd -w W -c DIR FD -- rm -rf
 [--one-file-system | -x] [--preserve-root=all] -- ./NAME…` (`rmdir -- ./NAME…` for
-empty folders; on the Windows runtimes one batch an operand that cannot be held) per batch, `jobRun; jobEnd`; copy (18) `jobNew Copy; jobStage T` (`REPLY` = S), `jobScan;
-jobBatches -s (cp -R -P -p -v --) (S/) items; jobRun` (1: cancelled, the
-staging folder is gone), then the finish as more batches of the same job
-(`jobAdd -- mv -n -- … T/; jobRun`), `jobEnd`; conflicts (19) ask `jobFolds`
+empty folders; on the Windows runtimes one batch an operand that cannot be held) per batch, `jobRun; jobEnd`; copy (18, `fv.fm.copyItems`) `jobNew Copy; jobStage T` (`REPLY` = S), `jobScan
+items; jobSplit; jobAdd -w W -c T FD -- cp -R -P -p [-v] -- /SRC… ./.kfm-job-…/`
+per batch, `jobRun` (1: cancelled, the staging folder is gone), for the failed
+batches' items `jobManifest` twice and `mfCompare`, then the finish as more
+batches of the same job (`JR[fin]` 1: a cancel leaves S to `jobEnd`; `jobAdd
+-c T FD -- mv -n -- ./.kfm-job-…/NAME… ./; jobRun`), `jobEnd`; conflicts (19) ask `jobFolds`
 after `jobStage` (the fold probe); move (20) runs its tools the same way.
 
 ### Verify and errors (stage 16)
@@ -760,7 +855,7 @@ delete (17) uses the error list and its Retry. Contracts in `fv.fm.sh` ("verify 
 | Call | What | Status |
 |---|---|---|
 | `fv.fm.jobManifest ITEMS M` | the manifest of the absolute paths in the array ITEMS, run at once as batches of the open job (the box shows `Verifying…`; cancel works): `M_r` the items, `M_x` per item (`''`, `gone`, `unreadable`, `error`), per entry `M_i` (its item), `M_p` (its path relative to the item, `''` the item itself), `M_k` (find's `%y` letter: `f` `d` `l` `p` `s` `b` `c` …; `-` gone meanwhile), `M_z` (a file's size, `?` not known); `REPLY` the entries | 1 cancelled, 2 a bad M or ITEMS (not a name, not absolute, ending in `/`, twice, one inside another; nothing run), 3 no open job, batches waiting, no staging folder; M is emptied first, so after any status but 0 it is empty |
-| `fv.fm.mfCompare A B [P]` | item k of manifest A (the source) against item k of B (its copy), P what this job placed (`P_i` an item number, `P_p` a path relative to it in normal form, `.` the whole item): `VR[k]` `''` complete, else its reasons; `VE[k]` the copy's entries the source lacks (information only); `VF` the complete items' non-folder entries, `VD` their folders bottom-up; `REPLY` the complete items | 1 cancelled (in a job), 2 a bad name, not the same item count, or a bad P: `P_i` and `P_p` of other lengths or sparse, an item number out of range or not plain, a path empty, with a `/` at an end, `//`, or a `.` or `..` part |
+| `fv.fm.mfCompare A B [P]` | item k of manifest A (the source) against item k of B (its copy), P what this job placed (`P_i` an item number, `P_p` a path relative to it in normal form, `.` the whole item): `VR[k]` `''` complete, else its reasons; `VE[k]` the copy's entries the source lacks (information only); `VI` / `VP` / `VC` each entry that differs (its item, its relative path, `m` missing in the copy, `k` another kind, `s` another size, `u` a size not known, `x` only in the copy; stage 18); `VF` the complete items' non-folder entries, `VD` their folders bottom-up; `REPLY` the complete items | 1 cancelled (in a job), 2 a bad name, not the same item count, or a bad P: `P_i` and `P_p` of other lengths or sparse, an item number out of range or not plain, a path empty, with a `/` at an end, `//`, or a `.` or `..` part |
 | `fv.fm.mfWhy K` | `REPLY` = `VR[K]` in words (`2 missing in the copy; 1 of another size in the copy`) | 1 K is not a number |
 | `fv.fm.errNew` | the error list emptied, no hook | 0 |
 | `fv.fm.errRetry FN ARG…` | the Retry hook: `FN ARG… LIST` (LIST the name of the array of the failed items' paths, each once); FN's status 0: it ran every item and listed each that failed again; not 0: it did not (cancelled, stopped), and every path it did not list comes back | 2 FN is not a function |
