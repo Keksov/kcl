@@ -1265,8 +1265,10 @@ TJOB='fv.fm.jobAdd -- "${F[@]}" p:"${q}c1${q} -> ${q}S/c1${q}\\n" close sleep:3
 fv.fm.jobAdd -- "${F[@]}" p:"${q}c2${q} -> ${q}S/c2${q}\\n"'
 TI=0
 tui 'run tidle'
+# (a loaded Windows runner polls slower: 14 seen; a poll that waited would give ~4)
+pm=15; if (( WIN )); then pm=8; fi
 ok "a tool that closes its output and runs on 3 s: the polls go on meanwhile (no wait in a poll), then both batches end (rc 0, chained)" \
-    '[[ ${TR[0]-} == 0 && ${TR[2]-} == "0 0" && ${TR[6]:-0} -gt 15 && ! -e $R/bound ]] && chained' "res [${TR[*]-}] polls ${TR[6]-}"
+    '[[ ${TR[0]-} == 0 && ${TR[2]-} == "0 0" && ${TR[6]:-0} -gt $pm && ! -e $R/bound ]] && chained' "res [${TR[*]-}] polls ${TR[6]-}"
 t_clean
 TJOB='fv.fm.jobAdd -- "${F[@]}" "pid:$R/t.pid" "gc:$R/g.pid" p:"${q}a${q} -> ${q}b${q}\\n" "sleep:$LONG"
 fv.fm.jobAdd -- "${F[@]}" "touch:$R/never"'

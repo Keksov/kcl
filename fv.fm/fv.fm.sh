@@ -2729,7 +2729,7 @@ fv.fm._ask() {
 fv.fm._rows() {
     local __fvm_s=$1 __fvm_p __fvm_q __fvm_c __fvm_n=0 __fvm_w=$2
     local -a __fvm_a=()
-    if (( __fvm_w < 1 )); then __fvm_w=1; fi
+    if (( __fvm_w < 2 )); then __fvm_w=2; fi  # (at 1 a long word would never end)
     while :; do
         __fvm_p=${__fvm_s%%$'\n'*} __fvm_c=0
         # (the row's words, blanks apart: no read, so no locale in it)

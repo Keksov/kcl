@@ -154,6 +154,12 @@ out() { fmt_same_tree "$O" OB "$1"; }
 DIRS=("$J" "$J")
 RUNENV=()
 
+kt_test_section "020: fv.fm._rows"
+r=()
+for a in 2 1 0; do fv.fm._rows "ab cd" "$a"; r+=("$REPLY"); done
+fv.fm._rows $'one two\n\nthree' 20; r+=("$REPLY")
+ok "the rows of a wrapped text; a width under 2 counts as 2 (it ends: at 1 a word never did)" '[[ ${r[*]} == "4 4 4 3" ]]'
+
 kt_test_section "020: fv.fm._nm"
 kt_test_start "a plain name as it is; an ESC, a newline and a TAB each '?'; trailing blanks dropped"
 fv.fm._nm 'plain.txt' 20; a=$REPLY
