@@ -488,9 +488,9 @@ The engine (`fv.fm.copyItems`) then works in this order:
    entry that is there; inside the jail; a real folder is not T nor a parent
    of it; not onto itself; its name is free in T (a file, a folder, a link to
    nothing: `already exists in the target`, never touched; overwriting and
-   merging are stage 19); no two items under one name — where T folds names
-   (case, Unicode forms, `a.` and `a`, a short name `LONGFI~1.TXT`) T's own
-   file system is asked about each. There a folder that holds two names of one
+   merging are stage 19); no two items under one name — T's own file system
+   is asked about each (case, Unicode forms, `a.` and `a`, a short name
+   `LONGFI~1.TXT`). Where T folds case a folder that holds two names of one
    folder T cannot keep apart is refused whole before cp runs (`holds two names
    the target cannot keep apart: README and Readme`), as is one whose names
    cannot all be read: a BSD or busybox cp would write the second over the
@@ -549,7 +549,9 @@ owner cannot read makes its copy unreadable too: that item is not placed. The
 second pass needs a `find` with `-printf '%l\0'` (GNU's); a link it makes has
 today's time. Cygwin and MSYS2 take `prog` for `prog.exe`: with `prog.exe` in
 T, `prog` is `already exists in the target`. A name added to a source folder
-after its names were read is not looked at. kfm killed in the finish can leave a 0555 folder with `u+w`.
+after its names were read is not looked at. The names inside a folder are not
+read on a T that keeps case but takes two other names for one (Unicode forms),
+macOS apart: a cp that is not GNU's then writes the second over the first. kfm killed in the finish can leave a 0555 folder with `u+w`.
 
 | Call | What | Status |
 |---|---|---|
@@ -769,8 +771,8 @@ gone (a tool that closed its output and runs on is looked at again by the
 next polls, never waited for in one), and the next batch starts in the same
 poll. bash can lose the status of a process that ends at once, and its `wait`
 then never returns while another child lives: the watchdog is told of each
-wait and ends one that lasts with USR1 (trapped while a job is open); such a
-status is 254, a failure like any other (a copy is then compared). A batch whose status is not 0 is recorded (`JRC[b]`; the tool's lines
+wait and ends one that lasts with USR1 (trapped while a job is open); a status
+that a second `wait` does not give either is 254, a failure like any other (a copy is then compared). A batch whose status is not 0 is recorded (`JRC[b]`; the tool's lines
 that are not progress lines, sanitized, in `JL`, their batches in `JLB`)
 and the job goes on (`-s`: it stops; `jobRun` again goes on from the next
 batch). A tool that cannot be found (`type -P`, before anything is started) is

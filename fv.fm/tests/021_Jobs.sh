@@ -194,20 +194,23 @@ ok() { kt_test_start "$1"; if eval "$2"; then kt_test_pass ok; else kt_test_fail
 t_alive() { [[ -n $1 ]] && fv.video._alive "$1"; }
 # t_pid FILE — REPLY = the pid in FILE ('' none)
 t_pid() { REPLY=''; if [[ -s $1 ]]; then { IFS= read -r -d '' REPLY || :; } < "$1"; fi; }
-# t_gone FILE... — wait up to 5 s (wall clock: the forks of a slow runner do
-# not stretch it toward LONG) for the pids in the FILEs to end; rc 0 all gone
+# t_gone FILE... — wait up to 15 s (wall clock: the forks of a slow runner do
+# not stretch it toward LONG; a kill alone may take fv.fm._jkill 5 s) for the
+# pids in the FILEs to end; rc 0 all gone, else 1 and GONE names those left
+GONE=''
 t_gone() {
-    local f a e=$(( ${EPOCHREALTIME//[!0123456789]/} + 5000000 ))
+    local f a e=$(( ${EPOCHREALTIME//[!0123456789]/} + 15000000 ))
     while :; do
         a=0
-        for f; do t_pid "$f"; if t_alive "$REPLY"; then a=1; fi; done
+        GONE=''
+        for f; do t_pid "$f"; if t_alive "$REPLY"; then a=1 GONE+="${f##*/} $REPLY "; fi; done
         if (( ! a )); then return 0; fi
         if (( ${EPOCHREALTIME//[!0123456789]/} >= e )); then return 1; fi
         sleep 0.05
     done
 }
 # LONG — the seconds a tool (and a grandchild: 60, in ft) sleeps when the test
-# ends it: far beyond t_gone's 5 s, so only a kill passes
+# ends it: far beyond t_gone's 15 s, so only a kill passes
 LONG=60
 # t_desc PID... — REPLY-free: prints each PID's stat (state, ppid) and command line
 t_desc() { local p s c; for p; do s=$(< "/proc/$p/stat") 2>/dev/null; c=$(tr "\\0" " " < "/proc/$p/cmdline" 2>/dev/null); printf "{%s: %s | %s} " "$p" "${s#*) }" "$c"; done; }
@@ -588,9 +591,9 @@ fv.fm.jobEnd
 t_clean
 # (bash's race cannot be had on demand: a `wait` that asks for another child,
 # which outlives the test, blocks as the lost one does)
-sleep 60 </dev/null >/dev/null 2>&1 & LSP=$!
+sleep 60 >/dev/null 2>&1 & LSP=$!
 LOST=1
-wait() { if [[ -n $LOST && ${__FV_FM_JR[b]} == 1 && ${1-} == "${__FV_FM_JR[pid]}" ]]; then LOST=''; builtin wait "$LSP"; else builtin wait "$@"; fi; }
+wait() { if [[ ${__FV_FM_JR[b]} == 1 && ${1-} == "${__FV_FM_JR[pid]}" ]]; then LOST=''; builtin wait "$LSP"; else builtin wait "$@"; fi; }
 fv.fm.jobNew Lost; jb p:'x\n'; jb exit:3; jb p:'y\n'
 t0=$SECONDS; t_go; t1=$(( SECONDS - t0 ))
 unset -f wait
@@ -599,6 +602,27 @@ ok "a status bash lost (its \`wait\` blocks while another child lives): the watc
     '[[ $RC == 0 && -z $LOST && "${__FV_FM_JRC[*]}" == "0 254 0" && ${__FV_FM_JR[fail]} == 1 && $t1 -lt 20 ]]' "rc $RC lost [$LOST] JRC ${__FV_FM_JRC[*]} $t1 s"
 fv.fm.jobEnd
 ok "… USR1 no longer trapped once the job is closed" '[[ -z $(trap -p USR1) ]]' "$(trap -p USR1)"
+t_clean
+# (USR1 right before the tool's end: the first wait ends by it, bash holds the status)
+WN=0 WS=0
+wait() {
+    if [[ ${__FV_FM_JR[b]} != 1 || ${1-} != "${__FV_FM_JR[pid]}" ]]; then builtin wait "$@"; return; fi
+    WN=$(( WN + 1 ))
+    if (( WN == 1 )); then WS=0; builtin wait "$1" || WS=$?; __FV_FM_JWK=1; return 158; fi
+    return "$WS"
+}
+fv.fm.jobNew Late; jb p:'x\n'; jb exit:143; jb p:'y\n'
+t_go
+unset -f wait
+ok "USR1 ends the wait and the tool is gone by then: waited once more, its own status (143: not taken for a wait that was ended)" \
+    '[[ $RC == 0 && $WN == 2 && "${__FV_FM_JRC[*]}" == "0 143 0" ]]' "rc $RC waits $WN JRC ${__FV_FM_JRC[*]}"
+fv.fm.jobEnd
+t_clean
+# (no watchdog: the pipe to it is not made)
+exec() { builtin exec {__fvm_w}>&-; return 1; }
+fv.fm._jwdon
+unset -f exec
+ok "a watchdog that does not start: USR1 not left trapped" '[[ -z ${__FV_FM_JR[wfd]} && -z $(trap -p USR1) ]]' "[${__FV_FM_JR[wfd]}] $(trap -p USR1)"
 
 kt_test_section "021: failing batches, messages"
 # t_fail [-s] — the job of three: ok1, a failure (5), a marker
@@ -1254,9 +1278,10 @@ chained() {
 inl() { local -n a=$1; local x; for x in ${a[@]+"${a[@]}"}; do if [[ $x == $2 ]]; then return 0; fi; done; return 1; }
 
 t_clean
-TJOB='fv.fm.jobAdd -- "${F[@]}" p:"${q}f1${q} -> ${q}S/f1${q}\\n" sleep:0.3
-fv.fm.jobAdd -- "${F[@]}" p:"${q}f2${q} -> ${q}S/f2${q}\\n" sleep:0.3
-fv.fm.jobAdd -- "${F[@]}" p:"${q}f3${q} -> ${q}S/f3${q}\\n" sleep:0.3 p:"${q}u${q} -> ${q}${q}\\n" sleep:0.3'
+# (each line shows for 1 s: a poll of a loaded FreeBSD VM came later than 0.3 s)
+TJOB='fv.fm.jobAdd -- "${F[@]}" p:"${q}f1${q} -> ${q}S/f1${q}\\n" sleep:1
+fv.fm.jobAdd -- "${F[@]}" p:"${q}f2${q} -> ${q}S/f2${q}\\n" sleep:1
+fv.fm.jobAdd -- "${F[@]}" p:"${q}f3${q} -> ${q}S/f3${q}\\n" sleep:1 p:"${q}u${q} -> ${q}${q}\\n" sleep:1'
 TI=0
 tui 'run tidle'
 t_stages; st=$REPLY
@@ -1347,7 +1372,7 @@ for TSTAGE in 1 0; do
     st=$REPLY
     t_clear; nz=$REPLY
     ok "exit with the job running, $ws: the tool, its grandchild and the watchdog gone, no staging folder, no process with this file's nonce" \
-        '[[ $g == 0 && -s $R/t.pid && -s $R/wd.pid && -z $st && -z $nz ]] && { (( ! TSTAGE )) || [[ -s $R/stage ]]; }' "gone $g stages [$st] nonce [$nz]"
+        '[[ $g == 0 && -s $R/t.pid && -s $R/wd.pid && -z $st && -z $nz ]] && { (( ! TSTAGE )) || [[ -s $R/stage ]]; }' "gone $g [$GONE] stages [$st] nonce [$nz]"
     t_reap
     for sig in TERM KILL; do
         t_clean
@@ -1365,7 +1390,7 @@ for TSTAGE in 1 0; do
         t_clear; nz=$REPLY
         ok "kfm killed by SIG$sig with the job running, $ws: the tool, its grandchild and the watchdog gone, no staging folder, no process with the nonce" \
             '[[ $g == 0 && -s $R/t.pid && -s $R/wd.pid && -z $st && -z $nz ]] && { (( ! TSTAGE )) || [[ -s $R/stage ]]; }' \
-            "gone $g stages [$st] nonce [$nz] $(t_desc $nz) tool $(<"$R/t.pid") gc $(<"$R/g.pid") wd $(<"$R/wd.pid") log [$(<"$TMP/bg.log")]"
+            "gone $g [$GONE] stages [$st] nonce [$nz] $(t_desc $nz) tool $(<"$R/t.pid") gc $(<"$R/g.pid") wd $(<"$R/wd.pid") log [$(<"$TMP/bg.log")]"
         t_reap
     done
 done

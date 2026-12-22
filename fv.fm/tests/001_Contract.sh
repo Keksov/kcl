@@ -208,23 +208,23 @@ $MAIN
 printf done" 2>&1)"
 if [[ $out == done ]]; then kt_test_pass ok; else kt_test_fail "out='$out'"; fi
 
-kt_test_start "the static scan: no forking construct (but the one line of fv.fm._sortz, §5.3, the one of fv.fm._mkd: F7's mkdir, and the job runner's: one in fv.fm._jstart, one in fv.fm._jwdon, one in fv.fm._jfrz; the one subshell of fv.fm._jtool, the rm probe's tool runner, stage 17), no stty and no trap on a code line of fv.fm.sh (but two in the watchdog process fv.fm._jdog); FV_VIDEO_CTRLC=key set once, in fv.fm._main (FM-D14)"
+kt_test_start "the static scan: no forking construct (but the one line of fv.fm._sortz, §5.3, the one of fv.fm._mkd: F7's mkdir, and the job runner's: one in fv.fm._jstart, one in fv.fm._jwdon, one in fv.fm._jfrz; the one subshell of fv.fm._jtool, the rm probe's tool runner, stage 17), no stty and no trap on a code line of fv.fm.sh (but two in the watchdog process fv.fm._jdog, and the USR1 of a job: set and, without a watchdog, off again in fv.fm._jwdon, off in fv.fm._jwdoff); FV_VIDEO_CTRLC=key set once, in fv.fm._main (FM-D14)"
 bad='' n=0 fn='' cc='' nz=0 nm=0
-declare -A jf=([fv.fm._jstart]=0 [fv.fm._jwdon]=0 [fv.fm._jfrz]=0 [fv.fm._jdog]=0 [fv.fm._jtool]=0)
+declare -A jt=([fv.fm._jdog]=0 [fv.fm._jwdon]=0 [fv.fm._jwdoff]=0) jf=([fv.fm._jstart]=0 [fv.fm._jwdon]=0 [fv.fm._jfrz]=0 [fv.fm._jtool]=0)
 while IFS= read -r l || [[ -n $l ]]; do
     n=$(( n + 1 ))
     if [[ $l =~ ^([A-Za-z_][A-Za-z0-9_.]*)\(\)\ \{ ]]; then fn=${BASH_REMATCH[1]}; fi
     [[ $l =~ ^[[:space:]]*(#|$) ]] && continue
     if fvw_forks "$l"; then
-        if [ "$fn" = fv.fm._sortz ]; then nz=$(( nz + 1 )); elif [ "$fn" = fv.fm._mkd ]; then nm=$(( nm + 1 )); elif [[ -n ${jf[$fn]+x} && $fn != fv.fm._jdog ]]; then jf[$fn]=$(( jf[$fn] + 1 )); else bad+=" $n(${fn:-file}):[$l]"; fi
+        if [ "$fn" = fv.fm._sortz ]; then nz=$(( nz + 1 )); elif [ "$fn" = fv.fm._mkd ]; then nm=$(( nm + 1 )); elif [[ -n ${jf[$fn]+x} ]]; then jf[$fn]=$(( jf[$fn] + 1 )); else bad+=" $n(${fn:-file}):[$l]"; fi
     fi
-    if [[ $l =~ (^|[^A-Za-z0-9_.])(stty|trap)([^A-Za-z0-9_]|$) ]] && [ "$fn" = fv.fm._jdog ] && [[ $l != *stty* ]]; then jf[$fn]=$(( jf[$fn] + 1 ))
+    if [[ $l =~ (^|[^A-Za-z0-9_.])(stty|trap)([^A-Za-z0-9_]|$) ]] && [[ -n ${jt[$fn]+x} && $l != *stty* ]]; then jt[$fn]=$(( jt[$fn] + 1 ))
     elif [[ $l =~ (^|[^A-Za-z0-9_.])(stty|trap)([^A-Za-z0-9_]|$) ]]; then bad+=" $n(${fn:-file}):[$l]"; fi
     if [[ $l == *FV_VIDEO_CTRLC* ]]; then cc+="$fn:${l#"${l%%[![:space:]]*}"}|"; fi
 done < "$UNIT"
 want="fv.fm._main:[[ \${FV_VIDEO_CTRLC[@]@a} == *r* ]] || local FV_VIDEO_CTRLC=key|"
-jw="${jf[fv.fm._jstart]} ${jf[fv.fm._jwdon]} ${jf[fv.fm._jfrz]} ${jf[fv.fm._jdog]} ${jf[fv.fm._jtool]}"
-if [[ -z $bad && $cc == "$want" && $nz == 1 && $nm == 1 && $jw == '1 1 1 2 1' ]] && (( n > 200 )); then kt_test_pass "$n lines clean"; else kt_test_fail "${bad:-only $n lines} ctrlc [$cc] sortz forks $nz mkdir forks $nm job [$jw]"; fi
+jw="${jf[fv.fm._jstart]} ${jf[fv.fm._jwdon]} ${jf[fv.fm._jfrz]} ${jf[fv.fm._jtool]} trap ${jt[fv.fm._jdog]} ${jt[fv.fm._jwdon]} ${jt[fv.fm._jwdoff]}"
+if [[ -z $bad && $cc == "$want" && $nz == 1 && $nm == 1 && $jw == '1 1 1 1 trap 2 2 1' ]] && (( n > 200 )); then kt_test_pass "$n lines clean"; else kt_test_fail "${bad:-only $n lines} ctrlc [$cc] sortz forks $nz mkdir forks $nm job [$jw]"; fi
 
 kt_test_start "the start's initVideo sees FV_VIDEO_CTRLC=key; the caller's FV_VIDEO_CTRLC is its own after (also a readonly one: left alone)"
 out="$(bash -c "

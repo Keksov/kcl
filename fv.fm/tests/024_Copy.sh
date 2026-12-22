@@ -105,11 +105,12 @@ mode() { local l; l=$(LC_ALL=C ls -ld -- "$1"); REPLY=${l:0:10}; }
 
 # ---- seams ----------------------------------------------------------------------
 # errEnd's arguments into ee.log; EERETRY non-empty: one Retry first, inside
-# the outermost copyItems, the code eval'd before (as the box's button)
-EERETRY=''
+# the outermost copyItems, the code eval'd before (as the box's button); EHE the hook by then
+EERETRY='' EHE=''
 eval "t_ee_$(declare -f fv.fm.errEnd)"
 fv.fm.errEnd() {
     printf '%s\0' "$1 $2" >> "$R/ee.log"
+    EHE=" ${__FV_FM_EH[*]-} "
     if [[ -n $EERETRY ]] && (( ! __FV_FM_EIN )); then eval "$EERETRY"; EERETRY=''; EP1=("${__FV_FM_EP[@]}") EM1=("${__FV_FM_EM[@]}"); fv.fm._eretry || :; fi
     t_ee_fv.fm.errEnd "$@"
 }
@@ -133,6 +134,16 @@ eval "t_js_$(declare -f fv.fm.jobScan)"
 fv.fm.jobScan() { if [[ -n $BSCAN ]]; then eval "$BSCAN"; BSCAN=''; fi; t_js_fv.fm.jobScan "$@"; }
 eval "t_fin_$(declare -f fv.fm._cpFinish)"
 fv.fm._cpFinish() { if [[ -n $BFIN ]]; then eval "$BFIN"; BFIN=''; fi; t_fin_fv.fm._cpFinish "$@"; }
+
+# LOSE TOOL: the status of its next LOSEN batches is lost (254, as fv.fm._jwait gives it)
+LOSE='' LOSEN=0
+eval "t_wt_$(declare -f fv.fm._jwait)"
+fv.fm._jwait() {
+    local r=0
+    t_wt_fv.fm._jwait "$@" || r=$?
+    if [[ -n $LOSE && ${__FV_FM_JR[tool]} == "$LOSE" ]] && (( LOSEN )); then LOSEN=$(( LOSEN - 1 )) r=254; fi
+    return "$r"
+}
 
 FB=$TMP/fb
 mkdir -p -- "$FB"
@@ -528,6 +539,10 @@ all; fbon warn; cpy IT "$T"; fboff
 ok "cp fails with nothing missing, a message on one item: placed, no error item, the message noted" '[[ $RC == 0 && ${#EP[@]} == 0 && ${#CPN[@]} == 1 && ${CPN[0]} == *"problem with a: Operation not permitted" ]] && same && clean' "$WHY"
 rm -f -- "$T"/*; fbon quiet1; cpy IT "$T"; fboff
 ok "… and no message at all: its status noted" '[[ $RC == 0 && ${#EP[@]} == 0 && ${CPN[0]-} == *"status 1" ]] && same && clean' "$WHY"
+rm -f -- "$T"/*; LOSE=cp LOSEN=1; cpy IT "$T"
+ok "a cp whose status bash lost, all there, no word of it: placed, nothing noted" '[[ $RC == 0 && ${#EP[@]} == 0 && ${#CPN[@]} == 0 ]] && same && clean' "$WHY"
+rm -f -- "$T"/*; LOSE=cp LOSEN=1; fbon warn; cpy IT "$T"; fboff; LOSE='' LOSEN=0
+ok "… and it said something: noted" '[[ $RC == 0 && ${#EP[@]} == 0 && ${#CPN[@]} == 1 && ${CPN[0]} == *"problem with a: Operation not permitted" ]] && same && clean' "$WHY"
 rm -f -- "$T"/*; fbon none; cpy IT "$T"; fboff
 ok "cp makes nothing: every item 'not copied'" '[[ $RC == 0 && ${#EP[@]} == 2 && ${EM[0]} == "not copied" ]] && tis && clean' "$WHY"
 fx f:d/a=1
@@ -570,6 +585,7 @@ c() {
         if [[ -e $d ]]; then rm -f -- "$d"; fi
         MSYS=winsymlinks:$LKV CYGWIN=winsymlinks:$LKV ln -s -- "$(readlink "$s")" "$d" || rc=1
     elif [[ -d $s ]]; then [[ -e $d ]] || mkdir -- "$d"; for e in "$s"/*; do c "$e" "$d/${e##*/}"; done
+    elif [[ ! -s $s ]]; then : > "$d" || rc=1
     else cat < "$s" > "$d" || rc=1; fi
 }
 for x in "${a[@]}"; do if [[ -d $dst ]]; then c "$x" "${dst%/}/${x##*/}"; else c "$x" "$dst"; fi; done
@@ -613,6 +629,49 @@ eval "t_cf_$(declare -f fv.fm._cpFold)"; fv.fm._cpFold() { return 0; }
 bsd; cpy IT "$T"; bsdoff; foldsoff
 unset -f fv.fm._cpFold fv.fm._cpProbe; eval "$(declare -f t_cf_fv.fm._cpFold | sed '1s/t_cf_//')"; eval "$(declare -f t_pr_fv.fm._cpProbe | sed '1s/t_pr_//')"
 ok "… where T cannot be asked: the items refused; the folder with such names refused, the file copied" '[[ $r1 == 2. && $m1 == *"could not be checked"* && ${#EP[@]} == 1 && ${EP[0]} == "$S/d" && ${EM[0]} == *"could not all be checked" ]] && tis g && clean' "$r1 $m1 $WHY"
+fx f:one/a=1 f:one/b=2
+IT=("$S/one/a" "$S/one/b"); eval "t_pr_$(declare -f fv.fm._cpProbe)"
+# (a folder where b is there and cannot be made nor found: a link to nothing; one that is gone)
+fv.fm._cpProbe() { t_pr_fv.fm._cpProbe || return; rm -rf -- "$REPLY"; }
+cpy IT "$T"; r1=${#EP[@]} m1=${EM[0]-}; tis && r1+=.
+fv.fm._cpProbe() { t_pr_fv.fm._cpProbe || return; printf x > "$REPLY/b"; }
+fv.fm.jobFolds() { return 1; }; cpy IT "$T"; foldsoff
+ok "a name that cannot be made where T is asked: refused as not checked; one T has already there: refused as the same name, also where T is said to keep case" \
+    '[[ $r1 == 2. && $m1 == *"could not be checked"* && ${#EP[@]} == 1 && ${EP[0]} == "$S/one/b" && ${EM[0]} == *"same name"* ]] && tis a && clean' "$r1 $m1 $WHY"
+fx f:dot/a.=1 f:blank/'b '=1 f:tilde/a~b=1 d:utf f:plain/a=1; printf 1 > "$S/utf/$u1"; fmt_manifest "$S" SB
+fv.fm._cpProbe() { return 1; }
+eval "t_cf_$(declare -f fv.fm._cpFold)"; fv.fm._cpFold() { return 0; }
+all; folds; bsd; cpy IT "$T"; bsdoff; foldsoff
+ok "a folder with a name that ends in a dot, in a blank, has a ~, is not ASCII: each one is asked about, a plain one not" \
+    '[[ "${EP[*]-}" == "$S/blank $S/dot $S/tilde $S/utf" ]] && tis plain && clean' "$WHY"
+# (T asked, `a.` is there once a is: what NTFS does)
+fx f:d/a=1 f:d/a.=2; IT=("$S/d")
+fv.fm._cpProbe() { t_pr_fv.fm._cpProbe || return; printf x > "$REPLY/a."; }
+eval "t_nw_$(declare -f fv.fm._cpNw)"
+fv.fm._cpNw() { local r=0 p=$__fvmw_ph q=$__fvmw_p; t_nw_fv.fm._cpNw || r=$?; if (( __fvmw_i == 1 && __fvmw_ph == 1 )); then eval "$NWS"; fi; if (( p == 2 && __fvmw_p - q > NWM )); then NWM=$(( __fvmw_p - q )); fi; return "$r"; }
+NWM=0 NWS='__fvmw_e=("$S/d" "$S/d/a" "$S/d/a.")'
+folds; bsd; cpy IT "$T"; bsdoff
+ok "a. and a, one name in T: refused, both named" '[[ ${#EP[@]} == 1 && ${EM[0]} == "holds two names the target cannot keep apart: a and a." ]] && tis && clean' "$WHY"
+if (( DANG && LNK )); then
+    fx f:d/a=1 f:d/b~=2; IT=("$S/d")
+    fv.fm._cpProbe() { t_pr_fv.fm._cpProbe || return; lnk nowhere "$REPLY/b~"; }
+    NWS=''; bsd; cpy IT "$T"; bsdoff
+    ok "a name that cannot be made and is not there either: refused as not checked, no two names told" '[[ ${#EP[@]} == 1 && ${EM[0]} == *"could not all be checked" ]] && tis && clean' "$WHY"
+fi
+fx d:d d:d/x d:d/y; : > "$S/d/x/$u1"; : > "$S/d/y/$u1"; fmt_manifest "$S" SB; IT=("$S/d"); PN=0 NWS=''
+fv.fm._cpProbe() { t_pr_fv.fm._cpProbe || return; PN=$(( PN + 1 )); if (( PN == 2 )); then printf x > "$REPLY/$u1"; fi; }
+bsd; cpy IT "$T"; bsdoff
+ok "two folders of an item to ask about: the second one is asked too" '[[ $PN == 2 && ${#EP[@]} == 1 && ${EM[0]} == *"could not all be checked" ]] && tis && clean' "$PN $WHY"
+fx d:d; for (( x = 1000; x < 1300; x++ )); do : > "$S/d/$u1$x"; done; fmt_manifest "$S" SB
+NWM=0 NWS=''
+unset -f fv.fm._cpProbe; eval "$(declare -f t_pr_fv.fm._cpProbe | sed '1s/t_pr_//')"
+bsd; cpy IT "$T"; bsdoff; r1="${#EP[@]} $NWM"; same && r1+=.
+rm -rf -- "$T"; mkdir "$T"
+fv.fm._cpProbe() { t_pr_fv.fm._cpProbe || return; printf x > "$REPLY/$u1"1299; }
+NWS="__fvmw_e=(\"\$S/d\" \"\$S/d/$u1\"{1000..1299})"
+bsd; cpy IT "$T"; bsdoff; foldsoff
+unset -f fv.fm._cpNw fv.fm._cpFold fv.fm._cpProbe; eval "$(declare -f t_nw_fv.fm._cpNw | sed '1s/t_nw_//')"; eval "$(declare -f t_cf_fv.fm._cpFold | sed '1s/t_cf_//')"; eval "$(declare -f t_pr_fv.fm._cpProbe | sed '1s/t_pr_//')"
+ok "300 names to ask about: at most 256 a step, copied; the last one there already: refused" '[[ $r1 == "0 256." && ${#EP[@]} == 1 && ${EM[0]} == *"cannot keep apart: "*1299 ]] && tis && clean' "$r1 $WHY"
 mkdir "$TMP/nofind"
 fmt__which find "$TMP/nofind" || exit 1
 printf '#!%s\nif [[ ${!#} == -print0 ]]; then %q "$@"; echo "find: cannot" >&2; exit 1; fi\nexec %q "$@"\n' "$BASH" "$REPLY" "$REPLY" > "$TMP/nofind/find"; chmod +x "$TMP/nofind/find"
@@ -628,12 +687,16 @@ if (( WIN )); then
     if two "$S/d"; then bsd; cpy IT "$T"; bsdoff; ok "two names in a folder that differ in case, not ASCII: refused" '[[ ${#EP[@]} == 1 && ${EM[0]} == "holds two names the target cannot keep apart: "* ]] && tis && clean' "$WHY"; fi
     fx d:one d:two d:d; printf LONG > "$S/one/longfilename.txt"; x=$(cygpath -d "$S/one/longfilename.txt"); x=${x##*\\}
     if [[ $x == *'~'* ]]; then
-        printf SHORT > "$S/two/$x"; printf SHORT > "$S/d/$x"; printf LONG > "$S/d/longfilename.txt"; fmt_manifest "$S" SB
+        printf SHORT > "$S/two/$x"; printf SHORT > "$S/d/$x"; printf LONG > "$S/d/longfilename.txt"; printf 1 > "$S/d/aaa"; fmt_manifest "$S" SB
         IT=("$S/one/longfilename.txt" "$S/two/$x"); cpy IT "$T"
         ok "a long name and the short one ($x) T gives it, two items: the second listed, never over the first" '[[ ${#EP[@]} == 1 && ${EP[0]} == "$S/two/$x" && ${EM[0]} == *"same name"* ]] && cont "$T/longfilename.txt" LONG && clean' "$WHY"
-        rm -f -- "$T"/*
+        rm -f -- "$T"/*; cs "$T"
+        cpy IT "$T"; m="${EP[*]-} ${EM[*]-}"; rm -f -- "$T"/*
+        fv.fm.jobFolds() { return 1; }; cpy IT "$T"; foldsoff
+        ok "… also into a T that keeps case (NTFS gives it short names all the same)" '[[ $m == "$S/two/$x "*"same name"* && ${#EP[@]} == 1 && ${EP[0]} == "$S/two/$x" ]] && cont "$T/longfilename.txt" LONG && clean' "$m $WHY"
+        rm -rf -- "$T"; mkdir "$T"
         IT=("$S/d"); bsd; cpy IT "$T"; bsdoff
-        ok "… both in one folder: refused" '[[ ${#EP[@]} == 1 && ${EM[0]} == *"cannot keep apart: "* ]] && tis && clean' "$WHY"
+        ok "… both in one folder: refused, the two named" '[[ ${#EP[@]} == 1 && ${EM[0]} == *"cannot keep apart: longfilename.txt and $x" ]] && tis && clean' "$WHY"
         mkdir "$TMP/revfind"
         fmt__which find "$TMP/revfind" || exit 1
         printf '#!%s\nif [[ ${!#} != -print0 ]]; then exec %q "$@"; fi\nmapfile -d "" -t a < <(%q "$@"); printf "%%s\\0" "${a[0]}"; for (( i = ${#a[@]} - 1; i; i-- )); do printf "%%s\\0" "${a[i]}"; done\n' "$BASH" "$REPLY" "$REPLY" > "$TMP/revfind/find"; chmod +x "$TMP/revfind/find"
@@ -656,7 +719,7 @@ if (( LNK && NUL_ )); then
     ok "… another message of that cp is still told" '[[ ${#EP[@]} == 0 && ${#CPN[@]} == 1 && ${CPN[0]} == *"something else" ]] && clean' "$WHY"
     fx f:dd/in=1 l:dd/lk'->'./in
     IT=("$S/dd"); fbon nolink; cpy IT "$T"; fboff
-    ok "… a target that starts with ./: made as it is, nothing beside the staging folder" '[[ $RC == 0 && ${#EP[@]} == 0 && $(readlink "$T/dd/lk") == ./in ]] && tis dd && same && clean' "$WHY [$(ls -A "$T")]"
+    ok "… a target that starts with ./: made as it is, nothing beside the staging folder" '[[ $RC == 0 && ${#EP[@]} == 0 && $(readlink "$T/dd/lk") == "$(readlink "$S/dd/lk")" ]] && tis dd && same && clean' "$WHY [$(ls -A "$T")]"
     fx f:file=1 l:l1'->'file l:l2'->'file
     all; fbon quiet1; cpy IT "$T"; fboff
     ok "two links to one target in a batch that failed, both copied: both placed" '[[ $RC == 0 && ${#EP[@]} == 0 ]] && same && clean' "$WHY"
@@ -666,11 +729,33 @@ if (( LNK && NUL_ )); then
         for x in nolink quiet1; do rm -rf -- "$T"; mkdir "$T"; fbon $x; cpy IT "$T"; fboff; r+="${#EP[@]} ${EM[0]-} "; done
         fmt__ls "$J/out"
         ok "links LK and lk, one name in T: one made, the other listed; nothing made in the folder the first names" '[[ $r == "1 copied without 1 entry: "*"1 copied without 1 entry: "* && ${#FMT__HAVE[@]} == 0 ]] && clean' "$r $WHY"
-    fi
+    else skip "links LK and lk, one name in T" "the file system here holds no such two, or T keeps them apart"; fi
+    # (every system: another link is at that name by the time of the ln, as LK's is for lk)
+    mkdir "$TMP/dupln" "$J/out2"; r=''
+    fmt__which ln "$TMP/dupln" || exit 1
+    x=$REPLY
+    lnk "$J/out2" "$TMP/dup"
+    printf '#!%s\nfor d; do :; done\nif [[ $d == */lk ]]; then MSYS=winsymlinks:%s CYGWIN=winsymlinks:%s %q -s -- %q "$d"; fi\nexec %q "$@"\n' "$BASH" "$LKV" "$LKV" "$x" "$J/out2" "$x" > "$TMP/dupln/ln"; chmod +x "$TMP/dupln/ln"
+    fx f:d/in=1 l:d/lk'->'in; mkdir "$J/out2"
+    IT=("$S/d"); fbon nolink; PATH=$TMP/dupln:$PATH; cpy IT "$T"; fboff
+    fmt__ls "$J/out2"
+    ok "a link whose name is another link's by then: not made, listed with what ln said; nothing made in the folder that one names" \
+        '[[ ${#EP[@]} == 1 && ${EM[0]} == "copied without 1 entry: lk (link to in: "* && ${EM[0]} != *"Windows makes no"* && ${#FMT__HAVE[@]} == 0 ]] && clean' "[${!FMT__HAVE[*]}] $WHY"
+    for x in 1 2; do
+        fx f:d/in=1 l:d/l1'->'in l:d/l2'->'in l:d/l3'->'l2
+        all; LOSE=ln LOSEN=$x; fbon nolink; cpy IT "$T"; fboff
+        ok "an ln whose status bash lost ($x of them): that round's links made again, all there, none listed" '[[ $RC == 0 && ${#EP[@]} == 0 && $LOSEN == 0 ]] && same && clean' "left $LOSEN $WHY"
+    done
+    rm -rf -- "$T"; mkdir "$T"
+    LOSE=ln LOSEN=999; fbon nolink; cpy IT "$T"; fboff; x=$(( 999 - LOSEN )); LOSE='' LOSEN=0
+    ok "… every one of them: it ends (at most 3 rounds of 3), all listed" '[[ $x -le 9 && ${#EP[@]} == 1 && ${EM[0]} == "copied without 3 entries: "* ]] && clean' "$x $WHY"
     fx f:ro/in=1 l:ro/lk'->'in
     chmod 0555 "$S/ro"; IT=("$S/ro"); fbon nolink; cpy IT "$T"; fboff
     mode "$S/ro"; m1=$REPLY; mode "$T/ro"; m2=$REPLY
-    ok "… in a 0555 folder: made, its mode kept" '[[ ${#EP[@]} == 0 && -L $T/ro/lk && $m1 == "$m2" ]] && same && clean' "$m1 $m2 $WHY"
+    r=0; if [[ ${#EP[@]} == 0 && -L $T/ro/lk ]] && same; then r=made; fi
+    # (an elevated Cygwin: -w says yes, so no u+w, and Windows refuses the native link)
+    if (( WIN && ! MODES )) && [[ ${#EP[@]} == 1 && ${EM[0]} == "copied without 1 entry: lk (link to in: "?* && ! -L $T/ro/lk && -e $T/ro/in ]]; then r=listed; fi
+    ok "… in a 0555 folder: made, or (rights kfm cannot see) listed with why; its mode kept" '[[ $r != 0 && $m1 == "$m2" ]] && clean' "$r $m1 $m2 $WHY"
     if (( DANG )); then
         fx d:e; lnk $'odd\n' "$S/e/lf"; lnk -n "$S/e/dash"; lnk nowhere "$S/top"; fmt_manifest "$S" SB
         all; fbon nolink; cpy IT "$T"; fboff
@@ -679,8 +764,8 @@ if (( LNK && NUL_ )); then
     fx f:file=1 l:aa'->'file f:dd/in=1 l:dd/lk'->'in
     mkdir "$TMP/noln"; printf '#!%s\nprintf "ln: failed to create symbolic link: Operation not permitted\\n" >&2\nexit 1\n' "$BASH" > "$TMP/noln/ln"; chmod +x "$TMP/noln/ln"
     all; fbon nolink; PATH=$TMP/noln:$PATH; cpy IT "$T"; fboff
-    ok "links that cannot be made: the link itself an error item naming its target, the folder placed without the other" \
-        '[[ $RC == 0 && ${#EP[@]} == 2 && ${EP[0]} == "$S/aa" && ${EM[0]} == "link to file not made: "?* && ${EM[1]} == "copied without 1 entry: lk (link to in: "* ]] && tis dd file && [[ ! -L $T/dd/lk ]] && clean' "$WHY"
+    ok "links that cannot be made: the link itself an error item naming its target, the folder placed without the other; the reason is ln's, not cp's" \
+        '[[ $RC == 0 && ${#EP[@]} == 2 && ${EP[0]} == "$S/aa" && ${EM[0]} == "link to file not made: Operation not permitted" && ${EM[1]} == "copied without 1 entry: lk (link to in: Operation not permitted)" ]] && tis dd file && [[ ! -L $T/dd/lk ]] && clean' "$WHY"
 else skip "the links' second pass" "no link here, or find writes no NUL-ended targets (macOS, FreeBSD)"; fi
 
 kt_test_section "024: the finish"
@@ -767,12 +852,18 @@ NOW='SKIP: ENV the OS refused to rename the folder while the job is in it'
 movedok() {
     kt_test_start "$1"
     if (( ! MOVED )); then if [[ ${#EP[@]} == 0 ]] && clean; then kt_test_pass "$NOW"; else kt_test_fail "not moved, yet [${EM[*]-}] $WHY"; fi
-    elif tis && clean && [[ $RC == 0 && ${#EP[@]} == ${#IT[@]} && ${EM[0]} == *'target folder moved'* && ! -e $T-old/a && ! -e $T-old/d ]]; then kt_test_pass ok
+    elif tis && clean && [[ $RC == 0 && ${#EP[@]} == ${#IT[@]} && ${EM[0]} == *'target folder moved'* && $EHE != *' x '* && ! -e $T-old/a && ! -e $T-old/d ]]; then kt_test_pass ok
     else kt_test_fail "rc $RC EP [${EP[*]-}] EM [${EM[*]-}] CPN [${CPN[*]-}] $WHY t [$(ls -A "$T")] old [$(ls -A "$T-old")]"; fi
 }
 fx f:d/x=1
 IT=("$S/d"); BSCAN=mvt; MOVED=0; cpy IT "$T"
 movedok "the target renamed and replaced after the staging folder was made, one folder to copy: nothing in the new one, nothing left in the old"
+fx f:d/x=1
+IT=("$S/d"); MOVED=0; eval "t_gn_$(declare -f fv.fm._cpGnu)"
+fv.fm._cpGnu() { mvt; return 1; }
+folds; cpy IT "$T"; foldsoff
+unset -f fv.fm._cpGnu; eval "$(declare -f t_gn_fv.fm._cpGnu | sed '1s/t_gn_//')"
+movedok "… right before the names in the folder are read (a cp that is not GNU's)"
 fx f:a=1 f:b=2
 all; __FV_FM_JMN=1; fbon mvt "$T"; cpy IT "$T"; MOVED=0; if [[ -e $FB/.moved ]]; then MOVED=1; fi; fboff; __FV_FM_JMN=$JMN0
 movedok "… during the first of two batches"
