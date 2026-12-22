@@ -577,14 +577,28 @@ else kt_test_fail "rc $RC JST ${__FV_FM_JST[*]} JEN ${__FV_FM_JEN[*]} JRC ${__FV
 fv.fm.jobEnd
 t_clean
 U1=0
-trap 'U1=$(( U1 + 1 ))' USR1
-fv.fm.jobNew Usr1
-jb close sleep:1 "sig:USR1:$BASHPID" sleep:0.6 exit:3
+trap 'U1=$(( U1 + 1 ))' USR2
+fv.fm.jobNew Usr2
+jb close sleep:1 "sig:USR2:$BASHPID" sleep:0.6 exit:3
 t_go
-trap - USR1
-ok "a trapped signal in the middle of the wait (the tool's output closed, then USR1 to this shell): waited again, the status 3" \
-    '[[ $RC == 0 && $U1 == 1 && ${__FV_FM_JRC[0]} == 3 && ${__FV_FM_JR[fail]} == 1 ]]' "rc $RC usr1 $U1 JRC ${__FV_FM_JRC[*]}"
+trap - USR2
+ok "a trapped signal in the middle of the wait (the tool's output closed, then USR2 to this shell): waited again, the status 3" \
+    '[[ $RC == 0 && $U1 == 1 && ${__FV_FM_JRC[0]} == 3 && ${__FV_FM_JR[fail]} == 1 ]]' "rc $RC usr 2 $U1 JRC ${__FV_FM_JRC[*]}"
 fv.fm.jobEnd
+t_clean
+# (bash's race cannot be had on demand: a `wait` that asks for another child,
+# which outlives the test, blocks as the lost one does)
+sleep 60 </dev/null >/dev/null 2>&1 & LSP=$!
+LOST=1
+wait() { if [[ -n $LOST && ${__FV_FM_JR[b]} == 1 && ${1-} == "${__FV_FM_JR[pid]}" ]]; then LOST=''; builtin wait "$LSP"; else builtin wait "$@"; fi; }
+fv.fm.jobNew Lost; jb p:'x\n'; jb exit:3; jb p:'y\n'
+t0=$SECONDS; t_go; t1=$(( SECONDS - t0 ))
+unset -f wait
+kill "$LSP"; wait "$LSP" 2>/dev/null
+ok "a status bash lost (its \`wait\` blocks while another child lives): the watchdog ends the wait, status 254, the next batch runs" \
+    '[[ $RC == 0 && -z $LOST && "${__FV_FM_JRC[*]}" == "0 254 0" && ${__FV_FM_JR[fail]} == 1 && $t1 -lt 20 ]]' "rc $RC lost [$LOST] JRC ${__FV_FM_JRC[*]} $t1 s"
+fv.fm.jobEnd
+ok "… USR1 no longer trapped once the job is closed" '[[ -z $(trap -p USR1) ]]' "$(trap -p USR1)"
 
 kt_test_section "021: failing batches, messages"
 # t_fail [-s] — the job of three: ok1, a failure (5), a marker

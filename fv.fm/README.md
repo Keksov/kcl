@@ -489,8 +489,14 @@ The engine (`fv.fm.copyItems`) then works in this order:
    of it; not onto itself; its name is free in T (a file, a folder, a link to
    nothing: `already exists in the target`, never touched; overwriting and
    merging are stage 19); no two items under one name — where T folds names
-   (case, Unicode forms) T's own file system is asked. A refused item is
-   listed, the others go on.
+   (case, Unicode forms, `a.` and `a`, a short name `LONGFI~1.TXT`) T's own
+   file system is asked about each. There a folder that holds two names of one
+   folder T cannot keep apart is refused whole before cp runs (`holds two names
+   the target cannot keep apart: README and Readme`), as is one whose names
+   cannot all be read: a BSD or busybox cp would write the second over the
+   first, through it when it is a link, with status 0. GNU's cp refuses the
+   second itself (the folder is placed without it, listed), so its names are
+   not read first. A refused item is listed, the others go on.
 3. **Staging**: `cp -R -P -p -v -- ITEMS… S/` in batches into the job's own
    folder `S` = `T/.kfm-job-…` (a link is copied as a link, a FIFO as a FIFO;
    modes and times kept). `-v` feeds the box only. On the Windows runtimes it
@@ -498,15 +504,15 @@ The engine (`fv.fm.copyItems`) then works in this order:
    110 lines a second (300 small files on a laptop: 0.3 to 3 s without `-v`,
    3 to 50 s with it). The box then shows the batch's items and moves by batch.
 4. **What came out** is asked of the file system, never of cp's words. The
-   items of a batch whose status is not 0 are compared with their staged
-   copies (`jobManifest`, `mfCompare`). A file that is not whole (a full
+   items of a batch whose status is not 0, or that printed a message, are
+   compared with their staged copies (`jobManifest`, `mfCompare`). A file that is not whole (a full
    disk, a read error) is not placed. A folder is placed without the entries
    that are missing, and listed: `copied without 2 entries: a (Permission
    denied), b`; an inner copy of another size or kind is removed from S
    first, so no truncated file is ever placed. An item whose copy cannot be
    compared (its folder unreadable, the disk too full for the compare) is not
    placed. A status that is not 0 with nothing missing (an owner not kept) is
-   shown in a message box.
+   shown in a message box, but not one only about links made in 5.
 5. **Links the batches could not make** (MSYS2, Cygwin, Git-bash: a native
    link needs its target there first) are made in S afterwards with `ln -s`,
    from the target the source link has. One that still fails is listed with
@@ -516,7 +522,10 @@ The engine (`fv.fm.copyItems`) then works in this order:
    meanwhile stays: `appeared in the target during the copy`. A read-only
    folder (0555) is given `u+w` for the rename and loses it after. On the
    Windows runtimes a rename refused (a virus scanner has a new file in the
-   folder open) is tried 4 times more, half a second apart.
+   folder open) is tried 4 times more, half a second apart. When T is found
+   renamed or replaced after it, no item counts as placed: `perhaps not copied:
+   the target folder moved in the last step; check it` (they may be whole in
+   the folder where T is now; a 0555 one then keeps `u+w`).
 7. **Cancel** (Esc, Ctrl+C, [Cancel]) before the finish leaves T as it was; in
    the finish the items placed by then are complete, the rest is not there.
    Both are listed `not copied (cancelled)`.
@@ -538,11 +547,13 @@ is replaced. An item with the BSD flag `uchg` is copied with it and cannot be
 renamed into place: listed, removed from S. A folder in an item that even its
 owner cannot read makes its copy unreadable too: that item is not placed. The
 second pass needs a `find` with `-printf '%l\0'` (GNU's); a link it makes has
-today's time. kfm killed in the finish can leave a 0555 folder with `u+w`.
+today's time. Cygwin and MSYS2 take `prog` for `prog.exe`: with `prog.exe` in
+T, `prog` is `already exists in the target`. A name added to a source folder
+after its names were read is not looked at. kfm killed in the finish can leave a 0555 folder with `u+w`.
 
 | Call | What | Status |
 |---|---|---|
-| `fv.fm.copyItems ITEMS T [NAME [REF]]` | the engine (what F5 calls): ITEMS the array of absolute paths (one given twice is one), T the target folder (absolute), NAME a new name for one item, REF `/dev/fd/N` of T held by the caller (a Retry's). `errNew` first, `errEnd Copied TOTAL` at the end; `__FV_FM_CPN` the notes the message box shows | 0 ran (failures in the list), 1 nothing copied (T refused or not writable, the scan cancelled; all listed), 2 a bad call (no items, two with a NAME, a NAME with `/`, `.` or `..`, a job open), 3 cancelled while copying |
+| `fv.fm.copyItems ITEMS T [NAME [REF]]` | the engine (what F5 calls): ITEMS the array of absolute paths (one given twice is one), T the target folder (absolute), NAME a new name for one item, REF `/dev/fd/N` of T held by the caller (a Retry's). `errNew` first, `errEnd Copied TOTAL` at the end; `__FV_FM_CPN` the notes the message box shows | 0 ran (failures in the list), 1 nothing copied (T refused or not writable, cancelled before cp; all listed), 2 a bad call (no items, an item inside another, two with a NAME, a NAME with `/`, `.` or `..`, a job open), 3 cancelled while copying |
 | `fv.fm._cpRetry T REF NAME (PATH KIND WHY)… LIST` | the Retry hook (`errRetry`): KIND `''` copied again, `x` listed again with WHY, never run; a path it does not know refused | 0 (its list the whole truth), 1 a bad call |
 
 ## Status
@@ -741,7 +752,7 @@ returns (none exits).
 | `fv.fm.jobScan ITEMS [TOP]` | the pre-scan of the absolute paths in the array ITEMS: scan batches of `find -P`, run at once in the box (`Scanning…`, the count; cancel works); per item `JE` entries, `JZ` bytes and `JX` where devices can be read — `find -printf`, else a `stat` per item batch (`find -P ITEM -exec stat -c|-f %d {} +`, `JSD`) — (`''` without, or not trusted: a failed TOP batch, a batch whose item records are not one each): 1 a mount point inside (an entry on another device), 2 the item itself on another device than TOP (an absolute folder, the items' own: one more batch, `find -P TOP -maxdepth 0` or `stat … -- TOP`, first); `JR[ents]` | 0 (`REPLY` find's status), 1 cancelled, 2 a path that is not absolute, 3 no open job or batches waiting |
 | `fv.fm.jobSplit ITEMS [N [B]]` | `JSP` = each batch's first index, then the count: at most N items (200) and B bytes (65536, C-locale bytes + 1 each); an item is never split | 0 |
 | `fv.fm.jobBatches [-s] PRE POST ITEMS` | a batch per split: the words of PRE, the items, the words of POST (arrays by name); weight the item count, `-s` the scan's entries | 2 (jobAdd's) |
-| `fv.fm.jobAdd [-w W] [-c DIR FD] [--] TOOL ARG…` | one batch; `-c`: run in DIR, which must be `-ef /dev/fd/FD` after `cd -P` (or, where `fv.fm._hold` kept its physical path, be that path; else status 125, nothing run; on the Windows runtimes its `./NAME` operands that are real folders or regular files held open, in a batch of more than one those that cannot be held not run, and the check made again) | 2 bad: TOOL empty, `-…`, `…=…`; no open job |
+| `fv.fm.jobAdd [-w W] [-c DIR FD] [-k] [--] TOOL ARG…` | one batch; `-k`: with `-c`, its operands are left as they are (none held or taken out: a copy's); `-c`: run in DIR, which must be `-ef /dev/fd/FD` after `cd -P` (or, where `fv.fm._hold` kept its physical path, be that path; else status 125, nothing run; on the Windows runtimes its `./NAME` operands that are real folders or regular files held open, in a batch of more than one those that cannot be held not run, and the check made again) | 2 bad: TOOL empty, `-…`, `…=…`; no open job |
 | `fv.fm.jobRun` | the batches not run yet | 0 all ran (`REPLY` the failed ones), 1 cancelled, 2 stopped (`-s`), 3 no open job |
 | `fv.fm.jobEnd` | the staging folder removed, the watchdog stopped | 1 the folder is still there (`REPLY` kept / refused / stuck) |
 
@@ -756,7 +767,10 @@ on every bash); at its end the tool is waited for **by pid** — never a bare
 `wait`, and again when a trapped signal cut the wait short — once it is
 gone (a tool that closed its output and runs on is looked at again by the
 next polls, never waited for in one), and the next batch starts in the same
-poll. A batch whose status is not 0 is recorded (`JRC[b]`; the tool's lines
+poll. bash can lose the status of a process that ends at once, and its `wait`
+then never returns while another child lives: the watchdog is told of each
+wait and ends one that lasts with USR1 (trapped while a job is open); such a
+status is 254, a failure like any other (a copy is then compared). A batch whose status is not 0 is recorded (`JRC[b]`; the tool's lines
 that are not progress lines, sanitized, in `JL`, their batches in `JLB`)
 and the job goes on (`-s`: it stops; `jobRun` again goes on from the next
 batch). A tool that cannot be found (`type -P`, before anything is started) is
@@ -839,11 +853,11 @@ How the stages call it: delete (17, `fv.fm.delItems`) `jobNew Delete;
 jobScan items DIR/.` (1: cancelled), `jobSplit items; jobAdd -w W -c DIR FD -- rm -rf
 [--one-file-system | -x] [--preserve-root=all] -- ./NAME…` (`rmdir -- ./NAME…` for
 empty folders; on the Windows runtimes one batch an operand that cannot be held) per batch, `jobRun; jobEnd`; copy (18, `fv.fm.copyItems`) `jobNew Copy; jobStage T` (`REPLY` = S), `jobScan
-items; jobSplit; jobAdd -w W -c T FD -- cp -R -P -p [-v] -- /SRC… ./.kfm-job-…/`
+items; jobSplit; jobAdd -w W -c T FD -k -- cp -R -P -p [-v] -- /SRC… ./.kfm-job-…/`
 per batch, `jobRun` (1: cancelled, the staging folder is gone), for the failed
 batches' items `jobManifest` twice and `mfCompare`, then the finish as more
 batches of the same job (`JR[fin]` 1: a cancel leaves S to `jobEnd`; `jobAdd
--c T FD -- mv -n -- ./.kfm-job-…/NAME… ./; jobRun`), `jobEnd`; conflicts (19) ask `jobFolds`
+-c T FD -k -- mv -n -- ./.kfm-job-…/NAME… ./; jobRun`), `jobEnd`; conflicts (19) ask `jobFolds`
 after `jobStage` (the fold probe); move (20) runs its tools the same way.
 
 ### Verify and errors (stage 16)
