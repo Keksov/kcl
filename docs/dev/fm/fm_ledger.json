@@ -2,8 +2,8 @@
   "schema_version": 1,
   "project": "kcl/fv.fm + bin/kfm - a two-panel file manager (MC / NC style) in bash on the fv.* units",
   "created": "2026-12-15",
-  "updated": "2026-12-20",
-  "status": "stages 0-17 done 2026-12-20 (M1, M2); paused before stage 18 (owner)",
+  "updated": "2026-12-22",
+  "status": "PAUSED after stage 18 (owner, 2026-12-22); stage 19 only on the owner word, its card is STAGE19_CARD.md",
   "plan": "PLAN.md",
   "origin": "fv PLAN D4: after v1 the file manager gets its own plan (on tdirectory.getEntriesInfo); fv v1 released in kbool 0.2.0 (2026-12-14)",
   "decisions": {
@@ -225,7 +225,9 @@
       "name": "fv.fm x copy (dialog, staging, finish for absent targets, late conflicts left in staging)",
       "lines": 250,
       "core": true,
-      "status": "planned"
+      "status": "committed 2026-12-21/22 (kcl 1348091, d5a0577, 34c2a2f; kbool a4b9795 bin/kfm --help F5, 60fa219, 8f14c0e); done 2026-12-22, ci 50956118920 green on 16 rows (fv.fm first-time pass on all; flaky elsewhere, passed on rerun: fv.dlg 013 / 014, fv.keyboard 015)",
+      "work": "Opus worker, 3 rounds + 2 partial CI runs; copyItems ITEMS T [NAME [REF]], T held for the whole copy, checks before and after the scan, cp -R -P -p into staging, compare of doubtful batches, second link pass (Q16-b), mv -n finish, Retry; -v dropped above 50 entries on the Windows runtimes; test 024_Copy (117-140 per row). Found: BSD / busybox cp silently merges folded names of one folder (names read first, _cpNames); a 0555 folder cannot be renamed into another one (u+w for the rename); bash 5.1-5.3 can lose a process substitution status and wait PID blocks for ever (watchdog sends USR1, lost = 254)",
+      "critic": "critic round 1: H1 folded names inside one folder (silent loss, write through a link outside T), H2 8.3 short names, M1-M5, L1-L7. Round 2: all closed, no HIGH; M-A 8.3 names on a case-sensitive NTFS folder, L-A..L-E (lost statuses, notes); all fixed in round 3 but L-D (lost find status, accepted). Mutants: 34 of the round 3 lines, all killed after 5 tests were strengthened. Round 3 reviewed by the supervisor, no third critic round"
     },
     {
       "id": "19",
@@ -380,6 +382,7 @@
     "FM-N4 CLOSED 2026-12-19 (kcl 546533e): SIGSTOP meeting a Cygwin/MSYS exec leaves a deaf process -> kill -f from the 2nd KILL round; KILL-round freeze capped 0.5 s; 021 Windows timing tests relaxed",
     "FM-N5 (stage 20, move): between mfCompare and the rm -f -- batches of VF / rmdir -- of VD a folder inside the source can be replaced by a link (TOCTOU) and rm -f then removes the file at the link target. Before each batch check that no folder on its paths (up to the item) has become a link, or remove relative to a held, checked folder; record the choice in the stage 20 design",
     "FM-N6 CLOSED 2026-12-21: 021 \"closes its output and runs on 3 s\" needs > 15 polls; a loaded Git-bash runner got 14 (CI 50535330908): loosen the bound on the Windows runtimes",
-    "FM-N7 CLOSED 2026-12-21: fv.fm._rows TEXT 1 (width 1) loops forever (c = c - w + 1 never decreases); found in stage 17"
+    "FM-N7 CLOSED 2026-12-21: fv.fm._rows TEXT 1 (width 1) loops forever (c = c - w + 1 never decreases); found in stage 17",
+    "FM-N8 (audit, any time): bash 5.1-5.3 can lose the status of a process substitution that ends at once; `wait PID` then blocks for ever while another child lives. fv.fm guards its own waits (fv.fm._jwait). To check: fv.video (reader / watchdog waits), fv.dlg --gauge, fv.serve, math (awk co-process), thttpserver, tpipe (wait $!), kkore/kimgbg: each `wait PID` on a short-lived child with a longer-lived sibling"
   ]
 }

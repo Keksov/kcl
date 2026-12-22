@@ -542,6 +542,27 @@ Ctrl+C or a cancel **during the finish**: renames already done are complete item
 atomic); the rest stay in staging, which is removed (copy) or kept and named in the error list (move
 with sources not yet deleted: nothing is lost either way).
 
+**As built (stage 18, 2026-12-22; fv.fm README "Copy: F5 (stage 18)").** `fv.fm.copyItems ITEMS T
+[NAME [REF]]`. T is held open for the whole copy; every batch runs with T as its folder and only
+while that is the held one. Items are checked before the scan and after it (jail, S6, not onto
+itself, the name free in T, one name each: T's file system is asked about every name, in a probe
+folder in S, since a case-sensitive NTFS folder still resolves 8.3 names). Batches `cp -R -P -p -v`
+into S; `-v` dropped above 50 entries on the Windows runtimes. What came out is asked of the file
+system: a batch with a status or a message is compared (§6.8), a file that is not whole is never
+placed, a folder is placed without the entries it lacks and listed. Links that could not be made in
+the first pass are made with `ln -s -n`, again while a round makes any (Q16-b). The finish is
+`mv -n`; what S and T hold after it decides. Found on the way:
+* **a BSD or busybox cp writes two folded names of one folder over each other with status 0**, through
+  the first when it is a link: where T folds case, the names inside folder items are read and tried
+  before such a cp runs (`_cpNames`); GNU cp refuses the second itself (`--version` asked once);
+* **a 0555 folder cannot be renamed into another folder** on Linux and the BSDs (its `..` changes):
+  `u+w` for the rename, taken off after, also on a cancel;
+* **bash 5.1–5.3 can lose the status of a process substitution that ends at once**; `wait PID` then
+  blocks for ever while another child lives (CI, fedora; 11 of some thousand tries in a probe). The
+  runner's watchdog wakes such a wait with USR1; a lost status is 254, a failure like any other.
+Known limits: README; the names inside a folder are not read on a T that keeps case but folds Unicode
+forms (macOS apart). Test 024_Copy (117–140 per row).
+
 ### 6.6 Move
 
 * **Same device**: no staging, no copy: `mv -n` renames per directory batch; directory conflicts merge
