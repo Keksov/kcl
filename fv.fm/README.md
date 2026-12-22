@@ -6,9 +6,9 @@
 > the skeleton, stage 4, the panel model, stage 6, the panel painter, stage 7,
 > navigation, stage 8, the quick search, stage 9, selection, stage 11,
 > the command line, stage 12, F3 / F4 / Shift+F4, stage 14, F7 and the
-> questions of F8, stage 17, delete, and stage 18, copy);
-> nothing here moves, overwrites or merges yet (F5 copies, F7 makes folders,
-> F8 deletes).
+> questions of F8, stage 17, delete, stage 18, copy,
+> and stage 19, its conflicts); nothing here moves yet (F5 copies, overwrites
+> and merges when told so, F7 makes folders, F8 deletes).
 
 ```bash
 bin/kfm                 # both panels on the current folder
@@ -58,7 +58,7 @@ fm                      # the same through examples/kfm.bash: your shell then
 | a double click | Enter on the row under it (nothing below the last row); no mark toggled |
 | the wheel | scrolls the page, not the focus |
 | F3 / F4 / Shift+F4 | view / edit / new file: see "View and edit (stage 12)" below |
-| F5, a click on `5Copy` | copy the marked entries or the focused one, asking where: see "Copy: F5 (stage 18)" below |
+| F5, a click on `5Copy` | copy the marked entries or the focused one, asking where: see "Copy: F5 (stage 18)" and "Conflicts" below |
 | F7, a click on `7Mkdir` | make a folder: see "Mkdir and the delete questions (stage 14)" below |
 | F8, a click on `8Delete` | delete the marked entries or the focused one, after asking: see "Mkdir and the delete questions (stage 14)" and "Delete: F8 (stage 17)" below |
 | F10, Alt+X, a click on `10Quit` | quit (status 0) |
@@ -468,7 +468,7 @@ nothing. The text:
 |---|---|
 | an existing folder, or a link to one | copy into it |
 | one item, no such entry, its folder exists, no `/`, `.` or `..` at the end | copy it under that new name |
-| one item, an existing file | the error item `already exists in the target` |
+| one item, an existing file | copy over it, after the question of "Conflicts" |
 | anything else | a message (`no such folder (F7 makes one)`, `it is not a folder`), nothing done |
 
 A relative path starts at the active panel's folder, `..` is the string's
@@ -486,9 +486,8 @@ The engine (`fv.fm.copyItems`) then works in this order:
    during the copy`, and the staging folder is removed where T is now.
 2. **Per item**, before the scan and again after it: an absolute path of an
    entry that is there; inside the jail; a real folder is not T nor a parent
-   of it; not onto itself; its name is free in T (a file, a folder, a link to
-   nothing: `already exists in the target`, never touched; overwriting and
-   merging are stage 19); no two items under one name — T's own file system
+   of it; not onto itself; a name that is taken in T: "Conflicts" below; no
+   two items under one name — T's own file system
    is asked about each (case, Unicode forms, `a.` and `a`, a short name
    `LONGFI~1.TXT`). Where T folds case a folder that holds two names of one
    folder T cannot keep apart is refused whole before cp runs (`holds two names
@@ -531,9 +530,9 @@ The engine (`fv.fm.copyItems`) then works in this order:
    Both are listed `not copied (cancelled)`.
 8. Both panels are read again; the items copied whole lose their mark, the
    failed ones keep it. The error box `Copied N of TOTAL; F failed` has [Retry
-   failed]: the same T (still the held folder), the same new name, every
-   check again. A refused item, and a folder placed incomplete, are listed
-   again, not run.
+   failed]: the same T (still the held folder), the same new name, the same
+   answer about conflicts, every check again. A folder placed incomplete is a
+   merge then. A refused item is listed again, not run.
 
 Known limits. Where a folder cannot be held through `/dev/fd` (macOS, FreeBSD
 without fdescfs) T is known by its physical path: another real folder put at
@@ -548,15 +547,81 @@ renamed into place: listed, removed from S. A folder in an item that even its
 owner cannot read makes its copy unreadable too: that item is not placed. The
 second pass needs a `find` with `-printf '%l\0'` (GNU's); a link it makes has
 today's time. Cygwin and MSYS2 take `prog` for `prog.exe`: with `prog.exe` in
-T, `prog` is `already exists in the target`. A name added to a source folder
+T, `prog` is refused (`the target has it under another name`). A name added to a source folder
 after its names were read is not looked at. The names inside a folder are not
 read on a T that keeps case but takes two other names for one (Unicode forms),
 macOS apart: a cp that is not GNU's then writes the second over the first. kfm killed in the finish can leave a 0555 folder with `u+w`.
 
+#### Conflicts (stage 19)
+
+Design: [fm PLAN §6.4, §6.5](../docs/dev/fm/PLAN.md), FM-D4, D5, D13, D15, Q15.
+What a name that T has already means (a link is never followed, on either side):
+
+| To copy | In T | |
+|---|---|---|
+| anything | the same file, by a link too | `refused: a copy onto itself` |
+| a folder | a folder | merged: T's folder stays, with what only it has, its mode and its owner |
+| a file, a link, a FIFO | a file, a FIFO, a link of any kind | a conflict: the question |
+| a folder | a file, or a link even to a folder | refused, untouched |
+| a file, a link, a FIFO | a folder | refused, untouched |
+
+Inside a merged folder each entry is looked at the same way; a merge never
+goes into a link. An entry refused inside a folder is listed with the folder
+(`copied without 2 entries: …`), the others are copied.
+
+One question is asked, after the scan and before anything is copied: `3 of 120
+files exist in /x/y (2 inside folder d):`
+
+- **Overwrite all**; **Skip all** (the default): what T does not have is copied,
+  the rest stays;
+- **Overwrite older**: only where the source is strictly newer; where either
+  side is a link it is skipped;
+- **Ask for each**: a box a file with the size and date of both sides:
+  Overwrite, Skip (the default), Overwrite all and Skip all for the rest,
+  Cancel for the whole copy;
+- **Cancel** (Esc, Ctrl+C): nothing is copied, T stays as it is.
+
+Then, for each read-only file that would be overwritten: `report.pdf is
+read-only. Overwrite?` Yes, All, Skip (the default). A merge that meets no
+taken name asks nothing. A skip is an answer, not an error: it is not in the
+error list, `Copied N` does not count the item, and the item keeps its mark (a
+folder too in which something was skipped).
+
+**What is replaced.** Only the very file the question was about. What it was
+(device, inode, size, times, mode) is noted before the question and read again
+in the process that replaces it, right before its `mv -f`. A file written, or
+replaced by another, meanwhile stays: `changed in the target during the copy`,
+whatever its date is. A name taken meanwhile stays too (`mv -n`): `appeared in the target
+during the copy`. A replacement is one rename of a copy that is whole: at any
+moment T has the old file or the new one. A link in T is replaced itself; what it
+names is not touched. The renames of a merged folder run in that folder, after a check that it
+is still the real folder at that place below T, no link on the way.
+
+**What is not.** In a folder of T that is not writable: `cannot replace: folder
+not writable`. A folder of T that is another file system's mount: copy into it
+by itself. An entry that T has under another name only (`LONGFI~1.TXT`,
+`prog` for `prog.exe`), and the second of two entries that are one name in T:
+no copy is ever put over one of the same job. Without an application (a call
+in a script) a conflict is listed `already exists in the target` unless
+POLICY says what to do; a read-only target is then listed.
+
+Cancel in the finish: each file is old or new; the folder is listed `copied in part
+(cancelled)`. Retry carries Overwrite all, Skip all and Overwrite older; it
+asks after Ask for each, and where something changed during the copy and
+Overwrite all was the answer.
+
+Known limits of conflicts. A moment is left between that last look and the rename: a
+write into the old file then is lost. On the Windows runtimes a working folder is a path: a
+folder of T replaced by a link in that same moment is not noticed. A mount of the same
+device inside T (a bind mount) is not told from a folder: the rename there is a copy. MSYS2 and
+Git-bash cannot replace a FIFO: listed. On a file system that gives a file another inode
+number at each look nothing is replaced: `changed in the target`. Hard links in T are
+broken by a replacement (the other names keep the old content).
+
 | Call | What | Status |
 |---|---|---|
-| `fv.fm.copyItems ITEMS T [NAME [REF]]` | the engine (what F5 calls): ITEMS the array of absolute paths (one given twice is one), T the target folder (absolute), NAME a new name for one item, REF `/dev/fd/N` of T held by the caller (a Retry's). `errNew` first, `errEnd Copied TOTAL` at the end; `__FV_FM_CPN` the notes the message box shows | 0 ran (failures in the list), 1 nothing copied (T refused or not writable, cancelled before cp; all listed), 2 a bad call (no items, an item inside another, two with a NAME, a NAME with `/`, `.` or `..`, a job open), 3 cancelled while copying |
-| `fv.fm._cpRetry T REF NAME (PATH KIND WHY)… LIST` | the Retry hook (`errRetry`): KIND `''` copied again, `x` listed again with WHY, never run; a path it does not know refused | 0 (its list the whole truth), 1 a bad call |
+| `fv.fm.copyItems ITEMS T [NAME [REF [POLICY]]]` | the engine (what F5 calls): ITEMS the array of absolute paths (one given twice is one), T the target folder (absolute), NAME a new name for one item, REF `/dev/fd/N` of T held by the caller (a Retry's), POLICY what a conflict means: `''` ask (nobody to ask: listed), `all` overwrite, `skip`, `older` overwrite where the source is newer, `each` ask for each. `errNew` first, `errEnd Copied TOTAL` at the end; `__FV_FM_CPN` the notes the message box shows | 0 ran (failures in the list), 1 nothing copied (T refused or not writable, cancelled before cp; all listed), 2 a bad call (no items, an item inside another, two with a NAME, a NAME with `/`, `.` or `..`, another POLICY, a job open), 3 cancelled while copying |
+| `fv.fm._cpRetry T REF NAME POLICY (PATH KIND WHY)… LIST` | the Retry hook (`errRetry`): KIND `''` copied again, `x` listed again with WHY, never run; a path it does not know refused | 0 (its list the whole truth), 1 a bad call |
 
 ## Status
 
@@ -588,7 +653,7 @@ call only), `TFmHist` (THistoryWindow: the history list in a gray dialog's
 colours, Ctrl+C closes it), `TFmProgress` (TDialog: a job's progress box,
 Ctrl+C cancels, Enter does nothing; `TFmApp`'s Idle and GetEvent poll the job behind it: "The
 job runner"), `TFmErrors` (TDialog: the end-of-job error list, Ctrl+C closes
-it: "Verify and errors"). `bin/kfm` starts from a load image (`kk.image --background
+it: "Verify and errors"), `TFmConflict` (TDialog: a copy's questions, "Conflicts"). `bin/kfm` starts from a load image (`kk.image --background
 fv.fm`) with the start set eager (`kk.lazy --eager`).
 
 ### The panel model (stage 4)
@@ -750,7 +815,7 @@ returns (none exits).
 |---|---|---|
 | `fv.fm.jobNew [-s] TITLE` | a job; TITLE the dialog's title; `-s`: a failing tool's batch stops the job | 1 one is open |
 | `fv.fm.jobStage T` | the staging folder `T/.kfm-job-PID-K` (plain `mkdir`, on T's file system), the watchdog started; `REPLY` its path | 1: `REPLY` busy, notdir, mkdir or the jail's word |
-| `fv.fm.jobFolds` | does T fold case (the staging name case-swapped, `-e` and `-ef`): the fold probe of stage 19 | 0 yes, 1 no, 2 no staging folder |
+| `fv.fm.jobFolds` | does T fold case (the staging name case-swapped, `-e` and `-ef`) | 0 yes, 1 no, 2 no staging folder |
 | `fv.fm.jobScan ITEMS [TOP]` | the pre-scan of the absolute paths in the array ITEMS: scan batches of `find -P`, run at once in the box (`Scanning…`, the count; cancel works); per item `JE` entries, `JZ` bytes and `JX` where devices can be read — `find -printf`, else a `stat` per item batch (`find -P ITEM -exec stat -c|-f %d {} +`, `JSD`) — (`''` without, or not trusted: a failed TOP batch, a batch whose item records are not one each): 1 a mount point inside (an entry on another device), 2 the item itself on another device than TOP (an absolute folder, the items' own: one more batch, `find -P TOP -maxdepth 0` or `stat … -- TOP`, first); `JR[ents]` | 0 (`REPLY` find's status), 1 cancelled, 2 a path that is not absolute, 3 no open job or batches waiting |
 | `fv.fm.jobSplit ITEMS [N [B]]` | `JSP` = each batch's first index, then the count: at most N items (200) and B bytes (65536, C-locale bytes + 1 each); an item is never split | 0 |
 | `fv.fm.jobBatches [-s] PRE POST ITEMS` | a batch per split: the words of PRE, the items, the words of POST (arrays by name); weight the item count, `-s` the scan's entries | 2 (jobAdd's) |
@@ -859,8 +924,9 @@ items; jobSplit; jobAdd -w W -c T FD -k -- cp -R -P -p [-v] -- /SRC… ./.kfm-jo
 per batch, `jobRun` (1: cancelled, the staging folder is gone), for the failed
 batches' items `jobManifest` twice and `mfCompare`, then the finish as more
 batches of the same job (`JR[fin]` 1: a cancel leaves S to `jobEnd`; `jobAdd
--c T FD -k -- mv -n -- ./.kfm-job-…/NAME… ./; jobRun`), `jobEnd`; conflicts (19) ask `jobFolds`
-after `jobStage` (the fold probe); move (20) runs its tools the same way.
+-c T FD -k -- mv -n -- ./.kfm-job-…/NAME… ./; jobRun`), `jobEnd`; its conflicts (19) add a walk and
+a question after the scan, and to the finish batches of `mv -n` and `mv -f` that run in a folder
+of T (`__FV_FM_JCR`, `fv.fm._jcdin`: `mv -f -- ../.kfm-job-…/d/x… ./`); move (20) runs its tools the same way.
 
 ### Verify and errors (stage 16)
 

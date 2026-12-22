@@ -22,8 +22,8 @@
 #   * refused before anything runs: relative, trailing `/`, `.` `..`, gone,
 #     the folder itself, into itself, by a link too, onto itself, outside the
 #     jail, the jail, a target outside the jail, a bad KFM_JAIL, a target
-#     that is no folder; what exists in the target (a file, a folder, a
-#     dangling link: untouched); two items of one name, and of one name after
+#     that is no folder; what exists in the target with nobody to ask (a file,
+#     one in a folder, a dangling link: untouched); two items of one name, and of one name after
 #     folding where the target folds; a bad call: rc 2;
 #   * what came out: a truncated file not placed, the whole ones of its batch
 #     placed; a folder without its truncated file, listed, its mtime kept; an
@@ -39,7 +39,7 @@
 #     between batches, before the finish: nothing in the new folder, no
 #     staging folder left in the old one; a link swapped to elsewhere;
 #   * cancel in the scan, in cp, in the finish; Retry: runs what failed,
-#     never a refused one nor a folder placed incomplete, the same target
+#     never a refused one, a folder placed incomplete as a merge, the same target
 #     (its fd) and name; no fd left behind;
 #   * F5 in kfm (fm_run, the keys, their end): the focused item, the marks
 #     (unmarked when copied, a failed one still marked), `..` nothing, the
@@ -56,256 +56,7 @@ if [[ -n ${FM_FIRSTFAIL-} ]]; then
     eval "fmmk_ff_$(declare -f kt_test_fail)"
     kt_test_fail() { fmmk_ff_kt_test_fail "$@"; exit 1; }
 fi
-TMP=$FVW_TMP
-mkdir -p -- "$TMP/cwd" "$TMP/tmpd" "$TMP/r"
-cd "$TMP/cwd" || exit 1
-export TMPDIR=$TMP/tmpd
-R=$TMP/r
-WIN=0
-if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then WIN=1; fi
-
-ok() { kt_test_start "$1"; if eval "$2"; then kt_test_pass ok; else kt_test_fail "${3:-$2} [rc $RC EP ${EP[*]-} EM ${EM[*]-} ET ${ET[*]-} CPN ${CPN[*]-}]"; fi; }
-skip() { kt_test_start "$1"; kt_test_pass "SKIP: ENV $2"; }
-fmt_jail "$TMP/j" "$TMP/canary" || exit 1
-J=$KFM_JAIL
-S=$J/s T=$J/t
-OUTM=$(cd "$TMP/canary" && pwd -P)
-# lnk TARGET LINK — a link, native (LKV nativestrict) or, on a Windows
-# runtime where this user may make none, the runtime's own (LKV sys: then a
-# cp and an ln that make those come first on PATH, TMP/sys, so that every link
-# test runs; DANG 1: a link to nothing can be made); rc 1 none here
-LKV=nativestrict DANG=$(( ! WIN ))
-lnk() {
-    if MSYS=winsymlinks:$LKV CYGWIN=winsymlinks:$LKV ln -s -- "$1" "$2" 2>/dev/null && [[ -L $2 ]]; then return 0; fi
-    if [[ -e $2 && ! -L $2 ]]; then rm -rf -- "$2"; fi
-    return 1
-}
-LNK=1; if ! lnk "$TMP/cwd" "$TMP/lp"; then LNK=0; fi
-if (( WIN && ! LNK )); then
-    LKV=sys
-    if lnk nowhere "$TMP/lp"; then
-        LNK=1 DANG=1
-        mkdir "$TMP/sys"
-        for f in cp ln; do
-            fmt__which "$f" "$TMP/sys" || exit 1
-            printf '#!%s\nexec env MSYS=winsymlinks:sys CYGWIN=winsymlinks:sys %q "$@"\n' "$BASH" "$REPLY" > "$TMP/sys/$f"
-            chmod +x "$TMP/sys/$f"
-        done
-        PATH=$TMP/sys:$PATH
-        hash -r
-    fi
-fi
-# (do links' targets come NUL-ended from find? no second pass for links elsewhere: macOS, FreeBSD)
-NUL_=0; if [[ $(find -P "$TMP/lp" -maxdepth 0 -printf '%l\0' 2>/dev/null | tr '\0' x) == *x ]]; then NUL_=1; fi
-FDTELLS=0; exec 9<"$TMP/cwd"; if [[ /dev/fd/9 -ef $TMP/cwd ]]; then FDTELLS=1; fi; exec 9<&-
-# (does the OS keep a mode, and refuse one without the right? not root's, not every mount's)
-MODES=0; mkdir "$TMP/mp"; chmod 0555 "$TMP/mp"; if [[ ! -w $TMP/mp ]]; then MODES=1; fi; chmod 0755 "$TMP/mp"
-NOREAD_=0; : > "$TMP/nr"; chmod 0000 "$TMP/nr"; if [[ ! -r $TMP/nr ]]; then NOREAD_=1; fi
-mode() { local l; l=$(LC_ALL=C ls -ld -- "$1"); REPLY=${l:0:10}; }
-
-# ---- seams ----------------------------------------------------------------------
-# errEnd's arguments into ee.log; EERETRY non-empty: one Retry first, inside
-# the outermost copyItems, the code eval'd before (as the box's button); EHE the hook by then
-EERETRY='' EHE=''
-eval "t_ee_$(declare -f fv.fm.errEnd)"
-fv.fm.errEnd() {
-    printf '%s\0' "$1 $2" >> "$R/ee.log"
-    EHE=" ${__FV_FM_EH[*]-} "
-    if [[ -n $EERETRY ]] && (( ! __FV_FM_EIN )); then eval "$EERETRY"; EERETRY=''; EP1=("${__FV_FM_EP[@]}") EM1=("${__FV_FM_EM[@]}"); fv.fm._eretry || :; fi
-    t_ee_fv.fm.errEnd "$@"
-}
-# JTICK: TICK eval'd after each headless poll (cancel)
-TICK=''
-t_tick() { if [[ -n $TICK ]]; then eval "$TICK"; fi; }
-__FV_FM_JTICK=t_tick
-# BSCAN / BHERE / BFIN: eval'd once before the scan / after cp's batches / before the finish
-BSCAN='' BHERE='' BFIN=''
-eval "t_he_$(declare -f fv.fm._cpHere)"
-# (HAFTER K: HCODE eval'd right after its K-th call)
-HAFTER=0 HCODE=''
-fv.fm._cpHere() {
-    local r=0
-    if [[ -n $BHERE ]]; then eval "$BHERE"; BHERE=''; fi
-    t_he_fv.fm._cpHere "$@" || r=$?
-    if (( HAFTER )); then HAFTER=$(( HAFTER - 1 )); if (( ! HAFTER )); then eval "$HCODE"; fi; fi
-    return "$r"
-}
-eval "t_js_$(declare -f fv.fm.jobScan)"
-fv.fm.jobScan() { if [[ -n $BSCAN ]]; then eval "$BSCAN"; BSCAN=''; fi; t_js_fv.fm.jobScan "$@"; }
-eval "t_fin_$(declare -f fv.fm._cpFinish)"
-fv.fm._cpFinish() { if [[ -n $BFIN ]]; then eval "$BFIN"; BFIN=''; fi; t_fin_fv.fm._cpFinish "$@"; }
-
-# LOSE TOOL: the status of its next LOSEN batches is lost (254, as fv.fm._jwait gives it)
-LOSE='' LOSEN=0
-eval "t_wt_$(declare -f fv.fm._jwait)"
-fv.fm._jwait() {
-    local r=0
-    t_wt_fv.fm._jwait "$@" || r=$?
-    if [[ -n $LOSE && ${__FV_FM_JR[tool]} == "$LOSE" ]] && (( LOSEN )); then LOSEN=$(( LOSEN - 1 )) r=254; fi
-    return "$r"
-}
-
-FB=$TMP/fb
-mkdir -p -- "$FB"
-fmt__which cp "$FB" || exit 1
-REALCP=$REPLY
-fmt__which mv "$FB" || exit 1
-REALMV=$REPLY
-# FB/cpmode: the mode, then its argument lines (see the header)
-{
-    printf '#!%s\n' "$BASH"
-    printf 'REAL=%q FB=%q\n' "$REALCP" "$FB"
-    cat <<'EOF'
-shopt -s nullglob dotglob
-if [[ ${1-} == --version ]]; then exec "$REAL" "$@"; fi
-{ IFS= read -r mode; IFS= read -r a1; } < "$FB/cpmode"
-printf '@@\0' >> "$FB/cp.log"; printf '%s\0' "$@" >> "$FB/cp.log"
-items=() dd=0
-for a; do if (( dd )); then items+=("$a"); elif [[ $a == -- ]]; then dd=1; fi; done
-dst=${items[${#items[@]} - 1]}
-unset "items[${#items[@]}-1]"
-if [[ $mode == mvt && ! -e $FB/.done ]]; then : > "$FB/.done"; if mv -- "$a1" "$a1-old" 2>/dev/null; then mkdir -- "$a1"; : > "$FB/.moved"; fi; fi
-if [[ $mode == nolink ]]; then
-    k=() rc=0
-    for i in "${items[@]}"; do
-        if [[ -L $i ]]; then printf "cp: cannot create symbolic link '%s' to 'x': No such file or directory\n" "$dst${i##*/}" >&2; rc=1; else k+=("$i"); fi
-    done
-    if (( ${#k[@]} )); then "$REAL" -R -P -p -- "${k[@]}" "$dst"; fi
-    for i in "${k[@]}"; do
-        chmod -R -- u+w "$dst${i##*/}"
-        for f in "$dst${i##*/}"/* "$dst${i##*/}"/*/*; do
-            if [[ -L $f ]]; then rm -f -- "$f"; printf "cp: cannot create symbolic link '%s' to 'x': No such file or directory\n" "$f" >&2; rc=1; fi
-        done
-        for f in "$dst${i##*/}"/*/ "$dst${i##*/}"/; do
-            f=${f%/} g=$i${f#"$dst${i##*/}"}
-            if [[ -d $g && ! -L $g ]]; then touch -r "$g" -- "$f"; l=$(LC_ALL=C ls -ld -- "$g"); if [[ ${l:2:1} != w ]]; then chmod -- u-w "$f"; fi; fi
-        done
-    done
-    if [[ -n $a1 ]]; then printf '%s\n' "$a1" >&2; fi
-    exit "$rc"
-fi
-if [[ $mode == none ]]; then printf 'cp: nothing works\n' >&2; exit 1; fi
-rc=0
-"$REAL" "$@" || rc=$?
-case $mode in
-    half*)
-        d=("$dst"/trunc* "$dst"/*/trunc* "$dst"/*/*/trunc*)
-        if [[ -f $dst ]]; then d=("$dst"); fi
-        for f in "${d[@]}"; do
-            [[ -f $f ]] || continue
-            IFS= read -r -d '' c < "$f"
-            printf '%s' "${c:0:${#c} / 2}" > "$f"
-            if [[ $mode == half ]]; then printf "cp: error writing '%s': No space left on device\n" "${f//\/\///}" >&2; fi
-            rc=1
-        done
-        case $mode in half125) exit 125 ;; half127) exit 127 ;; halfkill) kill -9 "$$" ;; esac ;;
-    sock) rm -f -- "$dst${items[0]##*/}/sock"; printf 'cp: %s is a socket (not copied).\n' "${items[0]}/sock" >&2 ;;
-    swapk) rm -rf -- "$a1"; printf x > "$a1"; printf 'cp: %s: changed\n' "$a1" >&2; rc=1 ;;
-    warn) printf "cp: failed to preserve ownership for '%s': Operation not permitted\n" "$dst${items[0]##*/}" >&2; rc=1 ;;
-    quiet1) rc=1 ;;
-    extra) printf x > "$dst${items[0]##*/}/onlyincopy"; rc=1 ;;
-    late) printf theirs > "$a1" ;;
-    laterc) printf theirs > "$a1"; rc=1 ;;
-esac
-exit "$rc"
-EOF
-} > "$FB/cp" && chmod +x "$FB/cp" || exit 1
-{
-    printf '#!%s\n' "$BASH"
-    printf 'REAL=%q FB=%q\n' "$REALMV" "$FB"
-    cat <<'EOF'
-printf '@@\0' >> "$FB/mv.log"; printf '%s\0' "$@" >> "$FB/mv.log"
-if [[ -f $FB/mvmode ]]; then IFS= read -r a1 < "$FB/mvmode"; printf theirs > "$a1"; rm -f -- "$FB/mvmode"; fi
-if [[ -f $FB/mvonce ]]; then rm -f -- "$FB/mvonce"; printf 'mv: cannot move: Permission denied\n' >&2; exit 1; fi
-# (as Linux and the BSDs: a folder its owner cannot write is not moved to another)
-if [[ -f $FB/mvro ]]; then for a; do if [[ $a == */?* && -d $a && ! -w $a ]]; then printf "mv: cannot move '%s': Permission denied\n" "$a" >&2; exit 1; fi; done; fi
-if [[ -f $FB/mvover ]]; then shift; exec "$REAL" -f "$@"; fi
-if [[ -f $FB/mvpost ]]; then rc=0; "$REAL" "$@" || rc=$?; source "$FB/mvpost"; rm -f -- "$FB/mvpost"; exit "$rc"; fi
-exec "$REAL" "$@"
-EOF
-} > "$FB/mv" && chmod +x "$FB/mv" || exit 1
-fbon() { printf '%s\n' "$1" "${2-}" > "$FB/cpmode"; rm -f -- "$FB/.done" "$FB/.moved" "$FB/cp.log" "$FB/mv.log"; PATH=$FB:$PATH0; hash -r; }
-PATH0=$PATH
-# TMP/slow/cp, mv: the items one by one; after the K-th of the TOOL that
-# TMP/slow/hold names, TMP/slow/held is made and it waits to be killed
-mkdir -p -- "$TMP/slow"
-for f in cp mv; do
-    if [[ $f == cp ]]; then x=$REALCP; else x=$REALMV; fi
-    {
-        printf '#!%s\nREAL=%q D=%q TOOL=%s\n' "$BASH" "$x" "$TMP/slow" "$f"
-        cat <<'EOF'
-if [[ ${1-} == --version ]]; then exec "$REAL" "$@"; fi
-IFS=' ' read -r t k < "$D/hold"
-o=() i=() dd=0 n=0
-for a; do if (( dd )); then i+=("$a"); elif [[ $a == -- ]]; then dd=1; else o+=("$a"); fi; done
-dst=${i[${#i[@]} - 1]}
-unset "i[${#i[@]}-1]"
-for a in "${i[@]}"; do
-    "$REAL" "${o[@]}" -- "$a" "$dst" || exit
-    n=$(( n + 1 ))
-    if [[ $t == "$TOOL" && $n == "$k" ]]; then : > "$D/held"; sleep 100; exit 1; fi
-done
-EOF
-    } > "$TMP/slow/$f" && chmod +x "$TMP/slow/$f" || exit 1
-done
-# hold TOOL K — cancel the job once TOOL has done K items
-hold() { printf '%s %s\n' "$1" "$2" > "$TMP/slow/hold"; rm -f -- "$TMP/slow/held"; TICK='if [[ -e $TMP/slow/held ]]; then fv.fm._jcancel; fi'; PATH=$TMP/slow:$PATH0; hash -r; }
-fboff() { PATH=$PATH0; hash -r; }
-# relnkc TARGET LINK — REPLY = a command that makes LINK, a link, one to TARGET (as lnk)
-relnkc() { printf -v REPLY 'rm -f -- %q; MSYS=winsymlinks:%s CYGWIN=winsymlinks:%s ln -s -- %q %q' "$2" "$LKV" "$LKV" "$1" "$2"; }
-# cs DIR — on a Windows runtime, DIR tells names apart by case (where NTFS lets it be)
-cs() { if (( WIN )); then "$(cygpath -S)/fsutil.exe" file setCaseSensitiveInfo "$(cygpath -w "$1")" enable </dev/null >/dev/null 2>&1 || :; fi; }
-# two DIR — DIR holds two entries (what was made in it is not one name here)
-two() { fmt__ls "$1"; (( ${#FMT__HAVE[@]} == 2 )); }
-
-# fx SPEC… — J made new: s (the specs of fmt_tree, below s/; the links last,
-# by lnk), t empty; SB s' manifest
-fx() {
-    local r x
-    local -a a=() l=()
-    for x; do if [[ $x == l:* ]]; then l+=("${x#l:}"); else a+=("$x"); fi; done
-    chmod -R -- u+rwx "$J" 2>/dev/null; rm -rf -- "$J"; mkdir -p -- "$S" "$T"
-    fmt_tree "$S" ${a[@]+"${a[@]}"}
-    r=$?
-    for x in ${l[@]+"${l[@]}"}; do lnk "${x#*->}" "$S/${x%%->*}" || r=3; done
-    fmt_manifest "$S" SB
-    return "$r"
-}
-# cpy ITEMS T [NAME] — RC, the list (EP EM ET), EE, CPN, EH kept
-RC='' EP=() EM=() ET=() EE=() CPN=() EH=() EP1=() EM1=()
-cpy() {
-    rm -f -- "$R/ee.log"
-    RC=0 EP1=() EM1=()
-    fv.fm.copyItems "$@" || RC=$?
-    EP=(${__FV_FM_EP[@]+"${__FV_FM_EP[@]}"}) EM=(${__FV_FM_EM[@]+"${__FV_FM_EM[@]}"}) ET=(${__FV_FM_ET[@]+"${__FV_FM_ET[@]}"})
-    CPN=(${__FV_FM_CPN[@]+"${__FV_FM_CPN[@]}"}) EH=(${__FV_FM_EH[@]+"${__FV_FM_EH[@]}"}) EE=()
-    if [[ -f $R/ee.log ]]; then mapfile -d '' -t EE < "$R/ee.log"; fi
-}
-# clean — no staging folder below J, the job closed, the sources as they were
-clean() {
-    local f
-    fmt__gl
-    for f in "$J"/.kfm-* "$J"/*/.kfm-* "$J"/*/*/.kfm-*; do fmt__gl_off; WHY="left $f"; return 1; done
-    fmt__gl_off
-    if ! [[ ${__FV_FM_JR[st]:-idle} == idle ]]; then WHY='job open'; return 1; fi
-    WHY=''
-    if [[ -z ${NOSB-} ]] && ! fmt_tree_diff "$S" SB; then WHY="source $FMT_DIFF"; return 1; fi
-}
-WHY=''
-# same — t holds exactly what s holds
-same() { fmt_tree_diff "$T" SB; }
-# tis NAME… — the names in t
-tis() {
-    local n
-    local -A w=()
-    for n; do w["$n"]=1; done
-    fmt__ls "$T"
-    if (( ${#FMT__HAVE[@]} != ${#w[@]} )); then WHY="t has [${!FMT__HAVE[*]}]"; return 1; fi
-    for n in "${!w[@]}"; do if [[ -z ${FMT__HAVE["$n"]+x} ]]; then WHY="t has [${!FMT__HAVE[*]}]"; return 1; fi; done
-}
-cont() { local c=''; { IFS= read -r -d '' c < "$1"; } 2>/dev/null; [[ $c == "$2" ]]; }
-nfd() { local f; REPLY=''; if [[ -d /proc/$BASHPID/fd ]]; then REPLY=0; for f in /proc/"$BASHPID"/fd/*; do REPLY=$(( REPLY + 1 )); done; fi; }
-all() { IT=(); fmt__gl; local f; for f in "$S"/*; do IT+=("$f"); done; fmt__gl_off; }
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_copylib.sh"
 
 kt_test_section "024: what a copy makes"
 fx f:a.txt=hello f:b=world d:deep/er/est f:deep/er/f=1 f:deep/er/est/g=22 d:empty x:run
@@ -430,8 +181,8 @@ fx f:a=1 f:b=2 f:dir/x=1 f:dang=1 f:c=3
 printf old > "$T/a"; mkdir "$T/dir"; printf old > "$T/dir/x"
 if (( DANG && LNK )); then lnk nowhere "$T/dang"; else printf old > "$T/dang"; fi
 all; cpy IT "$T"
-ok "a file, a folder, a link to nothing there already: 'already exists in the target', the target's untouched; the rest copied" \
-    '[[ $RC == 0 && ${#EP[@]} == 3 && ${EM[0]} == "already exists in the target" && ${EM[1]} == "${EM[0]}" && ${EM[2]} == "${EM[0]}" ]] && tis a b c dang dir && cont "$T/a" old && cont "$T/dir/x" old && cont "$T/b" 2 && [[ ! -L $T/dang || ! -e $T/nowhere ]] && clean' "$WHY"
+ok "a file, a file in a folder, a link to nothing there already, nobody to ask: 'already exists in the target', the target's untouched; the rest copied (025: the conflicts)" \
+    '[[ $RC == 0 && ${#EP[@]} == 3 && ${EM[0]} == "already exists in the target" && ${EM[1]} == "${EM[0]}" && ${EM[2]} == "copied without 1 entry: x (already exists in the target)" ]] && tis a b c dang dir && cont "$T/a" old && cont "$T/dir/x" old && cont "$T/b" 2 && [[ ! -L $T/dang || ! -e $T/nowhere ]] && clean' "$WHY"
 IT=("$S/b"); cpy IT "$T" a
 ok "… also as the new name" '[[ ${#EP[@]} == 1 && ${EM[0]} == "already exists in the target" ]] && cont "$T/a" old'
 fx f:one/n=1 f:two/n=2
@@ -480,12 +231,12 @@ IT=("$S/truncated"); rm -f -- "$T"/*; fbon half; cpy IT "$T" new; fboff
 ok "… under a new name" '[[ ${#EP[@]} == 1 && ${ET[0]} == "No space left on device" ]] && tis && clean' "$WHY"
 fx f:d/a=aaaa f:d/truncated=0123456789 f:d/sub/trunc2=0123456789 f:d/sub/z=1
 fmt_touch 200102030405.06 "$S/d/sub" "$S/d"
-IT=("$S/d"); EERETRY='rm -f -- "$FB/cp.log"'; fbon half; cpy IT "$T"
-r=0; if [[ -e $FB/cp.log ]]; then r=1; fi; fboff
+IT=("$S/d"); fbon half; cpy IT "$T"; fboff
 ok "a folder with two cut files in it: placed without them, listed 'copied without 2 entries' with their names" \
     '[[ $RC == 0 && ${#EP[@]} == 1 && ${EM[0]} == "copied without 2 entries: "* && ${EM[0]} == *"sub/trunc2 (No space left on device)"* && ${EM[0]} == *truncated* && -z ${ET[0]} && ! -e $T/d/truncated && ! -e $T/d/sub/trunc2 ]] && cont "$T/d/a" aaaa && cont "$T/d/sub/z" 1 && clean' "$WHY"
 ok "… its folders' times kept" '! [[ $T/d -nt $S/d || $T/d -ot $S/d || $T/d/sub -nt $S/d/sub || $T/d/sub -ot $S/d/sub ]]' "$(ls -lR "$T")"
-ok "… Retry lists it again, runs nothing" '[[ ${#EP1[@]} == 1 && $r == 0 && "${EM1[0]}" == "${EM[0]}" ]]' "$r"
+rm -rf -- "$T"; mkdir "$T"; EERETRY=fboff; fbon half; cpy IT "$T" '' '' skip; fboff
+ok "… Retry runs it again, a merge now: the two are there, the folder whole" '[[ ${#EP1[@]} == 1 && ${#EP[@]} == 0 ]] && cont "$T/d/truncated" 0123456789 && cont "$T/d/sub/trunc2" 0123456789 && cont "$T/d/a" aaaa && clean' "$WHY"
 if (( NOREAD_ )); then
     fx f:d/a=aaaa f:d/secret=x f:locked=x f:ok=1
     chmod 0000 "$S/d/secret" "$S/locked"
@@ -945,40 +696,7 @@ ok "Retry when the name is taken by then: an error item, the target untouched" '
 # FM_NOUI=1 in the environment: without the F5 section - mutants.sh over the engine
 if [[ -n ${FM_NOUI-} ]]; then fmt_assert_untouched "$TMP/canary"; exit; fi
 kt_test_section "024: F5 in kfm (fm_run, the keys, their end)"
-# the state after F5 into files, the box's label and default (fv.fm._cpDlg)
-# and what it gave, the message boxes (fv.fm._msg)
-eval "t_cp_$(declare -f fv.fm._copy)"
-fv.fm._copy() {
-    t_cp_fv.fm._copy "$@"
-    dump "$R/d.1"
-    RESULT=''; fv.histlist.historyStr "$__FV_FM_HLC" 0 || :; printf '%s' "$RESULT" > "$R/hist.bin"
-    if (( ${#__FV_FM_EP[@]} )); then printf '%s\0' "${__FV_FM_EP[@]}" > "$R/ep.bin"; fi
-}
-eval "t_cd_$(declare -f fv.fm._cpDlg)"
-fv.fm._cpDlg() { local r=0; t_cd_fv.fm._cpDlg "$@" || r=$?; printf '%s\0' "$1" "$2" "$r" "$REPLY" >> "$R/dlg.log"; return "$r"; }
-eval "t_ms_$(declare -f fv.fm._msg)"
-fv.fm._msg() { printf '%s\0' "$*" >> "$R/msg.log"; t_ms_fv.fm._msg "$@"; }
-eval "t_jset_$(declare -f fv.fm._jset)"
-fv.fm._jset() { printf '%s\0' "$1$2" >> "$R/jset.log"; t_jset_fv.fm._jset "$@"; }
-eval "t_ge_$(declare -f fv.drivers.getEvent)"
-fv.drivers.getEvent() {
-    if [[ ${__FV_VW_TOPVIEW-} == *fvfmcopy* && ! -e $R/box.out ]]; then cp -- "$FVW_TMP/fm.out" "$R/box.out"; fi
-    t_ge_fv.drivers.getEvent "$@"
-}
-DIRS=("$S" "$T") XP=() DLG=() MSG=() JS=()
-kui() {
-    rm -f -- "$R"/d.1 "$R"/*.bin "$R"/*.log "$R"/box.out
-    fm_keys "$FVW_TMP/k.keys" "$@" || return
-    fm_run HOME=/nonexistent -- --fv-keys "$FVW_TMP/k.keys" "${DIRS[@]}"
-    XP=() DLG=() MSG=() JS=() DUMP=()
-    getd "$R/d.1"
-    if [[ -s $R/ep.bin ]]; then mapfile -d '' -t XP < "$R/ep.bin"; fi
-    if [[ -f $R/dlg.log ]]; then mapfile -d '' -t DLG < "$R/dlg.log"; fi
-    if [[ -f $R/msg.log ]]; then mapfile -d '' -t MSG < "$R/msg.log"; fi
-    if [[ -f $R/jset.log ]]; then mapfile -d '' -t JS < "$R/jset.log"; fi
-}
-st() { REPLY="dlg [${DLG[*]-}] msg [${MSG[*]-}] xp [${XP[*]-}] dump [${DUMP[*]-}] $WHY err [$FM_ERR]"; }
-ku() { st; ok "$1" "$2" "$REPLY"; }
+fmc_ui
 fx f:a.txt=1 f:b.txt=2 f:c.txt=3 f:dir/in=4
 # rows: .. dir/ a.txt b.txt c.txt
 kui down down f5 enter
@@ -992,8 +710,8 @@ x=0; for f in ${JS[@]+"${JS[@]}"}; do if [[ $f == '0Placing…' ]]; then x=1; fi
 ku "… the progress box says 'Placing…' in the finish" '[[ $x == 1 ]]'
 rm -rf -- "$T"; mkdir "$T"; printf old > "$T/b.txt"
 kui down ins ins ins f5 enter enter
-ku "dir, a.txt and b.txt marked, b.txt taken in the target: counts in the label; the copied ones unmarked, b.txt still marked, the error list" \
-    '[[ ${DLG[0]-} == "Copy 2 files and 1 folder to:" && ${DUMP[8]-} == b.txt && ${DUMP[18]-} == c.txt && "${XP[*]-}" == "$S/b.txt" ]] && tis dir a.txt b.txt && cont "$T/b.txt" old && cont "$T/dir/in" 4 && clean'
+ku "dir, a.txt and b.txt marked, b.txt taken in the target, Enter in the question (025): counts in the label; the copied ones unmarked, b.txt still marked, no error list" \
+    '[[ ${DLG[0]-} == "Copy 2 files and 1 folder to:" && ${DUMP[8]-} == b.txt && ${DUMP[18]-} == c.txt && ${#XP[@]} == 0 ]] && tis dir a.txt b.txt && cont "$T/b.txt" old && cont "$T/dir/in" 4 && clean'
 rm -rf -- "$T"; mkdir "$T"
 eval "t_kp_$(declare -f fv.fm._keep)"; fv.fm._keep() { REPLY=keep; return 0; }
 kui down f5 enter
@@ -1021,7 +739,7 @@ kui down ins ins f5 ctrl:y raw:c.txt enter enter; m2=${MSG[*]-}
 ku "no such folder: under a folder not there, with a trailing / or /., for two items; a file for two: a message, nothing done" \
     '[[ ${m[0]} == *"no such folder"* && ${m[1]} == *"no such folder"* && ${m[2]} == *"no such folder"* && ${m[3]} == *"no such folder"* && $m2 == *"not a folder"* ]] && tis && clean'
 kui down down f5 ctrl:y raw:b.txt enter enter
-ku "an existing file as the target of one item: an error item, the file untouched" '[[ ${#MSG[@]} == 0 && "${XP[*]-}" == "$S/a.txt" ]] && cont "$S/b.txt" 2 && clean'
+ku "an existing file as the target of one item: a question, Skip all its default, the file untouched" '[[ ${#MSG[@]} == 0 && ${#XP[@]} == 0 && ${DUMP[8]-} != *b.txt* ]] && cont "$S/b.txt" 2 && clean'
 if (( WIN )); then
     w=$(cygpath -w "$T")
     kui down down f5 ctrl:y raw:"$w" enter
