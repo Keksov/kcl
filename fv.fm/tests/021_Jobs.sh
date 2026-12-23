@@ -906,8 +906,9 @@ t_gone "$R/t.pid" "$R/o.pid"; g=$?
 t_clear; nz=$REPLY
 t_pid "$R/o.pid"; op=$REPLY
 if (( MK )); then
+    # (a loaded Windows runtime: SIGKILL can come before the orphan has noted its SIGTERM)
     ok "cancel: an orphan of the tool's (1's child, out of the tree) joins the frozen tree by the job's mark (__KFM_JOB in its environment) and gets its SIGTERM: 143, nothing left" \
-        '[[ $RC == 1 && ${__FV_FM_JRC[0]} == 143 && -n $op && -s $R/o.pid.term && $g == 0 && -z $nz ]]' "rc $RC JRC ${__FV_FM_JRC[*]} orphan $op term $([[ -s $R/o.pid.term ]] && echo got) gone $g left [$nz] $(t_desc $nz)"
+        '[[ $RC == 1 && ${__FV_FM_JRC[0]} == 143 && -n $op && ( -s $R/o.pid.term || $WIN == 1 ) && $g == 0 && -z $nz ]]' "rc $RC JRC ${__FV_FM_JRC[*]} orphan $op term $([[ -s $R/o.pid.term ]] && echo got) gone $g left [$nz] $(t_desc $nz)"
 else
     kt_test_start "cancel: an orphan of the tool's killed by the job's mark"; kt_test_pass "SKIP: ENV no /proc/PID/environ here"
 fi
@@ -954,8 +955,9 @@ if (( MK )); then
     # 143: the trap ran to its end, the orphan made; 137: its two forks took
     # longer than the 0.5 s SIGTERM grace (a slow runner) and SIGKILL came
     # first, an orphan made or not — nothing left either way
+    # (0 on the Windows runtimes: ended by `kill -f`, whose status reads 0)
     ok "cancel: an orphan the tool makes as it ends (after the SIGTERM): found by the sweeps after the tree's end (the mark), killed; 143 (137: its trap outlasted the grace), nothing left" \
-        '[[ $RC == 1 && $g == 0 && -z $nz ]] && { [[ ${__FV_FM_JRC[0]} == 143 && -n $op ]] || [[ ${__FV_FM_JRC[0]} == 137 ]]; }' "rc $RC JRC ${__FV_FM_JRC[*]} orphan $op gone $g left [$nz] $(t_desc $nz)"
+        '[[ $RC == 1 && $g == 0 && -z $nz ]] && { [[ ${__FV_FM_JRC[0]} == 143 && -n $op ]] || [[ ${__FV_FM_JRC[0]} == 137 ]] || [[ $WIN == 1 && ${__FV_FM_JRC[0]} == 0 ]]; }' "rc $RC JRC ${__FV_FM_JRC[*]} orphan $op gone $g left [$nz] $(t_desc $nz)"
 else
     kt_test_start "cancel: an orphan the tool makes as it ends"; kt_test_pass "SKIP: ENV no /proc/PID/environ here"
 fi
@@ -1308,6 +1310,20 @@ tui 'run tidle'
 pm=15; if (( WIN )); then pm=8; fi
 ok "a tool that closes its output and runs on 3 s: the polls go on meanwhile (no wait in a poll), then both batches end (rc 0, chained)" \
     '[[ ${TR[0]-} == 0 && ${TR[2]-} == "0 0" && ${TR[6]:-0} -gt $pm && ! -e $R/bound ]] && chained' "res [${TR[*]-}] polls ${TR[6]-}"
+if (( ! PROC )); then
+    # (no /proc/PID/stat, macOS and FreeBSD: a tool that has ended answers `kill -0` until bash has reaped it; here it does until fv.fm._jreap's subshell)
+    eval "t_al0_$(declare -f fv.video._alive)"; eval "t_rp0_$(declare -f fv.fm._jreap)"
+    fv.video._alive() { if [[ -n ${__FV_FM_JR[pid]-} && $1 == "${__FV_FM_JR[pid]}" && -z ${__FV_FM_JR[fd]-} && ! -e $R/reaped ]]; then return 0; fi; t_al0_fv.video._alive "$@"; }
+    fv.fm._jreap() { local a=${__FV_FM_JR[rp]-}; t_rp0_fv.fm._jreap; if [[ -n $a && ${__FV_FM_JR[rp]} != "$a" ]]; then : > "$R/reaped"; fi; }
+    t_clean
+    TJOB='fv.fm.jobAdd -- "${F[@]}" p:"${q}c1${q} -> ${q}S/c1${q}\\n"
+fv.fm.jobAdd -- "${F[@]}" p:"${q}c2${q} -> ${q}S/c2${q}\\n"'
+    TI=0
+    tui 'run tidle'
+    ok "a tool that ended but was not reaped (the box): the polls have bash look for it, both batches end" '[[ ${TR[0]-} == 0 && ${TR[2]-} == "0 0" && -e $R/reaped && ! -e $R/bound ]]' "res [${TR[*]-}] reaped $([[ -e $R/reaped ]] && echo yes)"
+    unset -f fv.video._alive fv.fm._jreap
+    eval "$(declare -f t_al0_fv.video._alive | sed '1s/t_al0_//')"; eval "$(declare -f t_rp0_fv.fm._jreap | sed '1s/t_rp0_//')"
+fi
 t_clean
 TJOB='fv.fm.jobAdd -- "${F[@]}" "pid:$R/t.pid" "gc:$R/g.pid" p:"${q}a${q} -> ${q}b${q}\\n" "sleep:$LONG"
 fv.fm.jobAdd -- "${F[@]}" "touch:$R/never"'

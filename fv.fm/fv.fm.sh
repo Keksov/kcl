@@ -3388,10 +3388,10 @@ fv.fm._jdog() {
         if [ "$__fvm_l" = w ]; then
             # (looked at by `read -t 0`, its end is input too: 0.1 s at once — a wait is mostly over by then —, then every 0.2 s)
             __fvm_r=$(( ${EPOCHREALTIME//[!0123456789]/} + 100000 ))
-            while ! read -t 0; do
+            while ! read -t 0 -u 0; do
                 if (( ${EPOCHREALTIME//[!0123456789]/} < __fvm_r )); then continue; fi
-                sleep 0.2 2>/dev/null || __fvm_r=$(( ${EPOCHREALTIME//[!0123456789]/} + 200000 ))
-                if ! read -t 0; then kill -USR1 "${__FV_FM_JR[own]}" 2>/dev/null || :; fi
+                { type -P sleep >/dev/null && sleep 0.2; } 2>/dev/null || __fvm_r=$(( ${EPOCHREALTIME//[!0123456789]/} + 200000 ))
+                if ! read -t 0 -u 0; then kill -USR1 "${__FV_FM_JR[own]}" 2>/dev/null || :; fi
             done
             continue
         fi
@@ -3617,7 +3617,7 @@ fv.fm._jstart() {
     if [[ -n $__fvm_x ]] && { [[ -L $__fvm_x ]] || ! [[ -f $__fvm_x ]]; }; then fv.fm._jline "${__FV_FM_JR[tool]}: no output file"; return 126; fi
     { exec {__fvm_f}< <(fv.video._fdclose "$__fvm_ch"; exec 2>&1 </dev/null; if [[ -n $__fvm_cd ]]; then fv.fm._jcd "$__fvm_cd" "$__fvm_ch" __fvm_a || exit 125; fi; if [[ -n $__fvm_x ]]; then exec >|"$__fvm_x" || exit 126; fi; exec env "__KFM_JOB=${__FV_FM_JR[mark]}" LC_ALL=C MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict ${__fvm_s[@]+"${__fvm_s[@]}"} "${__fvm_a[@]}"); } 2>/dev/null || __fvm_f=''
     if [[ -z $__fvm_f ]]; then return 126; fi
-    __FV_FM_JR[fd]=$__fvm_f __FV_FM_JR[pid]=$!
+    __FV_FM_JR[fd]=$__fvm_f __FV_FM_JR[pid]=$! __FV_FM_JR[rp]=''
     fv.fm._jwd "p $!"
 }
 
@@ -3728,6 +3728,21 @@ fv.fm._jnext() {
     fv.fm._jgo
 }
 
+# fv.fm._jreap — the tool's pipe is at its end and its pid still answers:
+# without a /proc/PID/stat (macOS, FreeBSD) that may be a zombie bash has not
+# reaped (seen on macOS CI, stage 19: the SIGCHLD missed, the box up for
+# ever). After 0.5 s, then every 0.5 s, a subshell that ends at once: bash's
+# wait for it takes every child that has ended. JR[rp] the time of the next one
+fv.fm._jreap() {
+    local __fvm_t=${EPOCHREALTIME//[!0123456789]/}
+    if [[ -r /proc/${__FV_FM_JR[pid]}/stat ]]; then return 0; fi
+    if [[ -n ${__FV_FM_JR[rp]-} ]]; then
+        if (( __fvm_t < __FV_FM_JR[rp] )); then return 0; fi
+        ( : ) || :
+    fi
+    __FV_FM_JR[rp]=$(( __fvm_t + 500000 ))
+}
+
 # fv.fm._jline LINE — one line of the running batch (the C locale; a CR at
 # its end dropped; an empty one ignored): a scan's record (fv.fm._jrec); a
 # tool's progress line — ` -> ` in it and not `TOOL: ` first (GNU `'SRC' ->
@@ -3798,7 +3813,10 @@ fv.fm._jread() {
             exec {__fvm_l}<&-
         fi
         if [[ -z ${__FV_FM_JR[fd]} ]]; then
-            if (( ! $1 )) && fv.video._alive "${__FV_FM_JR[pid]}" && fv.video._mine "${__FV_FM_JR[pid]}"; then return 0; fi
+            if (( ! $1 )) && fv.video._alive "${__FV_FM_JR[pid]}" && fv.video._mine "${__FV_FM_JR[pid]}"; then
+                fv.fm._jreap
+                if fv.video._alive "${__FV_FM_JR[pid]}"; then return 0; fi
+            fi
             fv.fm._jnext
             continue
         fi
@@ -7102,7 +7120,7 @@ fv.fm._cfAll() {
     if (( ! ${#__fvm_o[@]} )); then return 0; fi
     fv.fm._cfWalk q || return 1
     if (( ${#__fvmw_mf[@]} + ${#__fvmw_cp[@]} )); then
-        __fvm_x=(. ${__fvmw_mf[@]+"${__fvmw_mf[@]}"} ${__fvmw_cp[@]+"${__fvmw_cp[@]}"})
+        __fvm_x=("." ${__fvmw_mf[@]+"${__fvmw_mf[@]}"} ${__fvmw_cp[@]+"${__fvmw_cp[@]}"})
         __fvm_x=("${__fvm_x[@]/#/"$__fvmc_d"}")
         fv.fm._cfStat __fvm_x __fvmw_id || return 1
         fv.fm._jwork fv.fm._cfQ || return 1
