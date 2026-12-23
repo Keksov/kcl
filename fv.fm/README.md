@@ -530,9 +530,9 @@ The engine (`fv.fm.copyItems`) then works in this order:
    Both are listed `not copied (cancelled)`.
 8. Both panels are read again; the items copied whole lose their mark, the
    failed ones keep it. The error box `Copied N of TOTAL; F failed` has [Retry
-   failed]: the same T (still the held folder), the same new name, the same
-   answer about conflicts, every check again. A folder placed incomplete is a
-   merge then. A refused item is listed again, not run.
+   failed]: the same T (still the held folder), the same new name, every check
+   and every question about conflicts again ("Conflicts"). A folder placed
+   incomplete is a merge then. A refused item is listed again, not run.
 
 Known limits. Where a folder cannot be held through `/dev/fd` (macOS, FreeBSD
 without fdescfs) T is known by its physical path: another real folder put at
@@ -570,7 +570,11 @@ goes into a link. An entry refused inside a folder is listed with the folder
 (`copied without 2 entries: …`), the others are copied.
 
 One question is asked, after the scan and before anything is copied: `3 of 120
-files exist in /x/y (2 inside folder d):`
+files exist in /x/y (2 inside folder d):` (`3 files exist in …` where `find` has no
+`-printf`, macOS: the scan does not tell files from folders there). A path too wide is
+cut in its middle (`a/b…/name`), the file's name stays. On a small screen (30x10) the buttons
+are shown without their shadows and the text gives way: first the count (`(2 inside
+folder d)`), then the lines are cut.
 
 - **Overwrite all**; **Skip all** (the default): what T does not have is copied,
   the rest stays;
@@ -591,11 +595,14 @@ folder too in which something was skipped).
 (device, inode, size, times, mode) is noted before the question and read again
 in the process that replaces it, right before its `mv -f`. A file written, or
 replaced by another, meanwhile stays: `changed in the target during the copy`,
-whatever its date is. A name taken meanwhile stays too (`mv -n`): `appeared in the target
+whatever its date is. A file that is gone meanwhile is a new name then. A name taken meanwhile stays too (`mv -n`): `appeared in the target
 during the copy`. A replacement is one rename of a copy that is whole: at any
 moment T has the old file or the new one. A link in T is replaced itself; what it
 names is not touched. The renames of a merged folder run in that folder, after a check that it
-is still the real folder at that place below T, no link on the way.
+is still the real folder at that place below T, no link on the way. After an `mv -f`
+that failed the files are read once more: one that is still the old one was not replaced (its
+staged copy vanished: a virus scanner), listed `not copied: its copy went from the staging
+folder`; one that cannot be read or told then is listed `perhaps not copied: …`.
 
 **What is not.** In a folder of T that is not writable: `cannot replace: folder
 not writable`. A folder of T that is another file system's mount: copy into it
@@ -606,9 +613,10 @@ in a script) a conflict is listed `already exists in the target` unless
 POLICY says what to do; a read-only target is then listed.
 
 Cancel in the finish: each file is old or new; the folder is listed `copied in part
-(cancelled)`. Retry carries Overwrite all, Skip all and Overwrite older; it
-asks after Ask for each, and where something changed during the copy and
-Overwrite all was the answer.
+(cancelled)`. **Retry** asks again, whatever was answered: what is in T by then nobody was
+asked about (for a folder copied in part also the files the first run put there). Only Skip
+all is kept, it replaces nothing. A caller's POLICY too is for the first run only, but
+`skip`.
 
 Known limits of conflicts. A moment is left between that last look and the rename: a
 write into the old file then is lost. On the Windows runtimes a working folder is a path: a
@@ -616,12 +624,17 @@ folder of T replaced by a link in that same moment is not noticed. A mount of th
 device inside T (a bind mount) is not told from a folder: the rename there is a copy. MSYS2 and
 Git-bash cannot replace a FIFO: listed. On a file system that gives a file another inode
 number at each look nothing is replaced: `changed in the target`. Hard links in T are
-broken by a replacement (the other names keep the old content).
+broken by a replacement (the other names keep the old content). More than 2048 names that
+are not ASCII in one folder of T, and an entry there under a name T holds for the same
+(`é` in another Unicode form, `Имя` for `имя`): `its name in the target could not be
+checked`, not replaced. Each merged folder takes up to two `mv` (one for what is new, one for
+what is replaced): many small ones are slow. After a Retry with Skip a folder keeps its
+mark though it is complete by then.
 
 | Call | What | Status |
 |---|---|---|
-| `fv.fm.copyItems ITEMS T [NAME [REF [POLICY]]]` | the engine (what F5 calls): ITEMS the array of absolute paths (one given twice is one), T the target folder (absolute), NAME a new name for one item, REF `/dev/fd/N` of T held by the caller (a Retry's), POLICY what a conflict means: `''` ask (nobody to ask: listed), `all` overwrite, `skip`, `older` overwrite where the source is newer, `each` ask for each. `errNew` first, `errEnd Copied TOTAL` at the end; `__FV_FM_CPN` the notes the message box shows | 0 ran (failures in the list), 1 nothing copied (T refused or not writable, cancelled before cp; all listed), 2 a bad call (no items, an item inside another, two with a NAME, a NAME with `/`, `.` or `..`, another POLICY, a job open), 3 cancelled while copying |
-| `fv.fm._cpRetry T REF NAME POLICY (PATH KIND WHY)… LIST` | the Retry hook (`errRetry`): KIND `''` copied again, `x` listed again with WHY, never run; a path it does not know refused | 0 (its list the whole truth), 1 a bad call |
+| `fv.fm.copyItems ITEMS T [NAME [REF [POLICY]]]` | the engine (what F5 calls): ITEMS the array of absolute paths (one given twice is one), T the target folder (absolute), NAME a new name for one item, REF `/dev/fd/N` of T held by the caller (a Retry's), POLICY what a conflict means: `''` ask (nobody to ask: listed), `all` overwrite, `skip`, `older` overwrite where the source is newer, `each` ask for each; for this run only: its Retry asks, but after `skip`. `errNew` first, `errEnd Copied TOTAL` at the end; `__FV_FM_CPN` the notes the message box shows | 0 ran (failures in the list), 1 nothing copied (T refused or not writable, cancelled before cp; all listed), 2 a bad call (no items, an item inside another, two with a NAME, a NAME with `/`, `.` or `..`, another POLICY, a job open), 3 cancelled while copying |
+| `fv.fm._cpRetry T REF NAME POLICY (PATH KIND WHY)… LIST` | the Retry hook (`errRetry`), POLICY `''` or `skip`: KIND `''` copied again, `x` listed again with WHY, never run; a path it does not know refused | 0 (its list the whole truth), 1 a bad call |
 
 ## Status
 

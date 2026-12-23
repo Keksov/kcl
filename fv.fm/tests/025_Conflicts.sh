@@ -20,9 +20,13 @@
 #   * names: T folds what S does not, a short / `.exe` name, hard links, odd
 #     names, a name that is no ASCII;
 #   * a copy cut short never replaces; cancel in the scan, in cp, in the finish:
-#     each file old or new; Retry: the policy carried, an incomplete folder is a merge;
+#     each file old or new; Retry: asks again whatever was answered, only skip is
+#     carried, an incomplete folder is a merge;
+#   * a staged copy that vanishes, what is there afterwards unreadable, a target gone
+#     while they are read: told, never taken for a copy;
 #   * the batches (mv -n / -f, never a process per file);
-#   * kfm: F5, the question's box, its keys, the marks after a skip.
+#   * kfm: F5, the question's box, its keys, the marks after a skip; long paths and
+#     small screens: the file's name and every button show.
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_testlib.sh"
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_navlib.sh"
@@ -65,9 +69,11 @@ em() {
 # pol POLICY — IT copied into T with it
 pol() { cpy IT "$T" '' '' "$1"; }
 isl() { [[ -L $1 ]]; }
+# cnt N OF — REPLY = the question's count: `of OF` where find's -printf tells the kinds
+cnt() { if [[ $__FV_FM_JPF == 1 ]]; then REPLY="$1 of $2 files"; elif (( $1 == 1 )); then REPLY='1 file'; else REPLY="$1 files"; fi; }
 no() { ! [[ -e $1 || -L $1 ]]; }
 # ANS: the buttons, one a question (none left: ''); UIF 1: an application is there. ASK: TEXT DEF BUTTONS
-UIF='' ANS=() ASK=()
+UIF='' ANS=() ASK=() CTS=()
 eval "t_cd_$(declare -f fv.fm._cfDlg)"
 eval "t_ui_$(declare -f fv.fm._ui)"
 eval "t_mg_$(declare -f fv.fm._msg)"
@@ -75,12 +81,12 @@ fv.fm._ui() { [[ -n $UIF ]] || t_ui_fv.fm._ui; }
 fv.fm._msg() { if [[ -z $UIF ]]; then t_mg_fv.fm._msg "$@"; fi; }
 fv.fm._cfDlg() {
     if [[ -z $UIF ]]; then t_cd_fv.fm._cfDlg "$@"; return; fi
-    ASK+=("$*")
+    ASK+=("$*") CTS+=("$__fvm_c")
     REPLY=${ANS[0]-}
     ANS=("${ANS[@]:1}")
 }
 # asks ANSWER… — IT copied with those answers
-asks() { UIF=1 ASK=() ANS=("$@"); cpy IT "$T"; UIF=''; }
+asks() { UIF=1 ASK=() CTS=() ANS=("$@"); cpy IT "$T"; UIF=''; }
 
 kt_test_section "025: the kinds"
 fx f:a=new d:dir f:dir/in=1 f:fil=new f:f2=new d:dl f:dl/in=1 f:m/x=new f:m/y=new f:m/sub/x=new f:m/sub/deep/n=1 f:other=1
@@ -106,6 +112,9 @@ if (( LNK )); then
         pol all
         ok "… and replaced when told so" '[[ ${#EP[@]} == 0 ]] && ! isl "$T/a" && cont "$T/a" new && ! isl "$T/m/a" && cont "$T/m/a" new && no "$J/nothing" && clean' "$WHY"
     fi
+    fx f:x/in=1 l:d-\>x f:m/x/in=1 l:m/d-\>x; fxt f:d/keep=old f:m/d/keep=old; IT=("$S/d" "$S/m"); pol all
+    ok "a source link to a folder, a real folder in T: refused, not merged, for an item and inside a merge" \
+        '[[ ${#EP[@]} == 2 ]] && em "$S/d" "$FOLDER" && em "$S/m" "copied without 1 entry: d ($FOLDER)" && cont "$T/d/keep" old && no "$T/d/in" && cont "$T/m/d/keep" old && no "$T/m/d/in" && clean' "$WHY"
     fx f:a=1 f:m/a=1 f:m/b=new; mkdir "$T/m"; lnk "$S/a" "$T/a"; lnk "$S/m/a" "$T/m/a"; printf old > "$T/m/b"; all; pol all
     ok "the source itself, by a link in T: refused, for an item and inside a merge" '[[ ${#EP[@]} == 2 ]] && isl "$T/a" && isl "$T/m/a" && cont "$S/a" 1 && cont "$T/m/b" new && em "$S/m" "copied without 1 entry: a (" && clean' "$WHY"
 else skip "links in the target" "no links here"; fi
@@ -125,6 +134,10 @@ else skip "a FIFO in T" "no FIFO here"; fi
 fx f:d/x=new f:d/y=new; fxt f:e/x=old f:e/z=old
 IT=("$S/d"); cpy IT "$T" e '' all
 ok "under a new name that is a folder in T: a merge into that one" '[[ $RC == 0 && ${#EP[@]} == 0 ]] && tis e && cont "$T/e/x" new && cont "$T/e/y" new && cont "$T/e/z" old && clean' "$WHY"
+
+fx f:a=new f:d/x=new f:n=new; fxt f:a=old f:d/y=old; all
+FDP0=$__FV_FM_FDP JFD0=$__FV_FM_JFD; __FV_FM_FDP=$TMP/nofd __FV_FM_JFD=1; pol all; __FV_FM_FDP=$FDP0 __FV_FM_JFD=$JFD0
+ok "T that no fd holds: no merge, nothing replaced (listed), the new one copied" '[[ ${#EP[@]} == 2 ]] && em "$S/a" "$EXIST" && em "$S/d" "$EXIST" && cont "$T/a" old && cont "$T/d/y" old && no "$T/d/x" && cont "$T/n" new && clean' "$WHY"
 
 kt_test_section "025: the policy"
 fx f:a=new f:b=new f:m/x=new f:m/y=new f:m/s/n=new; fxt f:a=old f:m/x=old f:m/s/q=old
@@ -148,9 +161,9 @@ fi
 
 kt_test_section "025: the question"
 fx f:a=new f:b=1 f:c=1 f:m/x=new f:m/y=1; fxt f:a=old f:m/x=old; all; asks 2
-nm=$T; if (( ${#nm} > 100 )); then nm=''; fi
-ok "one question: '2 of 5 files exist in T (1 inside folder m):', Skip all the default of five" \
-    '[[ ${#ASK[@]} == 1 && ${ASK[0]} == "2 of 5 files exist in "*"$nm"*" (1 inside folder m): 2 ~O~verwrite all ~S~kip all Overwrite o~l~der ~A~sk for each ~C~ancel" ]] && [[ $RC == 0 && ${#EP[@]} == 0 ]] && cont "$T/a" old && cont "$T/m/x" old && cont "$T/m/y" 1 && cont "$T/b" 1 && clean' "${ASK[*]-} $WHY"
+nm=$T; if (( ${#nm} > 100 )); then nm=''; fi; cnt 2 5
+ok "one question: '$REPLY exist in T (1 inside folder m):', Skip all the default of five" \
+    '[[ ${#ASK[@]} == 1 && ${ASK[0]} == "$REPLY exist in "*"$nm"*" (1 inside folder m): 2 ~O~verwrite all ~S~kip all Overwrite o~l~der ~A~sk for each ~C~ancel" ]] && [[ $RC == 0 && ${#EP[@]} == 0 ]] && cont "$T/a" old && cont "$T/m/x" old && cont "$T/m/y" 1 && cont "$T/b" 1 && clean' "${ASK[*]-} $WHY"
 rm -rf -- "$T"; mkdir "$T"; fxt f:a=old f:m/x=old; asks 1
 ok "… Overwrite all" '[[ ${#ASK[@]} == 1 && ${#EP[@]} == 0 ]] && cont "$T/a" new && cont "$T/m/x" new && clean' "$WHY"
 for f in 5 ''; do
@@ -159,10 +172,25 @@ for f in 5 ''; do
 done
 fx f:m/x=1 f:m/s/y=1 f:b=1; fxt f:m/z=old f:m/s/w=old; all; asks
 ok "a merge without a conflict inside: nothing asked" '[[ ${#ASK[@]} == 0 && $RC == 0 && ${#EP[@]} == 0 ]] && cont "$T/m/x" 1 && cont "$T/m/s/y" 1 && cont "$T/m/z" old && cont "$T/m/s/w" old && clean' "$WHY"
-fx f:a=1 f:m/x=1 f:n/x=1; fxt f:m/x=old f:n/x=old; all; asks 2
-ok "… 'inside 2 folders'" '[[ ${ASK[0]-} == "2 of 3 files exist in "*"(2 inside 2 folders):"* ]]' "${ASK[*]-}"
-fx f:a=1; fxt f:a=old; all; asks 2
-ok "… one: '1 of 1 files exists', nothing inside" '[[ ${ASK[0]-} == "1 of 1 files exists in "* && ${ASK[0]} != *inside* ]] && was' "${ASK[*]-} $WHY"
+fx f:a=1 f:m/x=1 f:n/x=1; fxt f:m/x=old f:n/x=old; all; asks 2; cnt 2 3
+ok "… 'inside 2 folders'" '[[ ${ASK[0]-} == "$REPLY exist in "*"(2 inside 2 folders):"* ]]' "${ASK[*]-}"
+fx f:a=1; fxt f:a=old; all; asks 2; cnt 1 1
+ok "… one: '$REPLY exists', nothing inside" '[[ ${ASK[0]-} == "$REPLY exists in "* && ${ASK[0]} != *inside* ]] && was' "${ASK[*]-} $WHY"
+JPF0=$__FV_FM_JPF
+if fv.fm._jpf && [[ $__FV_FM_JPF == 1 ]]; then
+    __FV_FM_JPF=0; asks 2; x=${ASK[0]-}; fx f:a=new f:b=1 f:m/x=new f:m/y=1; fxt f:a=old f:m/x=old; all; asks 2; __FV_FM_JPF=$JPF0
+    ok "… a find without -printf (macOS): no kinds, so no 'of N'" '[[ $x == "1 file exists in "* && ${ASK[0]-} == "2 files exist in "*" (1 inside folder m): 2 "* ]] && cont "$T/a" old && cont "$T/m/x" old && clean' "$x / ${ASK[*]-} $WHY"
+fi
+# (P at most 150 cells, T at most 100: cut in the middle, the last component there)
+x=a_rather_long_folder_name_number_one y=another_long_folder_name_inside_it_two f1=quarterly_report_final_version_of_the_northern_region_and_all_its_subsidiaries_2026.pdf
+fv.fm._nmid "$x/$y/$x/$f1" 150; w=${#REPLY}$REPLY; fv.fm._nmid "$x/$f1" 150; w+="|$REPLY"; fv.fm._nmid "$x/$y" 20; w+="|$REPLY"; fv.fm._nmid "a/b/c/d/${y:0:18}" 20; w+="|$REPLY"; fv.fm._nmid "abc/d/${y:0:17}" 21; w+="|$REPLY"
+ok "a path too wide: cut in the middle, the last component whole; that one at its end, when it does not fit alone" '[[ $w == "150$x/another_"*"…/$f1|$x/$f1|${y:0:19}…|…/${y:0:18}|ab…/${y:0:17}" ]]' "$w"
+fx "f:$x/$y/$x/$f1=new" f:b=new; fxt "f:$x/$y/$x/$f1=old" f:b=old; IT=("$S/$x" "$S/b"); asks 4 1 1
+ok "… so in the question about a file" '[[ ${#ASK[@]} == 3 &&  ${ASK[2]} == "$x/"*"…/$f1 exists in the target (2 of 2)."* && ${CTS[2]} == " (2 of 2)" && ${CTS[0]} == " (1 inside folder $x)" ]] && cont "$T/$x/$y/$x/$f1" new && clean' "${ASK[*]-} [${CTS[*]-}] $WHY"
+if (( MODES )); then
+    rm -rf -- "$T"; mkdir "$T"; fxt "f:$x/$y/$x/$f1=old" f:b=old; chmod a-w "$T/$x/$y/$x/$f1"; IT=("$S/$x"); asks 1 1
+    ok "… and in the one about a read-only file" '[[ ${#ASK[@]} == 2 && ${ASK[1]} == "$x/"*"…/$f1 is read-only. Overwrite? 3 "* ]] && cont "$T/$x/$y/$x/$f1" new && clean' "${ASK[*]-} $WHY"
+fi
 fx f:a=new1 f:b=new f:c=new f:m/x=new f:m/y=new
 fxt f:a=old f:b=old f:c=old f:m/x=old f:m/y=old; fmt_touch 200102030405.06 "$T/a"
 all; asks 4 1 2 1 2 1; x=${ASK[4]-} y=x; if [[ $x == m/x* ]]; then x=x y=y; else x=y; fi
@@ -194,6 +222,14 @@ if (( MODES )); then
         fx f:a=new; printf keep > "$J/ro"; chmod a-w "$J/ro"; fxt "l:a->$J/ro"; all; asks 1
         ok "… a link to a read-only file: no question, the link replaced, the file as it was" '[[ ${#ASK[@]} == 1 && ${#EP[@]} == 0 ]] && ! isl "$T/a" && cont "$T/a" new && cont "$J/ro" keep && clean' "${ASK[*]-} $WHY"
     fi
+    if (( LNK )); then
+        fx f:x=1 l:a-\>x; fxt f:a=old; chmod a-w "$T/a"; IT=("$S/a"); asks 1 3; r=${#ASK[@]} w=${ASK[1]-}; x=0; if cont "$T/a" old; then x=1; fi; asks 1 1
+        ok "… a link over a read-only file: asked too" '[[ $r == 2 && $w == "a is read-only"* && $x == 1 && ${#ASK[@]} == 2 && ${#EP[@]} == 0 ]] && isl "$T/a" && clean' "$r $w ${ASK[*]-} $WHY"
+    fi
+    if (( NOREAD_ )); then
+        fx f:m/x=new f:m/s/x=new f:b=1; fxt f:m/x=old f:m/s/x=old; chmod 0333 "$T/m"; all; pol all; chmod 0755 "$T/m"
+        ok "a folder of T that cannot be listed: nothing in it replaced, its names cannot be told" '[[ ${#EP[@]} == 1 ]] && em "$S/m" "copied without " "x (cannot replace: the folder in the target cannot be read)" && cont "$T/m/x" old && cont "$T/m/s/x" old && cont "$T/b" 1 && clean' "$WHY"
+    fi
     fx f:m/x=new f:m/y=new f:m/s/x=new f:b=1; fxt f:m/x=old f:m/s/x=old; chmod 0555 "$T/m"; all; pol all; mode "$T/m"
     ok "a folder of T that is not writable: its entries 'cannot replace: folder not writable', a writable one in it still merged; its mode kept" \
         '[[ $REPLY == dr-xr-xr-x && ${#EP[@]} == 1 ]] && em "$S/m" "copied without 2 entries" "x (cannot replace: folder not writable)" "y (cannot replace: folder not writable)" && cont "$T/m/x" old && cont "$T/m/s/x" new && [[ ! -e $T/m/y ]] && cont "$T/b" 1 && clean' "$REPLY $WHY"
@@ -203,6 +239,11 @@ if (( MODES )); then
     mode "$T/m"; w=$REPLY; mode "$T/m/s"; w+=" $REPLY"; mode "$T/m/t"; w+=" $REPLY"
     ok "0555 folders in the source: merged and placed, T's folders keep their mode, a new one has the source's" \
         '[[ $w == "drwx"*" dr-xr-xr-x drwx"* && ${#EP[@]} == 0 ]] && cont "$T/m/x" new && cont "$T/m/y" new && cont "$T/m/s/n" 1 && cont "$T/m/t/x" new && clean' "$w $WHY"
+    if (( NOREAD_ )); then
+        # (Linux: cp fails there, the item is refused whole; Cygwin: cp copies it, the finish cannot look into the copy)
+        fx f:m/s/x=new f:m/s/y=new f:m/z=1; fxt f:m/s/x=old; chmod 0444 "$S/m/s"; all; NOSB=1; pol all; w=0; if clean; then w=1; fi; NOSB=''; chmod 0755 "$S/m/s"
+        ok "a folder of the source that cannot be entered: its copy is not merged, listed" '[[ $w == 1 && ${#EP[@]} == 1 && ${EM[0]} == *"could not be read whole"* && ${EM[0]} != *"s/x"* ]] && cont "$T/m/s/x" old && no "$T/m/s/y"' "$w $WHY"
+    fi
 else skip "read-only targets and folders" "no modes here"; fi
 
 kt_test_section "025: late conflicts"
@@ -254,6 +295,9 @@ if (( LNK )); then
     fx f:m/s/x=new f:m/s/y=new; fxt f:m/s/x=old f:n/own/x=old; all
     relnkc "$T/n/own" "$T/m/s"; GAP='if [[ ! -L $T/m/s ]]; then mv -- "$T/m/s" "$J/moved" && '"$REPLY"'; fi'; pol all; GAP=''
     ok "… to a folder of the target itself" '[[ ${#EP[@]} == 1 ]] && cont "$T/n/own/x" old && [[ ! -e $T/n/own/y ]] && cont "$J/moved/x" old && clean' "$WHY"
+    fx f:m/s/x=new f:m/s/y=new; fxt f:m/s/x=old f:m/s2/x=old; all
+    relnkc "$T/m/s2" "$T/m/s"; GAP='if [[ ! -L $T/m/s ]]; then mv -- "$T/m/s" "$J/moved" && '"$REPLY"'; fi'; pol all; GAP=''
+    ok "… to its sibling" '[[ ${#EP[@]} == 1 ]] && cont "$T/m/s2/x" old && no "$T/m/s2/y" && cont "$J/moved/x" old && no "$J/moved/y" && clean' "$WHY"
 fi
 if (( LNK )); then
     fx f:m/x=new; mkdir "$J/other"; printf keep > "$J/other/x"; fxt f:m/x=old; all
@@ -269,6 +313,52 @@ ok "… appeared then: kept, not even given to mv (one that knows no -n)" '[[ ${
 fx f:a=new f:m/x=new; fxt f:a=old f:m/x=old; all
 GAP='if [[ ! -e $TMP/gapped ]]; then : > "$TMP/gapped"; rm -f -- "$T/a"; fi'; pol all; GAP=''
 ok "… gone then: placed as a new one" '[[ ${#EP[@]} == 0 ]] && cont "$T/a" new && cont "$T/m/x" new && clean' "$WHY"
+LOST='its copy went from the staging folder' UNSURE='perhaps not copied: what is in the target now could not be checked'
+fx f:a=new f:b=new f:n=new f:m/x=new f:m/y=new; fxt f:a=old f:b=old f:m/x=old; all
+if ln -- "$T/m/x" "$T/m/x2" 2>/dev/null; then printf new > "$S/m/x2"; fmt_manifest "$S" SB; fi
+GAP='rm -f -- "$T"/.kfm-job-*/a "$T"/.kfm-job-*/n "$T"/.kfm-job-*/m/x'; pol all; GAP=''
+ok "a staged copy vanishes (a virus scanner): the old file is there and listed, not taken for replaced" '[[ ${#EP[@]} == 3 ]] && em "$S/a" "not copied: $LOST" && em "$S/n" "$LOST" && em "$S/m" "copied without 1 entry: x (not copied: $LOST)" && cont "$T/a" old && cont "$T/m/x" old && cont "$T/b" new && cont "$T/m/y" new && no "$T/n" && clean' "$WHY"
+rm -rf -- "$T"; mkdir "$T"; fxt f:a=old f:b=old f:m/x=old
+GAP='rm -f -- "$T"/.kfm-job-*/a; if [[ ! -e $T/a- ]]; then printf theirs > "$T/a-"; mv -f -- "$T/a-" "$T/a"; fi'; pol all; GAP=''
+ok "… and the target is another's file by then: the same" '[[ ${#EP[@]} == 1 ]] && em "$S/a" "$CHANGED" && cont "$T/a" theirs && cont "$T/b" new && clean' "$WHY"
+fx f:a=new f:b=new f:c=new; fxt f:a=old f:b=old f:c=old; all
+GAP='rm -f -- "$T"/.kfm-job-*/c'; hold mv 1; pol all; TICK=''; GAP=''; fboff
+ok "… and the finish is cancelled: the one replaced is known, the other two listed, each for its reason" '[[ $RC == 3 && "${EP[*]-}" == "$S/b $S/c" ]] && em "$S/b" "not copied (cancelled)" && em "$S/c" "$LOST" && cont "$T/a" new && cont "$T/b" old && cont "$T/c" old && clean' "$WHY"
+# ST2 CODE: run after what is there after the mv was read (t_o its lines); STC how often that was
+eval "t_st2_$(declare -f fv.fm._cfStat)"
+STC=0 ST2=''
+fv.fm._cfStat() { local r=0; t_st2_fv.fm._cfStat "$@" || r=$?; if [[ $1 == __fvmw_rp ]]; then STC=$(( STC + 1 )); local -n t_o=$2; local i; for i in "${!t_o[@]}"; do if [[ ${__fvmw_rp[i]} == "$T/a" ]]; then eval "$ST2"; fi; done; fi; return "$r"; }
+fx f:a=new f:b=new f:c=new f:m/x=new; fxt f:a=old f:b=old f:c=old f:m/x=old; all; pol all; r=$STC
+VAN='rm -f -- "$T"/.kfm-job-*/b'
+rm -rf -- "$T"; mkdir "$T"; fxt f:a=old f:b=old f:c=old f:m/x=old; ST2='t_o[i]=""' GAP=$VAN; pol all; GAP=''
+ok "an mv that failed, and what is there cannot be read: 'could not be checked', not 'copied'; an mv of status 0 is believed" '[[ $r == 0 && $STC == 1 && ${#EP[@]} == 2 ]] && em "$S/a" "$UNSURE" && em "$S/b" "$LOST" && cont "$T/a" new && cont "$T/b" old && cont "$T/c" new && cont "$T/m/x" new && clean' "$r $STC $WHY"
+# (Cygwin on a FAT: the inode is made of the path, so it stays; the date does not)
+rm -rf -- "$T"; mkdir "$T"; fxt f:a=old f:b=old f:c=old f:m/x=old; fmt_touch 200101010101 "$T/a"; GAP=$VAN
+ST2='t_l=${__fvmc_id[ka]}; t_l=${t_l%"${t_l#* * }"}; t_o[i]=$t_l${t_o[i]#* * }'; pol all; GAP='' ST2=''
+ok "… the inode of before with another date: not known either" '[[ ${#EP[@]} == 2 ]] && em "$S/a" "$UNSURE" && em "$S/b" "$LOST" && cont "$T/a" new && cont "$T/c" new && clean' "$WHY"
+unset -f fv.fm._cfStat; eval "$(declare -f t_st2_fv.fm._cfStat | sed '1s/t_st2_//')"
+eval "t_cr_$(declare -f fv.fm._cfR)"
+fv.fm._cfR() { if [[ -n $CR ]]; then rm -f -- "$T/a"; CR=''; fi; t_cr_fv.fm._cfR "$@"; }
+fx f:a=new f:b=new; fxt f:a=old f:b=old; all; CR=1 GAP='if [[ ! -e $TMP/gap2 ]]; then : > "$TMP/gap2"; printf theirs > "$T/a"; fi'; pol all; GAP=''
+unset -f fv.fm._cfR; eval "$(declare -f t_cr_fv.fm._cfR | sed '1s/t_cr_//')"
+ok "a target written in the last moment, then deleted: placed as a new one, not listed" '[[ ${#EP[@]} == 0 ]] && cont "$T/a" new && cont "$T/b" new && clean' "$WHY"
+# CMDK[K]: run right before the K-th identity command (of the job's own, not of a batch's process)
+eval "t_cc_$(declare -f fv.fm._cfCmd)"
+CMDN=0 CMDK=()
+fv.fm._cfCmd() { if [[ $BASHPID == "$$" && -n ${CMDK[CMDN]-} ]]; then eval "${CMDK[CMDN]}"; fi; CMDN=$(( CMDN + 1 )); t_cc_fv.fm._cfCmd "$@"; }
+fx f:a=new f:b=new f:c=new f:m/x=new; fxt f:a=old f:b=old f:c=old f:m/x=old; all
+CMDN=0 CMDK=('rm -f -- "$T/b"'); pol all
+ok "a target gone while they are read, before the question: only it is not known, and placed as a new one" '[[ ${#EP[@]} == 0 ]] && cont "$T/a" new && cont "$T/b" new && cont "$T/c" new && cont "$T/m/x" new && clean' "$WHY"
+rm -rf -- "$T"; mkdir "$T"; fxt f:a=old f:b=old f:c=old f:m/x=old
+CMDN=0 CMDK=('rm -f -- "$T/b"' 'rm -f -- "$T/c"'); pol all
+ok "… and another at the second look: none of them is known, none replaced" '[[ ${#EP[@]} == 2 ]] && em "$S/a" "could not be checked" && em "$S/m" "" && cont "$T/a" old && cont "$T/m/x" old && cont "$T/b" new && cont "$T/c" new && clean' "$WHY"
+rm -rf -- "$T"; mkdir "$T"; fxt f:a=old f:b=old f:c=old f:m/x=old
+CMDN=0 CMDK=('' fv.fm._jcancel) GAP=$VAN; pol all; CMDK=() GAP=''
+ok "cancelled while what is there after an mv that failed is read: read all the same" '[[ $RC == 3 && ${#EP[@]} == 1 ]] && em "$S/b" "$LOST" && cont "$T/a" new && cont "$T/b" old && cont "$T/c" new && cont "$T/m/x" new && clean' "$WHY"
+fx f:a=new f:b=new f:c=new f:d=new; fxt f:b=old f:c=old f:d=old; all
+CMDN=0 CMDK=('' 'rm -f -- "$T/c"') GAP=$VAN; pol all; CMDK=() GAP=''
+ok "after an mv that failed, a target deleted while they are read: the others told right" '[[ ${#EP[@]} == 2 ]] && em "$S/b" "$LOST" && em "$S/c" "$LOST" && cont "$T/a" new && cont "$T/b" old && cont "$T/d" new && clean' "$WHY"
+unset -f fv.fm._cfCmd; eval "$(declare -f t_cc_fv.fm._cfCmd | sed '1s/t_cc_//')"
 fx f:m/y=new; fxt f:m/x=old; all
 fbon real; printf '%s\n' "$T/m/y" > "$FB/mvmode"; pol all; fboff
 ok "… right before mv's own rename: mv -n keeps it" '[[ ${#EP[@]} == 1 ]] && em "$S/m" "y ($LATE)" && cont "$T/m/y" theirs && clean' "$WHY"
@@ -292,6 +382,10 @@ if [[ -e $T/m/Name ]]; then
     if [[ -e $T/m/$u1 ]]; then
         all; pol all; fmt__ls "$T/m"
         ok "… not ASCII only" '[[ ${#EP[@]} == 0 && ${#FMT__HAVE[@]} == 2 ]] && cont "$T/m/$u2" new && clean' "$WHY"
+        rm -f -- "$T/m/$u2"; printf old > "$T/m/$u2"; for (( k = 0; k < 2047; k++ )); do : > "$T/m/$u2$k"; done; pol all; x=${#EP[@]}
+        if ! cont "$T/m/$u2" new; then x="$x not replaced"; fi
+        rm -f -- "$T/m/$u2"; printf old > "$T/m/$u2"; : > "$T/m/$u2-"; pol all
+        ok "… among 2048 such names; with one more it is not looked for: 'could not be checked', not 'under another name'" '[[ $x == 0 && ${#EP[@]} == 1 ]] && em "$S/m" "$u1 (cannot replace: its name in the target could not be checked" && cont "$T/m/$u2" old && clean' "$x $WHY"
     fi
 fi
 if (( WIN )); then
@@ -319,6 +413,9 @@ fx d:m; fmt_oddnames "$S/m"; fmt_oddnames "$T/m"; fmt__gl; for f in "$S/m"/*; do
 all; set -fC; pol all; set +fC
 ok "every odd name, a dot folder, the caller's set -f and noclobber: replaced" '[[ $RC == 0 && ${#EP[@]} == 0 ]] && same && clean' "$FMT_DIFF $WHY"
 
+fx f:m/x=new f:m/y=1; fxt f:m/x=old; all; GLOBIGNORE='*x'; pol all; unset GLOBIGNORE; shopt -u dotglob
+ok "the caller's GLOBIGNORE hides names from the listing: not taken for a name that is not there" '[[ ${#EP[@]} == 1 ]] && em "$S/m" "cannot replace: the folder in the target cannot be read" && cont "$T/m/x" old && no "$T/m/y" && clean' "$WHY"
+
 kt_test_section "025: whole or not at all"
 fx f:trunc=0123456789 f:a=new f:m/trunc2=0123456789 f:m/x=new f:m/s/trunc3=0123456789
 fxt f:trunc=old f:a=old f:m/trunc2=old f:m/x=old; all; fbon half; pol all; fboff
@@ -326,7 +423,23 @@ ok "a copy cut short never replaces: T's files there, listed; the whole ones rep
     '[[ ${#EP[@]} == 2 ]] && em "$S/trunc" "not copied whole" && em "$S/m" "copied without 2 entries" trunc2 trunc3 && cont "$T/trunc" old && cont "$T/m/trunc2" old && [[ ! -e $T/m/s/trunc3 ]] && cont "$T/a" new && cont "$T/m/x" new && clean' "$WHY"
 fx f:trunc=0123456789 f:a=new f:m/trunc2=0123456789 f:m/x=new
 fxt f:trunc=old f:m/trunc2=old f:m/z=old; all; EERETRY='fboff'; fbon half; pol all; fboff
-ok "Retry carries 'all': the two replaced now, nothing asked, the folder run again as a merge" '[[ ${#EP1[@]} == 2 && ${#EP[@]} == 0 ]] && cont "$T/trunc" 0123456789 && cont "$T/m/trunc2" 0123456789 && cont "$T/m/z" old && clean' "${EP1[*]-} $WHY"
+ok "Retry after 'all': what is there by then listed, not replaced" '[[ ${#EP1[@]} == 2 && ${#EP[@]} == 2 ]] && em "$S/trunc" "$EXIST" && em "$S/m" "trunc2 ($EXIST)" && cont "$T/trunc" old && cont "$T/m/trunc2" old && cont "$T/m/x" new && cont "$T/m/z" old && clean' "${EP1[*]-} $WHY"
+rm -rf -- "$T"; mkdir "$T"; fxt f:trunc=old f:m/trunc2=old f:m/z=old; EERETRY='fboff'; fbon half; asks 1 1; fboff
+ok "… with an application: asked again, then replaced, the folder run again as a merge" '[[ ${#ASK[@]} == 2 && ${#EP1[@]} == 2 && ${#EP[@]} == 0 ]] && cont "$T/trunc" 0123456789 && cont "$T/m/trunc2" 0123456789 && cont "$T/m/x" new && cont "$T/m/z" old && clean' "${EP1[*]-} ${ASK[*]-} $WHY"
+rm -rf -- "$T"; mkdir "$T"; fxt f:a=old; EERETRY='fboff; printf theirs > "$T/trunc"; printf theirs > "$T/m/trunc2"'; fbon half; pol all; fboff
+ok "… a file that appeared while the error box was up: listed, theirs" '[[ ${#EP1[@]} == 2 && ${#EP[@]} == 2 ]] && em "$S/trunc" "$EXIST" && em "$S/m" "trunc2 ($EXIST)" && cont "$T/trunc" theirs && cont "$T/m/trunc2" theirs && cont "$T/a" new && clean' "${EP1[*]-} $WHY"
+if (( MODES )); then
+    fx f:m/x=new f:a=new; fxt f:m/x=old f:a=old; chmod 0555 "$T/m"; all; EERETRY='chmod 0755 "$T/m"'; pol all
+    ok "… a file refused in a folder that was not writable, and is by then: listed, as it was" '[[ ${#EP1[@]} == 1 && ${EM1[0]} == *"folder not writable"* && ${#EP[@]} == 1 ]] && em "$S/m" "x ($EXIST)" && cont "$T/m/x" old && cont "$T/a" new && clean' "${EM1[*]-} $WHY"
+    fx f:m/ro=new f:m/trunc=0123456789; fxt f:m/ro=old; chmod a-w "$T/m/ro"; all; EERETRY='fboff; chmod u+w "$T/m/ro"; UIF=""'; fbon half; asks 1 3; fboff
+    ok "… a read-only file that Skip was said to, writable by then: listed, as it was" '[[ ${#ASK[@]} == 2 && ${#EP1[@]} == 1 && ${#EP[@]} == 1 ]] && em "$S/m" "copied without 1 entry: ro ($EXIST)" && cont "$T/m/ro" old && cont "$T/m/trunc" 0123456789 && clean' "${EM1[*]-} $WHY"
+fi
+fx f:a=new f:b=new f:c=new; fxt f:a=old f:c=old; fmt_touch 200101010101 "$T/a" "$T/c"; all
+BFIN='printf theirs > "$T/a"; printf theirs > "$T/b"; touch -t 200101010101 -- "$T/a" "$T/b"'; EERETRY=:; pol older
+ok "… after 'older': one changed, one appeared during the copy: listed, theirs" '[[ ${#EP1[@]} == 2 && ${#EP[@]} == 2 ]] && em "$S/a" "$EXIST" && em "$S/b" "$EXIST" && cont "$T/a" theirs && cont "$T/b" theirs && cont "$T/c" new && clean' "${EM1[*]-} $WHY"
+fx f:a=new f:b=new; fxt f:a=old f:b=old; all; hold mv 1; EERETRY='fboff; TICK=""; printf theirs > "$T/b"'; pol all; TICK=''; fboff
+ok "… cancelled in the finish, the other written before Retry: listed, theirs" '[[ "${EP1[*]-}" == "$S/b" && ${#EP[@]} == 1 ]] && em "$S/b" "$EXIST" && cont "$T/a" new && cont "$T/b" theirs && clean' "${EM1[*]-} $WHY"
+fx f:trunc=0123456789 f:a=new f:m/trunc2=0123456789 f:m/x=new; all
 rm -rf -- "$T"; mkdir "$T"; fxt f:a=old f:m/x=old; EERETRY='fboff'; fbon half; pol skip; fboff
 ok "… 'skip': the cut ones copied, T's own as they were" '[[ ${#EP1[@]} == 2 && ${#EP[@]} == 0 ]] && cont "$T/trunc" 0123456789 && cont "$T/m/trunc2" 0123456789 && cont "$T/a" old && cont "$T/m/x" old && clean' "${EP1[*]-} $WHY"
 rm -rf -- "$T"; mkdir "$T"; fxt f:a=old f:m/x=old; BFIN='printf theirs > "$T/a"'; EERETRY=:; pol all
@@ -350,8 +463,8 @@ for k in 1 2 3; do
     for f in a1 a2 a3 m/x; do if cont "$T/$f" new; then w=$(( w + 1 )); elif cont "$T/$f" old; then o=$(( o + 1 )); fi; done
     ok "… in the finish after $k of a batch: each file old or new, none missing or cut, the rest listed" '[[ $RC == 3 ]] && (( w + o == 4 && w >= k && ${#EP[@]} >= 1 )) && clean' "$w $o $WHY"
 done
-fx f:m/x1=new f:m/x2=new f:m/x3=new; fxt f:m/x1=old f:m/x2=old f:m/x3=old; all; EERETRY='fboff; TICK=""'; hold mv 1; pol all; TICK=''; fboff
-ok "… inside a merge: 'copied in part (cancelled)'; Retry does the rest" '[[ ${EM1[0]-} == "copied in part (cancelled)" && ${#EP[@]} == 0 ]] && cont "$T/m/x1" new && cont "$T/m/x2" new && cont "$T/m/x3" new && clean' "${EM1[*]-} $WHY"
+fx f:m/x1=new f:m/x2=new f:m/x3=new; fxt f:m/x1=old f:m/x2=old f:m/x3=old; all; EERETRY='fboff; TICK=""'; hold mv 1; asks 1 1; TICK=''; fboff
+ok "… inside a merge: 'copied in part (cancelled)'; Retry does the rest" '[[ ${EM1[0]-} == "copied in part (cancelled)" && ${#ASK[@]} == 2 && ${#EP[@]} == 0 ]] && cont "$T/m/x1" new && cont "$T/m/x2" new && cont "$T/m/x3" new && clean' "${EM1[*]-} $WHY"
 
 kt_test_section "025: the batches"
 fx f:a=n f:b=n f:c=n f:d=n f:e=n f:m/a=n f:m/b=n f:m/c=n f:m/d=n f:m/s/a=n; fxt f:a=old f:b=old f:c=old f:m/a=old f:m/b=old f:m/s/z=old; all
@@ -373,31 +486,37 @@ DEV=9 LOSTL=1; rm -rf -- "$T"; mkdir "$T"; fxt f:a=old f:m/a=old; pol all; DEV='
 unset -f fv.fm._cfStat; eval "$(declare -f t_st_fv.fm._cfStat | sed '1s/t_st_//')"
 ok "another file system on a folder of T: not merged into (a rename would be a copy there); a target that could not be read before: not replaced" \
     '[[ ${#EP[@]} == 2 ]] && em "$S/m" "another file system" && em "$S/a" "could not be checked" && cont "$T/a" old && cont "$T/m/a" old && [[ ! -e $T/m/b ]] && cont "$T/b" n && clean' "$WHY"
-JPV0=$__FV_FM_JPV JSF0=$__FV_FM_JSF
-x=''; if [[ $(stat -c %d "$T" 2>/dev/null) == [0-9]* ]]; then x=1; elif [[ $(stat -f %d "$T" 2>/dev/null) == [0-9]* ]]; then x=2; fi
+x=''; if [[ $(stat -c %d "$T" 2>/dev/null) == [0-9]* ]]; then x=2; elif [[ $(stat -f %d "$T" 2>/dev/null) == [0-9]* ]]; then x=3; fi
 if [[ -n $x ]]; then
-    rm -rf -- "$T"; mkdir "$T"; fxt f:a=old f:m/a=old f:m/b=old; BFIN='printf theirs > "$T/m/b"'; __FV_FM_JPV=0 __FV_FM_JSF=$x; pol all; __FV_FM_JPV=$JPV0 __FV_FM_JSF=$JSF0
-    ok "a find without -printf: stat tells the same" '[[ ${#EP[@]} == 1 ]] && em "$S/m" "b ($CHANGED)" && cont "$T/a" n && cont "$T/m/a" n && cont "$T/m/b" theirs && clean' "$WHY"
+    rm -rf -- "$T"; mkdir "$T"; fxt f:a=old f:m/a=old f:m/b=old
+    mkdir "$TMP/ff"; fmt__which find "$TMP/ff" || exit 1
+    printf '#!%s\nfor a; do if [[ $a == *%%C@* ]]; then printf 1 >> %q; printf "find: bad format\\n" >&2; exit 1; fi; done\nexec %q "$@"\n' "$BASH" "$TMP/ff/n" "$REPLY" > "$TMP/ff/find"; chmod +x "$TMP/ff/find"
+    PATH=$TMP/ff:$PATH0; hash -r; __FV_FM_JIF=''; pol skip; BFIN='printf theirs > "$T/m/b"'; pol all; fboff; { IFS= read -r w || :; } < "$TMP/ff/n"
+    ok "a find without that format: stat tells the same, probed once" '[[ $__FV_FM_JIF == "$x" && $w == 1 && ${#EP[@]} == 1 ]] && em "$S/m" "b ($CHANGED)" && cont "$T/a" n && cont "$T/m/a" n && cont "$T/m/b" theirs && clean' "JIF $__FV_FM_JIF [$x] $w $WHY"
 fi
 
 # FM_NOUI=1 in the environment: without the F5 section - mutants.sh over the engine
 if [[ -n ${FM_NOUI-} ]]; then fmt_assert_untouched "$TMP/canary"; exit; fi
 kt_test_section "025: F5 in kfm (fm_run, the keys, their end)"
 fmc_ui
+CFN=0
+fv.fm._cfDlg() { CFN=$(( CFN + 1 )); t_cd_fv.fm._cfDlg "$@"; }
+# cf N W H — SCR = box N's screen
+cf() { SCR=''; if [[ -f $R/cf.$1 ]]; then fm_screen "$R/cf.$1" "$2" "$3"; SCR=$FM_SCR; fi; }
 eval "t_ge2_$(declare -f fv.drivers.getEvent)"
 fv.drivers.getEvent() {
-    if [[ ${__FV_VW_TOPVIEW-} == *fmconf* && ! -e $R/cf.out ]]; then cp -- "$FVW_TMP/fm.out" "$R/cf.out"; fi
+    if [[ ${__FV_VW_TOPVIEW-} == *fmconf* && ! -e $R/cf.$CFN ]]; then cp -- "$FVW_TMP/fm.out" "$R/cf.$CFN"; fi
     t_ge2_fv.drivers.getEvent "$@"
 }
 fx f:a.txt=new f:b.txt=new f:c.txt=new f:m/in=new
 rt() { rm -rf -- "$T"; mkdir "$T"; fxt f:a.txt=old f:b.txt=old f:m/in=old f:m/z=old; }
 # rows: .. m/ a.txt b.txt c.txt
-rt; rm -f -- "$R/cf.out"; kui down ins ins ins ins f5 enter enter
+rt; rm -f -- "$R"/cf.*; kui down ins ins ins ins f5 enter enter
 ku "four marked, three taken; Enter in the question: skipped, no error list; the skipped keep their mark, c.txt loses it (m: skipped inside: keeps it)" \
     '[[ ${#XP[@]} == 0 && ${#MSG[@]} == 0 && ${DUMP[8]-} == *a.txt* && ${DUMP[8]-} == *b.txt* && ${DUMP[8]-} == *m* && ${DUMP[8]-} != *c.txt* ]] && cont "$T/a.txt" old && cont "$T/m/in" old && cont "$T/c.txt" new && clean'
-if [[ -f $R/cf.out ]]; then
-    fm_screen "$R/cf.out" 80 24
-    ok "… the box: the text, the five buttons" '[[ $FM_SCR == *"3 of 4 files exist in"* && $FM_SCR == *"Overwrite all"*"Skip all"* && $FM_SCR == *"Overwrite older"* && $FM_SCR == *"Ask for each"* && $FM_SCR == *Cancel* ]]' "${FM_SCR//|/$'\n'}"
+cnt 3 4; w=$REPLY; if [[ -f $R/cf.1 ]]; then
+    fm_screen "$R/cf.1" 80 24
+    ok "… the box: the text, the five buttons" '[[ $FM_SCR == *"$w exist in"* && $FM_SCR == *"Overwrite all"*"Skip all"* && $FM_SCR == *"Overwrite older"* && $FM_SCR == *"Ask for each"* && $FM_SCR == *Cancel* ]]' "${FM_SCR//|/$'\n'}"
 else ok "… the box was there" false; fi
 rt; kui down ins ins ins ins f5 enter raw:o
 ku "O: Overwrite all: every mark gone" '[[ ${#XP[@]} == 0 && -z ${DUMP[8]-} ]] && cont "$T/a.txt" new && cont "$T/b.txt" new && cont "$T/m/in" new && cont "$T/m/z" old && clean'
@@ -409,6 +528,15 @@ rt; kui down down f5 enter raw:a raw:o
 ku "a.txt alone, Ask for each, Overwrite" '[[ ${#XP[@]} == 0 ]] && cont "$T/a.txt" new && cont "$T/b.txt" old && clean'
 rt; kui down down f5 enter ctrl:c
 ku "Ctrl+C in the question: nothing copied" 'was && clean'
+x=a_rather_long_folder_name_number_one y=another_long_folder_name_inside_it_two f1=report_of_2026.pdf
+DIRS0=("${DIRS[@]}")
+for z in 80x24 40x12 30x10; do
+    fx "f:$x/$y/$x/$f1=new"; fxt "f:$x/$y/$x/$f1=old"; rm -f -- "$R"/cf.*; CFN=0
+    DIRS=("$S" "$T" --fv-size "$z"); kui down f5 enter raw:a raw:o; DIRS=("${DIRS0[@]}")
+    cf 1 "${z%x*}" "${z#*x}"; s1=$SCR; cf 2 "${z%x*}" "${z#*x}"; s2=$SCR
+    ku "$z, a path of 130 characters: every button of both questions, how many files, the file's name, both sizes; the keys work" \
+        '[[ $s1 == *"Overwrite all"*"Skip all"*"Overwrite older"*"Ask for each"*Cancel* && $s1 == *" exists"* && $s2 == *" Overwrite "*" Skip "*"Overwrite all"*"Skip all"*Cancel* && ${s2//[ |║│]/} == *"$f1"* && $s2 == *"To copy: 3 bytes"* && $s2 == *"Target: 3 bytes"* ]] && cont "$T/$x/$y/$x/$f1" new && clean'
+done
 
 fmt_assert_untouched "$TMP/canary"
 chmod -R -- u+rwx "$J" 2>/dev/null

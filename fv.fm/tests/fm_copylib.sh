@@ -169,8 +169,8 @@ EOF
 printf '@@\0' >> "$FB/mv.log"; printf '%s\0' "$@" >> "$FB/mv.log"
 if [[ -f $FB/mvmode ]]; then IFS= read -r a1 < "$FB/mvmode"; printf theirs > "$a1"; rm -f -- "$FB/mvmode"; fi
 if [[ -f $FB/mvonce ]]; then rm -f -- "$FB/mvonce"; printf 'mv: cannot move: Permission denied\n' >&2; exit 1; fi
-# (as Linux and the BSDs: a folder its owner cannot write is not moved to another)
-if [[ -f $FB/mvro ]]; then for a; do if [[ $a == */?* && -d $a && ! -w $a ]]; then printf "mv: cannot move '%s': Permission denied\n" "$a" >&2; exit 1; fi; done; fi
+# (as Linux and the BSDs: a folder its owner cannot write is not moved to another, nothing is moved out of one)
+if [[ -f $FB/mvro ]]; then for a; do if [[ $a == */?* && -e $a && ! -w ${a%/*} ]]; then printf "mv: cannot move '%s': Permission denied\n" "$a" >&2; exit 1; fi; if [[ $a == */?* && -d $a && ! -w $a ]]; then printf "mv: cannot move '%s': Permission denied\n" "$a" >&2; exit 1; fi; done; fi
 if [[ -f $FB/mvover ]]; then shift; exec "$REAL" -f "$@"; fi
 if [[ -f $FB/mvpost ]]; then rc=0; c=$(< "$FB/mvpost"); rm -f -- "$FB/mvpost"; "$REAL" "$@" || rc=$?; eval "$c"; exit "$rc"; fi
 exec "$REAL" "$@"
@@ -285,6 +285,7 @@ fv.drivers.getEvent() {
 }
 DIRS=("$S" "$T") XP=() DLG=() MSG=() JS=()
 kui() {
+    RC='' EP=() EM=() ET=() CPN=()
     rm -f -- "$R"/d.1 "$R"/*.bin "$R"/*.log "$R"/box.out
     fm_keys "$FVW_TMP/k.keys" "$@" || return
     fm_run HOME=/nonexistent -- --fv-keys "$FVW_TMP/k.keys" "${DIRS[@]}"
