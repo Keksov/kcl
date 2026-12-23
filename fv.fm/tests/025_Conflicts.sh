@@ -278,10 +278,12 @@ ok "a folder that appeared where there was none: not merged into, listed" '[[ ${
 # in the batch's own process: fv.fm._jcd's seam, after its first check
 GAP=''
 fv.fm._jcdgap() { if [[ -n $GAP && ${__FV_FM_JR[fin]} == 1 ]]; then eval "$GAP"; fi; }
+# gmv FROM TO — a folder renamed (Windows refuses while a scanner looks into it: again, up to 5 s)
+gmv() { local i; for (( i = 0; i < 50; i++ )); do if mv -- "$1" "$2" 2>/dev/null; then return 0; fi; sleep 0.1; done; return 1; }
 if (( LNK )); then
     for f in before "in the batch, before"; do
         fx f:m/x=new f:m/y=new f:m/s/x=new f:m/s/y=new f:b=1; mkdir "$J/other"; printf keep > "$J/other/x"; fxt f:m/x=old f:m/s/x=old f:b=old; all
-        relnkc "$J/other" "$T/m/s"; w="mv -- \"\$T/m/s\" \"\$J/moved\" && $REPLY"
+        relnkc "$J/other" "$T/m/s"; w="gmv \"\$T/m/s\" \"\$J/moved\" && $REPLY"
         if [[ $f == before ]]; then BFIN=$w; else GAP='if [[ ! -L $T/m/s && ! -e $J/moved ]]; then '"$w"'; fi'; fi
         pol all; GAP=''
         fmt__ls "$J/other"
@@ -289,14 +291,14 @@ if (( LNK )); then
             '[[ ${#EP[@]} == 1 && ${#FMT__HAVE[@]} == 1 ]] && em "$S/m" "copied without " && cont "$J/other/x" keep && cont "$J/moved/x" old && [[ ! -e $J/moved/y ]] && isl "$T/m/s" && cont "$T/b" 1 && clean' "$WHY"
     done
     fx f:m/s/x=new f:m/s/y=new; mkdir -p -- "$J/other/m/s"; printf keep > "$J/other/m/s/x"; fxt f:m/s/x=old; all
-    relnkc "$J/other/m" "$T/m"; GAP='if [[ ! -L $T/m && ! -e $J/moved ]]; then mv -- "$T/m" "$J/moved" && '"$REPLY"'; fi'; pol all; GAP=''
+    relnkc "$J/other/m" "$T/m"; GAP='if [[ ! -L $T/m && ! -e $J/moved ]]; then gmv "$T/m" "$J/moved" && '"$REPLY"'; fi'; pol all; GAP=''
     ok "… its parent, to one of the same names outside the target" '[[ ${#EP[@]} == 1 ]] && cont "$J/other/m/s/x" keep && [[ ! -e $J/other/m/s/y ]] && cont "$J/moved/s/x" old && clean' "$WHY"
     # (a link in T to a folder of T itself, as deep: only the names on the way tell)
     fx f:m/s/x=new f:m/s/y=new; fxt f:m/s/x=old f:n/own/x=old; all
-    relnkc "$T/n/own" "$T/m/s"; GAP='if [[ ! -L $T/m/s ]]; then mv -- "$T/m/s" "$J/moved" && '"$REPLY"'; fi'; pol all; GAP=''
+    relnkc "$T/n/own" "$T/m/s"; GAP='if [[ ! -L $T/m/s ]]; then gmv "$T/m/s" "$J/moved" && '"$REPLY"'; fi'; pol all; GAP=''
     ok "… to a folder of the target itself" '[[ ${#EP[@]} == 1 ]] && cont "$T/n/own/x" old && [[ ! -e $T/n/own/y ]] && cont "$J/moved/x" old && clean' "$WHY"
     fx f:m/s/x=new f:m/s/y=new; fxt f:m/s/x=old f:m/s2/x=old; all
-    relnkc "$T/m/s2" "$T/m/s"; GAP='if [[ ! -L $T/m/s ]]; then mv -- "$T/m/s" "$J/moved" && '"$REPLY"'; fi'; pol all; GAP=''
+    relnkc "$T/m/s2" "$T/m/s"; GAP='if [[ ! -L $T/m/s ]]; then gmv "$T/m/s" "$J/moved" && '"$REPLY"'; fi'; pol all; GAP=''
     ok "… to its sibling" '[[ ${#EP[@]} == 1 ]] && cont "$T/m/s2/x" old && no "$T/m/s2/y" && cont "$J/moved/x" old && no "$J/moved/y" && clean' "$WHY"
 fi
 if (( LNK )); then
@@ -321,6 +323,22 @@ ok "a staged copy vanishes (a virus scanner): the old file is there and listed, 
 rm -rf -- "$T"; mkdir "$T"; fxt f:a=old f:b=old f:m/x=old
 GAP='rm -f -- "$T"/.kfm-job-*/a; if [[ ! -e $T/a- ]]; then printf theirs > "$T/a-"; mv -f -- "$T/a-" "$T/a"; fi'; pol all; GAP=''
 ok "… and the target is another's file by then: the same" '[[ ${#EP[@]} == 1 ]] && em "$S/a" "$CHANGED" && cont "$T/a" theirs && cont "$T/b" new && clean' "$WHY"
+# (before the finish has looked: only what the question's walk met tells)
+fx f:a=new f:m/x=new f:m/y=new f:m/z=new f:m/s/x=new f:m/s/n=new f:m/w/i=1 f:m/w/k=1 f:m/v/i=1 f:m/v/d/j=1; fxt f:a=old f:m/x=old f:m/z=old f:m/s/x=old; all
+BFIN='rm -rf -- "$T"/.kfm-job-*/m/x "$T"/.kfm-job-*/m/y "$T"/.kfm-job-*/m/s "$T"/.kfm-job-*/m/w/k "$T"/.kfm-job-*/m/v'; pol all
+ok "staged copies gone before the finish, cp's status 0: each listed, a folder once, one below a new folder too; the rest placed" '[[ ${#EP[@]} == 1 ]] && em "$S/m" "copied without 5 entries" "x (not copied: $LOST)" "y (not copied: $LOST)" "s (not copied: $LOST)" "w/k (not copied: $LOST)" "v (not copied: $LOST)" && cont "$T/a" new && cont "$T/m/x" old && no "$T/m/y" && cont "$T/m/z" new && cont "$T/m/s/x" old && cont "$T/m/w/i" 1 && no "$T/m/v" && clean' "$WHY"
+rm -rf -- "$T"; mkdir "$T"; fxt f:m/x=old f:m/z=old f:m/s/x=old; IT=("$S/m")
+BFIN='rm -rf -- "$T"/.kfm-job-*/m/x "$T"/.kfm-job-*/m/s'; pol skip
+ok "… one that was to be skipped is not missed" '[[ ${#EP[@]} == 1 ]] && em "$S/m" "copied without 1 entry: s (not copied: $LOST)" && cont "$T/m/x" old && cont "$T/m/y" new && clean' "$WHY"
+rm -rf -- "$T"; mkdir "$T"; fxt f:m/x/keep=old f:m/z=old f:m/v=old; IT=("$S/m")
+BFIN='rm -rf -- "$T"/.kfm-job-*/m/x "$T"/.kfm-job-*/m/v'; pol all
+ok "… one that was refused: listed for that" '[[ ${#EP[@]} == 1 ]] && em "$S/m" "copied without 2 entries: " "x ($FOLDER)" "v ($FILE)" && cont "$T/m/x/keep" old && cont "$T/m/z" new && cont "$T/m/v" old && clean' "$WHY"
+fx f:m/x=new f:m/trunc=0123456789 f:m/s/trunc=0123456789 f:m/y=new; fxt f:m/x=old f:m/trunc=old f:m/s/k=old; all; fbon half; pol all; fboff
+ok "… one that cp has said something about: listed once" '[[ ${#EP[@]} == 1 ]] && em "$S/m" "copied without 2 entries: " && cont "$T/m/x" new && cont "$T/m/trunc" old && no "$T/m/s/trunc" && clean' "$WHY"
+fx f:m/x=new f:m/y=new f:m/w/i=1 f:m/z=new; fxt f:m/x=old f:m/z=old; all; NOSB=1
+BHERE='for f in "$S" "$T"/.kfm-job-*; do rm -rf -- "$f/m/x" "$f/m/y" "$f/m/w"; done'; pol all
+ok "… gone from the source too: only the one to be replaced is told" '[[ ${#EP[@]} == 1 ]] && em "$S/m" "copied without 1 entry: x (it is no longer there)" && cont "$T/m/x" old && no "$T/m/y" && cont "$T/m/z" new && clean' "$WHY"
+unset NOSB
 fx f:a=new f:b=new f:c=new; fxt f:a=old f:b=old f:c=old; all
 GAP='rm -f -- "$T"/.kfm-job-*/c'; hold mv 1; pol all; TICK=''; GAP=''; fboff
 ok "… and the finish is cancelled: the one replaced is known, the other two listed, each for its reason" '[[ $RC == 3 && "${EP[*]-}" == "$S/b $S/c" ]] && em "$S/b" "not copied (cancelled)" && em "$S/c" "$LOST" && cont "$T/a" new && cont "$T/b" old && cont "$T/c" old && clean' "$WHY"
@@ -359,6 +377,16 @@ fx f:a=new f:b=new f:c=new f:d=new; fxt f:b=old f:c=old f:d=old; all
 CMDN=0 CMDK=('' 'rm -f -- "$T/c"') GAP=$VAN; pol all; CMDK=() GAP=''
 ok "after an mv that failed, a target deleted while they are read: the others told right" '[[ ${#EP[@]} == 2 ]] && em "$S/b" "$LOST" && em "$S/c" "$LOST" && cont "$T/a" new && cont "$T/b" old && cont "$T/d" new && clean' "$WHY"
 unset -f fv.fm._cfCmd; eval "$(declare -f t_cc_fv.fm._cfCmd | sed '1s/t_cc_//')"
+# (the same in the batch's process, right before its mv: INB the code, INK how often)
+INB='' INK=0
+fv.fm._cfCmd() { if [[ $BASHPID != "$$" && -n $INB && ! -e $TMP/inb$INK ]]; then : > "$TMP/inb$INK"; INK=$(( INK - 1 )); eval "$INB"; fi; t_cc_fv.fm._cfCmd "$@"; }
+fx f:a=new f:b=new f:c=new f:d=new; fxt f:a=old f:b=old f:c=old f:d=old; all; rm -f -- "$TMP"/inb*
+INB='rm -f -- "$T/b"' INK=1; GAP='printf theirs > "$T/d"'; pol all; GAP=''
+ok "a target that goes between the batch's look and its reading: the others replaced, it is placed as a new one" '[[ ${#EP[@]} == 1 && -e $TMP/inb1 ]] && em "$S/d" "$CHANGED" && cont "$T/a" new && cont "$T/b" new && cont "$T/c" new && cont "$T/d" theirs && clean' "$WHY"
+rm -rf -- "$T"; mkdir "$T"; fxt f:a=old f:b=old f:c=old f:d=old; rm -f -- "$TMP"/inb*
+INB='if (( INK )); then rm -f -- "$T/b"; else rm -f -- "$T/c"; fi' INK=2; pol all; INB=''
+ok "… and another at the second reading: nothing that was not read is replaced" '[[ ${#EP[@]} == 2 ]] && em "$S/a" "$CHANGED" && em "$S/d" "$CHANGED" && cont "$T/a" old && cont "$T/b" new && cont "$T/c" new && cont "$T/d" old && clean' "$WHY"
+unset -f fv.fm._cfCmd; eval "$(declare -f t_cc_fv.fm._cfCmd | sed '1s/t_cc_//')"
 fx f:m/y=new; fxt f:m/x=old; all
 fbon real; printf '%s\n' "$T/m/y" > "$FB/mvmode"; pol all; fboff
 ok "… right before mv's own rename: mv -n keeps it" '[[ ${#EP[@]} == 1 ]] && em "$S/m" "y ($LATE)" && cont "$T/m/y" theirs && clean' "$WHY"
@@ -382,6 +410,12 @@ if [[ -e $T/m/Name ]]; then
     if [[ -e $T/m/$u1 ]]; then
         all; pol all; fmt__ls "$T/m"
         ok "… not ASCII only" '[[ ${#EP[@]} == 0 && ${#FMT__HAVE[@]} == 2 ]] && cont "$T/m/$u2" new && clean' "$WHY"
+        rm -f -- "$T/m/$u2"; printf old > "$T/m/$u2"
+        if ln -- "$T/m/$u2" "$T/m/$u2-2" 2>/dev/null; then
+            pol all
+            ok "… two such names of one file there: which of them it is cannot be told, not replaced" '[[ ${#EP[@]} == 1 ]] && em "$S/m" "$u1 (the target has it under another name)" && cont "$T/m/$u2" old && cont "$T/m/$u2-2" old && clean' "$WHY"
+            rm -f -- "$T/m/$u2-2"
+        fi
         rm -f -- "$T/m/$u2"; printf old > "$T/m/$u2"; for (( k = 0; k < 2047; k++ )); do : > "$T/m/$u2$k"; done; pol all; x=${#EP[@]}
         if ! cont "$T/m/$u2" new; then x="$x not replaced"; fi
         rm -f -- "$T/m/$u2"; printf old > "$T/m/$u2"; : > "$T/m/$u2-"; pol all
@@ -407,6 +441,46 @@ if (( WIN )); then
     if [[ -e $T/m/prog ]]; then
         all; pol all
         ok "'prog' where T has 'prog.exe' (one name to this runtime): refused, the program untouched" '[[ ${#EP[@]} == 1 ]] && em "$S/m" "prog (the target has it under another name)" && cont "$T/m/prog.exe" MZold && cont "$T/m/b" 1 && clean' "$WHY"
+        rm -rf -- "$T/m"; mkdir "$T/m"; cs "$T/m"; printf old > "$T/m/PROG"; printf 'MZold' > "$T/m/prog.exe"
+        if [[ -e $T/m/prog && ! -e $T/m/PROG.EXE ]]; then
+            pol all
+            ok "… 'PROG' there too, where case counts: that is not it either" '[[ ${#EP[@]} == 1 ]] && em "$S/m" "prog (the target has it under another name)" && cont "$T/m/PROG" old && cont "$T/m/prog.exe" MZold && clean' "$WHY"
+        else skip "'PROG' and 'prog.exe' in the target" "no case-sensitive folder here"; fi
+        # both names on both sides; `older`: prog is replaced, prog.exe skipped. (prog first: a write to it with prog.exe there goes into that)
+        ex() {
+            local f
+            fx d:m; mkdir "$T/m"
+            for f in prog prog.exe; do printf 'new%s' "$f" > "$S/m/$f"; printf 'old%s' "$f" > "$T/m/$f"; done
+            printf old > "$T/m/z"; printf new > "$S/m/z"; printf 1 > "$S/m/b"
+            fmt_touch 200101010101 "$T/m/prog" "$S/m/prog.exe" "$T/m/z"; fmt_manifest "$S" SB; all
+        }
+        # (cp takes the names of a folder by their inodes, and makes no prog once prog.exe is there: here prog comes first)
+        mkdir "$TMP/pe"
+        printf '#!%s\nif [[ ${1-} == --version ]]; then exec %q "$@"; fi\n%q "$@" 2>/dev/null\nd=${@: -1}\nif [[ -d $d/m ]]; then d=$d/m; fi\nrm -f -- "$d/prog"; rm -f -- "$d/prog.exe"\n%q -p -- %q "$d/prog" && %q -p -- %q "$d/prog.exe"\nif [[ -e %q ]]; then printf cut > "$d/prog"; exit 1; fi\n' \
+            "$BASH" "$REALCP" "$REALCP" "$REALCP" "$S/m/prog" "$REALCP" "$S/m/prog.exe" "$TMP/pe/cut" > "$TMP/pe/cp"; chmod +x "$TMP/pe/cp"
+        PATH=$TMP/pe:$PATH0; hash -r
+        # exact NAME TEXT — T/m/NAME by its real name
+        exact() { fmt__ls "$T/m"; [[ -n ${FMT__HAVE["$1"]+x} ]] && cont "$T/m/$1" "$2"; }
+        ex; pol older
+        ok "'prog' replaced, 'prog.exe' skipped: nothing listed, though 'prog.exe' stays in the staging folder" '[[ ${#EP[@]} == 0 ]] && exact prog newprog && exact prog.exe oldprog.exe && cont "$T/m/z" new && cont "$T/m/b" 1 && clean' "${EM[*]-} $WHY"
+        ex; GAP='rm -f -- "$T"/.kfm-job-*/m/prog'; pol older; GAP=''
+        ok "… the staged 'prog' gone in the last moment: listed; 'prog.exe' does not go for it" '[[ ${#EP[@]} == 1 ]] && em "$S/m" "copied without 1 entry: prog (not copied: $LOST)" && exact prog oldprog && exact prog.exe oldprog.exe && cont "$T/m/z" new && cont "$T/m/b" 1 && clean' "$WHY"
+        ex; BFIN='rm -f -- "$T"/.kfm-job-*/m/prog'; pol older
+        ok "… gone before the finish: the same" '[[ ${#EP[@]} == 1 ]] && em "$S/m" "copied without 1 entry: prog (not copied: $LOST)" && exact prog oldprog && exact prog.exe oldprog.exe && cont "$T/m/z" new && clean' "$WHY"
+        ex; IT=("$S/m/prog" "$S/m/prog.exe" "$S/m/z"); mv -- "$T/m/"* "$T"; BFIN='rm -f -- "$T"/.kfm-job-*/prog'; pol older
+        ok "… the items themselves" '[[ ${#EP[@]} == 1 && ${EM[0]} == "not copied" ]] && em "$S/m/prog" && cont "$T/prog" oldprog && cont "$T/prog.exe" oldprog.exe && cont "$T/z" new && clean' "$WHY"
+        ex; GAP='for f in "$T"/.kfm-job-*/m; do if [[ ! -e $TMP/hl ]]; then rm -f -- "$f/prog.exe"; ln -- "$f/prog" "$f/prog.exe"; : > "$TMP/hl"; fi; done'; pol older; GAP=''
+        ok "… two names of one file there (mv takes 'prog.exe' for either): 'prog' is not given to it" '[[ ${#EP[@]} == 1 ]] && em "$S/m" "prog (not copied: $LOST)" && exact prog oldprog && exact prog.exe oldprog.exe && clean' "${EM[*]-} $WHY"
+        ex; rm -f -- "$T/m/prog"; mv -- "$T/m/prog.exe" "$T/m/p"; GAP='rm -f -- "$T"/.kfm-job-*/m/prog'; pol all; GAP=''
+        ok "… both new, 'prog' gone: 'prog.exe' placed under its name, 'prog' listed" '[[ ${#EP[@]} == 1 ]] && em "$S/m" "copied without 1 entry: prog (not copied: $LOST)" && fmt__ls "$T/m" && [[ -z ${FMT__HAVE[prog]+x} ]] && exact prog.exe newprog.exe && clean' "$WHY"
+        ex; IT=("$S/m"); GAP='if [[ ! -e $TMP/pg ]]; then : > "$TMP/pg"; rm -f -- "$T/m/prog"; fi'; pol older; GAP=''
+        ok "… the target's 'prog' gone, its 'prog.exe' there: that is not taken for it; listed" '[[ ${#EP[@]} == 1 ]] && em "$S/m" "copied without 1 entry: prog (the target has it under another name)" && exact prog.exe oldprog.exe && cont "$T/m/z" new && clean' "$WHY"
+        ex; : > "$TMP/pe/cut"; pol older; rm -f -- "$TMP/pe/cut"
+        ok "… 'prog' cut short by cp: it alone is left out" '[[ ${#EP[@]} == 1 ]] && em "$S/m" "copied without 1 entry: prog" && exact prog oldprog && exact prog.exe oldprog.exe && cont "$T/m/z" new && cont "$T/m/b" 1 && clean' "$WHY"
+        rm -f -- "$T/m/prog"; shopt -s failglob; set -f; r=0; fv.fm._cfIs "$T/m/prog" || r=$?; w=0; fv.fm._cfIs "$T/m/prog.exe" || w=$?; ln -- "$T/m/prog.exe" "$T/m/pr2.exe"; ln -- "$T/m/pr2.exe" "$T/m/pr2-"; rm -f -- "$T/m/pr2.exe"; mv -- "$T/m/pr2-" "$T/m/pr2"; ln -- "$T/m/pr2" "$T/m/pr2.exe"
+        x=0; fv.fm._cfIs "$T/m/pr2" || x=$?; if [[ $- == *f* ]] && shopt -q failglob && ! shopt -q nullglob && ! shopt -q dotglob; then r=$r$w$x; fi; set +f; shopt -u failglob
+        ok "… fv.fm._cfIs: by the real name, two names of one file are two; the caller's glob options as they were" '[[ $r == 100 && $T/m/pr2 -ef $T/m/pr2.exe ]]' "$r"
+        fboff
     fi
 fi
 fx d:m; fmt_oddnames "$S/m"; fmt_oddnames "$T/m"; fmt__gl; for f in "$S/m"/*; do printf new > "$f"; done; fmt__gl_off; mkdir "$T/m/.dot"; printf old > "$T/m/.dot/.x"; mkdir "$S/m/.dot"; printf new > "$S/m/.dot/.x"; fmt_manifest "$S" SB
@@ -493,6 +567,16 @@ if [[ -n $x ]]; then
     printf '#!%s\nfor a; do if [[ $a == *%%C@* ]]; then printf 1 >> %q; printf "find: bad format\\n" >&2; exit 1; fi; done\nexec %q "$@"\n' "$BASH" "$TMP/ff/n" "$REPLY" > "$TMP/ff/find"; chmod +x "$TMP/ff/find"
     PATH=$TMP/ff:$PATH0; hash -r; __FV_FM_JIF=''; pol skip; BFIN='printf theirs > "$T/m/b"'; pol all; fboff; { IFS= read -r w || :; } < "$TMP/ff/n"
     ok "a find without that format: stat tells the same, probed once" '[[ $__FV_FM_JIF == "$x" && $w == 1 && ${#EP[@]} == 1 ]] && em "$S/m" "b ($CHANGED)" && cont "$T/a" n && cont "$T/m/a" n && cont "$T/m/b" theirs && clean' "JIF $__FV_FM_JIF [$x] $w $WHY"
+    fmt__which find "$TMP/ff" || exit 1
+    printf '#!%s\nfor a; do if [[ $a == *%%C@* ]]; then printf "%%s\\n" "not a 4.2 line|1.5"; exit 0; fi; done\nexec %q "$@"\n' "$BASH" "$REPLY" > "$TMP/ff/find"
+    rm -rf -- "$T"; mkdir "$T"; fxt f:a=old f:m/a=old f:m/b=old; PATH=$TMP/ff:$PATH0; hash -r; __FV_FM_JIF=''; pol skip; pol all; fboff
+    ok "a find that prints something else with status 0: not taken" '[[ $__FV_FM_JIF == "$x" && ${#EP[@]} == 0 ]] && cont "$T/a" n && cont "$T/m/b" n && clean' "JIF $__FV_FM_JIF [$x] $WHY"
+    # (FreeBSD's find: `%T@` is whole seconds)
+    fmt__which find "$TMP/ff" || exit 1
+    printf '#!%s\nfor a; do shift; set -- "$@" "${a//@/s}"; done\nexec %q "$@"\n' "$BASH" "$REPLY" > "$TMP/ff/find"
+    rm -rf -- "$T"; mkdir "$T"; fxt f:a=old f:m/a=old f:m/b=old; PATH=$TMP/ff:$PATH0; hash -r; __FV_FM_JIF=''; pol skip
+    BFIN='touch -r "$T/m/b" -- "$TMP/ref"; printf OLD > "$T/m/b"; touch -r "$TMP/ref" -- "$T/m/b"'; pol all; fboff
+    ok "a find that gives whole seconds: stat again; a write of the same size in the same second is seen" '[[ $__FV_FM_JIF == "$x" && ${#EP[@]} == 1 ]] && em "$S/m" "b ($CHANGED)" && cont "$T/a" n && cont "$T/m/a" n && cont "$T/m/b" OLD && clean' "JIF $__FV_FM_JIF [$x] $WHY"
 fi
 
 # FM_NOUI=1 in the environment: without the F5 section - mutants.sh over the engine

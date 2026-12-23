@@ -547,7 +547,9 @@ renamed into place: listed, removed from S. A folder in an item that even its
 owner cannot read makes its copy unreadable too: that item is not placed. The
 second pass needs a `find` with `-printf '%l\0'` (GNU's); a link it makes has
 today's time. Cygwin and MSYS2 take `prog` for `prog.exe`: with `prog.exe` in
-T, `prog` is refused (`the target has it under another name`). A name added to a source folder
+T, `prog` is refused (`the target has it under another name`). Of a folder that holds both,
+their `cp` makes no `prog` when it comes to `prog.exe` first: `prog` is listed (`File exists`).
+A name added to a source folder
 after its names were read is not looked at. The names inside a folder are not
 read on a T that keeps case but takes two other names for one (Unicode forms),
 macOS apart: a cp that is not GNU's then writes the second over the first. kfm killed in the finish can leave a 0555 folder with `u+w`.
@@ -603,6 +605,14 @@ is still the real folder at that place below T, no link on the way. After an `mv
 that failed the files are read once more: one that is still the old one was not replaced (its
 staged copy vanished: a virus scanner), listed `not copied: its copy went from the staging
 folder`; one that cannot be read or told then is listed `perhaps not copied: …`.
+What the look before the question met in a merged folder (to be replaced or new, below a new
+folder too) and is not in the staging folder at the end is listed the same way, though `cp`
+reported nothing; one that is gone from the source as well only when it was to
+replace something (`it is no longer there`).
+
+On the Windows runtimes `prog` also names `prog.exe` where there is no `prog`. A copy is
+taken for `prog` only under its real name, on both sides: when the staged `prog` is gone,
+`prog.exe` does not go in its place.
 
 **What is not.** In a folder of T that is not writable: `cannot replace: folder
 not writable`. A folder of T that is another file system's mount: copy into it
@@ -620,7 +630,11 @@ all is kept, it replaces nothing. A caller's POLICY too is for the first run onl
 
 Known limits of conflicts. A moment is left between that last look and the rename: a
 write into the old file then is lost. On the Windows runtimes a working folder is a path: a
-folder of T replaced by a link in that same moment is not noticed. A mount of the same
+folder of T replaced by a link in that same moment is not noticed; nor is a staged `prog`
+that goes in it while a `prog.exe` is there. A file that vanishes from the staged copy of an
+item T did not have (a whole new folder: nothing is asked about it, so its names are not read)
+is noticed only when `cp` failed or said something: telling it would take one more
+walk through the source and the copy at every copy. A mount of the same
 device inside T (a bind mount) is not told from a folder: the rename there is a copy. MSYS2 and
 Git-bash cannot replace a FIFO: listed. On a file system that gives a file another inode
 number at each look nothing is replaced: `changed in the target`. Hard links in T are

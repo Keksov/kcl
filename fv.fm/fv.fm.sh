@@ -6176,11 +6176,11 @@ fv.fm._cpErr() {
     __FV_FM_ET[__fvm_e]=$REPLY
 }
 
-# fv.fm._cpMiss K REL [WHY] — item K goes without its entry REL: counted, the
-# first five named with WHY, else the tool's message about it
+# fv.fm._cpMiss K REL [WHY] — item K goes without its entry REL: counted, noted
+# (_ms), the first five named with WHY, else the tool's message about it
 fv.fm._cpMiss() {
     local __fvm_w=${3-} __fvm_c __fvm_i
-    __fvmc_xn[$1]=$(( ${__fvmc_xn[$1]:-0} + 1 ))
+    __fvmc_xn[$1]=$(( ${__fvmc_xn[$1]:-0} + 1 )) __fvmc_ms[k${__fvmc_nm[$1]}/$2]=1
     if (( __fvmc_xn[$1] > 5 )); then return 0; fi
     if [[ -z $__fvm_w ]]; then fv.fm._cpSay "${__fvmc_it[$1]}/$2" "$__fvmc_q/${__fvmc_nm[$1]}/$2" "$__fvmc_s/${__fvmc_nm[$1]}/$2" || :; __fvm_w=$REPLY; fi
     fv.fm._nmid "$2" 60
@@ -6195,7 +6195,8 @@ fv.fm._cpRun() {
     local -A __fvm_ml=() __fvmc_tl=()
     local -
     local -a __fvmc_src=() __fvmc_b=() __fvmc_bad=() __fvmc_xn=() __fvmc_xt=() __fvmc_xu=() __fvmc_pl=() __fvmc_v=()
-    local -A __fvmc_an=() __fvmc_id=()
+    local -A __fvmc_an=() __fvmc_id=() __fvmc_ms=()
+    local -a __fvmc_ek=() __fvmc_er=()
     local -a __fvmc_sk=() __fvmc_yk=() __fvmc_yr=() __fvmc_yp=() __fvmc_yt=()
     local -a __fvmc_lk=() __fvmc_lr=() __fvmc_rk=() __fvmc_rr=() __fvm_je=() __fvm_cp=(cp -R -P -p) __fvm_a=()
     set +C
@@ -6468,7 +6469,7 @@ fv.fm._cpFix() {
         fv.fm._cpRm || return 1
         for __fvm_j in "${!__fvmc_rk[@]}"; do
             __fvm_k=${__fvmc_rk[__fvm_j]} __fvm_p=$__fvmc_s/${__fvmc_nm[__fvmc_rk[__fvm_j]]}/${__fvmc_rr[__fvm_j]}
-            if [[ -e $__fvm_p || -L $__fvm_p ]]; then __fvmc_bad[__fvm_k]='not copied: a part of its copy that is not whole could not be removed'; fi
+            if fv.fm._cfIs "$__fvm_p"; then __fvmc_bad[__fvm_k]='not copied: a part of its copy that is not whole could not be removed'; fi
         done
     fi
     # (the links' targets: a file of NUL-ended ones per find batch, taken only when they are as many as the links)
@@ -6593,7 +6594,11 @@ fv.fm._cpFinish() {
         for __fvm_j in ${__fvmw_bf[@]+"${!__fvmw_bf[@]}"}; do
             __fvm_a=()
             { mapfile -t -d '' __fvm_a < "${__fvmw_bf[__fvm_j]}"; } 2>/dev/null || :
-            for __fvm_p in ${__fvm_a[@]+"${__fvm_a[@]}"}; do __fvmw_ch[k${__fvmw_bd[__fvm_j]:+${__fvmw_bd[__fvm_j]}/}$__fvm_p]=1; done
+            for __fvm_p in ${__fvm_a[@]+"${__fvm_a[@]}"}; do
+                __fvm_k=changed
+                if [[ $__fvm_p == */ ]]; then __fvm_k=lost __fvm_p=${__fvm_p%/}; fi
+                __fvmw_ch[k${__fvmw_bd[__fvm_j]:+${__fvmw_bd[__fvm_j]}/}$__fvm_p]=$__fvm_k
+            done
         done
         # (an `mv -f` that failed: what it has replaced all the same is read)
         __fvmw_i=0 __fvmw_rp=() __fvmw_rd=()
@@ -6616,7 +6621,7 @@ fv.fm._cpFinish() {
     for __fvm_j in ${__fvm_rw[@]+"${__fvm_rw[@]}"}; do
         __fvm_p=${__fvmc_yp[__fvm_j]}
         REPLY=$__fvmc_s/$__fvm_p
-        if ! [[ -e $REPLY || -L $REPLY ]]; then
+        if ! fv.fm._cfIs "$REPLY"; then
             if [[ $__fvm_p == */* ]] && ! fv.fm._cfReal "${__fvm_p%/*}"; then continue; fi
             REPLY=$__fvmc_d$__fvm_p
         fi
@@ -6773,6 +6778,35 @@ fv.fm._cfKind() {
     else REPLY=conflict; fi
 }
 
+# fv.fm._cfAs PATH — rc 0: PATH is there, but it may be PATH.exe that answers
+# for it: the Windows runtimes take `prog` for `prog.exe` where there is no
+# `prog`, their mv and cp also where the two are names of one file
+fv.fm._cfAs() {
+    [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]] && [[ -e $1.exe || -L $1.exe ]] && [[ $1 -ef $1.exe || ( -L $1 && ! -e $1 ) ]]
+}
+
+# fv.fm._cfIs PATH — rc 0: an entry of that very name is there. In doubt
+# (fv.fm._cfAs) the folder's real names tell
+fv.fm._cfIs() {
+    if ! [[ -e $1 || -L $1 ]]; then return 1; fi
+    if ! fv.fm._cfAs "$1"; then return 0; fi
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local -
+    local __fvm_s='' __fvm_n=$(( ${#1} - 1 ))
+    local -a __fvm_x=()
+    set +f
+    if shopt -q dotglob; then __fvm_s+=d; fi
+    if shopt -q nullglob; then __fvm_s+=n; fi
+    if shopt -q failglob; then __fvm_s+=f; fi
+    shopt -s dotglob nullglob
+    shopt -u failglob
+    __fvm_x=("${1:0:__fvm_n}"["${1:__fvm_n}"])
+    if ! [[ $__fvm_s == *d* ]]; then shopt -u dotglob; fi
+    if ! [[ $__fvm_s == *n* ]]; then shopt -u nullglob; fi
+    if [[ $__fvm_s == *f* ]]; then shopt -s failglob; fi
+    (( ${#__fvm_x[@]} ))
+}
+
 # fv.fm._ui — rc 0: an application is live (a question can be asked)
 fv.fm._ui() { [[ -n ${FV_APP-} && -n ${__FV_VW_LIVE[$FV_APP]-} && -n ${FV_DESKTOP-} && -n ${__FV_VW_LIVE[$FV_DESKTOP]-} ]]; }
 
@@ -6787,15 +6821,15 @@ fv.fm._cfNo() { if [[ -n $2 ]]; then fv.fm._cpMiss "$1" "$2" "$3"; else __fvmc_p
 fv.fm._cfWalk() {
     local __fvmw_md=$1 __fvmw_i=0 __fvmw_g=0 __fvmw_gd='' __fvm_k __fvm_j __fvm_n __fvm_r=0
     local -a fmcf_i=() fmcf_m_r=() fmcf_m_x=() fmcf_m_i=() fmcf_m_p=() fmcf_m_k=() fmcf_m_z=()
-    local -a __fvmw_ei=() __fvmw_ep=() __fvmw_gl=() __fvm_ky=()
-    local -A __fvmw_in=() __fvmw_ls=() __fvmw_lo=() __fvmw_ld=() __fvmw_nx=() __fvmw_nn=() __fvmw_cl=()
+    local -a __fvmw_ei=() __fvmw_ep=() __fvmw_gl=() __fvmw_mk=() __fvm_ky=()
+    local -A __fvmw_hs=() __fvmw_in=() __fvmw_ls=() __fvmw_lo=() __fvmw_ld=() __fvmw_nx=() __fvmw_nn=() __fvmw_cl=()
     for __fvm_k in ${__fvmc_ok[@]+"${__fvmc_ok[@]}"}; do
         __fvm_n=${__fvmc_nm[__fvm_k]}
         if [ "$__fvmw_md" = q ]; then
             if [ "${__fvmc_mg[__fvm_k]-}" = merge ]; then fmcf_i+=("${__fvmc_it[__fvm_k]}") __fvm_ky+=("$__fvm_k")
             elif [[ -n ${__fvmc_mg[__fvm_k]-} ]]; then __fvmw_ei+=("$__fvm_k") __fvmw_ep+=(''); fi
         elif [[ -n ${__fvmc_bad[__fvm_k]-} ]]; then continue
-        elif ! [[ -e $__fvmc_s/$__fvm_n || -L $__fvmc_s/$__fvm_n ]]; then __fvmc_bad[__fvm_k]='not copied'
+        elif ! fv.fm._cfIs "$__fvmc_s/$__fvm_n"; then __fvmc_bad[__fvm_k]='not copied'
         elif [ "${__fvmc_an[k$__fvm_n]-}" = m ] && [[ -d $__fvmc_s/$__fvm_n && ! -L $__fvmc_s/$__fvm_n && -d $__fvmc_d$__fvm_n && ! -L $__fvmc_d$__fvm_n ]]; then
             fmcf_i+=("$__fvmc_s/$__fvm_n") __fvm_ky+=("$__fvm_k")
         else __fvmw_ei+=("$__fvm_k") __fvmw_ep+=(''); fi
@@ -6809,12 +6843,43 @@ fv.fm._cfWalk() {
                 fv.fm._delWhy walk
                 if [ "$__fvmw_md" = q ]; then __fvmc_an[k${__fvmc_nm[__fvm_k]}]=!$REPLY; else fv.fm._cfNo "$__fvm_k" '' "$REPLY"; fi
                 __fvm_ky[__fvm_j]=''
-            elif [ "$__fvmw_md" = f ]; then __fvm_mm+=("$__fvm_k"); fi
+            elif [ "$__fvmw_md" = f ]; then __fvm_mm+=("$__fvm_k") __fvmw_mk[__fvm_k]=1; fi
         done
         for __fvm_j in ${fmcf_m_i[@]+"${!fmcf_m_i[@]}"}; do __fvmw_ei+=("${__fvm_ky[fmcf_m_i[__fvm_j]]}"); done
         __fvmw_ep+=(${fmcf_m_p[@]+"${fmcf_m_p[@]}"})
     fi
-    fv.fm._jwork fv.fm._cfW
+    fv.fm._jwork fv.fm._cfW || return 1
+    if [ "$__fvmw_md" = q ]; then __fvmc_ek=(${__fvmw_ei[@]+"${__fvmw_ei[@]}"}) __fvmc_er=(${__fvmw_ep[@]+"${__fvmw_ep[@]}"}); return 0; fi
+    __fvmw_i=0
+    if (( ${#__fvmw_mk[@]} )); then fv.fm._jwork fv.fm._cfGone; fi
+}
+
+# fv.fm._cfGone — after the finish's walk, 256 a call: what the question's walk
+# met in a merged folder (_ek, _er: replaced or new, below a new folder too) and
+# S holds no more (_hs) though cp said nothing of it (_ms): its copy went (a
+# virus scanner). Listed, once for a folder. One that is gone from
+# the source too was not there to be copied: told only where T's was to be replaced
+fv.fm._cfGone() {
+    local __fvm_q=0 __fvm_k __fvm_r __fvm_p __fvm_a
+    __FV_FM_JR[wn]=$__fvmw_i __FV_FM_JR[wm]=${#__fvmc_ek[@]}
+    for (( ; __fvmw_i < ${#__fvmc_ek[@]} && __fvm_q < 256; __fvmw_i++, __fvm_q++ )); do
+        __fvm_k=${__fvmc_ek[__fvmw_i]} __fvm_r=${__fvmc_er[__fvmw_i]}
+        if [[ -z $__fvm_k || -z $__fvm_r || -z ${__fvmw_mk[__fvm_k]-} ]]; then continue; fi
+        __fvm_p=${__fvmc_nm[__fvm_k]}/$__fvm_r
+        __fvm_a=${__fvmc_an[k$__fvm_p]-}
+        if [[ $__fvm_a == s || -n ${__fvmw_hs[k$__fvm_p]-} || -n ${__fvmc_ms[k$__fvm_p]-} ]]; then continue; fi
+        if [[ -n ${__fvmc_ms[k${__fvm_p%/*}]-} ]]; then __fvmc_ms[k$__fvm_p]=1; continue; fi
+        # (a file system that spells a name its own way)
+        if fv.fm._cfIs "$__fvmc_s/$__fvm_p"; then continue; fi
+        fv.fm._delWhy lost
+        if [[ $__fvm_a == '!'* ]]; then REPLY=${__fvm_a:1}
+        elif ! fv.fm._cfIs "${__fvmc_it[__fvm_k]}/$__fvm_r"; then
+            if ! [ "$__fvm_a" = o ]; then continue; fi
+            fv.fm._delWhy gone
+        fi
+        fv.fm._cfNo "$__fvm_k" "$__fvm_r" "$REPLY"
+    done
+    (( __fvmw_i < ${#__fvmc_ek[@]} ))
 }
 
 # fv.fm._cfW — fv.fm._cfWalk's work (fv.fm._jwork's contract), 256 entries or
@@ -6837,6 +6902,7 @@ fv.fm._cfW() {
         __fvm_k=${__fvmw_ei[__fvmw_i]} __fvm_r=${__fvmw_ep[__fvmw_i]} __fvm_d='' __fvm_w=''
         if [[ -z $__fvm_k ]]; then continue; fi
         __fvm_p=${__fvmc_nm[__fvm_k]}${__fvm_r:+/$__fvm_r}
+        if [ "$__fvmw_md" = f ]; then __fvmw_hs[k$__fvm_p]=1; fi
         if [[ -n $__fvm_r ]]; then
             __fvm_d=${__fvm_p%/*}
             if [[ -z ${__fvmw_in[k$__fvm_d]-} ]]; then continue; fi
@@ -6952,20 +7018,24 @@ fv.fm._cfCmd() {
 
 # fv.fm._cfPr — JIF probed, once a session, as fv.fm._jprobe does it: the first
 # whose very call writes, of a file of the job's own (4 bytes), that one line
-# and status 0 (a find may take -printf, but not all of this format). rc 1:
+# and status 0 (a find may take -printf, but not all of this format). A find that
+# gives whole seconds (FreeBSD's: a write in the same second, the same size, is
+# not seen then) comes last, after both stats. rc 1:
 # no file made, nothing probed
 fv.fm._cfPr() {
-    local __fvm_f __fvm_j __fvm_v __fvm_w
+    local __fvm_f __fvm_j __fvm_v __fvm_w __fvm_l=0
     local -a __fvm_o=() __fvm_cc=()
     for __fvm_j in 0 1 2 3; do fv.fm._jsink || return 1; __fvm_o+=("$REPLY"); done
     __fvm_f=${__fvm_o[0]}
     { printf 'kfmx' 1<> "$__fvm_f"; } 2>/dev/null || :
-    for __fvm_j in 1 2 3; do
+    for __fvm_j in 1 2 3 1; do
         __FV_FM_JIF=$__fvm_j __fvm_v='' __fvm_w=''
         fv.fm._cfCmd "$__fvm_f" || :
         if "${__fvm_cc[@]}" </dev/null 1<> "${__fvm_o[__fvm_j]}" 2>/dev/null \
             && { IFS= read -r __fvm_v && ! IFS= read -r -d '' __fvm_w; } < "${__fvm_o[__fvm_j]}" \
-            && [[ -z $__fvm_w && $__fvm_v =~ $__FV_FM_JIE ]] && [ "${BASH_REMATCH[1]}" = 4 ]; then return 0; fi
+            && [[ -z $__fvm_w && $__fvm_v =~ $__FV_FM_JIE ]] && [ "${BASH_REMATCH[1]}" = 4 ] \
+            && { (( __fvm_j != 1 || __fvm_l )) || [[ $__fvm_v == *.*'|'*.* ]]; }; then return 0; fi
+        if (( __fvm_j == 3 )); then __fvm_l=1; fi
     done
     __FV_FM_JIF=0
 }
@@ -7313,13 +7383,14 @@ fv.fm._cfUp() {
 # then every step up must be the folder of that name, no link, and the last
 # one T. mv's operands then: of an `mv -n` those that are there by now left
 # out; of an `mv -f` (JCF[b]) only those kept that fv.fm._cfCmd's line, read
-# now, says are the file of the question (__fvmc_id); the names of the others into JCF.
+# now, says are the file of the question (__fvmc_id); the names of the others into JCF,
+# `NAME/` for one whose copy went from S (told here only where another answers for it).
 # On the Windows runtimes the folder's path is what the shell holds: the time from here to
 # mv's rename is a known limit. rc 1: refused, or nothing left
 fv.fm._jcdin() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
     local -n __fvm_ia=$2
-    local __fvm_u=. __fvm_c __fvm_x __fvm_l __fvm_s=${__FV_FM_JR[stage]##*/} __fvm_ok=1
+    local __fvm_u=. __fvm_c __fvm_x __fvm_l __fvm_n __fvm_s=${__FV_FM_JR[stage]##*/} __fvm_ok=1
     local __fvm_r=${__FV_FM_JCR[${__FV_FM_JR[b]}]} __fvm_f=${__FV_FM_JCF[${__FV_FM_JR[b]}]-} __fvm_h=${__FV_FM_HP[$1]-$__FV_FM_FDP/$1}
     local -a __fvm_op=() __fvm_ck=() __fvm_ls=() __fvm_cc=() __fvm_dr=()
     if [[ -n $__fvm_r ]]; then
@@ -7338,16 +7409,25 @@ fv.fm._jcdin() {
     fi
     for __fvm_x in "${__fvm_ia[@]:3:${#__fvm_ia[@]} - 4}"; do
         __fvm_c=./${__fvm_x##*/}
-        if [[ -z $__fvm_f ]]; then if ! [[ -e $__fvm_c || -L $__fvm_c ]]; then __fvm_op+=("$__fvm_x"); fi
+        # (gone from S, but `prog.exe` answers there: mv would take that one)
+        if fv.fm._cfAs "$__fvm_x"; then __fvm_dr+=("${__fvm_c#./}/")
+        elif [[ -z $__fvm_f ]]; then if ! [[ -e $__fvm_c || -L $__fvm_c ]]; then __fvm_op+=("$__fvm_x"); fi
         elif [[ -d $__fvm_c && ! -L $__fvm_c ]]; then __fvm_dr+=("${__fvm_c#./}")
         elif [[ -e $__fvm_c || -L $__fvm_c ]]; then __fvm_ck+=("$__fvm_c") __fvm_op+=("$__fvm_x"); fi
     done
     if [[ -n $__fvm_f ]]; then
-        if (( ${#__fvm_ck[@]} )) && fv.fm._cfCmd "${__fvm_ck[@]}"; then
+        for __fvm_n in 1 2; do
+            if (( ! ${#__fvm_ck[@]} )) || ! fv.fm._cfCmd "${__fvm_ck[@]}"; then break; fi
             env LC_ALL=C "${__fvm_cc[@]}" > "$__fvm_u/$__fvm_f" 2>/dev/null || :
             { mapfile -t __fvm_ls < "$__fvm_u/$__fvm_f"; } 2>/dev/null || :
-        fi
-        if (( ${#__fvm_ls[@]} != ${#__fvm_ck[@]} )); then __fvm_ls=(); fi
+            if (( ${#__fvm_ls[@]} == ${#__fvm_ck[@]} )); then break; fi
+            # (one went meanwhile: once more without it; the next pass places it as a new one)
+            __fvm_ls=()
+            for __fvm_x in "${!__fvm_ck[@]}"; do
+                if ! [[ -e ${__fvm_ck[__fvm_x]} || -L ${__fvm_ck[__fvm_x]} ]]; then unset "__fvm_ck[$__fvm_x]" "__fvm_op[$__fvm_x]"; fi
+            done
+            __fvm_ck=(${__fvm_ck[@]+"${__fvm_ck[@]}"}) __fvm_op=(${__fvm_op[@]+"${__fvm_op[@]}"})
+        done
         for __fvm_x in ${__fvm_ck[@]+"${!__fvm_ck[@]}"}; do
             __fvm_c=${__fvm_ck[__fvm_x]#./} __fvm_l=${__fvm_ls[__fvm_x]-}
             __fvm_h=${__fvmc_id[k${__fvm_r:+$__fvm_r/}$__fvm_c]-}
@@ -7355,7 +7435,7 @@ fv.fm._jcdin() {
             __fvm_dr+=("$__fvm_c")
             unset "__fvm_op[$__fvm_x]"
         done
-        { printf '%s\0' ${__fvm_dr[@]+"${__fvm_dr[@]}"} > "$__fvm_u/$__fvm_f"; } 2>/dev/null || :
+        { printf '%s\0' ${__fvm_dr[@]+"${__fvm_dr[@]}"} > "$__fvm_u/$__fvm_f"; } 2>/dev/null || return 1
     fi
     if (( ! ${#__fvm_op[@]} )); then return 1; fi
     __fvm_ia=("${__fvm_ia[@]:0:3}" "${__fvm_op[@]}" ./)
@@ -7371,12 +7451,12 @@ fv.fm._cfR() {
         __fvm_i=${__fvmw_pe[__fvmw_i]}
         __fvm_p=${__fvmc_yp[__fvm_i]} __fvm_b=${__fvmw_bb[__fvm_i]-}
         if [[ -n $__fvm_b ]] && [ "${__FV_FM_JRC[__fvm_b]-}" = 0 ]; then continue; fi
-        if [ "${__fvmc_yt[__fvm_i]}" = f ] && ! [[ -e $__fvmc_s/$__fvm_p || -L $__fvmc_s/$__fvm_p ]]; then __fvmw_rp[__fvm_i]=$__fvmc_d$__fvm_p; fi
+        if [ "${__fvmc_yt[__fvm_i]}" = f ] && ! fv.fm._cfIs "$__fvmc_s/$__fvm_p"; then __fvmw_rp[__fvm_i]=$__fvmc_d$__fvm_p; fi
     done
     (( __fvmw_i < ${#__fvmw_pe[@]} ))
 }
 
-# fv.fm._cfV — what became of the plan's numbers __fvmw_pe, 256 a call:
+# fv.fm._cfV — what became of the plan's numbers __fvmw_pe, 128 a call:
 # those done or refused told (fv.fm._cfEnd), the rest into _nx: to be tried
 # again. After an mv that failed (_rp) the file in T tells (_rd): the very one
 # of before the job: not replaced, another inode: replaced; not read, or
@@ -7385,13 +7465,14 @@ fv.fm._cfR() {
 # new (_nc 1)
 fv.fm._cfV() {
     local __fvm_q=0 __fvm_i __fvm_p __fvm_d __fvm_s __fvm_h __fvm_w __fvm_l
-    for (( ; __fvmw_i < ${#__fvmw_pe[@]} && __fvm_q < 256; __fvmw_i++, __fvm_q++ )); do
+    for (( ; __fvmw_i < ${#__fvmw_pe[@]} && __fvm_q < 128; __fvmw_i++, __fvm_q++ )); do
         __fvm_i=${__fvmw_pe[__fvmw_i]} __fvm_s=0 __fvm_h=0 __fvm_d=''
         __fvm_p=${__fvmc_yp[__fvm_i]}
         if [[ $__fvm_p == */* ]]; then __fvm_d=${__fvm_p%/*}; fi
-        if [[ -e $__fvmc_s/$__fvm_p || -L $__fvmc_s/$__fvm_p ]]; then __fvm_s=1; fi
-        if [[ -e $__fvmc_d$__fvm_p || -L $__fvmc_d$__fvm_p ]]; then __fvm_h=1; fi
+        if fv.fm._cfIs "$__fvmc_s/$__fvm_p"; then __fvm_s=1; fi
+        if fv.fm._cfIs "$__fvmc_d$__fvm_p"; then __fvm_h=1; fi
         if ! fv.fm._cfReal "$__fvm_d"; then fv.fm._cfEnd "$__fvm_i" gonedir
+        elif [ "${__fvmw_ch[k$__fvm_p]-}" = lost ]; then fv.fm._cfEnd "$__fvm_i" lost
         elif (( __fvm_h )) && [[ -n ${__fvmw_ch[k$__fvm_p]-} ]]; then fv.fm._cfEnd "$__fvm_i" changed
         elif (( ! __fvm_s && __fvm_h )); then
             __fvm_w=placed
@@ -7403,6 +7484,7 @@ fv.fm._cfV() {
             fv.fm._cfEnd "$__fvm_i" "$__fvm_w"
         elif (( ! __fvm_s )); then fv.fm._cfEnd "$__fvm_i" lost
         elif (( __fvm_h )) && [ "${__fvmc_yt[__fvm_i]}" = n ]; then fv.fm._cfEnd "$__fvm_i" late
+        elif [ "${__fvmc_yt[__fvm_i]}" = n ] && [[ -e $__fvmc_d$__fvm_p || -L $__fvmc_d$__fvm_p ]]; then fv.fm._cfEnd "$__fvm_i" other
         else
             if (( ! __fvm_h )) && [ "${__fvmc_yt[__fvm_i]}" = f ]; then __fvmc_yt[__fvm_i]=n __fvmw_ch[k$__fvm_p]='' __fvmw_nc=1; fi
             __fvmw_nx+=("$__fvm_i")
