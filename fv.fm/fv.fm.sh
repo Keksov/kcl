@@ -3368,7 +3368,9 @@ fv.fm._jwdoff() {
 # HUP QUIT TSTP WINCH PIPE ignored (a signal to kfm's group must not end it
 # first; one before this first line does: README's known limit), only fd
 # 0 kept (stdout, stderr /dev/null). It reads the messages (blocking, the C
-# locale; a tool's start time noted, fv.fm._jst) and at the
+# locale; a tool's start time noted, fv.fm._jst); never `read -t N` of the
+# pipe: on MSYS2 and Git-bash (seen on CI, stage 19) one can block for ever, past its
+# time and the pipe's end, and the process stayed after kfm. At the
 # end of its pipe — kfm done, gone, or killed outright — kills the running
 # tool's tree (fv.fm._jkill: the same start time where it is known, else
 # its parent kfm or 1) and each process a cancel left alive in it (`z PID
@@ -3383,16 +3385,16 @@ fv.fm._jdog() {
     local __fvm_l __fvm_p=0 __fvm_t='' __fvm_r
     local -a __fvm_z=()
     while IFS= read -r -d '' __fvm_l; do
-        while [ "$__fvm_l" = w ]; do
-            __fvm_l='' __fvm_r=0
-            if [[ ${LC_ALL[@]@a} == *r* ]]; then
-                IFS= read -r -t 0.3 -d '' __fvm_l || __fvm_r=$?
-            else
-                LC_ALL=C IFS= read -r -t 0.3 -d '' __fvm_l || __fvm_r=$?
-            fi
-            if (( __fvm_r > 128 )) && [[ -z $__fvm_l ]]; then kill -USR1 "${__FV_FM_JR[own]}" 2>/dev/null || :; __fvm_l=w
-            elif (( __fvm_r && __fvm_r <= 128 )); then break 2; fi
-        done
+        if [ "$__fvm_l" = w ]; then
+            # (looked at by `read -t 0`, its end is input too: 0.1 s at once — a wait is mostly over by then —, then every 0.2 s)
+            __fvm_r=$(( ${EPOCHREALTIME//[!0123456789]/} + 100000 ))
+            while ! read -t 0; do
+                if (( ${EPOCHREALTIME//[!0123456789]/} < __fvm_r )); then continue; fi
+                sleep 0.2 2>/dev/null || __fvm_r=$(( ${EPOCHREALTIME//[!0123456789]/} + 200000 ))
+                if ! read -t 0; then kill -USR1 "${__FV_FM_JR[own]}" 2>/dev/null || :; fi
+            done
+            continue
+        fi
         if [[ $__fvm_l == 'p '* ]]; then __fvm_p=${__fvm_l#p }; fv.fm._jst "$__fvm_p"; __fvm_t=$REPLY
         elif [[ $__fvm_l == 's '* ]]; then __FV_FM_JR[stage]=${__fvm_l#s } __FV_FM_JR[T]=${__fvm_l#s }; __FV_FM_JR[T]=${__FV_FM_JR[T]%/*}; __FV_FM_JR[T]=${__FV_FM_JR[T]:-/}
         elif [[ $__fvm_l == 'z '* ]]; then __fvm_z+=("${__fvm_l#z }"); fi
@@ -3570,7 +3572,7 @@ fv.fm._jfrz() {
 # this shell; 254: lost). bash (5.1 to 5.3, measured) can lose the status of a
 # process substitution that ends before bash has noted it: `wait PID` then
 # blocks for ever while any other child lives. So the watchdog is told `w`
-# first: it sends USR1 (trapped: JWK) every 0.3 s until told `n`, which ends
+# first: it sends USR1 (trapped: JWK) after 0.3 s, then every 0.2 s until told `n`, which ends
 # such a wait. A pid that is gone then is waited for once more: USR1 may
 # have come just before the tool ended, and bash holds its status; only a
 # wait that USR1 ends again says it is lost
