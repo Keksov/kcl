@@ -295,11 +295,13 @@ declare -ga __FV_FM_JCR __FV_FM_JCF
 __FV_FM_JCR+=() __FV_FM_JCF+=()
 # Stage 20 ("move" below): per batch JCS[b] the held source folder (a key of the
 # move's __fvmc_sh) and JCU[b] the folder below it that its `./NAME` operands are
-# in ('' that folder: fv.fm._jmsrc); MVN / MVT 1 mv takes --no-copy / -T ('' probe
-# once a session: fv.fm._mvFl)
+# in ('' that folder: fv.fm._jmsrc); an `rm`'s JCR[b] the folder of T with the
+# copies. MVN 1 mv takes --no-copy; MVT the flag (-T, -h, none) by which it takes
+# its target for a name, MVL 1 one that is a link to a folder too ('' probe
+# once a session: fv.fm._mvFl); MNI Linux' mount table
 declare -ga __FV_FM_JCS __FV_FM_JCU
 __FV_FM_JCS+=() __FV_FM_JCU+=()
-declare -g __FV_FM_MVN='' __FV_FM_MVT=''
+declare -g __FV_FM_MVN='' __FV_FM_MVT='' __FV_FM_MVL=0 __FV_FM_MNI=/proc/self/mountinfo
 declare -ga __FV_FM_VI __FV_FM_VP __FV_FM_VC __FV_FM_JSY __FV_FM_CPN __FV_FM_JCK
 __FV_FM_VI+=() __FV_FM_VP+=() __FV_FM_VC+=() __FV_FM_JSY+=() __FV_FM_CPN+=() __FV_FM_JCK+=()
 declare -g __FV_FM_JIE='^-?[0123456789]+ [0123456789]+ ([0123456789]+) -?[0123456789]+(\.[0123456789]*)? .*\|.'
@@ -5492,7 +5494,7 @@ fv.fm._delWhy() {
         rosrc) REPLY='not copied: its folder is not writable' ;;
         holds) REPLY='refused: the folder of that name in the target holds it' ;;
         went) REPLY='it is neither in its folder nor in the target now' ;;
-        both) REPLY='perhaps cut short: it is still in its folder, and what the target has now is not checked' ;;
+        both) REPLY='perhaps cut short: a part of it may be in its folder only, another in the target only; delete neither before you looked' ;;
         *) REPLY='refused: a path that cannot be checked' ;;
     esac
     fv.fm._cpTxt '' "$REPLY"
@@ -6287,10 +6289,11 @@ fv.fm._cpRun() {
     # (a move's: fv.fm._mvRoute, fv.fm._mvBase, fv.fm._mvDel)
     local -a __fvmc_jx=() __fvmc_kp=() __fvmc_mk=() __fvm_ci=()
     local -a fmmv_a=() fmmv_am_r=() fmmv_am_x=() fmmv_am_i=() fmmv_am_p=() fmmv_am_k=() fmmv_am_z=()
-    local -A __fvmc_sd=()
+    local -A __fvmc_sd=() __fvmc_pd=()
+    local -a __fvmc_si=() __fvmc_dk=() __fvmc_dp=()
     set +C
-    # (the scan's devices where find gives none)
-    if (( __fvmc_mv )); then fv.fm._delRx || :; fi
+    # (the scan's devices where find gives none: a process or two an item, so for a few only)
+    if (( __fvmc_mv )); then if (( ${#__fvmc_ok[@]} <= 64 )); then __FV_FM_JSD=''; fi; fv.fm._delRx || :; fi
     fv.fm.jobNew "${__fvmc_w^}" || return 2
     if ! fv.fm.jobStage "$__fvmc_t"; then
         for __fvm_k in "${__fvmc_ok[@]}"; do fv.fm._cpErr "$__fvm_k" 'not copied: the target folder cannot be written'; done
@@ -6674,7 +6677,7 @@ fv.fm._cpPar() {
 # (BSD's mv takes a link to nothing for none: a known limit). rc 1 cancelled
 fv.fm._cpFinish() {
     local __fvm_k __fvm_j __fvm_p __fvm_r=0 __fvm_t=0 __fvm_w=0 __fvmw_i=0 __fvmw_g=0 __fvmw_ph=0 __fvmw_nc=0
-    local -a __fvm_a=() __fvm_rw=() __fvm_m=() __fvm_mm=() __fvm_dn=() __fvm_cu=() __fvm_md=() __fvmw_dl=()
+    local -a __fvm_a=() __fvm_rw=() __fvm_m=() __fvm_ms=() __fvm_mm=() __fvm_dn=() __fvm_cu=() __fvm_md=() __fvmw_dl=()
     local -a __fvmw_pe=() __fvmw_nx=() __fvmw_go=() __fvmw_gl=() __fvmw_bf=() __fvmw_bd=() __fvmw_rp=() __fvmw_rd=() __fvmw_bb=()
     local -A __fvmw_gr=() __fvmw_ch=() __fvmw_rl=()
     if ! fv.fm._jsafe "$__fvmc_s"; then return 0; fi
@@ -6687,7 +6690,7 @@ fv.fm._cpFinish() {
     while (( ${#__fvmw_pe[@]} )); do
         __fvmw_ph=0 __fvmw_i=0 __fvmw_nc=0 __fvmw_go=() __fvmw_gl=() __fvmw_bf=() __fvmw_bd=() __fvmw_gr=()
         fv.fm._jwork fv.fm._cfB || __fvm_r=1
-        if ! fv.fm._cpHere; then return "$__fvm_r"; fi
+        if ! fv.fm._cpHere; then __fvmw_pe=(); break; fi
         for __fvm_j in ${__fvmw_bf[@]+"${!__fvmw_bf[@]}"}; do
             __fvm_a=()
             { mapfile -t -d '' __fvm_a < "${__fvmw_bf[__fvm_j]}"; } 2>/dev/null || :
@@ -6714,19 +6717,27 @@ fv.fm._cpFinish() {
         fi
     done
     for __fvm_j in ${__fvmw_pe[@]+"${__fvmw_pe[@]}"}; do if (( __fvm_r )); then fv.fm._cfEnd "$__fvm_j" cancelled; else fv.fm._cfEnd "$__fvm_j" stuck; fi; done
+    # (one item with a new name, renamed: is it what is there under that name?)
+    if (( __fvmc_mv )) && [[ -n $__fvmc_n ]] && fv.fm._cpHere; then
+        for __fvm_k in ${__fvmc_ok[@]+"${__fvmc_ok[@]}"}; do if [[ ${__fvmc_rt[__fvm_k]-} == s && ${__fvmc_pl[__fvm_k]-} == 1 ]]; then fv.fm._mvNew "$__fvm_k" "${__fvmc_it[__fvm_k]##*/}" || :; fi; done
+    fi
     __fvm_m=() __fvmw_rl=()
     for __fvm_j in ${__fvm_rw[@]+"${__fvm_rw[@]}"}; do
         __fvm_p=${__fvmc_yp[__fvm_j]}
         fv.fm._cfSrc "${__fvmc_yk[__fvm_j]}" "$__fvm_p" "${__fvmc_yr[__fvm_j]}"
+        # (a move's own folder, not moved: its mode back, T there or not)
+        if [[ ${__fvmc_rt[${__fvmc_yk[__fvm_j]}]-} == s && -d $REPLY && ! -L $REPLY ]]; then __fvm_ms+=("$REPLY"); continue; fi
         if ! fv.fm._cfIs "$REPLY"; then
             if [[ $__fvm_p == */* ]] && ! fv.fm._cfReal "${__fvm_p%/*}"; then continue; fi
             REPLY=$__fvmc_d$__fvm_p
         fi
         if [[ -d $REPLY && ! -L $REPLY ]]; then __fvm_m+=("$REPLY"); fi
     done
-    if fv.fm._cpHere; then fv.fm._cpMode u-w __fvm_m; fi
+    fv.fm._cpMode u-w __fvm_ms
+    if ! fv.fm._cpHere; then return "$__fvm_r"; fi
+    fv.fm._cpMode u-w __fvm_m
     # (a move's source folders emptied by the merge)
-    if (( ! __fvm_r && ${#__fvm_md[@]} )); then
+    if (( ${#__fvm_md[@]} )); then
         for (( __fvm_j = ${#__fvm_md[@]} - 1; __fvm_j >= 0; __fvm_j-- )); do __fvmw_dl+=("${__fvm_md[__fvm_j]}"); done
         fv.fm._mvRmd || __fvm_r=1
     fi
@@ -7753,7 +7764,9 @@ fv.fm._cfEnd() {
 #    c, copied, compared, its source deleted. s needs one device by the
 #    identity lines and a file of kfm's own that a rename took from the
 #    source folder into the staging folder (one inode after it: not so for
-#    two bind mounts, two btrfs subvolumes); what is not known is c.
+#    two bind mounts, two btrfs subvolumes); what is not known is c, a folder
+#    on an overlay too, and an item whose new name is a link now where mv cannot
+#    replace that link itself (MVL).
 # 3. s: no copy. The finish takes the entries from the source folder itself
 #    (fv.fm._cfSrc) into T, `mv -n` / `mv -f` as for a copy, in batches of
 #    one source folder and one folder of T (fv.fm._mvAdd): the batch's process
@@ -7762,26 +7775,36 @@ fv.fm._cfEnd() {
 #    below the fd of that folder, else below its physical path. A merge walks
 #    down; the folders it emptied go by `rmdir`, the deepest first. Where mv
 #    has no --no-copy and turns into a copy all the same, one cut short is told:
-#    fv.fm._mvBoth.
+#    fv.fm._mvBoth. One item with a new name: mv -T or -h where it is known
+#    (fv.fm._mvFl), a link that came there meanwhile is in the way like anything new
+#    (fv.fm._jcdin), and
+#    what has the new name afterwards must be the item (fv.fm._mvNew).
 # 4. r: two renames, through `.kfm-ren-PID-K` in the same folder (fv.fm._mvRen):
 #    one rename does nothing or fails on some hosts.
 # 5. c: before cp a manifest of the sources and an identity line of every
-#    file (fv.fm._mvBase); after the finish (fv.fm._mvDel) the placed copies are
-#    compared with that manifest. Kept whole and listed (`copied; source
+#    entry (fv.fm._mvBase); after the finish (fv.fm._mvDel) the placed copies are
+#    compared with that manifest and the folders' lines read again, all of them
+#    (fv.fm._mvFold). Kept whole and listed (`copied; source
 #    kept: WHY`): an item with anything skipped, missing, refused or cancelled,
-#    a cp that reported a problem, a mount point in it, a folder in it that is
-#    not writable, a compare that is not clean. Of the others only what the
+#    a cp that reported a problem, a mount point in it (an entry of another
+#    device), a folder in it that is not writable or not what it was, a
+#    compare that is not clean. Of the others only what the
 #    manifest holds is deleted: `rm -f -- ./NAME…`, a batch a folder, run in that
-#    very folder, where every file's identity is read again right before rm; then
-#    `rmdir`, the deepest first. Never `rm -r`. What came or changed meanwhile
-#    stays, and so do its folders.
+#    very folder, where every file's identity is read again right before rm and
+#    its copy is looked for; then `rmdir`, the deepest first. Never `rm -r`. What
+#    came or changed after the look at the folders stays, and so do its folders.
 #
 # By dynamic scope, besides the copy's: _mv, _w the verb, _so 1 the holder of
 # _sh is there, _rt, _jx the scan's JX, _kp why the source is kept, _mk the c
-# items with a manifest (fmmv_am), _sd[k PATH] the identity lines.
+# items with a manifest (fmmv_am), _sd[k PATH] the identity lines, _dp the folders
+# among them (_dk their items), _pd those the items are in, _si an item's device and inode.
 fv.fm.moveItems() {
     local __fvmc_mv=1 __fvmc_w=move __fvm_r=0
-    if [[ -n ${__fvmc_so-} ]]; then fv.fm._cpItems "$@"; return; fi
+    if [[ -n ${__fvmc_so-} ]]; then
+        if fv.fm._mname "${1-}"; then fv.fm._mvDrop "$1"; fi
+        fv.fm._cpItems "$@"
+        return
+    fi
     local __fvmc_so=1
     local -A __fvmc_sh=()
     fv.fm._cpItems "$@" || __fvm_r=$?
@@ -7792,11 +7815,20 @@ fv.fm.moveItems() {
 # fv.fm._mvRetry ARG… — fv.fm._cpRetry for a move
 fv.fm._mvRetry() { local __fvmc_mv=1 __fvmc_w=move; fv.fm._cpRetry "$@"; }
 
-# fv.fm._mvDrop — the source folders let go
+# fv.fm._mvDrop [ARR] — the source folders let go; with ARR those that no path of it is in
 fv.fm._mvDrop() {
-    local __fvm_f
-    for __fvm_f in ${__fvmc_sh[@]+"${__fvmc_sh[@]}"}; do exec {__fvm_f}<&-; done
-    __fvmc_sh=()
+    local __fvm_f __fvm_d
+    local -A __fvm_ne=()
+    if (( $# )); then
+        local -n __fvm_da=$1
+        for __fvm_d in ${__fvm_da[@]+"${__fvm_da[@]}"}; do fv.fm._mvDir "${__fvm_d%/*}"; __fvm_ne[k$REPLY]=1; done
+    fi
+    for __fvm_d in ${__fvmc_sh[@]+"${!__fvmc_sh[@]}"}; do
+        if [[ -n ${__fvm_ne[$__fvm_d]-} ]]; then continue; fi
+        __fvm_f=${__fvmc_sh[$__fvm_d]}
+        exec {__fvm_f}<&-
+        unset '__fvmc_sh[$__fvm_d]'
+    done
 }
 
 # fv.fm._mvDir DIR — REPLY = DIR (a path less its last component) as a folder:
@@ -7850,16 +7882,28 @@ fv.fm._mvCase() {
     [[ $2 -ef $1 ]] || { [[ -L $1 && -L $2 ]] && [ "${1,,}" = "${2,,}" ]; }
 }
 
-# fv.fm._mvFl — MVN and MVT: whether mv takes --no-copy (GNU 9.2: no copy where
-# a rename is refused) and -T, each by the very call, once a session
+# fv.fm._mvFl — by the very calls, once a session: MVN, whether mv takes
+# --no-copy (no copy where a rename is refused); for an item with a new name also
+# MVT and MVL: by -T (GNU, busybox) or -h (the BSDs) the target is a name, not a
+# folder to go into. MVL 1: a link to a folder is replaced itself (busybox' -T
+# refuses one, -h goes into a real folder: fv.fm._mvNew)
 fv.fm._mvFl() {
-    local __fvm_f __fvm_v
-    if [[ -n $__FV_FM_MVN ]]; then return 0; fi
-    for __fvm_f in -T --no-copy; do
+    local __fvm_f __fvm_p
+    if [[ -z $__FV_FM_MVN ]]; then
         fv.fm._jsink || return 0
-        __fvm_v=0
-        if fv.fm._jtool /dev/null mv -n "$__fvm_f" -- "$REPLY" "$REPLY-x" && [[ -f $REPLY-x && ! -e $REPLY ]]; then __fvm_v=1; fi
-        if [ "$__fvm_f" = -T ]; then __FV_FM_MVT=$__fvm_v; else __FV_FM_MVN=$__fvm_v; fi
+        __FV_FM_MVN=0
+        if fv.fm._jtool /dev/null mv -n --no-copy -- "$REPLY" "$REPLY-x" && [[ -f $REPLY-x && ! -e $REPLY ]]; then __FV_FM_MVN=1; fi
+    fi
+    if [[ -n $__FV_FM_MVT || -z $__fvmc_n ]]; then return 0; fi
+    __FV_FM_MVT=none __FV_FM_MVL=0
+    for __fvm_f in -T -h; do
+        fv.fm._jsink || { __FV_FM_MVT=''; return 0; }
+        __fvm_p=$REPLY
+        if ! { fv.fm._jtool /dev/null mv -n "$__fvm_f" -- "$__fvm_p" "$__fvm_p-x" && [[ -f $__fvm_p-x && ! -e $__fvm_p ]]; }; then continue; fi
+        if [ "$__FV_FM_MVT" = none ]; then __FV_FM_MVT=$__fvm_f; fi
+        fv.fm._jtool /dev/null mkdir -- "$__fvm_p-d" && fv.fm._jtool /dev/null ln -s -- "${__fvm_p##*/}-d" "$__fvm_p-l" || continue
+        if [[ -L $__fvm_p-l && -d $__fvm_p-l ]] && fv.fm._jtool /dev/null mv -f "$__fvm_f" -- "$__fvm_p-x" "$__fvm_p-l" \
+            && [[ -f $__fvm_p-l && ! -L $__fvm_p-l && ! -e $__fvm_p-d/${__fvm_p##*/}-x ]]; then __FV_FM_MVT=$__fvm_f __FV_FM_MVL=1; return 0; fi
     done
 }
 
@@ -7890,7 +7934,7 @@ fv.fm._mvProbe() {
 # one that is copied will be kept. rc 1 cancelled
 fv.fm._mvRoute() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
-    local __fvm_k __fvm_p __fvm_d __fvm_t __fvm_w __fvm_n=${#__fvmc_it[@]} __fvm_ov=0 __fvm_fo=0
+    local __fvm_k __fvm_p __fvm_d __fvm_t __fvm_w __fvm_u __fvm_n=${#__fvmc_it[@]} __fvm_ov=0 __fvm_fo=0
     local -a __fvmw_x=("$__fvmc_d.") __fvmw_o=() __fvm_m=()
     local -A __fvm_dx=() __fvm_pr=()
     if (( ! ${#__fvmc_ok[@]} )); then return 0; fi
@@ -7911,10 +7955,11 @@ fv.fm._mvRoute() {
             if [[ ${__fvm_m[0]-} == 794c7630 ]]; then __fvm_ov=1; fi
         fi
         __fvm_m=()
-        { mapfile -t __fvm_m < /proc/self/mountinfo; } 2>/dev/null || :
+        { mapfile -t __fvm_m < "$__FV_FM_MNI"; } 2>/dev/null || :
     fi
     for __fvm_k in "${__fvmc_ok[@]}"; do
-        __fvm_p=${__fvmc_it[__fvm_k]} __fvm_w='' __fvmc_kp[__fvm_k]=''
+        __fvm_p=${__fvmc_it[__fvm_k]} __fvm_w='' __fvm_u=0 __fvmc_kp[__fvm_k]='' __fvm_n=${__fvmw_o[__fvm_k + 1]-}
+        __fvmc_si[__fvm_k]=${__fvm_n%"${__fvm_n#* * }"}
         if [[ ${__fvmc_rt[__fvm_k]-} == r ]]; then continue; fi
         __fvmc_rt[__fvm_k]=c
         fv.fm._mvDir "${__fvm_p%/*}"
@@ -7928,16 +7973,20 @@ fv.fm._mvRoute() {
                 elif [ "${__FV_FM_JR[st]}" = cancel ]; then return 1; fi
             fi
             __fvmc_rt[__fvm_k]=${__fvm_pr[k$__fvm_d]}
+            # (a new name that is a link now: `mv FILE LINK` may go through it, the copy's `mv S/LINK ./` does not)
+            __fvm_n=$__fvmc_d${__fvmc_nm[__fvm_k]}
+            if [[ -L $__fvm_n && $__FV_FM_MVL != 1 ]] && ! [ "${__fvmc_nm[__fvm_k]}" = "${__fvm_p##*/}" ]; then __fvmc_rt[__fvm_k]=c; fi
         fi
         if [[ -d $__fvm_p && ! -L $__fvm_p ]]; then
-            # (busybox: the scan gives no devices, the mount table is what tells)
+            # (not known here (_u; busybox: the scan gives no devices, the mount table tells): a copy's fv.fm._mvBase looks)
             if [[ -z $__fvm_w ]]; then
                 if fv.fm._mvMnt "$__fvm_p" || [[ ${__fvmc_jx[__fvm_k]:-0} != 0 ]]; then __fvm_w='it holds a mount point'
-                elif [[ -z ${__fvmc_jx[__fvm_k]-} ]] && (( ! ${#__fvm_m[@]} )); then __fvm_w='kfm cannot tell whether it holds a mount point'; fi
+                elif [[ -z ${__fvmc_jx[__fvm_k]-} ]] && (( ! ${#__fvm_m[@]} )); then __fvm_u=1; fi
             fi
-            if (( __fvm_ov )) || [[ -n $__fvm_w && ${__fvmc_mg[__fvm_k]-} == merge ]]; then __fvmc_rt[__fvm_k]=c; fi
+            if (( __fvm_ov )) || { [[ ${__fvmc_mg[__fvm_k]-} == merge ]] && { (( __fvm_u )) || [[ -n $__fvm_w ]]; }; }; then __fvmc_rt[__fvm_k]=c; fi
         fi
-        __fvmc_kp[__fvm_k]=$__fvm_w
+        # (a folder that is renamed takes what is mounted in it along)
+        if [ "${__fvmc_rt[__fvm_k]}" = c ]; then __fvmc_kp[__fvm_k]=$__fvm_w; fi
     done
 }
 
@@ -7962,7 +8011,7 @@ fv.fm._mvAdd() {
     local __fvm_rt __fvm_rl __fvm_b=${#__FV_FM_JO[@]}
     local -a __fvm_a=(mv "-$1")
     if [ "$__FV_FM_MVN" = 1 ]; then __fvm_a+=(--no-copy); fi
-    if [ "$__FV_FM_MVT" = 1 ] && ! [ "$5" = ./ ]; then __fvm_a+=(-T); fi
+    if [[ $__FV_FM_MVT == -* ]] && ! [ "$5" = ./ ]; then __fvm_a+=("$__FV_FM_MVT"); fi
     fv.fm._mvRoot "$4"
     fv.fm._jadd 0 0 "${__fvm_a[@]}" -- "${@:6}" "$5"
     __FV_FM_JCD[__fvm_b]=$__fvmc_t __FV_FM_JCH[__fvm_b]=$__fvmc_fd __FV_FM_JCK[__fvm_b]=1
@@ -7989,7 +8038,8 @@ fv.fm._jmsrc() {
 # rmdir: an operand that is or goes through a link left out. rm: each file must still
 # be the one of _sd (fv.fm._cfCmd's line, read here): else left out; on
 # the Windows runtimes, where `./NAME` goes by the folder's path, its files are held
-# open first (as fv.fm._jcd's), those that cannot be go first. rc 1: nothing left
+# open first (as fv.fm._jcd's), those that cannot be go first; and its placed copy
+# (_tp, JCR) must still be there. rc 1: nothing left
 fv.fm._jmsrd() {
     local __fvm_b=${__FV_FM_JR[b]} __fvm_h='' __fvm_o=0 __fvm_x __fvm_c __fvm_n
     if [[ -z ${__FV_FM_JCS[__fvm_b]-} ]]; then return 0; fi
@@ -8027,8 +8077,9 @@ fv.fm._jmsrd() {
         done
         __fvm_c=${__FV_FM_JCS[__fvm_b]%/}/${__FV_FM_JCU[__fvm_b]:+${__FV_FM_JCU[__fvm_b]}/}
         for __fvm_x in "${!__fvm_ls[@]}"; do
-            __fvm_n=${__fvmc_sd[k$__fvm_c${__fvm_op[__fvm_x]#./}]-}
-            if [[ -n $__fvm_n ]] && { [ "$__fvm_n" = "${__fvm_ls[__fvm_x]}" ] || [ "$__fvm_n" = "${__fvm_ls[__fvm_x]%%'|'*}|" ]; } && fv.fm._cfIs "${__fvm_op[__fvm_x]}"; then continue; fi
+            __fvm_h=${__fvm_op[__fvm_x]#./}
+            __fvm_n=${__fvmc_sd[k$__fvm_c$__fvm_h]-} __fvm_h=${__fvmw_tp[k$__fvm_c$__fvm_h]-${__FV_FM_JCR[__fvm_b]:+${__FV_FM_JCR[__fvm_b]}/$__fvm_h}}
+            if [[ -n $__fvm_n && -n $__fvm_h ]] && fv.fm._cfIs "$__fvm_h" && { [ "$__fvm_n" = "${__fvm_ls[__fvm_x]}" ] || [ "$__fvm_n" = "${__fvm_ls[__fvm_x]%%'|'*}|" ]; } && fv.fm._cfIs "${__fvm_op[__fvm_x]}"; then continue; fi
             unset "__fvm_op[$__fvm_x]"
         done
     fi
@@ -8036,24 +8087,57 @@ fv.fm._jmsrd() {
     __fvm_ia=("${__fvm_ia[@]:0:__fvm_o}" "${__fvm_op[@]}")
 }
 
+# fv.fm._mvNew K FROM — item K was just renamed from FROM to its new name in T:
+# rc 0 the entry there is it (device and inode of before; not known, or a
+# Windows runtime, whose numbers may be the path's: no NEW/FROM). Else a folder
+# that came there took it in, or it is another's: listed so
+fv.fm._mvNew() {
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local __fvm_n=${__fvmc_nm[$1]} __fvm_s=${__fvmc_si[$1]-}
+    local -a __fvmw_x=("$__fvmc_d$__fvm_n" "$__fvmc_d$__fvm_n/$2") __fvmw_o=()
+    fv.fm._cfStat __fvmw_x __fvmw_o || :
+    if [[ -n $__fvm_s && ${__fvmw_o[0]-} == "$__fvm_s"* ]]; then return 0; fi
+    if [[ -e ${__fvmw_x[1]} || -L ${__fvmw_x[1]} ]] && ! [[ -n $__fvm_s && -n ${__fvmw_o[1]-} && ${__fvmw_o[1]} != "$__fvm_s"* && $OSTYPE != cygwin* && $OSTYPE != msys* ]]; then
+        fv.fm._nmid "$__fvm_n/$2" 100
+        __fvmc_bad[$1]="a folder of the new name came meanwhile, it went into that: it is $REPLY in the target now"
+    elif [[ -z $__fvm_s || -z ${__fvmw_o[0]-} || $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then return 0
+    else __fvmc_bad[$1]='renamed, but what has the new name now is another file: look for it'; fi
+    __fvmc_pl[$1]=2
+    return 1
+}
+
 # fv.fm._mvRen K — 4.: item K's new spelling, by a name of kfm's between. Cut or
-# refused between the two: put back, or listed with the name it has. rc 1 cancelled
+# refused between the two: put back (never where that name is taken by then), or
+# listed with the name it has. rc 1 cancelled
 fv.fm._mvRen() {
-    local __fvm_o=${__fvmc_it[$1]##*/} __fvm_n=${__fvmc_nm[$1]} __fvm_t __fvm_r=0
+    local __fvm_o=${__fvmc_it[$1]##*/} __fvm_n=${__fvmc_nm[$1]} __fvm_t __fvm_x __fvm_r=0
+    local -a __fvm_a=()
     __FV_FM_JK=$(( __FV_FM_JK + 1 ))
     __fvm_t=.kfm-ren-$BASHPID-$__FV_FM_JK
     __fvmc_bad[$1]='could not be renamed'
     if [[ -e $__fvmc_d$__fvm_t || -L $__fvmc_d$__fvm_t ]]; then return 0; fi
     fv.fm._mvAdd n '' '' "${__fvmc_it[$1]%/*}" "./$__fvm_t" "./$__fvm_o"
     fv.fm.jobRun || __fvm_r=1
-    if ! [[ -e $__fvmc_d$__fvm_t || -L $__fvmc_d$__fvm_t ]]; then return "$__fvm_r"; fi
-    if (( ! __fvm_r )); then
-        fv.fm._mvAdd n '' '' "${__fvmc_it[$1]%/*}" "./$__fvm_n" "./$__fvm_t"
-        fv.fm.jobRun || __fvm_r=1
+    if [[ -e $__fvmc_d$__fvm_t || -L $__fvmc_d$__fvm_t ]]; then
+        if (( ! __fvm_r )); then
+            fv.fm._mvAdd n '' '' "${__fvmc_it[$1]%/*}" "./$__fvm_n" "./$__fvm_t"
+            fv.fm.jobRun || __fvm_r=1
+        fi
+        if [[ -e $__fvmc_d$__fvm_t || -L $__fvmc_d$__fvm_t ]] && fv.fm._cpHere && ! [[ -e $__fvmc_d$__fvm_o || -L $__fvmc_d$__fvm_o ]]; then
+            __fvm_a=(mv -n)
+            if [[ $__FV_FM_MVT == -* ]]; then __fvm_a+=("$__FV_FM_MVT"); fi
+            fv.fm._jtool /dev/null "${__fvm_a[@]}" -- "$__fvmc_d$__fvm_t" "$__fvmc_d$__fvm_o" || :
+        fi
     fi
-    if [[ -e $__fvmc_d$__fvm_t || -L $__fvmc_d$__fvm_t ]] && fv.fm._cpHere; then fv.fm._jtool /dev/null mv -n -- "$__fvmc_d$__fvm_t" "$__fvmc_d$__fvm_o" || :; fi
-    if [[ -e $__fvmc_d$__fvm_t || -L $__fvmc_d$__fvm_t ]]; then __fvmc_pl[$1]=2 __fvmc_bad[$1]="could not be renamed: its name is $__fvm_t now"
-    elif ! fv.fm._cfEnt "$__fvmc_d$__fvm_o" && [[ -e $__fvmc_d$__fvm_n || -L $__fvmc_d$__fvm_n ]]; then __fvmc_pl[$1]=1 __fvmc_bad[$1]=''; fi
+    __fvm_x=''
+    if [[ -e $__fvmc_d$__fvm_t || -L $__fvmc_d$__fvm_t ]]; then __fvm_x="its name is $__fvm_t now"
+    elif [[ -e $__fvmc_d$__fvm_o/$__fvm_t || -L $__fvmc_d$__fvm_o/$__fvm_t ]]; then __fvm_x="a folder of the old name came meanwhile, it is $__fvm_t in that now"
+    elif ! fv.fm._cpHere; then __fvm_x="its folder moved meanwhile; look there for it, by its old name, the new one or $__fvm_t"
+    elif [[ -e $__fvmc_d$__fvm_n || -L $__fvmc_d$__fvm_n ]] && ! fv.fm._cfEnt "$__fvmc_d$__fvm_o"; then
+        if fv.fm._mvNew "$1" "$__fvm_t"; then __fvmc_pl[$1]=1 __fvmc_bad[$1]=''; fi
+        return "$__fvm_r"
+    elif ! fv.fm._cfEnt "$__fvmc_d$__fvm_o"; then __fvm_x="it is not there any more; its name may be $__fvm_t"; fi
+    if [[ -n $__fvm_x ]]; then __fvmc_pl[$1]=2 __fvmc_bad[$1]="could not be renamed: $__fvm_x"; fi
     return "$__fvm_r"
 }
 
@@ -8081,11 +8165,13 @@ fv.fm._mvSay() {
 }
 
 # fv.fm._mvBase — 5.: before cp, the c items' manifest (fmmv_am) and the identity
-# line of every entry that is no folder. A file with more names here than
-# one: its ctime left out (each name removed changes it). rc 1 cancelled
+# line of every entry (_sd), of the folders for fv.fm._mvFold too (_dp, _dk their
+# item; _pd[k DIR] the source folder DIR's own). An entry of another device
+# than its item: a mount point is in it. A file with more names here than one:
+# its ctime left out (each name removed changes it). rc 1 cancelled
 fv.fm._mvBase() {
     local __fvm_k __fvm_r=0 __fvmw_i=0 __fvmw_ph=0
-    local -a __fvmw_x=() __fvmw_o=()
+    local -a __fvmw_x=() __fvmw_o=() __fvmw_dv=()
     local -A __fvmw_in=()
     for __fvm_k in ${__fvmc_ok[@]+"${__fvmc_ok[@]}"}; do
         if [[ ${__fvmc_rt[__fvm_k]-} == c && -z ${__fvmc_kp[__fvm_k]-} ]]; then __fvmc_mk+=("$__fvm_k") fmmv_a+=("${__fvmc_it[__fvm_k]}"); fi
@@ -8098,19 +8184,72 @@ fv.fm._mvBase() {
         __fvmc_mk=()
         return 0
     fi
-    fv.fm._jwork fv.fm._mvBw && fv.fm._cfStat __fvmw_x __fvmw_o || return 1
+    for __fvm_k in "${__fvmc_mk[@]}"; do fv.fm._mvDir "${__fvmc_it[__fvm_k]%/*}"; __fvmc_pd[k$REPLY]=''; done
+    fv.fm._jwork fv.fm._mvBw || return 1
+    for __fvm_k in "${!__fvmc_pd[@]}"; do __fvm_k=${__fvm_k:1}; __fvmw_x+=("${__fvm_k%/}/."); done
+    fv.fm._cfStat __fvmw_x __fvmw_o || return 1
+    __fvm_r=${#fmmv_am_i[@]}
+    for __fvm_k in "${!__fvmc_pd[@]}"; do __fvmc_pd[$__fvm_k]=${__fvmw_o[__fvm_r]-} __fvm_r=$(( __fvm_r + 1 )); done
     __fvmw_i=0 __fvmw_ph=1
     fv.fm._jwork fv.fm._mvBw
 }
 
+# fv.fm._mvFold — 5.: before the first rm, no file touched yet: the folders of
+# the c items still to go (_ix) read again, all of them. One that is not what
+# it was before cp (another in its place, something added to it, taken out of
+# it): the item stays whole (_kp). Of the folder the items are in only a move of itself tells
+# (its ctime without its mtime): others work in it. rc 1 cancelled
+fv.fm._mvFold() {
+    local __fvm_k __fvmw_i=0 __fvm_n=${#__fvmc_dp[@]}
+    local -a __fvmw_x=(${__fvmc_dp[@]+"${__fvmc_dp[@]}"}) __fvmw_o=()
+    local -A __fvmw_bd=()
+    for __fvm_k in "${!__fvmc_pd[@]}"; do __fvm_k=${__fvm_k:1}; __fvmw_x+=("${__fvm_k%/}/."); done
+    fv.fm._cfStat __fvmw_x __fvmw_o || return 1
+    for __fvm_k in "${!__fvmc_pd[@]}"; do fv.fm._mvSame "${__fvmc_pd[$__fvm_k]}" "${__fvmw_o[__fvm_n]-}" || __fvmw_bd[$__fvm_k]=1; __fvm_n=$(( __fvm_n + 1 )); done
+    fv.fm._jwork fv.fm._mvFw || return 1
+    for __fvm_k in "${__fvm_ix[@]}"; do
+        __fvm_n=${__fvmc_mk[__fvm_k]}
+        fv.fm._mvDir "${__fvmc_it[__fvm_n]%/*}"
+        if [[ -n ${__fvmw_bd[i$__fvm_n]-}${__fvmw_bd[k$REPLY]-} ]]; then __fvmc_kp[__fvm_n]='it changed during the move' fmmv_am_x[__fvm_k]=error; fi
+    done
+}
+
+# fv.fm._mvSame OLD NEW — two lines of a source folder: rc 1 another folder, or
+# this one was moved (away and back)
+fv.fm._mvSame() {
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    if [ "$1" = "$2" ]; then return 0; fi
+    if [[ -z $1 || -z $2 ]] || ! [ "${1%"${1#* * }"}" = "${2%"${2#* * }"}" ]; then return 1; fi
+    ! [ "${1%%'|'*}" = "${2%%'|'*}" ]
+}
+
+# fv.fm._mvFw — fv.fm._mvFold's work (fv.fm._jwork's contract), 256 a call
+fv.fm._mvFw() {
+    local __fvm_q=0
+    for (( ; __fvmw_i < ${#__fvmc_dp[@]} && __fvm_q < 256; __fvmw_i++, __fvm_q++ )); do
+        if ! [ "${__fvmc_sd[k${__fvmc_dp[__fvmw_i]}]-}" = "${__fvmw_o[__fvmw_i]-}" ]; then __fvmw_bd[i${__fvmc_dk[__fvmw_i]}]=1; fi
+    done
+    (( __fvmw_i < ${#__fvmc_dp[@]} ))
+}
+
 # fv.fm._mvBw — fv.fm._mvBase's work (fv.fm._jwork's contract), 256 a call
 fv.fm._mvBw() {
-    local __fvm_q=0 __fvm_p __fvm_l __fvm_n
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local __fvm_q=0 __fvm_p __fvm_l __fvm_n __fvm_k
     __FV_FM_JR[wn]=$__fvmw_i __FV_FM_JR[wm]=${#fmmv_am_i[@]}
     for (( ; __fvmw_i < ${#fmmv_am_i[@]} && __fvm_q < 256; __fvmw_i++, __fvm_q++ )); do
         if (( __fvmw_ph )); then
             __fvm_p=${__fvmw_x[__fvmw_i]-} __fvm_l=${__fvmw_o[__fvmw_i]-}
-            if [[ -z $__fvm_l ]]; then continue; fi
+            __fvm_n=${fmmv_am_i[__fvmw_i]}
+            __fvm_k=${__fvmc_mk[__fvm_n]}
+            if [[ -z $__fvm_l ]]; then
+                __fvmc_kp[__fvm_k]='kfm cannot tell its files from others here'
+                if [ "${fmmv_am_k[__fvmw_i]}" = d ]; then __fvmc_kp[__fvm_k]='kfm cannot tell whether it holds a mount point'; fi
+                continue
+            fi
+            if [[ -z ${__fvmw_dv[__fvm_n]-} ]]; then __fvmw_dv[__fvm_n]=${__fvm_l%% *}; fi
+            if ! [ "${__fvmw_dv[__fvm_n]}" = "${__fvm_l%% *}" ]; then __fvmc_kp[__fvm_k]='it holds a mount point'; fi
+            if [ "${fmmv_am_k[__fvmw_i]}" = d ]; then __fvmc_sd[k$__fvm_p]=$__fvm_l __fvmc_dp+=("$__fvm_p") __fvmc_dk+=("$__fvm_k"); continue; fi
             __fvm_n=${__fvm_l%"${__fvm_l#* * }"}
             if [[ -n ${__fvmw_in[$__fvm_n]-} ]]; then
                 __fvm_l=${__fvm_l%%'|'*}'|'
@@ -8121,8 +8260,8 @@ fv.fm._mvBw() {
         fi
         __fvm_n=${fmmv_am_i[__fvmw_i]}
         __fvm_p=${fmmv_am_r[__fvm_n]}${fmmv_am_p[__fvmw_i]:+/${fmmv_am_p[__fvmw_i]}}
-        if ! [ "${fmmv_am_k[__fvmw_i]}" = d ]; then __fvmw_x[__fvmw_i]=$__fvm_p
-        elif ! [[ -w $__fvm_p && -x $__fvm_p ]]; then __fvmc_kp[__fvmc_mk[__fvm_n]]='a folder in it is not writable'; fi
+        __fvmw_x[__fvmw_i]=$__fvm_p
+        if [ "${fmmv_am_k[__fvmw_i]}" = d ] && ! [[ -w $__fvm_p && -x $__fvm_p ]]; then __fvmc_kp[__fvmc_mk[__fvm_n]]='a folder in it is not writable'; fi
     done
     (( __fvmw_i < ${#fmmv_am_i[@]} ))
 }
@@ -8133,7 +8272,7 @@ fv.fm._mvDel() {
     local __fvm_k __fvm_j __fvm_r=0 __fvm_w __fvm_g='' __FV_FM_VAC=-1 __fvmw_i=0 __fvmw_ph=0 __fvmw_g=0
     local -a __fvm_ix=() fmmv_b=() fmmv_p_i=() fmmv_p_p=() __fvmw_go=() __fvmw_gl=() __fvmw_dl=() \
         fmmv_bm_r=() fmmv_bm_x=() fmmv_bm_i=() fmmv_bm_p=() fmmv_bm_k=() fmmv_bm_z=()
-    local -A __fvmw_gr=()
+    local -A __fvmw_gr=() __fvmw_tp=()
     if (( $1 )); then __fvm_g=cancelled; elif ! fv.fm._cpHere; then __fvm_g='the target folder moved during the move'; fi
     for __fvm_j in ${__fvmc_mk[@]+"${!__fvmc_mk[@]}"}; do
         __fvm_k=${__fvmc_mk[__fvm_j]}
@@ -8143,6 +8282,7 @@ fv.fm._mvDel() {
         elif [[ -n ${__fvmc_sk[__fvm_k]-} ]]; then __fvm_w='something in it was skipped'
         elif [[ -n $__fvm_g ]]; then __fvm_w=$__fvm_g
         elif [[ -z $__fvm_w ]] && ! fv.fm._mvCpOk "${__fvmc_b[__fvm_k]}"; then __fvm_w='cp reported a problem with it, or with one copied along'; fi
+        __fvmw_tp[k${__fvmc_it[__fvm_k]}]=$__fvmc_d${__fvmc_nm[__fvm_k]}
         fmmv_b+=("$__fvmc_d${__fvmc_nm[__fvm_k]}") fmmv_p_i+=("$__fvm_j") fmmv_p_p+=(.)
         if [[ -n $__fvm_w ]]; then __fvmc_kp[__fvm_k]=$__fvm_w fmmv_am_x[__fvm_j]=error
         else __fvm_ix+=("$__fvm_j") __fvmc_kp[__fvm_k]='its copy could not be checked'; fi
@@ -8150,9 +8290,10 @@ fv.fm._mvDel() {
     if (( ${#__fvm_ix[@]} )); then
         __FV_FM_JR[say]='Deleting the source…'
         fv.fm.jobManifest fmmv_b fmmv_bm || __fvm_r=$?
+        if (( ! __fvm_r )); then fv.fm._mvFold || __fvm_r=1; fi
         if (( ! __fvm_r )); then fv.fm.mfCompare fmmv_am fmmv_bm fmmv_p || __fvm_r=$?; fi
         if (( ! __fvm_r )); then
-            for __fvm_j in "${__fvm_ix[@]}"; do if [[ -n ${__FV_FM_VR[__fvm_j]-} ]]; then fv.fm.mfWhy "$__fvm_j" || :; __fvmc_kp[__fvmc_mk[__fvm_j]]=$REPLY; fi; done
+            for __fvm_j in "${__fvm_ix[@]}"; do if [[ -n ${__FV_FM_VR[__fvm_j]-} && ${__fvmc_kp[__fvmc_mk[__fvm_j]]} == 'its copy'* ]]; then fv.fm.mfWhy "$__fvm_j" || :; __fvmc_kp[__fvmc_mk[__fvm_j]]=$REPLY; fi; done
             __fvmw_dl=(${__FV_FM_VD[@]+"${__FV_FM_VD[@]}"})
             { fv.fm._jwork fv.fm._mvDw && fv.fm._mvRmd; } || __fvm_r=1
             # (what the source folder holds now decides)
@@ -8160,15 +8301,16 @@ fv.fm._mvDel() {
                 if [[ -n ${__FV_FM_VR[__fvm_j]-} ]]; then continue; fi
                 __fvm_k=${__fvmc_mk[__fvm_j]} __fvm_w=''
                 if fv.fm._cfIs "${__fvmc_it[__fvm_k]}"; then
-                    __fvm_w='it, or a part of it, changed or came during the move, or could not be deleted'
-                    if (( __fvm_r )); then __fvm_w='cancelled; a part of it may be deleted'; fi
+                    __fvm_w='it changed during the move, or could not be deleted'
+                    if [[ -d ${__fvmc_it[__fvm_k]} && ! -L ${__fvmc_it[__fvm_k]} ]]; then __fvm_w='copied; a part of the source is left: it changed or came during the move, or could not be deleted'; fi
+                    if (( __fvm_r )); then __fvm_w='copied whole; the source may be deleted in part (cancelled)'; fi
                 fi
                 __fvmc_kp[__fvm_k]=$__fvm_w
             done
         fi
     fi
     for __fvm_k in ${__fvmc_ok[@]+"${__fvmc_ok[@]}"}; do
-        if [[ ${__fvmc_rt[__fvm_k]-} == c && -n ${__fvmc_kp[__fvm_k]-} ]]; then __fvmc_kp[__fvm_k]='copied;'" source kept: ${__fvmc_kp[__fvm_k]}"; fi
+        if [[ ${__fvmc_rt[__fvm_k]-} == c && -n ${__fvmc_kp[__fvm_k]-} && ${__fvmc_kp[__fvm_k]} != copied* ]]; then __fvmc_kp[__fvm_k]='copied;'" source kept: ${__fvmc_kp[__fvm_k]}"; fi
     done
     (( __fvm_r != 1 ))
 }
@@ -8191,7 +8333,7 @@ fv.fm._mvCpOk() {
 # files (VF) by folder, 256 a call, then a batch of `rm` a call
 fv.fm._mvDw() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
-    local __fvm_q=0 __fvm_g __fvm_p __fvm_z=0 __fvm_rt __fvm_rl __fvm_b=${#__FV_FM_JO[@]} IFS=' '
+    local __fvm_q=0 __fvm_g __fvm_p __fvm_o __fvm_z=0 __fvm_rt __fvm_rl __fvm_b=${#__FV_FM_JO[@]} IFS=' '
     local -a __fvm_a=()
     if (( ! __fvmw_ph )); then
         for (( ; __fvmw_i < ${#__FV_FM_VF[@]} && __fvm_q < 256; __fvmw_i++, __fvm_q++ )); do
@@ -8204,6 +8346,7 @@ fv.fm._mvDw() {
     fi
     if (( __fvmw_i >= ${#__fvmw_go[@]} )); then return 1; fi
     __fvm_g=${__fvmw_go[__fvmw_i]}
+    __fvm_o=${__fvm_g:1}
     if (( ! ${#__fvmw_gl[@]} )); then __fvmw_gl=(${__fvmw_gr[$__fvm_g]}) __fvmw_g=0; fi
     for (( ; __fvmw_g < ${#__fvmw_gl[@]} && ${#__fvm_a[@]} < __FV_FM_JMN; __fvmw_g++ )); do
         __fvm_p=./${__FV_FM_VF[__fvmw_gl[__fvmw_g]]##*/}
@@ -8215,7 +8358,12 @@ fv.fm._mvDw() {
     # (no file for the identities: nothing more is deleted)
     fv.fm._jsink || return 1
     __FV_FM_JCF[__fvm_b]=$REPLY
-    fv.fm._mvRoot "${__fvm_g:1}"
+    # (where the copies of what is in this folder are)
+    __fvm_p=${__fvm_g:1} __fvm_g=''
+    while [[ -z ${__fvmw_tp[k$__fvm_p]-} && $__fvm_p == */* ]]; do __fvm_g=/${__fvm_p##*/}$__fvm_g __fvm_p=${__fvm_p%/*}; done
+    __fvm_p=${__fvmw_tp[k$__fvm_p]-}
+    __FV_FM_JCR[__fvm_b]=${__fvm_p:+$__fvm_p$__fvm_g}
+    fv.fm._mvRoot "$__fvm_o"
     fv.fm._jadd 0 0 rm -f -- "${__fvm_a[@]}"
     __FV_FM_JCS[__fvm_b]=$__fvm_rt __FV_FM_JCU[__fvm_b]=$__fvm_rl
 }

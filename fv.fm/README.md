@@ -672,9 +672,15 @@ the error box (`Moved N of TOTAL; F failed`) are the copy's.
   mounts, two btrfs subvolumes); on the Windows runtimes it has to. No data
   is read. `mv -n` for what is new, `mv -f` for an answered overwrite after the same last look as
   a copy's; with `--no-copy` where `mv` has it (GNU 9.2), so that it never
-  turns into a copy.
-* **Copied, compared, deleted**: any other device, anything not known, and every
-  folder on an overlayfs.
+  turns into a copy. A folder takes what is mounted in it along.
+  With a new name `mv` gets the flag that makes that name a name, not a folder to go into: `-T`, or
+  the BSDs' `-h`, whichever a try once a session finds to replace a link to a folder itself.
+  A folder that comes under the new name right before an `mv` that has only `-h` or neither
+  takes the item in: what has the new name is compared with what was moved, and the list says where it is.
+* **Copied, compared, deleted**: any other device, anything not known, every
+  folder on an overlayfs, a folder to be merged with a mount point in it, and an item whose new
+  name is a link where `mv` has no such flag (a copy replaces the link itself).
+  A link that appears there only after this choice: nothing is run, the item is listed.
 * **Another spelling** of the same entry's name, where the folder folds case
   (`readme` to `README`; `prog.exe` to `prog` on the Windows runtimes): two renames,
   through `.kfm-ren-…` in the same folder. The folder's real entries tell it: two
@@ -688,14 +694,18 @@ the source's folders that are empty after it are removed (`rmdir`, never
 placed, nothing in it was skipped, refused, late or missing, `cp` reported no problem
 with it or with an item copied in the same batch, nothing was cancelled, no mount point is in it,
 each of its folders is writable, and the copy, read again where it was placed, holds every
-entry of the source with the same kind and size. Else the whole source stays and the item is
+entry of the source with the same kind and size: kind and size only, no contents are
+compared. That the source is the one `cp` read is what its identity says: the device, inode, size and
+times of every file and folder, noted before `cp`. Those of all the folders are read again before the
+first `rm`: one that is another, was put away and back, or had something added, replaced or
+taken out keeps the whole source of its item (`it changed during the move`). Else the whole source stays and the item is
 listed: `copied; source kept: WHY`, or `copied without 2 entries: …; source
-kept`. What is deleted is only what was in the source before `cp` and is still the
-same file: its device, inode, size and times, noted before `cp`, are read again
+kept`. What is deleted is only what was in the source before `cp`, is still the
+same file and still has its copy in T: that is read again
 in the very process that then runs `rm -f -- ./NAME…`, in the real folder the file is in (every
 step up from it compared, no link on the way). Then `rmdir`, the
-deepest first. Never `rm -r`. A file written, replaced or added meanwhile stays, with
-the folders above it: `source kept: it, or a part of it, changed or came during the move, …`.
+deepest first. Never `rm -r`. A file written in its place, or anything that came after the look at the
+folders, stays with the folders above it: `copied; a part of the source is left: …`.
 
 **Refused**, besides what a copy refuses: `/`, a drive's or a share's
 root, the jail; an item whose folder is not writable or cannot be held open; a merge into the
@@ -706,8 +716,8 @@ a T that cannot be held open.
 which: a renamed item is moved or not (`moved in part (cancelled)` for a merge); a
 copied one before the finish left T and the source as they were; in the finish
 the source stays (`copied; source kept: cancelled`); while the source is being deleted T has
-all of it (`cancelled; a part of it may be deleted`). A **Retry** makes every check and asks every question
-again. A panel whose folder was moved shows the nearest folder that is still there.
+all of it (`copied whole; the source may be deleted in part (cancelled)`). A **Retry** makes every check and asks every question
+again; source folders it does not need are let go, so that more than 64 go in turns. A panel whose folder was moved shows the nearest folder that is still there.
 
 Known limits. Copied to another file system: hard links become separate
 files, ACLs and extended attributes are as `cp -p` leaves them, and an owner or a mode T
@@ -715,13 +725,19 @@ cannot keep may make `cp` report a problem: the source is kept then. A relative
 link is moved as it is and may then name nothing, on any file system. A moment is left
 between the last look at a file's identity and `rm`: a write in it is lost (`T` has
 what the file was before). Where the tools tell times in whole seconds a file written in that second with its
-size unchanged is not noticed. Except on Linux, where a held fd names it, the source folder of a rename is
+size unchanged is not noticed. A file with two names among what is moved: its ctime is left out (each name deleted
+changes it), so one written in its place with its size and mtime kept is not noticed. Of the folder the
+items are in, only being put away and back tells (its ctime without its mtime): others may
+work in it, and a folder put into another one and back may look like that; folders further up are not looked at.
+Except on Linux, where a held fd names it, the source folder of a rename is
 named by its physical path: one replaced in the moment between the check and `mv` is not
-noticed. Whether a folder holds a mount point is asked of the scan's device numbers and, on Linux, of the
-mount table (a bind mount of the same device is seen only there); where neither tells, the source
-of a copied folder is kept. An `mv` without `--no-copy` that finds two
-file systems after all copies; cut short, the item is listed `perhaps cut
-short: …`, its source is whole. kfm killed in between can leave an empty `.kfm-mv-…` file in the
+noticed. Whether a folder holds a mount point is asked of every entry's device number and, on Linux, of the
+mount table (a bind mount of the same device is seen only there); where no tool tells them, the source
+of a copied folder is kept. Where `find` has no `-printf` (macOS) and more than 64 items go at once, that is not
+asked before the choice, and a folder to be merged is copied, compared and deleted. An `mv` without `--no-copy` that finds two
+file systems after all copies, then deletes its source; cut short, the item is listed `perhaps cut
+short: …`: a part of it may be in its folder only, another in the target only, so delete neither
+before you looked into both. kfm killed in between can leave an empty `.kfm-mv-…` file in the
 source folder, or a renamed entry under its `.kfm-ren-…` name.
 
 | Call | What | Status |

@@ -16,6 +16,39 @@ export TMPDIR=$TMP/tmpd
 R=$TMP/r
 WIN=0
 if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then WIN=1; fi
+# FM_MAC=1 in the environment (Linux): the tools as macOS has them, so that a CI runner
+# is not the first to see it: a find without -printf, a stat that knows only -f FORMAT, an
+# mv without -T and --no-copy (-h: a link at the new name replaced itself), no mount
+# table, no fd that tells a folder (026's kfm part left out: FM_NOUI)
+if [[ -n ${FM_MAC-} && $OSTYPE == linux* ]]; then
+    mkdir -p -- "$TMP/mac"
+    for f in find stat mv; do
+        fmt__which "$f" "$TMP/mac" || exit 1
+        { printf '#!%s\nREAL=%q\n' "$BASH" "$REPLY"; case $f in
+        find) printf '%s\n' 'for a; do if [[ $a == -printf ]]; then echo "find: -printf: unknown primary or operator" >&2; exit 1; fi; done; exec "$REAL" "$@"' ;;
+        stat) cat <<'EOS'
+case "${1-} ${2-}" in
+    '-f %d') f=%d ;; '-f %z') f=%s ;;
+    '-f %d %i %z %Fm %p|%Fc') f='%d %i %s %.9Y %f|%.9Z' ;;
+    *) echo 'usage: stat [-FLnq] [-f format | -l | -r | -s | -x] [-t timefmt] [file ...]' >&2; exit 1 ;;
+esac
+exec "$REAL" -c "$f" "${@:3}"
+EOS
+            ;;
+        mv) cat <<'EOS'
+a=() h=0
+while [[ ${1-} == -?* && $1 != -- ]]; do case $1 in -h) h=1 ;; -n | -f | -i | -v) a+=("$1") ;; *) echo "mv: illegal option -- ${1#-}" >&2; exit 64 ;; esac; shift; done
+if (( h )) && [[ -L ${!#} ]]; then a+=(-T); fi
+exec "$REAL" "${a[@]}" "$@"
+EOS
+            ;;
+        esac; } > "$TMP/mac/$f"
+        chmod +x "$TMP/mac/$f"
+    done
+    PATH=$TMP/mac:$PATH OSTYPE=darwin23 FM_NOUI=1
+    hash -r
+    __FV_FM_JPF='' __FV_FM_JPV='' __FV_FM_JIF='' __FV_FM_JSF='' __FV_FM_JSD='' __FV_FM_JFD=0 __FV_FM_JSB='' __FV_FM_MNI=/nonexistent __FV_FM_FDP=/nonexistent
+fi
 
 ok() { kt_test_start "$1"; if eval "$2"; then kt_test_pass ok; else kt_test_fail "${3:-$2} [rc $RC EP ${EP[*]-} EM ${EM[*]-} ET ${ET[*]-} CPN ${CPN[*]-}]"; fi; }
 skip() { kt_test_start "$1"; kt_test_pass "SKIP: ENV $2"; }
@@ -50,7 +83,7 @@ if (( WIN && ! LNK )); then
 fi
 # (do links' targets come NUL-ended from find? no second pass for links elsewhere: macOS, FreeBSD)
 NUL_=0; if [[ $(find -P "$TMP/lp" -maxdepth 0 -printf '%l\0' 2>/dev/null | tr '\0' x) == *x ]]; then NUL_=1; fi
-FDTELLS=0; exec 9<"$TMP/cwd"; if [[ /dev/fd/9 -ef $TMP/cwd ]]; then FDTELLS=1; fi; exec 9<&-
+FDTELLS=0; exec 9<"$TMP/cwd"; if [[ $__FV_FM_FDP/9 -ef $TMP/cwd ]]; then FDTELLS=1; fi; exec 9<&-
 # (does the OS keep a mode, and refuse one without the right? not root's, not every mount's)
 MODES=0; mkdir "$TMP/mp"; chmod 0555 "$TMP/mp"; if [[ ! -w $TMP/mp ]]; then MODES=1; fi; chmod 0755 "$TMP/mp"
 NOREAD_=0; : > "$TMP/nr"; chmod 0000 "$TMP/nr"; if [[ ! -r $TMP/nr ]]; then NOREAD_=1; fi
@@ -170,6 +203,7 @@ EOF
 printf '@@\0' >> "$FB/mv.log"; printf '%s\0' "$@" >> "$FB/mv.log"
 if [[ -f $FB/mvmode ]]; then IFS= read -r a1 < "$FB/mvmode"; printf theirs > "$a1"; rm -f -- "$FB/mvmode"; fi
 if [[ -f $FB/mvonce ]]; then rm -f -- "$FB/mvonce"; printf 'mv: cannot move: Permission denied\n' >&2; exit 1; fi
+if [[ -f $FB/mvpre ]]; then c=$(< "$FB/mvpre"); rm -f -- "$FB/mvpre"; eval "$c"; fi
 # (as Linux and the BSDs: a folder its owner cannot write is not moved to another, nothing is moved out of one)
 if [[ -f $FB/mvro ]]; then for a; do if [[ $a == */?* && -e $a && ! -w ${a%/*} ]]; then printf "mv: cannot move '%s': Permission denied\n" "$a" >&2; exit 1; fi; if [[ $a == */?* && -d $a && ! -w $a ]]; then printf "mv: cannot move '%s': Permission denied\n" "$a" >&2; exit 1; fi; done; fi
 if [[ -f $FB/mvover ]]; then shift; exec "$REAL" -f "$@"; fi
@@ -267,15 +301,31 @@ all() { IT=(); fmt__gl; local f; for f in "$S"/*; do IT+=("$f"); done; fmt__gl_o
 # safe [CONTENT…]: every file content s had before is still in s or t, whole, and
 # every one t had, but those named; em PATH TEXT…: listed with each TEXT;
 # asks ANSWER…: mov, the questions answered (their texts in ASK); gone NAME…:
-# s has none of them. XDEV 1: every item by the copy; RTS the routes fv.fm._mvRoute gave
+# s has none of them. XDEV 1: every item by the copy; RTS the routes fv.fm._mvRoute gave.
+# On Linux TMP/fst/fs is what `stat -f -c %t` says of any folder, first an ext4's:
+# the unit copies a folder on an overlay (a container's), though one made there renames
 fmc_mv() {
 ENG=fv.fm.moveItems NOSB=1 XDEV='' RTS=() SNS=() SNT=()
+if [[ $OSTYPE == linux* ]]; then
+    mkdir -p "$TMP/fst"; printf 'ef53\n' > "$TMP/fst/fs"
+    fmt__which stat "$TMP/fst" || exit 1
+    printf '#!%s\nif [[ "$1 $2 $3" == "-f -c %%t" ]]; then exec cat %q; fi\nexec %q "$@"\n' "$BASH" "$TMP/fst/fs" "$REPLY" > "$TMP/fst/stat"
+    chmod +x "$TMP/fst/stat"
+    PATH0=$TMP/fst:$PATH0 PATH=$TMP/fst:$PATH; hash -r
+fi
 eval "t_rt_$(declare -f fv.fm._mvRoute)"
+eval "t_xs_$(declare -f fv.fm._cfStat)"
 fv.fm._mvRoute() {
-    local r=0 k
+    local r=0 XR=$XDEV
     t_rt_fv.fm._mvRoute "$@" || r=$?
     RTS=(${__fvmc_rt[@]+"${__fvmc_rt[@]}"})
-    if [[ -n $XDEV ]]; then for k in ${__fvmc_ok[@]+"${__fvmc_ok[@]}"}; do if [[ ${__fvmc_rt[k]} == s ]]; then __fvmc_rt[k]=c; fi; done; fi
+    return "$r"
+}
+# (XDEV: the first path fv.fm._mvRoute asks about, T, is on a device of its own)
+fv.fm._cfStat() {
+    local r=0 xq
+    t_xs_fv.fm._cfStat "$@" || r=$?
+    if [[ -n ${XR-} ]]; then XR='' xq="$2[0]"; if [[ -n ${!xq-} ]]; then printf -v "$xq" '9%s' "${!xq}"; fi; fi
     return "$r"
 }
 fxt() {

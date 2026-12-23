@@ -9,9 +9,10 @@
 #     they were, the source gone; every rm is `rm -f -- ./NAME…`, never -r;
 #   * the item's whole source kept and listed: a cut copy, a cp that reported a
 #     problem, a skip, a late conflict, a placed copy that is damaged, a folder that is not
-#     writable, a mount point, T moved, a cancel; the lost statuses;
-#   * what was written, replaced or came during the move stays, with its folders;
-#     a folder swapped for a link: nothing below that link goes;
+#     writable, a mount point, T moved, a cancel; the lost statuses; a folder in it
+#     that is not the one of before cp, or was put away and back;
+#   * what was written, replaced or came after that look stays, with its folders;
+#     a folder swapped for a link: nothing below that link goes; a file whose copy went;
 #   * a cancel in cp (all as it was), in the finish, in rm; a Retry;
 #   * once with a real second device, where one is found.
 
@@ -65,8 +66,9 @@ eval "t_md_$(declare -f fv.fm._mvDel)"
 fv.fm._mvDel() { if [[ -n $BDEL ]]; then eval "$BDEL"; BDEL=''; fi; t_md_fv.fm._mvDel "$@"; }
 eval "t_mw_$(declare -f fv.fm._mvDw)"
 fv.fm._mvDw() { if [[ -n $BDW ]]; then eval "$BDW"; BDW=''; fi; t_mw_fv.fm._mvDw "$@"; }
-# kept PATH WHY — listed as copied, its source kept, WHY in it
-kept() { em "$1" "source kept" "$2"; }
+# kept PATH WHY — listed as copied, its source kept, WHY in it; left PATH: a part of it only
+kept() { em "$1" "copied; source kept: " "$2"; }
+left() { em "$1" "copied; a part of the source is left: "; }
 # d2rm — the test's folder on the second device (D2) removed
 D2=''
 d2rm() { if [[ $D2 == */kfm-test-?????? ]]; then rm -rf -- "$D2"; fi; D2=''; }
@@ -81,7 +83,7 @@ fmt_touch 200102030405.06 "$S/a" "$S/d/x" "$S/d/s"
 fmt_manifest "$S" SB; cp -p -- "$S/a" "$TMP/ref"
 all; mov; rms; r=$?
 ok "files, folders, links, odd names: in T as they were, mtimes too; the source gone" \
-    '[[ $RC == 0 && ${#EP[@]} == 0 && ${EE[0]} == "Moved ${#IT[@]}" && ${RTS[*]} == *s* ]] && same && fmt__ls "$S" && [[ ${#FMT__HAVE[@]} == 0 ]] && mt "$T/a" "$TMP/ref" && mt "$T/d/s" "$TMP/ref" && safe' "$WHY $FMT_DIFF"
+    '[[ $RC == 0 && ${#EP[@]} == 0 && ${EE[0]} == "Moved ${#IT[@]}" && ${RTS[*]} != *s* ]] && same && fmt__ls "$S" && [[ ${#FMT__HAVE[@]} == 0 ]] && mt "$T/a" "$TMP/ref" && mt "$T/d/s" "$TMP/ref" && safe' "$WHY $FMT_DIFF"
 ok "… every rm is rm -f -- ./NAME…, a batch a folder" '[[ $r == 0 && $RMN -ge 3 && $RMF -ge 6 ]]' "$r $RMN $RMF"
 fx f:a=A f:d/x=DX; IT=("$S/a"); mov '' new; IT=("$S/d"); mov '' nd
 ok "one item to a new name" '[[ ${#EP[@]} == 0 ]] && tis new nd && cont "$T/new" A && cont "$T/nd/x" DX && gone a d && safe' "$WHY"
@@ -122,36 +124,57 @@ else skip "a folder in it that is not writable" "no modes here"; fi
 fx f:d/x=X f:a=A; all
 eval "t_sc_$(declare -f fv.fm.jobScan)"
 JXS=1; fv.fm.jobScan() { local r=0; t_sc_fv.fm.jobScan "$@" || r=$?; __FV_FM_JX[1]=$JXS; return "$r"; }
-mov; r1=${EM[0]-}; cont "$S/d/x" X || r1=GONE; IT=("$S/none" "$S/d"); printf Y > "$S/none"; JXS=''; mov all
+mov; r1=${EM[0]-}; cont "$S/d/x" X || r1=GONE; IT=("$S/none" "$S/d"); printf Y > "$S/none"; JXS=''; MNI0=$__FV_FM_MNI; __FV_FM_MNI=/nonexistent; mov all; __FV_FM_MNI=$MNI0
 unset -f fv.fm.jobScan; eval "$(declare -f t_sc_fv.fm.jobScan | sed '1s/t_sc_//')"
-ok "a mount point in it, or not known whether (Linux: the mount table tells): copied, the source kept" \
-    '[[ $r1 == "copied; source kept: it holds a mount point" ]] && gone a none && if [[ $OSTYPE == linux* ]]; then [[ ${#EP[@]} == 0 ]] && gone d; else [[ ${#EP[@]} == 1 ]] && kept "$S/d" "cannot tell" && cont "$S/d/x" X; fi && safe' "$WHY $r1"
-fx f:d/x=X f:a=A; all
+ok "a mount point in it: copied, the source kept; the scan does not know (macOS), no mount table: every entry's device tells, moved" \
+    '[[ $r1 == "copied; source kept: it holds a mount point" && ${#EP[@]} == 0 ]] && gone a none d && safe' "$WHY $r1"
 eval "t_cs_$(declare -f fv.fm._cfStat)"
-fv.fm._cfStat() { local r=0 i; t_cs_fv.fm._cfStat "$@" || r=$?; local -n t_x=$1 t_o=$2; for i in "${!t_x[@]}"; do if [[ ${t_x[i]} == "$S/d" ]]; then t_o[i]="77${t_o[i]}"; fi; done; return "$r"; }
-mov; r1=${RTS[*]}
+fv.fm._cfStat() { local r=0 i; t_cs_fv.fm._cfStat "$@" || r=$?; local -n t_x=$1 t_o=$2; for i in "${!t_x[@]}"; do if [[ ${t_x[i]} == "$ODEV" ]]; then t_o[i]="77${t_o[i]}"; fi; done; return "$r"; }
+fx f:d/x=X f:d/m/y=Y f:a=A; all; ODEV=$S/d/m; mov; r2=${EM[0]-}; gone a && cont "$S/d/x" X && cont "$S/d/m/y" Y || r2=GONE
+fx f:d/x=X f:a=A; all; ODEV=$S/d; mov
 unset -f fv.fm._cfStat; eval "$(declare -f t_cs_fv.fm._cfStat | sed '1s/t_cs_//')"
-ok "an item of another device than its folder: a mount point itself" '[[ $r1 == "s c" && ${#EP[@]} == 1 ]] && kept "$S/d" "it is a mount point" && cont "$S/d/x" X && gone a && safe' "$WHY $r1"
+ok "a folder in it of another device: a mount point there, that very text" '[[ $r2 == "copied; source kept: it holds a mount point" ]]' "$r2"
+ok "an item of another device than its folder: a mount point itself" '[[ ${#EP[@]} == 1 ]] && kept "$S/d" "it is a mount point" && cont "$S/d/x" X && gone a && safe' "$WHY"
 
 kt_test_section "027: what changes meanwhile"
+# (a folder that is renamed: does its ctime tell?)
+mkdir -p "$TMP/ct/d"; q=("$TMP/ct/d"); o1=() o2=()
+fv.fm.jobNew x; fv.fm.jobStage "$J"; fv.fm._cfStat q o1; mv -- "$TMP/ct/d" "$TMP/ct/e"; mv -- "$TMP/ct/e" "$TMP/ct/d"; fv.fm._cfStat q o2; fv.fm.jobEnd
+if [[ -n ${o1[0]-} && ${o1[0]} != "${o2[0]-}" ]]; then
+    eval "t_mb_$(declare -f fv.fm._mvBase)"; r1=''
+    fv.fm._mvBase() { t_mb_fv.fm._mvBase "$@" || return; mv -- "$SW" "$SW-real"; mkdir -p "$S/p/d"; printf BB > "$S/p/d/x"; }
+    for SW in "$S/p/d" "$S/p"; do
+        fx f:p/d/x=AA f:e=E; IT=("$S/p/d"); BHERE='rm -rf -- "$SW"; mv -- "$SW-real" "$SW"'; mov
+        if [[ ${#EP[@]} == 1 ]] && kept "$S/p/d" "it changed during the move" && cont "$S/p/d/x" AA && cont "$T/d/x" BB && safe; then r1+=1; else r1+="[$WHY]"; fi
+    done
+    unset -f fv.fm._mvBase; eval "$(declare -f t_mb_fv.fm._mvBase | sed '1s/t_mb_//')"
+    ok "the folder, or the one it is in, replaced by another during cp and put back: T has the other's files, nothing deleted" '[[ $r1 == 11 ]]' "$r1"
+else skip "a folder replaced during cp and put back" "a renamed folder keeps its ctime here"; fi
 # (does the identity tell a file written in its place, its mtime put back? not where times are whole seconds)
 printf one > "$TMP/id"; cp -p -- "$TMP/id" "$TMP/id0"; q=("$TMP/id"); o1=() o2=()
 fv.fm._delRx; fv.fm.jobNew x; fv.fm.jobStage "$J"; fv.fm._cfStat q o1; printf two > "$TMP/id"; touch -r "$TMP/id0" -- "$TMP/id"; fv.fm._cfStat q o2; fv.fm.jobEnd
 if [[ -z ${o1[0]-} ]]; then ok "the identity lines" false; fi
-fx f:d/w=one f:d/r=rrr f:d/k=K f:d/s/z=Z f:e/k=EK f:f=F; all; cp -p -- "$S/d/w" "$TMP/w0"
+fx f:g/w=one f:g/k=GK f:d/r=rrr f:d/k=K f:d/s/z=Z f:e/k=EK f:f=F; all; cp -p -- "$S/g/w" "$TMP/w0"
 BHERE='printf late > "$S/d/s/new"; printf RRR > "$S/d/r1"; touch -r "$S/d/r" -- "$S/d/r1"; mv -f -- "$S/d/r1" "$S/d/r"; printf longer > "$S/f"'
-if [[ ${o1[0]-} != "${o2[0]-}" ]]; then BHERE+='; printf two > "$S/d/w"; touch -r "$TMP/w0" -- "$S/d/w"'; w=two; else w=one; rm -f -- "$S/d/w"; printf one > "$S/d/w"; fi
+if [[ ${o1[0]-} != "${o2[0]-}" ]]; then BHERE+='; printf two > "$S/g/w"; touch -r "$TMP/w0" -- "$S/g/w"'; w=two NEP=3; else w=one NEP=2; fi
 mov
-ok "written in its place (its mtime put back), replaced by one of the same size, new, grown: these stay and are listed, the rest goes" \
-    '[[ ${#EP[@]} == 2 ]] && kept "$S/d" "changed" && kept "$S/f" "" && { [[ $w == one ]] || cont "$S/d/w" two; } && cont "$S/d/r" RRR && cont "$S/d/s/new" late && cont "$S/f" longer && gone d/k d/s/z e && cont "$T/d/r" rrr && cont "$T/d/w" one && safe' "$WHY w $w"
+ok "a file in it replaced by one of the same size, a new one: its whole source stays; one written in its place (its mtime put back), one grown: these stay; the rest goes" \
+    '[[ ${#EP[@]} == $NEP ]] && kept "$S/d" "it changed during the move" && kept "$S/f" "" && { if [[ $w == one ]]; then gone g; else left "$S/g" && cont "$S/g/w" two && gone g/k; fi; } && cont "$S/d/r" RRR && cont "$S/d/s/new" late && cont "$S/d/k" K && cont "$S/d/s/z" Z && cont "$S/f" longer && gone e && cont "$T/d/r" rrr && cont "$T/g/w" one && safe' "$WHY w $w"
 if [[ $w == one ]]; then skip "… written in its place" "file times are whole seconds here"; fi
 fx f:d/a=A f:d/b=B f:d/s/n=N f:g=G; all
 BDW='rm -f -- "$S/d/a"; printf X > "$S/d/a"; printf new > "$S/d/s/late"; printf GG > "$S/g"'; mov
-ok "… the same after the compare, right before rm" '[[ ${#EP[@]} == 2 ]] && cont "$S/d/a" X && cont "$S/d/s/late" new && cont "$S/g" GG && gone d/b d/s/n && cont "$T/d/a" A && cont "$T/g" G && safe' "$WHY"
+ok "… the same after the compare, right before rm: by file" '[[ ${#EP[@]} == 2 ]] && left "$S/d" && cont "$S/d/a" X && cont "$S/d/s/late" new && cont "$S/g" GG && gone d/b d/s/n && cont "$T/d/a" A && cont "$T/g" G && safe' "$WHY"
+fx f:d/x=X f:d/s/y=Y f:a=A f:b=B; all; BDW='rm -f -- "$T/d/s/y" "$T/a"'; mov
+ok "a copy that went after the compare: the file it was of stays" '[[ ${#EP[@]} == 2 ]] && left "$S/d" && kept "$S/a" "" && cont "$S/d/s/y" Y && cont "$S/a" A && gone b d/x && safe' "$WHY"
+eval "t_rd_$(declare -f fv.fm._jmsrd)"
+fv.fm._jmsrd() { local -n t_ia=$1; if [[ ${t_ia[0]} == rm && $PWD == */s/d ]] && mv -- "$S/d" "$J/kept" 2>/dev/null; then : > "$J/away"; fi; t_rd_fv.fm._jmsrd "$@"; }
+fx f:d/x=X; all; mov; unset -f fv.fm._jmsrd; eval "$(declare -f t_rd_fv.fm._jmsrd | sed '1s/t_rd_//')"
+if [[ -e $J/away ]]; then ok "the folder moved away once rm's process is in it: nothing deleted there" 'cont "$J/kept/x" X && cont "$T/d/x" X && clean' "$WHY"
+else skip "a folder moved away under rm" "the OS refused to rename it"; fi
 if (( LNK )); then
     oth() { mkdir -p "$J/other/s"; printf N > "$J/other/n"; printf N > "$J/other/s/n"; printf O > "$J/other/keep"; fmt_manifest "$J/other" OB; }
     fx f:d/s/n=N f:d/b=B; oth; all; relnkc "$J/other" "$S/d/s"; BDW="mv -- \"\$S/d/s\" \"\$J/kept\"; $REPLY"; mov
-    ok "a folder in it swapped for a link to one with the same names: nothing below the link goes" '[[ ${#EP[@]} == 1 ]] && kept "$S/d" "" && fmt_tree_diff "$J/other" OB && cont "$J/kept/n" N && [[ -L $S/d/s ]] && gone d/b && safe' "$WHY $FMT_DIFF"
+    ok "a folder in it swapped for a link to one with the same names: nothing below the link goes" '[[ ${#EP[@]} == 1 ]] && left "$S/d" && fmt_tree_diff "$J/other" OB && cont "$J/kept/n" N && [[ -L $S/d/s ]] && gone d/b && safe' "$WHY $FMT_DIFF"
     fx f:p/s/n=N f:p/n=N; oth; IT=("$S/p/s" "$S/p/n"); relnkc "$J/other" "$S/p"; BDW="mv -- \"\$S/p\" \"\$J/kept\"; $REPLY"; mov
     ok "… the folder the items are in" '[[ ${#EP[@]} == 2 ]] && fmt_tree_diff "$J/other" OB && cont "$J/kept/s/n" N && cont "$J/kept/n" N && safe' "$WHY $FMT_DIFF"
     # (its identity does not tell, nor does the folder two steps up)
@@ -174,7 +197,7 @@ fx f:a=A f:b=B f:c=C; all; hold mv 2; mov; TICK=''; fboff
 ok "… in the finish: two placed, no source deleted, each listed as it is" '[[ $RC == 3 && ${#EP[@]} == 3 ]] && kept "$S/a" cancelled && kept "$S/b" cancelled && em "$S/c" "not moved (cancelled)" && tis a b && wass && safe' "$WHY"
 fx f:d/a=A f:d/b=B f:d/c=C f:e=E; all; printf '2\n' > "$TMP/rmw/hold"; TICK='if [[ -e $TMP/rmw/held ]]; then fv.fm._jcancel; fi'; mov; TICK=''; rm -f -- "$TMP/rmw/hold" "$TMP/rmw/held"
 fmt__ls "$S/d"
-ok "… in rm: every file whole in T, the source in part, listed so" '[[ $RC == 3 && ${#EP[@]} == 2 && ${#FMT__HAVE[@]} == 1 ]] && kept "$S/d" "a part of it may be deleted" && same && safe' "$WHY ${#FMT__HAVE[@]}"
+ok "… in rm: every file whole in T, the source in part, listed so" '[[ $RC == 3 && ${#EP[@]} == 2 && ${#FMT__HAVE[@]} == 1 ]] && em "$S/d" "copied whole; the source may be deleted in part (cancelled)" && same && safe' "$WHY ${#FMT__HAVE[@]}"
 fx f:d/trunc=0123456789 f:d/k=K; all; fbon half; EERETRY='fboff; UIF=1 ASK=() ANS=(1)'; mov; fboff; UIF=''
 ok "a Retry after a kept source: asked about the copies there, then moved whole" '[[ ${#EP1[@]} == 1 && ${#ASK[@]} -ge 1 && ${#EP[@]} == 0 ]] && same && gone d && safe' "$WHY ${#ASK[@]} ${EM1[*]-}"
 fx f:d/x=X f:d/y=Y; all; EERETRY='NEW=1'; BDEL='printf cut > "$T/d/x"'; mov skip
