@@ -7,8 +7,8 @@
 > navigation, stage 8, the quick search, stage 9, selection, stage 11,
 > the command line, stage 12, F3 / F4 / Shift+F4, stage 14, F7 and the
 > questions of F8, stage 17, delete, stage 18, copy,
-> and stage 19, its conflicts); nothing here moves yet (F5 copies, overwrites
-> and merges when told so, F7 makes folders, F8 deletes).
+> stage 19, its conflicts, and stage 20, move and rename): F5 copies and F6
+> moves, both overwrite and merge when told so, F7 makes folders, F8 deletes.
 
 ```bash
 bin/kfm                 # both panels on the current folder
@@ -59,12 +59,14 @@ fm                      # the same through examples/kfm.bash: your shell then
 | the wheel | scrolls the page, not the focus |
 | F3 / F4 / Shift+F4 | view / edit / new file: see "View and edit (stage 12)" below |
 | F5, a click on `5Copy` | copy the marked entries or the focused one, asking where: see "Copy: F5 (stage 18)" and "Conflicts" below |
+| F6, a click on `6RenMov` | move the marked entries or the focused one, asking where: see "Move and rename (stage 20)" below |
+| Shift+F6 | rename the focused entry (the marks do not count): the same section |
 | F7, a click on `7Mkdir` | make a folder: see "Mkdir and the delete questions (stage 14)" below |
 | F8, a click on `8Delete` | delete the marked entries or the focused one, after asking: see "Mkdir and the delete questions (stage 14)" and "Delete: F8 (stage 17)" below |
 | F10, Alt+X, a click on `10Quit` | quit (status 0) |
 | Ctrl+C | a key (FM-D14): it empties the command line and stops a folder read in progress; it never quits |
 | Ctrl+O | the main screen (what the shell printed before kfm and the commands' output) until any key, which is taken (the mouse off and the cursor shown meanwhile; a paste is kept for kfm); then kfm again, repainted, nothing else changed (fv.app's `showMainScreen`: escape sequences, no process). A quick search ends first |
-| F1, F2, F6, F9 | nothing yet |
+| F1, F2, F9 | nothing yet |
 
 ### Navigation (stage 7)
 
@@ -650,6 +652,83 @@ mark though it is complete by then.
 | `fv.fm.copyItems ITEMS T [NAME [REF [POLICY]]]` | the engine (what F5 calls): ITEMS the array of absolute paths (one given twice is one), T the target folder (absolute), NAME a new name for one item, REF `/dev/fd/N` of T held by the caller (a Retry's), POLICY what a conflict means: `''` ask (nobody to ask: listed), `all` overwrite, `skip`, `older` overwrite where the source is newer, `each` ask for each; for this run only: its Retry asks, but after `skip`. `errNew` first, `errEnd Copied TOTAL` at the end; `__FV_FM_CPN` the notes the message box shows | 0 ran (failures in the list), 1 nothing copied (T refused or not writable, cancelled before cp; all listed), 2 a bad call (no items, an item inside another, two with a NAME, a NAME with `/`, `.` or `..`, another POLICY, a job open), 3 cancelled while copying |
 | `fv.fm._cpRetry T REF NAME POLICY (PATH KIND WHY)… LIST` | the Retry hook (`errRetry`), POLICY `''` or `skip`: KIND `''` copied again, `x` listed again with WHY, never run; a path it does not know refused | 0 (its list the whole truth), 1 a bad call |
 
+### Move and rename: F6, Shift+F6 (stage 20)
+
+Design: [fm PLAN §6.2 S7, §6.4, §6.5](../docs/dev/fm/PLAN.md). F6 moves the
+marked entries, else the focused one; the box (`Move 3 files to:`), its line
+and its history are F5's, and one item may get a new name there. Shift+F6
+renames the focused entry, whatever is marked: `Rename NAME to:` with its name
+in the line; the focus goes to the new name. A `/` in that line, `.`, `..`, or the
+name of a folder that is there: a message, nothing done; the name unchanged:
+nothing. A name another file has: the question of "Conflicts". `..` is neither moved
+nor renamed. The checks, the question, the messages, Cancel, Retry and
+the error box (`Moved N of TOTAL; F failed`) are the copy's.
+
+**How an item goes** is decided per item, by one function (`fv.fm._mvRoute`):
+
+* **Renamed**: the source folder and T are on one device, and a file of
+  kfm's own (`.kfm-mv-…`) that was renamed out of the source folder into T's
+  staging folder kept its inode. One device number alone does not say it (two bind
+  mounts, two btrfs subvolumes); on the Windows runtimes it has to. No data
+  is read. `mv -n` for what is new, `mv -f` for an answered overwrite after the same last look as
+  a copy's; with `--no-copy` where `mv` has it (GNU 9.2), so that it never
+  turns into a copy.
+* **Copied, compared, deleted**: any other device, anything not known, and every
+  folder on an overlayfs.
+* **Another spelling** of the same entry's name, where the folder folds case
+  (`readme` to `README`; `prog.exe` to `prog` on the Windows runtimes): two renames,
+  through `.kfm-ren-…` in the same folder. The folder's real entries tell it: two
+  hard links of one file are two entries, and one onto the other is refused.
+
+**Merges.** A folder that meets a folder is walked down and its entries go one by one;
+the source's folders that are empty after it are removed (`rmdir`, never
+`rm`). A skipped file stays where it was, with the folders above it.
+
+**The source of a copied item is deleted only when** the whole item was
+placed, nothing in it was skipped, refused, late or missing, `cp` reported no problem
+with it or with an item copied in the same batch, nothing was cancelled, no mount point is in it,
+each of its folders is writable, and the copy, read again where it was placed, holds every
+entry of the source with the same kind and size. Else the whole source stays and the item is
+listed: `copied; source kept: WHY`, or `copied without 2 entries: …; source
+kept`. What is deleted is only what was in the source before `cp` and is still the
+same file: its device, inode, size and times, noted before `cp`, are read again
+in the very process that then runs `rm -f -- ./NAME…`, in the real folder the file is in (every
+step up from it compared, no link on the way). Then `rmdir`, the
+deepest first. Never `rm -r`. A file written, replaced or added meanwhile stays, with
+the folders above it: `source kept: it, or a part of it, changed or came during the move, …`.
+
+**Refused**, besides what a copy refuses: `/`, a drive's or a share's
+root, the jail; an item whose folder is not writable or cannot be held open; a merge into the
+folder that holds the item (`T/m/m` into T); more than 64 source folders in one call;
+a T that cannot be held open.
+
+**Cancel** leaves every file whole in at least one place, and the list says
+which: a renamed item is moved or not (`moved in part (cancelled)` for a merge); a
+copied one before the finish left T and the source as they were; in the finish
+the source stays (`copied; source kept: cancelled`); while the source is being deleted T has
+all of it (`cancelled; a part of it may be deleted`). A **Retry** makes every check and asks every question
+again. A panel whose folder was moved shows the nearest folder that is still there.
+
+Known limits. Copied to another file system: hard links become separate
+files, ACLs and extended attributes are as `cp -p` leaves them, and an owner or a mode T
+cannot keep may make `cp` report a problem: the source is kept then. A relative
+link is moved as it is and may then name nothing, on any file system. A moment is left
+between the last look at a file's identity and `rm`: a write in it is lost (`T` has
+what the file was before). Where the tools tell times in whole seconds a file written in that second with its
+size unchanged is not noticed. Except on Linux, where a held fd names it, the source folder of a rename is
+named by its physical path: one replaced in the moment between the check and `mv` is not
+noticed. Whether a folder holds a mount point is asked of the scan's device numbers and, on Linux, of the
+mount table (a bind mount of the same device is seen only there); where neither tells, the source
+of a copied folder is kept. An `mv` without `--no-copy` that finds two
+file systems after all copies; cut short, the item is listed `perhaps cut
+short: …`, its source is whole. kfm killed in between can leave an empty `.kfm-mv-…` file in the
+source folder, or a renamed entry under its `.kfm-ren-…` name.
+
+| Call | What | Status |
+|---|---|---|
+| `fv.fm.moveItems ITEMS T [NAME [REF [POLICY]]]` | the engine (what F6 and Shift+F6 call): the words of `fv.fm.copyItems`; a rename is T = the item's folder with a NAME. `errEnd Moved TOTAL` at the end | as `fv.fm.copyItems` |
+| `fv.fm._mvRetry …` | the Retry hook: `fv.fm._cpRetry`'s words | as there |
+
 ## Status
 
 0 a quit by the user; 255 a refusal (one `kfm: …` line on stderr: an unknown
@@ -953,7 +1032,9 @@ batches' items `jobManifest` twice and `mfCompare`, then the finish as more
 batches of the same job (`JR[fin]` 1: a cancel leaves S to `jobEnd`; `jobAdd
 -c T FD -k -- mv -n -- ./.kfm-job-…/NAME… ./; jobRun`), `jobEnd`; its conflicts (19) add a walk and
 a question after the scan, and to the finish batches of `mv -n` and `mv -f` that run in a folder
-of T (`__FV_FM_JCR`, `fv.fm._jcdin`: `mv -f -- ../.kfm-job-…/d/x… ./`); move (20) runs its tools the same way.
+of T (`__FV_FM_JCR`, `fv.fm._jcdin`: `mv -f -- ../.kfm-job-…/d/x… ./`); move (20) adds the source
+folder a batch starts from (`__FV_FM_JCS`, `__FV_FM_JCU`, `fv.fm._jmsrc`: `mv -n [--no-copy] --
+/dev/fd/N/x… ./`, and in that folder itself `rm -f -- ./NAME…`, `rmdir -- ./REL…`).
 
 ### Verify and errors (stage 16)
 
@@ -1008,7 +1089,8 @@ open job the work runs in a loop.
 
 **What decides.** Only the file system and what the job did. A folder bash
 cannot read and enter (`-r` `-x`) makes its item `unreadable`; an item with
-no record is `gone`; a find batch whose status is not 0, or whose output
+no record is `gone`; where bash lost a find batch's status (254) the whole
+manifest is read once more; a find batch whose status is not 0, or whose output
 was cut, makes every item of it that has no reason yet `error` (a gone item
 in it does not clear the others). An item of the compare is complete only
 when every entry of the source is in the copy with the same kind (and size,
@@ -1047,11 +1129,11 @@ merge (19) lists each path it placed under the item: a file it wrote, a
 folder it made whole; a file it skipped or whose older target it kept is
 not in P.
 
-**Stage 20's open note (TOCTOU).** Between the compare and `rm -f` of `VF`,
-a folder inside the source can be replaced by a link to elsewhere; `rm -f
--- PATH` then removes the file at the link's target. Stage 20 must check,
-right before each batch, that no folder on the batch's paths has become a
-link (or remove relative to a held folder), and say so in its design.
+**Between the compare and `rm -f` of `VF`** a folder inside the source can be
+replaced by a link to elsewhere; `rm -f -- PATH` would then remove the file at the
+link's target. So a move (20) deletes a folder's files in that folder itself, gone into from
+the held source folder with every step up compared (`fv.fm._jmsrc`), and each file
+only while its identity is the one noted before `cp` (`fv.fm._jmsrd`).
 
 **The error box.** `TFmErrors`: the summary (`Copied 117 of 120; 3
 failed`), a list of `name — message` (the item's last component and the

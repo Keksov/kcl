@@ -3,7 +3,7 @@
   "project": "kcl/fv.fm + bin/kfm - a two-panel file manager (MC / NC style) in bash on the fv.* units",
   "created": "2026-12-15",
   "updated": "2026-12-23",
-  "status": "stage 19 done 2026-12-23; stage 20 (move, M3) next, its card is STAGE20_CARD.md",
+  "status": "stage 19 done 2026-12-23; stage 20 (move, M3) in progress, its card is STAGE20_CARD.md; then PAUSE (owner, 2026-12-23): stage 21 only on the owner word",
   "plan": "PLAN.md",
   "origin": "fv PLAN D4: after v1 the file manager gets its own plan (on tdirectory.getEntriesInfo); fv v1 released in kbool 0.2.0 (2026-12-14)",
   "decisions": {

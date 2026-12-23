@@ -6,7 +6,8 @@
 # jail (checked last by the test), the current folder a scratch one. The fake
 # tools FB/cp, FB/mv (fbon MODE [ARG] / fboff), the slow ones (hold TOOL K),
 # the seams (TICK, BSCAN, BHERE, BFIN, HAFTER, LOSE, EERETRY), fx, cpy, clean;
-# fmc_ui the F5 tests' part (kui, ku).
+# fmc_ui the F5 tests' part (kui, ku); fmc_mv the move tests' part (026, 027:
+# fxt, mov, safe, em, asks, XDEV).
 
 TMP=$FVW_TMP
 mkdir -p -- "$TMP/cwd" "$TMP/tmpd" "$TMP/r"
@@ -186,7 +187,8 @@ for f in cp mv; do
     {
         printf '#!%s\nREAL=%q D=%q TOOL=%s\n' "$BASH" "$x" "$TMP/slow" "$f"
         cat <<'EOF'
-if [[ ${1-} == --version ]]; then exec "$REAL" "$@"; fi
+# (nor the unit's probes: fv.fm._mvProbe)
+if [[ ${1-} == --version || $* == */.kfm-mv-* ]]; then exec "$REAL" "$@"; fi
 IFS=' ' read -r t k < "$D/hold"
 o=() i=() dd=0 n=0
 for a; do if (( dd )); then i+=("$a"); elif [[ $a == -- ]]; then dd=1; else o+=("$a"); fi; done
@@ -223,12 +225,13 @@ fx() {
     fmt_manifest "$S" SB
     return "$r"
 }
-# cpy ITEMS T [NAME] — RC, the list (EP EM ET), EE, CPN, EH kept
+# cpy ITEMS T [NAME] — RC, the list (EP EM ET), EE, CPN, EH kept (ENG the engine)
+ENG=fv.fm.copyItems
 RC='' EP=() EM=() ET=() EE=() CPN=() EH=() EP1=() EM1=()
 cpy() {
     rm -f -- "$R/ee.log"
     RC=0 EP1=() EM1=()
-    fv.fm.copyItems "$@" || RC=$?
+    "$ENG" "$@" || RC=$?
     EP=(${__FV_FM_EP[@]+"${__FV_FM_EP[@]}"}) EM=(${__FV_FM_EM[@]+"${__FV_FM_EM[@]}"}) ET=(${__FV_FM_ET[@]+"${__FV_FM_ET[@]}"})
     CPN=(${__FV_FM_CPN[@]+"${__FV_FM_CPN[@]}"}) EH=(${__FV_FM_EH[@]+"${__FV_FM_EH[@]}"}) EE=()
     if [[ -f $R/ee.log ]]; then mapfile -d '' -t EE < "$R/ee.log"; fi
@@ -258,6 +261,79 @@ tis() {
 cont() { local c=''; { IFS= read -r -d '' c < "$1"; } 2>/dev/null; [[ $c == "$2" ]]; }
 nfd() { local f; REPLY=''; if [[ -d /proc/$BASHPID/fd ]]; then REPLY=0; for f in /proc/"$BASHPID"/fd/*; do REPLY=$(( REPLY + 1 )); done; fi; }
 all() { IT=(); fmt__gl; local f; for f in "$S"/*; do IT+=("$f"); done; fmt__gl_off; }
+
+# fmc_mv — the move tests' part: the engine is fv.fm.moveItems, clean leaves
+# the sources alone. fxt SPEC… fills t; mov [POLICY [NAME]] moves IT into T;
+# safe [CONTENT…]: every file content s had before is still in s or t, whole, and
+# every one t had, but those named; em PATH TEXT…: listed with each TEXT;
+# asks ANSWER…: mov, the questions answered (their texts in ASK); gone NAME…:
+# s has none of them. XDEV 1: every item by the copy; RTS the routes fv.fm._mvRoute gave
+fmc_mv() {
+ENG=fv.fm.moveItems NOSB=1 XDEV='' RTS=() SNS=() SNT=()
+eval "t_rt_$(declare -f fv.fm._mvRoute)"
+fv.fm._mvRoute() {
+    local r=0 k
+    t_rt_fv.fm._mvRoute "$@" || r=$?
+    RTS=(${__fvmc_rt[@]+"${__fvmc_rt[@]}"})
+    if [[ -n $XDEV ]]; then for k in ${__fvmc_ok[@]+"${__fvmc_ok[@]}"}; do if [[ ${__fvmc_rt[k]} == s ]]; then __fvmc_rt[k]=c; fi; done; fi
+    return "$r"
+}
+fxt() {
+    local x r
+    local -a a=() l=()
+    for x; do if [[ $x == l:* ]]; then l+=("${x#l:}"); else a+=("$x"); fi; done
+    fmt_tree "$T" ${a[@]+"${a[@]}"}
+    r=$?
+    for x in ${l[@]+"${l[@]}"}; do lnk "${x#*->}" "$T/${x%%->*}" || r=3; done
+    fmt_manifest "$T" TB
+    return "$r"
+}
+was() { if ! fmt_tree_diff "$T" TB; then WHY="t: $FMT_DIFF"; return 1; fi; }
+wass() { if ! fmt_tree_diff "$S" SB; then WHY="s: $FMT_DIFF"; return 1; fi; }
+# fcs DIR… — FCS the contents of the files there
+fcs() {
+    local f c
+    local -a a=()
+    FCS=()
+    mapfile -d '' -t a < <(find "$@" -type d -name '.kfm-*' -prune -o -type f -print0 2>/dev/null)
+    for f in ${a[@]+"${a[@]}"}; do c=''; { IFS= read -r -d '' c < "$f"; } 2>/dev/null; FCS+=("$c"); done
+}
+snap() { fcs "$S"; SNS=(${FCS[@]+"${FCS[@]}"}); fcs "$T"; SNT=(${FCS[@]+"${FCS[@]}"}); }
+safe() {
+    local c
+    local -A h=() o=()
+    for c; do o["k$c"]=1; done
+    fcs "$S" "$T"
+    for c in ${FCS[@]+"${FCS[@]}"}; do h["k$c"]=1; done
+    for c in ${SNS[@]+"${SNS[@]}"}; do if [[ -z ${h["k$c"]-} ]]; then WHY="LOST from s: $c"; return 1; fi; done
+    for c in ${SNT[@]+"${SNT[@]}"}; do if [[ -z ${h["k$c"]-}${o["k$c"]-} ]]; then WHY="LOST from t: $c"; return 1; fi; done
+    clean
+}
+mov() { snap; cpy IT "$T" "${2-}" '' "${1-}"; }
+em() {
+    local i p=$1 x
+    shift
+    for i in ${EP[@]+"${!EP[@]}"}; do
+        if [[ ${EP[i]} == "$p" ]]; then for x; do if [[ ${EM[i]} != *"$x"* ]]; then WHY="em[${EM[i]}] no [$x]"; return 1; fi; done; return 0; fi
+    done
+    WHY="$p not listed"
+    return 1
+}
+no() { ! [[ -e $1 || -L $1 ]]; }
+gone() { local n; for n; do if ! no "$S/$n"; then WHY="s has $n"; return 1; fi; done; }
+UIF='' ANS=() ASK=()
+eval "t_cd_$(declare -f fv.fm._cfDlg)"
+eval "t_ui_$(declare -f fv.fm._ui)"
+eval "t_mg_$(declare -f fv.fm._msg)"
+fv.fm._ui() { [[ -n $UIF ]] || t_ui_fv.fm._ui; }
+fv.fm._msg() { if [[ -z $UIF ]]; then t_mg_fv.fm._msg "$@"; fi; }
+fv.fm._cfDlg() {
+    if [[ -z $UIF ]]; then t_cd_fv.fm._cfDlg "$@"; return; fi
+    ASK+=("$*") REPLY=${ANS[0]-}
+    ANS=("${ANS[@]:1}")
+}
+asks() { UIF=1 ASK=() ANS=("$@"); mov; UIF=''; }
+}
 
 # fmc_ui — the F5 tests' part (fm_run, the keys, their end): kui KEYS…, ku NAME CODE
 fmc_ui() {

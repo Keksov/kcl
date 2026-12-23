@@ -1,0 +1,223 @@
+#!/usr/bin/env bash
+# 026_Move.sh - move and rename where a rename does it (stage 20; PLAN §6.2 S7,
+# §6.4, §6.5), with the unit loaded in this shell (mutants.sh reaches every
+# assertion), on fm_copylib.sh's fixtures, fake tools and seams (fmc_mv: J/s,
+# J/t, KFM_JAIL = J, the canary outside checked last). After every move `safe`:
+# each file content the source had before is whole in s or in t, no `.kfm-*`
+# is left, the job is closed.
+#   * no copy: with a cp that only fails files, folders, links, odd names go
+#     (the same inodes), a batch a folder; into a new name, in the same folder too;
+#   * a merge walks down, POLICY as the copy's; the folders it emptied go, a
+#     skipped file stays with the folders above it; the questions;
+#   * refused: a root, the jail, itself, onto itself, a hard link of it, a name
+#     used twice, T/m/m into T, a folder that is not writable; a bad call: rc 2;
+#   * late: a name that appeared, a target changed; the source folder swapped for a
+#     link before the finish, a folder in it too: nothing elsewhere goes;
+#   * a cut mv that copies: never counted as moved; a full stop by cancel; Retry;
+#   * the route: one device, two answers of the probe, a device not known;
+#   * only the case of a name (where the folder folds it), prog.exe to prog, cut
+#     halfway: put back;
+#   * kfm: F6, Shift+F6, the key bar, the focus after a rename, the refusals, a
+#     panel whose folder went.
+
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_testlib.sh"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_navlib.sh"
+fm_init "$(basename "$0" .sh)" "$@"
+fmn_init
+
+# FM_FIRSTFAIL=1 in the environment: the first failed test ends the file (rc 1) - mutants.sh
+if [[ -n ${FM_FIRSTFAIL-} ]]; then
+    eval "fmmk_ff_$(declare -f kt_test_fail)"
+    kt_test_fail() { fmmk_ff_kt_test_fail "$@"; exit 1; }
+fi
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_copylib.sh"
+fmc_mv
+
+LATE='appeared in the target during the move' CHANGED='changed in the target during the move'
+# mvlog — MVL the fake mv's calls (after fbon), a line each
+mvlog() { local a l=''; local -a w=(); MVL=(); mapfile -d '' -t w < "$FB/mv.log" 2>/dev/null; for a in ${w[@]+"${w[@]}"}; do if [[ $a == @@ ]]; then if [[ -n $l ]]; then MVL+=("$l"); fi; l=' '; else l+="$a "; fi; done; if [[ -n $l ]]; then MVL+=("$l"); fi; }
+
+kt_test_section "026: no copy"
+fx f:a=A x:run=R d:e f:d/x=DX f:d/s/y=DSY f:d/s/z=DSZ f:.dot=DOT
+fmt_oddnames "$S/odd" 2>/dev/null
+if (( LNK )); then lnk a "$S/lk"; lnk ../a "$S/d/lk"; fi
+fmt_manifest "$S" SB
+ln -- "$S/a" "$TMP/a.id" 2>/dev/null
+all; fbon none; mov; fboff; mvlog
+ok "files, folders, links, odd names: moved with no copy, the same inodes; nothing left" \
+    '[[ $RC == 0 && ${#EP[@]} == 0 && ${EE[0]} == "Moved ${#IT[@]}" && ! -e $FB/cp.log ]] && same && fmt__ls "$S" && [[ ${#FMT__HAVE[@]} == 0 ]] && [[ ! -e $TMP/a.id || $T/a -ef $TMP/a.id ]] && safe' "$WHY $FMT_DIFF"
+ok "… one mv -n for them all" '[[ ${#MVL[@]} -ge 1 && ${MVL[-1]} == " -n "*" ./ " && ${MVL[-1]} == *"/a "* ]] && n=0 && for x in "${MVL[@]}"; do if [[ $x == *" ./ " ]]; then n=$(( n + 1 )); fi; done && [[ $n == 1 ]]' "${MVL[*]}"
+rm -f -- "$TMP/a.id"
+fx f:a=A f:d/x=DX; fxt f:b=B; IT=("$S/a"); mov '' new; IT=("$S/d"); mov '' nd
+ok "one item to a new name" '[[ ${#EP[@]} == 0 ]] && tis b new nd && cont "$T/new" A && cont "$T/nd/x" DX && gone a d && safe' "$WHY"
+IT=("$T/new"); mov '' newer; IT=("$T/nd"); mov '' ne
+ok "… in the same folder: a rename" '[[ ${#EP[@]} == 0 && ${RTS[0]} == s ]] && tis b newer ne && safe' "$WHY"
+IT=("$T/newer"); mov all b
+ok "… over a file there, told so" '[[ ${#EP[@]} == 0 ]] && tis b ne && cont "$T/b" A && safe B' "$WHY"
+
+kt_test_section "026: merge"
+fm1() { fx f:a=nA f:m/x=nX f:m/y=nY f:m/sub/x=nSX f:m/sub/deep/n=nN f:m/em/e=nE d:m/void; fxt f:a=oA f:m/x=oX f:m/z=oZ f:m/sub/x=oSX f:m/sub/k=oK d:m/em; all; }
+fm1; fbon none; mov all; fboff
+ok "all: replaced and added, T's own stay; every emptied folder of the source gone" \
+    '[[ $RC == 0 && ${#EP[@]} == 0 && ! -e $FB/cp.log ]] && cont "$T/a" nA && cont "$T/m/x" nX && cont "$T/m/y" nY && cont "$T/m/z" oZ && cont "$T/m/sub/x" nSX && cont "$T/m/sub/k" oK && cont "$T/m/sub/deep/n" nN && cont "$T/m/em/e" nE && [[ -d $T/m/void ]] && gone a m && safe oA oX oSX' "$WHY"
+fm1; mov skip
+ok "skip: the skipped files stay in the source with the folders above them, no error; the rest moved" \
+    '[[ $RC == 0 && ${#EP[@]} == 0 && ${EE[0]} == "Moved 1" ]] && cont "$S/a" nA && cont "$S/m/x" nX && cont "$S/m/sub/x" nSX && gone m/y m/sub/deep m/em m/void && cont "$T/m/y" nY && cont "$T/m/sub/x" oSX && safe' "$WHY ${EE[*]-}"
+fm1; mov
+ok "nobody to ask: listed, the conflicting files stay, the rest moved" '[[ ${#EP[@]} == 2 ]] && em "$S/a" exists && em "$S/m" "moved without 2 entries: " && ! em "$S/m" "source kept" && cont "$S/m/x" nX && cont "$T/m/x" oX && gone m/y && safe' "$WHY"
+fm1; asks 4 1 2 5
+ok "the question, Cancel at the third: nothing moved, all of it listed" '[[ $RC == 1 && ${#ASK[@]} == 4 && ${ASK[1]} == *"To move: 2 bytes"* && ${#EP[@]} == 2 ]] && em "$S/a" "not moved (cancelled)" && was && wass && safe' "$WHY ${ASK[*]-}"
+fm1; asks 4 2 1 2
+ok "each: skip, overwrite, skip" '[[ ${#EP[@]} == 0 ]] && cont "$S/a" nA && cont "$T/a" oA && if cont "$T/m/x" nX; then cont "$S/m/sub/x" nSX && gone m/x; else cont "$T/m/sub/x" nSX && cont "$S/m/x" nX && gone m/sub; fi && safe oX oSX' "$WHY"
+fx f:m/a=N1 f:f=N2 d:g f:g/i=N3; fxt f:m/a/keep=O1 d:f f:g=O3; all; mov all
+ok "a file and a folder of one name: refused both ways, in a merge too; no folder of T is touched" \
+    '[[ ${#EP[@]} == 3 ]] && em "$S/f" "a folder of that name" && em "$S/g" "not a folder" && em "$S/m" "moved without 1 entry: a (the target has a folder" && was && wass && safe' "$WHY"
+fx f:m/x=nX f:m/y=nY; fxt d:m; IT=("$S/m"); BFIN='printf late > "$S/m/new"'; mov
+ok "a file that comes into the source folder meanwhile goes too or stays, never lost" '[[ -e $S/m/new || -e $T/m/new ]] && cont "$T/m/x" nX && safe' "$WHY"
+
+kt_test_section "026: refused"
+fx f:a=A f:d/in/x=X f:o/a=OA; ln -- "$S/a" "$S/hl" 2>/dev/null; fmt_manifest "$S" SB
+IT=("$S/a" "$S/d"); ENG0=$ENG; snap; cpy IT "$S"
+ok "onto itself, twice the same" '[[ ${#EP[@]} == 2 ]] && em "$S/a" "a move onto itself" && em "$S/d" "onto itself" && wass && safe' "$WHY"
+IT=("$S/d"); snap; cpy IT "$S/d/in"; r1=${EM[0]-}; cpy IT "$S/d"
+ok "a folder into itself, or a folder in it" '[[ $r1 == *"moved into itself" ]] && em "$S/d" "moved into itself" && wass && safe' "$WHY $r1"
+IT=("$S/.." "$S/a/" "$S/nothing" a); mov; n=${#EP[@]}; IT=("$J"); mov
+ok "the jail, .., a path with a / at its end, nothing there, a relative path" '[[ $RC == 0 && $n == 4 && ${#EP[@]} == 1 ]] && wass && safe' "$WHY $n"
+r=''; declare -A __fvmc_sh=(); __fvmc_fd=9
+for x in / /usr; do fv.fm._mvChk "$x"; r+="$REPLY "; done
+for x in "${__fvmc_sh[@]}"; do exec {x}<&-; done; unset __fvmc_fd __fvmc_sh
+ok "a root is never moved, whatever the jail" '[[ $r == "keep "* ]]' "$r"
+if [[ -e $S/hl && $S/hl -ef $S/a ]]; then
+    IT=("$S/a"); snap; cpy IT "$S" hl; r1=${EM[0]-}; cpy IT "$S" hl '' all
+    ok "two names of one file (hard links), one to the other: refused, both there" '[[ $r1 == *"onto itself"* && ${EM[0]-} == *"onto itself"* ]] && cont "$S/a" A && cont "$S/hl" A && wass && safe' "$WHY $r1"
+fi
+IT=("$S/a" "$S/o/a"); mov
+ok "two items of one name: the first goes, the second stays" '[[ ${#EP[@]} == 1 ]] && em "$S/o/a" "another item has the same name" && cont "$T/a" A && cont "$S/o/a" OA && safe' "$WHY"
+fx f:q=Q; fxt f:m/m/m/x=INNER f:m/m/y=MY f:m/y=TY; IT=("$T/m/m"); mov all
+ok "T/m/m into T, where T/m is: refused, not merged into its own parent" '[[ ${#EP[@]} == 1 ]] && em "$T/m/m" "holds it" && was && safe' "$WHY"
+if (( MODES )); then
+    fx f:ro/a=A f:m/x=X f:m/l/y=Y f:w/f=F; chmod 0555 "$S/ro" "$S/m/l" "$S/w"; fxt f:m/l/z=Z; IT=("$S/ro/a" "$S/m" "$S/w"); mov
+    mode "$T/w"; m=$REPLY; mode "$S/m/l"
+    ok "a folder that is not writable: nothing is taken out of it, its mode stays; the rest goes, a 0555 folder whole" \
+        '[[ ${#EP[@]} == 2 && $m == dr-xr-xr-x && $REPLY == dr-xr-xr-x ]] && em "$S/ro/a" "not moved: its folder is not writable" && em "$S/m" "l (not moved: its folder is not writable)" && cont "$T/m/x" X && cont "$S/m/l/y" Y && cont "$T/w/f" F && gone w && safe' "$WHY $m $REPLY"
+else skip "a folder that is not writable" "no modes here"; fi
+fx f:a=A f:d/x=1; IT=("$S/a" "$S/a/b"); r=''; for x in '"$T" b/c' '"$T" ..' '"$T" "" "" bad' '"$T"'; do RC=0; eval "fv.fm.moveItems IT $x" || RC=$?; r+=$RC; done; IT=(); fv.fm.moveItems IT "$T" || r+=$?
+ok "a bad call: rc 2, nothing run" '[[ $r == 22222 ]] && wass && clean' "$r"
+
+kt_test_section "026: what changes meanwhile"
+fx f:a=nA f:b=nB f:m/x=nX; fxt f:b=oB f:m/x=oX; all; printf '%s\n' "$T/a" > "$FB/mvmode"; BFIN='printf CHG > "$T/b"'; fbon x; mov all; fboff
+ok "a name that appears right before mv, a target written after the question: both stay, so do their sources" \
+    '[[ ${#EP[@]} == 2 ]] && em "$S/a" "$LATE" && em "$S/b" "$CHANGED" && cont "$T/a" theirs && cont "$S/a" nA && cont "$T/b" CHG && cont "$S/b" nB && cont "$T/m/x" nX && gone m && safe oB oX' "$WHY"
+if (( LNK )); then
+    fx f:p/a=A f:p/m/x=X f:p/m/s/y=Y; mkdir -p "$J/other/m/s"; printf O1 > "$J/other/a"; printf O2 > "$J/other/m/x"; printf O3 > "$J/other/m/s/y"; fmt_manifest "$J/other" OB
+    fxt d:m/s; IT=("$S/p/a" "$S/p/m")
+    relnkc "$J/other" "$S/p"; BFIN="mv -- \"\$S/p\" \"\$J/kept\"; $REPLY"; mov
+    ok "the source folder swapped for a link before the finish: nothing of what it names goes" '[[ ${#EP[@]} == 2 ]] && fmt_tree_diff "$J/other" OB && was && cont "$J/kept/a" A && cont "$J/kept/m/s/y" Y' "$WHY $FMT_DIFF"
+    fx f:p/m/x=X f:p/m/s/y=Y; mkdir -p "$J/other"; printf O3 > "$J/other/y"; fxt d:m/s; IT=("$S/p/m")
+    relnkc "$J/other" "$S/p/m/s"
+    DONE=''
+    eval "t_cb_$(declare -f fv.fm._cfB)"
+    fv.fm._cfB() { if [[ -z $DONE ]]; then DONE=1; mv -- "$S/p/m/s" "$J/kept"; relnkc "$J/other" "$S/p/m/s"; eval "$REPLY"; fi; t_cb_fv.fm._cfB "$@"; }
+    mov
+    unset -f fv.fm._cfB; eval "$(declare -f t_cb_fv.fm._cfB | sed '1s/t_cb_//')"
+    ok "… a folder in it: no operand through a link" '[[ ${#EP[@]} == 1 ]] && em "$S/p/m" y && cont "$J/other/y" O3 && cont "$J/kept/y" Y && no "$T/m/s/y" && cont "$T/m/x" X' "$WHY"
+else skip "swapped for a link" "no links here"; fi
+fx f:a=A f:b=B f:c=C; IT=("$S/a" "$S/b" "$S/c"); hold mv 2; mov; TICK=''; fboff
+ok "cancel in the finish: what is moved is moved, the rest whole in the source and listed" '[[ $RC == 3 && ${#EP[@]} == 1 ]] && em "$S/c" "not moved (cancelled)" && cont "$T/a" A && cont "$T/b" B && gone a b && cont "$S/c" C && safe' "$WHY"
+fx f:m/a=A f:m/b=B f:m/c=C; fxt d:m; IT=("$S/m"); hold mv 1; mov; TICK=''; fboff
+ok "… in a merge: moved in part, the source keeps the rest" '[[ $RC == 3 && ${#EP[@]} == 1 ]] && em "$S/m" "moved in part (cancelled)" && safe' "$WHY"
+fx f:a=A; all; BSCAN='TICK="fv.fm._jcancel"'; mov; TICK=''
+ok "cancel in the scan: nothing" '[[ $RC == 1 ]] && em "$S/a" "not moved (cancelled)" && wass && safe' "$WHY"
+
+# (an mv that finds two file systems: copies, half of it, and is cut)
+cutmv() { mkdir -p "$TMP/cut"; { printf '#!%s\nREAL=%q\n' "$BASH" "$REALMV"; cat <<'EOF'
+for a; do if [[ $a == --no-copy || $a == -T ]]; then exit 1; fi; done
+i=() dd=0; for a; do if (( dd )); then i+=("$a"); elif [[ $a == -- ]]; then dd=1; fi; done
+if [[ ${i[1]} != ./ && ${i[1]} != ./new ]]; then exec "$REAL" "$@"; fi
+d=${i[1]}; if [[ $d == ./ ]]; then d=./${i[0]##*/}; fi
+rm -f -- "$d"; printf cut > "$d"; printf "mv: error writing '%s': No space left on device\n" "$d" >&2; exit 1
+EOF
+} > "$TMP/cut/mv"; chmod +x "$TMP/cut/mv"; PATH=$TMP/cut:$PATH0; hash -r; M0=$__FV_FM_MVN M1=$__FV_FM_MVT; __FV_FM_MVN='' __FV_FM_MVT=''; }
+fx f:a=whole; fxt f:q=Q; IT=("$S/a"); cutmv; mov; r1=${EM[0]-}; rm -f -- "$T/a"
+fxt f:a=old; mov all; fboff; __FV_FM_MVN=$M0 __FV_FM_MVT=$M1
+ok "an mv that copies and is cut short, for a new name and over a file: not counted as moved, both places named, the source whole" \
+    '[[ $r1 == "perhaps cut short"* && ${#EP[@]} == 1 && ${EM[0]} != "" ]] && ! [[ ${EM[0]} == *"not moved (c"* ]] && cont "$S/a" whole' "$r1 / ${EM[*]-}"
+fx f:a=nA f:b=nB f:c=nC; fxt f:c=oC; all; : > "$FB/mvonce"; __FV_FM_MVN=0 __FV_FM_MVT=0; fbon x
+EERETRY='rm -f -- "$FB/mvonce"'; mov skip; fboff; __FV_FM_MVN=$M0 __FV_FM_MVT=$M1
+ok "an mv that fails once: a Retry (or, on Windows, the next round) moves what was left; skip is kept" '[[ ${#EP[@]} == 0 ]] && cont "$T/a" nA && cont "$T/b" nB && cont "$T/c" oC && cont "$S/c" nC && gone a b && safe' "$WHY"
+fx f:a=nA f:b=nB; fxt f:a=oA; all; UIF=1 ASK=() ANS=(1 1); BFIN='printf CHG > "$T/a"'
+EERETRY='UIF=1 ANS=(5)'; mov; UIF=''
+ok "a Retry asks again: an overwrite answered before is not carried" '[[ ${#ASK[@]} == 2 ]] && em "$S/a" "not moved (cancelled)" && cont "$T/a" CHG && cont "$S/a" nA && safe oA' "$WHY ${#ASK[@]}"
+fx f:p/a=A; fxt f:a=O; IT=("$S/p/a"); mkdir "$J/other"; printf OTHER > "$J/other/a"
+EERETRY='rm -f -- "$T/a"; mv -- "$S/p" "$J/kept"; mv -- "$J/other" "$S/p"'; mov
+ok "… its folder replaced by another meanwhile: refused as the first run would, that one's file stays" '[[ $FDTELLS == 0 || ( ${#EP[@]} == 1 && ! -e $T/a ) ]] && { (( ! FDTELLS )) || { em "$S/p/a" "no longer the one" && cont "$S/p/a" OTHER; }; } && cont "$J/kept/a" A' "$WHY"
+
+kt_test_section "026: the route"
+fx f:a=A f:d/x=X; all; mov; r1=${RTS[*]}
+ok "one file system: a rename" '[[ $r1 == "s s" ]]' "$r1"
+fx f:a=A f:d/x=X; all; JIF0=$__FV_FM_JIF; __FV_FM_JIF=0; mov; __FV_FM_JIF=$JIF0
+ok "devices not known: copied, the source kept or deleted only after a check that could be made" '[[ ${RTS[*]} == "c c" ]] && cont "$T/a" A && cont "$S/a" A && em "$S/a" "copied; source kept" && safe' "${RTS[*]} $WHY"
+if (( ! WIN )); then
+    # (an mv that copies: another inode)
+    mkdir -p "$TMP/cp1"; printf '#!%s\nfor a; do s=$d d=$a; done\nif [[ $s == */.kfm-mv-* ]]; then cp -- "$s" "$d" && rm -f -- "$s"; exit; fi\nexec %q "$@"\n' "$BASH" "$REALMV" > "$TMP/cp1/mv"; chmod +x "$TMP/cp1/mv"
+    fx f:a=A f:d/x=X; all; PATH=$TMP/cp1:$PATH0; hash -r; mov; fboff
+    ok "one device number, but mv has to copy the probe: copied, checked, deleted" '[[ ${RTS[*]} == "c c" && ${#EP[@]} == 0 ]] && same && gone a d && safe' "${RTS[*]} $WHY"
+fi
+fx f:d/x=X; fxt f:d/y=Y; IT=("$S/d"); eval "t_mm_$(declare -f fv.fm._mvMnt)"; fv.fm._mvMnt() { :; }; mov; unset -f fv.fm._mvMnt; eval "$(declare -f t_mm_fv.fm._mvMnt | sed '1s/t_mm_//')"
+ok "a mount point in a folder to be merged: copied, the source kept whole" '[[ ${RTS[*]} == c ]] && em "$S/d" "copied; source kept: it holds a mount point" && cont "$T/d/x" X && wass && safe' "$WHY"
+mkdir -p "$S/a b"; __fvm_m=('36 35 98:0 / /elsewhere rw,noatime - ext4 /dev/x rw' "40 35 98:0 /r\\040t ${S// /\\040}/a\\040b/in rw - ext4 /dev/x rw"); r=''
+for x in "$S/a b" "$S" "$S/d" "$T"; do if fv.fm._mvMnt "$x"; then r+=1; else r+=0; fi; done; unset __fvm_m
+ok "the mount table: a mount point below a folder, its blanks escaped; none beside it" '[[ $r == 1100 ]]' "$r"
+
+kt_test_section "026: the same name, spelled another way"
+fx f:readme=R f:d/x=X f:two=T2; ln -- "$S/two" "$S/hl2" 2>/dev/null; fmt_manifest "$S" SB
+if [[ -e $S/README ]]; then
+    for x in 'readme README' 'd D' 'two TWO'; do IT=("$S/${x% *}"); snap; cpy IT "$S" "${x#* }"; r1="${#EP[@]}${RTS[*]}"; done
+    ok "only the case, a file, a folder, a file with two names: renamed, the entry's own name" '[[ $r1 == 0r ]] && fv.fm._cfEnt "$S/README" && ! fv.fm._cfEnt "$S/readme" && fv.fm._cfEnt "$S/D" && cont "$S/D/x" X && fv.fm._cfEnt "$S/TWO" && [[ ! -e $S/hl2 || $S/hl2 -ef $S/TWO ]] && safe' "$WHY $r1"
+    IT=("$S/README"); eval "t_ad_$(declare -f fv.fm._mvAdd)"; ADN=0
+    fv.fm._mvAdd() { ADN=$(( ADN + 1 )); if (( ADN == 2 )); then printf b > "$FB/mvonce"; PATH=$FB:$PATH0; hash -r; fi; t_ad_fv.fm._mvAdd "$@"; }
+    fbon x; rm -f -- "$FB/mvonce"; snap; cpy IT "$S" ReadMe; fboff; rm -f -- "$FB/mvonce"
+    ok "… the second of its two renames refused: the old name back, listed" '[[ $ADN == 2 && ${#EP[@]} == 1 ]] && em "$S/README" "could not be renamed" && fv.fm._cfEnt "$S/README" && ! fv.fm._cfEnt "$S/ReadMe" && safe' "$WHY $ADN"
+    ADN=0; snap; fv.fm._mvAdd() { ADN=$(( ADN + 1 )); t_ad_fv.fm._mvAdd "$@"; if (( ADN == 2 )); then TICK='fv.fm._jcancel'; fi; }
+    cpy IT "$S" ReadMe; TICK=''
+    unset -f fv.fm._mvAdd; eval "$(declare -f t_ad_fv.fm._mvAdd | sed '1s/t_ad_//')"
+    ok "… cancelled there: one of the two names, the file whole" '{ fv.fm._cfEnt "$S/README" || fv.fm._cfEnt "$S/ReadMe"; } && cont "$S/README" R && safe' "$WHY"
+    if (( LNK )); then lnk d "$S/lnk"; IT=("$S/lnk"); snap; cpy IT "$S" LNK; ok "… a link: itself, not what it names" '[[ ${#EP[@]} == 0 && -L $S/LNK ]] && fv.fm._cfEnt "$S/LNK" && fv.fm._cfEnt "$S/D" && safe' "$WHY"; fi
+else
+    IT=("$S/readme"); snap; cpy IT "$S" README
+    ok "a folder that tells case apart: a plain rename" '[[ ${#EP[@]} == 0 && ${RTS[*]} == s ]] && cont "$S/README" R && no "$S/readme" && safe' "$WHY"
+fi
+if (( WIN )); then
+    fx f:prog.exe=EXE; IT=("$S/prog.exe"); snap; cpy IT "$S" prog
+    ok "prog.exe to prog" '[[ ${#EP[@]} == 0 ]] && fv.fm._cfEnt "$S/prog" && ! fv.fm._cfEnt "$S/prog.exe" && safe' "$WHY"
+    fx f:prog=P; fxt f:q=Q; IT=("$S/prog"); BFIN='rm -f -- "$S/prog"; printf EXE > "$S/prog.exe"'; mov
+    ok "mv prog with only prog.exe there by then: that one is not taken" '[[ ${#EP[@]} == 1 ]] && cont "$S/prog.exe" EXE && no "$T/prog.exe" && no "$T/prog"' "$WHY"
+fi
+
+if [[ -n ${FM_NOUI-} ]]; then fmt_assert_untouched "$TMP/canary"; exit; fi
+kt_test_section "026: F6, Shift+F6 in kfm (fm_run, the keys, their end)"
+fmc_ui
+SF6=$'raw:\e[17;2~'
+fv.fm.errNew
+fx f:a.txt=A f:b.txt=B f:c.txt=C f:m/in=I
+# rows: .. m/ a.txt b.txt c.txt
+snap; kui down down ins ins f6 enter; fm_screen "$FVW_TMP/fm.out" 80 24
+ku "F6: the marked ones to the other panel; the box; no mark left; the key bar" '[[ ${DLG[0]-} == "Move 2 files to:" && ${DLG[1]-} == "$T" && ${#XP[@]} == 0 && -z ${DUMP[8]-} && $FM_SCR == *"6RenMov"* ]] && tis a.txt b.txt && gone a.txt b.txt && safe'
+snap; kui down down f6 ctrl:y raw:"$T/c2.txt" enter
+ku "F6 on one with a new name: moved to it" '[[ ${DLG[0]-} == "Move c.txt to:" ]] && cont "$T/c2.txt" C && gone c.txt && safe'
+fx f:a.txt=A f:b.txt=B f:c.txt=C f:m/in=I d:k
+# rows: .. k/ m/ a.txt b.txt c.txt
+snap; kui down down down ins down "$SF6" ctrl:y raw:0.txt enter
+ku "Shift+F6: the focused one, not the marked; its name in the line; the focus on the new name" '[[ ${DLG[0]-} == "Rename c.txt to:" && ${DLG[1]-} == c.txt && ${DUMP[18]-} == 0.txt && ${DUMP[8]-} == a.txt ]] && cont "$S/0.txt" C && gone c.txt && cont "$S/a.txt" A && safe'
+snap; kui down down down "$SF6" enter
+ku "… the name unchanged: nothing, no box" '[[ ${#MSG[@]} == 0 && ${#XP[@]} == 0 ]] && cont "$S/a.txt" A && safe'
+snap; kui down down down "$SF6" ctrl:y raw:m/a.txt enter; m1=${MSG[0]-}; kui down down "$SF6" ctrl:y raw:k enter; m2=${MSG[0]-}; kui down down "$SF6" ctrl:y raw:.. enter
+ku "a / in the name, a folder's name for a folder, ..: a message, nothing moved" '[[ $m1 == *"no / in it"* && $m2 == *"a folder of that name"* && ${MSG[0]-} == *"Cannot rename"* ]] && cont "$S/a.txt" A && no "$S/m/a.txt" && no "$S/k/m" && safe'
+snap; kui "$SF6" f6 down down "$SF6" raw:$'\e[27u'
+ku ".. is not renamed nor moved; Esc: nothing" '[[ ${#DLG[@]} == 4 && ${DLG[0]-} == "Rename m to:" ]] && cont "$S/m/in" I && safe'
+DIRS=("$S" "$S/m"); snap; kui down down f6 ctrl:y raw:"$T" enter; DIRS=("$S" "$T")
+ku "the folder the other panel shows moved: that panel on the nearest one that is there" '[[ ${DUMP[1]-} == "$S" ]] && cont "$T/m/in" I && gone m && safe'
+
+fmt_assert_untouched "$TMP/canary"
+chmod -R -- u+rwx "$J" 2>/dev/null
+kt_test_log "026_Move.sh completed"
