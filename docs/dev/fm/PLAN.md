@@ -520,6 +520,28 @@ Asked of the file system, per item (critic H3):
 One dialog for all the conflicts of a job: "3 of 120 files exist in /x/y (2 inside folder d):
 [Overwrite all] [Skip all] [Overwrite older] [Ask for each] [Cancel]".
 
+**As built (stage 19, 2026-12-23; fv.fm README "Conflicts").** `fv.fm.copyItems ITEMS T [NAME [REF
+[POLICY]]]`, POLICY `''` (ask), `all`, `skip`, `older`, `each`. After the scan and before cp: the
+kinds are asked of the file system (new, same, merge, conflict, file over folder, folder over file; a
+link is never followed), a merged folder is walked on both sides, each name is tied to one entry of T,
+and every file that may be replaced has its identity noted (device, inode, size, times, mode) **before**
+the question. The finish is planned from what S holds: per folder of T one `mv -n` (new) and one
+`mv -f` (replace), run in that folder after a check that it is physically below the held T; the
+identity is read again in the batch's own process right before `mv -f`. What S and T hold after it
+decides. Decisions and findings:
+* **a Retry asks again**: only Skip is kept. Overwrite all / older would hit files that came into T
+  meanwhile and that nobody was asked about (critic H1);
+* **status 0 of `mv` is not enough on the Windows runtimes**: with the staged `prog` gone, `mv prog`
+  takes `prog.exe`; names there are checked by the folder's real entries (`_cfIs`);
+* FreeBSD's `find -printf %T@` gives whole seconds: a tool that gives fractions is preferred (JIF);
+* a staged copy that vanishes (a virus scanner) is listed in a merged folder; in a folder new to T only
+  when cp said something (README, known limit);
+* two faults of the job runner (stage 15) that this stage's CI showed: the watchdog's `read -t 0.3` of
+  its pipe could block for ever on MSYS2 / Git-bash and the process stayed after kfm (now `read -t 0`
+  and a blocking read); without /proc (macOS, FreeBSD) a tool bash had not reaped kept the progress box
+  up for ever (`_jreap`).
+Test 025_Conflicts (about 120–135 per row).
+
 ### 6.5 The finish (renames into place)
 
 After the copy into staging succeeded, per top-level item, in one pass grouped by target directory:

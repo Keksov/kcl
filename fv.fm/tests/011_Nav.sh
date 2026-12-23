@@ -161,12 +161,13 @@ HK=()
 
 DIRS=(/ "$OTHER")
 go
-G0=$FM_GRID
+# (/proc has the date of now: it may change between the two runs)
+G0=${FM_GRID//[0123456789]/#}
 lnames 30; n=$REPLY
 go ctrlpgup
 ttl0; t=$REPLY
 kt_test_start "at '/': no '..' row; Ctrl+PgUp changes nothing (title '/', the screen as it was)"
-if [[ $FM_RC == 0 && $n != '..|'* && -n $n && $t == / && $FM_GRID == "$G0" ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$n] [$t]"; fi
+if [[ $FM_RC == 0 && $n != '..|'* && -n $n && $t == / && ${FM_GRID//[0123456789]/#} == "$G0" ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$n] [$t]"; fi
 DIRS=("$FIX" "$OTHER")
 
 kt_test_start "a drive's root (C:/) on the Windows runtimes: no '..', Ctrl+PgUp changes nothing (SKIP: ENV elsewhere)"

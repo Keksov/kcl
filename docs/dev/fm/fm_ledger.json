@@ -2,8 +2,8 @@
   "schema_version": 1,
   "project": "kcl/fv.fm + bin/kfm - a two-panel file manager (MC / NC style) in bash on the fv.* units",
   "created": "2026-12-15",
-  "updated": "2026-12-22",
-  "status": "PAUSED after stage 18 (owner, 2026-12-22); stage 19 only on the owner word, its card is STAGE19_CARD.md",
+  "updated": "2026-12-23",
+  "status": "stage 19 done 2026-12-23; stage 20 (move, M3) next, its card is STAGE20_CARD.md",
   "plan": "PLAN.md",
   "origin": "fv PLAN D4: after v1 the file manager gets its own plan (on tdirectory.getEntriesInfo); fv v1 released in kbool 0.2.0 (2026-12-14)",
   "decisions": {
@@ -234,7 +234,9 @@
       "name": "fv.fm x conflicts (-e / -ef, fold probe + pairwise folding, merge walk of the target side, Q4 / Q13 / Q15 policies, overwrite by rename with checks, TFmConflict)",
       "lines": 300,
       "core": true,
-      "status": "planned"
+      "status": "committed 2026-12-23 (kcl e305c32, 637ef38, b2b61db, 2a12f49, f4a6bba); done 2026-12-23: full ci 51278817119 green on 15 rows, cygwin 44 of 45 cells (kcl/fv.fm cut at the 900 s cell limit with 025 still going, no hang); limit 1500 s on the Windows rows (kbool f5d6c0d), then kcl/fv.fm alone 51291295434 green on 16 rows (flaky, passed on rerun: 011 on cygwin, 024 on ubuntu 22.04)",
+      "work": "Opus worker, 3 rounds; fv.fm.copyItems ... POLICY (all / skip / older / each), TFmConflict, merge walk of S and T, the identity of a file to be replaced noted before the question and read again right before mv -f, batches run in the very folder of T; test 025_Conflicts. Supervisor: FreeBSD whole-second find, the watchdog read -t hang on MSYS2 / Git-bash (stray bash), the unreaped zombie without /proc (macOS: progress box for ever, _jreap)",
+      "critic": "round 1: H1 (Retry overwrote unasked files) and more; round 2: all closed, N1 HIGH new (Windows: staged prog gone, mv prog takes prog.exe), N2-N4; fixed in round 3 but for vanished copies in a folder new to T (README limit). Round 3 reviewed by the supervisor, no third critic round. Mutants 39, 32 killed, the rest equivalent or minor"
     },
     {
       "id": "20",
@@ -376,13 +378,17 @@
     "FM-O4 fv.drivers keeps no record of its event mode: after dosShell / showMainScreen an application that ran initEvents any gets plain initEvents back (kfm does not use any); a 3-line mode record in fv.drivers",
     "FM-O5 fvdlg fallback (no less): a file fvdlg refuses (binary, > 1 MiB) exits 255 like Esc; kfm shows no status, the message is only on the main screen (Ctrl+O). Fix: a pre-check in fv.fm._open or a distinct fvdlg status",
     "FM-O6 CLOSED 2026-12-18 (stage 14): test hook keys are F11 / F12 / Shift+F11 / Shift+F12; FMN_OPEN removed",
-    "FM-N1 (stages 18-20, critic L3 of stage 13): _jailD T alone does not cover a merge into an existing T/d that is a link pointing out, or a write through an existing target link (Q15): each folder a merge walks into and each followed target needs its own _jailD",
+    "FM-N1 CLOSED for copy 2026-12-23 (stage 19: a merge never enters a link in T; batches check the physical folder); stage 20 uses the same functions",
     "FM-N2 (stages 15-17): walk once per folder, not per item; _keep costs ~35 stats per entry (per-panel _kc cache); a selection shares its folder: _jailD once + the dots test per name",
     "FM-N3 (stage 16 done: no name through the LF reader in verify; errAdd messages display only): JL lines can be faked by a file name with an LF; tool output never decides",
     "FM-N4 CLOSED 2026-12-19 (kcl 546533e): SIGSTOP meeting a Cygwin/MSYS exec leaves a deaf process -> kill -f from the 2nd KILL round; KILL-round freeze capped 0.5 s; 021 Windows timing tests relaxed",
     "FM-N5 (stage 20, move): between mfCompare and the rm -f -- batches of VF / rmdir -- of VD a folder inside the source can be replaced by a link (TOCTOU) and rm -f then removes the file at the link target. Before each batch check that no folder on its paths (up to the item) has become a link, or remove relative to a held, checked folder; record the choice in the stage 20 design",
     "FM-N6 CLOSED 2026-12-21: 021 \"closes its output and runs on 3 s\" needs > 15 polls; a loaded Git-bash runner got 14 (CI 50535330908): loosen the bound on the Windows runtimes",
     "FM-N7 CLOSED 2026-12-21: fv.fm._rows TEXT 1 (width 1) loops forever (c = c - w + 1 never decreases); found in stage 17",
-    "FM-N8 (audit, any time): bash 5.1-5.3 can lose the status of a process substitution that ends at once; `wait PID` then blocks for ever while another child lives. fv.fm guards its own waits (fv.fm._jwait). To check: fv.video (reader / watchdog waits), fv.dlg --gauge, fv.serve, math (awk co-process), thttpserver, tpipe (wait $!), kkore/kimgbg: each `wait PID` on a short-lived child with a longer-lived sibling"
+    "FM-N8 (audit, any time): bash 5.1-5.3 can lose the status of a process substitution that ends at once; `wait PID` then blocks for ever while another child lives. fv.fm guards its own waits (fv.fm._jwait). To check: fv.video (reader / watchdog waits), fv.dlg --gauge, fv.serve, math (awk co-process), thttpserver, tpipe (wait $!), kkore/kimgbg: each `wait PID` on a short-lived child with a longer-lived sibling",
+    "FM-N9 (audit, any time): on MSYS2 / Git-bash a timed read of a pipe (read -t N, N > 0) can block past the end of the input and leave a bash behind; trigger unknown, seen only on CI in the runner watchdog (fixed: read -t 0 + a blocking read). To check: fv.fm._jread, fv.video, fv.dlg, tpipe, math, thttpserver, kkore/kimgbg; maybe the open cygwin kcl 016 flake",
+    "FM-N10 (stage 20): a find whose status bash lost (254, bash 5.1-5.3) makes an item `its copy could not be checked`: safe, but a needless failure (ci 51291295434, ubuntu 22.04, 024). Run such a manifest batch once more",
+    "FM-N11 CLOSED 2026-12-23: 011 compared two screens of / with the date of /proc (always now): digits masked",
+    "FM-N12 (stages 20-24): the kcl/fv.fm suite takes 520-930 s on the Windows rows (cell limit 1500 s, job limit 120 min, the whole job 65 min): new tests must be thrifty; 025 runs alone at the end for 300 s, split it when touched"
   ]
 }
