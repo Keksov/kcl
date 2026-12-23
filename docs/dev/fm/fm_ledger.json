@@ -2,8 +2,8 @@
   "schema_version": 1,
   "project": "kcl/fv.fm + bin/kfm - a two-panel file manager (MC / NC style) in bash on the fv.* units",
   "created": "2026-12-15",
-  "updated": "2026-12-23",
-  "status": "stage 19 done 2026-12-23; stage 20 (move, M3) in progress, its card is STAGE20_CARD.md; then PAUSE (owner, 2026-12-23): stage 21 only on the owner word",
+  "updated": "2026-12-24",
+  "status": "stage 20 done 2026-12-24 (M3); PAUSED (owner, 2026-12-23): stage 21 only on the owner word",
   "plan": "PLAN.md",
   "origin": "fv PLAN D4: after v1 the file manager gets its own plan (on tdirectory.getEntriesInfo); fv v1 released in kbool 0.2.0 (2026-12-14)",
   "decisions": {
@@ -243,7 +243,9 @@
       "name": "fv.fm x move (same-device renames + merges + rmdir bottom-up; cross-device copy + finish + manifest verify + delete of verified files only; rename in place) - M3 done",
       "lines": 300,
       "core": true,
-      "status": "planned"
+      "status": "committed 2026-12-23 (kcl e88b1b0, 7c61fee, dc55cea); done 2026-12-24: kcl/fv.fm alone 51422479252 and 51429772559 green, full ci 51433375616 green on 16 rows (flaky, passed on rerun: fv.video 014_Perf on macos-bsd, a time limit)",
+      "work": "Opus worker, 2 rounds + a third by the supervisor; fv.fm.moveItems on the copy body, routes s / r / c (_mvRoute), F6 / Shift+F6; tests 026_Move, 027_MoveAcross; FM_MAC=1 emulates the macOS tools on Linux",
+      "critic": "round 1 on e88b1b0: H1 (FreeBSD: a rename onto a link to a folder overwrote a file elsewhere), H2 (source folder swapped during cp and back), M1-M3, L1-L7; round 2 on 7c61fee: H1 closed on 4 hosts, no uncontrived loss left, N1-N5 low / texts, fixed in dc55cea (N5 in the README). dc55cea: reviewed by the supervisor and ci, no third critic round. Mutants: critic 60, worker 51. Not tested: real btrfs / xfs, foreign owners, immutable files, FUSE and network mounts"
     },
     {
       "id": "21",
@@ -382,13 +384,13 @@
     "FM-N2 (stages 15-17): walk once per folder, not per item; _keep costs ~35 stats per entry (per-panel _kc cache); a selection shares its folder: _jailD once + the dots test per name",
     "FM-N3 (stage 16 done: no name through the LF reader in verify; errAdd messages display only): JL lines can be faked by a file name with an LF; tool output never decides",
     "FM-N4 CLOSED 2026-12-19 (kcl 546533e): SIGSTOP meeting a Cygwin/MSYS exec leaves a deaf process -> kill -f from the 2nd KILL round; KILL-round freeze capped 0.5 s; 021 Windows timing tests relaxed",
-    "FM-N5 (stage 20, move): between mfCompare and the rm -f -- batches of VF / rmdir -- of VD a folder inside the source can be replaced by a link (TOCTOU) and rm -f then removes the file at the link target. Before each batch check that no folder on its paths (up to the item) has become a link, or remove relative to a held, checked folder; record the choice in the stage 20 design",
+    "FM-N5 CLOSED 2026-12-23 (stage 20): rm / rmdir / mv run in the held, checked source folder (_jmsrc, _jmsrd), each identity read again right before rm",
     "FM-N6 CLOSED 2026-12-21: 021 \"closes its output and runs on 3 s\" needs > 15 polls; a loaded Git-bash runner got 14 (CI 50535330908): loosen the bound on the Windows runtimes",
     "FM-N7 CLOSED 2026-12-21: fv.fm._rows TEXT 1 (width 1) loops forever (c = c - w + 1 never decreases); found in stage 17",
     "FM-N8 (audit, any time): bash 5.1-5.3 can lose the status of a process substitution that ends at once; `wait PID` then blocks for ever while another child lives. fv.fm guards its own waits (fv.fm._jwait). To check: fv.video (reader / watchdog waits), fv.dlg --gauge, fv.serve, math (awk co-process), thttpserver, tpipe (wait $!), kkore/kimgbg: each `wait PID` on a short-lived child with a longer-lived sibling",
     "FM-N9 (audit, any time): on MSYS2 / Git-bash a timed read of a pipe (read -t N, N > 0) can block past the end of the input and leave a bash behind; trigger unknown, seen only on CI in the runner watchdog (fixed: read -t 0 + a blocking read). To check: fv.fm._jread, fv.video, fv.dlg, tpipe, math, thttpserver, kkore/kimgbg; maybe the open cygwin kcl 016 flake",
-    "FM-N10 (stage 20): a find whose status bash lost (254, bash 5.1-5.3) makes an item `its copy could not be checked`: safe, but a needless failure (ci 51291295434, ubuntu 22.04, 024). Run such a manifest batch once more",
+    "FM-N10 CLOSED 2026-12-23 (stage 20): a manifest whose find lost its status is run once more",
     "FM-N11 CLOSED 2026-12-23: 011 compared two screens of / with the date of /proc (always now): digits masked",
-    "FM-N12 (stages 20-24): the kcl/fv.fm suite takes 520-930 s on the Windows rows (cell limit 1500 s, job limit 120 min, the whole job 65 min): new tests must be thrifty; 025 runs alone at the end for 300 s, split it when touched"
+    "FM-N12 (stages 21-24): the kcl/fv.fm suite takes 700-1020 s on the Windows rows (cell limit 1500 s): new tests must be thrifty; 025 runs alone at the end for 300 s, split it when touched"
   ]
 }

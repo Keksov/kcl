@@ -599,6 +599,33 @@ forms (macOS apart). Test 024_Copy (117–140 per row).
   vanishes (`rm -rf` would have deleted it: unlinking needs only the parent's write bit).
 * Shift+F6 / F6 of one item onto a new name in the same directory: one `mv -n`.
 
+**As built (stage 20, 2026-12-23; fv.fm README "Move and rename").** `fv.fm.moveItems ITEMS T [NAME
+[REF [POLICY]]]` is the copy's own body (`_cpItems` / `_cpRun`, `_mv 1`): the same checks, questions
+and finish; F6 (`cmFmRenMov`) and Shift+F6 (`cmFmRename`) share F5's box. After the scan one place,
+`_mvRoute`, says how an item goes:
+* **s, renamed**: one device by the identity lines *and* a file of kfm's own that kept its inode over a
+  rename from the source folder into S. The finish takes the entries from the held source folder, the
+  batch's process checking every step of the way (`_jmsrc`); a merge walks down, the folders it emptied
+  go by `rmdir`. `--no-copy` where mv has it.
+* **r, the same name spelled another way** (`readme` to `README`): two renames through `.kfm-ren-PID-K`.
+* **c, copied, compared, deleted**: another device, anything not known, a folder on an overlayfs. A
+  manifest and an identity line of every entry before cp (`_mvBase`); after the finish the placed copy is
+  compared, the lines of all folders read again before the first rm (`_mvFold`), then `rm -f -- ./NAME…`
+  a folder a batch, each file's identity read again in rm's own process, `rmdir` bottom-up. Never `rm -r`.
+  Any doubt keeps the item's whole source: `copied; source kept: WHY`.
+
+Found on the way:
+* **a rename onto a link to a folder goes through the link** where mv has neither `-T` nor `-h`: a file in
+  another folder was overwritten (critic, FreeBSD). Both flags are probed by the very call; without one the
+  item is copied. After a rename the entry at the new name must be the one moved (`_mvNew`);
+* **macOS' find gives no device numbers**: a mount point inside is told by the identity lines instead;
+* **an overlayfs folder renames by a copy or not at all**, depending on its layer: always by c;
+* inode numbers are trusted only where a rename was seen to keep them (Windows runtimes, network mounts).
+
+Known limits: README (sizes compared, not contents; a folder further up swapped away and back during a
+copy across devices; a write between the last look and rm). Tests 026_Move (about 60 per row) and
+027_MoveAcross (44); `FM_MAC=1` on Linux gives them macOS' tools.
+
 ### 6.7 Delete
 
 * Batched `rm -rf -- ITEMS…` (S2, S7), with `--one-file-system` (GNU) / `-x` (BSD) where the tool has it
