@@ -701,7 +701,7 @@ first `rm`: one that is another, was put away and back, or had something added, 
 taken out keeps the whole source of its item (`it changed during the move`). Else the whole source stays and the item is
 listed: `copied; source kept: WHY`, or `copied without 2 entries: …; source
 kept`. What is deleted is only what was in the source before `cp`, is still the
-same file and still has its copy in T: that is read again
+same file and still has its copy in T: that is read again (of the copy only that it is there)
 in the very process that then runs `rm -f -- ./NAME…`, in the real folder the file is in (every
 step up from it compared, no link on the way). Then `rmdir`, the
 deepest first. Never `rm -r`. A file written in its place, or anything that came after the look at the

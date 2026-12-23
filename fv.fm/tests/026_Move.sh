@@ -78,6 +78,12 @@ done
 __FV_FM_MVT=$T1
 ok "a folder that comes under the new name right before mv: listed, where it is named" '[[ $r1 == 12 || ( $T1 != -T && $r1 == 22 ) ]]' "$r1 $T1 ${EM[*]-}"
 
+fx f:d/d/d/k=K; IT=("$S/d"); r1=''
+mov '' new; if [[ ${#EP[@]} == 0 ]] && cont "$T/new/d/d/k" K && gone d && safe; then r1+=1; else r1+="[$WHY]"; fi
+fx f:d/d/d/k=K; fbon x; BFIN='printf "mkdir %q" "$T/new" > "$FB/mvpre"'; __FV_FM_MVT=none; mov '' new; __FV_FM_MVT=$T1; fboff
+if em "$S/d" "it is new/d in the target now" && cont "$T/new/d/d/d/k" K && safe; then r1+=1; else r1+="[$WHY]"; fi
+ok "a folder that holds a folder of its own name: a new name for it is no such case, and is told where it is one" '[[ $r1 == 11 ]]' "$r1"
+
 kt_test_section "026: merge"
 fm1() { fx f:a=nA f:m/x=nX f:m/y=nY f:m/sub/x=nSX f:m/sub/deep/n=nN f:m/em/e=nE d:m/void; fxt f:a=oA f:m/x=oX f:m/z=oZ f:m/sub/x=oSX f:m/sub/k=oK d:m/em; all; }
 fm1; fbon none; mov all; fboff
@@ -210,6 +216,9 @@ fi
 if [[ $OSTYPE == linux* ]]; then
     fx f:a=A f:d/x=X; all; printf '794c7630\n' > "$TMP/fst/fs"; mov; printf 'ef53\n' > "$TMP/fst/fs"
     ok "an overlay: a file renamed, a folder copied" '[[ ${RTS[*]} == "s c" && ${#EP[@]} == 0 ]] && same && gone a d && safe' "${RTS[*]} $WHY"
+    fx f:a=A f:d/x=X; all; printf 'REAL\n' > "$TMP/fst/fs"; x=$(stat -f -c %t "$T"); mov; printf 'ef53\n' > "$TMP/fst/fs"
+    if [[ $x == 794c7630 ]]; then w='s c'; else w='s s'; fi
+    ok "… as the file system here really is ($x: $w)" '[[ -n $x && ${RTS[*]} == "$w" && ${#EP[@]} == 0 ]] && same && gone a d && safe' "${RTS[*]} $x $WHY"
 fi
 fx f:d/x=X; fxt d:o; IT=("$S/d"); eval "t_sc_$(declare -f fv.fm.jobScan)"
 fv.fm.jobScan() { local r=0; t_sc_fv.fm.jobScan "$@" || r=$?; __FV_FM_JX[0]=1; return "$r"; }
@@ -217,7 +226,11 @@ mov; unset -f fv.fm.jobScan; eval "$(declare -f t_sc_fv.fm.jobScan | sed '1s/t_s
 ok "a mount point in a folder that is renamed: goes along, no error" '[[ ${RTS[*]} == s && ${#EP[@]} == 0 ]] && cont "$T/d/x" X && gone d && safe' "$WHY"
 fx f:d/x=X; fxt f:d/y=Y; IT=("$S/d"); eval "t_mm_$(declare -f fv.fm._mvMnt)"; fv.fm._mvMnt() { :; }; mov; unset -f fv.fm._mvMnt; eval "$(declare -f t_mm_fv.fm._mvMnt | sed '1s/t_mm_//')"
 ok "a mount point in a folder to be merged: copied, the source kept whole" '[[ ${RTS[*]} == c ]] && em "$S/d" "copied; source kept: it holds a mount point" && cont "$T/d/x" X && wass && safe' "$WHY"
-mkdir -p "$S/a b"; __fvm_m=('36 35 98:0 / /elsewhere rw,noatime - ext4 /dev/x rw' "40 35 98:0 /r\\040t ${S// /\\040}/a\\040b/in rw - ext4 /dev/x rw"); r=''
+fx f:d/x=X; fxt f:d/y=Y; IT=("$S/d"); eval "t_sc_$(declare -f fv.fm.jobScan)"
+fv.fm.jobScan() { local r=0; t_sc_fv.fm.jobScan "$@" || r=$?; __FV_FM_JX[0]=''; return "$r"; }
+MNI0=$__FV_FM_MNI; __FV_FM_MNI=/nonexistent; mov; __FV_FM_MNI=$MNI0; unset -f fv.fm.jobScan; eval "$(declare -f t_sc_fv.fm.jobScan | sed '1s/t_sc_//')"
+ok "… not known whether one is in it: copied, never taken entry by entry; every entry's device tells, moved" '[[ ${RTS[*]} == c && ${#EP[@]} == 0 ]] && cont "$T/d/x" X && cont "$T/d/y" Y && gone d && safe' "${RTS[*]} $WHY"
+mkdir -p "$S/a b" "$S/d"; __fvm_m=('36 35 98:0 / /elsewhere rw,noatime - ext4 /dev/x rw' "40 35 98:0 /r\\040t ${S// /\\040}/a\\040b/in rw - ext4 /dev/x rw"); r=''
 for x in "$S/a b" "$S" "$S/d" "$T"; do if fv.fm._mvMnt "$x"; then r+=1; else r+=0; fi; done; unset __fvm_m
 ok "the mount table: a mount point below a folder, its blanks escaped; none beside it" '[[ $r == 1100 ]]' "$r"
 
@@ -236,6 +249,19 @@ if [[ -e $S/README ]]; then
     cpy IT "$S" ReadMe; fboff; __FV_FM_MVT=$M1; for x in "$S"/README/.kfm-ren-*; do r1=$x; done
     ok "… and a folder of the old name come meanwhile: its place named" '[[ ${#EP[@]} == 1 ]] && em "$S/README" "it is ${r1##*/} in that now" && cont "$r1" R' "$WHY $ADN $r1 ${EM[*]-}"
     mv -- "$r1" "$S/r"; rmdir -- "$S/README"; mv -- "$S/r" "$S/README"
+    # (that folder there before the way back is tried; the folder of both moved away)
+    ADN=0; __FV_FM_MVT=none; fbon x
+    fv.fm._mvAdd() { ADN=$(( ADN + 1 )); if (( ADN == 2 )); then : > "$FB/mvonce"; mkdir "$S/README"; fi; t_ad_fv.fm._mvAdd "$@"; }
+    cpy IT "$S" ReadMe; fboff; __FV_FM_MVT=$M1; for x in "$S"/.kfm-ren-*; do r1=$x; done
+    ok "… there before the way back: not gone into, the name it has told" '[[ ${#EP[@]} == 1 ]] && em "$S/README" "its name is ${r1##*/} now" && cont "$r1" R' "$WHY $r1 ${EM[*]-}"
+    rmdir -- "$S/README"; mv -- "$r1" "$S/README"
+    ADN=0; fv.fm._mvAdd() { ADN=$(( ADN + 1 )); if (( ADN == 2 )) && mv -- "$S" "$S-away" 2>/dev/null; then mkdir "$S"; fi; t_ad_fv.fm._mvAdd "$@"; }
+    cpy IT "$S" ReadMe
+    if [[ -d $S-away ]]; then
+        r1=''; for x in "$S-away"/.kfm-ren-*; do r1=$x; done
+        ok "… its folder moved away between the two: that name told" '[[ ${#EP[@]} == 1 && -n $r1 ]] && em "$S/README" "its folder moved meanwhile" "${r1##*/}" && cont "$r1" R' "$WHY $r1 ${EM[*]-}"
+        rm -rf -- "$S"; mv -- "$S-away" "$S"; if [[ -f $S/${r1##*/} ]]; then mv -- "$S/${r1##*/}" "$S/README"; fi
+    else skip "… its folder moved away between the two" "the OS refused to rename it"; fi
     ADN=0; snap; fv.fm._mvAdd() { ADN=$(( ADN + 1 )); t_ad_fv.fm._mvAdd "$@"; if (( ADN == 2 )); then TICK='fv.fm._jcancel'; fi; }
     cpy IT "$S" ReadMe; TICK=''
     unset -f fv.fm._mvAdd; eval "$(declare -f t_ad_fv.fm._mvAdd | sed '1s/t_ad_//')"

@@ -302,14 +302,14 @@ all() { IT=(); fmt__gl; local f; for f in "$S"/*; do IT+=("$f"); done; fmt__gl_o
 # every one t had, but those named; em PATH TEXT…: listed with each TEXT;
 # asks ANSWER…: mov, the questions answered (their texts in ASK); gone NAME…:
 # s has none of them. XDEV 1: every item by the copy; RTS the routes fv.fm._mvRoute gave.
-# On Linux TMP/fst/fs is what `stat -f -c %t` says of any folder, first an ext4's:
+# On Linux TMP/fst/fs is what `stat -f -c %t` says of any folder (REAL: what is so), first an ext4's:
 # the unit copies a folder on an overlay (a container's), though one made there renames
 fmc_mv() {
 ENG=fv.fm.moveItems NOSB=1 XDEV='' RTS=() SNS=() SNT=()
 if [[ $OSTYPE == linux* ]]; then
     mkdir -p "$TMP/fst"; printf 'ef53\n' > "$TMP/fst/fs"
     fmt__which stat "$TMP/fst" || exit 1
-    printf '#!%s\nif [[ "$1 $2 $3" == "-f -c %%t" ]]; then exec cat %q; fi\nexec %q "$@"\n' "$BASH" "$TMP/fst/fs" "$REPLY" > "$TMP/fst/stat"
+    printf '#!%s\nif [[ "$1 $2 $3" == "-f -c %%t" ]]; then t=$(< %q); if [[ $t != REAL ]]; then printf "%%s\\n" "$t"; exit; fi; fi\nexec %q "$@"\n' "$BASH" "$TMP/fst/fs" "$REPLY" > "$TMP/fst/stat"
     chmod +x "$TMP/fst/stat"
     PATH0=$TMP/fst:$PATH0 PATH=$TMP/fst:$PATH; hash -r
 fi

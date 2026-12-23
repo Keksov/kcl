@@ -195,6 +195,9 @@ fx f:a=A f:b=B f:c=C; all; hold cp 2; mov; TICK=''; fboff
 ok "cancel in cp: T and the source as they were, all listed" '[[ $RC == 3 && ${#EP[@]} == 3 ]] && em "$S/a" "not moved (cancelled)" && tis && wass && safe' "$WHY"
 fx f:a=A f:b=B f:c=C; all; hold mv 2; mov; TICK=''; fboff
 ok "… in the finish: two placed, no source deleted, each listed as it is" '[[ $RC == 3 && ${#EP[@]} == 3 ]] && kept "$S/a" cancelled && kept "$S/b" cancelled && em "$S/c" "not moved (cancelled)" && tis a b && wass && safe' "$WHY"
+fx f:d/a=A f:e=E; all; eval "t_fo_$(declare -f fv.fm._mvFold)"; fv.fm._mvFold() { TICK='fv.fm._jcancel'; t_fo_fv.fm._mvFold "$@"; }
+mov; TICK=''; unset -f fv.fm._mvFold; eval "$(declare -f t_fo_fv.fm._mvFold | sed '1s/t_fo_//')"
+ok "… while the folders are read again: the source whole, listed as cancelled" '[[ $RC == 3 && ${#EP[@]} == 2 ]] && kept "$S/d" cancelled && kept "$S/e" cancelled && same && wass && safe' "$WHY"
 fx f:d/a=A f:d/b=B f:d/c=C f:e=E; all; printf '2\n' > "$TMP/rmw/hold"; TICK='if [[ -e $TMP/rmw/held ]]; then fv.fm._jcancel; fi'; mov; TICK=''; rm -f -- "$TMP/rmw/hold" "$TMP/rmw/held"
 fmt__ls "$S/d"
 ok "… in rm: every file whole in T, the source in part, listed so" '[[ $RC == 3 && ${#EP[@]} == 2 && ${#FMT__HAVE[@]} == 1 ]] && em "$S/d" "copied whole; the source may be deleted in part (cancelled)" && same && safe' "$WHY ${#FMT__HAVE[@]}"

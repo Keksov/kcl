@@ -1327,6 +1327,8 @@ fi
 t_clean
 TJOB='fv.fm.jobAdd -- "${F[@]}" "pid:$R/t.pid" "gc:$R/g.pid" p:"${q}a${q} -> ${q}b${q}\\n" "sleep:$LONG"
 fv.fm.jobAdd -- "${F[@]}" "touch:$R/never"'
+# (the time holds the start of the TUI too: 16 s seen on a loaded Cygwin runner; the tool itself runs LONG)
+dm=15; if (( WIN )); then dm=40; fi
 for k in kbEsc kbCtrlC kbAltC click enter; do
     t_clean
     TI=0 t0=$SECONDS
@@ -1349,7 +1351,7 @@ for k in kbEsc kbCtrlC kbAltC click enter; do
         *) w=$k ;;
     esac
     kt_test_start "$w in the dialog: rc 1, the tool and its grandchild killed, the staging folder gone, the next batch never run$([[ $k == kbCtrlC ]] && echo ", the application's Ctrl+C count untouched")"
-    if [[ ${TR[0]-} == 1 && ${TR[1]-} == cancel && ${TR[2]-} =~ ^[0123456789]+$ && ${TR[2]} -gt 128 && -n $tp && -z $st && ! -e $R/never && ! -e $R/bound && $dt -lt 15 && $FM_NCC == 0 && $g == 0 ]] \
+    if [[ ${TR[0]-} == 1 && ${TR[1]-} == cancel && ${TR[2]-} =~ ^[0123456789]+$ && ${TR[2]} -gt 128 && -n $tp && -z $st && ! -e $R/never && ! -e $R/bound && $dt -lt $dm && $FM_NCC == 0 && $g == 0 ]] \
         && [[ $k != enter || $sn == run ]] && ! t_alive "$tp" && { (( ! PROC )) || [[ -z $nz ]]; }; then kt_test_pass "JRC ${TR[2]}, ${dt} s"
     else kt_test_fail "res [${TR[*]-}] snap [$sn] tool $tp gone $g stages [$st] never $([[ -e $R/never ]] && echo ran) ${dt} s ncc $FM_NCC rc $FM_RC err [$FM_ERR] left [$nz]"; fi
     t_reap

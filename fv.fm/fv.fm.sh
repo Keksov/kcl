@@ -5495,6 +5495,7 @@ fv.fm._delWhy() {
         holds) REPLY='refused: the folder of that name in the target holds it' ;;
         went) REPLY='it is neither in its folder nor in the target now' ;;
         both) REPLY='perhaps cut short: a part of it may be in its folder only, another in the target only; delete neither before you looked' ;;
+        bothf) REPLY='perhaps cut short: its source is whole; what the target has under its name may be a part of it, or another one' ;;
         *) REPLY='refused: a path that cannot be checked' ;;
     esac
     fv.fm._cpTxt '' "$REPLY"
@@ -6290,7 +6291,8 @@ fv.fm._cpRun() {
     local -a __fvmc_jx=() __fvmc_kp=() __fvmc_mk=() __fvm_ci=()
     local -a fmmv_a=() fmmv_am_r=() fmmv_am_x=() fmmv_am_i=() fmmv_am_p=() fmmv_am_k=() fmmv_am_z=()
     local -A __fvmc_sd=() __fvmc_pd=()
-    local -a __fvmc_si=() __fvmc_dk=() __fvmc_dp=()
+    local -a __fvmc_si=() __fvmc_dk=() __fvmc_dp=() __fvmc_ch=()
+    local -A __fvmc_in=()
     set +C
     # (the scan's devices where find gives none: a process or two an item, so for a few only)
     if (( __fvmc_mv )); then if (( ${#__fvmc_ok[@]} <= 64 )); then __FV_FM_JSD=''; fi; fv.fm._delRx || :; fi
@@ -6388,6 +6390,8 @@ fv.fm._cpRun() {
             fi
             if [[ -n ${__fvmc_xu[__fvm_k]-} ]]; then __fvm_w+="${__fvm_w:+; }copied without what a folder in it holds that cannot be read"; fi
             fv.fm._cpErr "$__fvm_k" "$__fvm_w"
+        # (between the two renames of fv.fm._mvRen: the name it has now)
+        elif [[ ${__fvmc_rt[__fvm_k]-} == r && ${__fvmc_pl[__fvm_k]-} == 2 ]]; then fv.fm._cpErr "$__fvm_k" "${__fvmc_bad[__fvm_k]}"
         elif [[ -n $__fvm_mv ]]; then fv.fm._cpErr "$__fvm_k" "$__fvm_mv"
         elif [ "${__fvmc_pl[__fvm_k]-}" = 2 ]; then fv.fm._cpErr "$__fvm_k" "${__fvmc_bad[__fvm_k]}"
         elif (( __fvm_cx )); then fv.fm._cpErr "$__fvm_k" 'not copied (cancelled)'
@@ -7685,7 +7689,12 @@ fv.fm._cfV() {
         if fv.fm._cfIs "$REPLY"; then __fvm_s=1; fi
         if fv.fm._cfIs "$__fvmc_d$__fvm_p"; then __fvm_h=1; fi
         if ! fv.fm._cfReal "$__fvm_d"; then fv.fm._cfEnd "$__fvm_i" gonedir
-        elif (( __fvm_s && __fvm_h )) && fv.fm._mvBoth "$__fvm_i" "$__fvm_p"; then fv.fm._cfEnd "$__fvm_i" both
+        elif (( __fvm_s && __fvm_h )) && fv.fm._mvBoth "$__fvm_i" "$__fvm_p"; then
+            # (a file's source is deleted only after its last byte was copied)
+            __fvm_w=bothf
+            fv.fm._cfSrc "${__fvmc_yk[__fvm_i]}" "$__fvm_p" "${__fvmc_yr[__fvm_i]}"
+            if [[ -d $REPLY && ! -L $REPLY ]]; then __fvm_w=both; fi
+            fv.fm._cfEnd "$__fvm_i" "$__fvm_w"
         elif [ "${__fvmw_ch[k$__fvm_p]-}" = lost ]; then fv.fm._cfEnd "$__fvm_i" lost
         elif (( __fvm_h )) && [[ -n ${__fvmw_ch[k$__fvm_p]-} ]]; then fv.fm._cfEnd "$__fvm_i" changed
         elif (( ! __fvm_s && __fvm_h )); then
@@ -7969,13 +7978,20 @@ fv.fm._mvRoute() {
         elif [ "${__fvm_n%% *}" = "${__fvm_t%% *}" ]; then
             if [[ -z ${__fvm_pr[k$__fvm_d]-} ]]; then
                 __fvm_pr[k$__fvm_d]=c
-                if [[ $OSTYPE == cygwin* || $OSTYPE == msys* || $__fvm_d -ef $__fvmc_t ]] || fv.fm._mvProbe "$__fvm_d"; then __fvm_pr[k$__fvm_d]=s
+                if [[ $OSTYPE == cygwin* || $OSTYPE == msys* || $__fvm_d -ef $__fvmc_t ]]; then __fvm_pr[k$__fvm_d]=s
+                elif fv.fm._mvProbe "$__fvm_d"; then __fvm_pr[k$__fvm_d]=s __fvmc_in[k$__fvm_d]=1
                 elif [ "${__FV_FM_JR[st]}" = cancel ]; then return 1; fi
             fi
             __fvmc_rt[__fvm_k]=${__fvm_pr[k$__fvm_d]}
             # (a new name that is a link now: `mv FILE LINK` may go through it, the copy's `mv S/LINK ./` does not)
             __fvm_n=$__fvmc_d${__fvmc_nm[__fvm_k]}
             if [[ -L $__fvm_n && $__FV_FM_MVL != 1 ]] && ! [ "${__fvmc_nm[__fvm_k]}" = "${__fvm_p##*/}" ]; then __fvmc_rt[__fvm_k]=c; fi
+            # (entries of its own name in it, one in the other: fv.fm._mvNew)
+            __fvm_n=''
+            if [[ -n $__fvmc_n && ! -L $__fvm_p ]]; then
+                while [[ ${#__fvm_n} -lt 4096 && ( -e $__fvm_p$__fvm_n/${__fvm_p##*/} || -L $__fvm_p$__fvm_n/${__fvm_p##*/} ) ]]; do __fvm_n+=/${__fvm_p##*/}; done
+            fi
+            __fvmc_ch[__fvm_k]=$__fvm_n
         fi
         if [[ -d $__fvm_p && ! -L $__fvm_p ]]; then
             # (not known here (_u; busybox: the scan gives no devices, the mount table tells): a copy's fv.fm._mvBase looks)
@@ -8088,19 +8104,23 @@ fv.fm._jmsrd() {
 }
 
 # fv.fm._mvNew K FROM — item K was just renamed from FROM to its new name in T:
-# rc 0 the entry there is it (device and inode of before; not known, or a
-# Windows runtime, whose numbers may be the path's: no NEW/FROM). Else a folder
-# that came there took it in, or it is another's: listed so
+# rc 0 the entry there is it: device and inode of before. Not known, or not seen to
+# outlast a rename here (_in: fv.fm._mvProbe; they may be the path's: the Windows
+# runtimes, some network mounts): no NEW/FROM is there, below which FROM's own FROM/FROM…
+# (_ch) would be. Else a folder that came there took it in, or it is another's: listed so
 fv.fm._mvNew() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
-    local __fvm_n=${__fvmc_nm[$1]} __fvm_s=${__fvmc_si[$1]-}
+    local __fvm_n=${__fvmc_nm[$1]} __fvm_s=${__fvmc_si[$1]-} __fvm_c='' __fvm_v=0
     local -a __fvmw_x=("$__fvmc_d$__fvm_n" "$__fvmc_d$__fvm_n/$2") __fvmw_o=()
     fv.fm._cfStat __fvmw_x __fvmw_o || :
     if [[ -n $__fvm_s && ${__fvmw_o[0]-} == "$__fvm_s"* ]]; then return 0; fi
-    if [[ -e ${__fvmw_x[1]} || -L ${__fvmw_x[1]} ]] && ! [[ -n $__fvm_s && -n ${__fvmw_o[1]-} && ${__fvmw_o[1]} != "$__fvm_s"* && $OSTYPE != cygwin* && $OSTYPE != msys* ]]; then
+    fv.fm._mvDir "${__fvmc_it[$1]%/*}"
+    if [[ -n $__fvm_s && -n ${__fvmc_in[k$REPLY]-} ]]; then __fvm_v=1; fi
+    if [ "$2" = "${__fvmc_it[$1]##*/}" ]; then __fvm_c=${__fvmc_ch[$1]-}; fi
+    if [[ -e ${__fvmw_x[1]}$__fvm_c || -L ${__fvmw_x[1]}$__fvm_c ]] && ! [[ $__fvm_v == 1 && -n ${__fvmw_o[1]-} && ${__fvmw_o[1]} != "$__fvm_s"* ]]; then
         fv.fm._nmid "$__fvm_n/$2" 100
         __fvmc_bad[$1]="a folder of the new name came meanwhile, it went into that: it is $REPLY in the target now"
-    elif [[ -z $__fvm_s || -z ${__fvmw_o[0]-} || $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then return 0
+    elif [[ $__fvm_v == 0 || -z ${__fvmw_o[0]-} ]]; then return 0
     else __fvmc_bad[$1]='renamed, but what has the new name now is another file: look for it'; fi
     __fvmc_pl[$1]=2
     return 1
@@ -8307,6 +8327,9 @@ fv.fm._mvDel() {
                 fi
                 __fvmc_kp[__fvm_k]=$__fvm_w
             done
+        fi
+        if (( __fvm_r == 1 )); then
+            for __fvm_j in "${__fvm_ix[@]}"; do if [ "${__fvmc_kp[__fvmc_mk[__fvm_j]]}" = 'its copy could not be checked' ]; then __fvmc_kp[__fvmc_mk[__fvm_j]]=cancelled; fi; done
         fi
     fi
     for __fvm_k in ${__fvmc_ok[@]+"${__fvmc_ok[@]}"}; do
