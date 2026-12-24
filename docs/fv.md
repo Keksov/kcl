@@ -305,7 +305,7 @@ for (( y = 0; y < FV_SCREEN_H; y++ )); do fv.video.getRow "$y"; printf '%s\n' "$
 app.delete
 ```
 
-The commands take `--fv-headless` (with `--fv-keys`, `--fv-size WxH`, `--fv-out`). A
+The commands take `--fv-headless` (with `--fv-keys`, `--fv-size WxH`, `--fv-out`, and in `fvdlg` and `kfm` `--fv-times`). A
 headless `fvserve` client types with the protocol's `press`, `type` and `click` commands,
 which inject input in any mode. The demos take `--headless [--keys FILE] [--size WxH]
 [--out FILE]` and print the final screen.

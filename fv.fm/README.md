@@ -858,7 +858,10 @@ running fv application) or the end of the key input without a quit
 
 `--fv-headless` runs without a terminal: `--fv-keys FILE` the key bytes,
 `--fv-out FILE` the frames, `--fv-size WxH` the screen (80x24), as
-`bin/fvdlg`'s. The tests in `tests/` drive kfm this way; `006_Pty` runs it on a
+`bin/fvdlg`'s. `--fv-times FILE` (the bench suite `kfm`, `tools/bench`) appends
+the session's times to FILE as lines `NAME EPOCHREALTIME`: `loaded` (`bin/kfm`
+only: its load is done), `frame` (the first event read returned: both panels are
+painted, one key is read) and `exit`. The tests in `tests/` drive kfm this way; `006_Pty` runs it on a
 real pty under util-linux `script(1)` where the runtime has one (Linux,
 Cygwin, MSYS2; a SKIP elsewhere).
 

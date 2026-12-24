@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# fm_copylib.sh — what the copy tests (024_Copy, 025_Conflicts) share, on top
-# of fm_testlib.sh and fm_navlib.sh. Not a test file. Source it after fm_init
+# fm_copylib.sh — what the copy tests (024_Copy, 025_Conflicts,
+# 032_ConflictsLate, 033_ConflictsUi) share, on top of fm_testlib.sh and
+# fm_navlib.sh. Not a test file. Source it after fm_init
 # and fmn_init. Every fixture is under the test's temp folder: the sources in
 # J/s, the target J/t, KFM_JAIL = J (fmt_jail), the canary tree outside the
 # jail (checked last by the test), the current folder a scratch one. The fake
 # tools FB/cp, FB/mv (fbon MODE [ARG] / fboff), the slow ones (hold TOOL K),
-# the seams (TICK, BSCAN, BHERE, BFIN, HAFTER, LOSE, EERETRY), fx, cpy, clean;
-# fmc_ui the F5 tests' part (kui, ku); fmc_mv the move tests' part (026, 027:
-# fxt, mov, safe, em, asks, XDEV).
+# the seams (TICK, BSCAN, BHERE, BFIN, HAFTER, LOSE, EERETRY), fx, fxt, cpy,
+# clean, was, em, no; fmc_ui the F5 tests' part (kui, ku); fmc_mv the move tests'
+# part (026, 027: mov, safe, asks, XDEV).
 
 TMP=$FVW_TMP
 mkdir -p -- "$TMP/cwd" "$TMP/tmpd" "$TMP/r"
@@ -296,10 +297,35 @@ cont() { local c=''; { IFS= read -r -d '' c < "$1"; } 2>/dev/null; [[ $c == "$2"
 nfd() { local f; REPLY=''; if [[ -d /proc/$BASHPID/fd ]]; then REPLY=0; for f in /proc/"$BASHPID"/fd/*; do REPLY=$(( REPLY + 1 )); done; fi; }
 all() { IT=(); fmt__gl; local f; for f in "$S"/*; do IT+=("$f"); done; fmt__gl_off; }
 
+# fxt SPEC… — t filled (fx made it empty); TB its manifest
+fxt() {
+    local x r
+    local -a a=() l=()
+    for x; do if [[ $x == l:* ]]; then l+=("${x#l:}"); else a+=("$x"); fi; done
+    fmt_tree "$T" ${a[@]+"${a[@]}"}
+    r=$?
+    for x in ${l[@]+"${l[@]}"}; do lnk "${x#*->}" "$T/${x%%->*}" || r=3; done
+    fmt_manifest "$T" TB
+    return "$r"
+}
+# was — t is byte for byte what fxt left
+was() { if ! fmt_tree_diff "$T" TB; then WHY="t: $FMT_DIFF"; return 1; fi; }
+# em PATH TEXT… — PATH is in the error list, its text holds each TEXT
+em() {
+    local i p=$1 x
+    shift
+    for i in ${EP[@]+"${!EP[@]}"}; do
+        if [[ ${EP[i]} == "$p" ]]; then for x; do if [[ ${EM[i]} != *"$x"* ]]; then WHY="em[${EM[i]}] no [$x]"; return 1; fi; done; return 0; fi
+    done
+    WHY="$p not listed"
+    return 1
+}
+no() { ! [[ -e $1 || -L $1 ]]; }
+
 # fmc_mv — the move tests' part: the engine is fv.fm.moveItems, clean leaves
-# the sources alone. fxt SPEC… fills t; mov [POLICY [NAME]] moves IT into T;
+# the sources alone. mov [POLICY [NAME]] moves IT into T;
 # safe [CONTENT…]: every file content s had before is still in s or t, whole, and
-# every one t had, but those named; em PATH TEXT…: listed with each TEXT;
+# every one t had, but those named;
 # asks ANSWER…: mov, the questions answered (their texts in ASK); gone NAME…:
 # s has none of them. XDEV 1: every item by the copy; RTS the routes fv.fm._mvRoute gave.
 # On Linux TMP/fst/fs is what `stat -f -c %t` says of any folder (REAL: what is so), first an ext4's:
@@ -328,17 +354,6 @@ fv.fm._cfStat() {
     if [[ -n ${XR-} ]]; then XR='' xq="$2[0]"; if [[ -n ${!xq-} ]]; then printf -v "$xq" '9%s' "${!xq}"; fi; fi
     return "$r"
 }
-fxt() {
-    local x r
-    local -a a=() l=()
-    for x; do if [[ $x == l:* ]]; then l+=("${x#l:}"); else a+=("$x"); fi; done
-    fmt_tree "$T" ${a[@]+"${a[@]}"}
-    r=$?
-    for x in ${l[@]+"${l[@]}"}; do lnk "${x#*->}" "$T/${x%%->*}" || r=3; done
-    fmt_manifest "$T" TB
-    return "$r"
-}
-was() { if ! fmt_tree_diff "$T" TB; then WHY="t: $FMT_DIFF"; return 1; fi; }
 wass() { if ! fmt_tree_diff "$S" SB; then WHY="s: $FMT_DIFF"; return 1; fi; }
 # fcs DIR… — FCS the contents of the files there
 fcs() {
@@ -360,16 +375,6 @@ safe() {
     clean
 }
 mov() { snap; cpy IT "$T" "${2-}" '' "${1-}"; }
-em() {
-    local i p=$1 x
-    shift
-    for i in ${EP[@]+"${!EP[@]}"}; do
-        if [[ ${EP[i]} == "$p" ]]; then for x; do if [[ ${EM[i]} != *"$x"* ]]; then WHY="em[${EM[i]}] no [$x]"; return 1; fi; done; return 0; fi
-    done
-    WHY="$p not listed"
-    return 1
-}
-no() { ! [[ -e $1 || -L $1 ]]; }
 gone() { local n; for n; do if ! no "$S/$n"; then WHY="s has $n"; return 1; fi; done; }
 UIF='' ANS=() ASK=()
 eval "t_cd_$(declare -f fv.fm._cfDlg)"

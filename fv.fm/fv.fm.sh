@@ -9,8 +9,8 @@ kk.unit fv.fm || return $__kk_unit_rc
 # layout, no menu bar: X6), `fv.fm.main` (the face bin/kfm calls) with the
 # headless options, Tab, F10 / Alt+X and Ctrl+C as a key (FM-D14).
 #
-#   fv.fm.main [--fv-headless [--fv-keys FILE] [--fv-size WxH] [--fv-out FILE]]
-#              [--cwd-file FILE] [--] [DIR1 [DIR2]]
+#   fv.fm.main [--fv-headless [--fv-keys FILE] [--fv-size WxH] [--fv-out FILE]
+#              [--fv-times FILE]] [--cwd-file FILE] [--] [DIR1 [DIR2]]
 #
 # Without a DIR both panels open in the last session's folders, the side
 # active then ("the settings" below); nothing kept: $PWD.
@@ -347,8 +347,9 @@ __FMFV_keys+=()
 # The screen ("the screen" below): MINW x MINH the smallest screen kfm works
 # on (both 0, a test's hook: no cover, boxes at the desktop's own size); COVER
 # 1 while the cover is up, CVK what it says; MOFF 1 a resize closes the open
-# menu; ELL the mark of a cut, DOTS the one of work going on (fv.fm._ell)
-declare -g __FV_FM_MINW=40 __FV_FM_MINH=12 __FV_FM_COVER=0 __FV_FM_CVK='' __FV_FM_MOFF=0 __FV_FM_ELL='…' __FV_FM_DOTS='…'
+# menu; ELL the mark of a cut, DOTS the one of work going on (fv.fm._ell).
+# TF the file of --fv-times in the running session ('' none: fv.fm._tmark)
+declare -g __FV_FM_MINW=40 __FV_FM_MINH=12 __FV_FM_COVER=0 __FV_FM_CVK='' __FV_FM_MOFF=0 __FV_FM_ELL='…' __FV_FM_DOTS='…' __FV_FM_TF=''
 
 # ---- the classes ------------------------------------------------------------------
 # TFmApp : TApplication — kfm's application (§4.2). InitStatusLine: the key
@@ -9284,13 +9285,33 @@ fv.fm._cfgEnd() {
 # fv.fm._say MSG — one `kfm: MSG` line on stderr
 fv.fm._say() { printf 'kfm: %s\n' "$1" >&2; }
 
-# fv.fm.main [--fv-headless [--fv-keys FILE] [--fv-size WxH] [--fv-out FILE]] [--cwd-file F]
+# fv.fm._tmark NAME [TIME] — `NAME TIME` (default EPOCHREALTIME, a decimal comma
+# stays) appended to the file of --fv-times; one that cannot be written is
+# ignored. RESULT and the status are not touched
+fv.fm._tmark() {
+    { printf '%s %s\n' "$1" "${2-$EPOCHREALTIME}" >> "$__FV_FM_TF"; } 2>/dev/null || :
+}
+# TFmApp.GetEvent of a session with --fv-times, for its first event read only
+# (fv.fm._main registers it, this puts the plain body back first): when it
+# returns, the first paint of both panels is done and one key is read; `frame`
+fv.fm._appGetEventT() {
+    local __fvm_r=0
+    __FV_VW_IMPL[TFmApp.GetEvent]=fv.fm._appGetEvent
+    fv.fm._appGetEvent "$@" || __fvm_r=$?
+    fv.fm._tmark frame
+    return "$__fvm_r"
+}
+
+# fv.fm.main [--fv-headless [--fv-keys FILE] [--fv-size WxH] [--fv-out FILE] [--fv-times FILE]] [--cwd-file F]
 #     [--] [DIR1 [DIR2]] — one kfm session (bin/kfm's face): the global
 # GLOBSORT='' (§5.3: a readonly one is left alone), the panels' SORT, REV,
 # DF, HID, INC and MODE at their defaults, then the session in the
 # locale scope of fv.video._gu (fv.serve's way). --fv-headless as fvdlg's: no
 # terminal, the size (80x24), the frames to FILE (/dev/null), the keys from
-# FILE (/dev/null; their end quits with 255). --cwd-file F: the active
+# FILE (/dev/null; their end quits with 255). --fv-times FILE (the bench): the
+# marks `loaded` (bin/kfm only: its load is done), `frame` (the first event read
+# returned) and `exit` appended to FILE as `NAME EPOCHREALTIME`; nothing per
+# event, one test per session without it. --cwd-file F: the active
 # panel's folder and a NUL into F whenever it changes (fv.fm._cwdw, as `>|`).
 # F refused (255, one stderr line, nothing made) when it is empty, or exists
 # and is not a regular file (a folder, a FIFO, a device; /dev/null allowed);
@@ -9311,6 +9332,7 @@ fv.fm._opt() {
     if [ "$1" = --fv-keys ]; then __fvm_t=keys
     elif [ "$1" = --fv-out ]; then __fvm_t=out
     elif [ "$1" = --fv-size ]; then __fvm_t=size
+    elif [ "$1" = --fv-times ]; then __fvm_t=times
     elif [ "$1" = --cwd-file ]; then __fvm_t=cwd
     else return 1; fi
 }
@@ -9346,7 +9368,7 @@ fv.fm._main() {
         fi
         unset '__fvm_set[cwd]'
     fi
-    if (( ${#__fvm_set[@]} && ! __fvm_hl )); then fv.fm._say '--fv-keys, --fv-size and --fv-out are for --fv-headless'; return 255; fi
+    if (( ${#__fvm_set[@]} && ! __fvm_hl )); then fv.fm._say '--fv-keys, --fv-size, --fv-out and --fv-times are for --fv-headless'; return 255; fi
     __fvm_t=${__fvm_o[size]}
     __fvm_x=${__fvm_t%%x*} __fvm_y=${__fvm_t#*x}
     if [[ $__fvm_t != *x* || -z $__fvm_x || -z $__fvm_y || $__fvm_x$__fvm_y == *[!0123456789]* || ${#__fvm_x} -gt 4 || ${#__fvm_y} -gt 4 ]] \
@@ -9393,7 +9415,8 @@ fv.fm._main() {
     done
     __FV_FM_NCC=0 __FV_FM_CMD='' __FV_FM_PRM='' __FV_FM_PK='' __FV_FM_QN='' __FV_FM_QP='' __FV_FM_CX='' __FV_FM_HI=-1 __FV_FM_ST='' __FV_FM_SN='' __FV_FM_KM=''
     __FV_FM_COVER=0 __FV_FM_CVK='' __FV_FM_MOFF=0
-    __FV_FM_CWF=${__fvm_o[cwd]-} __FV_FM_CWD=''
+    __FV_FM_CWF=${__fvm_o[cwd]-} __FV_FM_CWD='' __FV_FM_TF=${__fvm_o[times]-}
+    if [[ -n $__FV_FM_TF && -n ${__KFM_T_LOADED-} ]]; then fv.fm._tmark loaded "$__KFM_T_LOADED"; fi
     if fv.views._newReserved '' fmapp TFmApp; then
         __FV_FM_APP=$RESULT
         # (the cwd file made now: the DIRs and the terminal are fine)
@@ -9419,6 +9442,7 @@ fv.fm._main() {
             # (the terminal cursor at the line's edit position while a panel has the focus: MC's)
             if [[ -n $__FV_FM_CMD ]]; then fv.fm._clCur "$__FV_FM_CMD"; fv.views.cursorView "$__FV_FM_CMD" || :; fi
             fv.fm._cover   # (a small screen at the start)
+            if [[ -n $__FV_FM_TF ]]; then __FV_VW_IMPL[TFmApp.GetEvent]=fv.fm._appGetEventT; fi
             fv.views._virt "$__FV_FM_APP" Run || :
             fv.views.cursorView || :
             __fvm_eof=${__FV_VW_EOF:-0}
@@ -9437,5 +9461,6 @@ fv.fm._main() {
     fi
     __FV_FM_APP='' __FV_FM_CMD='' __FV_FM_PRM='' __FV_FM_PK='' __FV_FM_CWF='' __FV_FM_CFG='' __FV_FM_W=() __FV_FM_P=() __FV_FM_H=() __FV_FM_S=()
     if [[ -n $__fvm_kfd ]]; then exec {__fvm_kfd}<&- {__fvm_ofd}>&-; fi
+    if [[ -n $__FV_FM_TF ]]; then fv.fm._tmark exit; __FV_FM_TF=''; fi
     return "$__fvm_rc"
 }

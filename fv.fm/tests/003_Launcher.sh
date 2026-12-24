@@ -16,7 +16,8 @@
 #     `bash --posix -n`;
 #   * the real tree: an unknown option (255, the unit's words), a missing
 #     folder (255), a headless start that quits with F10 (rc 0, the key bar
-#     in the frames), the end of the keys without a quit (255), --help and
+#     in the frames; --fv-times: the marks loaded, frame, exit in this order),
+#     the end of the keys without a quit (255), --help and
 #     --version the same bytes from the real tree; the root found through a
 #     relative path and a symlink (where ln -s makes one).
 
@@ -127,6 +128,13 @@ fm_cmd -- --fv-headless --fv-keys "$TMP/f10.keys" --fv-out "$TMP/k.out" "$TMP/fi
 fm_screen "$TMP/k.out" 80 24
 kt_test_start "a headless start: F10 quits (rc 0), nothing on stdout or stderr, the key bar in the frames"
 if [[ $FM_RC == 0 && -z $FM_OUT && -z $FM_ERR && ${FM_ROW[23]} == ' 1Help  2Menu '* ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$FM_OUT] [$FM_ERR] [${FM_ROW[23]}]"; fi
+
+t0=${EPOCHREALTIME/[.,]/}
+fm_cmd -- --fv-headless --fv-keys "$TMP/f10.keys" --fv-times "$TMP/k.times" "$TMP/fix"
+t1=${EPOCHREALTIME/[.,]/} n='' p=$t0 bad=''
+while read -r a b; do n+="$a "; b=${b/[.,]/}; if [[ -z $b || $b == *[!0-9]* ]] || (( b < p )); then bad+=" $a:$b"; else p=$b; fi; done < "$TMP/k.times"
+kt_test_start "--fv-times FILE: loaded, frame, exit, each once and not before the one above it, all within the command's run"
+if [[ $FM_RC == 0 && -z $FM_ERR && $n == 'loaded frame exit ' && -z $bad ]] && (( p <= t1 )); then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$FM_ERR] [$n] bad [$bad] $t0..$t1"; fi
 
 fm_cmd -- --fv-headless --fv-keys "$TMP/tab.keys" "$TMP/fix"
 kt_test_start "the keys end without a quit: 255, nothing on stderr"

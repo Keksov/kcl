@@ -44,6 +44,8 @@
 # is fv.video's FV_VIDEO_CTRLC=key, set for the initVideo of kfm's start and
 # only there); the refusals' words (rc 255, one stderr line, no view made),
 # also inside a running kfm; a failed panel build leaves no view behind;
+# --fv-times: the marks `frame` and `exit` of a session (`loaded`: bin/kfm's,
+# 003), the first event read's own body put back;
 # stage 21's one is the `mkdir` of fv.fm._cfgSave (the settings' folder, when
 # missing: once);
 # fv.fm._abs (the logical absolute path; the Windows runtimes' drive and UNC
@@ -267,7 +269,8 @@ refused() {
 refused "unknown option '--bogus' (see kfm --help)" --bogus
 refused "unknown option '-x' (see kfm --help)" "$TMP/fix" -x
 refused "--fv-keys needs a value" --fv-headless --fv-keys
-refused "--fv-keys, --fv-size and --fv-out are for --fv-headless" --fv-keys "$TMP/f10.keys" "$TMP/fix"
+refused "--fv-keys, --fv-size, --fv-out and --fv-times are for --fv-headless" --fv-keys "$TMP/f10.keys" "$TMP/fix"
+refused "--fv-keys, --fv-size, --fv-out and --fv-times are for --fv-headless" --fv-times "$TMP/t.times" "$TMP/fix"
 refused "--fv-size must be WxH, 1..1000 each (got '80')" --fv-headless --fv-size 80 "$TMP/fix"
 refused "--fv-size must be WxH, 1..1000 each (got '0x24')" --fv-headless --fv-size=0x24 "$TMP/fix"
 refused "--fv-size must be WxH, 1..1000 each (got '80x1001')" --fv-headless --fv-size 80x1001 "$TMP/fix"
@@ -315,6 +318,15 @@ kt_test_start "'--' ends the options: a folder named like an option is a folder"
 mkdir -p "$TMP/opt/--bogus"
 ( cd "$TMP/opt" && fv.fm.main --fv-headless --fv-keys "$TMP/f10.keys" -- --bogus ) 2>"$TMP/dd.err"; r=$?
 if [[ $r == 0 && ! -s $TMP/dd.err ]]; then kt_test_pass ok; else kt_test_fail "rc $r err [$(<"$TMP/dd.err")]"; fi
+
+# (in this shell, no bin/kfm: no `loaded`)
+fv.fm.main --fv-headless --fv-keys "$TMP/main.keys" --fv-times "$TMP/t.times" "$TMP/fix" 2>"$TMP/t.err"; r=$?
+fv.fm.main --fv-headless --fv-keys "$TMP/main.keys" "$TMP/fix" 2>>"$TMP/t.err"; r+=$?
+fv.fm.main --fv-headless --fv-keys "$TMP/main.keys" --fv-times "$TMP/none/t" "$TMP/fix" 2>>"$TMP/t.err"; r+=$?
+t=$(<"$TMP/t.times")
+kt_test_start "--fv-times: a session with three keys more than its first writes frame and exit once each; without it, or with a FILE that cannot be written, the same session and nothing on stderr; TFmApp.GetEvent's body put back"
+if [[ $r == 000 && ! -s $TMP/t.err && $t =~ ^frame\ [0-9]+[.,][0-9]{6}$'\n'exit\ [0-9]+[.,][0-9]{6}$ && ${__FV_VW_IMPL[TFmApp.GetEvent]} == fv.fm._appGetEvent && -z $__FV_FM_TF ]]; then kt_test_pass ok
+else kt_test_fail "rc $r [$t] err [$(<"$TMP/t.err")] body [${__FV_VW_IMPL[TFmApp.GetEvent]}] TF [$__FV_FM_TF]"; fi
 
 kt_test_section "001: fv.fm._abs (the logical absolute path, no fork)"
 # abs PATH WANT [OSTYPE] — fv.fm._abs PATH under that OSTYPE (linux-gnu by

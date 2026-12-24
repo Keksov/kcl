@@ -541,7 +541,7 @@ decides. Decisions and findings:
   its pipe could block for ever on MSYS2 / Git-bash and the process stayed after kfm (now `read -t 0`
   and a blocking read); without /proc (macOS, FreeBSD) a tool bash had not reaped kept the progress box
   up for ever (`_jreap`).
-Test 025_Conflicts (about 120–135 per row).
+Tests 025_Conflicts, 032_ConflictsLate, 033_ConflictsUi (about 120–135 per row).
 
 ### 6.5 The finish (renames into place)
 
