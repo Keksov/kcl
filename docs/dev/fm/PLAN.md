@@ -864,6 +864,22 @@ Alt+Enter, Alt+P / Alt+N. They go into termcheck's key list and the live checkli
 only after the owner's go. Every action also has an F9 menu item, so a key a terminal swallows costs
 speed, not function.
 
+### 8.5 The menu, the key list, the settings — as built (stage 21)
+
+* **F9**: a `TMenuBar` made over row 0 of the application for one run and removed after it (`fv.fm._menu`, not
+  `fv.menus.menuBar`: the desktop never moves). `Left File Command Help Right`, the first highlight on the active
+  panel's item. The items show the present settings (`* `); a command carries its target value (`cmFmSet0_sort_size`).
+  One dispatcher, `fv.fm._mcmd`, calls what the keys call. F9, F10, Ctrl+C and Esc close it (`fv.fm._kmap`, in
+  `TFmApp.GetEvent`, only while it runs); F10 never quits from an open menu.
+* **F1**: `fv.fm._klist` / `_keys`, a scrollable list; `029_Help` sends every key it names and checks that something
+  happens, and that every key-bar binding is named. **F2**: a message (no user menu before §2.4 rank 5).
+* **Settings** (FM-D19): `fv.fm._cfgPath / _cfgRead / _cfgOpen / _cfgSave / _cfgEnd`. A text file read as data, written in
+  place (a symlink stays), settings at each change, folders and active side at the end of the session. Headless without
+  `KFM_SETTINGS`: off, so no test touches the user's file (`fm_init` sets it empty). As root with another user's HOME: read only.
+* Case-insensitive name order (FM-D6, Q6 c) is not in the menu: §2.4 rank 12.
+* Not done here: the open box is not moved by a resize (stage 22).
+* **Found**: bash 5.3 of Git-bash and MSYS2 drops a CR in `local -a x=("$v")` (FM-N13); fixed in fv.fm, 001 refuses the form.
+
 ## 9. Performance
 
 All timing on the GitHub CI bench (`tools/bench`, perf branches), as ratios within one run where the
