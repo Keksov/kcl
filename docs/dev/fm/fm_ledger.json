@@ -3,7 +3,7 @@
   "project": "kcl/fv.fm + bin/kfm - a two-panel file manager (MC / NC style) in bash on the fv.* units",
   "created": "2026-12-15",
   "updated": "2026-12-24",
-  "status": "stage 21 done 2026-12-24; stage 22 next",
+  "status": "stage 22 done 2026-12-24; stage 23 next",
   "plan": "PLAN.md",
   "origin": "fv PLAN D4: after v1 the file manager gets its own plan (on tdirectory.getEntriesInfo); fv v1 released in kbool 0.2.0 (2026-12-14)",
   "decisions": {
@@ -261,7 +261,9 @@
       "name": "fv.fm x screen (resize, 200x50, minimum size, ASCII mode, 16 colours, wide-name cuts)",
       "lines": 200,
       "core": false,
-      "status": "planned"
+      "status": "done 2026-12-24 (kcl fb3d99d): kcl/fv.fm alone 51570935873 green on 16 rows, full ci 51574742325 green on 16 rows; flaky, passed on rerun, none in fv.fm: fv.keyboard 015_EscWaits and tutil 002_Sinks (macos-bsd), ktests 044 (macos-gnu, git-bash)",
+      "work": "Sonnet worker, 1 round + the supervisor (031 on MSYS2 without an editor, time limit of its waits, read-only case as root); fv.fm.sh +390/-85, 338 code lines (card limit 320); test 031_Screen (24)",
+      "critic": "none (not a core stage): the supervisor's review and rendered screens; the worker broke the code in 8 ways, 031 failed each time; no real terminal was resized"
     },
     {
       "id": "23",
@@ -393,10 +395,10 @@
     "FM-N9 (audit, any time): on MSYS2 / Git-bash a timed read of a pipe (read -t N, N > 0) can block past the end of the input and leave a bash behind; trigger unknown, seen only on CI in the runner watchdog (fixed: read -t 0 + a blocking read). To check: fv.fm._jread, fv.video, fv.dlg, tpipe, math, thttpserver, kkore/kimgbg; maybe the open cygwin kcl 016 flake",
     "FM-N10 CLOSED 2026-12-23 (stage 20): a manifest whose find lost its status is run once more",
     "FM-N11 CLOSED 2026-12-23: 011 compared two screens of / with the date of /proc (always now): digits masked",
-    "FM-N12 (stages 21-24): the kcl/fv.fm suite takes 700-1020 s on the Windows rows (cell limit 1500 s): new tests must be thrifty; 025 runs alone at the end for 300 s, split it when touched",
+    "FM-N12 (stages 21-24): the kcl/fv.fm suite takes 700-1020 s on the Windows rows (cell limit 1500 s): new tests must be thrifty; 025 runs alone at the end for 300 s, split it when touched Stage 22: 1200 s in the partial run, 1141 s (msys2) / 881 s (git-bash) / 715 s (cygwin) in the full one: split the suite / 025 first in stage 23",
     "FM-N13 CLOSED 2026-12-24 (kcl 08aa2a6; ci 51552442292 green on 16 rows, macos gnu on the 2nd attempt, see FM-N15): bash 5.3 of Git-bash and MSYS2 drops a CR from local -a x=(\"$v\"); 15 units declare first and assign after, lint kcl/tests 017",
     "FM-N14 (watch): fv.dlg 013_Image failed the same two checks (marker=gone alive=1 img=[]) on git-bash and cygwin in ci 51534950434, passed on rerun: the background image writer slower than the test waits?",
     "FM-N15 (thttpserver, not kfm; found in ci 51552442292): macOS gnu row, 004_Server section 2 (port in use) hung 876 s: the server had no child left, no FIFO fd, only the listener's pipe: it sits in TNetcatTransport._spawn at exec {wr}>fifo (thttpserver.sh:859), whose cat relay is already gone; the TERM of timeout 180 did not wake it. Rare open rendezvous race on macOS (see the memory macos-fifo-open-hang); not from the CR fix. Inferred from hang.txt, not reproduced",
-    "FM-N16 (watch, ci 51552442292, each passed on rerun): kcl 604_fv.drivers on git-bash (two empty outputs, rc 0, slow runner); fv.keyboard 015_EscWaits on macOS bsd; fv.fm 021_Jobs USR2 case on freebsd clean (JRC 254 = the lost status of FM-N8, the job then counts as failed)"
+    "FM-N16 (watch, ci 51552442292, each passed on rerun): kcl 604_fv.drivers on git-bash (two empty outputs, rc 0, slow runner); fv.keyboard 015_EscWaits on macOS bsd; fv.fm 021_Jobs USR2 case on freebsd clean (JRC 254 = the lost status of FM-N8, the job then counts as failed); ci 51574742325: fv.keyboard 015_EscWaits on macOS bsd again, tutil 002_Sinks on macOS bsd (lastRc=127), ktests 044 on macOS gnu and git-bash"
   ]
 }
