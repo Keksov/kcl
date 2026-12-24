@@ -900,6 +900,7 @@ ok "a find that failed while it wrote to the file: scanned again through the pip
     '[[ $rc == 0 && $y == 0 && "${__FV_FM_JRC[*]}" == "1 0" && "${__FV_FM_JLV[*]}" == 1 && "${__FV_FM_JX[*]}" == 1 && "${__FV_FM_JE[*]}" == 2 && ${__FV_FM_JR[ents]} == 2 && ${__FV_FM_JR[dirs]} == 1 && ${#__FV_FM_JL[@]} == 0 ]]' \
     "rc $rc $y JRC ${__FV_FM_JRC[*]} JLV [${__FV_FM_JLV[*]-}] JX [${__FV_FM_JX[*]}] JE ${__FV_FM_JE[*]} ents ${__FV_FM_JR[ents]} JL [${__FV_FM_JL[*]-}]"
 fv.fm.jobEnd
+__FV_FM_JPF=''
 
 kt_test_section "021: the polls never fork (PATH without tools)"
 # the batches' tools by absolute path (ft keeps its own PATH), env hashed (a
@@ -1540,6 +1541,7 @@ t_boxes
 ok "a question between two runs of a job: the dialog deleted before it, a second one after it" \
     '[[ ${TR[0]-} == 0 && $REPLY == xx && $(< "$R/d1") == box && $(< "$R/d2") == "0[]" ]]' "res [${TR[*]-}] boxes [$REPLY] [$(< "$R/d1")] [$(< "$R/d2")]"
 unset -f fv.views._newReserved fv.fm.jobEnd
+__FV_FM_JPF=''
 eval "$(declare -f t_je_fv.fm.jobEnd | sed '1s/t_je_//')"
 eval "$(declare -f t_nr_fv.views._newReserved | sed '1s/t_nr_//')"
 

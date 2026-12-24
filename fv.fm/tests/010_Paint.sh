@@ -192,6 +192,22 @@ kt_test_start "the titles in the marked colour, their dividers in the file colou
 at 5 1; a=$REPLY; at 14 1; b=$REPLY; at 3 19; c=$REPLY; at 3 20; d=$REPLY
 if [[ $a == "$C_MARK" && $b == "$C_FILE" && $c == "$C_FILE" && $d == "$C_FILE" ]]; then kt_test_pass ok; else kt_test_fail "[$a] [$b] [$c] [$d]"; fi
 
+
+kt_test_section "010: the mini status of a name longer than the name column (ASCII)"
+LONG=$TMP/long
+fm_mk "$LONG" report00001.txt report00002.txt
+fmt_touch 202001020304 "$LONG/report00001.txt"
+fmt_touch 202001020304 "$LONG/report00002.txt"
+fm_keys "$TMP/k.keys" down f10
+fm_run HOME="$TMP" -- --fv-keys "$TMP/k.keys" "$LONG"
+kt_test_start "after a Down the mini status shows that name cut to the column (12 cells), its size and date, not the entry before"
+lrow 20; a=$REPLY
+if [[ $FM_RC == 0 && -z $FM_ERR && $a == "report00001.        0 $D1" ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$a] [$FM_ERR]"; fi
+fm_keys "$TMP/k.keys" down down f10
+fm_run HOME="$TMP" -- --fv-keys "$TMP/k.keys" "$LONG"
+kt_test_start "a second Down: the second name"
+lrow 20; a=$REPLY
+if [[ $FM_RC == 0 && $a == "report00002.        0 $D1" ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$a]"; fi
 FM_POST='fv.fm._mark 0 1 a.txt nine; fv.fm._focus 0 nine'
 fm_run HOME="$TMP" -- --fv-keys "$TMP/f10.keys" "$FIX"
 kt_test_start "marks: a.txt marked (the marked colour), nine marked and focused (focused + marked), the mini status nine's"

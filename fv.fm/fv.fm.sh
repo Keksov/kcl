@@ -219,6 +219,9 @@ kk.lazy --eager --own TFmApp TFmWindow TFilePanel TFmBar TFmPrompt TCmdLine TInp
 # runtimes' fv.fm._canon reads once (MOK, MP[], MS[], CYP, DRV[]: fv.fm._mnt);
 # KK[N] / KR[N] the key and status of panel N's S7 list __FMFV_<N>_kc
 # (fv.fm._kc; a read empties KK[N])
+# IDL the reads without an event in a row (fv.fm._appRead), TQN how many
+# make kfm quiet, TQ the wait of a quiet read
+declare -g __FV_FM_IDL=0 __FV_FM_TQN=20 __FV_FM_TQ=0.25
 declare -g __FV_FM_NCC=0 __FV_FM_APP='' __FV_FM_CMD='' __FV_FM_SLICE=2000 __FV_FM_SZT=20000 \
     __FV_FM_POLL=fv.fm._pollEsc __FMFV_0_dir='' __FMFV_1_dir='' __FV_FM_WMAX=256 \
     __FV_FM_MTAB=/proc/mounts __FV_FM_MOK='' __FV_FM_CYP=''
@@ -1438,7 +1441,7 @@ fv.fm._barDraw() {
     if [[ -n ${__fvm_e-} ]]; then
         # (the name's cells: the full mode's name column, or the whole row)
         __fvm_t=${__fvm_nm[__fvm_e]-} __fvm_q=$(( __fvm_w - 25 < 1 ? __fvm_w : __fvm_w - 26 ))
-        if [[ $__fvm_t != $__FV_VS_PNA ]]; then REPLY=${__fvm_t:0:__fvm_q}${__FV_FM_PAD:0:__fvm_q-${#__fvm_t}}
+        if [[ $__fvm_t != $__FV_VS_PNA ]]; then REPLY=${__fvm_t:0:__fvm_q}; REPLY+=${__FV_FM_PAD:0:__fvm_q-${#REPLY}}   # (padded by the cut's length: a negative one counts from the end)
         elif [[ ${__fvm_cn[__fvm_e]-} == "$__fvm_q/0/"* ]]; then REPLY=${__fvm_cn[__fvm_e]#*/*/}
         else
             fv.fm._cut "$__fvm_t" "$__fvm_q"
@@ -4320,10 +4323,12 @@ fv.fm._jsrc() {
     [[ -n $REPLY ]]
 }
 
-# TFmApp.Idle — TProgram's, then a running job's poll (fv.fm._jtick) while
-# its dialog runs
+# TFmApp.Idle — TProgram's when something may have changed (the first idle
+# tick after an event or a resize, a changed command set, a running job: the
+# status line's Update walks the view chain and kfm has no help context),
+# then a running job's poll (fv.fm._jtick) while its dialog runs
 fv.fm._appIdle() {
-    fv.app._progIdle "$1" || :
+    if (( ! __FV_FM_IDL || FV_COMMANDSETCHANGED )) || [ "${__FV_FM_JR[st]-}" = run ]; then fv.app._progIdle "$1" || :; fi
     if [ "${__FV_FM_JR[st]-}" = run ] && [[ -n ${__FV_FM_JR[dlg]-} ]]; then fv.fm._jtick; fi
     return 0
 }
@@ -4336,14 +4341,26 @@ fv.fm._appIdle() {
 # from 0.2 s on the usual FV_IDLE_TIMEOUT: a batch that ends soon does not
 # leave the job idle, a long one is not polled all the time; after an event a poll when the last is 0.1 s old or
 # more (a held key keeps the job moving; JR[epolls] counts them), the
-# event's FV_EV_*, RESULT and REPLY kept
+# event's FV_EV_*, RESULT and REPLY kept.
+# Quiet (no job running): after TQN reads in a row without an event a read
+# with no TIMEOUT of the caller's waits TQ instead of fv.drivers' 0.05 s; an
+# event or a resize brings the short wait back. A key and a signal end a read
+# at once; a resize only sets a flag, so it is seen up to TQ later. A set
+# FV_IDLE_TIMEOUT stays the wait
 fv.fm._appGetEvent() {
     if (( __FV_FM_COVER )); then fv.fm._covGet "$@"; else fv.fm._appRead "$@"; fi
 }
 fv.fm._appRead() {
     if ! [ "${__FV_FM_JR[st]-}" = run ] || [[ -z ${__FV_FM_JR[dlg]-} ]]; then
-        if [[ -z $__FV_FM_KM ]]; then fv.app._progGetEvent "$@"; return; fi
+        local __fvm_rz=${__FV_VW_RESIZES:-0}
+        if (( $# == 1 && __FV_FM_IDL >= __FV_FM_TQN && ! FV_VIDEO_RESIZED )) && ! [ "${__FV_FM_JR[st]-}" = run ] \
+            && [[ -z ${FV_IDLE_TIMEOUT-} ]]; then set -- "$1" "$__FV_FM_TQ"; fi
         fv.app._progGetEvent "$@" || return
+        # (a resize handled by the read leaves evNothing: known by the count)
+        if [ "${FV_EV_WHAT:-evNothing}" = evNothing ] && (( ${__FV_VW_RESIZES:-0} == __fvm_rz )); then
+            __FV_FM_IDL=$(( __FV_FM_IDL + 1 ))
+        else __FV_FM_IDL=0; fi
+        if [[ -z $__FV_FM_KM ]]; then return 0; fi
         if [[ $__FV_FM_KM == menu ]] && (( __FV_FM_MOFF )); then
             # (a resize came: the menu closes, nothing chosen; fv.fm._kmap's command)
             __FV_FM_MOFF=0
@@ -9619,7 +9636,7 @@ fv.fm._main() {
         if ! [ "${__FV_VW_IMPL[$__fvm_t]-}" = "${__FV_FM_IMPL[$__fvm_t]}" ]; then fv.fm._register; break; fi
     done
     __FV_FM_NCC=0 __FV_FM_CMD='' __FV_FM_PRM='' __FV_FM_PK='' __FV_FM_QN='' __FV_FM_QP='' __FV_FM_CX='' __FV_FM_HI=-1 __FV_FM_ST='' __FV_FM_SN='' __FV_FM_KM=''
-    __FV_FM_COVER=0 __FV_FM_CVK='' __FV_FM_MOFF=0
+    __FV_FM_COVER=0 __FV_FM_CVK='' __FV_FM_MOFF=0 __FV_FM_IDL=0
     __FV_FM_CWF=${__fvm_o[cwd]-} __FV_FM_CWD='' __FV_FM_TF=${__fvm_o[times]-}
     if [[ -n $__FV_FM_TF && -n ${__KFM_T_LOADED-} ]]; then fv.fm._tmark loaded "$__KFM_T_LOADED"; fi
     if fv.views._newReserved '' fmapp TFmApp; then

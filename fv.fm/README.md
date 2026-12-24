@@ -882,6 +882,17 @@ job runner"), `TFmErrors` (TDialog: the end-of-job error list, Ctrl+C closes
 it: "Verify and errors"), `TFmConflict` (TDialog: a copy's questions, "Conflicts"). `bin/kfm` starts from a load image (`kk.image --background
 fv.fm`) with the start set eager (`kk.lazy --eager`).
 
+**Idle.** The event loop is fv.app's: `TFmApp.GetEvent` reads a key with a
+timeout, `TFmApp.Idle` runs when none came. The timeout is fv.drivers' 0.05 s.
+After 20 reads in a row without an event (about a second) kfm is quiet and
+waits 0.25 s, so it wakes a fifth as often; an event or a resize brings 0.05 s
+back. The long wait is not used while a job runs, with `FV_IDLE_TIMEOUT` set,
+or for a read whose caller gave a timeout. A key and a signal end a read at
+once. A resize only sets a flag, which a quiet kfm sees up to 0.25 s later (a
+drag of the window's edge pays that once). `TFmApp.Idle` updates the key bar
+only in the first idle tick after an event or a resize, after a command was
+enabled or disabled, and while a job runs.
+
 ### The panel model (stage 4)
 
 Each panel N (0 left, 1 right) is plain data, with no class call per row:
