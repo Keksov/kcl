@@ -394,7 +394,9 @@
     "FM-N10 CLOSED 2026-12-23 (stage 20): a manifest whose find lost its status is run once more",
     "FM-N11 CLOSED 2026-12-23: 011 compared two screens of / with the date of /proc (always now): digits masked",
     "FM-N12 (stages 21-24): the kcl/fv.fm suite takes 700-1020 s on the Windows rows (cell limit 1500 s): new tests must be thrifty; 025 runs alone at the end for 300 s, split it when touched",
-    "FM-N13 (audit, any time; found in stage 21): bash 5.3 of Git-bash and MSYS2 drops a CR from the words of a compound assignment that is an argument of local / declare (`local -a x=(\"$v\")`: 3 characters become 2; a plain `x=(\"$v\")` keeps it; Cygwin bash 5.2 is fine). Fixed in fv.fm (001 lints it). To check: tlist, tdictionary, thashset, tawk, tpipe, tinifile, math, fv.serve, fv.views, fv.dialogs, kuse, kklass (about 50 lines by grep), then a kcl/tests lint",
-    "FM-N14 (watch): fv.dlg 013_Image failed the same two checks (marker=gone alive=1 img=[]) on git-bash and cygwin in ci 51534950434, passed on rerun: the background image writer slower than the test waits?"
+    "FM-N13 CLOSED 2026-12-24 (kcl 08aa2a6; ci 51552442292 green on 16 rows, macos gnu on the 2nd attempt, see FM-N15): bash 5.3 of Git-bash and MSYS2 drops a CR from local -a x=(\"$v\"); 15 units declare first and assign after, lint kcl/tests 017",
+    "FM-N14 (watch): fv.dlg 013_Image failed the same two checks (marker=gone alive=1 img=[]) on git-bash and cygwin in ci 51534950434, passed on rerun: the background image writer slower than the test waits?",
+    "FM-N15 (thttpserver, not kfm; found in ci 51552442292): macOS gnu row, 004_Server section 2 (port in use) hung 876 s: the server had no child left, no FIFO fd, only the listener's pipe: it sits in TNetcatTransport._spawn at exec {wr}>fifo (thttpserver.sh:859), whose cat relay is already gone; the TERM of timeout 180 did not wake it. Rare open rendezvous race on macOS (see the memory macos-fifo-open-hang); not from the CR fix. Inferred from hang.txt, not reproduced",
+    "FM-N16 (watch, ci 51552442292, each passed on rerun): kcl 604_fv.drivers on git-bash (two empty outputs, rc 0, slow runner); fv.keyboard 015_EscWaits on macOS bsd; fv.fm 021_Jobs USR2 case on freebsd clean (JRC 254 = the lost status of FM-N8, the job then counts as failed)"
   ]
 }

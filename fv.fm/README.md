@@ -91,6 +91,37 @@ While a dialog, a question or a progress box is open there is no menu.
 
 A menu item does what its key does.
 
+On few rows a box that would cover the key bar loses its separators; still too
+high, part of it goes into submenus: the four orders into `Order`, reverse /
+folders first / dot files into `Options` (Left, Right), New file, New folder and
+Rename into `New`, the selection commands into `Select` (File). At 40 x 12
+every box fits and every command is there. Under 50 columns two names of the
+Command menu are shorter. A resize closes an open menu, nothing chosen.
+
+### Screen size, ASCII, colours
+
+kfm works on **40 x 12** and up: every box fits with its frame and buttons; in
+a question a name too long is cut, never the question's end. The key list's
+rows wrap on a narrow screen, F8's note has a short form on a low one.
+
+Below that, or while an open box is larger than the screen after a resize, a
+**cover** lies over everything: `The window is too small` and `NNxNN, needs
+NNxNN`. Keys, clicks and pastes are dropped (not kept); only a resize counts
+and, with no box and no job, F10 and Ctrl+C, which quit. A running job goes
+on; a question waits.
+
+After a resize open boxes are centred again, what was typed, the focused
+button and a list's place kept; the panels keep the focused entry in sight,
+the marks and the command line's cursor.
+
+* `FV_ASCII=1` (and a locale without UTF-8): the frames are `+ - = |`, a cut
+  is marked `~` (not `…`), work going on `...`; kfm shows no character of its
+  own beyond ASCII (names keep theirs: fv.video shows what it cannot draw as
+  `?`).
+* `FV_COLORS=16` (else the terminal's depth, fv.video): the panel's colours
+  map to the 16 standard ones; file, folder, executable, marked, focused and
+  focused marked stay apart and readable.
+
 ### Key list: F1
 
 A scrollable list of every key of the table above, by group, with a few facts
@@ -98,6 +129,7 @@ at its end: a copy of a hard-linked file is a separate file; delete is
 permanent; a move to another disk compares names, kinds and sizes, not the
 contents, before the originals are deleted; where the settings and the last
 folders are kept.
+(On a screen under 76 columns its rows are wrapped.)
 Arrows, PgUp / PgDn, Home / End and the wheel scroll; Esc, Enter, F1, F10,
 Ctrl+C and OK close it.
 

@@ -344,6 +344,12 @@ declare -ga __FMFV_keys __FV_FM_KF=('' '')
 declare -g __FV_FM_KA=''
 __FMFV_keys+=()
 
+# The screen ("the screen" below): MINW x MINH the smallest screen kfm works
+# on (both 0, a test's hook: no cover, boxes at the desktop's own size); COVER
+# 1 while the cover is up, CVK what it says; MOFF 1 a resize closes the open
+# menu; ELL the mark of a cut, DOTS the one of work going on (fv.fm._ell)
+declare -g __FV_FM_MINW=40 __FV_FM_MINH=12 __FV_FM_COVER=0 __FV_FM_CVK='' __FV_FM_MOFF=0 __FV_FM_ELL='…' __FV_FM_DOTS='…'
+
 # ---- the classes ------------------------------------------------------------------
 # TFmApp : TApplication — kfm's application (§4.2). InitStatusLine: the key
 # bar. InitDesktop: the extent less the command line's row and the key
@@ -537,7 +543,8 @@ fv.fm._initDesktop() {
 # resize). After the event: the prompt follows the active panel
 # (fv.fm._clShow)
 fv.fm._appEvent() {
-    local __fvm_w=$FV_EV_WHAT
+    local __fvm_w=$FV_EV_WHAT __fvm_rs=''
+    if [[ $__fvm_w == evCommand && ${FV_EV_COMMAND-} == cmResizeApp ]]; then __fvm_rs=1; fi
     if [[ -n $__FV_FM_QN && ( $FV_EV_WHAT == evKeyDown || $FV_EV_WHAT == evMouseDown ) ]]; then fv.fm._qs "$1"
     elif [ "$FV_EV_WHAT" = evKeyDown ] && { [ "$FV_EV_KEY" = kbCtrlS ] || [[ $FV_EV_KEY == kbAlt* ]]; }; then fv.fm._qs "$1"; fi
     if [[ -n $__FV_FM_CX ]] && { [[ $__fvm_w == evMouse* || $__fvm_w == evCommand ]] || ! [ "$FV_EV_WHAT" = "$__fvm_w" ]; }; then __FV_FM_CX=''; fi
@@ -575,6 +582,7 @@ fv.fm._appEvent() {
             cmFm*) fv.fm._mcmd "$1" "$FV_EV_COMMAND"; fv.views.clearEvent "$1" ;;
         esac
     fi
+    if [[ -n $__fvm_rs ]]; then fv.fm._resized; fi
     fv.fm._clShow
     return 0
 }
@@ -1813,15 +1821,26 @@ fv.fm._keep() {
 # fv.fm._msg FORMAT PARAM... — an error message box (one OK button, FV's
 # message box) 64 cells wide, the whole desktop where it is narrower: a path
 # fits in it. FORMAT through printf with the PARAMs (a name is a PARAM, never
-# in FORMAT); returns when it is closed
+# in FORMAT); returns when it is closed. A text of more rows than the box has
+# makes it higher; more than the desktop has, the PARAMs are cut in their
+# middle, so that what follows them (the reason) stays
 fv.fm._msg() {
-    local -n __fvm_g=${FV_DESKTOP}_data
-    local __fvm_f=$1 __fvm_w=${__fvm_g[SizeX]:-0} __fvm_x __fvm_y=$(( (${__fvm_g[SizeY]:-0} - 9) / 2 ))
+    local __fvm_f=$1 __fvm_sw __fvm_sh __fvm_w __fvm_x __fvm_y __fvm_h=9 __fvm_t __fvm_n __fvm_i
+    local -a __fvm_p=()
     shift
-    if (( __fvm_w > 64 )); then __fvm_w=64; fi
-    __fvm_x=$(( (${__fvm_g[SizeX]:-0} - __fvm_w) / 2 ))
+    __fvm_p=("$@")
+    fv.fm._scr
+    __fvm_w=$(( __fvm_sw > 64 ? 64 : __fvm_sw ))
+    for (( __fvm_n = 100; ; __fvm_n -= 8 )); do
+        printf -v __fvm_t "$__fvm_f" ${__fvm_p[@]+"${__fvm_p[@]}"}
+        fv.fm._rows "$__fvm_t" "$(( __fvm_w - 5 ))"
+        if (( REPLY + 5 <= __fvm_h || REPLY + 5 <= __fvm_sh || __fvm_n < 12 )); then break; fi
+        for __fvm_i in "${!__fvm_p[@]}"; do fv.fm._nmid "${__fvm_p[__fvm_i]}" "$__fvm_n"; __fvm_p[__fvm_i]=$REPLY; done
+    done
+    if (( REPLY + 5 > __fvm_h )); then __fvm_h=$(( REPLY + 5 > __fvm_sh && __fvm_sh >= 9 ? __fvm_sh : REPLY + 5 )); fi
+    __fvm_x=$(( (__fvm_sw - __fvm_w) / 2 )) __fvm_y=$(( (__fvm_sh - __fvm_h) / 2 ))
     if (( __fvm_y < 0 )); then __fvm_y=0; fi
-    fv.msgbox.messageBoxRect "$__fvm_x" "$__fvm_y" "$(( __fvm_x + __fvm_w ))" "$(( __fvm_y + 9 ))" "$__fvm_f" "$(( FV_MF_ERROR | FV_MF_OKBUTTON ))" -- "$@" || :
+    fv.msgbox.messageBoxRect "$__fvm_x" "$__fvm_y" "$(( __fvm_x + __fvm_w ))" "$(( __fvm_y + __fvm_h ))" "$__fvm_f" "$(( FV_MF_ERROR | FV_MF_OKBUTTON ))" -- ${__fvm_p[@]+"${__fvm_p[@]}"} || :
 }
 
 # fv.fm._cannot DIR — a message box: Cannot read folder DIR: why (does not
@@ -1943,13 +1962,14 @@ fv.fm._swap() {
 # the focused drive's root (C:/) into panel N through fv.fm._go (a drive that
 # cannot be read, no media: the message box). The active panel stays
 fv.fm._drive() {
-    local __fvm_d __fvm_l __fvm_h __fvm_x __fvm_y __fvm_s IFS=' '
-    local -n __fvm_g=${FV_DESKTOP}_data
+    local __fvm_d __fvm_l __fvm_h __fvm_x __fvm_y __fvm_s __fvm_sw __fvm_sh IFS=' '
     tdirectory.getLogicalDrives >/dev/null 2>&1 || return 0
     __FMFV_drv=($RESULT)
     if (( ! ${#__FMFV_drv[@]} )); then return 0; fi
     __fvm_h=$(( (${#__FMFV_drv[@]} > 10 ? 10 : ${#__FMFV_drv[@]}) + 6 ))
-    __fvm_x=$(( (${__fvm_g[SizeX]:-0} - 30) / 2 )) __fvm_y=$(( (${__fvm_g[SizeY]:-0} - __fvm_h) / 2 ))
+    fv.fm._scr
+    if (( __fvm_h > __fvm_sh && __fvm_sh >= 6 )); then __fvm_h=$__fvm_sh; fi
+    __fvm_x=$(( (__fvm_sw - 30) / 2 )) __fvm_y=$(( (__fvm_sh - __fvm_h) / 2 ))
     __fvm_s='Right drive'
     if [ "$1" = 0 ]; then __fvm_s='Left drive'; fi
     fv.views._newReserved "$FV_DESKTOP" fmdrive TDialog "$__fvm_x" "$__fvm_y" "$(( __fvm_x + 30 ))" "$(( __fvm_y + __fvm_h ))" "$__fvm_s" || return 0
@@ -2095,7 +2115,7 @@ fv.fm._sel() {
     local -n __fvm_or=__FMFV_${1}_ord __fvm_dn=__FMFV_${1}_dn __fvm_kd=__FMFV_${1}_kind __fvm_ld=__FMFV_${1}_ld __fvm_mk=__FMFV_${1}_mk
     if ! [ "$__fvm_m" = i ]; then
         if [ "$__fvm_m" = 1 ]; then __fvm_t='Select group'; else __fvm_t='Unselect group'; fi
-        fv.msgbox.inputBox "$__fvm_t" 'Mask:' fmsel_mask 255 || return 0
+        fv.fm._input "$__fvm_t" 'Mask:' fmsel_mask || return 0
         if ! [ "$RESULT" = cmOK ]; then return 0; fi
         if [[ $fmsel_mask == */ ]]; then __fvm_r=1 fmsel_mask=${fmsel_mask%/} fmsel_mask=${fmsel_mask:-*}; fi
     fi
@@ -2468,11 +2488,12 @@ fv.fm._hist() {
 # desktop's bottom left, at most 64 x 16; Enter or a double click: that
 # string on the line; Esc or Ctrl+C: nothing. No history: nothing
 fv.fm._hlist() {
-    local __fvm_w __fvm_h __fvm_y __fvm_v __fvm_s __fvm_t=''
+    local __fvm_w __fvm_h __fvm_y __fvm_v __fvm_s __fvm_t='' __fvm_sw __fvm_sh
     fv.histlist.historyCount "$__FV_FM_HLI" || return 0
     if (( ! RESULT )); then return 0; fi
-    local -n __fvm_g=${FV_DESKTOP}_data
-    __fvm_h=$(( RESULT + 2 )) __fvm_w=${__fvm_g[SizeX]:-0} __fvm_y=${__fvm_g[SizeY]:-0}
+    __fvm_h=$(( RESULT + 2 ))
+    fv.fm._scr
+    __fvm_w=$__fvm_sw __fvm_y=$__fvm_sh
     if (( __fvm_h > 16 )); then __fvm_h=16; fi
     if (( __fvm_h > __fvm_y )); then __fvm_h=$__fvm_y; fi
     if (( __fvm_w > 64 )); then __fvm_w=64; fi
@@ -2481,6 +2502,7 @@ fv.fm._hlist() {
     __fvm_v=fvfmhist
     TFmHist.new "$__fvm_v" 0 "$(( __fvm_y - __fvm_h ))" "$__fvm_w" "$__fvm_y" "$__FV_FM_HLI" || return 0
     [[ -n ${__FV_VW_LIVE[$__fvm_v]-} ]] || return 0
+    printf -v "${__fvm_v}_data[GrowMode]" 0   # (a box keeps its size in a resize; TWindow's would scale)
     if [[ -n ${__FV_VW_LIVE[${__fvm_v}__fvviewer]-} ]]; then fv.views.listFocusItem "${__fvm_v}__fvviewer" 0 || :; fi
     fv.views.execView "$FV_DESKTOP" "$__fvm_v" || :
     __fvm_s=${RESULT-}
@@ -2553,6 +2575,7 @@ fv.fm._shell() {
     if [[ ${KBOOL_HOME[@]@a} == *x* ]]; then __fvm_h=1; export -n KBOOL_HOME; fi
     if [[ ${LC_CTYPE[@]@a} == *x* && ${LC_CTYPE-} == C.UTF-8 && -z ${LC_ALL-}${LANG-} ]]; then __fvm_l=1; export -n LC_CTYPE; fi
     fv.app.dosShell -C "${__FV_FM_D[$1]}" -- "$2" || __fvm_r=$?
+    fv.fm._ell   # (initVideo ran again: it decides the ASCII mode)
     if (( __fvm_h )); then export KBOOL_HOME; fi
     if (( __fvm_l )); then export LC_CTYPE; fi
     return "$__fvm_r"
@@ -2599,7 +2622,7 @@ fv.fm._open() {
         return 0
     fi
     if [ "$1" = new ]; then
-        fv.msgbox.inputBox 'New file' '~F~ile name' fmnew_name 255 || return 0
+        fv.fm._input 'New file' '~F~ile name' fmnew_name || return 0
         __fvm_a=$fmnew_name
         if ! [ "$RESULT" = cmOK ] || [[ -z $__fvm_a || $__fvm_a == */ || ${__fvm_a##*/} == . || ${__fvm_a##*/} == .. ]]; then return 0; fi
     else
@@ -2652,11 +2675,12 @@ fv.fm._nm() {
     fv.fm._cut "$1" 1000
     __fvm_t=${REPLY#*/} __fvm_t=${__fvm_t%"${__fvm_t##*[! ]}"}
     fv.video.strWidth "$__fvm_t" || RESULT=${#__fvm_t}
-    if (( RESULT > $2 )); then
+    local __fvm_n=$RESULT
+    if (( __fvm_n > $2 )); then
         fv.fm._cut "$1" "$(( $2 - 1 ))"
-        __fvm_t=${REPLY#*/} __fvm_t=${__fvm_t%"${__fvm_t##*[! ]}"}…
+        __fvm_t=${REPLY#*/} __fvm_t=${__fvm_t%"${__fvm_t##*[! ]}"}$__FV_FM_ELL
     fi
-    REPLY=$__fvm_t
+    REPLY=$__fvm_t RESULT=$__fvm_n   # (the whole name's cells: the cut's own calls set RESULT)
 }
 
 # fv.fm._nmid PATH W — fv.fm._nm's text of a path: one too wide is cut in the
@@ -2670,7 +2694,7 @@ fv.fm._nmid() {
     __fvm_b=$REPLY __fvm_w=$(( $2 - RESULT - 2 ))
     if (( __fvm_w < 0 )); then return 0; fi
     fv.fm._cut "${1%/*}" "$__fvm_w"
-    REPLY=${REPLY#*/} REPLY=${REPLY%"${REPLY##*[! ]}"}…/$__fvm_b
+    REPLY=${REPLY#*/} REPLY=${REPLY%"${REPLY##*[! ]}"}$__FV_FM_ELL/$__fvm_b
 }
 
 # fv.fm._mkd N NAME — F7's work, no dialog: NAME made in panel N's folder
@@ -2727,7 +2751,7 @@ fv.fm._mkdir() {
     local __fvm_an __fvm_p __fvm_d __fvm_w __fvm_f='' fmmk_name=''
     fv.fm._act
     if [[ -z $__fvm_an ]]; then return 0; fi
-    fv.msgbox.inputBox 'Create a new folder' '~F~older name' fmmk_name 255 || return 0
+    fv.fm._input 'Create a new folder' '~F~older name' fmmk_name || return 0
     if ! [ "$RESULT" = cmOK ] || [[ -z $fmmk_name ]]; then return 0; fi
     if ! fv.fm._mkd "$__fvm_an" "$fmmk_name"; then
         __fvm_w=$REPLY
@@ -2801,17 +2825,23 @@ fv.fm._full() {
 # does) on the lines after it. No is the default and has the focus: Enter is No (a
 # permanent delete, Q10, is not one key away; MC's own default is not
 # checked). Y and N answer; Esc, and the end of the keys, are
-# a third answer. rc 0 Yes, 1 No, 2 Esc or no box
+# a third answer. On a desktop too low for NOTE its short form. rc 0 Yes, 1
+# No, 2 Esc or no box
 fv.fm._ask() {
-    local -n __fvm_g=${FV_DESKTOP-}_data
-    local __fvm_w=${__fvm_g[SizeX]:-0} __fvm_x __fvm_y __fvm_h=9 __fvm_d __fvm_r=2 __fvm_t
-    if (( __fvm_w > 64 )); then __fvm_w=64; fi
+    local __fvm_w __fvm_x __fvm_y __fvm_h=9 __fvm_d __fvm_r=2 __fvm_t __fvm_sw __fvm_sh
+    fv.fm._scr
+    __fvm_w=$(( __fvm_sw > 64 ? 64 : __fvm_sw ))
     __fvm_t=$2
     if [[ -n ${3-} ]]; then __fvm_t+=$'\n'$3; fi
     fv.fm._rows "$__fvm_t" "$(( __fvm_w - 5 ))"
+    if (( REPLY + 5 > __fvm_sh )) && [[ -n ${3-} ]]; then
+        __fvm_t=$2$'\n''No undo. A cancel keeps the rest.'
+        if [[ $3 == *"$__FV_FM_DNOX"* ]]; then __fvm_t+=$'\n''A mounted disk inside goes too.'; fi
+        fv.fm._rows "$__fvm_t" "$(( __fvm_w - 5 ))"
+    fi
     if (( REPLY > 4 )); then __fvm_h=$(( REPLY + 5 )); fi
-    if (( __fvm_h > ${__fvm_g[SizeY]:-0} && ${__fvm_g[SizeY]:-0} >= 9 )); then __fvm_h=${__fvm_g[SizeY]}; fi
-    __fvm_x=$(( (${__fvm_g[SizeX]:-0} - __fvm_w) / 2 )) __fvm_y=$(( (${__fvm_g[SizeY]:-0} - __fvm_h) / 2 ))
+    if (( __fvm_h > __fvm_sh && __fvm_sh >= 9 )); then __fvm_h=$__fvm_sh; fi
+    __fvm_x=$(( (__fvm_sw - __fvm_w) / 2 )) __fvm_y=$(( (__fvm_sh - __fvm_h) / 2 ))
     if (( __fvm_y < 0 )); then __fvm_y=0; fi
     fv.views._newReserved "$FV_DESKTOP" fmask TDialog "$__fvm_x" "$__fvm_y" "$(( __fvm_x + __fvm_w ))" "$(( __fvm_y + __fvm_h ))" "$1" || return 2
     __fvm_d=$RESULT
@@ -2831,11 +2861,11 @@ fv.fm._ask() {
 }
 
 # fv.fm._rows TEXT W — REPLY = the rows TEXT takes word-wrapped at W cells
-# (TStaticText's wrap, estimated: a character a cell, a break at the last
+# (TStaticText's wrap, estimated: by cells, a break at the last
 # blank — which starts the next row — else inside the word; LF ends a row).
 # No fork
 fv.fm._rows() {
-    local __fvm_s=$1 __fvm_p __fvm_q __fvm_c __fvm_n=0 __fvm_w=$2
+    local __fvm_s=$1 __fvm_p __fvm_q __fvm_c __fvm_n=0 __fvm_w=$2 __fvm_l __fvm_r=${RESULT-}
     local -a __fvm_a=()
     if (( __fvm_w < 2 )); then __fvm_w=2; fi  # (at 1 a long word would never end)
     while :; do
@@ -2850,25 +2880,28 @@ fv.fm._rows() {
         done
         __fvm_n=$(( __fvm_n + 1 ))
         for __fvm_p in ${__fvm_a[@]+"${__fvm_a[@]}"}; do
-            if (( __fvm_c && __fvm_c + 1 + ${#__fvm_p} >= __fvm_w )); then __fvm_n=$(( __fvm_n + 1 )) __fvm_c=0; fi
+            __fvm_l=${#__fvm_p}
+            if [[ $__fvm_p == $__FV_VS_PNA ]] && fv.video.strWidth "$__fvm_p"; then __fvm_l=$RESULT; fi
+            if (( __fvm_c && __fvm_c + 1 + __fvm_l >= __fvm_w )); then __fvm_n=$(( __fvm_n + 1 )) __fvm_c=0; fi
             if (( __fvm_c )); then __fvm_c=$(( __fvm_c + 1 )); fi
-            __fvm_c=$(( __fvm_c + ${#__fvm_p} ))
+            __fvm_c=$(( __fvm_c + __fvm_l ))
             while (( __fvm_c >= __fvm_w )); do __fvm_n=$(( __fvm_n + 1 )) __fvm_c=$(( __fvm_c - __fvm_w + 1 )); done
         done
         [[ $__fvm_s == *$'\n'* ]] || break
         __fvm_s=${__fvm_s#*$'\n'}
     done
-    REPLY=$__fvm_n
+    REPLY=$__fvm_n RESULT=$__fvm_r
 }
 
-# fv.fm._many N ARR — REPLY = the entries ARR (an array by name of indexes, as
+# fv.fm._many N ARR [W] — REPLY = the entries ARR (an array by name of indexes, as
 # fv.fm._targets gives them; at least one) of panel N in words: one, its name
-# (fv.fm._nm, 48 cells); several, `3 files and 2 folders` (a real folder is a
+# (fv.fm._nm, W cells, at most 48); several, `3 files and 2 folders` (a real folder is a
 # folder; a link, a file or anything else is a file)
 fv.fm._many() {
     local -n __fvm_yl=$2 __fvm_yn=__FMFV_${1}_name __fvm_yk=__FMFV_${1}_kind
-    local __fvm_e __fvm_f=0 __fvm_d=0 __fvm_t=''
-    if (( ${#__fvm_yl[@]} == 1 )); then fv.fm._nm "${__fvm_yn[${__fvm_yl[0]}]}" 48; return 0; fi
+    local __fvm_e __fvm_f=0 __fvm_d=0 __fvm_t='' __fvm_m=${3:-48}
+    if (( __fvm_m > 48 )); then __fvm_m=48; elif (( __fvm_m < 4 )); then __fvm_m=4; fi
+    if (( ${#__fvm_yl[@]} == 1 )); then fv.fm._nm "${__fvm_yn[${__fvm_yl[0]}]}" "$__fvm_m"; return 0; fi
     for __fvm_e in "${__fvm_yl[@]}"; do
         if [ "${__fvm_yk[__fvm_e]-}" = d ]; then __fvm_d=$(( __fvm_d + 1 )); else __fvm_f=$(( __fvm_f + 1 )); fi
     done
@@ -2905,11 +2938,15 @@ fv.fm._confirm() {
     local -a __fvm_q=()
     REPLY=0
     if (( ! ${#__fvm_cl[@]} )); then return 1; fi
-    fv.fm._many "$1" "$2"
+    # (the question's end stays: the name is cut to the box's first row)
+    local __fvm_sw __fvm_sh __fvm_tw
+    fv.fm._scr
+    __fvm_tw=$(( (__fvm_sw > 64 ? 64 : __fvm_sw) - 5 ))
+    fv.fm._many "$1" "$2" "$(( __fvm_tw - 9 ))"
     fv.fm._ask Delete "Delete $REPLY?" "${3-$__FV_FM_DNOTE}" || return 1
     for __fvm_e in "${__fvm_cl[@]}"; do
         if fv.fm._full "$1" "$__fvm_e"; then
-            fv.fm._nm "${__fvm_nm[__fvm_e]}" 40
+            fv.fm._nm "${__fvm_nm[__fvm_e]}" "$(( __fvm_tw > 48 ? 40 : __fvm_tw - 8 ))"
             __fvm_a=0
             fv.fm._ask Delete "Folder $REPLY is not empty. Delete it with everything in it?" || __fvm_a=$?
             if (( __fvm_a == 2 )); then REPLY=0; return 1; fi
@@ -3981,10 +4018,10 @@ fv.fm.jobEnd() {
 # each change shown: fv.dlg's gauge's rule), as it does when the dialog
 # cannot be made. Then the dialog is deleted
 fv.fm._jdlg() {
-    local -n __fvm_g=${FV_DESKTOP}_data
-    local __fvm_w=${__fvm_g[SizeX]:-0} __fvm_x __fvm_y=$(( (${__fvm_g[SizeY]:-0} - 9) / 2 )) __fvm_d='' __fvm_i
-    if (( __fvm_w > 64 )); then __fvm_w=64; fi
-    __fvm_x=$(( (${__fvm_g[SizeX]:-0} - __fvm_w) / 2 ))
+    local __fvm_w __fvm_x __fvm_y __fvm_d='' __fvm_i __fvm_sw __fvm_sh
+    fv.fm._scr
+    __fvm_w=$(( __fvm_sw > 64 ? 64 : __fvm_sw )) __fvm_y=$(( (__fvm_sh - 9) / 2 ))
+    __fvm_x=$(( (__fvm_sw - __fvm_w) / 2 ))
     if (( __fvm_y < 0 )); then __fvm_y=0; fi
     if fv.views._newReserved "$FV_DESKTOP" fmjob TFmProgress "$__fvm_x" "$__fvm_y" "$(( __fvm_x + __fvm_w ))" "$(( __fvm_y + 9 ))" "${__FV_FM_JR[title]}"; then
         __fvm_d=$RESULT
@@ -4028,23 +4065,23 @@ fv.fm._jshow() {
     __fvm_w=$(( ${__fvm_dd[SizeX]:-4} - 4 ))
     if [ "${__FV_FM_JR[q]}" = 1 ]; then
         __fvm_n=$(( __FV_FM_JR[sj] + 1 )) __fvm_m=${#__FV_FM_JI[@]}
-        fv.fm._jset 0 'Scanning…'
+        fv.fm._jset 0 "Scanning$__FV_FM_DOTS"
         fv.fm._jset 1 "${__FV_FM_JR[ents]} entries"
     elif [ "${__FV_FM_JR[q]}" = 2 ]; then
         __fvm_n=$(( __FV_FM_JR[dw] - __FV_FM_JR[m0] )) __fvm_m=$(( __fvm_m - __FV_FM_JR[m0] ))
-        fv.fm._jset 0 'Verifying…'
+        fv.fm._jset 0 "Verifying$__FV_FM_DOTS"
         fv.fm._jset 1 "$__fvm_n of $__fvm_m"
     elif [ "${__FV_FM_JR[q]}" = 3 ]; then
         __fvm_n=${__FV_FM_JR[wn]:-0} __fvm_m=${__FV_FM_JR[wm]:-0}
         if (( __fvm_n > __fvm_m )); then __fvm_m=$__fvm_n; fi
-        fv.fm._jset 0 'Verifying…'
+        fv.fm._jset 0 "Verifying$__FV_FM_DOTS"
         fv.fm._jset 1 "$__fvm_n of $__fvm_m"
     else
         if (( __fvm_n < __FV_FM_JR[dw] )); then __fvm_n=${__FV_FM_JR[dw]}; fi
         __fvm_t=${__FV_FM_JSY[${__FV_FM_JR[b]}]-${__FV_FM_JR[say]-}}
         if [[ -z ${__FV_FM_JR[cur]} && -n $__fvm_t ]]; then fv.fm._jset 0 "$__fvm_t"
         elif ! [ "${__FV_FM_JR[cur]}" = "${__FV_FM_JR[pcur]}" ]; then
-            __FV_FM_JR[pcur]=${__FV_FM_JR[cur]} __fvm_t=…
+            __FV_FM_JR[pcur]=${__FV_FM_JR[cur]} __fvm_t=$__FV_FM_ELL
             if fv.fm._jsrc "${__FV_FM_JR[cur]}"; then fv.fm._lcut "$REPLY" "$__fvm_w"; __fvm_t=$REPLY; fi
             fv.fm._jset 0 "$__fvm_t"
         fi
@@ -4108,10 +4145,18 @@ fv.fm._appIdle() {
 # more (a held key keeps the job moving; JR[epolls] counts them), the
 # event's FV_EV_*, RESULT and REPLY kept
 fv.fm._appGetEvent() {
+    if (( __FV_FM_COVER )); then fv.fm._covGet "$@"; else fv.fm._appRead "$@"; fi
+}
+fv.fm._appRead() {
     if ! [ "${__FV_FM_JR[st]-}" = run ] || [[ -z ${__FV_FM_JR[dlg]-} ]]; then
         if [[ -z $__FV_FM_KM ]]; then fv.app._progGetEvent "$@"; return; fi
         fv.app._progGetEvent "$@" || return
-        if [ "$FV_EV_WHAT" = evKeyDown ]; then fv.fm._kmap; fi
+        if [[ $__FV_FM_KM == menu ]] && (( __FV_FM_MOFF )); then
+            # (a resize came: the menu closes, nothing chosen; fv.fm._kmap's command)
+            __FV_FM_MOFF=0
+            fv.drivers.clearEvent
+            FV_EV_WHAT=evCommand FV_EV_COMMAND=cmFmMenuOff RESULT=evCommand
+        elif [ "$FV_EV_WHAT" = evKeyDown ]; then fv.fm._kmap; fi
         return 0
     fi
     local __fvm_r=0 __fvm_y __fvm_z
@@ -4967,11 +5012,12 @@ fv.fm._eretry() {
 # default). The list has the focus (arrows scroll it; Enter is Close). rc 0
 # Close, 1 Retry, 2 Esc, Ctrl+C, the end of the keys, or no dialog
 fv.fm._edlg() {
-    local -n __fvm_g=${FV_DESKTOP-}_data
-    local __fvm_w=${__fvm_g[SizeX]:-0} __fvm_n=${#__FV_FM_EP[@]} __fvm_l __fvm_h __fvm_x __fvm_y __fvm_d __fvm_b='' __fvm_r=2
+    local __fvm_sw __fvm_sh
+    fv.fm._scr
+    local __fvm_w=$__fvm_sw __fvm_n=${#__FV_FM_EP[@]} __fvm_l __fvm_h __fvm_x __fvm_y __fvm_d __fvm_b='' __fvm_r=2
     local __fvm_k __fvm_s __fvm_c __fvm_lw __fvm_nw __fvm_bar=0 __fvm_m=—
     if (( __fvm_w > 64 )); then __fvm_w=64; fi
-    __fvm_l=$(( ${__fvm_g[SizeY]:-0} - 8 ))
+    __fvm_l=$(( __fvm_sh - 8 ))
     if (( __fvm_l > 10 )); then __fvm_l=10; fi
     if (( __fvm_l > __fvm_n )); then __fvm_l=$__fvm_n; fi
     if (( __fvm_l < 1 )); then __fvm_l=1; fi
@@ -4979,8 +5025,8 @@ fv.fm._edlg() {
     if (( FV_VIDEO_ASCII )); then __fvm_m=-; fi
     __fvm_h=$(( __fvm_l + 8 )) __fvm_lw=$(( __fvm_w - 4 - __fvm_bar ))
     # (a desktop lower than that: the dialog its height, the rows past it cut)
-    if (( __fvm_h > ${__fvm_g[SizeY]:-0} && ${__fvm_g[SizeY]:-0} > 0 )); then __fvm_h=${__fvm_g[SizeY]}; fi
-    __fvm_x=$(( (${__fvm_g[SizeX]:-0} - __fvm_w) / 2 )) __fvm_y=$(( (${__fvm_g[SizeY]:-0} - __fvm_h) / 2 ))
+    if (( __fvm_h > __fvm_sh && __fvm_sh > 0 )); then __fvm_h=$__fvm_sh; fi
+    __fvm_x=$(( (__fvm_sw - __fvm_w) / 2 )) __fvm_y=$(( (__fvm_sh - __fvm_h) / 2 ))
     if (( __fvm_y < 0 )); then __fvm_y=0; fi
     if (( __fvm_x < 0 )); then __fvm_x=0; fi
     __fvm_nw=$(( __fvm_lw * 3 / 5 ))
@@ -5173,7 +5219,7 @@ fv.fm.delItems() {
         # (the flags and the device reader, probed once a session: before the job, never in a poll)
         fv.fm._delRx || :
         fv.fm.jobNew Delete || return 2
-        __FV_FM_JR[say]='Deleting…'
+        __FV_FM_JR[say]=Deleting$__FV_FM_DOTS
         for __fvm_k in "${__fvmd_ok[@]}"; do __fvm_sc+=("${__fvmd_it[__fvm_k]}"); done
         # (the items' folder — one with REF: they all are its entries — for the batches and TOP)
         if [[ -n $__fvmd_ref ]]; then
@@ -5800,7 +5846,7 @@ fv.fm._lcut() {
     REPLY=$1 __FV_FM_LW=${#1}
     if [[ $1 != $__FV_VS_PNA ]]; then
         if (( ${#1} > __fvm_m )); then
-            if (( __fvm_m > 1 )); then REPLY=…${1:${#1}-__fvm_m+1}; else REPLY=${1:0:__fvm_m}; fi
+            if (( __fvm_m > 1 )); then REPLY=$__FV_FM_ELL${1:${#1}-__fvm_m+1}; else REPLY=${1:0:__fvm_m}; fi
             __FV_FM_LW=$__fvm_m
         fi
         return 0
@@ -5815,7 +5861,7 @@ fv.fm._lcut() {
         __fmc_s=${__fmc_l[__fmc_k]}$__fmc_s __fmc_n=$(( __fmc_n + __fmc_c[__fmc_k] ))
     done
     REPLY='' __FV_FM_LW=0
-    if (( __fvm_m >= 1 )); then REPLY=…$__fmc_s __FV_FM_LW=$(( __fmc_n + 1 )); fi
+    if (( __fvm_m >= 1 )); then REPLY=$__FV_FM_ELL$__fmc_s __FV_FM_LW=$(( __fmc_n + 1 )); fi
 }
 
 # fv.fm._colors — the panel colours into the app palette's entries 16-23
@@ -6431,7 +6477,7 @@ fv.fm._cpRun() {
             __fvm_y=${__fvmc_xn[__fvm_k]:-0} __fvm_w=''
             if (( __fvm_y )); then
                 __fvm_w="copied without $__fvm_y entries: ${__fvmc_xt[__fvm_k]}"
-                if (( __fvm_y == 1 )); then __fvm_w=${__fvm_w/entries/entry}; elif (( __fvm_y > 5 )); then __fvm_w+=', …'; fi
+                if (( __fvm_y == 1 )); then __fvm_w=${__fvm_w/entries/entry}; elif (( __fvm_y > 5 )); then __fvm_w+=", $__FV_FM_ELL"; fi
             fi
             if [[ -n ${__fvmc_xu[__fvm_k]-} ]]; then __fvm_w+="${__fvm_w:+; }copied without what a folder in it holds that cannot be read"; fi
             fv.fm._cpErr "$__fvm_k" "$__fvm_w"
@@ -6732,7 +6778,7 @@ fv.fm._cpFinish() {
     local -A __fvmw_gr=() __fvmw_ch=() __fvmw_rl=()
     if ! fv.fm._jsafe "$__fvmc_s"; then return 0; fi
     if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __fvm_w=1; fi
-    __FV_FM_JR[fin]=1 __FV_FM_JR[cur]='' __FV_FM_JR[pcur]='' __FV_FM_JR[say]='Placing…'
+    __FV_FM_JR[fin]=1 __FV_FM_JR[cur]='' __FV_FM_JR[pcur]='' __FV_FM_JR[say]=Placing$__FV_FM_DOTS
     for __fvm_k in ${__fvmc_ok[@]+"${__fvmc_ok[@]}"}; do if [[ ${__fvmc_rt[__fvm_k]-} == r ]]; then fv.fm._mvRen "$__fvm_k" || return 1; fi; done
     fv.fm._cfWalk f || return 1
     fv.fm._cpMode u+w __fvm_m
@@ -6837,7 +6883,14 @@ fv.fm._cpKey() {
     fi
     for __fvm_e in "${__fvm_tg[@]}"; do if fv.fm._epath "$__fvm_an" "$__fvm_e"; then fmcp_it+=("$REPLY"); fi; done
     if (( ! ${#fmcp_it[@]} )); then return 0; fi
-    fv.fm._many "$__fvm_an" __fvm_tg
+    # (`Verb NAME to:` in one row: the name is cut, never the end)
+    local __fvm_sw __fvm_sh __fvm_tw
+    fv.fm._scr
+    __fvm_tw=$(( (__fvm_sw > 64 ? 64 : __fvm_sw) - 5 ))
+    __fvm_x=$__fvm_v
+    if [ "$1" = ren ]; then __fvm_x=Rename; fi
+    fv.fm._many "$__fvm_an" __fvm_tg "$(( __fvm_tw - ${#__fvm_x} - 6 ))"
+    if (( ${#__fvm_tg[@]} > 1 && ${#__fvm_x} + ${#REPLY} + 6 > __fvm_tw )); then REPLY="${#__fvm_tg[@]} items"; fi
     if [ "$1" = ren ]; then
         fv.fm._cpDlg "Rename $REPLY to:" "${fmcp_it[0]##*/}" Rename || return 0
         __fvm_x=$REPLY
@@ -6912,10 +6965,10 @@ fv.fm._cpTo() {
 # it came it is DIR itself (then without a history: it would keep the path
 # shown, not the real one). A plain name, not a reserved one: as fvfmhist
 fv.fm._cpDlg() {
-    local -n __fvm_g=${FV_DESKTOP-}_data
-    local __fvm_w=${__fvm_g[SizeX]:-0} __fvm_x __fvm_y=$(( (${__fvm_g[SizeY]:-0} - 9) / 2 )) __fvm_d=fvfmcopy __fvm_i __fvm_s __fvm_r __fvm_t=''
-    if (( __fvm_w > 64 )); then __fvm_w=64; fi
-    __fvm_x=$(( (${__fvm_g[SizeX]:-0} - __fvm_w) / 2 ))
+    local __fvm_w __fvm_x __fvm_y __fvm_d=fvfmcopy __fvm_i __fvm_s __fvm_r __fvm_t='' __fvm_sw __fvm_sh
+    fv.fm._scr
+    __fvm_w=$(( __fvm_sw > 64 ? 64 : __fvm_sw )) __fvm_y=$(( (__fvm_sh - 9) / 2 ))
+    __fvm_x=$(( (__fvm_sw - __fvm_w) / 2 ))
     if (( __fvm_y < 0 )); then __fvm_y=0; fi
     REPLY=''
     TDialog.new "$__fvm_d" "$__fvm_x" "$__fvm_y" "$(( __fvm_x + __fvm_w ))" "$(( __fvm_y + 9 ))" "${3:-Copy}" || return 1
@@ -7479,8 +7532,9 @@ fv.fm._cfSay() {
 # their shadows, the empty rows gone, and TEXT cut to the rows left
 # (fv.fm._cfCut)
 fv.fm._cfDlg() {
-    local -n __fvm_g=${FV_DESKTOP-}_data
-    local __fvm_t=$1 __fvm_f=$2 __fvm_w=${__fvm_g[SizeX]:-0} __fvm_h=${__fvm_g[SizeY]:-0} __fvm_x __fvm_y __fvm_d __fvm_k __fvm_n __fvm_b __fvm_r __fvm_l=3 __fvm_o=2
+    local __fvm_sw __fvm_sh
+    fv.fm._scr
+    local __fvm_t=$1 __fvm_f=$2 __fvm_w=$__fvm_sw __fvm_h=$__fvm_sh __fvm_x __fvm_y __fvm_d __fvm_k __fvm_n __fvm_b __fvm_r __fvm_l=3 __fvm_o=2
     local -a __fvm_bx=() __fvm_by=() __fvm_bw=()
     shift 2
     if (( __fvm_w > 64 )); then __fvm_w=64; fi
@@ -7506,7 +7560,7 @@ fv.fm._cfDlg() {
         __fvm_h=$(( __fvm_r + __fvm_y + 3 ))
     fi
     REPLY=''
-    __fvm_x=$(( (${__fvm_g[SizeX]:-0} - __fvm_w) / 2 )) __fvm_n=$(( (${__fvm_g[SizeY]:-0} - __fvm_h) / 2 ))
+    __fvm_x=$(( (__fvm_sw - __fvm_w) / 2 )) __fvm_n=$(( (__fvm_sh - __fvm_h) / 2 ))
     if (( __fvm_n < 0 )); then __fvm_n=0; fi
     fv.views._newReserved "$FV_DESKTOP" fmconf TFmConflict "$__fvm_x" "$__fvm_n" "$(( __fvm_x + __fvm_w ))" "$(( __fvm_n + __fvm_h ))" "${__FV_FM_JR[title]}" || return 0
     __fvm_d=$RESULT __fvm_h=$(( __fvm_h - __fvm_y - __fvm_b - 1 ))
@@ -8359,7 +8413,7 @@ fv.fm._mvDel() {
         else __fvm_ix+=("$__fvm_j") __fvmc_kp[__fvm_k]='its copy could not be checked'; fi
     done
     if (( ${#__fvm_ix[@]} )); then
-        __FV_FM_JR[say]='Deleting the source…'
+        __FV_FM_JR[say]="Deleting the source$__FV_FM_DOTS"
         fv.fm.jobManifest fmmv_b fmmv_bm || __fvm_r=$?
         if (( ! __fvm_r )); then fv.fm._mvFold || __fvm_r=1; fi
         if (( ! __fvm_r )); then fv.fm.mfCompare fmmv_am fmmv_bm fmmv_p || __fvm_r=$?; fi
@@ -8520,6 +8574,9 @@ fv.fm._abs() {
 fv.fm._panels() {
     local -n __fvm_dd=${FV_DESKTOP}_data
     local __fvm_w=${__fvm_dd[SizeX]:-0} __fvm_h=${__fvm_dd[SizeY]:-0} __fvm_i __fvm_ax __fvm_bx __fvm_wn __fvm_iw __fvm_lb __fvm_k
+    # (a smaller screen is under the cover: the panels are made for the minimum)
+    if (( __fvm_w < __FV_FM_MINW )); then __fvm_w=$__FV_FM_MINW; fi
+    if (( __fvm_h < __FV_FM_MINH - 2 )); then __fvm_h=$(( __FV_FM_MINH - 2 )); fi
     local -a __fvm_dir=() __fvm_vs=()
     __fvm_dir=("$2" "$3")
     __FV_FM_W=() __FV_FM_P=() __FV_FM_H=() __FV_FM_S=()
@@ -8529,6 +8586,7 @@ fv.fm._panels() {
         fv.views._newReserved "$1" "fmw$__fvm_i" TFmWindow "$__fvm_ax" 0 "$__fvm_bx" "$__fvm_h" "${__fvm_dir[__fvm_i]}" 0 || return
         __fvm_wn=$RESULT
         printf -v "${__fvm_wn}_data[Flags]" '%s' 0
+        printf -v "${__fvm_wn}_data[GrowMode]" '%s' 0   # (a resize: fv.fm._layout)
         # (a click on the other panel's window activates it AND goes on to the row under it, MC's way)
         __fvm_k="${__fvm_wn}_data[Options]"
         printf -v "$__fvm_k" '%s' "$(( ${!__fvm_k:-0} | FV_OF_FIRSTCLICK ))"
@@ -8591,7 +8649,7 @@ fv.fm._menu() {
             local -n __fvm_ml=${__fvm_b}_mlast __fvm_md=${__fvm_b}_mdef
             __fvm_md[0]=${__fvm_ml[0]}
         fi
-        __FV_FM_KM=menu
+        __FV_FM_KM=menu __FV_FM_MOFF=0
         FV_EV_WHAT=evCommand FV_EV_COMMAND=cmMenu
         fv.views._virt "$__fvm_b" HandleEvent || :
         __FV_FM_KM=''
@@ -8605,35 +8663,62 @@ fv.fm._menu() {
 # an item's KEY (it chooses the item while the menu is open), but not F10: there
 # it closes the menu (fv.fm._kmap)
 fv.fm._mlist() {
+    # (__fvm_av: the rows a box has between the bar and the key bar, frame
+    # included. A box that does not fit loses its separators; still too high,
+    # part of it goes into submenus)
+    local -n __fvm_md=${__FV_FM_APP}_data
+    local __fvm_av=$(( ${__fvm_md[SizeY]:-25} - 2 ))
+    local -a __fvm_fl=() __fvm_cl=()
+    # (a narrow screen: the two widest names shortened, so that Command fits)
+    local __fvm_on="Insert ~o~ther panel's name" __fvm_im='Insert ~i~ts marked names'
+    if (( ${__fvm_md[SizeX]:-80} < 50 )); then __fvm_on='Insert ~o~ther name' __fvm_im='Insert ~i~ts marked'; fi
+    if (( __fvm_av >= 16 )); then __fvm_fl=(line); fi
+    if (( __fvm_av >= 11 )); then __fvm_cl=(line); fi
     __fvm_l=(sub '~L~eft')
     fv.fm._mpanel 0
     __fvm_l+=(end
         sub '~F~ile'
             item '~V~iew' F3 kbF3 cmFmView ''
-            item '~E~dit' F4 kbF4 cmFmEdit ''
-            item 'Ne~w~ file' Shift+F4 kbShiftF4 cmFmNew ''
-            item '~C~opy' F5 kbF5 cmFmCopy ''
-            item '~R~ename or move' F6 kbF6 cmFmRenMov ''
-            item 'Re~n~ame' Shift+F6 kbShiftF6 cmFmRename ''
+            item '~E~dit' F4 kbF4 cmFmEdit '')
+    if (( __fvm_av >= 14 )); then
+        __fvm_l+=(item 'Ne~w~ file' Shift+F4 kbShiftF4 cmFmNew '')
+    fi
+    __fvm_l+=(item '~C~opy' F5 kbF5 cmFmCopy ''
+            item '~R~ename or move' F6 kbF6 cmFmRenMov '')
+    if (( __fvm_av >= 14 )); then
+        __fvm_l+=(item 'Re~n~ame' Shift+F6 kbShiftF6 cmFmRename ''
             item 'New ~f~older' F7 kbF7 cmFmMkdir ''
             item '~D~elete' F8 kbF8 cmFmDelete ''
-            line
+            ${__fvm_fl[@]+"${__fvm_fl[@]}"}
             item '~S~elect group' + '' cmFmSel1 ''
             item '~U~nselect group' - '' cmFmSel0 ''
             item '~I~nvert selection' '*' '' cmFmSeli ''
-            line
-            item '~Q~uit' F10 '' cmQuit ''
+            ${__fvm_fl[@]+"${__fvm_fl[@]}"})
+    else
+        __fvm_l+=(item '~D~elete' F8 kbF8 cmFmDelete ''
+            sub 'Ne~w~'
+                item 'Ne~w~ file' Shift+F4 kbShiftF4 cmFmNew ''
+                item 'New ~f~older' F7 kbF7 cmFmMkdir ''
+                item 'Re~n~ame' Shift+F6 kbShiftF6 cmFmRename ''
+            end
+            sub '~S~elect'
+                item '~S~elect group' + '' cmFmSel1 ''
+                item '~U~nselect group' - '' cmFmSel0 ''
+                item '~I~nvert selection' '*' '' cmFmSeli ''
+            end)
+    fi
+    __fvm_l+=(item '~Q~uit' F10 '' cmQuit ''
         end
         sub '~C~ommand'
             item 'S~w~ap panels' Ctrl+U '' cmFmSwap ''
             item '~Q~uick search' Ctrl+S '' cmFmSearch ''
             item '~M~ain screen' Ctrl+O '' cmFmScreen ''
             item 'Command ~h~istory' Alt+H '' cmFmHist ''
-            line
+            ${__fvm_cl[@]+"${__fvm_cl[@]}"}
             item 'Insert ~n~ame' 'Ctrl+X p' '' cmFmNamesp ''
             item 'Insert mar~k~ed names' 'Ctrl+X t' '' cmFmNamest ''
-            item "Insert ~o~ther panel's name" 'Ctrl+X Ctrl+P' '' cmFmOtherp ''
-            item 'Insert ~i~ts marked names' 'Ctrl+X Ctrl+T' '' cmFmOthert ''
+            item "$__fvm_on" 'Ctrl+X Ctrl+P' '' cmFmOtherp ''
+            item "$__fvm_im" 'Ctrl+X Ctrl+T' '' cmFmOthert ''
         end
         sub '~H~elp'
             item '~K~eys' F1 kbF1 cmFmHelp ''
@@ -8650,18 +8735,24 @@ fv.fm._mlist() {
 fv.fm._mpanel() {
     local __fvm_s=${__FV_FM_SORT[$1]} __fvm_m=${__FV_FM_MODE[$1]}
     if [ "$__fvm_s" = unsorted ]; then __fvm_s=name; fi
+    local __fvm_dr=0 __fvm_sm=0
+    local -a __fvm_ln=()
+    if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __fvm_dr=1; fi
+    if (( __fvm_av >= 15 + __fvm_dr )); then __fvm_ln=(line); elif (( __fvm_av < 12 + __fvm_dr )); then __fvm_sm=1; fi
     fv.fm._mi "$__fvm_m" full '~F~ull list' "cmFmSet$1_mode_full"
     fv.fm._mi "$__fvm_m" brief '~B~rief list' "cmFmSet$1_mode_brief"
-    __fvm_l+=(line)
+    __fvm_l+=(${__fvm_ln[@]+"${__fvm_ln[@]}"})
+    if (( __fvm_sm )); then __fvm_l+=(sub '  ~O~rder'); fi
     fv.fm._mi "$__fvm_s" name '~N~ame order' "cmFmSet$1_sort_name"
     fv.fm._mi "$__fvm_s" ext 'E~x~tension order' "cmFmSet$1_sort_ext"
     fv.fm._mi "$__fvm_s" size '~S~ize order' "cmFmSet$1_sort_size"
     fv.fm._mi "$__fvm_s" mtime '~T~ime order' "cmFmSet$1_sort_mtime"
-    __fvm_l+=(line)
+    if (( __fvm_sm )); then __fvm_l+=(end sub '  O~p~tions'); else __fvm_l+=(${__fvm_ln[@]+"${__fvm_ln[@]}"}); fi
     fv.fm._mi "${__FV_FM_REV[$1]}" 1 '~R~everse order' "cmFmSet$1_rev_$(( ! __FV_FM_REV[$1] ))"
     fv.fm._mi "${__FV_FM_DF[$1]}" 1 'Folders f~i~rst' "cmFmSet$1_df_$(( ! __FV_FM_DF[$1] ))"
     fv.fm._mi "${__FV_FM_HID[$1]}" 1 'Show ~d~ot files' "cmFmSet$1_hid_$(( ! __FV_FM_HID[$1] ))"
-    __fvm_l+=(line item '  Read a~g~ain' '' '' "cmFmRead$1" '')
+    if (( __fvm_sm )); then __fvm_l+=(end); fi
+    __fvm_l+=(${__fvm_ln[@]+"${__fvm_ln[@]}"} item '  Read a~g~ain' '' '' "cmFmRead$1" '')
     if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then
         __fvm_l+=(item '  Dri~v~e...' "Alt+F$(( $1 + 1 ))" '' "cmFmDrive$1" '')
     fi
@@ -8697,7 +8788,7 @@ fv.fm._mcmd() {
         cmFmOther[pt]) fv.fm._names "$(( 1 - __fvm_an ))" "${2: -1}" ;;
         cmFmHelp) fv.fm._keys ;;
         cmFmAbout) fv.fm._about ;;
-        cmFmUserMenu) fv.msgbox.messageBox 'There is no user menu yet.\nF9 opens the menu.' "$(( FV_MF_INFORMATION | FV_MF_OKBUTTON ))" || : ;;
+        cmFmUserMenu) fv.msgbox.messageBox $'There is no user menu yet.\nF9 opens the menu.' "$(( FV_MF_INFORMATION | FV_MF_OKBUTTON ))" || : ;;
     esac
 }
 
@@ -8794,11 +8885,12 @@ fv.fm._klist() {
 # fv.fm._keys — F1: the key list in a dialog: a TListBox with a scroll bar and
 # OK; Esc, Enter, F1, F10, Ctrl+C and OK close it
 fv.fm._keys() {
-    local -n __fvm_g=${FV_DESKTOP}_data
-    local __fvm_w=${__fvm_g[SizeX]:-0} __fvm_h=${__fvm_g[SizeY]:-0} __fvm_x __fvm_d __fvm_b __fvm_r=${RESULT-}
+    local __fvm_sw __fvm_sh __fvm_w __fvm_h __fvm_x __fvm_d __fvm_b __fvm_r=${RESULT-}
+    fv.fm._scr
+    __fvm_w=$(( __fvm_sw > 76 ? 76 : __fvm_sw )) __fvm_h=$__fvm_sh
     fv.fm._klist
-    if (( __fvm_w > 76 )); then __fvm_w=76; fi
-    __fvm_x=$(( (${__fvm_g[SizeX]:-0} - __fvm_w) / 2 ))
+    fv.fm._kfit "$(( __fvm_w - 6 ))"
+    __fvm_x=$(( (__fvm_sw - __fvm_w) / 2 ))
     fv.views._newReserved "$FV_DESKTOP" fmhelp TDialog "$__fvm_x" 0 "$(( __fvm_x + __fvm_w ))" "$__fvm_h" 'Keys' || return 0
     __fvm_d=$RESULT
     fv.views._newReserved "$__fvm_d" bar TScrollBar "$(( __fvm_w - 3 ))" 1 "$(( __fvm_w - 2 ))" "$(( __fvm_h - 3 ))" || :
@@ -8816,6 +8908,216 @@ fv.fm._keys() {
     __FV_FM_KM=''
     if [[ -n ${__FV_VW_LIVE[$__fvm_d]-} ]]; then "$__fvm_d.delete" || :; fi
     RESULT=$__fvm_r
+}
+
+# ---- the screen (stage 22): small sizes, resize, ASCII ---------------------------------
+# kfm works from MINW x MINH (40 x 12) up. Below that, or with a box larger
+# than the screen, the COVER lies over the whole application: a text, above
+# every box, and no key or press reaches what is under it (fv.fm._covGet: the
+# one place). Boxes are laid out for a desktop of the minimum at least, so one
+# that comes up under the cover is right when the screen is large enough again.
+
+# fv.fm._scr — the caller's __fvm_sw / __fvm_sh = the desktop's size a box is
+# made for: never below the minimum's (MINW, MINH - 2)
+fv.fm._scr() {
+    __fvm_sw=0 __fvm_sh=0
+    if [[ -n ${FV_DESKTOP-} ]]; then
+        local -n __fvm_sd=${FV_DESKTOP}_data
+        __fvm_sw=${__fvm_sd[SizeX]:-0} __fvm_sh=${__fvm_sd[SizeY]:-0}
+    fi
+    if (( __fvm_sw < __FV_FM_MINW )); then __fvm_sw=$__FV_FM_MINW; fi
+    if (( __fvm_sh < __FV_FM_MINH - 2 )); then __fvm_sh=$(( __FV_FM_MINH - 2 )); fi
+}
+
+# fv.fm._input TITLE LABEL VAR — FV's input box, 60 wide, narrower where the
+# screen is (msgbox's own is 60 at any size)
+fv.fm._input() {
+    local __fvm_sw __fvm_sh __fvm_w __fvm_x __fvm_y
+    fv.fm._scr
+    __fvm_w=$(( __fvm_sw > 60 ? 60 : __fvm_sw ))
+    __fvm_x=$(( (__fvm_sw - __fvm_w) / 2 )) __fvm_y=$(( (__fvm_sh - 8) / 2 ))
+    fv.msgbox.inputBoxRect "$__fvm_x" "$__fvm_y" "$(( __fvm_x + __fvm_w ))" "$(( __fvm_y + 8 ))" "$1" "$2" "$3" 255
+}
+
+# fv.fm._ell — ELL / DOTS by the screen's mode (fv.video.initVideo's), so that
+# no character of kfm's own is beyond ASCII in ASCII mode
+fv.fm._ell() {
+    if (( FV_VIDEO_ASCII )); then __FV_FM_ELL='~' __FV_FM_DOTS=...; else __FV_FM_ELL='…' __FV_FM_DOTS='…'; fi
+}
+
+# fv.fm._resized — after the application took a resize: the panels laid out
+# anew (not below the minimum: they stay as they were, hidden), every box
+# centred, an open menu to be closed, the cover raised or dropped
+fv.fm._resized() {
+    [[ -n $__FV_FM_APP && -n ${__FV_VW_LIVE[$__FV_FM_APP]-} && -n ${FV_DESKTOP-} ]] || return 0
+    local -n __fvm_ad=${__FV_FM_APP}_data
+    local __fvm_w=${__fvm_ad[SizeX]:-0} __fvm_h=${__fvm_ad[SizeY]:-0} __fvm_r=${RESULT-}
+    fv.fm._ell
+    if (( __fvm_w >= __FV_FM_MINW && __fvm_h >= __FV_FM_MINH )); then fv.fm._layout "$__fvm_w" "$__fvm_h"; fi
+    fv.fm._recentre
+    if [[ $__FV_FM_KM == menu ]]; then __FV_FM_MOFF=1; fi
+    fv.fm._cover
+    RESULT=$__fvm_r
+}
+
+# fv.fm._layout W H — every view of the screen set for W x H (fv.fm._panels'
+# places, not GrowMode's sums: a way there and back gives the same screen),
+# the focused entries kept in sight, the command line's cursor too
+fv.fm._layout() {
+    local __fvm_w=$1 __fvm_dh=$(( $2 > 2 ? $2 - 2 : 0 )) __fvm_i __fvm_ax __fvm_bx __fvm_iw __fvm_lb
+    fv.views.changeBounds "$FV_DESKTOP" 0 0 "$__fvm_w" "$__fvm_dh" || :
+    for __fvm_i in 0 1; do
+        [[ -n ${__FV_FM_W[__fvm_i]-} && -n ${__FV_VW_LIVE[${__FV_FM_W[__fvm_i]}]-} ]] || continue
+        __fvm_ax=$(( __fvm_i * (__fvm_w / 2) )) __fvm_bx=$(( __fvm_w / 2 + __fvm_i * (__fvm_w - __fvm_w / 2) ))
+        __fvm_iw=$(( __fvm_bx - __fvm_ax - 1 )) __fvm_lb=$(( __fvm_dh - 3 ))
+        if (( __fvm_iw < 1 )); then __fvm_iw=1; fi
+        if (( __fvm_lb < 3 )); then __fvm_lb=3; fi
+        fv.views.changeBounds "${__FV_FM_W[__fvm_i]}" "$__fvm_ax" 0 "$__fvm_bx" "$__fvm_dh" || :
+        fv.views.changeBounds "${__FV_FM_P[__fvm_i]}" 1 2 "$__fvm_iw" "$__fvm_lb" || :
+        fv.views.changeBounds "${__FV_FM_H[__fvm_i]}" 1 1 "$__fvm_iw" 2 || :
+        fv.views.changeBounds "${__FV_FM_S[__fvm_i]}" 1 "$__fvm_lb" "$__fvm_iw" "$(( __fvm_lb + 2 ))" || :
+        fv.fm._pull "$__fvm_i"
+        fv.fm._push "$__fvm_i"
+    done
+    if [[ -n ${FV_STATUSLINE-} && -n ${__FV_VW_LIVE[$FV_STATUSLINE]-} ]]; then
+        fv.views.changeBounds "$FV_STATUSLINE" 0 "$(( $2 - 1 ))" "$__fvm_w" "$2" || :
+    fi
+    if [[ -n $__FV_FM_PRM && -n $__FV_FM_CMD && -n ${__FV_VW_LIVE[$__FV_FM_CMD]-} ]]; then
+        fv.views.changeBounds "$__FV_FM_PRM" 0 "$__fvm_dh" "$__FV_FM_PW" "$(( __fvm_dh + 1 ))" || :
+        fv.views.changeBounds "$__FV_FM_CMD" "$__FV_FM_PW" "$__fvm_dh" "$__fvm_w" "$(( __fvm_dh + 1 ))" || :
+        __FV_FM_PK=''
+        fv.fm._clShow
+        fv.fm._clFit
+    fi
+    fv.views.redraw "$__FV_FM_APP" || :
+}
+
+# fv.fm._clFit — the command line scrolled so that its cursor shows (TInputLine
+# does so after a key only): from the start when all of it fits
+fv.fm._clFit() {
+    local -n __fvm_cd=${__FV_FM_CMD}_data __fvm_cw=${__FV_FM_CMD}_cw
+    local __fvm_w=$(( ${__fvm_cd[SizeX]:-0} - 2 )) __fvm_i __fvm_n=0 __fvm_f=${__fvm_cd[FirstPos]:-0} __fvm_p=${__fvm_cd[CurPos]:-0}
+    for __fvm_i in "${!__fvm_cw[@]}"; do __fvm_n=$(( __fvm_n + __fvm_cw[__fvm_i] )); done
+    if (( __fvm_n < __fvm_w || __fvm_f > __fvm_p )); then __fvm_f=0; fi
+    __fvm_n=0
+    for (( __fvm_i = __fvm_f; __fvm_i < __fvm_p; __fvm_i++ )); do __fvm_n=$(( __fvm_n + ${__fvm_cw[__fvm_i]:-1} )); done
+    while (( __fvm_n > __fvm_w && __fvm_f < __fvm_p )); do __fvm_n=$(( __fvm_n - ${__fvm_cw[__fvm_f]:-1} )) __fvm_f=$(( __fvm_f + 1 )); done
+    __fvm_cd[FirstPos]=$__fvm_f
+    fv.fm._clCur "$__FV_FM_CMD"
+    fv.views.drawView "$__FV_FM_CMD" || :
+}
+
+# fv.fm._recentre — every box of the desktop (modal: the dialogs, message
+# boxes, lists — nested ones too) to its middle, its size and contents kept
+fv.fm._recentre() {
+    local -n __fvm_dd=${FV_DESKTOP}_data __fvm_dl=${FV_DESKTOP}_views
+    local __fvm_v __fvm_x __fvm_y
+    local -a __fvm_k=()
+    __fvm_k=(${__fvm_dl[@]+"${__fvm_dl[@]}"})
+    for __fvm_v in ${__fvm_k[@]+"${__fvm_k[@]}"}; do
+        [[ -n ${__FV_VW_LIVE[$__fvm_v]-} ]] || continue
+        local -n __fvm_vd=${__fvm_v}_data
+        if (( ! (${__fvm_vd[State]:-0} & FV_SF_MODAL) )); then continue; fi
+        __fvm_x=$(( (${__fvm_dd[SizeX]:-0} - ${__fvm_vd[SizeX]:-0}) / 2 )) __fvm_y=$(( (${__fvm_dd[SizeY]:-0} - ${__fvm_vd[SizeY]:-0}) / 2 ))
+        if (( __fvm_x < 0 )); then __fvm_x=0; fi
+        if (( __fvm_y < 0 )); then __fvm_y=0; fi
+        fv.views.changeBounds "$__fvm_v" "$__fvm_x" "$__fvm_y" "$(( __fvm_x + __fvm_vd[SizeX] ))" "$(( __fvm_y + __fvm_vd[SizeY] ))" || :
+    done
+}
+
+# fv.fm._cover — the cover raised, its text renewed, or dropped: up while the
+# screen is smaller than the minimum or than a box that is open
+fv.fm._cover() {
+    [[ -n $__FV_FM_APP && -n ${__FV_VW_LIVE[$__FV_FM_APP]-} && -n ${FV_DESKTOP-} ]] || return 0
+    local -n __fvm_ad=${__FV_FM_APP}_data __fvm_dl=${FV_DESKTOP}_views
+    local __fvm_w=${__fvm_ad[SizeX]:-0} __fvm_h=${__fvm_ad[SizeY]:-0} __fvm_nw=$__FV_FM_MINW __fvm_nh=$__FV_FM_MINH __fvm_v __fvm_t='' __fvm_r=${RESULT-}
+    local __fvm_c=__fvfmapp__fvfmcover __fvm_a='The window is too small' __fvm_b
+    if (( __FV_FM_MINW || __FV_FM_MINH )); then
+        for __fvm_v in ${__fvm_dl[@]+"${__fvm_dl[@]}"}; do
+            local -n __fvm_vd=${__fvm_v}_data
+            if (( ! (${__fvm_vd[State]:-0} & FV_SF_MODAL) )); then continue; fi
+            if (( ${__fvm_vd[SizeX]:-0} > __fvm_nw )); then __fvm_nw=${__fvm_vd[SizeX]}; fi
+            if (( ${__fvm_vd[SizeY]:-0} + 2 > __fvm_nh )); then __fvm_nh=$(( __fvm_vd[SizeY] + 2 )); fi
+        done
+    fi
+    __fvm_b="${__fvm_w}x$__fvm_h, needs ${__fvm_nw}x$__fvm_nh"
+    if (( __fvm_w < __fvm_nw || __fvm_h < __fvm_nh )) && (( __FV_FM_MINW || __FV_FM_MINH )); then
+        if [[ $__FV_FM_CVK == "$__fvm_b" && -n ${__FV_VW_LIVE[$__fvm_c]-} ]]; then RESULT=$__fvm_r; return 0; fi
+        __FV_FM_CVK=$__fvm_b __FV_FM_COVER=1
+        if [[ -n ${__FV_VW_LIVE[$__fvm_c]-} ]]; then fv.views.delete "$__FV_FM_APP" "$__fvm_c" || :; "$__fvm_c.delete" || :; fi
+        for (( __fvm_v = (__fvm_h - 2) / 2; __fvm_v > 0; __fvm_v-- )); do __fvm_t+=$'\n'; done
+        # (^C: a centred line)
+        # (TStaticText wraps a line as wide as the box: one cell less)
+        __fvm_v=$(( __fvm_w > 1 ? __fvm_w - 1 : 1 ))
+        __fvm_t+=$'\x03'${__fvm_a:0:__fvm_v}$'\n\x03'${__fvm_b:0:__fvm_v}
+        if fv.views._newReserved "$__FV_FM_APP" fmcover TStaticText 0 0 "$__fvm_w" "$__fvm_h" "$__fvm_t"; then
+            fv.views.insert "$__FV_FM_APP" "$__fvm_c" || :
+        fi
+    elif (( __FV_FM_COVER )); then
+        __FV_FM_COVER=0 __FV_FM_CVK=''
+        if [[ -n ${__FV_VW_LIVE[$__fvm_c]-} ]]; then fv.views.delete "$__FV_FM_APP" "$__fvm_c" || :; "$__fvm_c.delete" || :; fi
+        fv.views.redraw "$__FV_FM_APP" || :
+    fi
+    fv.views.resetCursor "$__FV_FM_APP" || :
+    RESULT=$__fvm_r
+}
+
+# fv.fm._covGet [TIMEOUT] — TFmApp.GetEvent while the cover is up: a box that
+# went may let it drop; keys, presses and pastes read are dropped. With no box
+# and no job F10 and Ctrl+C quit, as F10 does
+fv.fm._covGet() {
+    fv.fm._cover
+    fv.fm._appRead "$@" || return
+    if (( ! __FV_FM_COVER )); then return 0; fi
+    local __fvm_q=''
+    if [ "$FV_EV_WHAT" = evKeyDown ]; then
+        if [ "$FV_EV_KEY" = kbF10 ] || [ "$FV_EV_KEY" = kbCtrlC ]; then __fvm_q=1; fi
+    elif ! [[ $FV_EV_WHAT == evMouse* || ( $FV_EV_WHAT == evCommand && $FV_EV_COMMAND == cmPasteText ) ]]; then return 0; fi
+    if [[ -n $__fvm_q && ${__FV_FM_JR[st]-} != run ]]; then
+        local -n __fvm_dl=${FV_DESKTOP}_views
+        local __fvm_v
+        for __fvm_v in ${__fvm_dl[@]+"${__fvm_dl[@]}"}; do
+            local -n __fvm_vd=${__fvm_v}_data
+            if (( ${__fvm_vd[State]:-0} & FV_SF_MODAL )); then __fvm_q=''; break; fi
+        done
+    else __fvm_q=''; fi
+    fv.drivers.clearEvent
+    RESULT=evNothing
+    if [[ -n $__fvm_q ]]; then FV_EV_WHAT=evCommand FV_EV_COMMAND=cmQuit RESULT=evCommand; fi
+    return 0
+}
+
+# fv.fm._kfit W — the key list's rows for a list W cells wide: a longer row
+# loses the blanks between the key and what it does, then goes on in the next
+# rows (words kept whole)
+fv.fm._kfit() {
+    local __fvm_m=$1 __fvm_s __fvm_i __fvm_k __fvm_p
+    local -a __fvm_o=()
+    if (( __fvm_m < 20 )); then __fvm_m=20; fi
+    for __fvm_s in "${__FMFV_keys[@]}"; do
+        if (( ${#__fvm_s} <= __fvm_m )); then __fvm_o+=("$__fvm_s"); continue; fi
+        __fvm_i=''
+        if [[ $__fvm_s == '  '* ]]; then
+            __fvm_i='  '
+            __fvm_k=${__fvm_s:2}
+            if [[ $__fvm_k == *'  '* ]]; then
+                __fvm_p=${__fvm_k#*  }
+                while [[ $__fvm_p == ' '* ]]; do __fvm_p=${__fvm_p# }; done
+                __fvm_s="  ${__fvm_k%%  *}: $__fvm_p"
+            fi
+        fi
+        while (( ${#__fvm_s} > __fvm_m )); do
+            __fvm_p=${__fvm_s:0:__fvm_m+1}
+            __fvm_p=${__fvm_p% *}
+            if [[ -z ${__fvm_p// /} ]]; then __fvm_p=${__fvm_s:0:__fvm_m}; fi
+            __fvm_o+=("$__fvm_p")
+            __fvm_s=${__fvm_s:${#__fvm_p}}
+            while [[ $__fvm_s == ' '* ]]; do __fvm_s=${__fvm_s# }; done
+            __fvm_s=$__fvm_i${__fvm_i:+  }$__fvm_s
+        done
+        __fvm_o+=("$__fvm_s")
+    done
+    __FMFV_keys=("${__fvm_o[@]}")
 }
 
 # ---- the settings (stage 21) -------------------------------------------------------------
@@ -9090,12 +9392,14 @@ fv.fm._main() {
         if ! [ "${__FV_VW_IMPL[$__fvm_t]-}" = "${__FV_FM_IMPL[$__fvm_t]}" ]; then fv.fm._register; break; fi
     done
     __FV_FM_NCC=0 __FV_FM_CMD='' __FV_FM_PRM='' __FV_FM_PK='' __FV_FM_QN='' __FV_FM_QP='' __FV_FM_CX='' __FV_FM_HI=-1 __FV_FM_ST='' __FV_FM_SN='' __FV_FM_KM=''
+    __FV_FM_COVER=0 __FV_FM_CVK='' __FV_FM_MOFF=0
     __FV_FM_CWF=${__fvm_o[cwd]-} __FV_FM_CWD=''
     if fv.views._newReserved '' fmapp TFmApp; then
         __FV_FM_APP=$RESULT
         # (the cwd file made now: the DIRs and the terminal are fine)
         if [[ -n $__FV_FM_CWF ]] && ! fv.fm._cwdw "${__fvm_d[__fvm_s]}"; then __fvm_rc=254; fi
         fv.fm._colors
+        fv.fm._ell
         local -n __fvm_ad=${__FV_FM_APP}_data
         __fvm_x=${__fvm_ad[SizeX]:-0} __fvm_y=$(( ${__fvm_ad[SizeY]:-0} - 2 ))
         if (( __fvm_y < 0 )); then __fvm_y=0; fi
@@ -9114,6 +9418,7 @@ fv.fm._main() {
             done
             # (the terminal cursor at the line's edit position while a panel has the focus: MC's)
             if [[ -n $__FV_FM_CMD ]]; then fv.fm._clCur "$__FV_FM_CMD"; fv.views.cursorView "$__FV_FM_CMD" || :; fi
+            fv.fm._cover   # (a small screen at the start)
             fv.views._virt "$__FV_FM_APP" Run || :
             fv.views.cursorView || :
             __fvm_eof=${__FV_VW_EOF:-0}

@@ -15,7 +15,7 @@
 #     relative folder and `a/../b` shown as the absolute logical path;
 #   * byte order whatever the caller exports: bin/kfm with LC_ALL=en_US.UTF-8
 #     and GLOBSORT=-name (bash 5.3 imports it; §5.3) lists the same order;
-#   * an empty folder and a small screen (20x6): no error;
+#   * an empty folder: no error; a screen below the minimum (20x6): the cover;
 #   * folder paths holding ESC and a newline: the titles and the prompts
 #     show `?`, the frame bytes never hold them raw.
 
@@ -111,8 +111,11 @@ if [[ $FM_RC == 0 && ${r0:0:1} == '╔' && ${r0:49:1} == '╗' && ${r0:50:1} == 
 else kt_test_fail "rc $FM_RC [$r0] [$r27] [${FM_ROW[28]}] [${FM_ROW[29]}]"; fi
 
 fm_run -- --fv-keys "$TMP/f10.keys" --fv-size 20x6 "$FIX"
-kt_test_start "20x6: rc 0, nothing on stderr, the key bar starts on row 5"
-if [[ $FM_RC == 0 && -z $FM_ERR && -z $FM_VT && ${FM_ROW[5]} == ' 1Help '* ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC err [$FM_ERR] vt [$FM_VT] [${FM_ROW[5]}]"; fi
+kt_test_start "20x6, below the minimum: rc 0, nothing on stderr, the cover's two lines (cut to the width) and nothing else"
+want='The window is too s|20x6, needs 40x12'
+t=''
+for r in "${FM_ROW[@]}"; do r=${r#"${r%%[! ]*}"} r=${r%"${r##*[! ]}"}; [[ -z $r ]] || t+=${t:+|}$r; done
+if [[ $FM_RC == 0 && -z $FM_ERR && -z $FM_VT && $t == "$want" ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC err [$FM_ERR] vt [$FM_VT] [$t]"; fi
 
 kt_test_section "002: a folder path with ESC or a newline (the title and the prompt)"
 DE="$TMP/dir${ESC}[32mx" DN="$TMP/nl"$'\n'"dir"

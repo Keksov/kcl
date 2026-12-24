@@ -877,8 +877,18 @@ speed, not function.
   place (a symlink stays), settings at each change, folders and active side at the end of the session. Headless without
   `KFM_SETTINGS`: off, so no test touches the user's file (`fm_init` sets it empty). As root with another user's HOME: read only.
 * Case-insensitive name order (FM-D6, Q6 c) is not in the menu: §2.4 rank 12.
-* Not done here: the open box is not moved by a resize (stage 22).
 * **Found**: bash 5.3 of Git-bash and MSYS2 drops a CR in `local -a x=("$v")` (FM-N13); fixed in fv.fm, 001 refuses the form.
+
+### 8.6 The screen — as built (stage 22)
+
+* **Minimum 40 x 12** (`__FV_FM_MINW / _MINH`; both 0 = off, a hook for tests). Boxes are laid out by `fv.fm._scr`, never for less than that, so
+  one that comes up on a smaller screen is right later. Smaller, or a box larger than the screen after a resize: the **cover** (`fv.fm._cover`), a view over
+  the application; `fv.fm._covGet` is the one place that drops keys, presses and pastes. F10 / Ctrl+C quit only with no box and no job. Jobs go on.
+* **Resize**: `fv.fm._resized` after every cmResizeApp: `_layout` (all bounds computed, no GrowMode sums, so there and back gives the same screen), `_recentre`
+  (every modal child of the desktop), an open menu closes with nothing chosen.
+* **Menus on few rows**: no separators, then submenus (Order, Options; New, Select). At 80 x 24 as before.
+* **ASCII**: `__FV_FM_ELL` / `_DOTS` (`~`, `...`), set by `fv.fm._ell` after the start, a resize and a shell-out. **Wide names**: `_nm` gave the last cluster's width in RESULT; `_rows` counts cells.
+* Not tried in a live terminal (stage L). At 40 x 12 the "each" question still cuts the end of its date lines.
 
 ## 9. Performance
 

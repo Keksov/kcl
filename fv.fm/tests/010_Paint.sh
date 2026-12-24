@@ -43,6 +43,8 @@
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_testlib.sh"
 fm_init "$(basename "$0" .sh)" "$@"
+# (screens below kfm's minimum are used here: the painter and the cut at 36 and 38 columns. 0x0 = no cover, stage 22)
+__FV_FM_MINW=0 __FV_FM_MINH=0
 
 TMP=$FVW_TMP
 export TZ=UTC

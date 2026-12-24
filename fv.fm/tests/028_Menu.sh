@@ -28,18 +28,24 @@ K_ESC=raw:$'\e[27u'
 
 # (a snapshot of the frames at each read of the menu (MSNAP) and of a box
 # (BSNAP): the last one stays; RSZ: sizes the menu's first reads are answered
-# with, as cmResizeApp; INBOX: code run at the first read inside a box)
-MSNAP='' BSNAP='' RSZ=() INBOX=''
+# with, as cmResizeApp, the ones after the first at any read (the resize
+# closes the menu); INBOX: code run at the first read inside a box)
+MSNAP='' BSNAP='' RSZ=() INBOX='' RSZGO=0
 eval "t028_ge_$(declare -f fv.drivers.getEvent)"
 fv.drivers.getEvent() {
     if [[ $__FV_FM_KM == menu ]]; then
         if [[ -n $MSNAP ]] && (( ! ${#__FV_DR_PEND[@]} )); then cp -- "$FVW_TMP/fm.out" "$MSNAP"; fi
         # (not on a read of a put-back event: GetEvent hands that one on as it is)
         if (( ${#RSZ[@]} && ! ${#__FV_DR_PEND[@]} )); then
+            RSZGO=1
             FV_EV_WHAT=evCommand FV_EV_COMMAND=cmResizeApp FV_EV_ID=${RSZ[0]% *} FV_EV_INFO=${RSZ[0]#* }
             RSZ=("${RSZ[@]:1}")
             return 0
         fi
+    elif (( RSZGO && ${#RSZ[@]} && ! ${#__FV_DR_PEND[@]} )); then
+        FV_EV_WHAT=evCommand FV_EV_COMMAND=cmResizeApp FV_EV_ID=${RSZ[0]% *} FV_EV_INFO=${RSZ[0]#* }
+        RSZ=("${RSZ[@]:1}")
+        return 0
     elif [[ -n ${__FV_VW_TOPVIEW-} && ${__FV_VW_TOPVIEW-} != __fvfmapp ]]; then
         if [[ -n $BSNAP ]]; then cp -- "$FVW_TMP/fm.out" "$BSNAP"; fi
         if [[ -n $INBOX ]]; then local c=$INBOX; INBOX=''; eval "$c"; fi
@@ -76,9 +82,9 @@ if [[ ${FM_ROW[0]} == ' Left  File  Command  Help  Right '* && ${FM_ROW[23]} == 
 MSNAP=''
 
 RSZ=('100 30' '80 24')
-go f11 raw:ab f9 "$K_ESC"
-RSZ=()
-kt_test_start "a resize to 100x30 and back while the menu is open: the menu closes by Esc, kfm goes on, the screen as before"
+go f11 raw:ab f9
+RSZ=() RSZGO=0
+kt_test_start "a resize to 100x30 and back while the menu is open: the menu closes, nothing chosen, kfm goes on, the screen as before"
 if [[ $FM_RC == 0 && -z $FM_ERR && $FM_GRID == "$G" ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC err [$FM_ERR] same $([[ $FM_GRID == "$G" ]]; echo $?)"; fi
 
 kt_test_section "028: Left and Right"
