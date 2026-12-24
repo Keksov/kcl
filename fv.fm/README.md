@@ -7,11 +7,14 @@
 > navigation, stage 8, the quick search, stage 9, selection, stage 11,
 > the command line, stage 12, F3 / F4 / Shift+F4, stage 14, F7 and the
 > questions of F8, stage 17, delete, stage 18, copy,
-> stage 19, its conflicts, and stage 20, move and rename): F5 copies and F6
-> moves, both overwrite and merge when told so, F7 makes folders, F8 deletes.
+> stage 19, its conflicts, stage 20, move and rename, and stage 21, the menu,
+> the key list and the settings): F5 copies and F6 moves, both overwrite and
+> merge when told so, F7 makes folders, F8 deletes; F9 is the menu, F1 the
+> list of keys.
 
 ```bash
-bin/kfm                 # both panels on the current folder
+bin/kfm                 # both panels on the last session's folders
+bin/kfm .               # both panels on the current folder
 bin/kfm DIR1 DIR2       # the left panel on DIR1, the right one on DIR2
 bin/kfm --help          # usage (no load); --version the same
 fm                      # the same through examples/kfm.bash: your shell then
@@ -66,7 +69,73 @@ fm                      # the same through examples/kfm.bash: your shell then
 | F10, Alt+X, a click on `10Quit` | quit (status 0) |
 | Ctrl+C | a key (FM-D14): it empties the command line and stops a folder read in progress; it never quits |
 | Ctrl+O | the main screen (what the shell printed before kfm and the commands' output) until any key, which is taken (the mouse off and the cursor shown meanwhile; a paste is kept for kfm); then kfm again, repainted, nothing else changed (fv.app's `showMainScreen`: escape sequences, no process). A quick search ends first |
-| F1, F2, F9 | nothing yet |
+| F1, a click on `1Help` | the list of keys ("Key list: F1" below) |
+| F2, a click on `2Menu` | there is no user menu yet: a message says so |
+| F9, a click on `9PullDn` | the menu ("Menu: F9" below) |
+
+### Menu: F9
+
+The bar (`Left File Command Help Right`) is over the top row only while the
+menu is open; the panels do not move. The first highlighted item is `Left` or
+`Right`, the side of the active panel. Arrows, Enter, Esc and the hot letters
+choose; an F-key shown in a menu (F1, F3-F8, Shift+F4, Shift+F6) chooses its
+item. Esc, F9, F10 and Ctrl+C close the menu (F10 does not quit from it).
+While a dialog, a question or a progress box is open there is no menu.
+
+| Menu | Items |
+|---|---|
+| Left, Right (that panel, whichever is active) | Full list, Brief list; Name, Extension, Size, Time order; Reverse order, Folders first, Show dot files (`* ` marks what is on); Read again; Drive... (Windows runtimes) |
+| File | View, Edit, New file, Copy, Rename or move, Rename, New folder, Delete; Select group, Unselect group, Invert selection (these work with text on the command line too); Quit |
+| Command | Swap panels, Quick search, Main screen, Command history; Insert name, Insert marked names, Insert other panel's name, Insert its marked names |
+| Help | Keys, About |
+
+A menu item does what its key does.
+
+### Key list: F1
+
+A scrollable list of every key of the table above, by group, with a few facts
+at its end: a copy of a hard-linked file is a separate file; delete is
+permanent; a move to another disk compares names, kinds and sizes, not the
+contents, before the originals are deleted; where the settings and the last
+folders are kept.
+Arrows, PgUp / PgDn, Home / End and the wheel scroll; Esc, Enter, F1, F10,
+Ctrl+C and OK close it.
+
+### Settings
+
+kfm keeps, for each panel, the list (full / brief), the order, reverse,
+folders first, dot files and the folder, and which panel was active. Nothing
+else: no mark, no command.
+
+* The file: `$XDG_CONFIG_HOME/kfm/settings` when that variable is an absolute
+  path, else `$HOME/.config/kfm/settings`, on every system.
+  `KFM_SETTINGS=FILE` names another one; `KFM_SETTINGS=` (empty) turns the
+  settings off. Without a usable `HOME` they are off. Headless
+  (`--fv-headless`, `FV_APP_HEADLESS=1`) they are off unless `KFM_SETTINGS`
+  names a file. As root with another user's `HOME` (`sudo kfm`) the default
+  file is read, never written.
+* Text, one `key=value` per line (`left.sort=size`, `right.dotfiles=0`; keys
+  `list`, `sort`, `reverse`, `foldersfirst`, `dotfiles`, `folder`, and
+  `active=left` / `right`). It is read as data: only known keys with known
+  values count, the first 64 lines. In a folder's name `%`, a line feed and a
+  carriage return are written `%25`, `%0A`, `%0D`; only an absolute path
+  counts.
+* Read at the start; written at once when a setting changes (the menu,
+  Alt+., Ctrl+U), in place, so a symlink of yours stays one; its folder is
+  made when missing. Two kfm at once: the last change wins. A write that
+  fails is told once a session.
+* The folders and the active side are written with every such write and when
+  the session ends (F10, Alt+X, the end of the keys), if the file does not say
+  so already; a failure then is silent. They are not written on each change of
+  folder, and not after SIGHUP or SIGTERM: a kill or a crash can lose the last
+  folders, never a changed setting.
+* `kfm` without a DIR opens both panels on the kept folders, the kept side
+  active. A kept folder that is gone or cannot be listed: its nearest parent
+  that can; when only a root is left of it, the current folder. With a DIR on
+  the command line the folders are as given (`kfm .` for the current one);
+  the other settings still apply.
+* A kept folder on a network drive that does not answer can delay the start;
+  `kfm .` does not look at it.
 
 ### Navigation (stage 7)
 
@@ -244,7 +313,7 @@ comment, `~user`, a `~` elsewhere unquoted (`a=~/x`), `cd ''` — runs as a
 command (in a child, where `cd` changes nothing).
 
 **`--cwd-file FILE`** (§7.5): the active panel's folder and a NUL are written
-to FILE at the start and whenever it changes (a Tab, a `cd`, Enter on a
+to FILE at the start (the folder the session really starts in) and whenever it changes (a Tab, a `cd`, Enter on a
 folder, Ctrl+U), with no fork and no trap, so the file is right after F10 /
 Alt+X, the end of the keys, and a `kill -INT` / `-TERM` / `-HUP` alike (it
 may hold the last folder after a crash too). FILE is refused (255, one line

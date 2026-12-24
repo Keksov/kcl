@@ -103,6 +103,7 @@ staging directory and reports it as a late conflict), not in the pre-scan (§6.4
 | FM-D16 | 2026-12-15 | Q16 (a): every tool runs with `winsymlinks:nativestrict` (S11): a link copies as a link or fails loudly. |
 | FM-D17 | 2026-12-15 | Q17 (b): `fm.paint ≤ 15 ms` is tracked, not a gate; 3v levers are resumed only where they move the kfm rows. |
 | FM-D18 | 2026-12-16 | Q16-b (b): on MSYS2 / Cygwin, after the last batch and before the finish, kfm re-creates in the staging directory (`ln -s` of the recorded target, under nativestrict) every source link the batches did not make; the links still impossible (dangling, or a target outside the item that is absent in staging) stay loud error items with the reason named. S4 unchanged. ~30 lines in stage 18. |
+| FM-D19 | 2026-12-24 | The panels' settings are kept for the user between sessions (before: lost at exit): `$XDG_CONFIG_HOME/kfm/settings`, else `~/.config/kfm/settings`, written at each change; `KFM_SETTINGS=FILE` another file, empty = off. The settings of the F9 `Left` / `Right` menus, and the last folders and the active side (written at the end of the session): `kfm` without a DIR opens there, `kfm .` in the present folder. No command history (it may hold passwords). Stage 21. |
 
 The owner answered Q2–Q12 and Q15–Q17 "all as recommended", Q1 with the name `kfm`, Q13 merge, Q14
 a key (2026-12-15). The design defaults of §12 stand as written unless a later decision changes them.
@@ -139,7 +140,7 @@ v1 = M1 + M2 + M3, then the menu, the screen work, the bench and the docs (stage
 * No virtual file systems: no archives as directories, no ssh / ftp panels.
 * No trash: delete is permanent, with a confirmation (Q10).
 * No owner / group / permission editing, no hard or symbolic link creation.
-* No settings file: the options of a session are lost at exit.
+* The settings file (FM-D19) holds the panels' settings and last folders: no colours, no key bindings, no history.
 * No running inside the caller's interactive shell (a "sourced face"): v1 is a process (Q2).
 * No locale collation for names: byte order (Q6).
 * No byte-exact content verification (no checksums): the verify compares kind and size (§6.6).
@@ -150,7 +151,7 @@ v1 = M1 + M2 + M3, then the menu, the screen work, the bench and the docs (stage
 |---|---|---|
 | 1 | **Internal viewer** (F3): search, wrap, hex, files over 1 MiB in windows | fv.dlg's `TDlgText` (a TListViewer over lines) promoted to a public class; big files by window (`dd skip=`, one fork per window). ~600 lines |
 | 2 | **Find file**: name mask and content (`find`, `grep -l`), results as a panel ("panelize") | one `find` fork; the results are a panel array. ~400 |
-| 3 | **Settings file** (sort, mode, hidden, colours, history) | `tinifile`. ~150 |
+| 3 | **More in the settings file** (colours, history; the panels' settings are in v1: FM-D19) | ~100 |
 | 4 | **Compare directories** (Ctrl+X d, marks the differences) | pure bash over the two panels' arrays. ~150 |
 | 5 | **User menu** (F2) in MC's `mc.menu` shape | a menu file + `fv.menus`. ~300 |
 | 6 | **Sourced face**: run inside the user's shell (aliases, functions, `cd` without a wrapper) | fv.dlg's sourced face is the precedent (Q2). ~250 |
@@ -980,7 +981,7 @@ About 5 350 lines of unit and test-library code in 24 stages; **14 core stages**
 | X6 | the menu bar hidden, shown on F9 (D23: one more file row) | always shown (MC) |
 | X7 | copy keeps links as links (`-P`, with S11) and mode and times (`-p`); ownership only as root | follow links |
 | X8 | MC's blue palette | FV's grey |
-| X9 | panels start in `$PWD`; `kfm DIR1 DIR2` sets them | — |
+| X9 | panels start in the last folders (FM-D19), the first time in `$PWD`; `kfm DIR1 DIR2` sets them | — |
 | X10 | delete asks once, again for a non-empty directory (MC) | one confirmation |
 
 ## 13. Owner questions

@@ -3,7 +3,7 @@
   "project": "kcl/fv.fm + bin/kfm - a two-panel file manager (MC / NC style) in bash on the fv.* units",
   "created": "2026-12-15",
   "updated": "2026-12-24",
-  "status": "stage 20 done 2026-12-24 (M3); PAUSED (owner, 2026-12-23): stage 21 only on the owner word",
+  "status": "stage 21 in progress (owner go 2026-12-24)",
   "plan": "PLAN.md",
   "origin": "fv PLAN D4: after v1 the file manager gets its own plan (on tdirectory.getEntriesInfo); fv v1 released in kbool 0.2.0 (2026-12-14)",
   "decisions": {
@@ -252,7 +252,7 @@
       "name": "fv.fm x F9 menu and options, F1 key list",
       "lines": 250,
       "core": false,
-      "status": "planned"
+      "status": "in progress"
     },
     {
       "id": "22",
@@ -391,6 +391,7 @@
     "FM-N9 (audit, any time): on MSYS2 / Git-bash a timed read of a pipe (read -t N, N > 0) can block past the end of the input and leave a bash behind; trigger unknown, seen only on CI in the runner watchdog (fixed: read -t 0 + a blocking read). To check: fv.fm._jread, fv.video, fv.dlg, tpipe, math, thttpserver, kkore/kimgbg; maybe the open cygwin kcl 016 flake",
     "FM-N10 CLOSED 2026-12-23 (stage 20): a manifest whose find lost its status is run once more",
     "FM-N11 CLOSED 2026-12-23: 011 compared two screens of / with the date of /proc (always now): digits masked",
-    "FM-N12 (stages 21-24): the kcl/fv.fm suite takes 700-1020 s on the Windows rows (cell limit 1500 s): new tests must be thrifty; 025 runs alone at the end for 300 s, split it when touched"
+    "FM-N12 (stages 21-24): the kcl/fv.fm suite takes 700-1020 s on the Windows rows (cell limit 1500 s): new tests must be thrifty; 025 runs alone at the end for 300 s, split it when touched",
+    "FM-N13 (audit, any time; found in stage 21): bash 5.3 of Git-bash and MSYS2 drops a CR from the words of a compound assignment that is an argument of local / declare (`local -a x=(\"$v\")`: 3 characters become 2; a plain `x=(\"$v\")` keeps it; Cygwin bash 5.2 is fine). Fixed in fv.fm (001 lints it). To check: tlist, tdictionary, thashset, tawk, tpipe, tinifile, math, fv.serve, fv.views, fv.dialogs, kuse, kklass (about 50 lines by grep), then a kcl/tests lint"
   ]
 }

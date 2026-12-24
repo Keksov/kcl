@@ -12,6 +12,9 @@ kk.unit fv.fm || return $__kk_unit_rc
 #   fv.fm.main [--fv-headless [--fv-keys FILE] [--fv-size WxH] [--fv-out FILE]]
 #              [--cwd-file FILE] [--] [DIR1 [DIR2]]
 #
+# Without a DIR both panels open in the last session's folders, the side
+# active then ("the settings" below); nothing kept: $PWD.
+#
 # The layout (H rows): rows 0 … H-3 the desktop with the two panels (TWindow
 # frames titled with their folder, each holding a TFilePanel), row H-2 the
 # command line (the prompt `DIR$` of the active panel, a TFmPrompt, and the
@@ -23,11 +26,11 @@ kk.unit fv.fm || return $__kk_unit_rc
 # Shift+F4, a key-only binding of cmFmNew, and cmFmMkdir and cmFmDelete since
 # stage 14: fv.fm._mkdir, fv.fm._delete — which deletes since stage 17 —, and
 # cmFmCopy since stage 18: fv.fm._copy, which takes cmFmRenMov and Shift+F6's
-# cmFmRename too since stage 20; the rest nothing handles yet); F10
-# and Alt+X post cmQuit).
+# cmFmRename too since stage 20; cmFmHelp, cmFmUserMenu and cmMenu since stage
+# 21: fv.fm._mcmd, fv.fm._menu); F10 and Alt+X post cmQuit.
 #
-# The panels (X9): the left one shows DIR1 (default $PWD), the right one
-# DIR2 (default DIR1). A panel is a TListViewer over the panel model (stage
+# The panels (X9): the left one shows DIR1, the right one DIR2 (default
+# DIR1). A panel is a TListViewer over the panel model (stage
 # 4, "the panel model" below: the listing read in slices, `..`, the sort
 # modes, dirs first, the hidden filter, marks and focus kept by name). Its
 # List is the model's display-ordered names (_dn) and its Marks the model's
@@ -106,6 +109,16 @@ kk.unit fv.fm || return $__kk_unit_rc
 # inside is asked about), every item still there afterwards in the error
 # list (Retry: the same answers), both panels read again.
 #
+# The menu and the key list (stage 21, "the menu" below): F9 (cmMenu) makes a
+# TMenuBar over row 0 for one run and removes it; its commands call the
+# functions the keys call (fv.fm._mcmd). F1 is a list of the keys, F2 says
+# there is no user menu yet.
+#
+# Settings (stage 21, "the settings" below): each panel's list, order, reverse,
+# folders first and dot files, read once at the start and written when one
+# changes; the two folders and the active side, written then and when the
+# session ends (KFM_SETTINGS names the file; headless: off without it).
+#
 # Copy (stage 18, "copy" below): F5 asks where (an input line with a
 # history, the other panel's folder in it) and runs fv.fm.copyItems: each
 # item checked (the jail, never into itself), one question about what the
@@ -130,7 +143,8 @@ kk.unit fv.fm || return $__kk_unit_rc
 # of keys that are not all plain integers (one `sort -z`: fv.fm._sortz),
 # and the writing keys' tools (F7's mkdir; the job runner's, listed there:
 # in a poll only a chained batch's start; F8's rm flag probe, once a session:
-# fv.fm._delRx); set -eu clean; names
+# fv.fm._delRx) and the settings folder's mkdir when it is missing
+# (fv.fm._cfgSave); set -eu clean; names
 # and options compared with `[ "$a" = "$b" ]` (nocasematch). Friend uses (the
 # same framework): fv.views' __FV_VW_IMPL (the elision table: TFmApp's,
 # TCmdLine's, TFmProgress's and TFmErrors's bodies are registered there,
@@ -317,6 +331,18 @@ declare -g __FV_FM_JWK=0
 __FV_FM_JL+=() __FV_FM_JLB+=() __FV_FM_JE+=() __FV_FM_JZ+=() __FV_FM_JX+=() __FV_FM_JSP+=() __FV_FM_JI+=() __FV_FM_JIP+=()
 __FV_FM_JOF+=() __FV_FM_VR+=() __FV_FM_VF+=() __FV_FM_VD+=() __FV_FM_EP+=() __FV_FM_EM+=() __FV_FM_ET+=() __FV_FM_EH+=()
 __FV_FM_ERI+=() __FV_FM_VE+=() __FMFV_err+=() __FV_FM_JCD+=() __FV_FM_JCH+=() __FV_FM_DYF+=() __FV_FM_JSI+=() __FV_FM_JSN+=() __FV_FM_JZC+=()
+
+# Stage 21 ("the menu" below): VER kfm's version (bin/kfm prints its own copy
+# before the load); KM what fv.fm._appGetEvent changes in the keys it reads:
+# `menu` while the menu runs, `keys` while the key list does, '' else;
+# __FMFV_keys the key list's rows. ("the settings" below): CFG the settings
+# file of the running session ('' off), CFGRO 1 read only, CFGE 1 a failed
+# write was told; UID a user id in EUID's place (a test's seam); KF[N] / KA the
+# folders and the active side the file holds
+declare -g __FV_FM_VER=0.1 __FV_FM_KM='' __FV_FM_CFG='' __FV_FM_CFGRO='' __FV_FM_CFGE='' __FV_FM_UID=''
+declare -ga __FMFV_keys __FV_FM_KF=('' '')
+declare -g __FV_FM_KA=''
+__FMFV_keys+=()
 
 # ---- the classes ------------------------------------------------------------------
 # TFmApp : TApplication — kfm's application (§4.2). InitStatusLine: the key
@@ -545,6 +571,8 @@ fv.fm._appEvent() {
             cmFmCopy) fv.fm._copy; fv.views.clearEvent "$1" ;;
             cmFmRenMov) fv.fm._copy mv; fv.views.clearEvent "$1" ;;
             cmFmRename) fv.fm._copy ren; fv.views.clearEvent "$1" ;;
+            cmMenu) fv.fm._menu; fv.views.clearEvent "$1" ;;
+            cmFm*) fv.fm._mcmd "$1" "$FV_EV_COMMAND"; fv.views.clearEvent "$1" ;;
         esac
     fi
     fv.fm._clShow
@@ -1051,9 +1079,11 @@ fv.fm._set() {
     fi
     if (( ! __fvm_ok )); then return 2; fi
     fv.fm._pull "$1"
+    __fvm_v="__FV_FM_${__fvm_k}[$1]" __fvm_v=${!__fvm_v-}
     printf -v "__FV_FM_${__fvm_k}[$1]" '%s' "$3"
     fv.fm._view "$1"
     fv.fm._push "$1"
+    if ! [ "$__fvm_v" = "$3" ]; then fv.fm._cfgSave; fi
 }
 
 # fv.fm._pull N / fv.fm._push N — FOC[N] / TOP[N] from / to panel N's view
@@ -1889,9 +1919,13 @@ fv.fm._xchg() {
 # incomplete, folder, focus, top row), no read; both pushed, so the titles and
 # the prompt follow. The views and the active side stay
 fv.fm._swap() {
-    local __fvm_s __fvm_a __fvm_b __fvm_t
+    local __fvm_s __fvm_a __fvm_b __fvm_t __fvm_c=''
     fv.fm._pull 0
     fv.fm._pull 1
+    for __fvm_s in SORT REV DF HID MODE; do
+        __fvm_a="__FV_FM_$__fvm_s[0]" __fvm_b="__FV_FM_$__fvm_s[1]"
+        if ! [ "${!__fvm_a-}" = "${!__fvm_b-}" ]; then __fvm_c=1; fi
+    done
     for __fvm_s in name kind size mtime mode ld ord dn mk fsz fdt fnm marks; do fv.fm._xchg "__FMFV_0_$__fvm_s" "__FMFV_1_$__fvm_s"; done
     for __fvm_s in SORT REV DF HID INC UP D FOC TOP MODE FOLD MCN MSZ OLD; do
         __fvm_a="__FV_FM_$__fvm_s[0]" __fvm_b="__FV_FM_$__fvm_s[1]" __fvm_t=${!__fvm_a-}
@@ -1900,6 +1934,7 @@ fv.fm._swap() {
     done
     fv.fm._push 0
     fv.fm._push 1
+    if [[ -n $__fvm_c ]]; then fv.fm._cfgSave; fi
 }
 
 # fv.fm._drive N — the drive dialog of the Windows runtimes (fv.fm._pAct calls it
@@ -4065,14 +4100,20 @@ fv.fm._appIdle() {
     if [ "${__FV_FM_JR[st]-}" = run ] && [[ -n ${__FV_FM_JR[dlg]-} ]]; then fv.fm._jtick; fi
     return 0
 }
-# TFmApp.GetEvent [TIMEOUT] (func) — TProgram's; while a job's dialog runs
+# TFmApp.GetEvent [TIMEOUT] (func) — TProgram's (in the menu and the key list
+# a key may be changed: fv.fm._kmap); while a job's dialog runs
 # (fv.dlg's gauge's way, D40: the application's GetEvent, no swap of the
 # event source): when the last poll stopped on its budget (JR[more]) the
 # read does not wait; after an event a poll when the last is 0.1 s old or
 # more (a held key keeps the job moving; JR[epolls] counts them), the
 # event's FV_EV_*, RESULT and REPLY kept
 fv.fm._appGetEvent() {
-    if ! [ "${__FV_FM_JR[st]-}" = run ] || [[ -z ${__FV_FM_JR[dlg]-} ]]; then fv.app._progGetEvent "$@"; return; fi
+    if ! [ "${__FV_FM_JR[st]-}" = run ] || [[ -z ${__FV_FM_JR[dlg]-} ]]; then
+        if [[ -z $__FV_FM_KM ]]; then fv.app._progGetEvent "$@"; return; fi
+        fv.app._progGetEvent "$@" || return
+        if [ "$FV_EV_WHAT" = evKeyDown ]; then fv.fm._kmap; fi
+        return 0
+    fi
     local __fvm_r=0 __fvm_y __fvm_z
     if (( __FV_FM_JR[more] )); then fv.app._progGetEvent "$1" 0 || __fvm_r=$?
     else fv.app._progGetEvent "$@" || __fvm_r=$?; fi
@@ -4602,7 +4643,8 @@ fv.fm.mfCompare() {
         __fvm_n=${#__fvm_pi[@]}
         if (( __fvm_n != ${#__fvm_pp[@]} )); then return 2; fi
         if (( __fvm_n )); then
-            local -a __fvm_x=("${!__fvm_pi[@]}") __fvm_y=("${!__fvm_pp[@]}")
+            local -a __fvm_x=() __fvm_y=()
+            __fvm_x=("${!__fvm_pi[@]}") __fvm_y=("${!__fvm_pp[@]}")
             if (( __fvm_x[__fvm_n - 1] != __fvm_n - 1 || __fvm_y[__fvm_n - 1] != __fvm_n - 1 )); then return 2; fi
         fi
         __fvmw_pi=(${__fvm_pi[@]+"${__fvm_pi[@]}"}) __fvmw_pp=(${__fvm_pp[@]+"${__fvm_pp[@]}"})
@@ -4893,7 +4935,8 @@ fv.fm.errEnd() {
 # again comes back with its row's texts, after its own rows, and its hook
 # too when it set none (L5). rc 1: no hook (nothing run)
 fv.fm._eretry() {
-    local -a __fvm_h=(${__FV_FM_EH[@]+"${__FV_FM_EH[@]}"}) __fvm_m=() __fvm_t=()
+    local -a __fvm_h=() __fvm_m=() __fvm_t=()
+    __fvm_h=(${__FV_FM_EH[@]+"${__FV_FM_EH[@]}"})
     local __fvm_r=0 __fvm_k
     if (( ! ${#__fvm_h[@]} )); then return 1; fi
     __FV_FM_ERI=(${__FV_FM_EP[@]+"${__FV_FM_EP[@]}"})
@@ -5514,7 +5557,8 @@ fv.fm._delRetry() {
     local __fvm_k __fvm_p __fvm_n=$#
     if (( __fvm_n < 2 || (__fvm_n - 2) % 3 )); then return 1; fi
     local -n __fvm_rl=${!__fvm_n}
-    local -a __fvm_h=("${@:2:__fvm_n - 2}") fmdr_i=() fmdr_k=() fmdr_y=() __fvm_x=()
+    local -a __fvm_h=() fmdr_i=() fmdr_k=() fmdr_y=() __fvm_x=()
+    __fvm_h=("${@:2:__fvm_n - 2}")
     local -A __fvm_ki=()
     for (( __fvm_k = 0; __fvm_k + 2 < ${#__fvm_h[@]}; __fvm_k += 3 )); do __fvm_ki[k${__fvm_h[__fvm_k]}]=$__fvm_k; done
     for __fvm_p in ${__fvm_rl[@]+"${__fvm_rl[@]}"}; do
@@ -5955,7 +5999,8 @@ fv.fm._cpRetry() {
     if (( ${__fvmc_mv:-0} )); then __fvm_en=fv.fm.moveItems __fvm_hf=fv.fm._mvRetry; fi
     if (( __fvm_n < 5 || (__fvm_n - 5) % 3 )); then return 1; fi
     local -n __fvm_rl=${!__fvm_n}
-    local -a __fvm_h=("${@:5:__fvm_n - 5}") fmcp_i=() __fvm_x=()
+    local -a __fvm_h=() fmcp_i=() __fvm_x=()
+    __fvm_h=("${@:5:__fvm_n - 5}")
     local -A __fvm_ki=()
     for (( __fvm_k = 0; __fvm_k + 2 < ${#__fvm_h[@]}; __fvm_k += 3 )); do __fvm_ki[k${__fvm_h[__fvm_k]}]=$__fvm_k; done
     for __fvm_p in ${__fvm_rl[@]+"${__fvm_rl[@]}"}; do
@@ -6497,7 +6542,8 @@ fv.fm._cpNote() {
 # its source. rc 1 cancelled
 fv.fm._cpVerify() {
     local __fvm_k __fvm_j __fvm_i __fvm_r __fvm_w __fvm_p __FV_FM_VAC=0
-    local -a __fvm_ix=("${__fvmc_v[@]}") __fvm_ag=() __fvm_ky=() __fvm_sk=()
+    local -a __fvm_ix=() __fvm_ag=() __fvm_ky=() __fvm_sk=()
+    __fvm_ix=("${__fvmc_v[@]}")
     local -a fmcp_a=() fmcp_b=() fmcp_p_i=() fmcp_p_p=() fmcp_am_r=() fmcp_am_x=() fmcp_am_i=() fmcp_am_p=() fmcp_am_k=() fmcp_am_z=() \
         fmcp_bm_r=() fmcp_bm_x=() fmcp_bm_i=() fmcp_bm_p=() fmcp_bm_k=() fmcp_bm_z=()
     while (( ${#__fvm_ix[@]} )); do
@@ -7240,7 +7286,8 @@ fv.fm._cfPr() {
 fv.fm._cfStat() {
     local -n __fvms_a=$1 __fvms_o=$2
     local __fvm_j __fvm_n __fvm_d=0 __fvmw_i
-    local -a __fvms_p=(${__fvms_a[@]+"${__fvms_a[@]}"}) __fvms_x=(${__fvms_a[@]+"${!__fvms_a[@]}"}) __fvms_np=() __fvms_nx=() __fvmw_sk=() __fvmw_sx=() __fvm_cc=()
+    local -a __fvms_p=() __fvms_x=() __fvms_np=() __fvms_nx=() __fvmw_sk=() __fvmw_sx=() __fvm_cc=()
+    __fvms_p=(${__fvms_a[@]+"${__fvms_a[@]}"}) __fvms_x=(${__fvms_a[@]+"${!__fvms_a[@]}"})
     __fvms_o=()
     if [[ -z $__FV_FM_JIF ]]; then fv.fm._cfPr || return 0; fi
     if [ "${__FV_FM_JR[st]}" = cancel ] && [[ -n ${__FV_FM_JR[fin]-} ]]; then __fvm_d=1; fi
@@ -7944,7 +7991,8 @@ fv.fm._mvProbe() {
 fv.fm._mvRoute() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
     local __fvm_k __fvm_p __fvm_d __fvm_t __fvm_w __fvm_u __fvm_n=${#__fvmc_it[@]} __fvm_ov=0 __fvm_fo=0
-    local -a __fvmw_x=("$__fvmc_d.") __fvmw_o=() __fvm_m=()
+    local -a __fvmw_x=() __fvmw_o=() __fvm_m=()
+    __fvmw_x=("$__fvmc_d.")
     local -A __fvm_dx=() __fvm_pr=()
     if (( ! ${#__fvmc_ok[@]} )); then return 0; fi
     fv.fm._mvFl
@@ -8025,7 +8073,8 @@ fv.fm._mvMnt() {
 # `./NEW` with one NAME. FILE as fv.fm._cfB's JCF
 fv.fm._mvAdd() {
     local __fvm_rt __fvm_rl __fvm_b=${#__FV_FM_JO[@]}
-    local -a __fvm_a=(mv "-$1")
+    local -a __fvm_a=()
+    __fvm_a=(mv "-$1")
     if [ "$__FV_FM_MVN" = 1 ]; then __fvm_a+=(--no-copy); fi
     if [[ $__FV_FM_MVT == -* ]] && ! [ "$5" = ./ ]; then __fvm_a+=("$__FV_FM_MVT"); fi
     fv.fm._mvRoot "$4"
@@ -8111,7 +8160,8 @@ fv.fm._jmsrd() {
 fv.fm._mvNew() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
     local __fvm_n=${__fvmc_nm[$1]} __fvm_s=${__fvmc_si[$1]-} __fvm_c='' __fvm_v=0
-    local -a __fvmw_x=("$__fvmc_d$__fvm_n" "$__fvmc_d$__fvm_n/$2") __fvmw_o=()
+    local -a __fvmw_x=() __fvmw_o=()
+    __fvmw_x=("$__fvmc_d$__fvm_n" "$__fvmc_d$__fvm_n/$2")
     fv.fm._cfStat __fvmw_x __fvmw_o || :
     if [[ -n $__fvm_s && ${__fvmw_o[0]-} == "$__fvm_s"* ]]; then return 0; fi
     fv.fm._mvDir "${__fvmc_it[$1]%/*}"
@@ -8221,7 +8271,8 @@ fv.fm._mvBase() {
 # (its ctime without its mtime): others work in it. rc 1 cancelled
 fv.fm._mvFold() {
     local __fvm_k __fvmw_i=0 __fvm_n=${#__fvmc_dp[@]}
-    local -a __fvmw_x=(${__fvmc_dp[@]+"${__fvmc_dp[@]}"}) __fvmw_o=()
+    local -a __fvmw_x=() __fvmw_o=()
+    __fvmw_x=(${__fvmc_dp[@]+"${__fvmc_dp[@]}"})
     local -A __fvmw_bd=()
     for __fvm_k in "${!__fvmc_pd[@]}"; do __fvm_k=${__fvm_k:1}; __fvmw_x+=("${__fvm_k%/}/."); done
     fv.fm._cfStat __fvmw_x __fvmw_o || return 1
@@ -8469,7 +8520,8 @@ fv.fm._abs() {
 fv.fm._panels() {
     local -n __fvm_dd=${FV_DESKTOP}_data
     local __fvm_w=${__fvm_dd[SizeX]:-0} __fvm_h=${__fvm_dd[SizeY]:-0} __fvm_i __fvm_ax __fvm_bx __fvm_wn __fvm_iw __fvm_lb __fvm_k
-    local -a __fvm_dir=("$2" "$3") __fvm_vs=()
+    local -a __fvm_dir=() __fvm_vs=()
+    __fvm_dir=("$2" "$3")
     __FV_FM_W=() __FV_FM_P=() __FV_FM_H=() __FV_FM_S=()
     for __fvm_i in 0 1; do
         __fvm_ax=$(( __fvm_i * (__fvm_w / 2) )) __fvm_bx=$(( __fvm_w / 2 + __fvm_i * (__fvm_w - __fvm_w / 2) ))
@@ -8513,6 +8565,419 @@ fv.fm._panels() {
     fv.views.select "${__FV_FM_W[0]}" || :
 }
 
+# ---- the menu, the key list, F2 (stage 21) --------------------------------------------
+# F9 (and a click on `9PullDn`) posts cmMenu; fv.fm._menu makes a TMenuBar from
+# the present settings, runs it and removes it, so nothing is kept from one
+# opening to the next. A menu item's command is the key bar's where there is
+# one, else a cmFm… command that names its target value; fv.fm._mcmd calls the
+# function the key calls.
+
+# fv.fm._menu — cmMenu: nothing while no panel is the desktop's current window
+# (a dialog). The bar is made over row 0 of the application (the desktop is not
+# moved), its first highlight on the active panel's item (the top menu's
+# Default, the one entry of the bar's model written here), run by its own
+# HandleEvent (FV DoSelect: modal, the chosen command posted), then removed
+fv.fm._menu() {
+    local __fvm_an __fvm_b __fvm_r=${RESULT-}
+    local -a __fvm_l=()
+    fv.fm._act
+    [[ -n $__fvm_an ]] || return 0
+    fv.fm._mlist
+    local -n __fvm_ad=${__FV_FM_APP}_data
+    fv.views._newReserved "$__FV_FM_APP" fmmenu TMenuBar 0 0 "${__fvm_ad[SizeX]:-0}" 1 "${__fvm_l[@]}" || return 0
+    __fvm_b=$RESULT
+    if fv.views.insert "$__FV_FM_APP" "$__fvm_b"; then
+        if (( __fvm_an )); then
+            local -n __fvm_ml=${__fvm_b}_mlast __fvm_md=${__fvm_b}_mdef
+            __fvm_md[0]=${__fvm_ml[0]}
+        fi
+        __FV_FM_KM=menu
+        FV_EV_WHAT=evCommand FV_EV_COMMAND=cmMenu
+        fv.views._virt "$__fvm_b" HandleEvent || :
+        __FV_FM_KM=''
+        fv.views.delete "$__FV_FM_APP" "$__fvm_b" || :
+    fi
+    "$__fvm_b.delete" || :
+    RESULT=$__fvm_r
+}
+
+# fv.fm._mlist — the caller's __fvm_l = the menu's LIST (fv.menus). An F-key is
+# an item's KEY (it chooses the item while the menu is open), but not F10: there
+# it closes the menu (fv.fm._kmap)
+fv.fm._mlist() {
+    __fvm_l=(sub '~L~eft')
+    fv.fm._mpanel 0
+    __fvm_l+=(end
+        sub '~F~ile'
+            item '~V~iew' F3 kbF3 cmFmView ''
+            item '~E~dit' F4 kbF4 cmFmEdit ''
+            item 'Ne~w~ file' Shift+F4 kbShiftF4 cmFmNew ''
+            item '~C~opy' F5 kbF5 cmFmCopy ''
+            item '~R~ename or move' F6 kbF6 cmFmRenMov ''
+            item 'Re~n~ame' Shift+F6 kbShiftF6 cmFmRename ''
+            item 'New ~f~older' F7 kbF7 cmFmMkdir ''
+            item '~D~elete' F8 kbF8 cmFmDelete ''
+            line
+            item '~S~elect group' + '' cmFmSel1 ''
+            item '~U~nselect group' - '' cmFmSel0 ''
+            item '~I~nvert selection' '*' '' cmFmSeli ''
+            line
+            item '~Q~uit' F10 '' cmQuit ''
+        end
+        sub '~C~ommand'
+            item 'S~w~ap panels' Ctrl+U '' cmFmSwap ''
+            item '~Q~uick search' Ctrl+S '' cmFmSearch ''
+            item '~M~ain screen' Ctrl+O '' cmFmScreen ''
+            item 'Command ~h~istory' Alt+H '' cmFmHist ''
+            line
+            item 'Insert ~n~ame' 'Ctrl+X p' '' cmFmNamesp ''
+            item 'Insert mar~k~ed names' 'Ctrl+X t' '' cmFmNamest ''
+            item "Insert ~o~ther panel's name" 'Ctrl+X Ctrl+P' '' cmFmOtherp ''
+            item 'Insert ~i~ts marked names' 'Ctrl+X Ctrl+T' '' cmFmOthert ''
+        end
+        sub '~H~elp'
+            item '~K~eys' F1 kbF1 cmFmHelp ''
+            item '~A~bout' '' '' cmFmAbout ''
+        end
+        sub '~R~ight')
+    fv.fm._mpanel 1
+    __fvm_l+=(end)
+}
+
+# fv.fm._mpanel N — panel N's items into the caller's __fvm_l: `* ` before what
+# is on. `unsorted` sorts as name does and has Name's star. Drive: the Windows
+# runtimes only (as Alt+F1 / F2)
+fv.fm._mpanel() {
+    local __fvm_s=${__FV_FM_SORT[$1]} __fvm_m=${__FV_FM_MODE[$1]}
+    if [ "$__fvm_s" = unsorted ]; then __fvm_s=name; fi
+    fv.fm._mi "$__fvm_m" full '~F~ull list' "cmFmSet$1_mode_full"
+    fv.fm._mi "$__fvm_m" brief '~B~rief list' "cmFmSet$1_mode_brief"
+    __fvm_l+=(line)
+    fv.fm._mi "$__fvm_s" name '~N~ame order' "cmFmSet$1_sort_name"
+    fv.fm._mi "$__fvm_s" ext 'E~x~tension order' "cmFmSet$1_sort_ext"
+    fv.fm._mi "$__fvm_s" size '~S~ize order' "cmFmSet$1_sort_size"
+    fv.fm._mi "$__fvm_s" mtime '~T~ime order' "cmFmSet$1_sort_mtime"
+    __fvm_l+=(line)
+    fv.fm._mi "${__FV_FM_REV[$1]}" 1 '~R~everse order' "cmFmSet$1_rev_$(( ! __FV_FM_REV[$1] ))"
+    fv.fm._mi "${__FV_FM_DF[$1]}" 1 'Folders f~i~rst' "cmFmSet$1_df_$(( ! __FV_FM_DF[$1] ))"
+    fv.fm._mi "${__FV_FM_HID[$1]}" 1 'Show ~d~ot files' "cmFmSet$1_hid_$(( ! __FV_FM_HID[$1] ))"
+    __fvm_l+=(line item '  Read a~g~ain' '' '' "cmFmRead$1" '')
+    if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then
+        __fvm_l+=(item '  Dri~v~e...' "Alt+F$(( $1 + 1 ))" '' "cmFmDrive$1" '')
+    fi
+}
+# fv.fm._mi NOW VALUE TEXT CMD — one setting's item, starred when NOW is VALUE
+fv.fm._mi() {
+    local __fvm_t='  '
+    if [ "$1" = "$2" ]; then __fvm_t='* '; fi
+    __fvm_l+=(item "$__fvm_t$3" '' '' "$4" '')
+}
+
+# fv.fm._mcmd APP CMD — the commands of the menu that are not the key bar's,
+# and F1's and F2's; nothing while no panel is the desktop's current window.
+# cmFmMenuOff (fv.fm._kmap) is here for nothing: it only closed the menu
+fv.fm._mcmd() {
+    local __fvm_an __fvm_x
+    fv.fm._act
+    [[ -n $__fvm_an ]] || return 0
+    case $2 in
+        cmFmSet[01]_*) __fvm_x=${2#cmFmSet?_}
+            fv.fm._set "${2:7:1}" "${__fvm_x%_*}" "${__fvm_x#*_}" ;;
+        cmFmRead[01]) fv.fm._reread "${2: -1}" ;;
+        cmFmDrive[01]) fv.fm._drive "${2: -1}" || : ;;
+        cmFmSel[01i]) fv.fm._sel "$__fvm_an" "${2: -1}" ;;
+        cmFmSwap) fv.fm._swap ;;
+        cmFmSearch)
+            # (the search's own start, as the key makes it)
+            local FV_EV_WHAT=evKeyDown FV_EV_KEY=kbCtrlS FV_EV_CHAR=''
+            fv.fm._qs "$1" ;;
+        cmFmScreen) fv.app.showMainScreen || : ;;
+        cmFmHist) fv.fm._hlist ;;
+        cmFmNames[pt]) fv.fm._names "$__fvm_an" "${2: -1}" ;;
+        cmFmOther[pt]) fv.fm._names "$(( 1 - __fvm_an ))" "${2: -1}" ;;
+        cmFmHelp) fv.fm._keys ;;
+        cmFmAbout) fv.fm._about ;;
+        cmFmUserMenu) fv.msgbox.messageBox 'There is no user menu yet.\nF9 opens the menu.' "$(( FV_MF_INFORMATION | FV_MF_OKBUTTON ))" || : ;;
+    esac
+}
+
+# fv.fm._about — Help > About
+fv.fm._about() {
+    fv.msgbox.messageBox 'kfm %s\nA two-panel file manager in bash\nhttps://github.com/Keksov/kbool' \
+        "$(( FV_MF_INFORMATION | FV_MF_OKBUTTON ))" -- "$__FV_FM_VER" || :
+}
+
+# fv.fm._kmap — a key read while the menu or the key list runs (KM). The menu:
+# F9, F10 and Ctrl+C close all of it and do nothing else (a command no menu
+# level knows goes up through all of them). The key list: F1, F10 and Ctrl+C
+# close it. Ctrl+C is counted in NCC
+fv.fm._kmap() {
+    local __fvm_c='' __fvm_k=$FV_EV_KEY __fvm_f=kbF1 __fvm_m=cmCancel
+    if [ "$__FV_FM_KM" = menu ]; then __fvm_f=kbF9 __fvm_m=cmFmMenuOff; fi
+    if [ "$__fvm_k" = "$__fvm_f" ] || [ "$__fvm_k" = kbF10 ] || [ "$__fvm_k" = kbCtrlC ]; then __fvm_c=$__fvm_m; fi
+    [[ -n $__fvm_c ]] || return 0
+    if [ "$FV_EV_KEY" = kbCtrlC ]; then __FV_FM_NCC=$(( __FV_FM_NCC + 1 )); fi
+    fv.drivers.clearEvent
+    FV_EV_WHAT=evCommand FV_EV_COMMAND=$__fvm_c FV_EV_INFO='' RESULT=evCommand
+}
+
+# fv.fm._klist — __FMFV_keys: the key list's rows, at most 70 cells, ASCII; a
+# heading at column 0, a key indented (its names before column 26, split by
+# `, `). README "Keys" says the same
+fv.fm._klist() {
+    __FMFV_keys=('Panels'
+        '  Tab                     the other panel'
+        '  Up, Down, PgUp, PgDn    move in the list'
+        '  Home, End               move in the list (empty command line)'
+        '  Left, Right             the other column of the brief list'
+        '  Enter                   into a folder; run an executable file'
+        '  Ctrl+PgDn, Ctrl+PgUp    into the folder / up one folder'
+        '  Backspace               up one folder (empty command line)'
+        '  Ctrl+R                  read the folder again'
+        '  Ctrl+U                  swap the panels'
+        '  Alt+.                   show or hide the dot files')
+    if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then
+        __FMFV_keys+=('  Alt+F1, Alt+F2          the drives of the left / right panel')
+    fi
+    __FMFV_keys+=('  Ctrl+S, Alt+letter      quick search; Ctrl+S again: the next match'
+        '  Esc                     end the quick search'
+        '  Mouse                   click, double click (Enter), wheel'
+        ''
+        'Marks'
+        '  Ins                     mark and move down'
+        '  +, -                    select / unselect by a mask (empty line)'
+        '  *                       invert the marks of the files (empty line)'
+        '  Mouse                   a right click marks the row'
+        ''
+        'Files'
+        '  F3, F4                  view / edit the file'
+        '  Shift+F4                a new file'
+        '  F5                      copy'
+        '  F6, Shift+F6            move or rename / rename'
+        '  F7                      make a folder'
+        '  F8                      delete'
+        '  Esc, Ctrl+C             in a progress box: cancel the job'
+        ''
+        'Command line'
+        '  letters, Space          type into the line'
+        '  Enter                   run the line'
+        '  Left, Right, Home, End  move in the line'
+        '  Ctrl+Left, Ctrl+Right   move by words'
+        '  Backspace, Del          delete a character'
+        '  Ctrl+Y                  delete the whole line'
+        '  Ctrl+C                  empty the line'
+        '  Shift+Ins               paste'
+        '  Ctrl+X p, Alt+Enter     insert the name'
+        '  Ctrl+X t                insert the marked names'
+        "  Ctrl+X Ctrl+P           insert the other panel's name"
+        "  Ctrl+X Ctrl+T           insert the other panel's marked names"
+        '  Alt+P, Alt+N            the previous / next command'
+        '  Alt+H                   the command history'
+        ''
+        'Menu and other'
+        '  F1                      this list'
+        '  F2                      the user menu (there is none yet)'
+        '  F9                      the menu'
+        '  Ctrl+O                  the main screen, until any key'
+        '  F10, Alt+X              quit'
+        ''
+        'Good to know'
+        '  A copy of a hard-linked file is a separate file.'
+        '  Delete is permanent.'
+        '  A move to another disk compares names, kinds and sizes, not the'
+        '  contents, before the originals are deleted.'
+        "  The panels' settings and last folders are kept in"
+        '  ~/.config/kfm/settings ($XDG_CONFIG_HOME/kfm/settings, or the'
+        '  file KFM_SETTINGS names).')
+}
+
+# fv.fm._keys — F1: the key list in a dialog: a TListBox with a scroll bar and
+# OK; Esc, Enter, F1, F10, Ctrl+C and OK close it
+fv.fm._keys() {
+    local -n __fvm_g=${FV_DESKTOP}_data
+    local __fvm_w=${__fvm_g[SizeX]:-0} __fvm_h=${__fvm_g[SizeY]:-0} __fvm_x __fvm_d __fvm_b __fvm_r=${RESULT-}
+    fv.fm._klist
+    if (( __fvm_w > 76 )); then __fvm_w=76; fi
+    __fvm_x=$(( (${__fvm_g[SizeX]:-0} - __fvm_w) / 2 ))
+    fv.views._newReserved "$FV_DESKTOP" fmhelp TDialog "$__fvm_x" 0 "$(( __fvm_x + __fvm_w ))" "$__fvm_h" 'Keys' || return 0
+    __fvm_d=$RESULT
+    fv.views._newReserved "$__fvm_d" bar TScrollBar "$(( __fvm_w - 3 ))" 1 "$(( __fvm_w - 2 ))" "$(( __fvm_h - 3 ))" || :
+    __fvm_b=$RESULT
+    fv.views.insert "$__fvm_d" "$__fvm_b" || :
+    fv.views._newReserved "$__fvm_d" list TListBox 2 1 "$(( __fvm_w - 3 ))" "$(( __fvm_h - 3 ))" 1 "$__fvm_b" || :
+    fv.views.insert "$__fvm_d" "$RESULT" || :
+    fv.dialogs.newList "$RESULT" __FMFV_keys || :
+    __fvm_x=$(( (__fvm_w - 10) / 2 ))
+    fv.views._newReserved "$__fvm_d" ok TButton "$__fvm_x" "$(( __fvm_h - 3 ))" "$(( __fvm_x + 10 ))" "$(( __fvm_h - 1 ))" 'O~K~' cmOK "$FV_BF_DEFAULT" || :
+    fv.views.insert "$__fvm_d" "$RESULT" || :
+    fv.views.selectNext "$__fvm_d" 0 || :
+    __FV_FM_KM=keys
+    fv.views.execView "$FV_DESKTOP" "$__fvm_d" || :
+    __FV_FM_KM=''
+    if [[ -n ${__FV_VW_LIVE[$__fvm_d]-} ]]; then "$__fvm_d.delete" || :; fi
+    RESULT=$__fvm_r
+}
+
+# ---- the settings (stage 21) -------------------------------------------------------------
+# Kept for the user: per panel the list, order, reverse, folders first and dot
+# files, the two folders and the active side; no mark or command (a command may
+# hold a password). The file is data: never sourced, only known keys with known
+# values count. A changed setting goes through fv.fm._set / _swap, which write
+# the whole file; the folders and the side are written with it and at the
+# session's end (fv.fm._cfgEnd), not on each change of folder. In a folder's
+# name `%`, LF and CR are %25, %0A and %0D, every other byte itself.
+
+# fv.fm._cfgPath HEADLESS — CFG / CFGRO for a session. KFM_SETTINGS names the
+# file, set empty it turns the settings off. Unset: off headless (no test or
+# script touches the user's own file), else $XDG_CONFIG_HOME/kfm/settings (an
+# absolute one), else $HOME/.config/kfm/settings; no usable HOME: off. As root
+# with another user's HOME (sudo) that default file is read only, so that it
+# never becomes root's
+fv.fm._cfgPath() {
+    local __fvm_f='' __fvm_h
+    __FV_FM_CFG='' __FV_FM_CFGRO='' __FV_FM_CFGE=''
+    if [[ -n ${KFM_SETTINGS+x} ]]; then
+        __fvm_f=$KFM_SETTINGS
+        if [[ -n $__fvm_f && $__fvm_f != /* && $__fvm_f != ?:* ]]; then __fvm_f=$PWD/$__fvm_f; fi
+    elif (( $1 )); then return 0
+    else
+        if [[ ${XDG_CONFIG_HOME-} == /* || ${XDG_CONFIG_HOME-} == ?:[/\\]* ]]; then __fvm_f=$XDG_CONFIG_HOME/kfm/settings
+        elif [[ ( ${HOME-} == /* || ${HOME-} == ?:[/\\]* ) && -d ${HOME-} ]]; then __fvm_f=${HOME%/}/.config/kfm/settings
+        fi
+        if (( ${__FV_FM_UID:-$EUID} == 0 )); then
+            __fvm_h=~root
+            if ! [[ ${HOME-} -ef $__fvm_h ]]; then __FV_FM_CFGRO=1; fi
+        fi
+    fi
+    __FV_FM_CFG=$__fvm_f
+}
+
+# fv.fm._cfgRead — the file's settings into the panels', its folders into KF and
+# its side into KA (only a regular file this user may read; its first 64 lines;
+# mapfile, so no byte of it can join two lines)
+fv.fm._cfgRead() {
+    __FV_FM_KF=('' '') __FV_FM_KA=''
+    [[ -n $__FV_FM_CFG && -f $__FV_FM_CFG && -r $__FV_FM_CFG ]] || return 0
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local __fvm_l __fvm_k __fvm_v __fvm_n __fvm_a __fvm_w
+    local -a __fvm_t=()
+    { mapfile -t -n 64 __fvm_t < "$__FV_FM_CFG"; } 2>/dev/null || return 0
+    for __fvm_l in ${__fvm_t[@]+"${__fvm_t[@]}"}; do
+        __fvm_l=${__fvm_l%$'\r'}
+        # (no line of kfm's is longer: a path's bytes, three for one at most)
+        if (( ${#__fvm_l} > 16384 )) || [[ $__fvm_l != *=* ]]; then continue; fi
+        __fvm_k=${__fvm_l%%=*} __fvm_v=${__fvm_l#*=}
+        if [ "$__fvm_k" = active ]; then
+            if [ "$__fvm_v" = left ] || [ "$__fvm_v" = right ]; then __FV_FM_KA=$__fvm_v; fi
+            continue
+        fi
+        if [ "${__fvm_k%%.*}" = left ]; then __fvm_n=0
+        elif [ "${__fvm_k%%.*}" = right ]; then __fvm_n=1
+        else continue; fi
+        __fvm_k=${__fvm_k#*.}
+        if [ "$__fvm_k" = folder ]; then
+            # (%25 last: `%250A` is a `%0A` of the name's own)
+            __fvm_a=$'\n' __fvm_w=$'\r'
+            __fvm_v=${__fvm_v//'%0A'/"$__fvm_a"} __fvm_v=${__fvm_v//'%0D'/"$__fvm_w"} __fvm_v=${__fvm_v//'%25'/'%'}
+            __FV_FM_KF[__fvm_n]=$__fvm_v
+            continue
+        elif [ "$__fvm_k" = list ]; then __fvm_a=MODE
+            for __fvm_w in full brief; do if [ "$__fvm_v" = "$__fvm_w" ]; then printf -v "__FV_FM_${__fvm_a}[$__fvm_n]" '%s' "$__fvm_w"; fi; done
+            continue
+        elif [ "$__fvm_k" = sort ]; then __fvm_a=SORT
+            for __fvm_w in name ext size mtime unsorted; do if [ "$__fvm_v" = "$__fvm_w" ]; then printf -v "__FV_FM_${__fvm_a}[$__fvm_n]" '%s' "$__fvm_w"; fi; done
+            continue
+        elif [ "$__fvm_k" = reverse ]; then __fvm_a=REV
+        elif [ "$__fvm_k" = foldersfirst ]; then __fvm_a=DF
+        elif [ "$__fvm_k" = dotfiles ]; then __fvm_a=HID
+        else continue; fi
+        for __fvm_w in 0 1; do if [ "$__fvm_v" = "$__fvm_w" ]; then printf -v "__FV_FM_${__fvm_a}[$__fvm_n]" '%s' "$__fvm_w"; fi; done
+    done
+}
+
+# fv.fm._cfgOpen — the caller's __fvm_d[N] = the kept folder of panel N, its
+# side into __fvm_s (1: the right one). A folder that is gone or cannot be
+# listed: its nearest parent that can; only a root left of it, or nothing kept
+# (a path that is not absolute): __fvm_d[N] stays. No message
+fv.fm._cfgOpen() {
+    local __fvm_n __fvm_f REPLY
+    if [ "$__FV_FM_KA" = right ]; then __fvm_s=1; fi
+    for __fvm_n in 0 1; do
+        __fvm_f=${__FV_FM_KF[__fvm_n]}
+        if [[ $__fvm_f != /* ]] && ! [[ ($OSTYPE == cygwin* || $OSTYPE == msys*) && $__fvm_f == [A-Za-z]:/* ]]; then continue; fi
+        fv.fm._abs "$__fvm_f"
+        __fvm_f=$REPLY
+        while ! [[ -d $__fvm_f && -r $__fvm_f && -x $__fvm_f ]]; do
+            __fvm_f=${__fvm_f%/*}
+            fv.fm._abs "${__fvm_f:-/}"
+            __fvm_f=$REPLY
+            if fv.fm._root "$__fvm_f"; then __fvm_f=''; break; fi
+        done
+        if [[ -n $__fvm_f ]]; then __fvm_d[__fvm_n]=$__fvm_f; fi
+    done
+}
+
+# fv.fm._cfgEnc PATH — REPLY = PATH as a line of the file holds it
+fv.fm._cfgEnc() {
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local __fvm_l=$'\n' __fvm_c=$'\r'
+    REPLY=${1//'%'/'%25'}
+    REPLY=${REPLY//"$__fvm_l"/'%0A'} REPLY=${REPLY//"$__fvm_c"/'%0D'}
+}
+
+# fv.fm._side — the caller's __fvm_w = the active panel's side; none (no
+# panel is current): the kept one
+fv.fm._side() {
+    local __fvm_an
+    fv.fm._act
+    __fvm_w=${__FV_FM_KA:-left}
+    if [ "$__fvm_an" = 0 ]; then __fvm_w=left; elif [ "$__fvm_an" = 1 ]; then __fvm_w=right; fi
+}
+
+# fv.fm._cfgSave [quiet] — the panels' settings, folders and the active side
+# into the file, in place (a symlink of the user's stays a link), its folder
+# made (700) when missing: the one fork. A failure is told once a session (not
+# at its end: quiet); the settings still hold in it
+fv.fm._cfgSave() {
+    [[ -n $__FV_FM_CFG && -z $__FV_FM_CFGRO ]] || return 0
+    local __fvm_f=$__FV_FM_CFG __fvm_d __fvm_w='' __fvm_n __fvm_s __fvm_t='' REPLY
+    local -
+    set +o noclobber
+    __fvm_d=${__fvm_f%/*}
+    for __fvm_n in 0 1; do
+        __fvm_s=left
+        if (( __fvm_n )); then __fvm_s=right; fi
+        __fvm_t+="$__fvm_s.list=${__FV_FM_MODE[__fvm_n]}"$'\n'"$__fvm_s.sort=${__FV_FM_SORT[__fvm_n]}"$'\n'
+        __fvm_t+="$__fvm_s.reverse=${__FV_FM_REV[__fvm_n]}"$'\n'"$__fvm_s.foldersfirst=${__FV_FM_DF[__fvm_n]}"$'\n'
+        __fvm_t+="$__fvm_s.dotfiles=${__FV_FM_HID[__fvm_n]}"$'\n'
+        fv.fm._cfgEnc "${__FV_FM_D[__fvm_n]-}"
+        __fvm_t+="$__fvm_s.folder=$REPLY"$'\n'
+    done
+    fv.fm._side
+    __fvm_t+="active=$__fvm_w"$'\n'
+    __fvm_w=''
+    if [[ -e $__fvm_f && ! -f $__fvm_f ]]; then __fvm_w='it is not a regular file'
+    elif [[ -n $__fvm_d && ! -d $__fvm_d ]] && ! ( umask 077; exec mkdir -p -- "$__fvm_d" ) >/dev/null 2>&1; then __fvm_w='its folder cannot be made'
+    elif ! { printf '# kfm settings (written by kfm): one key=value per line\n%s' "$__fvm_t" > "$__fvm_f"; } 2>/dev/null; then __fvm_w='it cannot be written'
+    fi
+    if [[ -z $__fvm_w || -n $__FV_FM_CFGE || ${1-} == quiet ]]; then return 0; fi
+    __FV_FM_CFGE=1
+    fv.fm._nm "$__fvm_f" 200
+    fv.fm._msg 'The settings are not saved: %s: %s' "$__fvm_w" "$REPLY"
+}
+
+# fv.fm._cfgEnd — the session's end: the file written when it does not hold
+# these folders and this side. It is read again first, so that what another kfm
+# wrote meanwhile stays
+fv.fm._cfgEnd() {
+    [[ -n $__FV_FM_CFG && -z $__FV_FM_CFGRO ]] || return 0
+    local __fvm_w
+    fv.fm._cfgRead
+    fv.fm._side
+    if [ "${__FV_FM_KF[0]}" = "${__FV_FM_D[0]}" ] && [ "${__FV_FM_KF[1]}" = "${__FV_FM_D[1]}" ] && [ "$__FV_FM_KA" = "$__fvm_w" ]; then return 0; fi
+    fv.fm._cfgSave quiet
+}
+
 # ---- the face -----------------------------------------------------------------------------
 # fv.fm._say MSG — one `kfm: MSG` line on stderr
 fv.fm._say() { printf 'kfm: %s\n' "$1" >&2; }
@@ -8550,7 +9015,7 @@ fv.fm._opt() {
 
 # fv.fm._main — fv.fm.main's body
 fv.fm._main() {
-    local __fvm_hl=0 __fvm_kfd='' __fvm_ofd='' __fvm_x __fvm_y __fvm_t __fvm_v __fvm_a __fvm_rc=0 __fvm_eof=0
+    local __fvm_hl=0 __fvm_kfd='' __fvm_ofd='' __fvm_x __fvm_y __fvm_t __fvm_v __fvm_a __fvm_rc=0 __fvm_eof=0 __fvm_s=0
     local -a __fvm_d=()
     local -A __fvm_o=([size]=80x24 [out]=/dev/null [keys]=/dev/null) __fvm_set=()
     local FV_APP_HEADLESS=${FV_APP_HEADLESS-} FV_SCREEN_W=$FV_SCREEN_W FV_SCREEN_H=$FV_SCREEN_H
@@ -8588,7 +9053,14 @@ fv.fm._main() {
         return 255
     fi
     if (( ${#__fvm_d[@]} > 2 )); then fv.fm._say "too many folders (at most two: DIR1 DIR2; got ${#__fvm_d[@]})"; return 255; fi
-    if (( ! ${#__fvm_d[@]} )); then __fvm_d=("$PWD"); fi
+    __fvm_t=$__fvm_hl
+    if [ "${FV_APP_HEADLESS-}" = 1 ]; then __fvm_t=1; fi
+    fv.fm._cfgPath "$__fvm_t"
+    fv.fm._cfgRead
+    if (( ! ${#__fvm_d[@]} )); then
+        __fvm_d=("$PWD" "$PWD")
+        fv.fm._cfgOpen
+    fi
     if (( ${#__fvm_d[@]} == 1 )); then __fvm_d+=("${__fvm_d[0]}"); fi
     for __fvm_t in 0 1; do
         if [[ -z ${__fvm_d[__fvm_t]} || ! -d ${__fvm_d[__fvm_t]} ]]; then fv.fm._say "not a folder: '${__fvm_d[__fvm_t]}'"; return 255; fi
@@ -8617,21 +9089,22 @@ fv.fm._main() {
     for __fvm_t in "${!__FV_FM_IMPL[@]}"; do
         if ! [ "${__FV_VW_IMPL[$__fvm_t]-}" = "${__FV_FM_IMPL[$__fvm_t]}" ]; then fv.fm._register; break; fi
     done
-    __FV_FM_NCC=0 __FV_FM_CMD='' __FV_FM_PRM='' __FV_FM_PK='' __FV_FM_QN='' __FV_FM_QP='' __FV_FM_CX='' __FV_FM_HI=-1 __FV_FM_ST='' __FV_FM_SN=''
+    __FV_FM_NCC=0 __FV_FM_CMD='' __FV_FM_PRM='' __FV_FM_PK='' __FV_FM_QN='' __FV_FM_QP='' __FV_FM_CX='' __FV_FM_HI=-1 __FV_FM_ST='' __FV_FM_SN='' __FV_FM_KM=''
     __FV_FM_CWF=${__fvm_o[cwd]-} __FV_FM_CWD=''
     if fv.views._newReserved '' fmapp TFmApp; then
         __FV_FM_APP=$RESULT
         # (the cwd file made now: the DIRs and the terminal are fine)
-        if [[ -n $__FV_FM_CWF ]] && ! fv.fm._cwdw "${__fvm_d[0]}"; then __fvm_rc=254; fi
+        if [[ -n $__FV_FM_CWF ]] && ! fv.fm._cwdw "${__fvm_d[__fvm_s]}"; then __fvm_rc=254; fi
         fv.fm._colors
         local -n __fvm_ad=${__FV_FM_APP}_data
         __fvm_x=${__fvm_ad[SizeX]:-0} __fvm_y=$(( ${__fvm_ad[SizeY]:-0} - 2 ))
         if (( __fvm_y < 0 )); then __fvm_y=0; fi
         # (the prompt view and the command line on row H-2, the line from the blank after `$`: fv.fm._prompt)
-        if (( ! __fvm_rc )) && fv.fm._panels "$__FV_FM_APP" "${__fvm_d[0]}" "${__fvm_d[1]}" && fv.fm._prompt 0 "$__fvm_x" \
+        if (( ! __fvm_rc )) && fv.fm._panels "$__FV_FM_APP" "${__fvm_d[0]}" "${__fvm_d[1]}" && fv.fm._prompt "$__fvm_s" "$__fvm_x" \
             && fv.views._newReserved "$__FV_FM_APP" fmprompt TFmPrompt 0 "$__fvm_y" "$__FV_FM_PW" "$(( __fvm_y + 1 ))" && __FV_FM_PRM=$RESULT \
             && fv.views._newReserved "$__FV_FM_APP" fmcmd TCmdLine "$__FV_FM_PW" "$__fvm_y" "$__fvm_x" "$(( __fvm_y + 1 ))" 32767; then
             __FV_FM_CMD=$RESULT
+            if (( __fvm_s )); then fv.views.select "${__FV_FM_W[1]}" || :; fi
             printf -v "${__FV_FM_PRM}_data[GrowMode]" '%s' "$(( FV_GF_GROWLOY | FV_GF_GROWHIY ))"
             printf -v "${__FV_FM_CMD}_data[GrowMode]" '%s' "$(( FV_GF_GROWLOY | FV_GF_GROWHIX | FV_GF_GROWHIY ))"
             __fvm_t="${__FV_FM_CMD}_data[Options]"
@@ -8644,6 +9117,7 @@ fv.fm._main() {
             fv.views._virt "$__FV_FM_APP" Run || :
             fv.views.cursorView || :
             __fvm_eof=${__FV_VW_EOF:-0}
+            fv.fm._cfgEnd
         elif (( ! __fvm_rc )); then
             if [[ -n $__FV_FM_PRM ]]; then "$__FV_FM_PRM.delete" || :; fi
             fv.fm._say 'cannot build the panels'
@@ -8656,7 +9130,7 @@ fv.fm._main() {
         fv.fm._say "no terminal (${FV_TTY:-/dev/tty})"
         __fvm_rc=255
     fi
-    __FV_FM_APP='' __FV_FM_CMD='' __FV_FM_PRM='' __FV_FM_PK='' __FV_FM_CWF='' __FV_FM_W=() __FV_FM_P=() __FV_FM_H=() __FV_FM_S=()
+    __FV_FM_APP='' __FV_FM_CMD='' __FV_FM_PRM='' __FV_FM_PK='' __FV_FM_CWF='' __FV_FM_CFG='' __FV_FM_W=() __FV_FM_P=() __FV_FM_H=() __FV_FM_S=()
     if [[ -n $__fvm_kfd ]]; then exec {__fvm_kfd}<&- {__fvm_ofd}>&-; fi
     return "$__fvm_rc"
 }

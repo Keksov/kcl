@@ -50,6 +50,7 @@ fm_init() {
     local name=$1
     shift
     export KBOOL_IMAGE=off
+    export KFM_SETTINGS=   # (set, empty: no run of a test reads or writes the user's settings)
     if [[ -n ${FM_UNIT_FILE-} ]]; then source "$FM_TESTS_DIR/../../../kbool.sh" || return; fi   # (a mutant copy is not two folders below kbool.sh: load it first)
     source "${FM_UNIT_FILE:-$FM_TESTS_DIR/../fv.fm.sh}"
     kt_test_init "$name" "$FM_TESTS_DIR" "$@"
