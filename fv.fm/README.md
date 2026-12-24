@@ -1056,14 +1056,20 @@ every fd of kfm's but 0–2 (`stdbuf -oL` for a tool's batch where `type -P`
 finds it, not on macOS: GNU cp's `-v` line then comes before the copy, not
 after it). Its output is read in the C locale in 4 KiB slices that cut
 their own lines (an LF is stored before a timeout is seen; bash < 5.3 rules
-on every bash); at its end the tool is waited for **by pid** — never a bare
+on every bash); the bulk of it — the records of a scan and the lines of
+`cp -v` — does not come through the pipe where the job has a staging folder
+(below); at the pipe's end the tool is waited for **by pid** — never a bare
 `wait`, and again when a trapped signal cut the wait short — once it is
 gone (a tool that closed its output and runs on is looked at again by the
 next polls, never waited for in one), and the next batch starts in the same
-poll. bash can lose the status of a process that ends at once, and its `wait`
-then never returns while another child lives: the watchdog is told of each
-wait and ends one that lasts with USR1 (trapped while a job is open); a status
-that a second `wait` does not give either is 254, a failure like any other (a copy is then compared). A batch whose status is not 0 is recorded (`JRC[b]`; the tool's lines
+poll. bash can lose the status of a process that ends in the moment bash
+notes it, and its `wait` then never returns while another child lives: the
+watchdog is told of each wait and its pid, and ends the wait with USR1
+(trapped while a job is open) once that process has been gone for two looks,
+0.2 s apart. It never signals while the tool runs or just ends: a trapped
+signal that comes as `wait` takes a status makes bash throw that status away.
+A status that a second `wait` does not give either is 254, really unknown,
+and a failure like any other (a copy is then compared). A batch whose status is not 0 is recorded (`JRC[b]`; the tool's lines
 that are not progress lines, sanitized, in `JL`, their batches in `JLB`)
 and the job goes on (`-s`: it stops; `jobRun` again goes on from the next
 batch). A tool that cannot be found (`type -P`, before anything is started) is
@@ -1076,16 +1082,37 @@ per entry, no name in it, so a name with a newline is safe; where find has
 no `-printf` (macOS) `-print`, and there a name with a newline counts as
 more than one entry. The counts are display only.
 
+**Live output files.** bash reads a pipe a byte a system call (about 15 KB/s
+on the Windows runtimes; on Linux too 10,000 long `cp -v` lines took
+seconds), a file in blocks. So in a job with a staging folder the stdout of
+the scan's find batches and of a `cp -v` goes to a file in the job's own
+folder there (made as a manifest's), which every poll reads on from where it
+stopped, `mapfile` 256 lines at a time within the poll's 30 ms; a line not
+ended yet waits for its rest, and what the tool wrote last is read after it
+has been waited for. The file is emptied when its batch is done. Its stderr
+still comes through the pipe, and the pipe's end is still the tool's end; a
+message may so be listed before a line written earlier to stdout. A job
+without a staging folder (a delete), or a file that cannot be made or
+opened: all of it through the pipe, as before. A full disk can cut such a
+file. For `cp` that is a failed batch, or only a count that is short (the
+box decides nothing). A scan decides (`JX`, the mount check), so when a find
+that wrote to a file ends with a status that is not 0, the whole scan is
+made again through the pipe.
+
 With the application running, `jobRun` shows the modal `TFmProgress` box:
 the title, the current item (from the last `-v` line, crude and bounded:
 its last 256 bytes, the destination's last component, quotes dropped,
 `\NNN` decoded there; `…` when nothing is left), `n of N` (the progress
 lines, at least the batches done), a bar, and [Cancel] (not the default
 button: an Enter typed ahead of the box does nothing). A scan shows
-`Scanning…` and the entries counted so far. The box is display only:
+`Scanning…` and the entries counted so far. A job has one box: it stays when
+a `jobRun` is done and the next one goes on in it; it is deleted before a
+question of the job's own, at a cancel or a stop, and by `jobEnd`. Its rows
+are drawn at most 10 times a second. The box is display only:
 nothing decides by it. Its polls come from `TFmApp.Idle` and, after an event
 when the last poll is 0.1 s old, from `TFmApp.GetEvent` (a held key keeps the
-job moving); a poll reads for at most ~30 ms, and only a chained batch's
+job moving); between two polls it waits a quarter of the time the job has
+been silent, 5 ms to `FV_IDLE_TIMEOUT`; a poll reads for at most ~30 ms, and only a chained batch's
 start forks in one (a test runs the polls with a PATH that holds no tool).
 When the key input ends (headless runs) the job runs on to its end without
 keys. Without an application (tests) `jobRun` polls by itself.
@@ -1139,8 +1166,9 @@ the fork, losing kfm's own (a resize, a TERM) instead. A group signal then
 also ends kfm, and the job's tool and staging folder are left behind.
 
 Reading speed: the Windows runtimes read a pipe a byte a syscall (about 15
-KB/s in a UI poll's slices), so a tool's output is read slower there than
-it is written; a tool with a lot of `-v` output waits on its pipe.
+KB/s in a UI poll's slices), so what still comes through one (a delete's
+scan, messages) is read slower there than it is written, and a tool with a
+lot of it waits on its pipe.
 
 How the stages call it: delete (17, `fv.fm.delItems`) `jobNew Delete;
 jobScan items DIR/.` (1: cancelled), `jobSplit items; jobAdd -w W -c DIR FD -- rm -rf
