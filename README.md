@@ -589,6 +589,10 @@ keep their own concerns and totals:
 * `016_ReadLocale.sh` — the §1.6 read rule. Every `read` in a unit file is in
   the C locale, untimed with `-d ''`/`-N`, a `-t 0` probe, or in a function on
   its `ALLOW` list with the reason. A stale `ALLOW` entry fails too.
+* `017_CompoundCr.sh` — no unit file declares an array with values from variables
+  (`local -a x=("$v")`): bash 5.3 of Git-bash and MSYS2 drops their CRs. Declare
+  first, assign after. It also passes a value with a CR through the public calls
+  that once lost it.
 * `NNN_<UNIT>.sh` — one runtime stub per row (101–107, 201–204, 301–305,
   401–408, 501–505: the migration groups; 601–614 the dotted `fv.*` units,
   whose `UNIT.*` functions the censuses count as the unit's own — kk.unit

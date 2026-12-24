@@ -486,7 +486,8 @@ fv.menus._hit() {
 fv.menus._track() {
     local -n __fvm_d=${1}_data __fvm_c=${1}_sicmd
     local __fvm_t=-1 __fvm_tt __fvm_q=0 __fvm_cmd='' __fvm_z=0
-    local -a __fvm_es=("$FV_EV_WHAT" "$FV_EV_KEY" "$FV_EV_CHAR" "$FV_EV_COMMAND" "$FV_EV_ID" "$FV_EV_INFO"
+    local -a __fvm_es=()
+    __fvm_es=("$FV_EV_WHAT" "$FV_EV_KEY" "$FV_EV_CHAR" "$FV_EV_COMMAND" "$FV_EV_ID" "$FV_EV_INFO"
         "$FV_EV_MOUSE_X" "$FV_EV_MOUSE_Y" "$FV_EV_MOUSE_BUTTONS" "$FV_EV_MOUSE_MODS"
         "$FV_EV_MOUSE_DOUBLE" "$FV_EV_MOUSE_TRIPLE" "$FV_EV_WHEEL" "$FV_EV_EOF" "${FV_EV_BASE-}")
     while :; do

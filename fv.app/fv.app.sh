@@ -949,7 +949,8 @@ fv.app.dosShell() {
 # (initVideo noalt: nothing to show). RESULT kept
 fv.app.showMainScreen() {
     local __fva_o=${FV_VIDEO_OUT_FD:-${FV_TTY_FD-}} __fva_r=${RESULT-} __fva_s=$'\e[?1049h' __fva_b=${__FV_DR_PENDB-} __fva_kb=''
-    local -a __fva_p=("${__FV_DR_PEND[@]}") __fva_k=()
+    local -a __fva_p=() __fva_k=()
+    __fva_p=("${__FV_DR_PEND[@]}")
     if [[ -z $__fva_o ]] || { (( ${FV_VIDEO_ON:-0} )) && (( ! ${__FV_VI_ALT:-1} )); }; then return 1; fi
     if fv.app._evon; then __fva_s+=$'\e[?1000h\e[?1002h\e[?1006h'; fi
     __FV_DR_PEND=()

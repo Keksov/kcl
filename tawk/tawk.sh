@@ -366,7 +366,8 @@ tawk._shortLong() {
 # A word consumed as an argument is never scanned as an option.
 tawk._scanExtras() {
     local __taw_bin="$1"; shift
-    local -a __taw_w=( "$@" )
+    local -a __taw_w=()
+    __taw_w=( "$@" )
     local __taw_k=0 __taw_n=${#__taw_w[@]} __taw_x='' __taw_nm='' __taw_j=0 __taw_c=''
     local __taw_r='' __taw_ln='' __taw_dopt='' __taw_why='' __taw_need=0
     while (( __taw_k < __taw_n )); do

@@ -443,7 +443,8 @@ TList.BatchInsert() {
     local index="$1"
     kk.isInt "$index" index || return 1
     shift
-    local items=("$@")
+    local -a items=()
+    items=("$@")
     local items_to_add=${#items[@]}
     local current_count=$count
 

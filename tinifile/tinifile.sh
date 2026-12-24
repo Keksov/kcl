@@ -469,7 +469,8 @@ TIniFile._compose() {
     local -n __tif_sr="${__inst__}_srows"
     local -n __tif_ki="${__inst__}_kident"
     local -n __tif_kv="${__inst__}_kvalue"
-    local -a __tif_slots=( "${!__tif_sn[@]}" )
+    local -a __tif_slots=()
+    __tif_slots=( "${!__tif_sn[@]}" )
     local __tif_n=${#__tif_slots[@]} __tif_x __tif_i __tif_j
     local IFS=' '
     for (( __tif_x = 0; __tif_x < __tif_n; __tif_x++ )); do

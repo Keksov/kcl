@@ -359,7 +359,8 @@ THashSet.Clear() {
     local __ts_dv="${__inst__}_items"
     declare -n __ts_it="$__ts_dv"
     if [[ -n "$on_notify" || -n "$_notifyHook" ]] && (( ${#__ts_it[@]} > 0 )); then
-        local -a __ts_ks=( "${!__ts_it[@]}" )
+        local -a __ts_ks=()
+        __ts_ks=( "${!__ts_it[@]}" )
         __ts_it=()
         local __ts_k
         for __ts_k in "${__ts_ks[@]}"; do
@@ -413,7 +414,8 @@ THashSet.ForEach() {
         return 1
     fi
     local -n __ts_it="${__inst__}_items"
-    local -a __ts_ks=( "${!__ts_it[@]}" )
+    local -a __ts_ks=()
+    __ts_ks=( "${!__ts_it[@]}" )
     local __ts_k
     for __ts_k in "${__ts_ks[@]}"; do
         "$__ts_cb" "${__ts_k#k}" || :
@@ -431,7 +433,8 @@ THashSet.Assign() {
         return 1
     fi
     local -n __ts_src="${1}_items"
-    local -a __ts_srcks=( "${!__ts_src[@]}" )   # snapshot BEFORE clearing self
+    local -a __ts_srcks=()   # snapshot BEFORE clearing self
+    __ts_srcks=( "${!__ts_src[@]}" )
     $this.Clear
     local -n __ts_it="${__inst__}_items"
     local __ts_k
@@ -529,7 +532,8 @@ THashSet.UnionWith() {
         return 1
     fi
     local -n __ts_o="${1}_items"
-    local -a __ts_ks=( "${!__ts_o[@]}" )
+    local -a __ts_ks=()
+    __ts_ks=( "${!__ts_o[@]}" )
     local __ts_k
     for __ts_k in "${__ts_ks[@]}"; do
         $this.Add "${__ts_k#k}" || :
@@ -577,7 +581,8 @@ THashSet.ExceptWith() {
         return 1
     fi
     local -n __ts_o="${1}_items"
-    local -a __ts_ks=( "${!__ts_o[@]}" )
+    local -a __ts_ks=()
+    __ts_ks=( "${!__ts_o[@]}" )
     local __ts_k
     for __ts_k in "${__ts_ks[@]}"; do
         $this.Remove "${__ts_k#k}" || :
@@ -603,7 +608,8 @@ THashSet.SymmetricExceptWith() {
         return 1
     fi
     local -n __ts_o="${1}_items"
-    local -a __ts_ks=( "${!__ts_o[@]}" )    # snapshot BEFORE self is mutated
+    local -a __ts_ks=()   # snapshot BEFORE self is mutated
+    __ts_ks=( "${!__ts_o[@]}" )
     local -a __ts_vic=()
     local __ts_k
     for __ts_k in "${__ts_ks[@]}"; do               # pass 1 — mark or add

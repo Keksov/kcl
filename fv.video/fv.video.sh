@@ -2506,7 +2506,8 @@ fv.video.fillColumns() {
 fv.video._fcf() {
     if [[ ( $BASHOPTS == *nocasematch* || $BASHOPTS != *globasciiranges* || ${#__FV_VS_PB} != 2 || "${IFS-}" == *$'\x01'* ) && -z ${__fvv_g-} ]]; then fv.video._g "$FUNCNAME" "$@"; return; fi
     if (( ! __FV_VS_H )); then fv.video._noscr fillColumns; return; fi
-    local -a __fvv_cs=("${@:5}")
+    local -a __fvv_cs=()
+    __fvv_cs=("${@:5}")
     local __fvv_y=$1 __fvv_h=$2 __fvv_a=$3 __fvv_t=${4:- }
     fv.video._fcw
 }

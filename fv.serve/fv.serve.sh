@@ -779,7 +779,8 @@ fv.serve._close() {
 # (TDialog's Palette field); empty or absent = gray; any other word:
 # `bad-args`, nothing made. A window's controls get TWindow's palette (FV).
 fv.serve._win() {
-    local -a __fvs_a=("${__FVS_F[@]}")
+    local -a __fvs_a=()
+    __fvs_a=("${__FVS_F[@]}")
     local __fvs_x=0 __fvs_y=0 __fvs_w __fvs_h __fvs_no=0 __fvs_dw=$FV_SCREEN_W __fvs_dh=$FV_SCREEN_H __fvs_t __fvs_v __fvs_pl=$FV_DP_GRAYDIALOG
     fv.serve._nf "${__FVS_NF[${__fvs_a[0]}]}" || return 0
     fv.serve._nums __fvs_w "${__fvs_a[4]-}" win.w W __fvs_h "${__fvs_a[5]-}" win.h H || return 0
@@ -827,7 +828,8 @@ fv.serve._win() {
 # [multi]` (its scroll bar the last column). X / Y inside the frame (+ 1);
 # every check before the first view is made; inserted into WIN.
 fv.serve._ctl() {
-    local -a __fvs_a=("${__FVS_F[@]}") __fvs_it=()
+    local -a __fvs_a=() __fvs_it=()
+    __fvs_a=("${__FVS_F[@]}")
     local __fvs_k=${__FVS_F[0]} __fvs_id=${__FVS_F[1]-} __fvs_p=${__FVS_F[2]-} __fvs_pv __fvs_v __fvs_x __fvs_y __fvs_w
     local __fvs_h=1 __fvs_m=0 __fvs_l='' __fvs_c=cmOK __fvs_t='' __fvs_f __fvs_n
     if [[ -n ${__FVS_NF[$__fvs_k]-} ]]; then fv.serve._nf "${__FVS_NF[$__fvs_k]}" || return 0; fi
@@ -914,7 +916,8 @@ fv.serve._ctl() {
 # `not-top-modal`; a window's `hide` / `close` keeps the modal's focus
 # (fv.serve._nosel).
 fv.serve._op() {
-    local -a __fvs_a=("${__FVS_F[@]}") __fvs_l=() __fvs_ws=() __fvs_ix=()
+    local -a __fvs_a=() __fvs_l=() __fvs_ws=() __fvs_ix=()
+    __fvs_a=("${__FVS_F[@]}")
     local __fvs_k=${__FVS_F[0]} __fvs_id=${__FVS_F[1]-} __fvs_v __fvs_i __fvs_n=0 __fvs_t='' __fvs_s
     # (`title` of a text, label or button: its text, as `set`)
     __fvs_s=${__FVS_KIND[${__fvs_id:-.}]-}
@@ -1140,7 +1143,8 @@ fv.serve._exec() {
 # stderr. `quit` / stdin's end meanwhile: `answer ID 255 \-` first, then
 # each exec's `result`, then `bye`.
 fv.serve._dlg() {
-    local -a __fvs_a=("${__FVS_F[@]:2}") __fvl_p=()
+    local -a __fvs_a=() __fvl_p=()
+    __fvs_a=("${__FVS_F[@]:2}")
     local -A __fvl_o=()
     local __fvs_id=${__FVS_F[1]-} __fvs_k='' __fvs_r=0 __fvl_w='' __fvl_err='' __fvl_m=''
     fv.serve._idNew "$__fvs_id" dlg || return 0
@@ -1181,7 +1185,8 @@ fv.serve._dlg() {
 # The desktop re-laid between them (fv.serve._desk). Their commands come
 # back as `command \- COMMAND \-` (the marks; cmQuit: fv.serve._getEvent).
 fv.serve._bar() {
-    local -a __fvs_a=("${__FVS_F[@]:1}") __fvm_tt=() __fvm_tp=() __fvm_tk=() __fvm_tc=() __fvm_th=() __fvm_ts=() __fvm_sl=()
+    local -a __fvs_a=() __fvm_tt=() __fvm_tp=() __fvm_tk=() __fvm_tc=() __fvm_th=() __fvm_ts=() __fvm_sl=()
+    __fvs_a=("${__FVS_F[@]:1}")
     local __fvs_k=${__FVS_F[0]} __fvs_i
     if [[ -z $__FVS_APP ]]; then fv.serve._err refused 'no application'; return 0; fi
     if [ "$__fvs_k" = status ]; then
@@ -1280,7 +1285,8 @@ fv.serve._keyname() {
 # out before the terminal's next key; the next command waits until their
 # events are written (P5-5).
 fv.serve._inp() {
-    local -a __fvs_a=("${__FVS_F[@]}")
+    local -a __fvs_a=()
+    __fvs_a=("${__FVS_F[@]}")
     local __fvs_k __fvs_c __fvs_x __fvs_y __fvs_b=1 __fvs_i
     if [[ -n ${__FVS_NF[${__fvs_a[0]}]-} ]]; then fv.serve._nf "${__FVS_NF[${__fvs_a[0]}]}" || return 0; fi
     case ${__fvs_a[0]} in

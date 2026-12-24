@@ -1056,7 +1056,8 @@ tpipe._ptParent() {
 # follow the ppid chain in `__tpi_pp`. Always rc 0.
 tpipe._ptDesc() {
     local -A __tpi_kids=()
-    local -a __tpi_q=( "$@" )
+    local -a __tpi_q=()
+    __tpi_q=( "$@" )
     local __tpi_p='' __tpi_c='' __tpi_f='' __tpi_l=''
     local IFS=$' \t\n'
     __tpi_new=()

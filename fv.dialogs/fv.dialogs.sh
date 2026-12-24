@@ -614,7 +614,8 @@ fv.dialogs._clear() { FV_EV_WHAT=evNothing FV_EV_INFO=$1; }
 # fv.dialogs._post WHAT COMMAND INFO — FV PutEvent of a new event (the other
 # fields empty); the caller's event record is put back afterwards
 fv.dialogs._post() {
-    local -a __fvg_es=("$FV_EV_WHAT" "$FV_EV_KEY" "$FV_EV_CHAR" "$FV_EV_COMMAND" "$FV_EV_ID" "$FV_EV_INFO"
+    local -a __fvg_es=()
+    __fvg_es=("$FV_EV_WHAT" "$FV_EV_KEY" "$FV_EV_CHAR" "$FV_EV_COMMAND" "$FV_EV_ID" "$FV_EV_INFO"
         "$FV_EV_MOUSE_X" "$FV_EV_MOUSE_Y" "$FV_EV_MOUSE_BUTTONS" "$FV_EV_MOUSE_MODS"
         "$FV_EV_MOUSE_DOUBLE" "$FV_EV_MOUSE_TRIPLE" "$FV_EV_WHEEL" "$FV_EV_EOF" "${FV_EV_BASE-}")
     fv.drivers.clearEvent
@@ -1043,7 +1044,8 @@ fv.dialogs._btnMouse() {
         if [ "$FV_EV_WHAT" != evMouseDown ] || [[ -z ${__FV_VW_LIVE[$1]-} ]]; then return 0; fi
     fi
     if (( ${__fvg_d[State]:-0} & FV_SF_DISABLED )); then fv.dialogs._clear "$1"; return 0; fi
-    local -a __fvg_es=("$FV_EV_WHAT" "$FV_EV_KEY" "$FV_EV_CHAR" "$FV_EV_COMMAND" "$FV_EV_ID" "$FV_EV_INFO"
+    local -a __fvg_es=()
+    __fvg_es=("$FV_EV_WHAT" "$FV_EV_KEY" "$FV_EV_CHAR" "$FV_EV_COMMAND" "$FV_EV_ID" "$FV_EV_INFO"
         "$FV_EV_MOUSE_X" "$FV_EV_MOUSE_Y" "$FV_EV_MOUSE_BUTTONS" "$FV_EV_MOUSE_MODS"
         "$FV_EV_MOUSE_DOUBLE" "$FV_EV_MOUSE_TRIPLE" "$FV_EV_WHEEL" "$FV_EV_EOF" "${FV_EV_BASE-}")
     # (FV's ButRect: the button and its shadow, Size + (2, 1))
@@ -1598,7 +1600,8 @@ fv.dialogs._clRows() {
 fv.dialogs._clChanged() {
     local -n __fvg_cd=${1}_data
     local __fvg_s=${__fvg_cd[Sel]:-0} __fvg_v=${__fvg_cd[Value]:-0} __fvg_i __fvg_im
-    local -a __fvg_ii=("$2" "$__fvg_s")
+    local -a __fvg_ii=()
+    __fvg_ii=("$2" "$__fvg_s")
     if ! [ "$3" = "$__fvg_v" ]; then
         # (a check box: every changed bit; a radio: the old and the new item)
         fv.dialogs._impl "$1" Mark
@@ -1722,7 +1725,8 @@ fv.dialogs._clMouse() {
     if (( __fvg_fs != -1 )) && fv.dialogs._clOn "$1" "$__fvg_fs"; then __fvg_d[Sel]=$__fvg_fs; fi
     fv.dialogs._clRows "$1" "$__fvg_o" "${__fvg_d[Sel]:-0}"
     [[ -n ${__FV_VW_LIVE[$1]-} ]] || return 0
-    local -a __fvg_es=("$FV_EV_WHAT" "$FV_EV_KEY" "$FV_EV_CHAR" "$FV_EV_COMMAND" "$FV_EV_ID" "$FV_EV_INFO"
+    local -a __fvg_es=()
+    __fvg_es=("$FV_EV_WHAT" "$FV_EV_KEY" "$FV_EV_CHAR" "$FV_EV_COMMAND" "$FV_EV_ID" "$FV_EV_INFO"
         "$FV_EV_MOUSE_X" "$FV_EV_MOUSE_Y" "$FV_EV_MOUSE_BUTTONS" "$FV_EV_MOUSE_MODS"
         "$FV_EV_MOUSE_DOUBLE" "$FV_EV_MOUSE_TRIPLE" "$FV_EV_WHEEL" "$FV_EV_EOF" "${FV_EV_BASE-}")
     __FV_VW_TRK=''
@@ -2319,7 +2323,8 @@ fv.dialogs._ilMouse() {
     local -n __fvg_d=${1}_data __fvg_cl=${1}_cl
     if (( ! (${__fvg_d[State]:-0} & FV_SF_SELECTED) )); then return 0; fi
     local __fvg_dl __fvg_cc __fvg_an __fvg_mp __fvg_pk __fvg_o __fvg_n=${#__fvg_cl[@]}
-    local -a __fvg_es=("$FV_EV_WHAT" "$FV_EV_KEY" "$FV_EV_CHAR" "$FV_EV_COMMAND" "$FV_EV_ID" "$FV_EV_INFO"
+    local -a __fvg_es=()
+    __fvg_es=("$FV_EV_WHAT" "$FV_EV_KEY" "$FV_EV_CHAR" "$FV_EV_COMMAND" "$FV_EV_ID" "$FV_EV_INFO"
         "$FV_EV_MOUSE_X" "$FV_EV_MOUSE_Y" "$FV_EV_MOUSE_BUTTONS" "$FV_EV_MOUSE_MODS"
         "$FV_EV_MOUSE_DOUBLE" "$FV_EV_MOUSE_TRIPLE" "$FV_EV_WHEEL" "$FV_EV_EOF" "${FV_EV_BASE-}")
     __FV_VW_TRK=''
@@ -2839,7 +2844,8 @@ fv.dialogs._xfer() {
         fi
     elif [[ -n ${__FV_VW_GRP[$1]-} ]]; then
         local -n __fvg_sl=${1}_views
-        local -a __fvg_ks=("${__fvg_sl[@]}")
+        local -a __fvg_ks=()
+        __fvg_ks=("${__fvg_sl[@]}")
         for __fvg_k in "${__fvg_ks[@]}"; do
             if [[ -n ${__FV_VW_LIVE[$__fvg_k]-} ]]; then fv.dialogs._xfer "$__fvg_k" "$2" "$3"; fi
         done

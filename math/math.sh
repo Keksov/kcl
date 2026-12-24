@@ -1663,7 +1663,8 @@ math.randomRange() {
 
 # RandomFrom: a uniformly random element of the argument list. Zero-fork.
 math.randomFrom() {
-    local -a __m_vals=("$@")
+    local -a __m_vals=()
+    __m_vals=("$@")
     local __m_n=${#__m_vals[@]} __m_m __m_r
     if (( __m_n == 0 )); then RESULT=""; return 1; fi
     (( __m_m = __m_n - 1,

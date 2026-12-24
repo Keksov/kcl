@@ -247,7 +247,8 @@ TDictionary.Clear() {
     declare -gA "$dv"
     declare -n items_ref="$dv"
     if [[ -n "$onKeyNotify" || -n "$onValueNotify" || -n "$_notifyHook" ]] && (( ${#items_ref[@]} > 0 )); then
-        local -a __td_ks=("${!items_ref[@]}")
+        local -a __td_ks=()
+        __td_ks=("${!items_ref[@]}")
         local -A __td_old=()
         local __td_k
         for __td_k in "${__td_ks[@]}"; do
@@ -544,7 +545,8 @@ TDictionary.ForEach() {
         return 1
     fi
     declare -n __td_items="${__inst__}_items"
-    local -a __td_snapshot=("${!__td_items[@]}")
+    local -a __td_snapshot=()
+    __td_snapshot=("${!__td_items[@]}")
     local __td_k
     for __td_k in "${__td_snapshot[@]}"; do
         [[ -n ${__td_items[$__td_k]+x} ]] || continue

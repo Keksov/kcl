@@ -8,6 +8,18 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### A carriage return in a value is kept on Git-bash and MSYS2 (2026-12-24)
+
+bash 5.3 of Git-bash and MSYS2 drops every CR from the values of
+`local -a x=("$v")` (a compound assignment that is an argument of `local`,
+`declare` or `readonly`), so `a\rb` became `ab`. kcl now declares the array
+first and assigns it after. Affected there: `TList.BatchInsert`,
+`TDictionary.ForEach` and `Clear`'s notifications, `THashSet`'s set operations,
+`ForEach` and `Clear`, `math.randomFrom`, `TAwk`'s message about a refused
+extra option, the events of the `fv.*` dialogs and the fields of `fvserve`.
+Other systems were not affected. `tests/017_CompoundCr.sh` refuses the lossy
+form in every unit file.
+
 ### tdirectory: a faster getEntriesInfo and a listing in slices (2026-12-16)
 
 Stage 1 of the file manager plan (`docs/dev/fm/PLAN.md` §5.2):

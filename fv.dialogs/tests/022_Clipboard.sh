@@ -90,6 +90,12 @@ fv.drivers.clearEvent; FV_EV_WHAT=evCommand FV_EV_COMMAND=cmPasteText FV_EV_INFO
 txt
 if [[ $FV_EV_WHAT == evCommand && $RESULT != *zzz* ]]; then kt_test_pass ok; else kt_test_fail "$FV_EV_WHAT [$RESULT]"; fi
 fv.views.focus il
+kt_test_start "an event posted meanwhile leaves the caller's event record as it was, a CR in its text too"
+V=$'a\rb\n'
+fv.drivers.clearEvent; FV_EV_WHAT=evCommand FV_EV_COMMAND=cmPasteText FV_EV_INFO=$V FV_EV_CHAR=$'\r'
+fv.dialogs._post evBroadcast cmFoo x
+if [[ $FV_EV_WHAT:$FV_EV_COMMAND == evCommand:cmPasteText && $FV_EV_INFO == "$V" && $FV_EV_CHAR == $'\r' ]]; then kt_test_pass ok; else kt_test_fail "$FV_EV_WHAT $FV_EV_COMMAND $(printf '%q %q' "$FV_EV_INFO" "$FV_EV_CHAR")"; fi
+fv.drivers.getEvent
 unscene
 
 kt_test_section "022: a paste in a modal dialog"

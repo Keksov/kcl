@@ -376,8 +376,10 @@ tutil._badOut() {
     if [[ "${TUTIL_OUT_PREFIXES@a}" != *a* || "${TUTIL_OUT_SUFFIXES@a}" != *a* ]]; then
         return 0
     fi
-    local -a __tu_pf=( "${TUTIL_OUT_PREFIXES[@]}" )
-    local -a __tu_sf=( "${TUTIL_OUT_SUFFIXES[@]}" )
+    local -a __tu_pf=()
+    __tu_pf=( "${TUTIL_OUT_PREFIXES[@]}" )
+    local -a __tu_sf=()
+    __tu_sf=( "${TUTIL_OUT_SUFFIXES[@]}" )
     if (( ${#__tu_pf[@]} == 0 || ${#__tu_sf[@]} == 0 )); then
         return 0
     fi

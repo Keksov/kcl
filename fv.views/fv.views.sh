@@ -720,7 +720,8 @@ fv.views._order() {
         local -n __fvw_od=${1}_data
         local __fvw_x=${__FV_VW_AX[$1]} __fvw_y=${__FV_VW_AY[$1]} __fvw_w=${__fvw_od[SizeX]:-0} __fvw_h=${__fvw_od[SizeY]:-0}
         # (the two shadow strips: right of V from its second row, below V from its third column)
-        local -a __fvw_rs=() __fvw_q=(
+        local -a __fvw_rs=() __fvw_q=()
+        __fvw_q=(
             "$(( __fvw_x + __fvw_w ))" "$(( __fvw_y + 1 ))" "$(( __fvw_x + __fvw_w + 2 ))" "$(( __fvw_y + __fvw_h + 1 ))"
             "$(( __fvw_x + 2 ))" "$(( __fvw_y + __fvw_h ))" "$(( __fvw_x + __fvw_w ))" "$(( __fvw_y + __fvw_h + 1 ))")
         # (D21: each strip cut to the owner's clip, where the shadow is shaded; an empty one dropped)
@@ -1031,7 +1032,8 @@ fv.views._free() {
             __FV_VW_NODRAW=$(( __FV_VW_NODRAW - 1 ))
         fi
         local -n __fvw_l=${1}_views
-        local -a __fvw_kids=("${__fvw_l[@]}")
+        local -a __fvw_kids=()
+        __fvw_kids=("${__fvw_l[@]}")
         __fvw_l=()
         fv.views._restruct
         for (( __fvw_k = ${#__fvw_kids[@]} - 1; __fvw_k >= 0; __fvw_k-- )); do
@@ -1520,7 +1522,8 @@ fv.views._groupChangeBounds() {
         # the subviews' own redraws are held (bulk layout): the group's
         # `bounds` redraw below covers them all, once
         __FV_VW_NODRAW=$(( __FV_VW_NODRAW + 1 ))
-        local -a __fvw_kids=("${__fvw_l[@]}")
+        local -a __fvw_kids=()
+        __fvw_kids=("${__fvw_l[@]}")
         for (( __fvw_i = ${#__fvw_kids[@]} - 1; __fvw_i >= 0; __fvw_i-- )); do
             __fvw_k=${__fvw_kids[__fvw_i]}
             fv.views._kid "$1" "$__fvw_k" || continue
@@ -1829,7 +1832,8 @@ fv.views._shade() {
     if (( __fvw_1 >= __fvw_3 || __fvw_2 >= __fvw_4 )); then return 1; fi
     local __fvw_x=${__FV_VW_AX[$1]} __fvw_y=${__FV_VW_AY[$1]} __fvw_w=${__fvw_hd[SizeX]:-0} __fvw_h=${__fvw_hd[SizeY]:-0}
     local __fvw_ax __fvw_ay __fvw_bx __fvw_by __fvw_n=0
-    local -a __fvw_q=(
+    local -a __fvw_q=()
+    __fvw_q=(
         "$(( __fvw_x + __fvw_w ))" "$(( __fvw_y + 1 ))" "$(( __fvw_x + __fvw_w + 2 ))" "$(( __fvw_y + __fvw_h + 1 ))"
         "$(( __fvw_x + 2 ))" "$(( __fvw_y + __fvw_h ))" "$(( __fvw_x + __fvw_w ))" "$(( __fvw_y + __fvw_h + 1 ))"
     )
@@ -2208,7 +2212,8 @@ fv.views._drawView() {
         # pending forced update still goes out, as the full path's flush does)
         if (( __fvw_r1 >= __fvw_r3 || __fvw_r2 >= __fvw_r4 )); then fv.views._flush; return 0; fi
     fi
-    local -a __fvw_rs=("$__fvw_r1" "$__fvw_r2" "$__fvw_r3" "$__fvw_r4")
+    local -a __fvw_rs=()
+    __fvw_rs=("$__fvw_r1" "$__fvw_r2" "$__fvw_r3" "$__fvw_r4")
     if (( ${#__FV_VW_INDRAW[@]} )); then fv.views._nestCut "$1"; fi
     if (( ${#__FV_VW_WROW[@]} )); then fv.views._bands; fi
     fv.views._begin
@@ -2243,7 +2248,8 @@ fv.views._drawUnder() {
         if [[ -z ${__fvw_gd[Owner]-} ]]; then break; fi
         __fvw_g=${__fvw_gd[Owner]}
     done
-    local -a __fvw_rs=("$__fvw_1" "$__fvw_2" "$__fvw_3" "$__fvw_4")
+    local -a __fvw_rs=()
+    __fvw_rs=("$__fvw_1" "$__fvw_2" "$__fvw_3" "$__fvw_4")
     if (( ${#__FV_VW_WROW[@]} )); then fv.views._bands 1; fi
     fv.views._begin
     for (( __fvw_j = 0; __fvw_j < ${#__fvw_rs[@]}; __fvw_j += 4 )); do
@@ -2260,7 +2266,8 @@ fv.views._drawUnder() {
 fv.views._overOnly() {
     fv.views._drawable "$1" || return 0
     local __fvw_bg __fvw_b1 __fvw_b2 __fvw_b3 __fvw_b4
-    local -a __fvw_rs=("$2" "$3" "$4" "$5")
+    local -a __fvw_rs=()
+    __fvw_rs=("$2" "$3" "$4" "$5")
     if (( ${#__FV_VW_WROW[@]} )); then fv.views._bands 1; fi
     fv.views._begin
     fv.views._over "$1"
@@ -2320,7 +2327,8 @@ fv.views.drawPart() {
     local __fvw_sv=$FV_DRAW_VIEW __fvw_sx=$FV_DRAW_X __fvw_sy=$FV_DRAW_Y __fvw_sp=$FV_DRAW_PAL
     local __fvw_c1=$FV_CLIP_X1 __fvw_c2=$FV_CLIP_Y1 __fvw_c3=$FV_CLIP_X2 __fvw_c4=$FV_CLIP_Y2
     local __fvw_bg=$__FV_VW_INGRP __fvw_b1=$__FV_VW_P1 __fvw_b2=$__FV_VW_P2 __fvw_b3=$__FV_VW_P3 __fvw_b4=$__FV_VW_P4
-    local -a __fvw_rs=("$__fvw_1" "$__fvw_2" "$__fvw_3" "$__fvw_4")
+    local -a __fvw_rs=()
+    __fvw_rs=("$__fvw_1" "$__fvw_2" "$__fvw_3" "$__fvw_4")
     # (rows with wide cells: the edge test before the painter writes; the
     # views in front go over the bands it makes)
     if (( ${#__FV_VW_WROW[@]} )); then fv.views._bands; fi
@@ -2372,7 +2380,8 @@ fv.views._drawPartX() {
     local __fvw_bg __fvw_b1 __fvw_b2 __fvw_b3 __fvw_b4
     local __fvw_sv=$FV_DRAW_VIEW __fvw_sx=$FV_DRAW_X __fvw_sy=$FV_DRAW_Y __fvw_sp=$FV_DRAW_PAL
     local __fvw_c1=$FV_CLIP_X1 __fvw_c2=$FV_CLIP_Y1 __fvw_c3=$FV_CLIP_X2 __fvw_c4=$FV_CLIP_Y2
-    local -a __fvw_rs=("$__fvw_1" "$__fvw_2" "$__fvw_3" "$__fvw_4")
+    local -a __fvw_rs=()
+    __fvw_rs=("$__fvw_1" "$__fvw_2" "$__fvw_3" "$__fvw_4")
     if (( ${#__FV_VW_INDRAW[@]} )); then fv.views._nestCut "$1"; fi
     if (( ! ${#__fvw_rs[@]} )); then return 0; fi
     # (rows with wide cells: the edge test before the painter writes, its
@@ -2771,7 +2780,8 @@ fv.views._groupDraw() {
 # together (each takes its clip out of what is left; FV's own writes are
 # clipped by the views in front the same way, so nothing visible changes)
 fv.views._ucover() {
-    local -a __fvw_ur=("$1" "$2" "$3" "$4") __fvw_un
+    local -a __fvw_ur=() __fvw_un
+    __fvw_ur=("$1" "$2" "$3" "$4")
     local __fvw_j __fvw_q __fvw_e1 __fvw_e2 __fvw_e3 __fvw_e4 __fvw_x __fvw_a1 __fvw_a2 __fvw_a3 __fvw_a4 __fvw_tb __fvw_bb
     for (( __fvw_j = __fvw_i + 1; __fvw_j < __fvw_n; __fvw_j++ )); do
         __fvw_q=${__fvw_l[__fvw_j]}
@@ -3091,7 +3101,8 @@ fv.views._frameBorder() {
 fv.views._frameRing() {
     local __fvw_bg __fvw_b1 __fvw_b2 __fvw_b3 __fvw_b4 __fvw_j __fvw_1 __fvw_2 __fvw_3 __fvw_4 __fvw_c=0
     # the ring as pieces (X1 Y1 X2 Y2) with a tag: t top, b bottom, s side
-    local -a __fvw_rs=() __fvw_tg=() __fvw_q=(
+    local -a __fvw_rs=() __fvw_tg=() __fvw_q=()
+    __fvw_q=(
         "$__fvw_x" "$__fvw_y" "$(( __fvw_x + __fvw_w ))" "$(( __fvw_y + 1 ))"
         "$__fvw_x" "$(( __fvw_y + __fvw_h - 1 ))" "$(( __fvw_x + __fvw_w ))" "$(( __fvw_y + __fvw_h ))")
     local -a __fvw_qt=(t b)
@@ -3661,7 +3672,8 @@ fv.views._hkDirty() {
 # caller's phase rule). RESULT kept
 fv.views._hk() {
     if [ "$FV_EV_WHAT" != evKeyDown ] || [[ -z ${1-} ]]; then return 1; fi
-    local -a __fvw_ha=("$1")
+    local -a __fvw_ha=()
+    __fvw_ha=("$1")
     if [ "${2-}" = 1 ]; then __fvw_ha+=(plain); fi
     if [[ -n $__FV_VW_HKP ]] && [[ -z ${3-} || -n ${__FV_VW_HKR[$3]-} || $__FV_VW_HKP == typed ]]; then __fvw_ha+=("$__FV_VW_HKP"); fi
     if [[ $1$FV_EV_CHAR == *[![:ascii:]]* && ${#__FV_VS_P}${#__FV_VS_B} != 11 ]]; then
@@ -3921,7 +3933,8 @@ fv.views._groupSetState() {
 # each subview TFrame whose bit changed (fv.views._frameBorder)
 fv.views._groupActive() {
     local -n __fvw_sl=${1}_views
-    local -a __fvw_ks=("${__fvw_sl[@]}") __fvw_fs=()
+    local -a __fvw_ks=() __fvw_fs=()
+    __fvw_ks=("${__fvw_sl[@]}")
     local __fvw_i __fvw_k __fvw_b
     __FV_VW_LSU=$(( __FV_VW_LSU + 1 ))
     for (( __fvw_i = ${#__fvw_ks[@]} - 1; __fvw_i >= 0; __fvw_i-- )); do
@@ -4385,7 +4398,8 @@ fv.views.execView() {
     local -n __fvw_gd=${1}_data __fvw_pd=${2}_data
     local __fvw_so=${__fvw_pd[Options]:-0} __fvw_sw=${__fvw_pd[Owner]-} __fvw_st=$__FV_VW_TOPVIEW
     local __fvw_sc=${__fvw_gd[Current]-} __fvw_ph=${__fvw_gd[Phase]-} __fvw_r=cmCancel __fvw_sk
-    local -a __fvw_es __fvw_cs=("${!__FV_VW_CMDOFF[@]}")
+    local -a __fvw_es __fvw_cs=()
+    __fvw_cs=("${!__FV_VW_CMDOFF[@]}")
     fv.views._evSave
     __FV_VW_TOPVIEW=$2
     __fvw_pd[Options]=$(( __fvw_so & ~FV_OF_SELECTABLE ))
@@ -4486,7 +4500,8 @@ fv.views._groupValid() {
             if (( ${__fvw_vk[Options]:-0} & FV_OF_VALIDATE )); then fv.views._virt "$__fvw_k" Valid "$2" || return 1; fi
         fi
     else
-        local -a __fvw_ks=("${__fvw_vl[@]}")
+        local -a __fvw_ks=()
+        __fvw_ks=("${__fvw_vl[@]}")
         for (( __fvw_i = ${#__fvw_ks[@]} - 1; __fvw_i >= 0; __fvw_i-- )); do
             __fvw_k=${__fvw_ks[__fvw_i]}
             if [[ -z ${__FV_VW_LIVE[$__fvw_k]-} ]]; then continue; fi

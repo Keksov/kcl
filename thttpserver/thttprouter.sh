@@ -220,7 +220,8 @@ ths._routeFind() {
     fi
     # No pattern matched: the default route of the method (HEAD: of HEAD,
     # then GET), then of ALL.
-    local -a __ths_order=("$__ths_m" ALL)
+    local -a __ths_order=()
+    __ths_order=("$__ths_m" ALL)
     if [[ "$__ths_m" == HEAD ]]; then
         __ths_order=(HEAD GET ALL)
     fi

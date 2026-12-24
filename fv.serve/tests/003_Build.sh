@@ -386,6 +386,8 @@ for v in set close show hide focus getall; do a 'error⇥@⇥unknown-id⇥nope' 
 a 'error⇥@⇥unknown-id⇥nope' enable nope 1
 a 'error⇥@⇥unknown-id⇥nope' items nope set a
 a 'error⇥@⇥unknown-id⇥nope' title nope x
+# (an id with a CR inside is no id: bash 5.3 on Windows once made a window W3 of it)
+a $'error⇥@⇥bad-id⇥W\r3' window $'W\r3' 0 0 10 5 T
 ek "ids: unknown, bad, in use (a window's id for a control too); every verb's unknown id" "${A[@]}"
 A=()
 a 'error⇥@⇥bad-kind⇥items b: button' items b set a
