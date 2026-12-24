@@ -94,6 +94,8 @@ done
 kt_test_start "at most 70 cells, plain ASCII; Alt+F1 / Alt+F2 only on the Windows runtimes"
 if [[ -z $bad && $p != *Alt+F1* && $w == *'Alt+F1, Alt+F2'* && ${#__FMFV_keys[@]} == $(( ${#posix[@]} + 1 )) ]]; then kt_test_pass ok; else kt_test_fail "$bad"; fi
 
+# (this system's list again)
+fv.fm._klist
 # the key names of the list: SEC.NAME per name (a row indented by two, its
 # names in the first 24 columns after that)
 TOK=() sec=''
