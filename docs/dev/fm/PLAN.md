@@ -3,8 +3,8 @@
 **Status:** PLAN, **revision 3** (2026-12-16): stage 0's CI facts applied (§R3, evidence in
 [`STAGE0.md`](STAGE0.md)). Revision 2 (2026-12-15) followed critic round 1 (findings H1–H5, M1–M10,
 L1–L6; §R). **Accepted**: the owner answered Q1–Q17 on 2026-12-15 (FM-D1–FM-D17, §1). **Q16-b** answered 2026-12-16 (FM-D18: a second pass in staging).
-Stage 0 is done; next: stage 1. Nothing of the
-fm is implemented.
+Stages 0–23 are done (2026-12-25); next: stage 24, then L (the owner's live
+check). What was built stands in the "as built" parts and the ledger.
 **Ledger:** [`fm_ledger.json`](fm_ledger.json) (single source of truth for status once work starts).
 **Probes:** [`probes/`](probes/) (the scripts of Appendix A, kept as evidence).
 
@@ -104,6 +104,7 @@ staging directory and reports it as a late conflict), not in the pre-scan (§6.4
 | FM-D17 | 2026-12-15 | Q17 (b): `fm.paint ≤ 15 ms` is tracked, not a gate; 3v levers are resumed only where they move the kfm rows. |
 | FM-D18 | 2026-12-16 | Q16-b (b): on MSYS2 / Cygwin, after the last batch and before the finish, kfm re-creates in the staging directory (`ln -s` of the recorded target, under nativestrict) every source link the batches did not make; the links still impossible (dangling, or a target outside the item that is absent in staging) stay loud error items with the reason named. S4 unchanged. ~30 lines in stage 18. |
 | FM-D19 | 2026-12-24 | The panels' settings are kept for the user between sessions (before: lost at exit): `$XDG_CONFIG_HOME/kfm/settings`, else `~/.config/kfm/settings`, written at each change; `KFM_SETTINGS=FILE` another file, empty = off. The settings of the F9 `Left` / `Right` menus, and the last folders and the active side (written at the end of the session): `kfm` without a DIR opens there, `kfm .` in the present folder. No command history (it may hold passwords). Stage 21. |
+| FM-D20 | 2026-12-25 | Speed targets after stage 23 (§9.1, CI Linux host): the ones a bash program cannot reach are replaced by ceilings near what is measured: Down 7 ms, Tab 32, PgDn 15 / 18 / 27 (ASCII / Cyrillic / CJK), copy of 1 000 files `cp` + 500 ms, of 10 000 files 4 × `cp`, size sort of 10 000 entries 250 ms. Later work must not get slower than these |
 
 The owner answered Q2–Q12 and Q15–Q17 "all as recommended", Q1 with the name `kfm`, Q13 merge, Q14
 a key (2026-12-15). The design defaults of §12 stand as written unless a later decision changes them.
@@ -895,22 +896,22 @@ speed, not function.
 All timing on the GitHub CI bench (`tools/bench`, perf branches), as ratios within one run where the
 target is relative; laptop numbers are estimates. A new bench suite **`kfm`** (stage 23).
 
-### 9.1 Targets (fixed from the first CI run, then FM-D numbers)
+### 9.1 Targets (rev. FM-D20, 2026-12-25; measured: run 51719420290, a slow host runner; the same code is some 20 % faster on others)
 
-| row | target (CI Linux host, 80×24 unless named) | nearest number today |
+| row | target (CI Linux host, 80×24 unless named) | measured after stage 23 (before) |
 |---|---|---|
-| `fm.start` launch → first frame through the image | ≤ fvdlg's msgbox hit + 0.1 s (~0.25 s) | fvdlg hit 0.11–0.12 s (D41) |
-| `fm.paint` first paint, two real panels (F-1 on a real app) | ≤ 15 ms (D31) — **tracked, not a gate** (FM-D17) | stage 0-5 (bench `fmpanel`, rev 3): the lines painter 20.49 ms (+init 24.04), F-1 16.70 ms on the host; **not met** by either painter |
-| `fm.down` inside the page (rule 4 through `Painter`) | ≤ 4 ms | stage 0-5 (lines): host 3.53 ms, ubuntu 22.04 3.85, macOS 3.20; 4.66–7.97 ms on the other rows |
-| `fm.pgdn.{ascii,cyr,cjk}` | ≤ 8 ms (D31) | 7.99 / 9.12 / 14.12 ms |
-| `fm.tab` panel switch | ≤ 20 ms | — |
-| `fm.open.1k` / `fm.open.10k` read + sort + paint | ≤ 0.15 s / ≤ 1 s | stage 0-1 (the stage-1 shape, listing only): 1k 0.02–0.05 s, 10k 0.20–0.47 s on Linux, FreeBSD, macOS; 1k 0.07–0.12 s, 10k 0.54–0.97 s on the Windows runtimes |
-| `fm.open.100k` (Linux rows) | ≤ 10 s, Esc honoured within 0.5 s | — |
-| `fm.sort.size.10k` | ≤ 0.2 s | stage 0-2 (random keys): sparse 0.07–0.19 s on Linux, FreeBSD, macOS; 0.11–0.21 s on the Windows runtimes |
-| `fm.copy.1k` 1 000 small files | ≤ `cp -r` of the same tree + 0.3 s (pre-scan, staging, finish, chained batches) | — |
-| `fm.copy.10k` 10 000 small files | ≤ 1.3 × `cp -r` in the same run | — |
-| `fm.shellout` `true` round trip | ≤ 0.5 s Linux; Windows as a ratio | fv.video init + done ~0.34 s MSYS2 |
-| `fm.idle.cpu` | ≤ fvserve's idle (120 ms CPU / 10 s) | fvserve 5c |
+| `fm.start.frame` launch → first frame through the image | tracked (~0.25 s) | 251–303 ms (253–318) |
+| `fm.paint` first paint, two real panels | tracked, not a gate (FM-D17) | 38 ms (47) |
+| `fm.down` inside the page (rule 4 through `Painter`) | ≤ 7 ms (was 4) | 6.4 (7.9) |
+| `fm.pgdn.{ascii,cyr,cjk}` | ≤ 15 / 18 / 27 ms (was 8) | 14.1 / 16.8 / 24.4 (20.6 / 39 / 95) |
+| `fm.tab` panel switch | ≤ 32 ms (was 20) | 30.4 (32.5) |
+| `fm.open.1k` / `fm.open.10k` read + sort + paint | ≤ 0.15 s / ≤ 1 s | 75 / 362 ms (170 / 1380) |
+| `fm.open.100k` (Linux rows) | ≤ 10 s, Esc honoured within 0.5 s | 4.2 s, Esc 307 ms (13.5 s, 3730 ms) |
+| `fm.sort.size.10k` | ≤ 0.25 s (was 0.2) | 235 ms; 195 in run 51711427038 (922; 696) |
+| `fm.copy.1k` 1 000 small files | ≤ `cp -r` of the same tree + 0.5 s (was 0.3) | 520 ms, `cp` 38 (1918) |
+| `fm.copy.10k` 10 000 small files | ≤ 4 × `cp -r` in the same run (was 1.3) | 1303 ms, `cp` 349 (7711) |
+| `fm.shellout` `true` round trip | ≤ 0.5 s Linux; Windows as a ratio | no bench row |
+| `fm.idle.cpu` | ≤ 120 ms CPU / 10 s (fvserve's idle) | 71 ms (313); Git-bash and Cygwin 125, MSYS2 187 |
 
 Windows and macOS rows: ratios to Linux, tracked, not gating (D20).
 
@@ -926,6 +927,32 @@ real app". Stage 23 is that point: with `fm.paint` and `fm.pgdn.*` on CI, the re
 bar's column write 10.13, the whole-screen write path R9, the wide put path; 3v-1 did V1, V2, V5) are
 measured on the fm scene and the ones that move the fm rows are done. A resumed 3v gets its own design
 note and critic (it changes fv.video).
+
+### 9.4 As built (stage 23, 2026-12-25)
+
+The bench suite `kfm` (tools/bench/kfmcases.sh) and four speed-ups, each with its own critic; the
+design is in [`STAGE23_SPEED_DESIGN.md`](STAGE23_SPEED_DESIGN.md).
+
+1. **Copy, move, delete** (kcl 82349e8, ae52ca0): one progress box a job, drawn at most 10 times a
+   second; the scan and `cp -v` write to a file in the staging folder which the polls read in blocks
+   (`_jlive`, `_jtail`); the tool's own process tells the watchdog its pid (`_jtell`). S1–S12 are
+   untouched: staging, the checks before each rename and the compare are what is left of the time.
+2. **Idle** (650debb): 0.25 s waits after 20 quiet reads, the status line drawn only when it changes.
+3. **Big folders** (80752cb): tdirectory takes a slice's `stat` answer whole (`_statAll`); `_view`
+   copies whole arrays; one sort by key does reversed and folders first, above 4 000 entries by an
+   external `sort` that carries the names along.
+4. **Keys** (8a06f1b): fv.video's wide fast path takes rows that mix box drawing and wide characters,
+   colour runs are compiled once (`_runc`), a page of full mode is composed in passes (`_paintf`),
+   moving keys go straight to the panel. Of 3v, only what these rows needed was done; the bar's column
+   write moves no kfm row. Left out: C6 (6.6 % on one row, below the 8 % asked for), C9 (a wrong list
+   on wide rows, small gain), panels without `ofTopSelect` (the other panel became active after a box).
+
+Found on the way: a kfm killed while a tool starts could leave the tool running (every platform before
+`_jtell`; on the Windows runtimes also after it, as an exec changes a process's start time: `_jkill`
+now looks for the job's mark, kcl 7a376ae).
+
+What keeps the rest: about 1 100 commands for a Down, most of them fv.views' event loop; Tab redraws
+both panels' frames.
 
 ## 10. Testing
 

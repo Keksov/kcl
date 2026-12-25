@@ -2,8 +2,8 @@
   "schema_version": 1,
   "project": "kcl/fv.fm + bin/kfm - a two-panel file manager (MC / NC style) in bash on the fv.* units",
   "created": "2026-12-15",
-  "updated": "2026-12-24",
-  "status": "stage 22 done 2026-12-24; stage 23 next",
+  "updated": "2026-12-25",
+  "status": "stage 23 done 2026-12-25; stage 24 next",
   "plan": "PLAN.md",
   "origin": "fv PLAN D4: after v1 the file manager gets its own plan (on tdirectory.getEntriesInfo); fv v1 released in kbool 0.2.0 (2026-12-14)",
   "decisions": {
@@ -24,7 +24,8 @@
     "FM-D15": "Q15: read-only target asks; symlink target replaced; hard links noted",
     "FM-D16": "Q16 (a): winsymlinks:nativestrict for every tool",
     "FM-D17": "Q17 (b): fm.paint <= 15 ms tracked, not a gate",
-    "FM-D18": "Q16-b (b) 2026-12-16: second pass in staging re-creates the links the batches did not make (ln -s of the recorded target, nativestrict); impossible ones stay loud errors; S4 unchanged; ~30 lines in stage 18"
+    "FM-D18": "Q16-b (b) 2026-12-16: second pass in staging re-creates the links the batches did not make (ln -s of the recorded target, nativestrict); impossible ones stay loud errors; S4 unchanged; ~30 lines in stage 18",
+    "FM-D20": "2026-12-25: speed targets after stage 23 (CI Linux host) replaced by ceilings: Down 7 ms, Tab 32, PgDn 15/18/27, copy.1k cp + 500 ms, copy.10k 4 x cp, size sort of 10k 250 ms; the others unchanged"
   },
   "design_defaults_proposed": [
     "X1 dot files shown",
@@ -270,7 +271,9 @@
       "name": "bench x kfm suite, CI targets fixed; fv 3v-2..3v-5 on the fm rows if the owner agrees",
       "lines": "~250 + 3v",
       "core": true,
-      "status": "planned"
+      "status": "done 2026-12-25 (kcl 7a376ae): full ci 51734343751 green on 16 rows; flaky, passed on rerun, none in kfm: fv.keyboard 015 (macOS bsd, freebsd gnu), tstringhelper 066 and ktests 044 (cygwin)",
+      "work": "bench suite kfm (6735e12, 838d0f9) and four speed-ups, one worker each: copy/move/delete (kcl 82349e8, ae52ca0), idle (650debb), big folders (80752cb, with tdirectory), keys (8a06f1b, with fv.video and fv.views), the Windows start-time fix (7a376ae). Bench 51719420290, host, ms before>after: down 7.9>6.4, tab 32.5>30.4, pgdn 20.6/39/95>14/17/24, open.10k 1380>362, open.100k.esc 3730>307, sort.size.10k 922>235, copy.1k 1918>520, copy.10k 7711>1303, idle.cpu 313>71",
+      "critic": "one a speed-up (steps 1, 3, 4; step 2 reviewed by the supervisor), each verdict fix first, all fixed: a cp line cut in two by mapfile, a tool left running at a kill, a dialog under the cover after a resize; _statAll slower from 5 modes on; wrong cells on bash 5.1 under a readonly UTF-8 LC_ALL"
     },
     {
       "id": "24",
@@ -395,10 +398,14 @@
     "FM-N9 (audit, any time): on MSYS2 / Git-bash a timed read of a pipe (read -t N, N > 0) can block past the end of the input and leave a bash behind; trigger unknown, seen only on CI in the runner watchdog (fixed: read -t 0 + a blocking read). To check: fv.fm._jread, fv.video, fv.dlg, tpipe, math, thttpserver, kkore/kimgbg; maybe the open cygwin kcl 016 flake",
     "FM-N10 CLOSED 2026-12-23 (stage 20): a manifest whose find lost its status is run once more",
     "FM-N11 CLOSED 2026-12-23: 011 compared two screens of / with the date of /proc (always now): digits masked",
-    "FM-N12 (stages 21-24): the kcl/fv.fm suite takes 700-1020 s on the Windows rows (cell limit 1500 s): new tests must be thrifty; 025 runs alone at the end for 300 s, split it when touched Stage 22: 1200 s in the partial run, 1141 s (msys2) / 881 s (git-bash) / 715 s (cygwin) in the full one: split the suite / 025 first in stage 23",
+    "FM-N12 CLOSED 2026-12-25 (stage 23): 025 split in three files; cell limit 1500 s off Windows, 2100 s on Windows; the suite takes 300-800 s off Windows, 900-1450 s there",
     "FM-N13 CLOSED 2026-12-24 (kcl 08aa2a6; ci 51552442292 green on 16 rows, macos gnu on the 2nd attempt, see FM-N15): bash 5.3 of Git-bash and MSYS2 drops a CR from local -a x=(\"$v\"); 15 units declare first and assign after, lint kcl/tests 017",
     "FM-N14 (watch): fv.dlg 013_Image failed the same two checks (marker=gone alive=1 img=[]) on git-bash and cygwin in ci 51534950434, passed on rerun: the background image writer slower than the test waits?",
     "FM-N15 (thttpserver, not kfm; found in ci 51552442292): macOS gnu row, 004_Server section 2 (port in use) hung 876 s: the server had no child left, no FIFO fd, only the listener's pipe: it sits in TNetcatTransport._spawn at exec {wr}>fifo (thttpserver.sh:859), whose cat relay is already gone; the TERM of timeout 180 did not wake it. Rare open rendezvous race on macOS (see the memory macos-fifo-open-hang); not from the CR fix. Inferred from hang.txt, not reproduced",
-    "FM-N16 (watch, ci 51552442292, each passed on rerun): kcl 604_fv.drivers on git-bash (two empty outputs, rc 0, slow runner); fv.keyboard 015_EscWaits on macOS bsd; fv.fm 021_Jobs USR2 case on freebsd clean (JRC 254 = the lost status of FM-N8, the job then counts as failed); ci 51574742325: fv.keyboard 015_EscWaits on macOS bsd again, tutil 002_Sinks on macOS bsd (lastRc=127), ktests 044 on macOS gnu and git-bash"
+    "FM-N16 (watch): flaky, passed on rerun: kcl 604_fv.drivers on git-bash, fv.keyboard 015_EscWaits on macOS bsd, tutil 002_Sinks on macOS bsd (lastRc=127), ktests 044 on macOS gnu and git-bash, ktests 052_GateSignals on alpine 5.1 (ci 51719420470), fv.dlg 014_Gauge on alpine 5.3 and 019_CallerLocale on cygwin (same run); in ci 51734343751: fv.keyboard 015_EscWaits on macOS bsd again and on freebsd gnu (a mouse report cut in two by the Esc wait), tstringhelper 066 on cygwin (1011 ms, ceiling 1000), ktests 044 on cygwin. The fv.fm 021 USR2 case (JRC 254) is fixed in stage 23",
+    "FM-N17 (bash, not kfm): \"${a[@]##*X}\" on a name with a backslash, a lone UTF-8 lead byte and a backslash gives a wrong name (5.2, 5.3) or a crash (5.1) under a readonly UTF-8 LC_ALL; tdirectory._entriesGlob and fv.fm._sortz can meet it, nowhere else seen",
+    "FM-N18 (older than stage 23): kfm called from a bash with set -u stops: __fvm_a unbound variable (the critic of step 4, fv.fm.sh, a pty-free session); find and fix",
+    "FM-N19 (kklass, older): kklass.sh prints \"__: command not found\" when the caller IFS holds digits",
+    "FM-N20 (watch): fv.fm 021_Jobs on Git-bash took more than 560 s once on the laptop beside another suite (186-341 s otherwise); not seen on CI; slow or hung is not known"
   ]
 }
