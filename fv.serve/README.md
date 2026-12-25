@@ -546,17 +546,17 @@ How a session ends besides `quit` and stdin's end (P5_DESIGN.md P5-11,
 * **Ctrl+C** (owner decision D43 Q5 (c)): an interrupt by default, as in
   every fv program (the server restores and exits 130; the client gets
   SIGINT too when it is in the terminal's foreground group).
-  `--fv-ctrl-c key` makes it a key: the terminal's signal keys are off
-  (`stty -isig`, back at the restore), Ctrl+C comes as
-  `key⇥WIN⇥VIEW⇥kbCtrlC⇥\-`, and the client decides. The Cygwin-family ptys
-  (MSYS2, Cygwin: probed) send SIGINT for a typed Ctrl+C whatever the
-  terminal settings, so in this mode the server also turns a SIGINT into
-  that key (a `kill -INT` from elsewhere too). A typed Ctrl+C is a SIGINT
-  on Linux, FreeBSD and macOS too, most of the time: bash's `read -n` of
-  the terminal turns ISIG on while it waits (lib/sh/shtty.c,
-  tt_setonechar), and the server's key reads wait so. The tty sends that
-  SIGINT to its whole foreground process group: the server makes it the
-  key, but a client in the same group gets it as well — a Python client a
+  `--fv-ctrl-c key` makes it a key: the terminal's signal keys are turned
+  off (`stty -isig`, back at the restore), Ctrl+C comes as
+  `key⇥WIN⇥VIEW⇥kbCtrlC⇥\-`, and the client decides. A typed Ctrl+C is
+  still a SIGINT most of the time, on Linux, FreeBSD and macOS and on the
+  Cygwin-family ptys (MSYS2, Cygwin) alike: bash's `read -n` of the
+  terminal turns ISIG on while it waits (lib/sh/shtty.c, tt_setonechar),
+  the server's key reads wait so, and the interrupt character stays
+  defined. In this mode the server therefore also turns a SIGINT into that
+  key (a `kill -INT` from elsewhere too). The tty sends that SIGINT to its
+  whole foreground process group: the server makes it the key, but a client
+  in the same group gets it as well — a Python client a
   `KeyboardInterrupt`, a bash caller without an INT trap dies, a process
   substitution's children on bash 5.1 / 5.2 die. In key mode the client
   catches SIGINT while the session runs — catches, never ignores: an

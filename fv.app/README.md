@@ -8,7 +8,7 @@ Layer L2 of the `fv.*` text UI ([plan](../docs/dev/fv/PLAN.md), design
 (`TStatusLine`): the application object, its event source (FV
 `TProgram.GetEvent`: the put event, the terminal, a resize handled at once,
 `Idle`), `Run`, the desktop with `Tile` / `Cascade` / `cmNext` / `cmPrev`,
-the app palette, FV's `DosShell` and the main-screen view (kfm stage 10).
+the app palette, FV's `DosShell` and the main-screen view.
 
 The unit loads `kklass_pascal`, `fv.views`, `fv.menus` and
 [`fv.drivers`](../fv.drivers/README.md).
@@ -250,7 +250,7 @@ put back after it). Ctrl+C (`intr` stays on) is the emergency exit: the
 terminal restored, status 130, `Done` not run. The orderly exit is `cmQuit`
 (Alt+X).
 
-## DosShell and the main-screen view (kfm stage 10)
+## DosShell and the main-screen view
 
 Design: [fm PLAN §7.2](../docs/dev/fm/PLAN.md); the pty facts behind it:
 [fm STAGE0](../docs/dev/fm/STAGE0.md) 0-4 / 0-6.
@@ -484,7 +484,7 @@ window 29 / 50.
   are not in v1 (D10); ErrorAttr gets its own symbol; a non-ASCII background
   pattern is `#` in ASCII mode; `ExecuteDialog`, `InsertWindow`,
   `ValidView`, `CanMoveFocus`, `SetScreenMode` are not in P2;
-  **`DosShell`** (kfm stage 10) takes an optional command (`bash -c`) and a
+  **`DosShell`** takes an optional command (`bash -c`) and a
   folder, keeps the child's status, has
   FV's `WriteShellMsg` text fixed (not a virtual) and repaints with a
   resize (a `cmResizeApp` through HandleEvent) when the size changed, gives
@@ -526,7 +526,7 @@ on it fails one test.
 | 015_Demo | `examples/demo.sh --headless`: the built-in script (rc 0, no stderr, frames in `--out`, the final screen), `--keys` (tile), a key file without Alt+X, `--size`, `FV_APP_HEADLESS=1`, the refusals (rc 2). The live mode is never run here |
 | 016_MenuBar | P3 3f, the bar on request (10.10): no bar by default (FV_MENUBAR '', the desktop on row 0, only the desktop and the status line); `fv.menus.menuBar` after Init (the bar on row 0 in front, the desktop from row 1, drawn at once, == a full repaint); a resize keeps the layout (100 × 30, 60 × 20); menuBar again replaces the bar; a malformed list changes nothing; no items removes the bar (row 0 back to the desktop); no application: rc 2; an InitMenuBar override that makes a `TMenuBar` (FV's way) and one that calls menuBar: FV's order (desktop, status line, bar in front); Done destroys the bar |
 
-| 017_DosShell | kfm stage 10 headless: dosShell's status (`FV_APP_SHELL_RC`), stdout, `-C DIR` (PWD kept), `--`, `-C` without CDPATH and with a folder named `-`, the shell (`$SHELL`, else `$BASH`) after "Type EXIT to return...", `RESULT` kept, `app.DosShell` and `cmDosShell`; the refusals (rc 2, nothing run); INT put back exactly (none, a handler, ignored; QUIT untouched) and a SIGINT from the child while it runs (this shell lives, the caller's handler does not run, the child 130); a SIGQUIT does not end this shell; in a subshell a parent's inherited INT text stays inactive; the bytes after the child are a full repaint (a fresh VT == the buffer), a size changed meanwhile → `cmResizeApp` through HandleEvent (counted; the event variables kept); showMainScreen (`ESC[?1049l` + mouse off + cursor shown, only a key ends it and is taken, mouse events dropped, a pending event and a paste kept, `ESC[?1049h`, mouse on only when the events were on, a full repaint with the cursor, a resize meanwhile through HandleEvent, the end of input, rc 1 without an output fd or on a noalt TUI); `PATH=''`; the caller's shell state |
+| 017_DosShell | headless: dosShell's status (`FV_APP_SHELL_RC`), stdout, `-C DIR` (PWD kept), `--`, `-C` without CDPATH and with a folder named `-`, the shell (`$SHELL`, else `$BASH`) after "Type EXIT to return...", `RESULT` kept, `app.DosShell` and `cmDosShell`; the refusals (rc 2, nothing run); INT put back exactly (none, a handler, ignored; QUIT untouched) and a SIGINT from the child while it runs (this shell lives, the caller's handler does not run, the child 130); a SIGQUIT does not end this shell; in a subshell a parent's inherited INT text stays inactive; the bytes after the child are a full repaint (a fresh VT == the buffer), a size changed meanwhile → `cmResizeApp` through HandleEvent (counted; the event variables kept); showMainScreen (`ESC[?1049l` + mouse off + cursor shown, only a key ends it and is taken, mouse events dropped, a pending event and a paste kept, `ESC[?1049h`, mouse on only when the events were on, a full repaint with the cursor, a resize meanwhile through HandleEvent, the end of input, rc 1 without an output fd or on a noalt TUI); `PATH=''`; the caller's shell state |
 | 018_DosShellPty | `script(1)` (SKIP: ENV on Git-bash; BSD script on macOS / FreeBSD, stty compared without `pendin` on macOS): an application whose keys run dosShell / showMainScreen: a child that leaves `-echo` changes nothing after it; the child in DIR with its status, `RESULT` kept, the stty it reads == before the first initVideo, raw after the re-init == the first raw, its stderr (a file here) is the terminal; Ctrl+C typed into the pty → the foreground child 130, the application lives, the caller's INT handler not run; `$SHELL` + the message on the terminal; a child that resizes the pty → the application resized; Ctrl+O's view takes the key; the alternate screen 7 × on / off and the mouse on 7 ×, the caller's traps as before, the terminal restored; `FV_VIDEO_CTRLC=key`: a SIGINT around doneVideo / the re-init and to every stty then (the process group) changes nothing, the child's `intr` ^C, `<undef>` again after, a typed 0x03 is kbCtrlC; a failing re-init: rc 1, one Error line, Run ends, restored; a noalt TUI |
 
 Run on Git-bash 5.3.15 (008 SKIP), MSYS2 5.3.9, Cygwin 5.2.21 (2026-11-17);

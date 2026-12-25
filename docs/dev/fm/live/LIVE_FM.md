@@ -1,0 +1,300 @@
+# Owner live check: kfm (bin/kfm, the two-panel file manager)
+
+Checks that need a real terminal window. Parts 1 to 7 take 10-15 minutes each and are independent
+(each starts with the "session block" below). Write the result of each numbered step as **OK** or what
+was seen (a screenshot helps for anything odd), and send the list back.
+
+## The session block
+
+Paste this first in **every** new Bash window used here (Git-bash, MSYS2 or Cygwin):
+
+```
+cd "$(cygpath -u 'C:\projects\kkbot\kbool')"
+T="$(cygpath -u "${LOCALAPPDATA:?}")/Temp/kfmlive"
+export KFM_JAIL="$T" KFM_SETTINGS="$T/settings"
+git log -1 --oneline
+```
+
+* `KFM_JAIL` keeps every change kfm makes (F5 to F8) inside the test folder.
+* It does **not** limit the command line or the editor. Type only the commands written here.
+* `KFM_SETTINGS` keeps your own kfm settings (`~/.config/kfm`) untouched.
+* The last line prints the version under test. Copy it into your answer (if `git` is not found, skip it).
+
+## The windows
+
+How to open each one is in `tools/termcheck/README.md`, "Open the terminal, then go to the folder".
+
+* **WT**: Windows Terminal, *Git Bash* profile.
+* **conhost**: Win+R, `conhost.exe C:\bin\Git\bin\bash.exe`.
+* **mintty**: Start menu, *Git Bash*.
+* **MSYS2**: Win+R, `C:\bin\msys64\msys2.exe`.
+* **Cygwin**: Win+R, `C:\bin\cygwin64\bin\mintty.exe -`.
+* **VS Code**: menu Terminal > New Terminal, Git Bash.
+
+## If something goes wrong
+
+* kfm does not react: wait 10 seconds, press `Esc`, then `F10`. If it still hangs, close **that
+  terminal window** (or tab) with its X. Only that window holds the test.
+* The prompt comes back but typing is invisible or the screen is garbled: type `reset` and press Enter.
+* A screen says **The window is too small**: make the window larger.
+* Note what was on the screen and what was pressed. A hang is a result too.
+
+---
+
+## Part 0 — Preparation (once, in WT)
+
+Paste the session block, then this. It makes the test folder again from nothing, so it can be repeated
+at any time.
+
+```
+rm -rf "${T:?}"
+mkdir -p "$T/left/many" "$T/left/slow/a" "$T/right"
+printf 'hello\n' > "$T/left/two words.txt"
+: > "$T/left/файл кириллица.txt"
+: > "$T/left/中文文件.txt"
+: > "$T/left/rocket 🚀.txt"
+: > "$T/left/.dotfile"
+(cd "$T/left/many" && touch file{001..300}.txt)
+(cd "$T/left/slow/a" && touch f{00001..05000}.txt)
+for d in b c d; do cp -R "$T/left/slow/a" "$T/left/slow/$d"; done
+head -c 200M /dev/zero > "$T/left/big.bin"
+ls "$T/left"
+```
+
+0.1. It ends with a list: `big.bin`, `many`, `rocket 🚀.txt`, `slow`, `two words.txt`, and the Cyrillic
+and Chinese names. **No error lines?** (The `slow` folder holds 20000 small files. Making it can take
+a minute.)
+
+**At the very end of all checks**, remove the folder:
+
+```
+unset KFM_JAIL KFM_SETTINGS
+rm -rf "${T:?}"
+```
+
+---
+
+## Part 1 — Windows Terminal with Git-bash
+
+Open WT, Git Bash tab, paste the session block.
+
+### Start and move
+
+1.1. Type `bin/kfm "$T/left" "$T/right"`, Enter. **Two panels** with columns Name, Size, Modify time,
+a command line under them and a bar `1Help … 10Quit` at the bottom? The left one lists the test files.
+1.2. Press `Down`, `Up`, `End`, `Home`. **Does the bar move** each time without leftovers?
+1.3. Press `Down` until `many` is highlighted, `Enter`. Then `PgDn`, `PgUp`, `End`. **Do you see**
+`file001.txt … file300.txt` scrolling? Press `Backspace`: **back in `left`, with `many` highlighted?**
+1.4. Press `Tab`, then `Tab` again. **Does the double frame move** to the right panel and back?
+1.5. Press `F1`. **A list titled Keys?** Press `PgDn`, then `Esc`: **the panels as before?**
+1.6. Press `F9`. **A menu line Left File Command Help Right?** Press `Right`, `Enter`, `Down`, `Down`.
+**Does a menu open and the highlight move?** Press `Esc` until the menu line is gone.
+1.7. Press `F9`, `Enter`, `v` (Left > Drive...). **A box Left drive with `C:` and others?** Press `Esc`.
+
+### Marks, search, command line
+
+1.8. Press `Down` until `big.bin` is highlighted, then `Ins` twice. **Are two rows coloured as marked**, and does the line
+under the panel say `… bytes in 2 files`?
+1.9. Press `*` twice. **Do the marks of the files invert and come back?**
+1.10. Press `+`. **A box Select group with `Mask: *`?** Press `Esc`. Press `-`: **a box Unselect
+group?** Press `Esc`.
+1.11. Press `Ctrl+S`, type `tw`. **The line under the panel says `Search: tw`** and the highlight is on
+`two words.txt`? Press `Esc`.
+1.12. Type `ls` and press `Enter`. **Does the screen return to the panels at once**, with
+`Exit status 0` under the left panel?
+1.13. Press `Ctrl+O`. **The output of `ls`** (the test file names)? Press any key: **panels back?**
+
+### View and edit
+
+1.14. Put the highlight on `two words.txt`, press `F3`. **`hello` in the pager?** Press `q`:
+panels back?
+1.15. Press `F4`. **An editor with `hello`?** (It is vim unless `$EDITOR` is set.) Leave it: `Esc`,
+then type `:q!` and Enter. **Panels back?**
+
+### Copy, move, folder, delete
+
+1.16. With `two words.txt` highlighted press `F5`. **A box `Copy two words.txt to:`** with the right
+panel's folder? Press `Enter`. **Does the file appear in the right panel?**
+1.17. Press `F5`, `Enter` again. **A question that 1 file exists in the target**, with `Overwrite all`,
+`Skip all`, `Overwrite older`, `Ask for each`, `Cancel`? Press `s` (Skip all).
+**Does the box close, with nothing else on the screen?**
+1.18. Press `F5`, type `/c/Windows` (the first key replaces the text), `Enter`.
+**Is it refused**, saying the target folder is outside the jail (`KFM_JAIL`)? Press `Enter` to close.
+1.19. Press `F7`, type `newdir`, `Enter`. **A folder `newdir` in the left panel?**
+1.20. With `newdir` highlighted press `Shift+F6`. **`Rename newdir to:`?** Type `renamed`, `Enter`:
+**the folder is now `renamed`?**
+1.21. Press `F6`. **`Move renamed to:`** with the right folder? `Enter`: **`renamed` left the left
+panel and is in the right one?**
+1.22. Highlight `many`, press `F5`, `Enter`. Then `Tab`, highlight `many` on the right, press `F8`.
+**A question `Delete many?`** with `No` as the default? Press `y`. **A second question that the folder
+is not empty?** Press `y`. **Is `many` gone from the right panel** (and still in the left one)?
+
+### A cancel
+
+1.23. Press `Tab` to the left panel, highlight `slow`, press `F5`, `Enter`, and **at once** `Esc`.
+**A progress box, then a list with `slow — not copied (cancelled)`?** Press `Enter` (Close).
+**The right panel has no `slow`, not even a part of it?** (If the copy ended before `Esc`, say so.)
+
+### Leaving
+
+1.24. Press `F10`. **The prompt comes back and the screen of before kfm is there?** Type `echo $?`:
+**0?** **Do typed letters show, is the cursor visible, does the mouse wheel scroll the terminal as
+usual** (no strange characters)?
+1.25. Start again with `bin/kfm "$T/left" "$T/right"` and press `Alt+X`. **Same result?**
+
+---
+
+## Part 2 — A real resize (WT, Git Bash tab)
+
+Session block, then `bin/kfm "$T/left" "$T/right"`. To resize, drag a corner of the window.
+
+2.1. In the panels: drag smaller, then larger, slowly and then fast. **Do the panels, the command line
+and the bottom bar follow**, with no broken lines and no old text left over?
+2.2. Press `F1`, resize, then `Esc`. **Does the box stay centred and whole**, and the screen clean after?
+2.3. Press `F9`, `Enter` (a menu open), resize. **Does the menu close** without doing anything, and the
+panels redraw cleanly?
+2.4. Highlight `two words.txt`, press `F5`, `Enter`. If no question about an existing file appears,
+press `F5`, `Enter` once more. With that question on the screen, resize. **Is it still centred and
+usable?** Press `Esc`.
+2.5. Highlight `slow`, press `F5`, `Enter`, and resize while the progress box is up. **Does the box move
+with the window**, and does the copy end? (If it ends too fast to resize, say so.) Close any list with
+`Enter`. Then go to the right panel (`Tab`), highlight `slow`, press `F8`, `y`, `y`, and `Tab` back.
+2.6. Make the window smaller than 40 columns by 12 rows. **A text `The window is too small` with the
+size now and `needs 40x12`?** Press some letters and `Enter`: **nothing happens?** Make it large again:
+**the panels are back as they were?**
+2.7. Press `F1`, shrink below 40 x 12, then enlarge. **Is the Keys box still there?** `Esc`.
+2.8. Zoom the font with `Ctrl` + mouse wheel, in and out, several steps, in the panels and with the
+`F1` box open. **Does the screen redraw cleanly at every step?** `Ctrl+0` sets the font back.
+2.9. Below 40 x 12 with no box open, press `F10`. **kfm quits and the terminal is normal?**
+2.10. Repeat 2.1, 2.3 and 2.6 in **conhost** and in **mintty** (paste the session block and start kfm
+there). **Any difference?**
+
+---
+
+## Part 3 — Ctrl+C (WT, conhost, mintty)
+
+Do all steps in each of the three windows. The important question: **does kfm quit** when `Ctrl+C` is
+typed? It should not. If it does, the prompt comes back: type `echo $?` and write the number (130
+means the terminal sent an interrupt), then start kfm again.
+
+Session block, then `bin/kfm "$T/left" "$T/right"`.
+
+3.1. In the panels type `abc` (it appears on the command line), press `Ctrl+C`. **Is the line emptied**
+and kfm still there?
+3.2. Press `Ctrl+C` again on the empty line. **Nothing happens?**
+3.3. Press `F1`, then `Ctrl+C`. **The box closes?** Press `F9`, `Ctrl+C`: **the menu closes?**
+3.4. Press `F8` on `two words.txt`, then `Ctrl+C`. **The question closes, nothing is deleted, kfm is still
+there?** The same with `F5` and with `F7` after typing a few letters.
+3.5. Highlight `slow`, press `F5`, `Enter`, then `Ctrl+C` at once. **Is the copy cancelled** (a list with
+`not copied (cancelled)`), kfm still there? Press `Enter` to close the list.
+3.6. Type `sleep 30`, `Enter`, wait 2 seconds, press `Ctrl+C`. **Back in the panels at once**, with
+`Exit status 130` under a panel, kfm still running?
+3.7. `F10`. **The terminal is normal** (typing shows, `Ctrl+C` at the prompt gives a new prompt line)?
+
+---
+
+## Part 4 — Keys that have not been tried in a terminal yet
+
+For each key and terminal write **OK**, or what happened (nothing, a terminal menu, full screen, ...).
+Every key that does not arrive still has a menu item, given in the table. To check the bytes a terminal
+sends instead of what kfm does: `bash tools/termcheck/termcheck.sh --only kfm`.
+
+Session block, then `bin/kfm "$T/left" "$T/right"` in each terminal. Press `Ctrl+C` to empty the
+command line between keys that write into it.
+
+Preparation for the history keys: type `echo one`, `Enter`, `echo two`, `Enter`.
+
+| Key | What must be seen | The same from the F9 menu |
+|---|---|---|
+| `Ctrl+S` | `Search:` under the panel (`Esc` ends) | Command > Quick search |
+| `Ctrl+O` | the main screen, any key returns | Command > Main screen |
+| `Ctrl+U` | the two panels change places (press again) | Command > Swap panels |
+| `Ctrl+R` | a file made outside kfm appears (see below) | Left or Right > Read again |
+| `Ctrl+X`, then `p` | the highlighted name on the command line | Command > Insert name |
+| `Ctrl+X`, then `t` | the marked names (mark two with `Ins` first) | Command > Insert marked names |
+| `Alt+.` | `.dotfile` disappears; again: it is back | Left or Right > Show dot files |
+| `Alt+Enter` | the highlighted name on the command line | Command > Insert name |
+| `Alt+P`, `Alt+N` | `echo two`, then `echo one`; `Alt+N` goes forward | Command > Command history |
+| `Shift+F4` | a box `New file` (`Esc`) | File > New file |
+| `Shift+F6` | a box `Rename … to:` (`Esc`) | File > Rename |
+| `Ctrl+PgDn` on `many` | inside `many` | none (`Enter` does it) |
+| `Ctrl+PgUp` | one folder up | none (`Backspace` on an empty line) |
+| `+` | a box `Select group` (`Esc`) | File > Select group |
+| `-` | a box `Unselect group` (`Esc`) | File > Unselect group |
+| `*` | the marks of the files invert | File > Invert selection |
+
+For `Ctrl+R`: in Explorer open `%LOCALAPPDATA%\Temp\kfmlive\left`, make a new text file there, then
+press `Ctrl+R` in kfm. (A name that uses an emoji may be written as `$'...\360...'` on the command line.
+That is right.)
+
+Results (one row per key, one column per terminal):
+
+| Key | WT | conhost | mintty | MSYS2 | Cygwin | VS Code |
+|---|---|---|---|---|---|---|
+| Ctrl+S | | | | | | |
+| Ctrl+O | | | | | | |
+| Ctrl+U | | | | | | |
+| Ctrl+R | | | | | | |
+| Ctrl+X p | | | | | | |
+| Ctrl+X t | | | | | | |
+| Alt+. | | | | | | |
+| Alt+Enter | | | | | | |
+| Alt+P / Alt+N | | | | | | |
+| Shift+F4 | | | | | | |
+| Shift+F6 | | | | | | |
+| Ctrl+PgUp / PgDn | | | | | | |
+| + - * | | | | | | |
+
+(Windows Terminal and conhost take `Alt+Enter` for full screen; press it again to return.)
+
+---
+
+## Part 5 — The mouse (WT; then conhost and mintty if time allows)
+
+Session block, then `bin/kfm "$T/left" "$T/right"`.
+
+5.1. Click a row in the left panel. **Is it highlighted?** Click a row in the right panel:
+**does that panel become active?**
+5.2. Double-click `many` on the left. **Inside the folder?** Double-click `..`: **back?**
+5.3. Right-click a file. **Marked**, and the highlight one row lower? Right-click it again: **unmarked?**
+5.4. Enter `many` and turn the wheel over the panel. **Does the list scroll?**
+5.5. Click `1Help` on the bottom bar. **The Keys box?** Turn the wheel in it, then click `OK`.
+5.6. Click `7Mkdir` on the bottom bar: **the folder box?** Click `Cancel`.
+5.7. Click `9PullDn`, then `File` on the top line, then `New file`. **A box `New file`?** Click `Cancel`.
+5.8. In conhost: if a drag only selects text and clicks do nothing, write that.
+5.9. `F10`. **After kfm ends the mouse works as usual** in the terminal?
+
+---
+
+## Part 6 — Look and speed (WT; glance at the others)
+
+Session block, then `bin/kfm "$T/left" "$T/right"`.
+
+6.1. **Are the colours readable** (marked rows, the highlight, boxes, the menu)?
+6.2. **Are the frames whole**, and the column lines straight down the panel?
+6.3. Look at the rows with the Chinese name, the emoji and the Cyrillic name. **Do the column lines stay
+in line**, also when the highlight passes over them?
+6.4. Move fast through `left` and `many`. **Any flicker?**
+6.5. In `many`, hold `Down` for 3 seconds and let go. Then hold `PgDn`. **Does the list stop when the key
+is released, or does it keep moving behind?** (A matter of feeling: say what you feel.)
+6.6. Enter `slow`, then `a` (5000 files). **How long does it feel?** `Backspace` twice.
+6.7. `F10`, then `bin/kfm "$T/left" "$T/right"` again. **How long until the panels show?**
+6.8. Optional: `NO_COLOR=1 bin/kfm "$T/left" "$T/right"`. **Is it usable in one colour?** `F10`.
+
+---
+
+## Part 7 — Optional: Linux over ssh
+
+In a WT tab connect to the machine and go to a checkout of the repository
+(`git clone --recurse-submodules` if there is none; branch `perf` of kbool while kfm is not in `main`:
+`git checkout perf && git submodule update`). Then:
+
+```
+T=/tmp/kfmlive
+export KFM_JAIL="$T" KFM_SETTINGS="$T/settings"
+```
+
+7.1. Paste the block of Part 0.
+7.2. Do 1.1-1.6, 1.8-1.13, 1.16, 1.22, 1.24 of Part 1 (skip the `C:` drive step). **All as in WT?**
+7.3. Do 2.1 and 2.6, and 3.1, 3.5, 3.6.
+7.4. Remove: `unset KFM_JAIL KFM_SETTINGS; rm -rf /tmp/kfmlive`.

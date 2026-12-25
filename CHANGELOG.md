@@ -8,6 +8,35 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### kfm, a two-panel file manager (2026-12-14 .. 2026-12-25)
+
+New unit `fv.fm` and the command `bin/kfm`, after Midnight Commander. The
+manual: [fv.fm/README.md](fv.fm/README.md).
+
+* Two panels with sort orders, hidden files, quick search, marks and the mouse.
+* A command line that runs in the active panel's folder; Ctrl+O shows the
+  output; F3 / F4 / Shift+F4 run your pager and editor.
+* F5 copy, F6 move and rename, F7 new folder, F8 delete, with progress,
+  cancel, conflicts, folder merges and a list of what failed with Retry. A copy
+  is made aside and renamed into place; a move to another disk compares names,
+  kinds and sizes before it deletes the source. `KFM_JAIL` keeps the changes
+  in one folder.
+* A menu (F9), a key list (F1), kept panel settings and folders, screens from
+  40 x 12, ASCII and 16-colour modes, `--fv-headless`.
+* The shell function `fm` leaves your shell in the panel's folder.
+
+### The fv units (for kfm, usable by any application)
+
+* **fv.app**: `fv.app.dosShell` (FV's `DosShell`: the terminal handed to a
+  command or your shell, then back) and `fv.app.showMainScreen` (the main
+  screen until a key).
+* **fv.video**: `FV_VIDEO_CTRLC=key` makes a typed Ctrl+C an ordinary key.
+  Rows that mix wide characters and box drawing are drawn faster; the cells of
+  many texts are measured in one call.
+* **fv.views**: `TListViewer` has a `Painter` field (a function that draws the
+  item rows); `fv.views.cursorView` shows a cursor while the focused view asks
+  for none.
+
 ### A carriage return in a value is kept on Git-bash and MSYS2 (2026-12-24)
 
 bash 5.3 of Git-bash and MSYS2 drops every CR from the values of
@@ -22,11 +51,9 @@ form in every unit file.
 
 ### tdirectory: a faster getEntriesInfo and a listing in slices (2026-12-16)
 
-Stage 1 of the file manager plan (`docs/dev/fm/PLAN.md` §5.2):
-
 * **`TDirectory.getEntriesInfo` is faster**, with the same arrays: `stat` runs
-  in the directory with the bare names, and one loop reads its answer. Stage
-  0 measured this shape on CI: 3–4.5× faster on Linux, 2.4–3.3× on macOS,
+  in the directory with the bare names, and one loop reads its answer.
+  Measured on CI for this shape: 3–4.5× faster on Linux, 2.4–3.3× on macOS,
   FreeBSD and Windows (`docs/dev/fm/STAGE0.md`). An entry that vanishes
   during the listing costs ~2·log2(n) extra `stat` calls instead of one per
   name. The `stat` is resolved from the caller's directory before the `cd`,
@@ -40,6 +67,10 @@ Stage 1 of the file manager plan (`docs/dev/fm/PLAN.md` §5.2):
   the call in `local LC_ALL=C`. A wrapper with `local GLOBSORT=` is wrong: on
   return, bash 5.3 switches on a `GLOBSORT` imported from the environment
   that was inert until then.
+* **Big folders list faster** (2026-12-25): a slice's `stat` answer is taken
+  by whole-array expansions.
+* **Fixed**: on the Windows runtimes `getEntriesInfo` lists a drive's root (`C:/`);
+  before, the slash was cut off and the bare `C:` was refused.
 
 ## 0.2.0 — 2026-12-14
 

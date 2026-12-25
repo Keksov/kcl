@@ -6,7 +6,8 @@ keyboard and mouse, wide characters and 256 colours. Every unit has a long READM
 into detail. This page is the map: which way in fits a task, how the units stack, the rules
 that hold across all of them, and where each topic lives.
 
-Status: complete for v1, released in kbool 0.2.0. Needs bash 5.1 or later.
+Status: complete for v1, released in kbool 0.2.0 (the file manager `kfm` is newer and not yet in a
+release). Needs bash 5.1 or later.
 
 ## Contents
 
@@ -187,7 +188,8 @@ fv.views.execView "$FV_DESKTOP" dlg
 dlg.delete                                              # with its controls
 ```
 
-The two demos are worth reading as code, and both also run without a terminal:
+The two demos are worth reading as code, and both also run without a terminal. The larger example of
+an application is the file manager [`kfm`](../fv.fm/README.md) (`fv.fm/fv.fm.sh`).
 
 * [fv.app/examples/demo.sh](../fv.app/examples/demo.sh): two windows, the status line, and
   Free Vision's window keys and mouse (move, grow, zoom, tile, cascade).
@@ -202,7 +204,7 @@ everything it needs, so a script names only the top units it calls.
 
 ```
  commands  fv.dlg (bin/fvdlg)            fv.serve (bin/fvserve, uses fv.dlg)
-           fv.fm (bin/kfm, in progress; uses fv.app and kcl's tdirectory)
+           fv.fm (bin/kfm; uses fv.app and kcl's tdirectory)
  L3        fv.dialogs   fv.msgbox   fv.histlist
  L2        fv.app   fv.menus   fv.views
  L1        fv.video: the screen buffer
@@ -225,7 +227,7 @@ everything it needs, so a script names only the top units it calls.
 | [fv.msgbox](../fv.msgbox/README.md) | `messageBox`, `inputBox` and their `…Rect` forms | `MsgBox` |
 | [fv.dlg](../fv.dlg/README.md) | whiptail- and dialog-compatible dialogs: `fv.dlg.run`, sessions, the command `bin/fvdlg` | — |
 | [fv.serve](../fv.serve/README.md) | the dialog server `bin/fvserve` and its line protocol | — |
-| [fv.fm](../fv.fm/README.md) | in progress: the two-panel file manager `bin/kfm` (Midnight Commander's layout and keys; today a two-panel browser: navigation, sort modes, hidden files, quick search, selection, the mouse; the command line, Ctrl+O, F3 / F4 / Shift+F4 through `$PAGER` and `$EDITOR`) | — |
+| [fv.fm](../fv.fm/README.md) | the two-panel file manager `bin/kfm` (Midnight Commander's layout and keys): navigation, marks, quick search, a command line, view and edit, copy, move, delete, a menu, kept settings | — |
 
 ## From Free Vision to bash
 

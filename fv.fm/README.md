@@ -1,139 +1,408 @@
 # fv.fm — kfm, a two-panel file manager on the fv.* text UI
 
-> Work in progress. The plan, its decisions and its stages:
-> [docs/dev/fm/PLAN.md](../docs/dev/fm/PLAN.md) (the ledger
-> `docs/dev/fm/fm_ledger.json`). What follows is what exists now (stage 2,
-> the skeleton, stage 4, the panel model, stage 6, the panel painter, stage 7,
-> navigation, stage 8, the quick search, stage 9, selection, stage 11,
-> the command line, stage 12, F3 / F4 / Shift+F4, stage 14, F7 and the
-> questions of F8, stage 17, delete, stage 18, copy,
-> stage 19, its conflicts, stage 20, move and rename, and stage 21, the menu,
-> the key list and the settings): F5 copies and F6 moves, both overwrite and
-> merge when told so, F7 makes folders, F8 deletes; F9 is the menu, F1 the
-> list of keys.
+kfm is a file manager for the terminal, written in bash on kbool's [fv units](../docs/fv.md). It has
+the layout and most of the keys of Midnight Commander (mc): two panels of files side by side, a
+command line under them and a bar of function keys at the bottom. You move with the arrows, mark
+files, copy, move, rename and delete them, view and edit them, and run shell commands, without
+leaving the screen. New after kbool 0.2.0, not yet in a release.
+
+This page has two parts: the manual, then the internals.
+
+## Contents
+
+Manual:
+
+* [What it needs](#what-it-needs)
+* [Starting kfm](#starting-kfm)
+* [The first five minutes](#the-first-five-minutes)
+* [Keys](#keys)
+* [Menu: F9](#menu-f9)
+* [Moving around](#moving-around)
+* [Selection](#selection)
+* [Quick search](#quick-search)
+* [The command line](#the-command-line)
+* [View and edit: F3, F4, Shift+F4](#view-and-edit-f3-f4-shiftf4)
+* [Copy: F5](#copy-f5)
+* [Conflicts](#conflicts)
+* [Move and rename: F6, Shift+F6](#move-and-rename-f6-shiftf6)
+* [New folder and delete: F7, F8](#new-folder-and-delete-f7-f8)
+* [Settings](#settings)
+* [Screen size, ASCII, colours](#screen-size-ascii-colours)
+* [Environment variables](#environment-variables)
+* [Exit status](#exit-status)
+* [Safety](#safety)
+* [Windows notes](#windows-notes)
+* [Speed](#speed)
+* [Limits](#limits)
+
+[Internals](#internals): the unit, headless runs, the panel model and painter, the command line,
+delete, copy, move, path checks, the job runner, verify and errors, tests.
+
+## What it needs
+
+* **bash 5.1 or later.** macOS's `/bin/bash` 3.2 is refused with one line; `brew install bash`.
+* **The usual file tools**, GNU, BSD or busybox: `stat` (every folder read), `find`, `sort` (large
+  folders), `cp`, `mv`, `rm`, `rmdir`, `mkdir`, `ln`, `env`, `stty`; `ps` on macOS and FreeBSD
+  (to cancel a job). `stdbuf` is used when it is there.
+* **A pager and an editor** for F3 and F4: `$PAGER` or `less`, `$VISUAL`, `$EDITOR` or `vi`.
+* **A terminal.** A terminal on Linux, macOS or FreeBSD, or Windows Terminal, the classic console
+  window or mintty (the window of Git-bash, MSYS2 and Cygwin). Some terminals keep a few keys for
+  themselves; the menu does the same things ([Windows notes](#windows-notes)).
+
+## Starting kfm
+
+kbool is not installed: its commands live in `bin/`. Put that folder on your path, or call the file
+by its path.
 
 ```bash
-bin/kfm                 # both panels on the last session's folders
-bin/kfm .               # both panels on the current folder
-bin/kfm DIR1 DIR2       # the left panel on DIR1, the right one on DIR2
-bin/kfm --help          # usage (no load); --version the same
-fm                      # the same through examples/kfm.bash: your shell then
-                        # stays in the active panel's folder
+export PATH=/path/to/kbool/bin:$PATH
+kfm                     # both panels on the folders of the last session
+kfm .                   # both panels on the current folder
+kfm DIR1                # both panels on DIR1
+kfm DIR1 DIR2           # the left panel on DIR1, the right one on DIR2
+kfm --help              # usage; --version the same
 ```
 
-## What it does now
+Without a kept session (the first start, or the settings turned off) `kfm` opens the current folder.
 
-* Two panels side by side, each a framed window with a folder's path as the
-  title (a long one cut from the left with `…`) and its entries in rows:
-  type mark, name, size, modify time (see "The panel painter"). `..`
-  first (not in `/`, nor in a drive's or a UNC share's root on the Windows
-  runtimes), then the folders, then the rest, each in byte order. The
-  listing comes from tdirectory's chunk API (`entriesBegin` /
-  `entriesStat` / `entriesEnd`) with `LC_ALL=C` around the calls and
-  `GLOBSORT=` set for the process by `fv.fm.main` (bash 5.3 would else sort
-  by an imported value). Esc while a large folder is read stops the read;
-  the panel keeps what was read (the panel's divider line then says
-  ` incomplete `). A control or format character or an invalid UTF-8 byte
-  in a name shows as `?` ("The panel painter").
-* The command line above the key bar: the active panel's folder and `$`
-  as the prompt, then what you type; Enter runs it in that folder, a lone
-  `cd` moves the panel ("The command line (stage 11)" below).
-* The key bar `1Help 2Menu 3View 4Edit 5Copy 6RenMov 7Mkdir 8Delete 9PullDn
-  10Quit` (a `TStatusLine`); no menu bar.
+**`fm`: leave the shell where kfm was.** kfm runs as a program of its own, so it cannot change the
+folder of the shell that started it. The shell function `fm` does that. Add two lines to
+`~/.bashrc`:
+
+```bash
+export PATH=/path/to/kbool/bin:$PATH
+source /path/to/kbool/kcl/fv.fm/examples/kfm.bash
+```
+
+Then `fm` (with any kfm arguments) runs kfm, and when you quit, your shell is in the folder of the
+panel that was active.
+
+## The first five minutes
+
+Try this in a folder with files you can lose, or with a jail ([Safety](#safety)): after
+`mkdir -p /tmp/try/sub`, `KFM_JAIL=/tmp/try kfm /tmp/try /tmp/try/sub` keeps copy, move, delete and
+new folder inside `/tmp/try`.
+
+1. **Start**: `kfm .`. Both panels show the current folder. One of them is active: it has the
+   highlighted row.
+2. **Move**: the arrows, PgUp, PgDn, Home, End. Enter on a folder goes into it. Backspace, or Enter
+   on `..`, goes up. Tab switches to the other panel.
+3. **Another folder**: type `cd /some/folder` and press Enter. The active panel goes there.
+4. **Mark**: Ins marks the file under the highlight and goes one row down. The line under the list
+   shows how many bytes and files are marked.
+5. **Copy**: F5. The box suggests the other panel's folder. Press Enter. Without marks F5 copies the
+   highlighted file.
+6. **Delete**: F8. kfm asks first and `No` is the default. Press `y` to delete.
+7. **Quit**: F10, or Alt+X.
+
+F1 lists every key. F9 opens the menu. A key your terminal swallows has a menu item.
 
 ## Keys
 
 | Key | Does |
 |---|---|
 | Tab | the other panel (a click on a panel too) |
-| ↑ ↓ PgUp PgDn Home End | move in the list |
-| Enter | with text on the command line: run it ("The command line (stage 11)"); else on a folder (or a link to one): go in; on `..`: go up, the focus on the folder just left; on an executable file: run `./NAME`; on another file: nothing |
-| Ctrl+PgDn / Ctrl+PgUp | into the focused folder (nothing on `..` or a file) / up one folder |
-| Ctrl+R | read the active panel's folder again (focus, marks and settings kept; a folder that is gone: the nearest parent that still exists) |
-| Ctrl+U | swap the panels: folders, listings, settings, marks and focus; the active side stays |
+| ↑ ↓ PgUp PgDn | move in the list |
+| Home End | move in the list; with text on the command line they move in it |
+| ← → | the other column of the brief list; with text on the command line they move in it |
+| Enter | with text on the command line: run it; else on a folder (or a link to one): go in; on `..`: go up, the highlight on the folder just left; on an executable file: run `./NAME`; on another file: nothing |
+| Ctrl+PgDn / Ctrl+PgUp | into the highlighted folder (nothing on `..` or a file) / up one folder |
+| Backspace | up one folder (with text on the command line: delete a character) |
+| Ctrl+R | read the folder of the active panel again (highlight, marks and settings kept; a folder that is gone: the nearest parent that exists) |
+| Ctrl+U | swap the panels: folders, listings, settings, marks and highlight; the active side stays |
 | Alt+. | show / hide the dot names of the active panel |
-| Alt+F1 / Alt+F2 | the left / right panel's drive list (Windows runtimes only: Git-bash, MSYS2, Cygwin; Enter loads the drive's root, Esc or Cancel nothing) |
-| Ins, a right click, `+` `-` `*` | marking: see "Selection (stage 9)" below (Space is the command line's) |
-| Ctrl+S, Alt+character | the quick search ("Quick search (stage 8)" below) |
-| Ctrl+D E A F G V | dropped (the WordStar keys of the list view); kfm's keys do not include them |
-| typing, Ctrl+X p / t, Alt+Enter, Alt+P / N / H, Backspace | the command line: see "The command line (stage 11)" below |
-| a click | the row under it is focused; a click on the other panel makes it active and focuses the row |
-| a double click | Enter on the row under it (nothing below the last row); no mark toggled |
-| the wheel | scrolls the page, not the focus |
-| F3 / F4 / Shift+F4 | view / edit / new file: see "View and edit (stage 12)" below |
-| F5, a click on `5Copy` | copy the marked entries or the focused one, asking where: see "Copy: F5 (stage 18)" and "Conflicts" below |
-| F6, a click on `6RenMov` | move the marked entries or the focused one, asking where: see "Move and rename (stage 20)" below |
-| Shift+F6 | rename the focused entry (the marks do not count): the same section |
-| F7, a click on `7Mkdir` | make a folder: see "Mkdir and the delete questions (stage 14)" below |
-| F8, a click on `8Delete` | delete the marked entries or the focused one, after asking: see "Mkdir and the delete questions (stage 14)" and "Delete: F8 (stage 17)" below |
-| F10, Alt+X, a click on `10Quit` | quit (status 0) |
-| Ctrl+C | a key (FM-D14): it empties the command line and stops a folder read in progress; it never quits |
-| Ctrl+O | the main screen (what the shell printed before kfm and the commands' output) until any key, which is taken (the mouse off and the cursor shown meanwhile; a paste is kept for kfm); then kfm again, repainted, nothing else changed (fv.app's `showMainScreen`: escape sequences, no process). A quick search ends first |
-| F1, a click on `1Help` | the list of keys ("Key list: F1" below) |
+| Alt+F1 / Alt+F2 | the drive list of the left / right panel (Git-bash, MSYS2, Cygwin) |
+| Ins, a right click, `+` `-` `*` | marking: [Selection](#selection) |
+| Ctrl+S, Alt+character | [quick search](#quick-search) |
+| typing, Space, Ctrl+X p / t, Alt+Enter, Alt+P / N / H, Shift+Ins | [the command line](#the-command-line) |
+| a click | the row under it is highlighted; a click on the other panel makes it active too |
+| a double click | Enter on the row under it (nothing below the last row) |
+| the wheel | scrolls the page, not the highlight |
+| F1, a click on `1Help` | the list of all keys |
 | F2, a click on `2Menu` | there is no user menu yet: a message says so |
-| F9, a click on `9PullDn` | the menu ("Menu: F9" below) |
+| F3 / F4 / Shift+F4 | view / edit / new file: [View and edit](#view-and-edit-f3-f4-shiftf4) |
+| F5, a click on `5Copy` | [copy](#copy-f5) |
+| F6 / Shift+F6, a click on `6RenMov` | [move or rename / rename](#move-and-rename-f6-shiftf6) |
+| F7, a click on `7Mkdir` | [make a folder](#new-folder-and-delete-f7-f8) |
+| F8, a click on `8Delete` | [delete](#new-folder-and-delete-f7-f8), after asking |
+| F9, a click on `9PullDn` | [the menu](#menu-f9) |
+| F10, Alt+X, a click on `10Quit` | quit |
+| Ctrl+C | a key, it never quits: it empties the command line, closes a box, cancels a job, stops a folder read |
+| Ctrl+O | the main screen (what the shell printed before kfm and the output of commands) until any key; then kfm again. The mouse is off and the cursor shown meanwhile; a paste is kept for kfm; a quick search ends first |
+| Esc | ends the quick search; cancels a box or a job; stops a folder read |
 
-### Menu: F9
+Ctrl+D, E, A, F, G and V do nothing in a panel.
 
-The bar (`Left File Command Help Right`) is over the top row only while the
-menu is open; the panels do not move. The first highlighted item is `Left` or
-`Right`, the side of the active panel. Arrows, Enter, Esc and the hot letters
-choose; an F-key shown in a menu (F1, F3-F8, Shift+F4, Shift+F6) chooses its
-item. Esc, F9, F10 and Ctrl+C close the menu (F10 does not quit from it).
-While a dialog, a question or a progress box is open there is no menu.
+The F1 list is the same list, in a box that scrolls (arrows, PgUp / PgDn, Home / End, the wheel;
+Esc, Enter, F1, F10, Ctrl+C and OK close it). On a screen under 76 columns its rows are wrapped.
+
+## Menu: F9
+
+The bar (`Left File Command Help Right`) is over the top row only while the menu is open; the panels
+do not move. The first highlighted item is `Left` or `Right`, the side of the active panel. Arrows,
+Enter, Esc and the hot letters choose; an F-key shown in a menu (F1, F3-F8, Shift+F4, Shift+F6)
+chooses its item. Esc, F9, F10 and Ctrl+C close the menu (F10 does not quit from it). While a dialog,
+a question or a progress box is open there is no menu.
 
 | Menu | Items |
 |---|---|
-| Left, Right (that panel, whichever is active) | Full list, Brief list; Name, Extension, Size, Time order; Reverse order, Folders first, Show dot files (`* ` marks what is on); Read again; Drive... (Windows runtimes) |
+| Left, Right (that panel, whichever is active) | Full list, Brief list; Name, Extension, Size, Time order; Reverse order, Folders first, Show dot files (`* ` marks what is on); Read again; Drive... (Git-bash, MSYS2, Cygwin) |
 | File | View, Edit, New file, Copy, Rename or move, Rename, New folder, Delete; Select group, Unselect group, Invert selection (these work with text on the command line too); Quit |
 | Command | Swap panels, Quick search, Main screen, Command history; Insert name, Insert marked names, Insert other panel's name, Insert its marked names |
 | Help | Keys, About |
 
-A menu item does what its key does.
+A menu item does what its key does. On few rows a box that would cover the key bar loses its
+separators; still too high, part of it goes into submenus: the four orders into `Order`, reverse /
+folders first / dot files into `Options` (Left, Right), New file, New folder and Rename into `New`,
+the selection commands into `Select` (File). At 40 x 12 every box fits and every command is there.
+Under 50 columns two names of the Command menu are shorter. A resize closes an open menu, nothing
+chosen.
 
-On few rows a box that would cover the key bar loses its separators; still too
-high, part of it goes into submenus: the four orders into `Order`, reverse /
-folders first / dot files into `Options` (Left, Right), New file, New folder and
-Rename into `New`, the selection commands into `Select` (File). At 40 x 12
-every box fits and every command is there. Under 50 columns two names of the
-Command menu are shorter. A resize closes an open menu, nothing chosen.
+## Moving around
 
-### Screen size, ASCII, colours
+Each panel shows its folder's path in the title (a long one cut from the left with `…`) and its
+entries in rows: a type mark, the name, the size and the modify time. `..` is first (not in `/`,
+nor in the root of a drive or of a network share on Windows), then the folders, then the files,
+each sorted by bytes. The type marks are `/` folder, `~` link to a folder, `!` link to nothing,
+`@` another link, `*` executable file, `|` FIFO, socket or device. A character that cannot be shown
+in a name appears as `?`.
 
-kfm works on **40 x 12** and up: every box fits with its frame and buttons; in
-a question a name too long is cut, never the question's end. The key list's
-rows wrap on a narrow screen, F8's note has a short form on a low one.
+* Paths are the logical ones: a link to a folder is entered by its own name, and `..` is the parent
+  in the path, not the parent of the link's target.
+* A folder that cannot be read (removed, no permission, a link to nothing) is a message box; the
+  panel stays where it was.
+* Esc or Ctrl+C while a large folder is read stops the read; the panel keeps what was read and its
+  divider line says ` incomplete `.
+* The drive list (Git-bash, MSYS2, Cygwin): one row per drive (`C:`, `D:`), OK loads the drive's
+  root into that panel (the active side does not change); Esc or Cancel do nothing; a drive with no
+  media is a message box.
 
-Below that, or while an open box is larger than the screen after a resize, a
-**cover** lies over everything: `The window is too small` and `NNxNN, needs
-NNxNN`. Keys, clicks and pastes are dropped (not kept); only a resize counts
-and, with no box and no job, F10 and Ctrl+C, which quit. A running job goes
-on; a question waits.
+## Selection
 
-After a resize open boxes are centred again, what was typed, the focused
-button and a list's place kept; the panels keep the focused entry in sight,
-the marks and the command line's cursor.
+Marks say which entries a copy, a move or a delete works on. Without marks it works on the
+highlighted entry. Marks stay through a change of order, a hide, a re-read and Ctrl+U; a name that
+is hidden or gone loses its mark. `..` is never marked.
 
-* `FV_ASCII=1` (and a locale without UTF-8): the frames are `+ - = |`, a cut
-  is marked `~` (not `…`), work going on `...`; kfm shows no character of its
-  own beyond ASCII (names keep theirs: fv.video shows what it cannot draw as
-  `?`).
-* `FV_COLORS=16` (else the terminal's depth, fv.video): the panel's colours
-  map to the 16 standard ones; file, folder, executable, marked, focused and
-  focused marked stay apart and readable.
+| Key | Does |
+|---|---|
+| Ins | mark / unmark the focused row, then the focus goes down one row (MC). On `..` it only moves down; on the last row it stays |
+| Space | not a mark key: always a blank typed into the command line, also on an empty line; Ins and a right click mark |
+| right click | mark / unmark the row under the mouse, the focus goes to the row below it (the last row: stays). On `..` it only moves the focus; below the last row it does nothing. On the other panel it makes that panel current first, as a left click does |
+| `+` | "Select group": an input box (default mask `*`); the files that match are marked |
+| `-` | "Unselect group": the same box; the files that match are unmarked |
+| `*` | invert: every shown file is marked if it was not and the other way round; folders are left as they are (as mc does by default) |
 
-### Key list: F1
+`+`, `-` and `*` are plain characters: they act only while the quick search is
+off (while it runs they are its characters) and only while the
+command line is empty. Esc or Cancel in the box, an empty mask or a mask that
+nothing matches changes nothing.
 
-A scrollable list of every key of the table above, by group, with a few facts
-at its end: a copy of a hard-linked file is a separate file; delete is
-permanent; a move to another disk compares names, kinds and sizes, not the
-contents, before the originals are deleted; where the settings and the last
-folders are kept.
-(On a screen under 76 columns its rows are wrapped.)
-Arrows, PgUp / PgDn, Home / End and the wheel scroll; Esc, Enter, F1, F10,
-Ctrl+C and OK close it.
+**Masks** are shell globs (`*`, `?`, `[abc]`, `[a-c]`, `\*` for a star)
+matched against the whole shown name; nothing else is interpreted: a mask is
+data (no parameter, command or arithmetic expansion, no extended patterns
+such as `@(a|b)` even when the calling shell has `extglob` on, no brace or
+tilde expansion). Case: as in the quick search, a mask
+ignores case where the folder does (Windows file systems, the default of
+macOS) and is exact elsewhere; the caller's `nocasematch` has no
+say and is put back. Where MC has a "Files only" checkbox, kfm has one rule:
+a mask selects **files**; a mask that ends with `/` selects **folders** (a
+link to a folder is one), the `/` is dropped, and `/` alone means every
+folder. To mark both, use two steps. Only the names shown are looked at.
+Several masks in one box (`a*,b*`) are not supported: `,` and `;` are
+characters.
 
-### Settings
+**Totals**: when anything is marked, the divider line under the rows shows
+MC's ` 123,456 bytes in 3 files ` in the marked colour, from its second
+cell (` 1 byte in 1 file `, ` 0 bytes in 2 files `). A marked folder (or a link
+to one) is an entry and adds no bytes; a link to anything else adds its own
+size; a size that is not a number adds none and one of 16 digits or more counts
+as 10^15 (so the sum cannot overflow). A line too narrow for it shows
+` 3 files `, a narrower one nothing. An incomplete read (` incomplete `) keeps
+its label instead. The mini status below still shows the focused entry.
+
+## Quick search
+
+Ctrl+S, or Alt plus a typable character (a letter, a digit, punctuation,
+Space; the character itself is the first one of the prefix, `Alt+A` is `A`),
+starts it in the active panel. Alt+X (quit), Alt+. (dot names) and Alt+P / N /
+H (the command line's history) do not
+start it. While it runs the mini status's entry row shows `Search: PREFIX` in
+place of the focused entry (the other panel's status is its own) and the keys
+go to the search first.
+
+| Key while searching | Does |
+|---|---|
+| a printable character (ASCII, a space, UTF-8, or an Alt key's) | extends the prefix; the focus goes to the first row in display order whose name starts with it |
+| Backspace, Ctrl+H | shortens it; the focus goes to the first match of the shorter prefix (from the top); an empty prefix leaves the focus where it is, the search stays on |
+| Ctrl+S | the next match after the focus, wrapping to the first; nothing for an empty prefix |
+| Esc | ends it, the focus stays |
+| Enter | ends it and does Enter on the focused row (a folder: in) |
+| Up Down PgUp PgDn Home End, Tab, an F key, Ctrl+C, Ctrl+R and any other key, a mouse press (click) | ends it, then does what it always does |
+
+* The compare is by bytes and literal (no glob, no pattern: `*`, `?`, `[`, a
+  leading `-` or space are characters), against the names as displayed in the
+  panel's order (dirs first, a reversed sort, ...). `..` never matches. A
+  character after which no row matches is not taken: the prefix and the focus
+  stay (MC beeps).
+* **Case**: where the folder ignores case (Windows file systems, the default of macOS) the compare
+  ignores it too.
+
+## The command line
+
+The line under the panels holds the prompt `DIR$` of the active panel (`~` for `$HOME`; a long
+folder is cut from the left with `…`) and what you type. The panels keep the focus; kfm routes
+the keys (E = the line holds text):
+
+| Key | Does |
+|---|---|
+| a typed character (ASCII, UTF-8), Space | goes into the line — but `+` `-` `*` while the line is empty stay the panel's (the masks). A typed byte that is not UTF-8: refused (a message box) |
+| ← → Home End Backspace Del Ctrl+← Ctrl+→ Ctrl+Y | edit the line while E; else the panel's (Backspace on an empty line: up one folder) |
+| ↑ ↓ PgUp PgDn Ins, Tab, the F keys | always the panel's / kfm's |
+| Shift+Ins, a bracketed paste | into the line at the cursor: a TAB becomes a blank, other control characters are dropped; a paste with a line break (CR, LF) or a byte that is not UTF-8 (or a character the line would show as `?`) is refused whole, with a message box |
+| Enter | E: run the line (below); blanks only: the line emptied and the panel's Enter. Not E: the panel's Enter — a folder: in; an executable file (an x bit): `./NAME` run as a command |
+| Ctrl+X p / Ctrl+X t | the focused name / the marked names (none marked: the focused one) inserted at the cursor, each quoted by `printf %q` and followed by a blank (MC); names that do not fit in the line's room are refused whole (a message box), never cut. Ctrl+X Ctrl+P / Ctrl+X Ctrl+T: the other panel's. Ctrl+X and any other key: nothing; a click, a paste, a resize or a quick search after Ctrl+X ends it |
+| Alt+Enter | the focused name, as Ctrl+X p (where the terminal passes it: Windows Terminal and conhost take it for full screen) |
+| Alt+P / Alt+N | the history: the previous / next command on the line; after the newest the line's own text comes back |
+| Alt+H | the history list (the newest first): Enter or a double click puts that command on the line, Esc or Ctrl+C nothing |
+| Ctrl+C | empties the line; never quits. During a quick search it only ends the search |
+
+The terminal cursor stays at the line's edit position while a panel has the focus (as in mc).
+
+**Running**: Enter puts the text into the history (this session only) and
+empties the line; the terminal is handed over and `bash -c TEXT` runs in the
+active panel's folder in the foreground (Ctrl+C is the command's; aliases and
+functions of your shell do not apply). Its output stays on the main screen
+(Ctrl+O). Back in kfm the active panel's mini status shows `Exit status N`
+(`Not run` when nothing ran: the folder was removed meanwhile — a message box
+says so — or the terminal could not be handed over) until the next key or click, and both panels
+are read again: the focus stays on its name, the marks on the names that
+still exist, a folder that is gone goes to its nearest parent (as Ctrl+R).
+The child gets the environment kfm was started with: kbool's own exports
+(`KBOOL_HOME`, and the `LC_CTYPE=C.UTF-8` kbool sets when `LC_ALL`, `LC_CTYPE`
+and `LANG` are all empty) are not passed on; its `OLDPWD` is the panel's
+previous folder (unset before the panel's first change).
+
+**`cd`** is not run: a lone `cd` moves the active panel (a message box when
+the folder cannot be read; the panel stays). The words after `cd` are split
+and quote-removed first, as bash reads them (`'single quotes'`, `"double
+quotes"` with `\"` `\\` `\$` `` \` ``, `\X`), then bash's rules apply to the
+values: a first `--` is skipped; no word: `$HOME`; `-` (quoted or not, after
+`--` too): the panel's folder before its last change (none yet: nothing); a
+`~` that starts the word unquoted, alone or before `/`: `$HOME` (unset or
+empty: run as a command); a relative folder is looked up in `CDPATH` as bash
+does (each `:` entry in turn, an empty entry or a relative one from the
+panel's folder; not for `.` `..` `./…` `../…`), then from the panel's folder.
+On the Windows runtimes `\` is `/` in a folder, and `C:`, `C:/…`, `C:\…`,
+`//host/…`, `\\host\…` are absolute; a drive-relative `C:x` and a lone `//`
+run as a command. Anything else — an option (`-x`, `"-P"` before `--`), two
+words, `$VAR` or `$(...)` (also in double quotes), a glob, `;` `&&` `|`, a
+comment, `~user`, a `~` elsewhere unquoted (`a=~/x`), `cd ''` — runs as a
+command (in a child, where `cd` changes nothing).
+
+**`--cwd-file FILE`** (what `fm` uses): the active panel's folder and a NUL are written
+to FILE at the start (the folder the session really starts in) and whenever it changes (a Tab, a `cd`, Enter on a
+folder, Ctrl+U), with no fork and no trap, so the file is right after F10 /
+Alt+X, the end of the keys, and a `kill -INT` / `-TERM` / `-HUP` alike (it
+may hold the last folder after a crash too). FILE is refused (255, one line
+on stderr) when it is empty or exists and is not a regular file (a folder, a
+FIFO, a device; `/dev/null` is allowed); it is created (or emptied) with the
+start folder only once the folders and the terminal are fine, and a failed
+write then is a refusal too. A caller's `noclobber` does not stop the writes.
+The wrapper [`examples/kfm.bash`](examples/kfm.bash) defines `fm`, which runs
+kfm with a temporary FILE and `cd`s your shell there (a shell under `set -e`
+too: kfm's status comes back after the `cd`).
+
+## View and edit: F3, F4, Shift+F4
+
+The program runs as a command line does: in the active panel's folder, with the terminal; back in
+kfm both panels are read again, the highlight and the marks kept. No `Exit status 0` is shown (any
+other status is).
+
+| Key | Does |
+|---|---|
+| F3, a click on `3View` | on a file (or a link to one): `${PAGER:-less}` with the file's name; on a folder (or a link to one): goes in, as MC's F3 does; on `..`, a device, a pipe: nothing; a link to nothing: a message box |
+| F4, a click on `4Edit` | on a file: `${VISUAL:-${EDITOR:-vi}}` with the file's name; on `..` or a folder: nothing; no such command: a message box (`Cannot edit: X was not found`) |
+| Shift+F4 | an input box `New file` (a file name, empty at the start); the editor then runs on that name in the active panel's folder and makes the file. Cancel, Esc, an empty name, `.`, `..` or a name ending in `/`: nothing. No editor: the message box comes first, the name is not asked |
+
+`$PAGER`, `$VISUAL` and `$EDITOR` are split into words at blanks (any run is
+one separator; no quote removal, no expansion, nothing is `eval`ed: `PAGER='less -R'`
+works, `EDITOR='code -w'` too); a value that is itself an executable file is
+one word (a path with blanks). The first word is found by `type -P` (a path:
+must be an executable file). The file's name is the last word, one argument
+(`printf %q` into the `bash -c` text), written `./NAME` when it begins with `-`
+or `+` (an option, vi's `+cmd`): a name with blanks, a newline, quotes,
+`$(...)`, a glob or non-ASCII bytes reaches the program unchanged.
+
+No pager found (`$PAGER` or `less` is not a command): `bin/fvdlg --textbox
+NAME 0 0` in a separate process, from
+`$KBOOL_HOME/bin` if it is there, else from `PATH`, else a message box. Its
+status is not shown. fvdlg's text box takes files up to 1 MiB;
+a file it refuses (larger, or not text) ends it with its message on the main
+screen and status 255, which kfm does not tell from Esc: Ctrl+O shows the
+message.
+
+## Copy: F5
+
+F5 copies the marked entries, else the highlighted one; `..` is never one. A box asks `Copy NAME
+to:` or `Copy 3 files and 2 folders to:`, with the other panel's folder in the line, selected.
+Down on the line opens the targets used in this session. Esc, Cancel and an empty line do nothing.
+
+| You type | Means |
+|---|---|
+| an existing folder, or a link to one | copy into it |
+| one item, a name that does not exist, in a folder that does | copy it under that new name |
+| one item, an existing file | copy over it, after the question of [Conflicts](#conflicts) |
+| anything else | a message (`no such folder (F7 makes one)`, `it is not a folder`), nothing done |
+
+A relative path starts at the active panel's folder. A `~` is an ordinary character. Links are
+copied as links, modes and times are kept, and two names of one hard-linked file become two separate
+files. A box shows the progress; Esc, Ctrl+C or [Cancel] stop
+the copy ([Safety](#safety)). At the end both panels are read again, the copied entries lose their
+mark, and a list says what failed, with [Retry failed].
+
+## Conflicts
+
+When names exist in the target, one question is asked before anything is copied: `3 of 120 files
+exist in /x/y (2 inside folder d):` (macOS: `3 files exist in …`).
+
+* **Overwrite all**.
+* **Skip all** (the default): what the target does not have is copied, the rest stays.
+* **Overwrite older**: only where the source is newer. A link on either side is skipped.
+* **Ask for each**: a box for each file with the size and date of both sides: Overwrite, Skip (the
+  default), Overwrite all and Skip all for the rest, Cancel.
+* **Cancel** (Esc, Ctrl+C): nothing is copied.
+
+A read-only file that would be overwritten is asked about again: `report.pdf is read-only.
+Overwrite?` Yes, All, Skip (the default).
+
+A folder that meets a folder is merged: the target keeps what only it has. A folder never
+replaces a file, nor a file a folder: that item is refused and listed. A skipped file is not an
+error; it keeps its mark.
+
+## Move and rename: F6, Shift+F6
+
+F6 moves the marked entries, else the highlighted one. The box, its line and its history are those
+of F5, and one item may get a new name there. Shift+F6 renames the highlighted entry, whatever is
+marked: `Rename NAME to:` with the name in the line; the highlight follows the new name. The
+checks, the question of [Conflicts](#conflicts), Cancel, Retry and the list at the end are those
+of a copy.
+
+On the same disk kfm renames: nothing is read. To another disk it copies, compares, then deletes
+the source ([Safety](#safety)).
+
+## New folder and delete: F7, F8
+
+**F7** asks `Create a new folder`. `a/b/c` makes the whole chain. A full path works too. The panel
+highlights the new folder. A name with `.` or `..` in it, or one that exists, is refused.
+
+**F8** deletes the marked entries, else the highlighted one, after asking: `Delete NAME?` or `Delete
+3 files and 2 folders?`, with `Yes` and `No`. **No is the default**. `y` and `n` answer; Esc cancels.
+For each folder that is not empty a second question asks whether to delete it with everything in
+it: Yes deletes it, No skips it, Esc ends the whole delete. **Delete is permanent**: there is no
+trash. A link is removed as a link; what it points to stays. kfm asks again before it deletes a
+folder that holds a mount point (another file system).
+
+## Settings
 
 kfm keeps, for each panel, the list (full / brief), the order, reverse,
 folders first, dot files and the folder, and which panel was active. Nothing
@@ -169,247 +438,706 @@ else: no mark, no command.
 * A kept folder on a network drive that does not answer can delay the start;
   `kfm .` does not look at it.
 
-### Navigation (stage 7)
+## Screen size, ASCII, colours
 
-* Paths are the logical ones: a folder is joined to its parent (`/` + `usr`
-  is `/usr`, never `//usr`), a link to a folder is entered by its own name
-  (`cd -L`), `..` is the string's parent, not the link's target's.
-* A folder that cannot be read (removed since the listing, no read or search
-  permission, a link to nothing) is a message box (`Cannot read folder X:
-  permission denied`, `does not exist`, `is not a folder`, `cannot be
-  listed`; a link to nothing: `Cannot open X: the link points to nothing`);
-  the panel stays where it was. A refresh (Ctrl+R) of a folder that has
-  vanished goes up to the nearest parent that exists.
-* The window title and the command line's prompt follow every change of
-  folder. After Enter on a folder the page is centred on the focus only when
-  the focus is restored by name (going up), as MC does.
-* The drive list (Windows runtimes): `tdirectory.getLogicalDrives`, one row
-  per drive (`C:`, `D:`), OK loads the drive's root into that panel (the
-  active side does not change); a drive with no media is the message box.
-  On POSIX runtimes the keys do nothing: MC has no drive menu there (its
-  `cd /` and the command line cover it).
-* A listing is read with tdirectory's `stat` per slice, so a folder read
-  needs `stat` on `PATH`; everything else on these keys is fork-free.
+kfm works on **40 x 12** and up: every box fits with its frame and buttons; in
+a question a name too long is cut, never the question's end. The key list's
+rows wrap on a narrow screen, F8's note has a short form on a low one.
 
-### Selection (stage 9)
+Below that, or while an open box is larger than the screen after a resize, a
+**cover** lies over everything: `The window is too small` and `NNxNN, needs
+NNxNN`. Keys, clicks and pastes are dropped (not kept); only a resize counts
+and, with no box and no job, F10 and Ctrl+C, which quit. A running job goes
+on; a question waits.
 
-The marks are what the later commands (copy, move, delete) will work on. Each
-panel has them in two forms that always agree: the truth, `_marks`, keyed by
-**name** (so a sort, a hide, a refresh or Ctrl+U keeps them), and the mirror
-`_mk` by row (what the list view and the painter read). Every change goes
-through `fv.fm._markAt` / `_markAll` (the unit's functions; `TFilePanel`'s
-`SelectItem` is one of their callers), which also keep a running count and
-byte total per panel (`__FV_FM_MCN`, `__FV_FM_MSZ`), so the divider line costs
-nothing per key; only a read, a sort or a hide (`fv.fm._view`) recount, once.
-`..` is never marked. A name that is hidden (Alt+.) or gone after Ctrl+R loses
-its mark; a name that comes back does not get it back.
+After a resize open boxes are centred again, what was typed, the focused
+button and a list's place kept; the panels keep the focused entry in sight,
+the marks and the command line's cursor.
 
-| Key | Does |
+* `FV_ASCII=1` (and a locale without UTF-8): the frames are `+ - = |`, a cut
+  is marked `~` (not `…`), work going on `...`; kfm shows no character of its
+  own beyond ASCII (names keep theirs: what cannot be drawn shows as
+  `?`).
+* `FV_COLORS=16` (else what the terminal has): the panel's colours
+  map to the 16 standard ones; file, folder, executable, marked, focused and
+  focused marked stay apart and readable.
+
+## Environment variables
+
+| Variable | Does |
 |---|---|
-| Ins | mark / unmark the focused row, then the focus goes down one row (MC). On `..` it only moves down; on the last row it stays |
-| Space | not a mark key: always a blank typed into the command line (PLAN §8, Q9), also on an empty line; Ins and a right click mark |
-| right click | mark / unmark the row under the mouse, the focus goes to the row below it (the last row: stays). On `..` it only moves the focus; below the last row it does nothing. On the other panel it makes that panel current first, as a left click does |
-| `+` | "Select group": an input box (default mask `*`); the files that match are marked |
-| `-` | "Unselect group": the same box; the files that match are unmarked |
-| `*` | invert: every shown file is marked if it was not and the other way round; folders are left as they are (MC's default `reverse_files_only`) |
+| `KFM_JAIL=DIR` | kfm's changes (F5 to F8; not your commands or your editor) stay inside DIR, checked on the real folders; a value that is not an absolute path of a folder refuses every change |
+| `KFM_SETTINGS=FILE` | the settings file; empty: no settings |
+| `XDG_CONFIG_HOME`, `HOME` | where the default settings file is ([Settings](#settings)); `HOME` also serves `~` in the prompt and `cd` |
+| `PAGER`, `VISUAL`, `EDITOR` | the programs of F3 and F4 |
+| `CDPATH` | searched by `cd` on the command line, as bash does |
+| `TMPDIR` | where F8 makes a scratch folder once, to try what `rm` can do (else `/tmp`) |
+| `TERM` | empty or `dumb` counts as no terminal |
+| `KFM_FORCE=1` | start although `TERM` is empty or `dumb` |
+| `FV_TTY` | the terminal (default `/dev/tty`) |
+| `FV_ASCII=1` | frames and marks in ASCII only |
+| `FV_COLORS=16` or `256` | the number of colours |
+| `FV_ESC_TIMEOUT` | the seconds a lone Esc is waited for (0.1 suits ssh) |
+| `KBOOL_IMAGE=off` | load kbool without the saved load image (a slower start) |
 
-`+`, `-` and `*` are plain characters: they act only while the quick search is
-off (while it runs they are its characters) and only while the
-command line is empty. Esc or Cancel in the box, an empty mask or a mask that
-nothing matches changes nothing.
+## Exit status
 
-**Masks** are shell globs (`*`, `?`, `[abc]`, `[a-c]`, `\*` for a star)
-matched against the whole shown name; nothing else is interpreted: a mask is
-data (no parameter, command or arithmetic expansion, no extended patterns
-such as `@(a|b)` even when the calling shell has `extglob` on, no brace or
-tilde expansion). Case: the same flag as the quick search (`fv.fm._fold`: the
-folder folds case, as Windows file systems and macOS' default do) decides:
-case-blind where it folds, exact elsewhere; the caller's `nocasematch` has no
-say and is put back. Where MC has a "Files only" checkbox, kfm has one rule:
-a mask selects **files**; a mask that ends with `/` selects **folders** (a
-link to a folder is one), the `/` is dropped, and `/` alone means every
-folder. To mark both, use two steps. Only the names shown are looked at.
-Several masks in one box (`a*,b*`) are not supported: `,` and `;` are
-characters.
-
-**Totals**: when anything is marked, the divider line under the rows shows
-MC's ` 123,456 bytes in 3 files ` in the marked colour, from its second
-cell (` 1 byte in 1 file `, ` 0 bytes in 2 files `). A marked folder (or a link
-to one) is an entry and adds no bytes; a link to anything else adds its own
-size; a size that is not a number adds none and one of 16 digits or more counts
-as 10^15 (so the sum cannot overflow). A line too narrow for it shows
-` 3 files `, a narrower one nothing. An incomplete read (` incomplete `) keeps
-its label instead. The mini status below still shows the focused entry.
-
-Cost: Ins, Space and a right click repaint the rows that change (`TListViewer`'s
-rule 4: the marked row and the new focus row in one call when they are
-neighbours) and write the two-row mini status once; a mask or `*` repaints the
-panel once. None of them forks.
-
-### Quick search (stage 8)
-
-Ctrl+S, or Alt plus a typable character (a letter, a digit, punctuation,
-Space; the character itself is the first one of the prefix, `Alt+A` is `A`),
-starts it in the active panel. Alt+X (quit), Alt+. (dot names) and Alt+P / N /
-H (the command line's history) do not
-start it. While it runs the mini status's entry row shows `Search: PREFIX` in
-place of the focused entry (the other panel's status is its own) and the keys
-go to the search first.
-
-| Key while searching | Does |
+| Status | When |
 |---|---|
-| a printable character (ASCII, a space, UTF-8, or an Alt key's) | extends the prefix; the focus goes to the first row in display order whose name starts with it |
-| Backspace, Ctrl+H | shortens it; the focus goes to the first match of the shorter prefix (from the top); an empty prefix leaves the focus where it is, the search stays on |
-| Ctrl+S | the next match after the focus, wrapping to the first; nothing for an empty prefix |
-| Esc | ends it, the focus stays |
-| Enter | ends it and does Enter on the focused row (a folder: in) |
-| Up Down PgUp PgDn Home End, Tab, an F key, Ctrl+C, Ctrl+R and any other key, a mouse press (click) | ends it, then does what it always does |
+| 0 | you quit (F10, Alt+X) |
+| 255 | a refusal, with one `kfm: …` line on stderr: an unknown option, a folder that is not one, more than two folders, no terminal, a `--cwd-file` that cannot be written, a start inside a running fv application; also the end of the key input without a quit (headless runs) |
+| 130, 129, 143 | SIGINT, SIGHUP, SIGTERM from outside; the terminal is restored |
 
-* The compare is by bytes and literal (no glob, no pattern: `*`, `?`, `[`, a
-  leading `-` or space are characters), against the names as displayed in the
-  panel's order (dirs first, a reversed sort, ...). `..` never matches. A
-  character after which no row matches is not taken: the prefix and the focus
-  stay (MC beeps).
-* **Case**: when the panel's folder folds case (Windows file systems, macOS'
-  default) the compare is case-insensitive, by lower-casing both sides in the
-  locale. The panel decides this once per read (`fv.fm._fold`, no fork): the
-  first listed name that has letters (not `..`) is changed to its upper-case
-  form (its lower-case form if it was upper already);
-  if that form is itself listed, the folder tells two names apart
-  that differ only by case and does not fold; else `[[ -e FOLDER/FORM ]]`
-  answers. A folder without such a name, or an incomplete read (Esc while it
-  was read), does not fold. A read forgets the answer; Ctrl+U moves it with
-  the folder.
-* A move repaints the old and the new focus row and the status row (rule 4),
-  the page only when the match is off it; no search key forks.
-* The search is on while `__FV_FM_QN` is set (the panel's number): the
-  command line takes no typed character then.
+## Safety
 
-### The command line (stage 11)
+What kfm does with your files when something goes wrong.
 
-Design: [fm PLAN §7.1-§7.3, §7.5](../docs/dev/fm/PLAN.md), Q2, Q9, Q14. Row
-H-2 holds the prompt `DIR$` of the active panel (a `TFmPrompt`: `~` for
-`$HOME`, a long folder cut from the left with `…` by cells to two thirds of
-the row, a control or invalid byte in it as `?`) and, from the blank after
-`$`, the `TCmdLine` (a `TInputLine`: FV's editing keys, wide characters, a
-paste). The panels keep the focus; kfm routes the keys (E = the line holds
-text):
+* **A copy that is cancelled or fails leaves nothing half written.** Everything is first copied
+  into a folder of kfm's own, `.kfm-job-…`, inside the target. Only whole files are then renamed
+  into place. A cancel before that step leaves the target as it was. A cancel during it leaves the
+  items already placed complete, and the rest absent.
+* **An overwrite replaces the old file only when the new one is complete.** It is one rename: at
+  any moment the target holds the old file or the new one. kfm replaces only the file it asked
+  about: one that changed meanwhile stays and is listed.
+* **A move to another disk deletes a source only after the copy was compared.** Every entry of the
+  source must be in the copy with the same kind and size. **Contents are not compared.** When
+  something was skipped, refused or failed, the source stays and the list says so.
+* **A cancelled move leaves every file whole in at least one place**, and the list says which.
+* **Delete is permanent.** A cancel stops it: what is deleted by then is gone, the rest stays.
+* **A killed kfm** (a closed window, `kill`, also `kill -9`) also ends the running tool, and the
+  `.kfm-job-…` folder is removed. After a power cut, or when something stops kfm's helper process
+  too, such a folder may stay: it can be deleted. Look into both sides of a move that was cut
+  short before you delete either.
+* **The jail.** With `KFM_JAIL=DIR` kfm's own changes (F5 to F8) stay inside DIR. It does not hold
+  back a command you type, or your editor.
 
-| Key | Does |
+A few rare cases stay open (a file written in the split second between the last check and the
+rename, a mount of the same device, Windows folders replaced during a job). They are listed in the
+[internals](#internals).
+
+## Windows notes
+
+Git-bash, MSYS2 and Cygwin.
+
+* **Links.** A link is copied as a link, or the item fails with a message. It never turns into a
+  copy of what it points to. MSYS2 and Cygwin cannot make a link whose target does not exist at
+  that moment, so a dangling link may fail there.
+* **Drives.** Alt+F1 and Alt+F2 list the drives of the left and right panel. mintty does not send
+  them: use F9, then Left or Right, then `Drive...`.
+* **Alt+Enter** is full screen in Windows Terminal and the classic console; use Ctrl+X p.
+* **Ctrl+C** is a key in kfm: it clears the command line and cancels a job. This is tested on the
+  pseudo-terminals of MSYS2 and Cygwin, not yet in a native console window.
+* **Names.** `\` reads as `/`. Windows folds case, and `prog` also names `prog.exe`; kfm refuses a
+  copy that would put one over the other.
+* **Speed.** Starting a program costs much more on Windows than on Linux, so a folder read, a copy
+  or a delete takes longer. A copy of more than 50 entries counts its progress by batch.
+
+## Speed
+
+Measured by kbool's bench on a CI Linux host, 80 x 24 screen (run 51719420290, a slow host; other
+runs are about 20 % faster). Windows and macOS are slower.
+
+| What | Time |
 |---|---|
-| a typed character (ASCII, UTF-8), Space | goes into the line — but `+` `-` `*` while the line is empty stay the panel's (the masks). A typed byte that is not UTF-8: refused (a message box) |
-| ← → Home End Backspace Del Ctrl+← Ctrl+→ Ctrl+Y | edit the line while E; else the panel's (Backspace on an empty line: up one folder, §8.1) |
-| ↑ ↓ PgUp PgDn Ins, Tab, the F keys | always the panel's / kfm's |
-| Shift+Ins, a bracketed paste | into the line at the cursor: a TAB becomes a blank, other control characters are dropped; a paste with a line break (CR, LF) or a byte that is not UTF-8 (or a character the line would show as `?`) is refused whole, with a message box |
-| Enter | E: run the line (below); blanks only: the line emptied and the panel's Enter. Not E: the panel's Enter — a folder: in; an executable file (an x bit): `./NAME` run as a command |
-| Ctrl+X p / Ctrl+X t | the focused name / the marked names (none marked: the focused one) inserted at the cursor, each quoted by `printf %q` and followed by a blank (MC); names that do not fit in the line's room are refused whole (a message box), never cut. Ctrl+X Ctrl+P / Ctrl+X Ctrl+T: the other panel's. Ctrl+X and any other key: nothing; a click, a paste, a resize or a quick search after Ctrl+X ends it |
-| Alt+Enter | the focused name, as Ctrl+X p (where the terminal passes it: Windows Terminal and conhost take it for full screen) |
-| Alt+P / Alt+N | the history: the previous / next command on the line; after the newest the line's own text comes back |
-| Alt+H | the history list (a `TFmHist`: fv.dialogs' `THistoryWindow` in a gray dialog's colours, the newest first): Enter or a double click puts that command on the line, Esc or Ctrl+C nothing |
-| Ctrl+C | empties the line (Q14 b); never quits. During a quick search it only ends the search |
+| start to the first frame | 0.25 to 0.3 s |
+| a Down inside the page | 6 ms |
+| PgDn (names in ASCII / Cyrillic / CJK) | 14 / 17 / 24 ms |
+| switch panels (Tab) | 30 ms |
+| open a folder of 1 000 files | 0.08 s |
+| open a folder of 10 000 files | 0.36 s |
+| open a folder of 100 000 files | 4.2 s; Esc stops it within about 0.3 s |
+| sort 10 000 files by size | 0.24 s |
+| copy 1 000 small files | 0.5 s (`cp -r`: 0.04 s) |
+| copy 10 000 small files | 1.3 s (`cp -r`: 0.35 s) |
+| idle, CPU used in 10 s | 0.07 s (Git-bash, Cygwin: 0.125 s; MSYS2: 0.19 s) |
 
-The terminal cursor stays at the line's edit position while a panel has the
-focus (MC): kfm names the line fv.views' cursor view (`fv.views.cursorView`),
-whose cursor shows while the focused view asks for none and no dialog runs.
+## Limits
 
-**Running** (Q2 a, §7.2): Enter puts the text into the history (fv.histlist's
-list 250, this session only) and empties the line, then `fv.app.dosShell -C
-DIR -- TEXT`: the terminal is handed over and `bash -c TEXT` runs in the
-active panel's folder in the foreground (Ctrl+C is the command's; aliases and
-functions of your shell do not apply). Its output stays on the main screen
-(Ctrl+O). Back in kfm the active panel's mini status shows `Exit status N`
-(`Not run` when nothing ran: the folder was removed meanwhile — a message box
-says so — or dosShell refused) until the next key or click, and both panels
-are read again: the focus stays on its name, the marks on the names that
-still exist, a folder that is gone goes to its nearest parent (as Ctrl+R).
-The child gets the environment kfm was started with: kbool's own exports
-(`KBOOL_HOME`, and the `LC_CTYPE=C.UTF-8` kbool sets when `LC_ALL`, `LC_CTYPE`
-and `LANG` are all empty) are not passed on; its `OLDPWD` is the panel's
-previous folder (unset before the panel's first change).
+kfm does not have:
 
-**`cd`** is not run: a lone `cd` moves the active panel (a message box when
-the folder cannot be read; the panel stays). The words after `cd` are split
-and quote-removed first, as bash reads them (`'single quotes'`, `"double
-quotes"` with `\"` `\\` `\$` `` \` ``, `\X`), then bash's rules apply to the
-values: a first `--` is skipped; no word: `$HOME`; `-` (quoted or not, after
-`--` too): the panel's folder before its last change (none yet: nothing); a
-`~` that starts the word unquoted, alone or before `/`: `$HOME` (unset or
-empty: run as a command); a relative folder is looked up in `CDPATH` as bash
-does (each `:` entry in turn, an empty entry or a relative one from the
-panel's folder; not for `.` `..` `./…` `../…`), then from the panel's folder.
-On the Windows runtimes `\` is `/` in a folder, and `C:`, `C:/…`, `C:\…`,
-`//host/…`, `\\host\…` are absolute; a drive-relative `C:x` and a lone `//`
-run as a command. Anything else — an option (`-x`, `"-P"` before `--`), two
-words, `$VAR` or `$(...)` (also in double quotes), a glob, `;` `&&` `|`, a
-comment, `~user`, a `~` elsewhere unquoted (`a=~/x`), `cd ''` — runs as a
-command (in a child, where `cd` changes nothing).
+* an internal viewer or editor (F3 and F4 run yours; without a pager F3 shows text files up to
+  1 MiB in a box);
+* archives as folders, or remote (ssh, ftp) panels;
+* a trash: delete is permanent;
+* editing of owners, groups or permissions, or creation of links;
+* a user menu (F2), a file search, a folder compare, a directory tree;
+* automatic refresh: Ctrl+R reads a folder again;
+* name order by the rules of your language: names sort by bytes;
+* a compare of file contents;
+* settings for colours or keys, or a kept command history;
+* your shell's aliases and functions: a command runs in `bash -c`.
 
-**`--cwd-file FILE`** (§7.5): the active panel's folder and a NUL are written
-to FILE at the start (the folder the session really starts in) and whenever it changes (a Tab, a `cd`, Enter on a
-folder, Ctrl+U), with no fork and no trap, so the file is right after F10 /
-Alt+X, the end of the keys, and a `kill -INT` / `-TERM` / `-HUP` alike (it
-may hold the last folder after a crash too). FILE is refused (255, one line
-on stderr) when it is empty or exists and is not a regular file (a folder, a
-FIFO, a device; `/dev/null` is allowed); it is created (or emptied) with the
-start folder only once the folders and the terminal are fine, and a failed
-write then is a refusal too. A caller's `noclobber` does not stop the writes.
-The wrapper [`examples/kfm.bash`](examples/kfm.bash) defines `fm`, which runs
-kfm with a temporary FILE and `cd`s your shell there (a shell under `set -e`
-too: kfm's status comes back after the `cd`).
+---
 
-Cost: a typed character is TInputLine's fast path (one cluster, one row
-drawn); routing is a few string compares per key; Enter forks the command's
-child (headless: also dosShell's `trap -p`) and then reads both panels again,
-which forks tdirectory's `stat` per panel as any read does.
+# Internals
 
-How Ctrl+C is a key: kfm sets fv.video's option `FV_VIDEO_CTRLC=key` for its
-start, so the terminal's interrupt character is undefined while kfm runs (the
-saved terminal settings put it back on every exit). A typed Ctrl+C is then
-the byte 0x03, not a signal. A signal from outside still quits with the
-terminal restored: `kill -INT` (130), `kill -TERM` (143), `kill -HUP` (129).
-kfm sets no trap of its own: a caller's INT / TERM / HUP handlers run as
-fv.video's exit table says and are its own again after kfm.
+The sections below are for work on kfm itself. The plan, its safety rules (S1 to S12) and its
+decisions: [docs/dev/fm/PLAN.md](../docs/dev/fm/PLAN.md).
 
-Not probed yet: the Windows console runtimes without a pty (a native console
-under conhost or Windows Terminal). A VM probe is due before stage L; if the
-console sends SIGINT there anyway, counting SIGINT as the key is the fallback
-for those runtimes only.
+## The unit
 
-### View and edit: F3, F4, Shift+F4 (stage 12)
+`fv.fm.main ARG…` is the command's face. Classes: `TFmApp` (TApplication:
+the key bar, the desktop, Tab, the Ctrl+C key), `TFmWindow` (TWindow: a
+panel's frame, no shadow, the title cut from the left), `TFilePanel`
+(TListViewer, `Dir`, `Num`: the item rows), `TFmBar` (TView, `Num`, `Part`:
+a panel's column titles or its mini status), `TFmPrompt` (TView, the
+prompt), `TCmdLine` (TInputLine, the command line: its own palette, entry 8
+of the app palette for all five colours, as kfm's panel colours own
+entries 16-23; its HandleEvent is TInputLine's with `sfSelected` on for the
+call only), `TFmHist` (THistoryWindow: the history list in a gray dialog's
+colours, Ctrl+C closes it), `TFmProgress` (TDialog: a job's progress box,
+Ctrl+C cancels, Enter does nothing; `TFmApp`'s Idle and GetEvent poll the job behind it: "The
+job runner"), `TFmErrors` (TDialog: the end-of-job error list, Ctrl+C closes
+it: "Verify and errors"), `TFmConflict` (TDialog: a copy's questions, "Conflicts"). `bin/kfm` starts from a load image (`kk.image --background
+fv.fm`) with the start set eager (`kk.lazy --eager`).
 
-Design: [fm PLAN §7.4](../docs/dev/fm/PLAN.md), FM-D8. The program runs as a
-command line does (`fv.app.dosShell -C DIR -- TEXT`): in the active panel's
-folder, in the foreground, with the terminal; back in kfm both panels are
-read again, the focus and the marks kept. No `Exit status 0` is shown (any
-other status is).
+**Idle.** The event loop is fv.app's: `TFmApp.GetEvent` reads a key with a
+timeout, `TFmApp.Idle` runs when none came. The timeout is fv.drivers' 0.05 s.
+After 20 reads in a row without an event (about a second) kfm is quiet and
+waits 0.25 s, so it wakes a fifth as often; an event or a resize brings 0.05 s
+back. The long wait is not used while a job runs, with `FV_IDLE_TIMEOUT` set,
+or for a read whose caller gave a timeout. A key and a signal end a read at
+once. A resize only sets a flag, which a quiet kfm sees up to 0.25 s later (a
+drag of the window's edge pays that once). `TFmApp.Idle` updates the key bar
+only in the first idle tick after an event or a resize, after a command was
+enabled or disabled, and while a job runs.
 
-| Key | Does |
-|---|---|
-| F3, a click on `3View` | on a file (or a link to one): `${PAGER:-less}` with the file's name; on a folder (or a link to one): goes in, as MC's F3 does; on `..`, a device, a pipe: nothing; a link to nothing: a message box |
-| F4, a click on `4Edit` | on a file: `${VISUAL:-${EDITOR:-vi}}` with the file's name; on `..` or a folder: nothing; no such command: a message box (`Cannot edit: X was not found`) |
-| Shift+F4 | an input box `New file` (a file name, empty at the start); the editor then runs on that name in the active panel's folder and makes the file. Cancel, Esc, an empty name, `.`, `..` or a name ending in `/`: nothing. No editor: the message box comes first, the name is not asked |
+### Headless runs (tests)
 
-`$PAGER`, `$VISUAL` and `$EDITOR` are split into words at blanks (any run is
-one separator; no quote removal, no expansion, nothing is `eval`ed: `PAGER='less -R'`
-works, `EDITOR='code -w'` too); a value that is itself an executable file is
-one word (a path with blanks). The first word is found by `type -P` (a path:
-must be an executable file). The file's name is the last word, one argument
-(`printf %q` into the `bash -c` text), written `./NAME` when it begins with `-`
-or `+` (an option, vi's `+cmd`): a name with blanks, a newline, quotes,
-`$(...)`, a glob or non-ASCII bytes reaches the program unchanged.
+`--fv-headless` runs without a terminal: `--fv-keys FILE` the key bytes,
+`--fv-out FILE` the frames, `--fv-size WxH` the screen (80x24), as
+`bin/fvdlg`'s. `--fv-times FILE` (the bench suite `kfm`, `tools/bench`) appends
+the session's times to FILE as lines `NAME EPOCHREALTIME`: `loaded` (`bin/kfm`
+only: its load is done), `frame` (the first event read returned: both panels are
+painted, one key is read) and `exit`. The tests in `tests/` drive kfm this way; `006_Pty` runs it on a
+real pty under util-linux `script(1)` where the runtime has one (Linux,
+Cygwin, MSYS2; a SKIP elsewhere).
 
-No pager found (`$PAGER` or `less` is not a command): `bin/fvdlg --textbox
-NAME 0 0` in a separate process (fv.dlg is not loaded into kfm), from
-`$KBOOL_HOME/bin` if it is there, else from `PATH`, else a message box. Its
-status (Esc is 255) is not shown. fvdlg's text box takes files up to 1 MiB;
-a file it refuses (larger, or not text) ends it with its message on the main
-screen and status 255, which kfm does not tell from Esc: Ctrl+O shows the
-message (FM-O5).
+### Folders and navigation
 
-### Mkdir and the delete questions: F7, F8 (stage 14)
+* The listing comes from tdirectory's chunk API (`entriesBegin` / `entriesStat` / `entriesEnd`)
+  with `LC_ALL=C` around the calls and `GLOBSORT=` set for the process by `fv.fm.main` (bash 5.3
+  would else sort by an imported value).
+* A link to a folder is entered with `cd -L`; a path is joined to its parent (`/` + `usr` is
+  `/usr`, never `//usr`).
+* The window title and the command line's prompt follow every change of folder. After Enter on a
+  folder the page is centred on the focus only when the focus is restored by name (going up), as
+  MC does.
+* The drive list: `tdirectory.getLogicalDrives`. On POSIX runtimes Alt+F1 / Alt+F2 do nothing: MC
+  has no drive menu there (its `cd /` and the command line cover it).
+* A listing is read with tdirectory's `stat` per slice, so a folder read needs `stat` on `PATH`;
+  everything else on the navigation keys is fork-free.
 
-Design: [fm PLAN §6.1, §6.2](../docs/dev/fm/PLAN.md), §6.9, X10, Q10. The first
-keys that write; the delete itself is stage 17's ("Delete: F8 (stage 17)" below).
+### Marks
+
+Each panel has the marks in two forms that always agree: the truth, `_marks`, keyed by **name**
+(so a sort, a hide, a refresh or Ctrl+U keeps them), and the mirror `_mk` by row (what the list
+view and the painter read). Every change goes through `fv.fm._markAt` / `_markAll` (the unit's
+functions; `TFilePanel`'s `SelectItem` is one of their callers), which also keep a running count
+and byte total per panel (`__FV_FM_MCN`, `__FV_FM_MSZ`), so the divider line costs nothing per
+key; only a read, a sort or a hide (`fv.fm._view`) recount, once.
+
+Cost: Ins, Space and a right click repaint the rows that change (`TListViewer`'s rule 4: the
+marked row and the new focus row in one call when they are neighbours) and write the two-row mini
+status once; a mask or `*` repaints the panel once. None of them forks.
+
+### Case folding and the quick search
+
+Whether a panel's folder folds case (the quick search and the masks use it) is decided once per
+read (`fv.fm._fold`, no fork): the first listed name that has letters (not `..`) is changed to its
+upper-case form (its lower-case form if it was upper already); if that form is itself listed, the
+folder tells two names apart that differ only by case and does not fold; else
+`[[ -e FOLDER/FORM ]]` answers. A folder without such a name, or an incomplete read (Esc while it
+was read), does not fold. A read forgets the answer; Ctrl+U moves it with the folder. The compare
+lower-cases both sides in the locale.
+
+A quick-search move repaints the old and the new focus row and the status row (rule 4), the page
+only when the match is off it; no search key forks. The search is on while `__FV_FM_QN` is set
+(the panel's number): the command line takes no typed character then.
+
+### The command line and Ctrl+C
+
+Design: [fm PLAN §7.1-§7.3, §7.5](../docs/dev/fm/PLAN.md). Row H-2 holds the prompt (a
+`TFmPrompt`: a long folder cut by cells to two thirds of the row, a control or invalid byte in it
+as `?`) and, from the blank after `$`, the `TCmdLine` (a `TInputLine`: FV's editing keys, wide
+characters, a paste). The history list is a `TFmHist` (fv.dialogs' `THistoryWindow` in a gray
+dialog's colours). The terminal cursor is kept at the line's edit position by naming the line
+fv.views' cursor view (`fv.views.cursorView`), whose cursor shows while the focused view asks for
+none and no dialog runs.
+
+A command is run by `fv.app.dosShell -C DIR -- TEXT`; the history is fv.histlist's list 250. F3,
+F4 and Shift+F4 run their program the same way ([fm PLAN §7.4](../docs/dev/fm/PLAN.md)); the
+fallback viewer is a separate `bin/fvdlg` process, so fv.dlg is not loaded into kfm.
+
+Cost: a typed character is TInputLine's fast path (one cluster, one row drawn); routing is a few
+string compares per key; Enter forks the command's child (headless: also dosShell's `trap -p`)
+and then reads both panels again, which forks tdirectory's `stat` per panel as any read does.
+
+How Ctrl+C is a key: kfm sets fv.video's option `FV_VIDEO_CTRLC=key` for its start, so the
+terminal's interrupt character is undefined while kfm runs (the saved terminal settings put it
+back on every exit). A typed Ctrl+C is then the byte 0x03, not a signal. A signal from outside
+still quits with the terminal restored: `kill -INT` (130), `kill -TERM` (143), `kill -HUP` (129).
+kfm sets no trap of its own: a caller's INT / TERM / HUP handlers run as fv.video's exit table
+says and are its own again after kfm.
+
+Not checked yet: a native Windows console without a pseudo-terminal (conhost or Windows Terminal).
+If such a console raises SIGINT anyway, counting SIGINT as the key there is the fallback.
+
+### The panel model
+
+Each panel N (0 left, 1 right) is plain data, with no class call per row:
+the five arrays of `tdirectory.getEntriesInfo` (`__FMFV_<N>_name`, `_kind`,
+`_size`, `_mtime`, `_mode`, with `..` appended last), the display order
+`_ord`, the display names `_dn` (the panel's `List`), the marks `_marks`
+(keyed by name) and their mirror `_mk` (by row: the panel's `Marks`). The
+unit's own functions (`fv.fm._load`, `_refresh`, `_set`, `_mark`,
+`_markAt`, `_markAll`, `_find`, `_focus`; contracts in `fv.fm.sh`) keep
+the focus and the marks on their names across a sort, the hidden filter
+and a re-read. Navigation and marking are on keys.
+
+| Setting | Values | Default |
+|---|---|---|
+| sort | `name`, `ext`, `size`, `mtime`, `unsorted` (= the read's order, the same as `name` here) | `name` |
+| reverse | 0, 1 (folders stay first, `..` stays on top) | 0 |
+| dirs first | 0, 1 (a link to a folder counts as one) | 1 (X2) |
+| dot names shown | 0, 1 | 1 (X1) |
+| mode (`fv.fm._set N mode …`) | `full`, `brief` | `full` (X3) |
+
+Costs: a folder shown as it was read (by name, nothing hidden, no folder in
+it) is a few copies of whole arrays; another order is one simple command or
+a few per entry. A size or date sort of more than 4 000 entries runs one
+external `sort`, as does one whose keys the sort in bash cannot take (a size
+of more than 14 to 17 digits, by the number of entries; the first `sort` on
+`PATH` outside a `System32` or `SysWOW64` folder: Windows' own `sort.exe`
+has other options); the names go through it too, unless one holds a control
+character. busybox's `sort` (Alpine) compares numbers as floating-point ones:
+where it does the sorting, files larger than 2^53 bytes (8 PiB) may stand in
+the wrong order among themselves. A folder is read in slices of 2 000 entries (tdirectory's
+`stat` per slice), Esc or Ctrl+C checked between two slices: either stops
+the read and keeps what was read (no key is looked at while the rows are put
+in order: a half-built order is worse than a late Esc). A folder that cannot be listed (no read
+or search permission) leaves the panel as it was; at start-up such a
+folder shows only `..`. The session then applies the kept settings ("Settings").
+
+### The panel painter
+
+A panel's window holds three views, top to bottom: the column titles (a
+`TFmBar`, one row), the item rows (the `TFilePanel`) and the mini status (a
+`TFmBar`, two rows: a divider line, then the focused entry). The item rows
+are the whole `TFilePanel`, so a page is its height, and `Range`,
+`TopItem`, `Focused` and the cursor keep `TListViewer`'s meaning. At 80x24
+a panel has 17 item rows (screen rows 2–18), the divider line on row 19 and
+the mini status on row 20.
+
+The rows are drawn by `fv.fm._paint`, the `TFilePanel`'s `Painter`
+(`fv.views`' contract: `FN VIEW Y1 Y2`, no `Draw` override). One call
+composes the rows Y1..Y2-1 from the panel's arrays (no class call per row,
+no fork) and sends them in one `writeLines`. A page of full mode is composed
+in passes (`_paintf`): the names that are not printable ASCII cut by one
+`fv.video._cellsof` call (`_cutn`; a name it refuses goes through `_cut`
+alone), the plain entries' dates by one `printf` (`_fills`), then one
+`printf` for all rows and one attribute string per colour; one or two rows,
+and brief mode, are composed row by row (`_paintr`, brief mode's names by
+`_cutn` too). Both give the same rows (`tests/036`). A Down inside the page repaints
+the two rows that changed (`TListViewer`'s rule 4), then the mini status
+(one write). PgDn repaints the page.
+
+```
+    Name     │ Size  │  Modify time        full (the default, X3)
+/..          │UP--DIR│
+/sub         │  <DIR>│2020-01-02 03:04
+*run.sh      │   1234│2020-01-02 03:04
+ big         │9765.6K│2020-01-02 03:04
+─────────────┴───────┴────────────────
+run.sh           1234 2020-01-02 03:04     the mini status
+
+       Name        │       Name             brief: names in 2 columns
+```
+
+* Full mode: the type mark and the name take the rest of the width, then the
+  size (7 cells) and the modify time (16). Below 9 name cells the date
+  column is dropped; below 9 again the size column too. Brief mode: two name
+  columns (`NumCols` 2). The setting is per panel: `fv.fm._set N mode full`
+  or `brief`.
+* Type marks (MC's): `/` folder (and `..`), `~` link to a folder, `!` link
+  to nothing (its target does not exist: one `-e` per link at the read),
+  `@` other link, `*` executable file (any x bit), `|` other (FIFO, socket,
+  device), blank for a plain file.
+* Size (X5): `UP--DIR` for `..`, `<DIR>` for a folder or a link to one,
+  bytes up to 9 999 999, then K, M, G, T, P with one decimal, cut, not
+  rounded (10 000 000 is `9765.6K`). The mini status uses MC's brief words:
+  `UP--DIR`, `SUB-DIR` (a folder or a link to one), `SYMLINK` (another
+  link), else the size.
+* Date (X4): `YYYY-MM-DD HH:MM` in local time (`TZ`), by bash's
+  `printf %(…)T` (an mtime of -1 or -2, which that printf reads as "now" /
+  "the shell's start", is shown as the minute it is in, 1969-12-31 23:59
+  UTC). Cut to 16 characters (a year past 9999).
+* Names: printable ASCII cut by characters; any other name cut by display
+  cells, so the size column stays in place. Shown as `?`: control
+  characters (C0, DEL, C1) and invalid UTF-8 bytes (fv.video), the format
+  characters U+200B–200F, U+2028–202E, U+2066–2069, U+FEFF and U+F000–F0FF
+  (Cygwin's stand-ins for bytes a Windows name cannot hold), and a combining
+  or zero-width character at a name's start (it would join the type mark).
+  A wide character the cut would halve leaves a blank. Other characters,
+  combining marks after a letter included, are drawn as they are. (Under a
+  readonly `LC_ALL` other than C the format characters are not mapped.) The
+  mini status shows a name with any of these `%q`-escaped (`$'esc\E[31m'`).
+  Size, date and the cut name are cached per entry (the cut per width); a
+  read empties the caches. A long folder title is cut by cells from the
+  left (`…` and the path's end).
+* Colours (X8, MC's default skin) come from the fv palette, not from escape
+  codes: the panel palette maps to the application palette's entries 16–23,
+  which kfm sets at start (`fv.fm._colors`; FV's cyan window, which kfm does
+  not use). File and link lightgray, a link to nothing bright red, folder
+  bright white, executable bright green, marked and the column titles
+  yellow, the focused row black on cyan in the active panel (marked: yellow
+  on cyan). The other panel shows no bar: its focused row keeps its colour
+  (MC). Dividers in the file colour, in the focused row the row's.
+* The divider line under the rows has `┴` under each column divider and
+  starts with ` incomplete ` when the last read was stopped (Esc), with
+  ` cannot read ` when the folder could not be listed at the start.
+* A Down repaints the two rows that changed and the mini status's entry
+  row (the divider line stays); a mark change draws the whole mini status
+  (the divider line carries the totals: "Selection").
+
+### Path checks
+
+What every writing operation asks before it touches a path
+(PLAN §6.2; contracts in `fv.fm.sh`, "physical path checks"). All are
+builtin tests (`[[ -ef ]]`, `-d`, `-L`), no fork; each answers with its
+status and a reason word in `REPLY` (`outside`, `jail`, `jailroot`, `dots`,
+`notdir`, `deep`, `path`, `itself`, `same`, `keep`).
+
+* `fv.fm._join DIR NAME`, `fv.fm._epath N E`: a path is the panel's folder
+  and the name as listed (S1); `/` + `x` is `/x`, never `//x` (a UNC path on
+  Git-bash, MSYS2 and Cygwin).
+* The jail (S8): with `KFM_JAIL=DIR` (an absolute path of a folder; set but
+  anything else refuses every path) a source must lie physically inside DIR
+  (`fv.fm._jail`: its folder is walked upward, `X`, `X/..`, `X/../..`, each
+  compared with `-ef`; its last component is never followed, so a link in
+  the jail that points out is an entry inside, and the jail itself is not a
+  source), and a target folder must be DIR or inside it (`fv.fm._jailD`,
+  followed). Unset: no jail.
+* Into itself (S6, `fv.fm._into SRC DIR`): a real folder (not a link) is never
+  copied or moved into itself or below itself; the source already in the
+  target folder is reported apart (`same`, status 2).
+* Never deleted (S7, `fv.fm._keep N E`): `..`, the panel's folder and its
+  ancestors, `/` (the runtime's own folder on the Windows runtimes), a
+  drive's root, a UNC share root.
+
+The checks are physical because a panel enters a link to a folder
+logically (its path keeps the link's name). On Git-bash, MSYS2 and Cygwin
+the runtime resolves `..` physically only in the form `/proc/cygdrive/c/…`
+(a drive path's `C:/…/..` is textual, and a mount point's `..` is the
+runtime's namespace parent: `/tmp/..` and `/c/..` are its `/`), so every
+path a check takes, and `KFM_JAIL`, is first rewritten there
+(`fv.fm._canon`): `\` read as `/`, `C:/…` and `/c/…` (`/cygdrive/c/…`) as
+`/proc/cygdrive/c/…`, a path below a mount (`/`, `/tmp`, `/usr/bin` …: the
+longest mount point of `/proc/mounts`, read once) as its Windows source. A
+walk stops at a drive's root, so a jail at the runtime's `/` holds what lies
+in that folder, not every drive. A path that cannot be placed (a `..` above
+its mount or drive, `/proc/mounts` unreadable) is refused (`path`; S7
+keeps). Limits: a Linux bind mount is not seen through; a file system with
+synthetic inode numbers (Cygwin on FAT, exFAT, some SMB shares) can make
+`-ef` false for one folder in two spellings (the jail then refuses; into
+itself and S7 can miss).
+
+### The job runner
+
+Design: [fm PLAN §6.2](../docs/dev/fm/PLAN.md) S4 S5 S9–S12, §6.3. What
+delete, copy, move and rename run their tools with. Contracts in `fv.fm.sh` ("the job runner"). One job at a
+time; a job is open from `fv.fm.jobNew` to `fv.fm.jobEnd`; every call
+returns (none exits).
+
+| Call | What | Status |
+|---|---|---|
+| `fv.fm.jobNew [-s] TITLE` | a job; TITLE the dialog's title; `-s`: a failing tool's batch stops the job | 1 one is open |
+| `fv.fm.jobStage T` | the staging folder `T/.kfm-job-PID-K` (plain `mkdir`, on T's file system), the watchdog started; `REPLY` its path | 1: `REPLY` busy, notdir, mkdir or the jail's word |
+| `fv.fm.jobFolds` | does T fold case (the staging name case-swapped, `-e` and `-ef`) | 0 yes, 1 no, 2 no staging folder |
+| `fv.fm.jobScan ITEMS [TOP]` | the pre-scan of the absolute paths in the array ITEMS: scan batches of `find -P`, run at once in the box (`Scanning…`, the count; cancel works); per item `JE` entries, `JZ` bytes and `JX` where devices can be read — `find -printf`, else a `stat` per item batch (`find -P ITEM -exec stat -c|-f %d {} +`, `JSD`) — (`''` without, or not trusted: a failed TOP batch, a batch whose item records are not one each): 1 a mount point inside (an entry on another device), 2 the item itself on another device than TOP (an absolute folder, the items' own: one more batch, `find -P TOP -maxdepth 0` or `stat … -- TOP`, first); `JR[ents]` | 0 (`REPLY` find's status), 1 cancelled, 2 a path that is not absolute, 3 no open job or batches waiting |
+| `fv.fm.jobSplit ITEMS [N [B]]` | `JSP` = each batch's first index, then the count: at most N items (200) and B bytes (65536, C-locale bytes + 1 each); an item is never split | 0 |
+| `fv.fm.jobBatches [-s] PRE POST ITEMS` | a batch per split: the words of PRE, the items, the words of POST (arrays by name); weight the item count, `-s` the scan's entries | 2 (jobAdd's) |
+| `fv.fm.jobAdd [-w W] [-c DIR FD] [-k] [--] TOOL ARG…` | one batch; `-k`: with `-c`, its operands are left as they are (none held or taken out: a copy's); `-c`: run in DIR, which must be `-ef /dev/fd/FD` after `cd -P` (or, where `fv.fm._hold` kept its physical path, be that path; else status 125, nothing run; on the Windows runtimes its `./NAME` operands that are real folders or regular files held open, in a batch of more than one those that cannot be held not run, and the check made again) | 2 bad: TOOL empty, `-…`, `…=…`; no open job |
+| `fv.fm.jobRun` | the batches not run yet | 0 all ran (`REPLY` the failed ones), 1 cancelled, 2 stopped (`-s`), 3 no open job |
+| `fv.fm.jobEnd` | the staging folder removed, the watchdog stopped | 1 the folder is still there (`REPLY` kept / refused / stuck) |
+
+Each batch is one tool run, `exec env __KFM_JOB=MARK LC_ALL=C
+MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict [stdbuf -oL]
+TOOL ARG… 2>&1 </dev/null` in a process substitution that first closes
+every fd of kfm's but 0–2 (`stdbuf -oL` for a tool's batch where `type -P`
+finds it, not on macOS: GNU cp's `-v` line then comes before the copy, not
+after it). Its output is read in the C locale in 4 KiB slices that cut
+their own lines (an LF is stored before a timeout is seen; bash < 5.3 rules
+on every bash); the bulk of it — the records of a scan and the lines of
+`cp -v` — does not come through the pipe where the job has a staging folder
+(below); at the pipe's end the tool is waited for **by pid** — never a bare
+`wait`, and again when a trapped signal cut the wait short — once it is
+gone (a tool that closed its output and runs on is looked at again by the
+next polls, never waited for in one), and the next batch starts in the same
+poll. bash can lose the status of a process that ends in the moment bash
+notes it, and its `wait` then never returns while another child lives: the
+watchdog is told of each wait and its pid, and ends the wait with USR1
+(trapped while a job is open) once that process has been gone for two looks,
+0.2 s apart. It never signals while the tool runs or just ends: a trapped
+signal that comes as `wait` takes a status makes bash throw that status away.
+A status that a second `wait` does not give either is 254, really unknown,
+and a failure like any other (a copy is then compared). A batch whose status is not 0 is recorded (`JRC[b]`; the tool's lines
+that are not progress lines, sanitized, in `JL`, their batches in `JLB`)
+and the job goes on (`-s`: it stops; `jobRun` again goes on from the next
+batch). A tool that cannot be found (`type -P`, before anything is started) is
+status 127 with the message `TOOL: command not found` on every platform
+(env and stdbuf word it each their own way, some without the name or with
+status 2).
+
+The scan's batches are `find -P ITEMS… -printf '%d %D %y%s\n'`: one record
+per entry, no name in it, so a name with a newline is safe; where find has
+no `-printf` (macOS) `-print`, and there a name with a newline counts as
+more than one entry. The counts are display only.
+
+**Live output files.** bash reads a pipe a byte a system call (about 15 KB/s
+on the Windows runtimes; on Linux too 10,000 long `cp -v` lines took
+seconds), a file in blocks. So in a job with a staging folder the stdout of
+the scan's find batches and of a `cp -v` goes to a file in the job's own
+folder there (made as a manifest's), which every poll reads on from where it
+stopped, `mapfile` 256 lines at a time within the poll's 30 ms (its elements
+joined and cut again at the LFs: a line written while it reads comes in two
+of them, anywhere in the array); a line not
+ended yet waits for its rest, and what the tool wrote last is read after it
+has been waited for. The file is emptied when its batch is done. Its stderr
+still comes through the pipe, and the pipe's end is still the tool's end; a
+message may so be listed before a line written earlier to stdout. A job
+without a staging folder (a delete), or a file that cannot be made or
+opened: all of it through the pipe, as before. A full disk can cut such a
+file. For `cp` that is a failed batch, or only a count that is short (the
+box decides nothing). A scan decides (`JX`, the mount check), so when a find
+that wrote to a file ends with a status that is not 0, the whole scan is
+made again through the pipe. FreeBSD's find can end with 0 although a write
+failed: a find with `-printf` that does not call itself GNU's (one
+`find --version` a session) always writes to the pipe.
+
+With the application running, `jobRun` shows the modal `TFmProgress` box:
+the title, the current item (from the last `-v` line, crude and bounded:
+its last 256 bytes, the destination's last component, quotes dropped,
+`\NNN` decoded there; `…` when nothing is left), `n of N` (the progress
+lines, at least the batches done), a bar, and [Cancel] (not the default
+button: an Enter typed ahead of the box does nothing). A scan shows
+`Scanning…` and the entries counted so far. A job has one box: it stays when
+a `jobRun` is done and the next one goes on in it; it is deleted before a
+question of the job's own, at a cancel or a stop, and by `jobEnd`. When the
+terminal has become too narrow for it (or a narrow one wide enough for a new
+one) a new one takes its place, in the middle of a run too: under the cover
+of a window that is too small no key would reach it. Its rows
+are drawn at most 10 times a second. The box is display only:
+nothing decides by it. Its polls come from `TFmApp.Idle` and, after an event
+when the last poll is 0.1 s old, from `TFmApp.GetEvent` (a held key keeps the
+job moving); between two polls it waits a quarter of the time the job has
+been silent, 5 ms to `FV_IDLE_TIMEOUT` (on bash 5.1 always the latter: its
+`read -t` can miss an alarm that comes at once and then waits for a key); a poll reads for at most ~30 ms, and only a chained batch's
+start forks in one (a test runs the polls with a PATH that holds no tool).
+When the key input ends (headless runs) the job runs on to its end without
+keys. Without an application (tests) `jobRun` polls by itself.
+
+Cancel — Esc, **Ctrl+C** (in the box it cancels; it is never SIGINT),
+Alt+C or a click on [Cancel] — first freezes the tool's tree: SIGSTOP to the
+tool, then rounds that read every process's parent (`/proc`; macOS and
+FreeBSD: `ps -A -o pid= -o ppid=`) and stop the new children, until two
+rounds find none and every one shows stopped. Each tool also runs with
+`__KFM_JOB=MARK` in its environment (MARK: kfm's pid, the time and three
+random numbers, one per job), which everything it starts inherits. Where
+`/proc/PID/environ` can be read (Linux, Cygwin, MSYS2) a sweep of it adds
+every process with that exact entry to the tree: an orphan whose parent
+died before it was seen (now a child of 1), or a child that showed up late.
+The sweep runs once the parent rounds are quiet, and again 3 times, 0.1 s
+apart, after the whole tree is gone. It reads `/proc` without forking, and
+only at a cancel and in the watchdog, never in a poll. On macOS and FreeBSD,
+or for a tool that clears its environment, only the tree of parents
+counts. Then SIGTERM and SIGCONT to the tree; 0.5 s later, rounds of: the
+tree stopped and frozen again (a tool that ignores SIGTERM and forks
+meanwhile does not get away; each round's freeze at most 0.5 s), SIGKILL,
+for up to 1.5 s more (3.5 s on the Windows runtimes). On the Windows
+runtimes a SIGSTOP that meets an exec under way can leave the new image
+stopped for good, deaf to every signal: from the second KILL round on, the
+members still alive there also get the runtime's own `kill -f -KILL`
+(TerminateProcess; their status then reads 0). The tool is waited for by
+pid, the staging folder removed, and `jobRun` returns 1. The first signal
+goes only to a pid that is still the tool (alive, kfm's child) or carries
+the mark. A process of the tree that still runs after all that (a D-state
+one) is stuck: the tool, if it is one, is not waited for (`JRC` empty);
+`JR[stuck]` lists their pids (the tool first), each is told to the
+watchdog (its start time with it), and the staging folder is left to the
+watchdog (`jobEnd` says `stuck`). Only the staging folder is ever removed:
+the path the job's own `mkdir` made, named `.kfm-job-*`, a folder and not a
+link, inside T; anything else is refused and left. Every job runs a
+watchdog process (it ignores INT, TERM, HUP and the like), told of each tool
+by the tool's own process before it becomes the tool, and by kfm: when kfm ends
+with a job running — it returns, exits, or is killed, SIGKILL too — the
+watchdog's pipe closes and it kills the tool's tree, marked ones too, and
+each stuck process a cancel told it of, and removes the staging folder. A
+pid it was told of is taken only while it is still that process: where
+the start time is known (`/proc`: Linux, the Windows runtimes) it must be
+the one noted — a reused pid, even an orphan of 1 or kfm's next tool, is
+spared; elsewhere (macOS, FreeBSD) its parent must be kfm or 1. A watchdog
+still at its kills when `jobEnd` stops waiting (3 s) is waited for by the
+next job's `jobStage` / `jobRun` (up to 6 s per process it was told of)
+before anything of that job starts. A known limit: the watchdog ignores those signals from its
+first line on, so one sent to kfm's process group in the moment between
+its fork and that line (right after `jobStage` or a job's start) ends it.
+Closing that window would take the signals ignored in kfm itself around
+the fork, losing kfm's own (a resize, a TERM) instead. A group signal then
+also ends kfm, and the job's tool and staging folder are left behind.
+On the Windows runtimes an exec changes the start time: a pid with another
+one is killed only when the job's mark shows in its environment, looked for
+for 3 s at most.
+
+Reading speed: the Windows runtimes read a pipe a byte a syscall (about 15
+KB/s in a UI poll's slices), so what still comes through one (a delete's
+scan, messages) is read slower there than it is written, and a tool with a
+lot of it waits on its pipe.
+
+How the engines call it: delete (`fv.fm.delItems`) `jobNew Delete;
+jobScan items DIR/.` (1: cancelled), `jobSplit items; jobAdd -w W -c DIR FD -- rm -rf
+[--one-file-system | -x] [--preserve-root=all] -- ./NAME…` (`rmdir -- ./NAME…` for
+empty folders; on the Windows runtimes one batch an operand that cannot be held) per batch, `jobRun; jobEnd`; copy (`fv.fm.copyItems`) `jobNew Copy; jobStage T` (`REPLY` = S), `jobScan
+items; jobSplit; jobAdd -w W -c T FD -k -- cp -R -P -p [-v] -- /SRC… ./.kfm-job-…/`
+per batch, `jobRun` (1: cancelled, the staging folder is gone), for the failed
+batches' items `jobManifest` twice and `mfCompare`, then the finish as more
+batches of the same job (`JR[fin]` 1: a cancel leaves S to `jobEnd`; `jobAdd
+-c T FD -k -- mv -n -- ./.kfm-job-…/NAME… ./; jobRun`), `jobEnd`; its conflicts add a walk and
+a question after the scan, and to the finish batches of `mv -n` and `mv -f` that run in a folder
+of T (`__FV_FM_JCR`, `fv.fm._jcdin`: `mv -f -- ../.kfm-job-…/d/x… ./`); move adds the source
+folder a batch starts from (`__FV_FM_JCS`, `__FV_FM_JCU`, `fv.fm._jmsrc`: `mv -n [--no-copy] --
+/dev/fd/N/x… ./`, and in that folder itself `rm -f -- ./NAME…`, `rmdir -- ./REL…`).
+
+### Verify and errors
+
+Design: [fm PLAN §6.6, §6.8](../docs/dev/fm/PLAN.md), S3, S4. What
+move's verify and the end of every engine build on; F8's
+delete uses the error list and its Retry. Contracts in `fv.fm.sh` ("verify and errors").
+
+| Call | What | Status |
+|---|---|---|
+| `fv.fm.jobManifest ITEMS M` | the manifest of the absolute paths in the array ITEMS, run at once as batches of the open job (the box shows `Verifying…`; cancel works): `M_r` the items, `M_x` per item (`''`, `gone`, `unreadable`, `error`), per entry `M_i` (its item), `M_p` (its path relative to the item, `''` the item itself), `M_k` (find's `%y` letter: `f` `d` `l` `p` `s` `b` `c` …; `-` gone meanwhile), `M_z` (a file's size, `?` not known); `REPLY` the entries | 1 cancelled, 2 a bad M or ITEMS (not a name, not absolute, ending in `/`, twice, one inside another; nothing run), 3 no open job, batches waiting, no staging folder; M is emptied first, so after any status but 0 it is empty |
+| `fv.fm.mfCompare A B [P]` | item k of manifest A (the source) against item k of B (its copy), P what this job placed (`P_i` an item number, `P_p` a path relative to it in normal form, `.` the whole item): `VR[k]` `''` complete, else its reasons; `VE[k]` the copy's entries the source lacks (information only); `VI` / `VP` / `VC` each entry that differs (its item, its relative path, `m` missing in the copy, `k` another kind, `s` another size, `u` a size not known, `x` only in the copy); `VF` the complete items' non-folder entries, `VD` their folders bottom-up; `REPLY` the complete items | 1 cancelled (in a job), 2 a bad name, not the same item count, or a bad P: `P_i` and `P_p` of other lengths or sparse, an item number out of range or not plain, a path empty, with a `/` at an end, `//`, or a `.` or `..` part |
+| `fv.fm.mfWhy K` | `REPLY` = `VR[K]` in words (`2 missing in the copy; 1 of another size in the copy`) | 1 K is not a number |
+| `fv.fm.errNew` | the error list emptied, no hook | 0 |
+| `fv.fm.errRetry FN ARG…` | the Retry hook: `FN ARG… LIST` (LIST the name of the array of the failed items' paths, each once); FN's status 0: it ran every item and listed each that failed again; not 0: it did not (cancelled, stopped), and every path it did not list comes back | 2 FN is not a function |
+| `fv.fm.errAdd PATH [TEXT]` | a failed item: PATH as the engine ran it, TEXT kfm's reason; a path added again joins its row (`; ` between texts); a tool line in `JL` that names it adds its message (display only) | 0 |
+| `fv.fm.errEnd VERB TOTAL` | the `TFmErrors` box while the list is not empty; without a live application nothing (the list kept) | 0 |
+
+**NUL-safe manifests.** A name may hold an LF (and can fake a tool's line,
+a fake line), so no name is ever taken from the runner's LF-split reader. Each
+manifest batch's stdout goes to a file of the job's own: `m-K` in one
+folder per job, `S/.kfm-mf-PID-K` in the staging folder S (a plain `mkdir`,
+once a job; the files made exclusively by noclobber, no fork; a name
+already there is passed over, a link or a FIFO never opened). Its stderr
+goes to the pipe as the job's messages. **An engine must leave that
+folder out** of whatever they move or list from S (`JR[mfd]` names it; it
+goes with S at `jobEnd`). A find batch is `find -P ITEMS… FILE -printf '%y%s
+%p\0'` where that very format works (GNU, Cygwin, MSYS2), else `-print0`
+(macOS; FreeBSD, whose `-printf` ends the format at `\0`: records with no
+NUL) with the kinds from bash's own tests (`-L -d -f -p -S -b -c`, no fork)
+and the files' sizes from `stat` batches (GNU `-c %s`, BSD `-f %z`): digits
+only, one line per path given; a batch whose status is not 0 or whose line
+count is not its path count gives its files the size `?`, which never
+matches. FILE, the batch's own output
+file, is find's last path: its record is the end mark. Output without it
+was cut; its last record, which may be partial, is dropped, and the batch
+counts as failed. A record that names no item, or whose size is not
+digits, is skipped. Both tools are probed once a session, before the first
+run, by the very call a batch makes on a file of the job's own (4 bytes),
+its output parsed (`fv.fm._jprobe`: `JPV`, `JSF`): a find that takes
+`-printf` but writes anything else than that file's one NUL-ended record
+gets `-print0`; no stat that writes exactly `4` leaves every size `?`.
+
+**Cost, cooperative.** Reading the records and comparing run as work
+batches of the job (`fv.fm._jwork`): a bounded part a call (64 records, or
+128 to 256 entries, at most ~15 ms a call on Git-bash), called from the
+runner's polls within their budget (30 ms a UI poll, 0.1 s a headless
+one), so the box shows `Verifying…` with `n of N` and cancel works between
+parts. Measured on Git-bash (a laptop): a 50 000-entry manifest about 9 s
+(the reading most of it: the Windows runtimes read a file a byte a
+syscall), its compare about 6 s; Linux is several times faster. Without an
+open job the work runs in a loop.
+
+**What decides.** Only the file system and what the job did. A folder bash
+cannot read and enter (`-r` `-x`) makes its item `unreadable`; an item with
+no record is `gone`; where bash lost a find batch's status (254) the whole
+manifest is read once more; a find batch whose status is not 0, or whose output
+was cut, makes every item of it that has no reason yet `error` (a gone item
+in it does not clear the others). An item of the compare is complete only
+when every entry of the source is in the copy with the same kind (and size,
+for a file), every non-folder entry of the copy was **placed by this job**
+(P names the item, the entry, or a folder above it; a prefix is a path, not
+a string: `su` does not cover `sub/c`), the copy is not the same file as
+the source or as another item's copy, and neither side has a flag. Its
+reasons else: the source's flag, the copy's as `copy-…`, `alias`,
+`missing=N`, `kind=N`, `size=N`, `kept=N` (entries in the copy this job did
+not put there). Extra entries in the copy (`VE`) are information only. Any
+reason keeps the item's whole source: `VF` and `VD` list nothing of it
+(S3). Without P nothing counts as placed: every item is `kept`; P is
+taken only whole — one `P_i` per `P_p`, neither sparse, each path in normal
+form — else rc 2, never read as more than it says. `alias`: the copy `-ef`
+the source, or two copies that are one file (a file system that folds
+case, Unicode case or normalization made them so). No locale decides it:
+the copies are grouped by what one file has only once — its kind, a
+file's size, a folder's entry count and bytes — and checked pairwise with
+`-ef` within each group, at most `VAC` checks (20000) in all; a group past
+that is not checked and its items are `alike` (fail-safe: their sources
+stay). A link is never followed: a copy that is a link is the source only
+with the same name in the same folder; two copies that are links are one
+when in one folder their targets are alike (both there and `-ef`, or
+neither) — two links to one target in one folder count as one (fail-safe).
+Not detected: an entry inside a copy that is another entry's alias (the
+placed set still decides), and two names of one folder walked while it
+changed. `VD` is the reverse of find's preorder, each
+folder after everything inside it, for an `rmdir` that fails on anything
+left.
+
+**What the engines pass as P.** Copy and move: a top-level item
+moved whole by `mv -n` from S to T and confirmed there (the staged copy no
+longer in S) is `P_i=K P_p=.`; one that `mv -n` left in S (a late
+conflict: T/name appeared meanwhile) is not in P, whatever T/name holds. A
+merge lists each path it placed under the item: a file it wrote, a
+folder it made whole; a file it skipped or whose older target it kept is
+not in P.
+
+**Between the compare and `rm -f` of `VF`** a folder inside the source can be
+replaced by a link to elsewhere; `rm -f -- PATH` would then remove the file at the
+link's target. So a move deletes a folder's files in that folder itself, gone into from
+the held source folder with every step up compared (`fv.fm._jmsrc`), and each file
+only while its identity is the one noted before `cp` (`fv.fm._jmsrd`).
+
+**The error box.** `TFmErrors`: the summary (`Copied 117 of 120; 3
+failed`), a list of `name — message` (the item's last component and the
+tool's message where one names it, else kfm's reason; both through the
+name sanitizer of the panels; `-` for the dash in ASCII), [Retry failed]
+(only with a hook) and [Close], the default; at most 64 columns, 10 rows of
+list (a scroll bar past that), centred, never past the desktop (a small
+one: the box at its corner, its height, the rows past it cut). Close, Esc,
+Enter and Ctrl+C end it; Retry runs the hook over the failed items (each
+path once) with a new list, and its own `errEnd` returns at once: the box
+then shows what the retry left, with the counts of the whole operation.
+The engine contract of a hook: status 0 only when it ran every item and
+`errAdd`-ed each that failed again (the list it leaves is the whole truth);
+any other status (the user cancelled the retry's job, it stopped, it
+refused) brings back every path it did not list, with its texts, after its
+own rows, and the hook when it set none. `errAdd` finds a path's tool message through an index of
+`JL` emptied by `jobNew` and grown with `JL` (no rescan per call: 5000 failures
+cost what 5000 lookups do).
+
+How the engines call it: move after the finish `jobManifest SRC A;
+jobManifest PLACED B; mfCompare A B P`, then `rm -f --` batches of `VF` and
+`rmdir --` of `VD`, and per item with a reason `mfWhy K; errAdd`. Every
+engine: `errNew; errRetry FN ANSWERS…` before its job, `errAdd` per failed
+item, `jobEnd`, `errEnd VERB TOTAL`.
+
+```bash
+bash kcl/fv.fm/tests/tests.sh
+```
+
+### Mkdir and the delete questions
+
+Design: [fm PLAN §6.1, §6.2](../docs/dev/fm/PLAN.md), §6.9. The delete itself is below ("Delete: F8").
 
 **F7**: an input box `Create a new folder`, empty at the start (MC's is too:
 Enter on it makes nothing). Esc, Cancel and an empty name do nothing. The name
@@ -430,7 +1158,7 @@ lies below this panel's folder, else the panel stays where it was.
 panel's own folder and its parents and a root are never targets (S7). A box
 `Delete NAME?` for one target, `Delete 3 files and 2 folders?` for several (a
 real folder is a folder; a link, even to a folder, is a file: it is removed as
-a link) with `Yes` and `No`; **No is the default and has the focus** (a permanent delete, Q10,
+a link) with `Yes` and `No`; **No is the default and has the focus** (a permanent delete
 is not one Enter away; MC lists Yes first, which is not checked here). `Y` and
 `N` answer; Esc is a third answer. For each target that is a non-empty real
 folder (a link is never one, a folder that cannot be listed counts as
@@ -438,13 +1166,13 @@ non-empty) a second box: `Folder NAME is not empty. Delete it with everything in
 it?`: Yes keeps it, No skips that folder, Esc ends the whole question. The
 first box says under its question: `It cannot be undone. A cancel stops it:
 what is deleted by then is gone, the rest stays.` On Yes the delete runs
-(stage 17, below). The questions' parts:
+("Delete: F8", below). The questions' parts:
 `fv.fm._targets N ARR` (ARR = the entry indexes, in display order; REPLY = how
 many S7 left out; rc 1 none) and `fv.fm._confirm N ARR` (asks; ARR = what to
 delete; REPLY = the folders skipped; rc 0 at least one target is left, rc 1
 nothing to delete). The jail (S8) is the engine's: its re-check.
 
-### Delete: F8 (stage 17)
+### Delete: F8
 
 Design: [fm PLAN §6.2](../docs/dev/fm/PLAN.md) S1 S2 S7 S8, §6.7, §6.8, §6.9,
 §5.5. On F8's Yes the entries are handed over as full paths (the panel's
@@ -465,10 +1193,10 @@ file system): what is on it would be deleted too.` (the box grows to show its
 text whole, up to the desktop's height).
 
 1. **The re-check**, at the job's start and again after the mount question,
-   per item (no fork; a folder's checks once per folder, FM-N2): an
+   per item (no fork; a folder's checks once per folder): an
    absolute path not ending in `/`, not `.` or `..`, still there; its
    folder still the one the question was asked in (`-ef` the held one); with
-   `KFM_JAIL` set, inside the jail as stage 13 says (the last component not
+   `KFM_JAIL` set, inside the jail as "Path checks" says (the last component not
    followed: a link inside the jail to outside, or to the jail itself, is
    removed as a link), not the jail itself; not a root (`/`, a drive's root,
    `//HOST/SHARE`) and not a real folder that holds the items' folder (S7:
@@ -541,7 +1269,7 @@ text whole, up to the desktop's height).
    `-L`) after the run, while the folder's path is still the held folder, is
    in the error list — `not deleted (cancelled)`, `is a mount point`, `holds a
    mount point` (where the scan saw it), else `not deleted` —, with rm's
-   message for display only (FM-N3); if the folder's path is not the held
+   message for display only; if the folder's path is not the held
    folder any more, no status counts as a delete: every item is listed —
    `not deleted: its folder is no longer the one it was asked in` where its
    batch was refused (125), else `not checked: its folder moved during the
@@ -557,10 +1285,10 @@ text whole, up to the desktop's height).
 | `fv.fm.delItems ITEMS [REF [KINDS [YES]]]` | the engine (what F8 calls): ITEMS the array of absolute paths; REF the folder they must still be in (`/dev/fd/N` of a folder the caller holds, or a path, which it holds itself; `''` no such check, no pinning); KINDS per item `d` / `e` / `l` / `f` (`''` not checked); YES per item `''` or `/dev/fd/N` of a folder held open whose mount question was answered Yes. `errNew` first, `errEnd Deleted TOTAL` at the end, always (TOTAL less the items skipped by No) | 0 ran (failures in the list), 1 nothing deleted (the scan cancelled, Esc on the mount question; the refusals listed), 2 a bad call (not array names, a `__fvm…` name, a job open), 3 cancelled while deleting |
 | `fv.fm._delRetry REF (PATH KIND YES)… LIST` | the Retry hook (`errRetry`): per failed item its kind and its Yes (`''` or `/dev/fd/N`); a refused one `x` and its reason, listed again, never run; a path it does not know listed `refused: not one this delete asked about` | 0 (its list the whole truth), 1 a bad call |
 
-### Copy: F5 (stage 18)
+### Copy: F5
 
 Design: [fm PLAN §6.2](../docs/dev/fm/PLAN.md) S1–S6 S8, §6.3, §6.5 row 1,
-§6.6, §6.8, Q16-b. F5 copies the marked entries, else the focused one; `..`
+§6.6, §6.8. F5 copies the marked entries, else the focused one; `..`
 is never one (F5 on it does nothing). What F8 keeps from a delete may be
 copied. A box asks `Copy NAME to:` or `Copy 3 files and 2 folders to:`, the
 other panel's folder in the line, selected; Down on the line opens the
@@ -657,9 +1385,9 @@ after its names were read is not looked at. The names inside a folder are not
 read on a T that keeps case but takes two other names for one (Unicode forms),
 macOS apart: a cp that is not GNU's then writes the second over the first. kfm killed in the finish can leave a 0555 folder with `u+w`.
 
-#### Conflicts (stage 19)
+#### Conflicts
 
-Design: [fm PLAN §6.4, §6.5](../docs/dev/fm/PLAN.md), FM-D4, D5, D13, D15, Q15.
+Design: [fm PLAN §6.4, §6.5](../docs/dev/fm/PLAN.md).
 What a name that T has already means (a link is never followed, on either side):
 
 | To copy | In T | |
@@ -753,7 +1481,7 @@ mark though it is complete by then.
 | `fv.fm.copyItems ITEMS T [NAME [REF [POLICY]]]` | the engine (what F5 calls): ITEMS the array of absolute paths (one given twice is one), T the target folder (absolute), NAME a new name for one item, REF `/dev/fd/N` of T held by the caller (a Retry's), POLICY what a conflict means: `''` ask (nobody to ask: listed), `all` overwrite, `skip`, `older` overwrite where the source is newer, `each` ask for each; for this run only: its Retry asks, but after `skip`. `errNew` first, `errEnd Copied TOTAL` at the end; `__FV_FM_CPN` the notes the message box shows | 0 ran (failures in the list), 1 nothing copied (T refused or not writable, cancelled before cp; all listed), 2 a bad call (no items, an item inside another, two with a NAME, a NAME with `/`, `.` or `..`, another POLICY, a job open), 3 cancelled while copying |
 | `fv.fm._cpRetry T REF NAME POLICY (PATH KIND WHY)… LIST` | the Retry hook (`errRetry`), POLICY `''` or `skip`: KIND `''` copied again, `x` listed again with WHY, never run; a path it does not know refused | 0 (its list the whole truth), 1 a bad call |
 
-### Move and rename: F6, Shift+F6 (stage 20)
+### Move and rename: F6, Shift+F6
 
 Design: [fm PLAN §6.2 S7, §6.4, §6.5](../docs/dev/fm/PLAN.md). F6 moves the
 marked entries, else the focused one; the box (`Move 3 files to:`), its line
@@ -845,503 +1573,3 @@ source folder, or a renamed entry under its `.kfm-ren-…` name.
 |---|---|---|
 | `fv.fm.moveItems ITEMS T [NAME [REF [POLICY]]]` | the engine (what F6 and Shift+F6 call): the words of `fv.fm.copyItems`; a rename is T = the item's folder with a NAME. `errEnd Moved TOTAL` at the end | as `fv.fm.copyItems` |
 | `fv.fm._mvRetry …` | the Retry hook: `fv.fm._cpRetry`'s words | as there |
-
-## Status
-
-0 a quit by the user; 255 a refusal (one `kfm: …` line on stderr: an unknown
-option, a missing folder, no terminal, more than two folders, a --cwd-file
-that cannot be written, a call inside a
-running fv application) or the end of the key input without a quit
-(`--fv-headless`); 130 / 129 / 143 SIGINT / SIGHUP / SIGTERM from outside.
-
-## Headless runs (tests)
-
-`--fv-headless` runs without a terminal: `--fv-keys FILE` the key bytes,
-`--fv-out FILE` the frames, `--fv-size WxH` the screen (80x24), as
-`bin/fvdlg`'s. `--fv-times FILE` (the bench suite `kfm`, `tools/bench`) appends
-the session's times to FILE as lines `NAME EPOCHREALTIME`: `loaded` (`bin/kfm`
-only: its load is done), `frame` (the first event read returned: both panels are
-painted, one key is read) and `exit`. The tests in `tests/` drive kfm this way; `006_Pty` runs it on a
-real pty under util-linux `script(1)` where the runtime has one (Linux,
-Cygwin, MSYS2; a SKIP elsewhere).
-
-## The unit
-
-`fv.fm.main ARG…` is the command's face. Classes: `TFmApp` (TApplication:
-the key bar, the desktop, Tab, the Ctrl+C key), `TFmWindow` (TWindow: a
-panel's frame, no shadow, the title cut from the left), `TFilePanel`
-(TListViewer, `Dir`, `Num`: the item rows), `TFmBar` (TView, `Num`, `Part`:
-a panel's column titles or its mini status), `TFmPrompt` (TView, the
-prompt), `TCmdLine` (TInputLine, the command line: its own palette, entry 8
-of the app palette for all five colours, FM-O3, as kfm's panel colours own
-entries 16-23; its HandleEvent is TInputLine's with `sfSelected` on for the
-call only), `TFmHist` (THistoryWindow: the history list in a gray dialog's
-colours, Ctrl+C closes it), `TFmProgress` (TDialog: a job's progress box,
-Ctrl+C cancels, Enter does nothing; `TFmApp`'s Idle and GetEvent poll the job behind it: "The
-job runner"), `TFmErrors` (TDialog: the end-of-job error list, Ctrl+C closes
-it: "Verify and errors"), `TFmConflict` (TDialog: a copy's questions, "Conflicts"). `bin/kfm` starts from a load image (`kk.image --background
-fv.fm`) with the start set eager (`kk.lazy --eager`).
-
-**Idle.** The event loop is fv.app's: `TFmApp.GetEvent` reads a key with a
-timeout, `TFmApp.Idle` runs when none came. The timeout is fv.drivers' 0.05 s.
-After 20 reads in a row without an event (about a second) kfm is quiet and
-waits 0.25 s, so it wakes a fifth as often; an event or a resize brings 0.05 s
-back. The long wait is not used while a job runs, with `FV_IDLE_TIMEOUT` set,
-or for a read whose caller gave a timeout. A key and a signal end a read at
-once. A resize only sets a flag, which a quiet kfm sees up to 0.25 s later (a
-drag of the window's edge pays that once). `TFmApp.Idle` updates the key bar
-only in the first idle tick after an event or a resize, after a command was
-enabled or disabled, and while a job runs.
-
-### The panel model (stage 4)
-
-Each panel N (0 left, 1 right) is plain data, with no class call per row:
-the five arrays of `tdirectory.getEntriesInfo` (`__FMFV_<N>_name`, `_kind`,
-`_size`, `_mtime`, `_mode`, with `..` appended last), the display order
-`_ord`, the display names `_dn` (the panel's `List`), the marks `_marks`
-(keyed by name) and their mirror `_mk` (by row: the panel's `Marks`). The
-unit's own functions (`fv.fm._load`, `_refresh`, `_set`, `_mark`,
-`_markAt`, `_markAll`, `_find`, `_focus`; contracts in `fv.fm.sh`) keep
-the focus and the marks on their names across a sort, the hidden filter
-and a re-read. Navigation and marking are on keys (stages 7 and 9).
-
-| Setting | Values | Default |
-|---|---|---|
-| sort | `name`, `ext`, `size`, `mtime`, `unsorted` (= the read's order, the same as `name` here) | `name` |
-| reverse | 0, 1 (folders stay first, `..` stays on top) | 0 |
-| dirs first | 0, 1 (a link to a folder counts as one) | 1 (X2) |
-| dot names shown | 0, 1 | 1 (X1) |
-| mode (`fv.fm._set N mode …`) | `full`, `brief` | `full` (X3) |
-
-Costs: a folder shown as it was read (by name, nothing hidden, no folder in
-it) is a few copies of whole arrays; another order is one simple command or
-a few per entry. A size or date sort of more than 4 000 entries runs one
-external `sort`, as does one whose keys the sort in bash cannot take (a size
-of more than 14 to 17 digits, by the number of entries; the first `sort` on
-`PATH` outside a `System32` or `SysWOW64` folder: Windows' own `sort.exe`
-has other options); the names go through it too, unless one holds a control
-character. busybox's `sort` (Alpine) compares numbers as floating-point ones:
-where it does the sorting, files larger than 2^53 bytes (8 PiB) may stand in
-the wrong order among themselves. A folder is read in slices of 2 000 entries (tdirectory's
-`stat` per slice), Esc or Ctrl+C checked between two slices: either stops
-the read and keeps what was read (no key is looked at while the rows are put
-in order: a half-built order is worse than a late Esc). A folder that cannot be listed (no read
-or search permission) leaves the panel as it was; at start-up such a
-folder shows only `..`. Kfm starts with every setting at its default.
-
-### The panel painter (stage 6)
-
-A panel's window holds three views, top to bottom: the column titles (a
-`TFmBar`, one row), the item rows (the `TFilePanel`) and the mini status (a
-`TFmBar`, two rows: a divider line, then the focused entry). The item rows
-are the whole `TFilePanel`, so a page is its height, and `Range`,
-`TopItem`, `Focused` and the cursor keep `TListViewer`'s meaning. At 80x24
-a panel has 17 item rows (screen rows 2–18), the divider line on row 19 and
-the mini status on row 20.
-
-The rows are drawn by `fv.fm._paint`, the `TFilePanel`'s `Painter`
-(`fv.views`' contract: `FN VIEW Y1 Y2`, no `Draw` override). One call
-composes the rows Y1..Y2-1 from the panel's arrays (no class call per row,
-no fork) and sends them in one `writeLines`. A page of full mode is composed
-in passes (`_paintf`): the names that are not printable ASCII cut by one
-`fv.video._cellsof` call (`_cutn`; a name it refuses goes through `_cut`
-alone), the plain entries' dates by one `printf` (`_fills`), then one
-`printf` for all rows and one attribute string per colour; one or two rows,
-and brief mode, are composed row by row (`_paintr`, brief mode's names by
-`_cutn` too). Both give the same rows (`tests/036`). A Down inside the page repaints
-the two rows that changed (`TListViewer`'s rule 4), then the mini status
-(one write). PgDn repaints the page.
-
-```
-    Name     │ Size  │  Modify time        full (the default, X3)
-/..          │UP--DIR│
-/sub         │  <DIR>│2020-01-02 03:04
-*run.sh      │   1234│2020-01-02 03:04
- big         │9765.6K│2020-01-02 03:04
-─────────────┴───────┴────────────────
-run.sh           1234 2020-01-02 03:04     the mini status
-
-       Name        │       Name             brief: names in 2 columns
-```
-
-* Full mode: the type mark and the name take the rest of the width, then the
-  size (7 cells) and the modify time (16). Below 9 name cells the date
-  column is dropped; below 9 again the size column too. Brief mode: two name
-  columns (`NumCols` 2). The setting is per panel: `fv.fm._set N mode full`
-  or `brief`.
-* Type marks (MC's): `/` folder (and `..`), `~` link to a folder, `!` link
-  to nothing (its target does not exist: one `-e` per link at the read),
-  `@` other link, `*` executable file (any x bit), `|` other (FIFO, socket,
-  device), blank for a plain file.
-* Size (X5): `UP--DIR` for `..`, `<DIR>` for a folder or a link to one,
-  bytes up to 9 999 999, then K, M, G, T, P with one decimal, cut, not
-  rounded (10 000 000 is `9765.6K`). The mini status uses MC's brief words:
-  `UP--DIR`, `SUB-DIR` (a folder or a link to one), `SYMLINK` (another
-  link), else the size.
-* Date (X4): `YYYY-MM-DD HH:MM` in local time (`TZ`), by bash's
-  `printf %(…)T` (an mtime of -1 or -2, which that printf reads as "now" /
-  "the shell's start", is shown as the minute it is in, 1969-12-31 23:59
-  UTC). Cut to 16 characters (a year past 9999).
-* Names: printable ASCII cut by characters; any other name cut by display
-  cells, so the size column stays in place. Shown as `?`: control
-  characters (C0, DEL, C1) and invalid UTF-8 bytes (fv.video), the format
-  characters U+200B–200F, U+2028–202E, U+2066–2069, U+FEFF and U+F000–F0FF
-  (Cygwin's stand-ins for bytes a Windows name cannot hold), and a combining
-  or zero-width character at a name's start (it would join the type mark).
-  A wide character the cut would halve leaves a blank. Other characters,
-  combining marks after a letter included, are drawn as they are. (Under a
-  readonly `LC_ALL` other than C the format characters are not mapped.) The
-  mini status shows a name with any of these `%q`-escaped (`$'esc\E[31m'`).
-  Size, date and the cut name are cached per entry (the cut per width); a
-  read empties the caches. A long folder title is cut by cells from the
-  left (`…` and the path's end).
-* Colours (X8, MC's default skin) come from the fv palette, not from escape
-  codes: the panel palette maps to the application palette's entries 16–23,
-  which kfm sets at start (`fv.fm._colors`; FV's cyan window, which kfm does
-  not use). File and link lightgray, a link to nothing bright red, folder
-  bright white, executable bright green, marked and the column titles
-  yellow, the focused row black on cyan in the active panel (marked: yellow
-  on cyan). The other panel shows no bar: its focused row keeps its colour
-  (MC). Dividers in the file colour, in the focused row the row's.
-* The divider line under the rows has `┴` under each column divider and
-  starts with ` incomplete ` when the last read was stopped (Esc), with
-  ` cannot read ` when the folder could not be listed at the start.
-* A Down repaints the two rows that changed and the mini status's entry
-  row (the divider line stays); a mark change draws the whole mini status
-  (the divider line carries the totals: "Selection (stage 9)").
-
-### Path checks (stage 13)
-
-What every writing operation (stages 14–20) asks before it touches a path
-(PLAN §6.2; contracts in `fv.fm.sh`, "physical path checks"). All are
-builtin tests (`[[ -ef ]]`, `-d`, `-L`), no fork; each answers with its
-status and a reason word in `REPLY` (`outside`, `jail`, `jailroot`, `dots`,
-`notdir`, `deep`, `path`, `itself`, `same`, `keep`).
-
-* `fv.fm._join DIR NAME`, `fv.fm._epath N E`: a path is the panel's folder
-  and the name as listed (S1); `/` + `x` is `/x`, never `//x` (a UNC path on
-  Git-bash, MSYS2 and Cygwin).
-* The jail (S8): with `KFM_JAIL=DIR` (an absolute path of a folder; set but
-  anything else refuses every path) a source must lie physically inside DIR
-  (`fv.fm._jail`: its folder is walked upward, `X`, `X/..`, `X/../..`, each
-  compared with `-ef`; its last component is never followed, so a link in
-  the jail that points out is an entry inside, and the jail itself is not a
-  source), and a target folder must be DIR or inside it (`fv.fm._jailD`,
-  followed). Unset: no jail.
-* Into itself (S6, `fv.fm._into SRC DIR`): a real folder (not a link) is never
-  copied or moved into itself or below itself; the source already in the
-  target folder is reported apart (`same`, status 2).
-* Never deleted (S7, `fv.fm._keep N E`): `..`, the panel's folder and its
-  ancestors, `/` (the runtime's own folder on the Windows runtimes), a
-  drive's root, a UNC share root.
-
-The checks are physical because a panel enters a link to a folder
-logically (its path keeps the link's name). On Git-bash, MSYS2 and Cygwin
-the runtime resolves `..` physically only in the form `/proc/cygdrive/c/…`
-(a drive path's `C:/…/..` is textual, and a mount point's `..` is the
-runtime's namespace parent: `/tmp/..` and `/c/..` are its `/`), so every
-path a check takes, and `KFM_JAIL`, is first rewritten there
-(`fv.fm._canon`): `\` read as `/`, `C:/…` and `/c/…` (`/cygdrive/c/…`) as
-`/proc/cygdrive/c/…`, a path below a mount (`/`, `/tmp`, `/usr/bin` …: the
-longest mount point of `/proc/mounts`, read once) as its Windows source. A
-walk stops at a drive's root, so a jail at the runtime's `/` holds what lies
-in that folder, not every drive. A path that cannot be placed (a `..` above
-its mount or drive, `/proc/mounts` unreadable) is refused (`path`; S7
-keeps). Limits: a Linux bind mount is not seen through; a file system with
-synthetic inode numbers (Cygwin on FAT, exFAT, some SMB shares) can make
-`-ef` false for one folder in two spellings (the jail then refuses; into
-itself and S7 can miss).
-
-### The job runner (stage 15)
-
-Design: [fm PLAN §6.2](../docs/dev/fm/PLAN.md) S4 S5 S9–S12, §6.3, Q3. What
-delete, copy, move and rename (stages 17–20) run their tools with; no key
-reaches it yet. Contracts in `fv.fm.sh` ("the job runner"). One job at a
-time; a job is open from `fv.fm.jobNew` to `fv.fm.jobEnd`; every call
-returns (none exits).
-
-| Call | What | Status |
-|---|---|---|
-| `fv.fm.jobNew [-s] TITLE` | a job; TITLE the dialog's title; `-s`: a failing tool's batch stops the job | 1 one is open |
-| `fv.fm.jobStage T` | the staging folder `T/.kfm-job-PID-K` (plain `mkdir`, on T's file system), the watchdog started; `REPLY` its path | 1: `REPLY` busy, notdir, mkdir or the jail's word |
-| `fv.fm.jobFolds` | does T fold case (the staging name case-swapped, `-e` and `-ef`) | 0 yes, 1 no, 2 no staging folder |
-| `fv.fm.jobScan ITEMS [TOP]` | the pre-scan of the absolute paths in the array ITEMS: scan batches of `find -P`, run at once in the box (`Scanning…`, the count; cancel works); per item `JE` entries, `JZ` bytes and `JX` where devices can be read — `find -printf`, else a `stat` per item batch (`find -P ITEM -exec stat -c|-f %d {} +`, `JSD`) — (`''` without, or not trusted: a failed TOP batch, a batch whose item records are not one each): 1 a mount point inside (an entry on another device), 2 the item itself on another device than TOP (an absolute folder, the items' own: one more batch, `find -P TOP -maxdepth 0` or `stat … -- TOP`, first); `JR[ents]` | 0 (`REPLY` find's status), 1 cancelled, 2 a path that is not absolute, 3 no open job or batches waiting |
-| `fv.fm.jobSplit ITEMS [N [B]]` | `JSP` = each batch's first index, then the count: at most N items (200) and B bytes (65536, C-locale bytes + 1 each); an item is never split | 0 |
-| `fv.fm.jobBatches [-s] PRE POST ITEMS` | a batch per split: the words of PRE, the items, the words of POST (arrays by name); weight the item count, `-s` the scan's entries | 2 (jobAdd's) |
-| `fv.fm.jobAdd [-w W] [-c DIR FD] [-k] [--] TOOL ARG…` | one batch; `-k`: with `-c`, its operands are left as they are (none held or taken out: a copy's); `-c`: run in DIR, which must be `-ef /dev/fd/FD` after `cd -P` (or, where `fv.fm._hold` kept its physical path, be that path; else status 125, nothing run; on the Windows runtimes its `./NAME` operands that are real folders or regular files held open, in a batch of more than one those that cannot be held not run, and the check made again) | 2 bad: TOOL empty, `-…`, `…=…`; no open job |
-| `fv.fm.jobRun` | the batches not run yet | 0 all ran (`REPLY` the failed ones), 1 cancelled, 2 stopped (`-s`), 3 no open job |
-| `fv.fm.jobEnd` | the staging folder removed, the watchdog stopped | 1 the folder is still there (`REPLY` kept / refused / stuck) |
-
-Each batch is one tool run, `exec env __KFM_JOB=MARK LC_ALL=C
-MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict [stdbuf -oL]
-TOOL ARG… 2>&1 </dev/null` in a process substitution that first closes
-every fd of kfm's but 0–2 (`stdbuf -oL` for a tool's batch where `type -P`
-finds it, not on macOS: GNU cp's `-v` line then comes before the copy, not
-after it). Its output is read in the C locale in 4 KiB slices that cut
-their own lines (an LF is stored before a timeout is seen; bash < 5.3 rules
-on every bash); the bulk of it — the records of a scan and the lines of
-`cp -v` — does not come through the pipe where the job has a staging folder
-(below); at the pipe's end the tool is waited for **by pid** — never a bare
-`wait`, and again when a trapped signal cut the wait short — once it is
-gone (a tool that closed its output and runs on is looked at again by the
-next polls, never waited for in one), and the next batch starts in the same
-poll. bash can lose the status of a process that ends in the moment bash
-notes it, and its `wait` then never returns while another child lives: the
-watchdog is told of each wait and its pid, and ends the wait with USR1
-(trapped while a job is open) once that process has been gone for two looks,
-0.2 s apart. It never signals while the tool runs or just ends: a trapped
-signal that comes as `wait` takes a status makes bash throw that status away.
-A status that a second `wait` does not give either is 254, really unknown,
-and a failure like any other (a copy is then compared). A batch whose status is not 0 is recorded (`JRC[b]`; the tool's lines
-that are not progress lines, sanitized, in `JL`, their batches in `JLB`)
-and the job goes on (`-s`: it stops; `jobRun` again goes on from the next
-batch). A tool that cannot be found (`type -P`, before anything is started) is
-status 127 with the message `TOOL: command not found` on every platform
-(env and stdbuf word it each their own way, some without the name or with
-status 2).
-
-The scan's batches are `find -P ITEMS… -printf '%d %D %y%s\n'`: one record
-per entry, no name in it, so a name with a newline is safe; where find has
-no `-printf` (macOS) `-print`, and there a name with a newline counts as
-more than one entry. The counts are display only.
-
-**Live output files.** bash reads a pipe a byte a system call (about 15 KB/s
-on the Windows runtimes; on Linux too 10,000 long `cp -v` lines took
-seconds), a file in blocks. So in a job with a staging folder the stdout of
-the scan's find batches and of a `cp -v` goes to a file in the job's own
-folder there (made as a manifest's), which every poll reads on from where it
-stopped, `mapfile` 256 lines at a time within the poll's 30 ms (its elements
-joined and cut again at the LFs: a line written while it reads comes in two
-of them, anywhere in the array); a line not
-ended yet waits for its rest, and what the tool wrote last is read after it
-has been waited for. The file is emptied when its batch is done. Its stderr
-still comes through the pipe, and the pipe's end is still the tool's end; a
-message may so be listed before a line written earlier to stdout. A job
-without a staging folder (a delete), or a file that cannot be made or
-opened: all of it through the pipe, as before. A full disk can cut such a
-file. For `cp` that is a failed batch, or only a count that is short (the
-box decides nothing). A scan decides (`JX`, the mount check), so when a find
-that wrote to a file ends with a status that is not 0, the whole scan is
-made again through the pipe. FreeBSD's find can end with 0 although a write
-failed: a find with `-printf` that does not call itself GNU's (one
-`find --version` a session) always writes to the pipe.
-
-With the application running, `jobRun` shows the modal `TFmProgress` box:
-the title, the current item (from the last `-v` line, crude and bounded:
-its last 256 bytes, the destination's last component, quotes dropped,
-`\NNN` decoded there; `…` when nothing is left), `n of N` (the progress
-lines, at least the batches done), a bar, and [Cancel] (not the default
-button: an Enter typed ahead of the box does nothing). A scan shows
-`Scanning…` and the entries counted so far. A job has one box: it stays when
-a `jobRun` is done and the next one goes on in it; it is deleted before a
-question of the job's own, at a cancel or a stop, and by `jobEnd`. When the
-terminal has become too narrow for it (or a narrow one wide enough for a new
-one) a new one takes its place, in the middle of a run too: under the cover
-of a window that is too small no key would reach it. Its rows
-are drawn at most 10 times a second. The box is display only:
-nothing decides by it. Its polls come from `TFmApp.Idle` and, after an event
-when the last poll is 0.1 s old, from `TFmApp.GetEvent` (a held key keeps the
-job moving); between two polls it waits a quarter of the time the job has
-been silent, 5 ms to `FV_IDLE_TIMEOUT` (on bash 5.1 always the latter: its
-`read -t` can miss an alarm that comes at once and then waits for a key); a poll reads for at most ~30 ms, and only a chained batch's
-start forks in one (a test runs the polls with a PATH that holds no tool).
-When the key input ends (headless runs) the job runs on to its end without
-keys. Without an application (tests) `jobRun` polls by itself.
-
-Cancel — Esc, **Ctrl+C** (in the box it cancels; it is never SIGINT, X10),
-Alt+C or a click on [Cancel] — first freezes the tool's tree: SIGSTOP to the
-tool, then rounds that read every process's parent (`/proc`; macOS and
-FreeBSD: `ps -A -o pid= -o ppid=`) and stop the new children, until two
-rounds find none and every one shows stopped. Each tool also runs with
-`__KFM_JOB=MARK` in its environment (MARK: kfm's pid, the time and three
-random numbers, one per job), which everything it starts inherits. Where
-`/proc/PID/environ` can be read (Linux, Cygwin, MSYS2) a sweep of it adds
-every process with that exact entry to the tree: an orphan whose parent
-died before it was seen (now a child of 1), or a child that showed up late.
-The sweep runs once the parent rounds are quiet, and again 3 times, 0.1 s
-apart, after the whole tree is gone. It reads `/proc` without forking, and
-only at a cancel and in the watchdog, never in a poll. On macOS and FreeBSD,
-or for a tool that clears its environment, only the tree of parents
-counts. Then SIGTERM and SIGCONT to the tree; 0.5 s later, rounds of: the
-tree stopped and frozen again (a tool that ignores SIGTERM and forks
-meanwhile does not get away; each round's freeze at most 0.5 s), SIGKILL,
-for up to 1.5 s more (3.5 s on the Windows runtimes). On the Windows
-runtimes a SIGSTOP that meets an exec under way can leave the new image
-stopped for good, deaf to every signal: from the second KILL round on, the
-members still alive there also get the runtime's own `kill -f -KILL`
-(TerminateProcess; their status then reads 0). The tool is waited for by
-pid, the staging folder removed, and `jobRun` returns 1. The first signal
-goes only to a pid that is still the tool (alive, kfm's child) or carries
-the mark. A process of the tree that still runs after all that (a D-state
-one) is stuck: the tool, if it is one, is not waited for (`JRC` empty);
-`JR[stuck]` lists their pids (the tool first), each is told to the
-watchdog (its start time with it), and the staging folder is left to the
-watchdog (`jobEnd` says `stuck`). Only the staging folder is ever removed:
-the path the job's own `mkdir` made, named `.kfm-job-*`, a folder and not a
-link, inside T; anything else is refused and left. Every job runs a
-watchdog process (it ignores INT, TERM, HUP and the like), told of each tool
-by the tool's own process before it becomes the tool, and by kfm: when kfm ends
-with a job running — it returns, exits, or is killed, SIGKILL too — the
-watchdog's pipe closes and it kills the tool's tree, marked ones too, and
-each stuck process a cancel told it of, and removes the staging folder. A
-pid it was told of is taken only while it is still that process: where
-the start time is known (`/proc`: Linux, the Windows runtimes) it must be
-the one noted — a reused pid, even an orphan of 1 or kfm's next tool, is
-spared; elsewhere (macOS, FreeBSD) its parent must be kfm or 1. A watchdog
-still at its kills when `jobEnd` stops waiting (3 s) is waited for by the
-next job's `jobStage` / `jobRun` (up to 6 s per process it was told of)
-before anything of that job starts. A known limit: the watchdog ignores those signals from its
-first line on, so one sent to kfm's process group in the moment between
-its fork and that line (right after `jobStage` or a job's start) ends it.
-Closing that window would take the signals ignored in kfm itself around
-the fork, losing kfm's own (a resize, a TERM) instead. A group signal then
-also ends kfm, and the job's tool and staging folder are left behind.
-On the Windows runtimes an exec changes the start time: a pid with another
-one is killed only when the job's mark shows in its environment, looked for
-for 3 s at most.
-
-Reading speed: the Windows runtimes read a pipe a byte a syscall (about 15
-KB/s in a UI poll's slices), so what still comes through one (a delete's
-scan, messages) is read slower there than it is written, and a tool with a
-lot of it waits on its pipe.
-
-How the stages call it: delete (17, `fv.fm.delItems`) `jobNew Delete;
-jobScan items DIR/.` (1: cancelled), `jobSplit items; jobAdd -w W -c DIR FD -- rm -rf
-[--one-file-system | -x] [--preserve-root=all] -- ./NAME…` (`rmdir -- ./NAME…` for
-empty folders; on the Windows runtimes one batch an operand that cannot be held) per batch, `jobRun; jobEnd`; copy (18, `fv.fm.copyItems`) `jobNew Copy; jobStage T` (`REPLY` = S), `jobScan
-items; jobSplit; jobAdd -w W -c T FD -k -- cp -R -P -p [-v] -- /SRC… ./.kfm-job-…/`
-per batch, `jobRun` (1: cancelled, the staging folder is gone), for the failed
-batches' items `jobManifest` twice and `mfCompare`, then the finish as more
-batches of the same job (`JR[fin]` 1: a cancel leaves S to `jobEnd`; `jobAdd
--c T FD -k -- mv -n -- ./.kfm-job-…/NAME… ./; jobRun`), `jobEnd`; its conflicts (19) add a walk and
-a question after the scan, and to the finish batches of `mv -n` and `mv -f` that run in a folder
-of T (`__FV_FM_JCR`, `fv.fm._jcdin`: `mv -f -- ../.kfm-job-…/d/x… ./`); move (20) adds the source
-folder a batch starts from (`__FV_FM_JCS`, `__FV_FM_JCU`, `fv.fm._jmsrc`: `mv -n [--no-copy] --
-/dev/fd/N/x… ./`, and in that folder itself `rm -f -- ./NAME…`, `rmdir -- ./REL…`).
-
-### Verify and errors (stage 16)
-
-Design: [fm PLAN §6.6, §6.8](../docs/dev/fm/PLAN.md), S3, S4, FM-D4. What
-move's verify (stage 20) and the end of every engine (17–20) build on; F8's
-delete (17) uses the error list and its Retry. Contracts in `fv.fm.sh` ("verify and errors").
-
-| Call | What | Status |
-|---|---|---|
-| `fv.fm.jobManifest ITEMS M` | the manifest of the absolute paths in the array ITEMS, run at once as batches of the open job (the box shows `Verifying…`; cancel works): `M_r` the items, `M_x` per item (`''`, `gone`, `unreadable`, `error`), per entry `M_i` (its item), `M_p` (its path relative to the item, `''` the item itself), `M_k` (find's `%y` letter: `f` `d` `l` `p` `s` `b` `c` …; `-` gone meanwhile), `M_z` (a file's size, `?` not known); `REPLY` the entries | 1 cancelled, 2 a bad M or ITEMS (not a name, not absolute, ending in `/`, twice, one inside another; nothing run), 3 no open job, batches waiting, no staging folder; M is emptied first, so after any status but 0 it is empty |
-| `fv.fm.mfCompare A B [P]` | item k of manifest A (the source) against item k of B (its copy), P what this job placed (`P_i` an item number, `P_p` a path relative to it in normal form, `.` the whole item): `VR[k]` `''` complete, else its reasons; `VE[k]` the copy's entries the source lacks (information only); `VI` / `VP` / `VC` each entry that differs (its item, its relative path, `m` missing in the copy, `k` another kind, `s` another size, `u` a size not known, `x` only in the copy; stage 18); `VF` the complete items' non-folder entries, `VD` their folders bottom-up; `REPLY` the complete items | 1 cancelled (in a job), 2 a bad name, not the same item count, or a bad P: `P_i` and `P_p` of other lengths or sparse, an item number out of range or not plain, a path empty, with a `/` at an end, `//`, or a `.` or `..` part |
-| `fv.fm.mfWhy K` | `REPLY` = `VR[K]` in words (`2 missing in the copy; 1 of another size in the copy`) | 1 K is not a number |
-| `fv.fm.errNew` | the error list emptied, no hook | 0 |
-| `fv.fm.errRetry FN ARG…` | the Retry hook: `FN ARG… LIST` (LIST the name of the array of the failed items' paths, each once); FN's status 0: it ran every item and listed each that failed again; not 0: it did not (cancelled, stopped), and every path it did not list comes back | 2 FN is not a function |
-| `fv.fm.errAdd PATH [TEXT]` | a failed item: PATH as the engine ran it, TEXT kfm's reason; a path added again joins its row (`; ` between texts); a tool line in `JL` that names it adds its message (display only) | 0 |
-| `fv.fm.errEnd VERB TOTAL` | the `TFmErrors` box while the list is not empty; without a live application nothing (the list kept) | 0 |
-
-**NUL-safe manifests.** A name may hold an LF (and can fake a tool's line,
-FM-N3), so no name is ever taken from the runner's LF-split reader. Each
-manifest batch's stdout goes to a file of the job's own: `m-K` in one
-folder per job, `S/.kfm-mf-PID-K` in the staging folder S (a plain `mkdir`,
-once a job; the files made exclusively by noclobber, no fork; a name
-already there is passed over, a link or a FIFO never opened). Its stderr
-goes to the pipe as the job's messages. **Stages 18–20 must leave that
-folder out** of whatever they move or list from S (`JR[mfd]` names it; it
-goes with S at `jobEnd`). A find batch is `find -P ITEMS… FILE -printf '%y%s
-%p\0'` where that very format works (GNU, Cygwin, MSYS2), else `-print0`
-(macOS; FreeBSD, whose `-printf` ends the format at `\0`: records with no
-NUL) with the kinds from bash's own tests (`-L -d -f -p -S -b -c`, no fork)
-and the files' sizes from `stat` batches (GNU `-c %s`, BSD `-f %z`): digits
-only, one line per path given; a batch whose status is not 0 or whose line
-count is not its path count gives its files the size `?`, which never
-matches. FILE, the batch's own output
-file, is find's last path: its record is the end mark. Output without it
-was cut; its last record, which may be partial, is dropped, and the batch
-counts as failed. A record that names no item, or whose size is not
-digits, is skipped. Both tools are probed once a session, before the first
-run, by the very call a batch makes on a file of the job's own (4 bytes),
-its output parsed (`fv.fm._jprobe`: `JPV`, `JSF`): a find that takes
-`-printf` but writes anything else than that file's one NUL-ended record
-gets `-print0`; no stat that writes exactly `4` leaves every size `?`.
-
-**Cost, cooperative.** Reading the records and comparing run as work
-batches of the job (`fv.fm._jwork`): a bounded part a call (64 records, or
-128 to 256 entries, at most ~15 ms a call on Git-bash), called from the
-runner's polls within their budget (30 ms a UI poll, 0.1 s a headless
-one), so the box shows `Verifying…` with `n of N` and cancel works between
-parts. Measured on Git-bash (a laptop): a 50 000-entry manifest about 9 s
-(the reading most of it: the Windows runtimes read a file a byte a
-syscall), its compare about 6 s; Linux is several times faster. Without an
-open job the work runs in a loop.
-
-**What decides.** Only the file system and what the job did. A folder bash
-cannot read and enter (`-r` `-x`) makes its item `unreadable`; an item with
-no record is `gone`; where bash lost a find batch's status (254) the whole
-manifest is read once more; a find batch whose status is not 0, or whose output
-was cut, makes every item of it that has no reason yet `error` (a gone item
-in it does not clear the others). An item of the compare is complete only
-when every entry of the source is in the copy with the same kind (and size,
-for a file), every non-folder entry of the copy was **placed by this job**
-(P names the item, the entry, or a folder above it; a prefix is a path, not
-a string: `su` does not cover `sub/c`), the copy is not the same file as
-the source or as another item's copy, and neither side has a flag. Its
-reasons else: the source's flag, the copy's as `copy-…`, `alias`,
-`missing=N`, `kind=N`, `size=N`, `kept=N` (entries in the copy this job did
-not put there). Extra entries in the copy (`VE`) are information only. Any
-reason keeps the item's whole source: `VF` and `VD` list nothing of it
-(S3). Without P nothing counts as placed: every item is `kept`; P is
-taken only whole — one `P_i` per `P_p`, neither sparse, each path in normal
-form — else rc 2, never read as more than it says. `alias`: the copy `-ef`
-the source, or two copies that are one file (a file system that folds
-case, Unicode case or normalization made them so). No locale decides it:
-the copies are grouped by what one file has only once — its kind, a
-file's size, a folder's entry count and bytes — and checked pairwise with
-`-ef` within each group, at most `VAC` checks (20000) in all; a group past
-that is not checked and its items are `alike` (fail-safe: their sources
-stay). A link is never followed: a copy that is a link is the source only
-with the same name in the same folder; two copies that are links are one
-when in one folder their targets are alike (both there and `-ef`, or
-neither) — two links to one target in one folder count as one (fail-safe).
-Not detected: an entry inside a copy that is another entry's alias (the
-placed set still decides), and two names of one folder walked while it
-changed. `VD` is the reverse of find's preorder, each
-folder after everything inside it, for an `rmdir` that fails on anything
-left.
-
-**What the stages pass as P.** Copy (18) and move (20): a top-level item
-moved whole by `mv -n` from S to T and confirmed there (the staged copy no
-longer in S) is `P_i=K P_p=.`; one that `mv -n` left in S (a late
-conflict: T/name appeared meanwhile) is not in P, whatever T/name holds. A
-merge (19) lists each path it placed under the item: a file it wrote, a
-folder it made whole; a file it skipped or whose older target it kept is
-not in P.
-
-**Between the compare and `rm -f` of `VF`** a folder inside the source can be
-replaced by a link to elsewhere; `rm -f -- PATH` would then remove the file at the
-link's target. So a move (20) deletes a folder's files in that folder itself, gone into from
-the held source folder with every step up compared (`fv.fm._jmsrc`), and each file
-only while its identity is the one noted before `cp` (`fv.fm._jmsrd`).
-
-**The error box.** `TFmErrors`: the summary (`Copied 117 of 120; 3
-failed`), a list of `name — message` (the item's last component and the
-tool's message where one names it, else kfm's reason; both through the
-name sanitizer of the panels; `-` for the dash in ASCII), [Retry failed]
-(only with a hook) and [Close], the default; at most 64 columns, 10 rows of
-list (a scroll bar past that), centred, never past the desktop (a small
-one: the box at its corner, its height, the rows past it cut). Close, Esc,
-Enter and Ctrl+C end it; Retry runs the hook over the failed items (each
-path once) with a new list, and its own `errEnd` returns at once: the box
-then shows what the retry left, with the counts of the whole operation.
-The engine contract of a hook: status 0 only when it ran every item and
-`errAdd`-ed each that failed again (the list it leaves is the whole truth);
-any other status (the user cancelled the retry's job, it stopped, it
-refused) brings back every path it did not list, with its texts, after its
-own rows, and the hook when it set none. `errAdd` finds a path's tool message through an index of
-`JL` emptied by `jobNew` and grown with `JL` (no rescan per call: 5000 failures
-cost what 5000 lookups do).
-
-How the stages call it: move (20) after the finish `jobManifest SRC A;
-jobManifest PLACED B; mfCompare A B P`, then `rm -f --` batches of `VF` and
-`rmdir --` of `VD`, and per item with a reason `mfWhy K; errAdd`. Every
-engine: `errNew; errRetry FN ANSWERS…` before its job, `errAdd` per failed
-item, `jobEnd`, `errEnd VERB TOTAL`.
-
-```bash
-bash kcl/fv.fm/tests/tests.sh
-```

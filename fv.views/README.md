@@ -1111,7 +1111,7 @@ fv.views.insert "$FV_DESKTOP" files
   with such rows: one `writeRows` per column and one `writeLines` per divider
   column. An `IsSelected` override is asked once per drawn item (a dispatch
   each, documented) and wins over `Marks`.
-* **`Painter`** (kfm stage 5; default `''` = the built-in rows above, whose
+* **`Painter`** (default `''` = the built-in rows above, whose
   output is unchanged): the name of a plain function `PAINTER V Y1 Y2` that
   draws the item rows `Y1 <= y < Y2` of the list `V`. The rows are the
   view's own, 0-based (row 0 = the first row inside the view), the same

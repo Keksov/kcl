@@ -1055,7 +1055,7 @@ the cost a panel pays for standing beside one:
 
 * **V1** (`_wrb1`): after the batch's one validity check, when every
   non-ASCII character of the batch is a plain wide one or one of the narrow
-  fast path (since kfm's speed stage: dividers and Cyrillic among CJK), the
+  fast path (dividers and Cyrillic among CJK too), the
   wide fast path
   (`_wfb`) runs **once over the rows joined** instead of once per row — it is
   a per-character substitution, so each row gets exactly its own answer; per

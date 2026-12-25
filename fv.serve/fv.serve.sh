@@ -1906,10 +1906,9 @@ fv.serve._main() {
         __FVS_APP=$RESULT __FVS_STK=("$RESULT")
         if [ "${__fvs_o[ctrl-c]}" = key ] && [[ -n ${FV_TTY_FD-} ]]; then
             # (Q5 (c): Ctrl+C a key — the tty's signal keys off until the
-            # restore's stty, 0x03 read as kbCtrlC; a SIGINT anyway (the
-            # Cygwin-family ptys send one for 0x03 whatever the termios:
-            # probed; elsewhere bash's `read -n` of the terminal sets ISIG
-            # while it waits, shtty.c tt_setonechar: the whole foreground
+            # restore's stty, 0x03 read as kbCtrlC; a SIGINT anyway (bash's
+            # `read -n` of the terminal sets ISIG while it waits, shtty.c
+            # tt_setonechar, on the Cygwin-family ptys too: the whole foreground
             # group gets it, README) injected as kbCtrlC until doneVideo puts
             # the caller's INT trap back; the kitty report raises none)
             stty -isig >/dev/null 2>&1 <&$FV_TTY_FD || :   # fork: --fv-ctrl-c key, once
