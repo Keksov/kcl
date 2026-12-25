@@ -360,8 +360,9 @@ if [[ $FM_RC == 0 && $t == *"/other/os" ]]; then kt_test_pass ok; else kt_test_f
 go ctrlu enter
 ttl0; t=$REPLY
 mini0; m=$REPLY
+# (the end of the folder's name: the title cuts a long one at its left)
 kt_test_start "after Ctrl+U Enter on '..' goes up with the focus on 'other' (the '..' row moved with the listing)"
-if [[ $FM_RC == 0 && $t == *"${TMP##*/}" && $m == other ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$t] [$m]"; fi
+if [[ $FM_RC == 0 && $t == *"${TMP: -12}" && $m == other ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$t] [$m]"; fi
 go ctrlu ins f12
 getd "$TMP/d.1"
 kt_test_start "after Ctrl+U Ins on '..' marks nothing (the '..' row moved with the listing)"

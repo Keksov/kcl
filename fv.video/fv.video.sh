@@ -816,8 +816,9 @@ declare -ga __FV_VS_FP=($'[\xcc\xcd\xd5-\xe1\xe3-\xff]' $'\xc2\xad' $'\xd2[\x83-
 # punctuation U+3000-3029, Hangul syllables U+AC00-D7A3, CJK compatibility
 # ideographs U+F900-FAFF, fullwidth forms U+FF01-FF60 and U+FFE0-FFE6.
 # Every one is 2 wide, a BMP character, and joins nothing (tests/022 checks
-# each code point against fv.unicode). W3: any 3-byte sequence (the
-# substitution that adds the continuations, once the test passed); AMP: 1
+# each code point against fv.unicode). W3: a 3-byte sequence with a lead E3-EF
+# (the substitution that adds the continuations, once the test passed: every
+# one of them is a plain wide character then); AMP: 1
 # when bash has patsub_replacement (& in a replacement; >= 5.2; tests set 0
 # for the 5.1 loop); RC / RU the replacements "the match + \x01" / "+ \x1f"
 # (from a variable: an unquoted & there is the match too)
@@ -825,7 +826,7 @@ declare -ga __FV_VS_WB=($'[\xe4-\xe9][\x80-\xbf][\x80-\xbf]' $'\xe3\x81[\x81-\xb
     $'\xe3\x83[\x80-\xbf]' $'\xe3\x80[\x80-\xa9]' $'[\xeb\xec][\x80-\xbf][\x80-\xbf]' $'\xea[\xb0-\xbf][\x80-\xbf]'
     $'\xed[\x80-\x9d][\x80-\xbf]' $'\xed\x9e[\x80-\xa3]' $'\xe3[\x90-\xbf][\x80-\xbf]' $'\xef\xbc[\x81-\xbf]'
     $'\xef\xbd[\x80-\xa0]' $'\xef\xbf[\xa0-\xa6]' $'\xef[\xa4-\xab][\x80-\xbf]')
-declare -g __FV_VS_W3=$'[\xe0-\xef][\x80-\xbf][\x80-\xbf]' __FV_VS_RC=$'&\x01' __FV_VS_RU=$'&\x1f'
+declare -g __FV_VS_W3=$'[\xe3-\xef][\x80-\xbf][\x80-\xbf]' __FV_VS_RC=$'&\x01' __FV_VS_RU=$'&\x1f'
 if (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 2) )); then
     declare -g __FV_VS_AMP=1
 else
@@ -848,6 +849,11 @@ declare -g __FV_VS_CURX=${__FV_VS_CURX:-0} __FV_VS_CURY=${__FV_VS_CURY:-0} __FV_
 declare -g __FV_VS_SVIS=${__FV_VS_SVIS-} __FV_VS_SPOS=${__FV_VS_SPOS-} __FV_VS_SSHP=${__FV_VS_SSHP-}
 declare -ga __FV_VS_CH __FV_VS_AT __FV_VS_OCH __FV_VS_OAT __FV_VS_DX1 __FV_VS_DX2 __FV_VS_WIDE __FV_VS_N16
 declare -gA __FV_VS_FILL __FV_VS_PAL __FV_VS_SGR __FV_VS_AMAP __FV_VS_TC
+# RUN: updateScreen's narrow rows compiled ("COLUMN SGR-BEFORE" + the row's
+# symbols -> one assignment that appends the row; fv.video._runc). It holds
+# SGR strings: emptied wherever __FV_VS_SGR is written
+declare -gA __FV_VS_RUN
+__FV_VS_RUN=()
 # wide characters: X ("Y X" -> the content of the marker cell there); XV / OXV
 # per row: the side-map version (from XSEQ) and the one the terminal shows;
 # TX: the text cache's marker lists; SC / SX / TB: writeCStr's own cache
@@ -1267,7 +1273,8 @@ fv.video._san1() {
 # runs it once over many rows joined with \x1f, which nothing here touches).
 # With __fvv_wq set (the caller's local: _textx) a text the fast set refuses
 # and without a 4-byte sequence tries the wide fast path: __fvv_f = 2 and
-# __fvv_t = its cells when every non-ASCII character is a plain wide one
+# __fvv_t = its cells when every non-ASCII character is a plain wide one or
+# one of the fast set
 fv.video._san2() {
     if [[ $__fvv_t != *[![:ascii:]]* ]]; then return 0; fi
     if (( ! __fvv_u )); then fv.video._bytes 0; return 0; fi
@@ -1288,26 +1295,41 @@ fv.video._san2() {
     fi
 }
 
-# fv.video._wfb — the wide fast path (P3 10.12; C locale, __fvv_t valid and
+# fv.video._wfb — the wide fast path (P3 10.12; C locale, __fvv_t
 # sanitised): rc 0 and __fvv_t = its cells when every non-ASCII character of
 # it is in __FV_VS_WB, the plain wide characters (class w in fv.unicode,
 # never joined to anything: no zero-width character, modifier, VS16 or ZWJ
-# can be among them), each one cell + the continuation \x01 — the walk's
-# answer without the walk; rc 1 (nothing changed) otherwise. The test removes
+# can be among them), each one cell + the continuation \x01, or a narrow one
+# of the fast path (none of the patterns __FV_VS_FP: a row with dividers, a
+# name that mixes Cyrillic and CJK), one cell as it is — the walk's answer
+# without the walk; rc 1 (nothing changed) otherwise. The test puts a '.' for
 # the accepted sequences pattern by pattern (the common ones first) until no
-# non-ASCII byte is left; the cells come from one substitution (& =
+# non-ASCII byte is left ('.', not nothing: the bytes around a sequence must
+# not join into another one, so a text that passes is valid UTF-8); the
+# cells come from one substitution (& =
 # patsub_replacement, bash >= 5.2 with the option on; __FV_VS_AMP 0 forces
 # the loop _wfbl, the bash 5.1 path). With an argument (_wrb1's batch, P3 3v
 # F1) the loop is not run: rc 2 and __fvv_t unchanged when the test passed
 # but only the loop could give the cells (the caller loops per row: the
-# loop over the rows joined is quadratic)
+# loop over the rows joined is quadratic). A readonly LC_ALL that is not C
+# (__FV_VS_B is one character then, not three bytes): rc 1, the walk — the
+# loop cuts by bytes
 fv.video._wfb() {
-    # (a 2-byte, an E0-E2 3-byte or a 4-byte sequence: never accepted)
-    if [[ $__fvv_t == *[$'\xc2'-$'\xe2\xf0'-$'\xf4']* ]]; then return 1; fi
-    local __fvv_s=${__fvv_t//${__FV_VS_WB[0]}/} __fvv_i=1
+    if (( ${#__FV_VS_B} != 3 )); then return 1; fi
+    local __fvv_s=$__fvv_t __fvv_i=1
+    if [[ $__fvv_t == *[$'\xc2'-$'\xe2\xf0'-$'\xf4']* ]]; then
+        # (a 2-byte, an E0-E2 3-byte or a 4-byte sequence: only what the fast
+        # set takes, __FV_VS_FP with its lead bytes E3-EF left to the wide ones)
+        if [[ $__fvv_t == *[$'\xcc\xcd\xd5'-$'\xe1\xf0'-$'\xf4']* || $__fvv_t == *${__FV_VS_FP[1]}* || $__fvv_t == *${__FV_VS_FP[2]}* \
+            || $__fvv_t == *${__FV_VS_FP[3]}* || $__fvv_t == *${__FV_VS_FP[4]}* || $__fvv_t == *${__FV_VS_FP[5]}* \
+            || $__fvv_t == *${__FV_VS_FP[6]}* ]]; then return 1; fi
+        __fvv_s=${__fvv_s//$'\xe2'[$'\x80'-$'\xbf'][$'\x80'-$'\xbf']/.}
+        __fvv_s=${__fvv_s//[$'\xc2'-$'\xd4'][$'\x80'-$'\xbf']/.}
+    fi
+    __fvv_s=${__fvv_s//${__FV_VS_WB[0]}/.}
     while [[ $__fvv_s == *[![:ascii:]]* ]]; do
         if (( __fvv_i >= ${#__FV_VS_WB[@]} )); then return 1; fi
-        __fvv_s=${__fvv_s//${__FV_VS_WB[__fvv_i]}/} __fvv_i=$(( __fvv_i + 1 ))
+        __fvv_s=${__fvv_s//${__FV_VS_WB[__fvv_i]}/.} __fvv_i=$(( __fvv_i + 1 ))
     done
     if (( __FV_VS_AMP )) && [[ $BASHOPTS == *patsub_replacement* ]]; then
         __fvv_t=${__fvv_t//$__FV_VS_W3/$__FV_VS_RC}
@@ -1317,15 +1339,57 @@ fv.video._wfb() {
     fv.video._wfbl
 }
 # fv.video._wfbl — _wfb's loop (bash 5.1, or patsub_replacement off): the
-# cells of __fvv_t, whose every non-ASCII character is a plain wide one
+# cells of a __fvv_t that _wfb's test took
 fv.video._wfbl() {
     local __fvv_o='' __fvv_q
-    # (every non-ASCII byte now starts a 3-byte sequence)
-    while [[ $__fvv_t == *[![:ascii:]]* ]]; do
-        __fvv_q=${__fvv_t%%[![:ascii:]]*}
+    # (every byte E3-EF starts a plain wide character)
+    while [[ $__fvv_t == *[$'\xe3'-$'\xef']* ]]; do
+        __fvv_q=${__fvv_t%%[$'\xe3'-$'\xef']*}
         __fvv_o+=$__fvv_q${__fvv_t:${#__fvv_q}:3}$__FV_VS_CONT __fvv_t=${__fvv_t:${#__fvv_q}+3}
     done
     __fvv_t=$__fvv_o$__fvv_t
+}
+
+# fv.video._cellsof TEXTS CELLS — FRIEND ENTRY for the fv.* units: the cells
+# of every element of the dense indexed array named TEXTS, none of them
+# empty, into the array named CELLS (a wide character is itself + \x01, any
+# other one itself), in one pass over all of them. rc 1, CELLS
+# not to be used, when an element holds anything but printable ASCII and the
+# characters of the two fast paths (a control character, an invalid
+# sequence, a combining or format character, an emoji …) and in ASCII mode:
+# the caller asks fv.video.clusters then. The names are the caller's own (no
+# check; not __fvv*). Not for scripts
+fv.video._cellsof() {
+    if [[ ( $BASHOPTS == *nocasematch* || $BASHOPTS != *globasciiranges* || ${#__FV_VS_PB} != 2 || "${IFS-}" == *$'\x01'* ) && -z ${__fvv_g-} ]]; then fv.video._g "$FUNCNAME" "$@"; return; fi
+    if (( FV_VIDEO_ASCII )); then return 1; fi
+    local -n __fvv_tt=$1 __fvv_cc=$2
+    local __fvv_v=1
+    fv.video._inc fv.video._cellsb
+    return "$__fvv_v"
+}
+# fv.video._cellsb — _cellsof's body on bytes (its locals): __fvv_v = 0 when
+# __fvv_cc holds the answer
+fv.video._cellsb() {
+    local - IFS='' __fvv_t __fvv_i __fvv_r=0
+    # (a readonly LC_ALL that is not C: no bytes. The controls looked for with
+    # nothing between the elements: \x1f would be one)
+    if (( ${#__FV_VS_B} != 3 )) || [[ ${__fvv_tt[*]} == *[[:cntrl:]]* ]]; then return 0; fi
+    IFS=$__FV_VS_US
+    __fvv_t=${__fvv_tt[*]}
+    if [[ $__fvv_t == *$__FV_VS_C1* ]]; then return 0; fi
+    fv.video._wfb 1 || __fvv_r=$?
+    if (( __fvv_r == 1 )); then return 0; fi
+    set -f
+    __fvv_cc=($__fvv_t)
+    if (( __fvv_r )); then
+        # (without the substitution, bash 5.1: the loop per element)
+        for __fvv_i in "${!__fvv_cc[@]}"; do
+            __fvv_t=${__fvv_cc[__fvv_i]}
+            if [[ $__fvv_t == *[$'\xe3'-$'\xef']* ]]; then fv.video._wfbl; __fvv_cc[__fvv_i]=$__fvv_t; fi
+        done
+    fi
+    if (( ${#__fvv_cc[@]} == ${#__fvv_tt[@]} )); then __fvv_v=0; fi
+    return 0
 }
 
 # fv.video._fast TEXT — rc 0 when valid UTF-8 TEXT is in the fast set (the
@@ -1551,7 +1615,7 @@ fv.video._sgr() {
         if (( __fvv_f < 8 )); then __fvv_s+=";$(( 30 + __fvv_f ))"; else __fvv_s+=";$(( 82 + __fvv_f ))"; fi
         if (( __fvv_b < 8 )); then __fvv_s+=";$(( 40 + __fvv_b ))"; else __fvv_s+=";$(( 92 + __fvv_b ))"; fi
     fi
-    __FV_VS_SGR[$1]=${__fvv_s}m
+    __FV_VS_SGR[$1]=${__fvv_s}m __FV_VS_RUN=()
 }
 
 # every row damaged in full and the shown copy forgotten
@@ -1629,8 +1693,9 @@ fv.video.initScreen() {
     if [[ -n $__fvv_cs && -n $__FV_VS_CPAL ]]; then
         # the default palette built before in this process at this depth (D18)
         eval "__FV_VS_PAL=($__FV_VS_CPAL) __FV_VS_SGR=($__fvv_cs)"
+        __FV_VS_RUN=()
     else
-        __FV_VS_PAL=() __FV_VS_SGR=()
+        __FV_VS_PAL=() __FV_VS_SGR=() __FV_VS_RUN=()
         for __fvv_e in "${__FV_VS_DEFPAL[@]}"; do
             __fvv_s=$(( 16#${__fvv_e#*:} ))
             fv.video._def "${__fvv_e%%:*}" "${__FV_VS_DOS[__fvv_s & 15]}" "${__FV_VS_DOS[__fvv_s >> 4]}" 0
@@ -1922,6 +1987,11 @@ fv.video._wstr() {
 fv.video._lead() {
     if [[ -z ${__fvv_b//"${__fvv_b:0:1}"/} ]]; then return 0; fi
     local __fvv_q=$__fvv_t __fvv_p=0 __fvv_e
+    # (one symbol from the start through the last continuation, other ones only
+    # behind it — a list row whose columns after the name are narrow —:
+    # nothing to do either)
+    __fvv_e=${__fvv_t%"$__FV_VS_CONT"*} __fvv_e=${__fvv_b:0:${#__fvv_e}+1}
+    if [[ -z ${__fvv_e//"${__fvv_b:0:1}"/} ]]; then return 0; fi
     while [[ $__fvv_q == *"$__FV_VS_CONT"* ]]; do
         __fvv_e=${__fvv_q%%"$__FV_VS_CONT"*}
         __fvv_p=$(( __fvv_p + ${#__fvv_e} ))
@@ -1996,8 +2066,8 @@ fv.video._wbf() {
 # Texts the text cache does not hold are converted at the first such row, all
 # of them at once, into the cache (_wrb, P3 10.11: one validity check over the
 # rows joined); a row with wide cells (a wide text, or a narrow one on a row
-# with wide cells) goes through _wrw -> _putw (P3 10.12; a narrow text into a
-# row whose wide cells are plain is spliced by _wrw itself, P3 3v V5). A row
+# with wide cells) goes through _wrw (P3 10.12: spliced by _wrw5 when no
+# marker is in play and no wide pair is cut, else _putw). A row
 # with bad symbols or ATTRS of another length goes through writeBuf itself
 # (its refusal), as does a text the batch left out (none in practice: past
 # 256 fresh texts the next batch takes the rest). RESULT = the widest row's
@@ -2053,29 +2123,27 @@ fv.video._wrows() {
     RESULT=$__fvv_m
 }
 # fv.video._wrw — _wrows' row with wide cells (its locals): a wide text takes
-# its leads' symbols (writeBuf's rule), then _putw; the wide state is reset.
-# P3 3v V5: a narrow text into a row whose wide cells are plain (WIDE 1: a
-# panel beside a CJK list), inside the clip, no wide pair cut at its edges,
-# is spliced here with _putw's effects (WNEW set, WIDE 0 when no wide cell
-# is left, the damage X..X+N) by _wrw5 -- kept out of _wrows, whose body
-# bash copies on every call of the narrow pages, and out of _wrw's body (a
-# short guard here: the wide rows copy only that, F2)
+# its leads' symbols (writeBuf's rule); then, with no marker in the text or
+# the row, _wrw5 splices it with _putw's effects (a panel's CJK row; P3 3v V5:
+# a narrow text beside a CJK list), else _putw; the wide state is reset
 fv.video._wrw() {
-    if (( ! __fvv_w && __FV_VS_WIDE[__fvv_y] == 1 )) && fv.video._wrw5; then return 0; fi
     if (( __fvv_w )); then fv.video._lead; fi
+    if [[ -z $__fvv_xl ]] && (( ! (__FV_VS_WIDE[__fvv_y] & 2) )) && fv.video._wrw5; then __fvv_w=0; return 0; fi
     fv.video._putw
     __fvv_w=0 __fvv_xl=''
 }
-# fv.video._wrw5 — _wrw's splice of a narrow text into a plain-wide row (its
-# locals); rc 1 (nothing changed) when the text is empty, leaves the clip or
-# cuts a wide pair of the row at X or X+N: the caller's _putw then
+# fv.video._wrw5 — _wrw's splice (its locals; the text or the row holds a
+# plain wide character, neither a marker) with _putw's effects: the cells and
+# symbols, WNEW, WIDE from one test, the damage X..X+N. rc 1 (nothing
+# changed) when the text is empty, leaves the clip or cuts a wide pair of the
+# row at X or X+N: the caller's _putw then
 fv.video._wrw5() {
     if (( ! ${#__fvv_t} || __fvv_x < __FV_VS_CX1 || __fvv_x + ${#__fvv_t} > __FV_VS_CX2 )); then return 1; fi
     __fvv_n=${#__fvv_t} __fvv_r=${__FV_VS_CH[__fvv_y]}
     if [[ ${__fvv_r:__fvv_x:1} == "$__FV_VS_CONT" || ${__fvv_r:__fvv_x+__fvv_n:1} == "$__FV_VS_CONT" ]]; then return 1; fi
     __fvv_r=${__fvv_r:0:__fvv_x}$__fvv_t${__fvv_r:__fvv_x+__fvv_n}
     __FV_VS_CH[__fvv_y]=$__fvv_r __FV_VS_WNEW[__fvv_y]=1
-    if [[ $__fvv_r != *"$__FV_VS_CONT"* ]]; then __FV_VS_WIDE[__fvv_y]=0; fi
+    if [[ $__fvv_r == *"$__FV_VS_CONT"* ]]; then __FV_VS_WIDE[__fvv_y]=1; else __FV_VS_WIDE[__fvv_y]=0; fi
     __fvv_r=${__FV_VS_AT[__fvv_y]}
     __FV_VS_AT[__fvv_y]=${__fvv_r:0:__fvv_x}$__fvv_b${__fvv_r:__fvv_x+__fvv_n}
     if (( ${__FV_VS_DX1[__fvv_y]-99999} > __fvv_x )); then __FV_VS_DX1[__fvv_y]=$__fvv_x; fi
@@ -2103,7 +2171,8 @@ fv.video._wrx() {
 # does not hold (at most 256 of them) is converted as _text would and cached
 # — the control characters per row ('?', a \x1f too), then ONE validity
 # check (_san2) over the rows joined with \x1f; when every non-ASCII
-# character of the batch is a plain wide one, the wide fast path once over
+# character of the batch is a plain wide one or one of the fast set, the wide
+# fast path once over
 # the rows joined (P3 3v V1: a per-character substitution, so each row gets
 # its own answer); split back, then per row the fast set, the wide fast path
 # (10.12) or the walk (after V1: the wide / narrow entry from one test). All
@@ -2140,7 +2209,7 @@ fv.video._wrb1() {
         if (( __fvv_c >= 256 )); then break; fi
     done
     fv.video._san2
-    # (P3 3v V1: every non-ASCII character of the batch a plain wide one -> the
+    # (P3 3v V1: every character of the batch one of _wfb's -> the
     # wide fast path once over the rows joined; a per-character substitution,
     # so each row's cells are its own _wfb answer; _wfb refuses a 4-byte
     # sequence. Without the substitution (bash 5.1) the test only, then the
@@ -2153,15 +2222,20 @@ fv.video._wrb1() {
     __fvv_mc=($__fvv_t)
     if (( ${#__fvv_mc[@]} != __fvv_c )); then __fvv_r=1; return 0; fi
     if (( ${#__FV_VS_TC[@]} + __fvv_c > 512 )); then fv.video._tcclear; fi
+    if (( __fvv_f )); then
+        # (every row narrow: its text is its cells)
+        for __fvv_i in "${!__fvv_mc[@]}"; do __FV_VS_TC[${__fvv_ms[__fvv_i]}]=${__fvv_mc[__fvv_i]}; done
+        return 0
+    fi
     for (( __fvv_i = 0; __fvv_i < __fvv_c; __fvv_i++ )); do
         __fvv_t=${__fvv_mc[__fvv_i]} __fvv_q=${__fvv_ms[__fvv_i]}
         if (( __fvv_wb == 3 )); then
             if [[ $__fvv_t == *"$__FV_VS_CONT"* ]]; then __FV_VS_TC[$__fvv_q]=$'\x03'$__fvv_t __FV_VS_TX[$__fvv_q]=''
             else __FV_VS_TC[$__fvv_q]=$__fvv_t; fi
         elif (( __fvv_wb == 2 )); then
-            if [[ $__fvv_t == *[![:ascii:]]* ]]; then fv.video._wfbl; __FV_VS_TC[$__fvv_q]=$'\x03'$__fvv_t __FV_VS_TX[$__fvv_q]=''
+            if [[ $__fvv_t == *[$'\xe3'-$'\xef']* ]]; then fv.video._wfbl; __FV_VS_TC[$__fvv_q]=$'\x03'$__fvv_t __FV_VS_TX[$__fvv_q]=''
             else __FV_VS_TC[$__fvv_q]=$__fvv_t; fi
-        elif (( __fvv_f )) || fv.video._fast "$__fvv_t"; then __FV_VS_TC[$__fvv_q]=$__fvv_t
+        elif fv.video._fast "$__fvv_t"; then __FV_VS_TC[$__fvv_q]=$__fvv_t
         elif [[ $__fvv_t == *[$'\xf0'-$'\xf4']* ]]; then __fvv_mw[__fvv_i]=1
         elif fv.video._wfb; then __FV_VS_TC[$__fvv_q]=$'\x03'$__fvv_t __FV_VS_TX[$__fvv_q]=''
         else __fvv_mw[__fvv_i]=0; fi
@@ -3177,10 +3251,9 @@ fv.video.updateScreen() {
     else
         __fvv_ys=("${!__FV_VS_DX1[@]}")
     fi
-    # (stage 2c-p: a narrow row's colour runs with few expansions per run:
-    # consecutive runs always differ in symbol, so each run looks its SGR up
-    # and compares it with the last one sent; the text is cut from the row
-    # at the running column)
+    # (a narrow row's colour runs: compiled once per first column, SGR before
+    # them and symbols (_runc), then one eval a row — the same symbols come
+    # again and again, the text changes)
     for __fvv_y in "${__fvv_ys[@]}"; do
         __fvv_c=${__FV_VS_CH[__fvv_y]} __fvv_a=${__FV_VS_AT[__fvv_y]}
         if (( __FV_VS_WIDE[__fvv_y] )); then __fvv_l=''; fv.video._roww; continue; fi
@@ -3189,11 +3262,9 @@ fv.video.updateScreen() {
         else __fvv_x0=${__FV_VS_DX1[__fvv_y]} __fvv_n=$(( __FV_VS_DX2[__fvv_y] - __FV_VS_DX1[__fvv_y] )); fi
         __FV_VS_OCH[__fvv_y]=$__fvv_c __FV_VS_OAT[__fvv_y]=$__fvv_a __fvv_sa=${__fvv_a:__fvv_x0:__fvv_n} __fvv_p=$__fvv_x0
         if (( __fvv_y != __fvv_py || __fvv_x0 != __fvv_px )); then __fvv_o+=$'\e['"$(( __fvv_y + 1 ));$(( __fvv_x0 + 1 ))H"; fi
-        while [[ -n $__fvv_sa ]]; do
-            __fvv_r=${__fvv_sa%%[!${__fvv_sa:0:1}]*} __fvv_sg=${__FV_VS_SGR[${__fvv_sa:0:1}]:-$__fvv_d}
-            if [[ $__fvv_sg != "$__fvv_lg" ]]; then __fvv_o+=$__fvv_sg __fvv_lg=$__fvv_sg; fi
-            __fvv_o+=${__fvv_c:__fvv_p:${#__fvv_r}} __fvv_sa=${__fvv_sa:${#__fvv_r}} __fvv_p=$(( __fvv_p + ${#__fvv_r} ))
-        done
+        __fvv_r=${__FV_VS_RUN["$__fvv_p $__fvv_lg$__fvv_sa"]-}
+        if [[ -z $__fvv_r ]]; then fv.video._runc; fi
+        eval "$__fvv_r"
         __fvv_py=$__fvv_y __fvv_px=$__fvv_p
         if (( __fvv_p >= __fvv_w )); then __fvv_py=-1; fi
     done
@@ -3204,6 +3275,27 @@ fv.video.updateScreen() {
     if ! printf '%s' "$__fvv_o" 2>/dev/null >&$__fvv_fd; then fv.video._updf; return 1; fi
     __FV_VS_SVIS=$__fvv_v __FV_VS_SPOS=''
     if (( __FV_VS_CURT )); then __FV_VS_SPOS="$__fvv_cx $__fvv_cy" __FV_VS_SSHP=$__fvv_sh __FV_VI_CSHP=1; fi
+}
+# fv.video._runc — updateScreen's narrow row compiled (its locals): __fvv_r =
+# one assignment command that appends the cells from column __fvv_p with
+# their SGRs (an SGR only when the look changes: neighbour runs of one SGR
+# are one piece) and moves __fvv_lg and __fvv_p on; kept in __FV_VS_RUN (at
+# most 256, emptied when full). It is eval'ed: columns, counts and the
+# palette's SGR strings only, never text of the screen
+fv.video._runc() {
+    local __fvv_k="$__fvv_p $__fvv_lg$__fvv_sa" __fvv_g=$__fvv_lg __fvv_i=$__fvv_p __fvv_s=$__fvv_p __fvv_u __fvv_z='__fvv_o+='
+    if [[ -z $__fvv_sa ]]; then __fvv_r=:; return 0; fi   # (no cells: nothing to append, no symbol to look up)
+    # (the first run's SGR; then a cut before each run that looks different)
+    __fvv_sg=${__FV_VS_SGR[${__fvv_sa:0:1}]:-$__fvv_d}
+    if [[ $__fvv_sg != "$__fvv_g" ]]; then __fvv_z+="'$__fvv_sg'" __fvv_g=$__fvv_sg; fi
+    while [[ -n $__fvv_sa ]]; do
+        __fvv_u=${__fvv_sa%%[!${__fvv_sa:0:1}]*} __fvv_sg=${__FV_VS_SGR[${__fvv_sa:0:1}]:-$__fvv_d}
+        if [[ $__fvv_sg != "$__fvv_g" ]]; then __fvv_z+="\${__fvv_c:$__fvv_s:$__fvv_i-$__fvv_s}'$__fvv_sg'" __fvv_g=$__fvv_sg __fvv_s=$__fvv_i; fi
+        __fvv_sa=${__fvv_sa:${#__fvv_u}} __fvv_i=$(( __fvv_i + ${#__fvv_u} ))
+    done
+    __fvv_r="$__fvv_z\${__fvv_c:$__fvv_s:$__fvv_i-$__fvv_s} __fvv_lg='$__fvv_g' __fvv_p=$__fvv_i"
+    if (( ${#__FV_VS_RUN[@]} >= 256 )); then __FV_VS_RUN=(); fi
+    __FV_VS_RUN[$__fvv_k]=$__fvv_r
 }
 # fv.video._updcur — updateScreen's visible cursor (its locals): its place
 # clamped to the screen, sent after any text or when it moved or was hidden;

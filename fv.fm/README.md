@@ -942,7 +942,13 @@ the mini status on row 20.
 The rows are drawn by `fv.fm._paint`, the `TFilePanel`'s `Painter`
 (`fv.views`' contract: `FN VIEW Y1 Y2`, no `Draw` override). One call
 composes the rows Y1..Y2-1 from the panel's arrays (no class call per row,
-no fork) and sends them in one `writeLines`. A Down inside the page repaints
+no fork) and sends them in one `writeLines`. A page of full mode is composed
+in passes (`_paintf`): the names that are not printable ASCII cut by one
+`fv.video._cellsof` call (`_cutn`; a name it refuses goes through `_cut`
+alone), the plain entries' dates by one `printf` (`_fills`), then one
+`printf` for all rows and one attribute string per colour; one or two rows,
+and brief mode, are composed row by row (`_paintr`, brief mode's names by
+`_cutn` too). Both give the same rows (`tests/036`). A Down inside the page repaints
 the two rows that changed (`TListViewer`'s rule 4), then the mini status
 (one write). PgDn repaints the page.
 

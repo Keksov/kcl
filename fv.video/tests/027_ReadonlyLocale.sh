@@ -62,6 +62,20 @@ kt_test_start "readonly LC_ALL=C.UTF-8: the frame is byte for byte the reference
 if [[ -n $fr && $fr == "$fref" && $fr == *'жук─┐é漢'* ]]; then kt_test_pass ok
 else printf -v v '%q' "$fr"; kt_test_fail "frame [${v:0:300}]"; fi
 
+# the wide fast path's loop (bash 5.1's; forced here on any bash) cuts by bytes:
+# it must not run where the locale stays UTF-8
+cat > "$FVV_TMP/wide.sh" <<'EOF'
+FV_SCREEN_W=14 FV_SCREEN_H=5
+fv.video.initScreen; s=''; i=0
+for t in 'ж漢xyz' '│漢字│a' '漢xyz' 'a報告文件1.txt'; do fv.video.writeStr 0 "$i" "$t" 7; s+="$RESULT[${__FV_VS_CH[i]}] "; i=$(( i + 1 )); done
+printf '%s' "$s"
+EOF
+wide() { "$BASH" -c "unset LC_ALL LC_CTYPE LANG; $1; source '$UNIT'; __FV_VS_AMP=0; source '$FVV_TMP/wide.sh'" 2>&1; }
+c=$'\x01'
+check "readonly LC_ALL=C.UTF-8, the loop of bash 5.1: rows of wide and narrow characters have the cells of a caller with LC_ALL not readonly" \
+    "6[ж漢${c}xyz        ] 7[│漢${c}字${c}│a       ] 5[漢${c}xyz         ] 14[a報${c}告${c}文${c}件${c}1.txt] / same" \
+    "$(wide 'readonly LC_ALL=C.UTF-8')/ $([[ $(wide 'export LC_ALL=C.UTF-8') == "$(wide 'readonly LC_ALL=C.UTF-8')" ]] && echo same)"
+
 # --- readonly C -------------------------------------------------------------------
 # the reference: a C caller with no UTF-8 locale at all (ASCII mode)
 ref=$(child "export LC_ALL=C; source '$UNIT'; __FV_VS_LOCS=(); fv.video._findloc" "$FVV_TMP/refc.out")

@@ -1880,16 +1880,18 @@ fv.views._over() {
 }
 # fv.views._frontList V — __FV_VW_FRL[V] = the views in front of V or of an
 # owner (each followed by a blank): at each owner level from V's up, the
-# siblings in front of the path node, back to front
+# siblings in front of the path node, back to front. Each list as one string,
+# cut behind the node (a view's name is an identifier: no blank in it)
 fv.views._frontList() {
-    local __fvw_v=$1 __fvw_o __fvw_i __fvw_f=''
+    local __fvw_v=$1 __fvw_o __fvw_s __fvw_t __fvw_f='' IFS=' '
     while :; do
         local -n __fvw_vd=${__fvw_v}_data
         __fvw_o=${__fvw_vd[Owner]-}
         if [[ -z $__fvw_o ]]; then break; fi
         local -n __fvw_ol=${__fvw_o}_views
-        fv.views._idx "$__fvw_o" "$__fvw_v"
-        for (( __fvw_i = __fvw_i + 1; __fvw_i < ${#__fvw_ol[@]}; __fvw_i++ )); do __fvw_f+="${__fvw_ol[__fvw_i]} "; done
+        __fvw_s=" ${__fvw_ol[*]-} " __fvw_t=${__fvw_s##*" $__fvw_v "}
+        if ! [ "$__fvw_t" = "$__fvw_s" ]; then __fvw_f+=$__fvw_t
+        elif (( ${#__fvw_ol[@]} )); then __fvw_f+=${__fvw_s# }; fi   # (not in its owner's list: all of it)
         __fvw_v=$__fvw_o
     done
     __FV_VW_FRL[$1]=$__fvw_f

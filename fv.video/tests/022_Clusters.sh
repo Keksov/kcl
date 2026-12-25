@@ -4,7 +4,12 @@
 #   * the wide fast path's characters: every code point U+3000-U+FFFF that
 #     __FV_VS_WB accepts is exactly one of the design's runs, and every one
 #     of them is class w in fv.unicode (never wider than the walk decides);
-#     a sample of U+0080-U+2FFF and of 4-byte characters refused;
+#     of U+0080-U+2FFF it takes, between wide characters, exactly the code
+#     points of the narrow fast path (__FV_VS_FP), and the cells of every one
+#     it takes, narrow and wide, are the walk's (also by the bash 5.1 loop);
+#     refused: the zero-width, combining, format and ambiguous-width ones,
+#     4-byte characters, bytes that only look valid once a character between
+#     them is taken out;
 #   * clusters = the cells of the walk (_san + _textw: CL the cells' contents,
 #     CW their widths, an orphan's screen space dropped) over seeded random
 #     text mixing ASCII, Cyrillic, Greek, Latin-1, CJK, Hangul, kana,
@@ -73,13 +78,68 @@ scan() {
 }
 scan
 check "the wide fast path takes exactly the design's runs of U+3000-U+FFFF ($nacc code points), every one class w" "" "$bad"
-bad=''
-for cp in 0x80 0xA9 0xE9 0x416 0x5D0 0x301 0x7FF 0x800 0x1100 0x200B 0x200D 0x2500 0x2764 0x231A 0x2E80 0x2FFF \
-    0xFE0F 0xFF00 0xFF61 0x1F600 0x20000 0x1F1E9 0x10FFFF; do
-    utf8 $(( cp ))
-    if acc "$REPLY"; then bad+=" $cp"; fi
+# U+0080-U+2FFF between two wide characters: taken exactly when the narrow fast
+# path takes the character alone; TK = the ones taken
+declare -a TK=()
+scan2() {
+    local LC_ALL=C __fvv_t cp a r x c
+    bad='' nacc=0
+    for (( cp = 0x80; cp <= 0x2FFF; cp++ )); do
+        if (( cp < 0x800 )); then c=${BY[0xc0 | cp >> 6]}${BY[0x80 | (cp & 63)]}
+        else c=${BY[0xe0 | cp >> 12]}${BY[0x80 | (cp >> 6 & 63)]}${BY[0x80 | (cp & 63)]}; fi
+        __fvv_t=$'\xe4\xb8\xad'"$c"$'\xe6\x96\x87'
+        a=0; if fv.video._wfb; then a=1; fi
+        r=0; if fv.video._fast "$c"; then r=1; fi
+        if (( a )); then
+            TK+=("$c") nacc=$(( nacc + 1 ))
+            if [[ $__fvv_t != $'\xe4\xb8\xad\x01'"$c"$'\xe6\x96\x87\x01' ]]; then a=2; fi
+        fi
+        if (( a != r )); then printf -v x '%04X' "$cp"; bad+=" $x(wide path=$a narrow path=$r)"; fi
+        if (( ${#bad} > 400 )); then break; fi
+    done
+}
+scan2
+check "U+0080-U+2FFF between wide characters: taken exactly where the narrow fast path takes them, one cell each ($nacc code points)" "" "$bad"
+bad=''; if (( nacc < 1500 )); then bad="only $nacc"; fi
+for cp in 0xA9 0xE9 0x3B1 0x416 0x451 0x2013 0x2026 0x2192 0x2500 0x2502 0x2551 0x2588 0x25B6; do
+    utf8 $(( cp )); acc "$REPLY" || bad+=" $cp"
+    acc $'\xe4\xb8\xad'"$REPLY" || bad+=" $cp+CJK"
 done
-check "refused: Latin-1, Cyrillic, Hebrew, a combining mark, U+0800-2FFF (Hangul jamo, ZWSP, ZWJ, box drawing, ❤, ⌚, CJK radicals), VS16, U+FF00 / U+FF61, 4-byte characters (emoji, CJK Ext B, a regional indicator)" "" "$bad"
+check "taken: Latin-1, Greek, Cyrillic, dashes, an arrow, box drawing, a block, a triangle; alone and after a wide character" "" "$bad"
+bad=''
+for cp in 0x80 0xAD 0x301 0x483 0x489 0x5D0 0x7FF 0x800 0x1100 0x200B 0x200D 0x200F 0x2028 0x202E 0x2060 0x2066 0x20E3 0x2329 0x231A 0x25FC 0x2764 0x2E80 0x2FFF \
+    0x302A 0x3099 0xF000 0xFE0F 0xFEFF 0xFF00 0xFF61 0x1F600 0x20000 0x1F1E9 0x10FFFF; do
+    utf8 $(( cp ))
+    # (C1 characters are `?` before the test runs: _san2)
+    if (( cp != 0x80 )) && acc "$REPLY"; then bad+=" $cp"; fi
+    if (( cp != 0x80 )) && acc $'\xe4\xb8\xad\xd0\x96'"$REPLY"; then bad+=" $cp+CJK"; fi
+done
+check "refused, alone and after wide and narrow ones: soft hyphen, combining marks, Hebrew, U+07FF-0800, Hangul jamo, ZWSP, ZWJ, marks and separators, word joiner, isolates, the keycap, ⌚ ◼ ❤, CJK radicals, kana voicing, U+F000, VS16, U+FEFF, U+FF00 / U+FF61, 4-byte characters" "" "$bad"
+bad=''
+for t in $'\xe4\xd0\xb6\xb8\x80' $'\xe4\xe2\x94\x80\xb8\x80' $'\xe3\xe4\xb8\x80\x81\x81' $'\xeb\xe3\x81\x81\x80\x80' $'\xed\xe3\x82\xa2\x80\x80' $'\xe2\xd0\xb6\x94\x80' $'\xd0\xe4\xb8\x80\xb6' $'\xe4\xb8' $'\xe2\x94' $'\xd0' $'\x80'; do
+    if acc "$t"; then bad+=" $(printf %q "$t")"; fi
+    if acc $'\xe4\xb8\xad'"$t"$'\xd0\xb6'; then bad+=" 中$(printf %q "$t")ж"; fi
+done
+check "refused: a character inside the bytes of another one (what is left of them would join into a valid one), cut sequences" "" "$bad"
+# the cells of the narrow ones taken, each between wide characters, 40 to a text: the walk's
+cells() {   # TEXT -> C1 / C2 = the wide path's cells / the walk's (fv.video._g: UTF-8)
+    local __fvv_t=$1 __fvv_w=0 __fvv_xl='' __fvv_f=1 __fvv_a4=0
+    fv.video._inc fv.video._wfb; C1=$__fvv_t
+    __fvv_t=$1
+    fv.video._textw; C2="$__fvv_t|$__fvv_xl"
+}
+AMP0=$__FV_VS_AMP bad=''
+for a in "$AMP0" 0; do
+    __FV_VS_AMP=$a
+    for (( i = 0; i < ${#TK[@]}; i += 40 )); do
+        t=''
+        for x in "${TK[@]:i:40}"; do t+=$'\xe5\xad\x97'$x; done
+        fv.video._g cells "$t&"
+        if [[ "$C1|" != "$C2" || $C1 != *$'\x01'* ]]; then bad+=" AMP=$a from $i: $(printf %q "$C1") want $(printf %q "$C2")"; break; fi
+    done
+done
+__FV_VS_AMP=$AMP0
+check "the cells of all of them, 40 to a text between wide characters, are the walk's: by the substitution and by the bash 5.1 loop" "" "$bad"
 
 # --- clusters = the walk's cells ---------------------------------------------------
 HAN=$'\xe6\xbc\xa2' EMO=$'\xf0\x9f\x98\x80' ACU=$'\xcc\x81' ZWJ=$'\xe2\x80\x8d' VS16=$'\xef\xb8\x8f'

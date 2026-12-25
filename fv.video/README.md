@@ -739,21 +739,27 @@ Widths and cluster roles come from [`fv.unicode`](../fv.unicode/README.md)
   symbol string — so its texts never meet `writeStr`'s; all of them are
   emptied together when one is full and by `initScreen`).
 * **The wide fast path** (P3 10.12): text the fast path below does not
-  take, without a 4-byte sequence, whose every non-ASCII character is a
-  **plain wide character** — CJK Unified + Extension A + Yijing
+  take, without a 4-byte sequence, whose every non-ASCII character is one the
+  fast path does take (a row with `│` dividers, a name that mixes Cyrillic
+  and CJK) or a **plain wide character** — CJK Unified + Extension A + Yijing
   U+3400–9FFF, Hiragana U+3041–3096 and U+309B–309F (not the combining
   U+3099–309A), Katakana U+30A0–30FF, CJK punctuation U+3000–3029, Hangul
   syllables U+AC00–D7A3, CJK compatibility ideographs U+F900–FAFF,
   fullwidth forms U+FF01–FF60 and U+FFE0–FFE6: the runs of class `w` in
   those blocks, each 2 wide and never joined to anything — gets its cells
-  without the walk: the accepted sequences are removed pattern by pattern
-  (C-locale byte patterns `__FV_VS_WB`, the common first) until no
-  non-ASCII byte is left, then one substitution adds the continuation after
-  each (`&`, bash ≥ 5.2 with `patsub_replacement` on; a loop on bash 5.1 or
-  with the option off). A VS16, a ZWJ, a combining mark, a modifier or an
-  emoji anywhere in the text refuses it, and the walk runs as before;
-  `tests/022` checks every code point U+3000–U+FFFF against the runs and
-  fv.unicode, `tests/023` the cells against the walk.
+  without the walk: the accepted sequences are replaced by a `.` pattern by
+  pattern (the narrow ones, then the C-locale byte patterns `__FV_VS_WB`,
+  the common first) until no non-ASCII byte is left (`.`, not nothing: what
+  stood around a sequence must not join into another one), then one
+  substitution adds the continuation after each wide one (every 3-byte
+  sequence with a lead byte E3–EF; `&`, bash ≥ 5.2 with
+  `patsub_replacement` on; a loop on bash 5.1 or with the option off). A VS16,
+  a ZWJ, a combining mark, a modifier or an emoji anywhere in the text refuses
+  it, and the walk runs as before; `tests/022` checks every code point
+  U+3000–U+FFFF against the runs and fv.unicode and every one of U+0080–U+2FFF
+  against the fast path below, `tests/023` the cells against the walk.
+  `fv.video._cellsof` (a friend entry: fv.fm's names) gives the cells of a
+  whole array by one such pass, or refuses it (`tests/030`).
 * **The fast path:** text whose bytes show only ASCII, Latin-1 (bar U+00AD),
   Latin extended, IPA, spacing modifiers, Greek, Cyrillic (bar the combining
   U+0483–0489), general punctuation (bar the zero-width, bidi and invisible
@@ -773,6 +779,17 @@ in one process (N = 10), frames to a file fd, 2026-11-09, the machine in use
 5.3.9 within 5 %; an independent review run on a loaded machine gave
 200 × 50 32 / 32 ms); `tests/014` checks 3× limits. The repaint time is the
 colour-run loop (~25 cycles of slicing per run); the `printf` is ~1 %.
+
+Since then a narrow row's runs are compiled: one assignment command that
+appends the row with its SGRs, kept per first column, SGR before the row and
+the row's symbols (`__FV_VS_RUN`, at most 256, emptied wherever the SGR table
+`__FV_VS_SGR` is written) and `eval`ed for the next row with the same
+symbols; it holds columns and SGR strings only, never text of the screen.
+Laptop, 24 whole rows a frame, ms, the loop → a kept row: 80 runs a row 45 →
+7.5, 20 runs 11.8 → 3.1, 6 runs 5.0 → 2.2, one run 1.9 → 1.7. A row whose
+symbols were not seen before costs up to 1.6 × the loop. `tests/031` checks
+the bytes against frames made cell by cell, through palette, depth and
+default-symbol changes.
 
 The text check (invalid UTF-8) per 80-character `writeStr`, Git-bash, median
 µs, before → after: ASCII 133–149 → 138–143 (no change beyond noise);
@@ -1037,7 +1054,9 @@ levers V1, V2, V5). Three per-row costs of a CJK page that 3a-1 left, and
 the cost a panel pays for standing beside one:
 
 * **V1** (`_wrb1`): after the batch's one validity check, when every
-  non-ASCII character of the batch is a plain wide one, the wide fast path
+  non-ASCII character of the batch is a plain wide one or one of the narrow
+  fast path (since kfm's speed stage: dividers and Cyrillic among CJK), the
+  wide fast path
   (`_wfb`) runs **once over the rows joined** instead of once per row — it is
   a per-character substitution, so each row gets exactly its own answer; per
   row only "holds `\x01`" picks the wide or the narrow cache entry. Without
@@ -1046,7 +1065,7 @@ the cost a panel pays for standing beside one:
   CJK stand-in scene 47.1 → 55.7 ms): there the batch runs only `_wfb`'s
   test over the rows joined, then the loop (`_wfbl`) per row of the
   batch — still no `_fast` and no second test per row (3v-1 fix F1). A
-  batch with any other class (Cyrillic, emoji, a mark, a 4-byte character)
+  batch with any other class (an emoji, a mark, a 4-byte character)
   takes the per-row classes as before.
 * **V2** (`_wrowsu`): a wide cache hit is read inline (no `_wrx` per row), a
   short row is padded inline from the screen's blanks (`_wrcut` only for a
@@ -1056,14 +1075,15 @@ the cost a panel pays for standing beside one:
   spliced in place with exactly `_putw`'s effects (the cells, the symbol's
   fill, `WNEW` as `_putw` sets it, `WIDE` from one test, the damage X..X+W)
   instead of a `_putw` call.
-* **V5** (`_wrows`' per-row helper `_wrw`): a narrow text written into a
-  row whose wide cells are plain (`WIDE` 1: a panel beside a CJK list),
+* **V5** (`_wrows`' per-row helper `_wrw`): a text, wide or narrow, without
+  a marker, written into a row without one (`WIDE` bit 2 clear: a CJK page
+  of a panel, a panel beside a CJK list),
   inside the clip, with no wide pair cut at its edges, is spliced in place
-  (`WNEW` 1, `WIDE` 0 when no wide cell is left, the damage) instead of
+  (`WNEW` 1, `WIDE` from one test, the damage) instead of
   `_wrw → _putw`, by the helper `_wrw5` behind a one-line guard in `_wrw`.
 
 Every other row with wide cells (a marker in the text or the row, a pair
-cut at an edge or by the clip, a wide text in `_wrows`) still takes
+cut at an edge or by the clip) still takes
 `_putw`. Cost notes: bash copies a function's body on every call. V2's
 splice sits inline in `_wrowsu` (the non-ASCII pages' entry, called once
 per draw: its extra lines cost once per list, a helper call would cost once
@@ -1243,6 +1263,8 @@ util-linux `script` in the runtime (Git-bash, BSD, macOS) those cases pass as
 | 024_KbdProto | P3 3L, the keyboard protocol: `_kproto` per `FV_KBD_PROTO` value (auto / empty / kitty / off / a bad one + its debug line; `__FV_KB_ISIG` set for every value), `_kpush` on a fake state (once; nothing with the TUI off, in a subshell, without a fd). `script(1)`: auto without a reply (the query after `?1049h`, no push, no pop), auto + a kitty reply typed twice (one push after it, the pop before `?1049l`, the reply no key), a DA1 reply only (no push), kitty (push at once, no query), kitty + noalt, off (nothing), a bad value (as auto); the pop on `exit` without doneVideo (3), SIGTERM after a reply-driven push (143), Ctrl+C (130); a late reply after doneVideo and a push from a subshell push nothing, after doneVideo the report `CSI 99;5u` is the key `kbCtrlC`; Ctrl+C typed as that report under the push (no 0x03): SIGINT all the same, popped, restored, 130 |
 | 027_ReadonlyLocale | RA-1, a readonly `LC_ALL` (a child shell each): readonly C.UTF-8 = the same mode, cells, widths, rc and frame as the same `LC_ALL` not readonly (box drawing in the frame); readonly C = ASCII mode, the cells of a C caller without a UTF-8 locale, a pure-ASCII frame; the unit loaded first and `LC_ALL` made readonly after (C, C.UTF-8, en_US.UTF-8 taken or rejected): the mode follows the locale at `initScreen`; a readonly empty `LC_ALL` in a UTF-8 shell; a readonly unset `LC_ALL` (`readonly LC_ALL`, a caller's `local -r LC_ALL`) with LC_CTYPE C.UTF-8 / C; never an abort or a 'readonly variable' line |
 | 028_CallerLocale | L-2, `fv.video._gu` (a child shell each: `LC_ALL` empty with `LANG` C.UTF-8 / C, `LC_ALL` C / C.UTF-8 / POSIX, a rejected `LC_ALL` over a UTF-8 `LANG`, plain and exported, and over a C shell, a rejected `LANG` with the shell in UTF-8 / in C, the same under `set -u` and nocasematch, a readonly `LC_ALL` C / C.UTF-8): a scene with C scopes (one nested) and an `LC_ALL=C` read prefix, run through `_gu` and as an entry point that runs itself through it, sees the caller's probe outside the scopes and C inside (a readonly UTF-8 one: as it is), reads its line, passes its rc on; the caller's probe after each call the one before; nothing on stderr |
+| 030_CellsOf | `fv.video._cellsof` (an array's cells in one pass): texts of the two fast paths give the walk's cells, by the substitution, by the bash 5.1 loop and with `patsub_replacement` off; one odd element refuses the call: controls (a `\x1f` at an end too), C1, invalid and joined bytes, combining, zero-width and format characters, emoji; ASCII mode; IFS, noglob, nocasematch, a C locale, a readonly `LC_ALL`; `PATH=''` |
+| 031_RowCache | the compiled colour runs of `updateScreen` (`__FV_VS_RUN`), against a frame made cell by cell: random rows (undefined symbols, two symbols of one look, quotes, `$`, backslashes, Cyrillic) give the exact bytes, the second time from the cache; a palette entry, the default symbol, the colour depth and `initScreen` changed: the next frame has the new colours; parts of rows through the VT model; at most 256 rows kept |
 | 029_CtrlcKey | `FV_VIDEO_CTRLC=key` (fv.fm's FM-D14): the value check (intr / empty / key quiet, another value one debug line, as intr), the option inside the raw-mode `stty` only. `script(1)`: 0x03 typed twice is `kbCtrlC` twice (`intr = <undef>` while on, no SIGINT, the caller's INT handler never run), restored with the caller's INT trap its own, a later initVideo without the option keeps `intr = ^C`; `kill -INT` from outside: restored, 130, the caller's handler once; under the kitty protocol the report `CSI 99;5u` is `kbCtrlC` (`__FV_KB_ISIG` 0) |
 
 Run on Git-bash 5.3.15 (pty cases SKIP), MSYS2 5.3.9, Cygwin 5.2.21 and Debian

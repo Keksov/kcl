@@ -1282,7 +1282,9 @@ fv.fm._geo() {
 # and name (fv.fm._ent), size and date (fv.fm._fill), the dividers, and one
 # attribute run per piece; then ONE writeLines (refused — a row whose cells
 # and attributes disagree —: row by row, a refused one as `?` and blanks).
-# REPLY kept
+# The rows come from fv.fm._paintf (full mode, a page in passes) or
+# fv.fm._paintr (brief mode, or one or two rows: a loop costs less there),
+# both the same rows. REPLY kept
 fv.fm._paint() {
     local -n __fvm_v=${1}_data
     local __fvm_n=${__fvm_v[Num]:-0} __fvm_rp=${REPLY-}
@@ -1290,13 +1292,147 @@ fv.fm._paint() {
         __fvm_md=__FMFV_${__fvm_n}_mode __fvm_ld=__FMFV_${__fvm_n}_ld __fvm_fs=__FMFV_${__fvm_n}_fsz __fvm_fd=__FMFV_${__fvm_n}_fdt
     local __fvm_w=${__fvm_v[SizeX]:-0} __fvm_h=${__fvm_v[SizeY]:-0} __fvm_t=${__fvm_v[TopItem]:-0} __fvm_f=${__fvm_v[Focused]:-0}
     local __fvm_r=${__fvm_v[Range]:-0} __fvm_up=${__FV_FM_UP[$__fvm_n]-} __fvm_d=${FV_DRAW_PAL:0:1} __fvm_act=0 __fvm_nc __fvm_cw __fvm_sw __fvm_dw
-    local __fvm_y __fvm_j __fvm_x __fvm_k __fvm_i __fvm_e __fvm_c __fvm_s __fvm_q __fvm_z __fvm_rt __fvm_ra __fvm_dv __fvm_a
+    local __fvm_y __fvm_j __fvm_x __fvm_k __fvm_i __fvm_e __fvm_c __fvm_s __fvm_q __fvm_z __fvm_rt __fvm_ra __fvm_dv __fvm_a __fvm_o=0
     local -a __fmr_t=() __fmr_a=()
     if (( (${__fvm_v[State]:-0} & (FV_SF_SELECTED | FV_SF_ACTIVE)) == (FV_SF_SELECTED | FV_SF_ACTIVE) )); then __fvm_act=1; fi
     __fvm_d=${__fvm_d:-$__FV_VW_ERRSYM}
     if [[ -z ${__FV_FM_AT[$__fvm_d]+x} ]]; then __FV_FM_AT[$__fvm_d]=${__FV_FM_PAD// /"$__fvm_d"}; fi
     fv.fm._geo "$__fvm_n" "$__fvm_w"
-    for (( __fvm_y = $2; __fvm_y < $3; __fvm_y++ )); do
+    if (( __fvm_nc == 1 && $3 - $2 > 2 && __fvm_w > 0 && __fvm_t >= 0 )) && fv.fm._paintf "$2" "$3"; then __fvm_o=$2
+    else fv.fm._paintr "$2" "$3"; fi
+    if ! fv.views.writeLines 0 "$__fvm_o" __fmr_t __fmr_a; then
+        for (( __fvm_y = $2; __fvm_y < $3; __fvm_y++ )); do
+            fv.views.writeLine 0 "$__fvm_y" 1 "${__fmr_t[__fvm_y-__fvm_o]}" "${__fmr_a[__fvm_y-__fvm_o]}" \
+                || fv.views.writeLine 0 "$__fvm_y" 1 "?${__FV_FM_PAD:0:__fvm_w-1}" "${__FV_FM_AT[$__fvm_d]:0:__fvm_w}" || :
+        done
+    fi
+    REPLY=$__fvm_rp
+}
+
+# fv.fm._paintf Y1 Y2 — fv.fm._paint's rows (its locals) in full mode, TopItem
+# >= 0, a width of at least one cell, in passes: the names cut
+# (fv.fm._cutn), the sizes and dates (fv.fm._fills), then one printf for all
+# rows and one attribute string per colour. Into __fmr_t / __fmr_a from
+# index 0 (row Y1). rc 1 with both empty: not one line a row (a newline in a
+# name, which fv.fm._cut leaves for writeLine's `?` in ASCII mode)
+fv.fm._paintf() {
+    local - IFS=$'\n' __fvm_l __fvm_m
+    local -a __fmr_e=() __fmr_s=() __fmr_v=()
+    set -f
+    __fvm_k=$(( __fvm_w - (__fvm_sw ? __fvm_sw + 1 : 0) - (__fvm_dw ? __fvm_dw + 1 : 0) )) __fvm_l=$(( __fvm_k - 1 ))
+    __fvm_i=$(( $1 + __fvm_t )) __fvm_m=$(( $2 + __fvm_t < __fvm_r ? $2 + __fvm_t : __fvm_r )) __fvm_q=''
+    if (( __fvm_i < __fvm_m )); then __fmr_e=("${__fvm_or[@]:__fvm_i:__fvm_m-__fvm_i}"); fi
+    for __fvm_e in "${__fmr_e[@]}"; do
+        if [[ ${__fvm_nm[__fvm_e]-} == $__FV_VS_PNA ]]; then __fvm_q=1; fi
+        if (( __fvm_sw )) && [[ -z ${__fvm_fs[__fvm_e]+x} ]]; then __fmr_v+=("$__fvm_e"); fi
+    done
+    if [[ -n $__fvm_q ]]; then fv.fm._cutn "${__fmr_e[@]}" || :; fi
+    if (( ${#__fmr_v[@]} )); then fv.fm._fills "${__fmr_v[@]}"; fi
+    __fmr_v=()
+    for (( __fvm_y = 0; __fvm_y < $2 - $1; __fvm_y++, __fvm_i++ )); do
+        __fvm_e=${__fmr_e[__fvm_y]-} __fvm_c=1 __fvm_q='' __fvm_z=''
+        if [[ -z $__fvm_e ]]; then __fvm_s=${__FV_FM_PAD:0:__fvm_k}
+        else
+            __fvm_x=${__fvm_nm[__fvm_e]-}
+            # (a file without an x bit, its name printable ASCII: fv.fm._ent's answer here)
+            if [ "${__fvm_kd[__fvm_e]-}" = f ] && [[ $__fvm_x != $__FV_VS_PNA && ${__fvm_md[__fvm_e]-} != *[1357]* && $__fvm_e != "$__fvm_up" ]]; then
+                __fvm_x=" ${__fvm_x:0:__fvm_l}" __fvm_s=$__fvm_x${__FV_FM_PAD:0:__fvm_k-${#__fvm_x}}
+            else fv.fm._ent; fi
+            if (( __fvm_sw )); then __fvm_q=${__fvm_fs[__fvm_e]} __fvm_z=${__fvm_fd[__fvm_e]-}; fi
+            if (( __fvm_i == __fvm_f && __fvm_act )); then
+                if [[ -n ${__fvm_mk[__fvm_i]-} ]]; then __fvm_c=7; else __fvm_c=6; fi
+            elif [[ -n ${__fvm_mk[__fvm_i]-} ]]; then __fvm_c=5; fi
+        fi
+        if [[ -z ${__fmr_s[__fvm_c]-} ]]; then
+            __fvm_a=${FV_DRAW_PAL:__fvm_c-1:1} __fvm_a=${__fvm_a:-$__FV_VW_ERRSYM} __fvm_dv=$__fvm_d
+            if [[ -z ${__FV_FM_AT[$__fvm_a]+x} ]]; then __FV_FM_AT[$__fvm_a]=${__FV_FM_PAD// /"$__fvm_a"}; fi
+            if (( __fvm_c == 6 || __fvm_c == 7 )); then __fvm_dv=$__fvm_a; fi
+            __fvm_ra=${__FV_FM_AT[$__fvm_a]:0:__fvm_k}
+            if (( __fvm_sw )); then __fvm_ra+=$__fvm_dv${__FV_FM_AT[$__fvm_a]:0:__fvm_sw}; fi
+            if (( __fvm_dw )); then __fvm_ra+=$__fvm_dv${__FV_FM_AT[$__fvm_a]:0:__fvm_dw}; fi
+            __fmr_s[__fvm_c]=$__fvm_ra
+        fi
+        __fmr_a[__fvm_y]=${__fmr_s[__fvm_c]}
+        if (( __fvm_dw )); then __fmr_v+=("$__fvm_s" "$__fvm_q" "$__fvm_z")
+        elif (( __fvm_sw )); then __fmr_v+=("$__fvm_s" "$__fvm_q")
+        else __fmr_t[__fvm_y]=$__fvm_s; fi
+    done
+    if (( __fvm_dw )); then printf -v __fvm_x '%s│%7s│%-16s\n' "${__fmr_v[@]}"; __fmr_t=($__fvm_x)
+    elif (( __fvm_sw )); then printf -v __fvm_x '%s│%7s\n' "${__fmr_v[@]}"; __fmr_t=($__fvm_x); fi
+    if (( ${#__fmr_t[@]} != $2 - $1 )); then __fmr_t=() __fmr_a=(); return 1; fi
+}
+
+# fv.fm._cutn ENTRY... — fv.fm._paint's entries (its locals; the name column
+# __fvm_l cells, the caller's) whose names are not printable ASCII and not
+# yet cut to __fvm_l cells: cut into _fnm in one pass when fv.video._cellsof
+# takes them all (no odd character, fv.fm._fmt's among them), else one at a
+# time (rc 1: refused alone), until three on end are refused (a folder of
+# emoji names); what is not cut here is left to fv.fm._ent's fv.fm._cut
+fv.fm._cutn() {
+    if (( FV_VIDEO_ASCII )); then return 0; fi
+    local -n __fvm_cn=__FMFV_${__fvm_n}_fnm
+    local __fvm_e __fvm_x __fvm_i
+    local -a __fmr_i=() __fmr_c=() __fmr_n=()
+    for __fvm_e; do
+        __fvm_x=${__fvm_nm[__fvm_e]-}
+        if [[ $__fvm_x == $__FV_VS_PNA && ${__fvm_cn[__fvm_e]-} != "$__fvm_l/"* ]]; then __fmr_i+=("$__fvm_e") __fmr_n+=("$__fvm_x"); fi
+    done
+    if (( ! ${#__fmr_i[@]} )); then return 0; fi
+    if ! fv.video._cellsof __fmr_n __fmr_c; then
+        if (( ${#__fmr_i[@]} == 1 )); then return 1; fi
+        __fvm_x=0
+        for __fvm_e in "${__fmr_i[@]}"; do
+            if fv.fm._cutn "$__fvm_e"; then __fvm_x=0; else __fvm_x=$(( __fvm_x + 1 )); fi
+            if (( __fvm_x == 3 )); then break; fi
+        done
+        return 0
+    fi
+    for __fvm_i in "${!__fmr_i[@]}"; do
+        __fvm_x=${__fmr_c[__fvm_i]}
+        # (\x01 is a wide one's second cell: a character the cut halves goes, the pad's blank stands there)
+        if [[ ${__fvm_x:__fvm_l:1} == $'\x01' ]]; then __fvm_x=${__fvm_x:0:__fvm_l-1}; else __fvm_x=${__fvm_x:0:__fvm_l}; fi
+        __fvm_x+=${__FV_FM_PAD:0:__fvm_l-${#__fvm_x}}
+        __fvm_cn[__fmr_i[__fvm_i]]=$__fvm_l/0/${__fvm_x//$'\x01'/}
+    done
+}
+
+# fv.fm._fills ENTRY... — fv.fm._fill for fv.fm._paint's entries (its
+# locals): the plain ones (a file, a size of at most 7 digits, an mtime of 1
+# to 11 digits after 1970) in one pass, one printf for their dates
+fv.fm._fills() {
+    local -n __fvm_zs=__FMFV_${__fvm_n}_size __fvm_zt=__FMFV_${__fvm_n}_mtime
+    local - __fvm_e __fvm_x __fvm_b IFS=$'\n'
+    local -a __fmr_i=() __fmr_c=()
+    set -f
+    for __fvm_e; do
+        __fvm_x=${__fvm_zs[__fvm_e]-} __fvm_b=${__fvm_zt[__fvm_e]-}
+        if [ "${__fvm_kd[__fvm_e]-}" = f ] && [[ $__fvm_e != "$__fvm_up" && ${__fvm_ld[__fvm_e]-} != 1 \
+            && $__fvm_x == [0123456789]* && $__fvm_x != *[!0123456789]* && ${#__fvm_x} -le 7 && $__fvm_x != 0?* \
+            && $__fvm_b == [123456789]* && $__fvm_b != *[!0123456789]* && ${#__fvm_b} -le 11 ]]; then
+            __fvm_fs[__fvm_e]=$__fvm_x __fmr_i+=("$__fvm_e") __fmr_c+=("$__fvm_b")
+        else fv.fm._fill "$__fvm_n" "$__fvm_e"; fi
+    done
+    if (( ! ${#__fmr_i[@]} )); then return 0; fi
+    printf -v __fvm_x '%(%Y-%m-%d %H:%M)T\n' "${__fmr_c[@]}"
+    __fmr_c=($__fvm_x) __fvm_x=0
+    for __fvm_e in "${__fmr_i[@]}"; do __fvm_fd[__fvm_e]=${__fmr_c[__fvm_x]:0:16} __fvm_x=$(( __fvm_x + 1 )); done
+}
+
+# fv.fm._paintr Y1 Y2 — fv.fm._paint's rows (its locals), one after the
+# other, any mode; into __fmr_t / __fmr_a at their row numbers. Brief mode
+# with a page to draw: the names of each column cut in one pass first
+# (fv.fm._cutn)
+fv.fm._paintr() {
+    if (( __fvm_nc > 1 && $2 - $1 > 2 )); then
+        local __fvm_l
+        for (( __fvm_j = 0; __fvm_j < __fvm_nc; __fvm_j++ )); do
+            # (the column's name cells, as the loop below counts them)
+            __fvm_i=$(( __fvm_j * __fvm_h + $1 + __fvm_t )) __fvm_x=$(( __fvm_j * __fvm_cw ))
+            __fvm_l=$(( __fvm_x + __fvm_cw - 1 > __fvm_w ? __fvm_w - __fvm_x - 1 : __fvm_cw - 2 ))
+            if (( __fvm_i >= 0 && __fvm_i < __fvm_r && __fvm_l > 0 )); then fv.fm._cutn "${__fvm_or[@]:__fvm_i:$2-$1}" || :; fi
+        done
+    fi
+    for (( __fvm_y = $1; __fvm_y < $2; __fvm_y++ )); do
         __fvm_rt='' __fvm_ra=''
         for (( __fvm_j = 0; __fvm_j < __fvm_nc; __fvm_j++ )); do
             __fvm_x=$(( __fvm_j * __fvm_cw ))
@@ -1329,13 +1465,6 @@ fv.fm._paint() {
         done
         __fmr_t[__fvm_y]=$__fvm_rt __fmr_a[__fvm_y]=$__fvm_ra
     done
-    if ! fv.views.writeLines 0 0 __fmr_t __fmr_a; then
-        for (( __fvm_y = $2; __fvm_y < $3; __fvm_y++ )); do
-            fv.views.writeLine 0 "$__fvm_y" 1 "${__fmr_t[__fvm_y]}" "${__fmr_a[__fvm_y]}" \
-                || fv.views.writeLine 0 "$__fvm_y" 1 "?${__FV_FM_PAD:0:__fvm_w-1}" "${__FV_FM_AT[$__fvm_d]:0:__fvm_w}" || :
-        done
-    fi
-    REPLY=$__fvm_rp
 }
 
 # fv.fm._ent — fv.fm._paint's entry __fvm_e in __fvm_k cells (its locals):
@@ -2498,7 +2627,11 @@ fv.fm._clPaste() {
 }
 
 # fv.fm._clRoute APP — the command line's keys (the table above); a key
-# taken is cleared. Only while a panel is the desktop's current window
+# taken is cleared. Only while a panel is the desktop's current window. The
+# keys that move the focus go from here straight to that panel (the window's
+# current view): the menu bar, the status line and the windows on the way
+# take none of them (a menu or a box that is open takes its keys itself). One
+# the panel leaves (Left and Right in full mode) goes the usual way after it
 fv.fm._clRoute() {
     local __fvm_an __fvm_k=${FV_EV_KEY-} __fvm_c=${FV_EV_CHAR-} __fvm_a='' __fvm_e=0
     [[ -n $__FV_FM_CMD && -n ${__FV_VW_LIVE[$__FV_FM_CMD]-} ]] || return 0
@@ -2533,7 +2666,12 @@ fv.fm._clRoute() {
         esac
     fi
     case $__fvm_a in
-        '') return 0 ;;
+        '')
+            if [[ ' kbDown kbUp kbPgDn kbPgUp kbHome kbEnd kbLeft kbRight ' == *" $__fvm_k "* ]]; then
+                __fvm_a=${__FV_FM_P[__fvm_an]-}
+                if [[ -n $__fvm_a && -n ${__FV_VW_LIVE[$__fvm_a]-} ]]; then fv.views._virt "$__fvm_a" HandleEvent || :; fi
+            fi
+            return 0 ;;
         key) fv.views._virt "$__FV_FM_CMD" HandleEvent || : ;;
         paste) fv.fm._clPaste "${FV_EV_INFO-}" ;;
         clip) fv.fm._clPaste "${FV_CLIPBOARD-}" ;;
