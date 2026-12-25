@@ -1196,6 +1196,9 @@ its fork and that line (right after `jobStage` or a job's start) ends it.
 Closing that window would take the signals ignored in kfm itself around
 the fork, losing kfm's own (a resize, a TERM) instead. A group signal then
 also ends kfm, and the job's tool and staging folder are left behind.
+On the Windows runtimes an exec changes the start time: a pid with another
+one is killed only when the job's mark shows in its environment, looked for
+for 3 s at most.
 
 Reading speed: the Windows runtimes read a pipe a byte a syscall (about 15
 KB/s in a UI poll's slices), so what still comes through one (a delete's

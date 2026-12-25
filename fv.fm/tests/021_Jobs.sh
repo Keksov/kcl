@@ -1719,11 +1719,25 @@ for TSTAGE in 1 0; do
 done
 TSTAGE=1
 # (killed after the fork, before kfm's own `p PID` to the watchdog — _jwd stops
-# there —: once the tool runs, and at once)
-for x in "$R/g.pid" "$R/forked"; do
+# there —: once the tool runs, at once, and while an `env` that is slow to
+# start is not the tool yet: no mark in its environment, on the Windows
+# runtimes another start time than the one the watchdog noted)
+SENV=$TMP/slowenv
+mkdir -p -- "$SENV"
+{ printf '#!%s\nprintf x > %q\nsleep 1\nexec %q "$@"\n' "$BASH" "$R/env.up" "$(type -P env)"; } > "$SENV/env" && chmod +x "$SENV/env" || exit 1
+for x in "$R/g.pid" "$R/forked" "$R/env.up"; do
     t_clean
+    rm -f -- "$R/env.up"
+    sp=''
+    if [[ $x == */env.up ]]; then sp=$SENV:; fi
     (
         trap - EXIT
+        if [[ -n $sp ]]; then
+            # (the watchdog reads its word before the first exec)
+            PATH=$sp$PATH
+            eval "t_ms_$(declare -f fv.fm._jmsrc)"
+            fv.fm._jmsrc() { sleep 0.5; t_ms_fv.fm._jmsrc "$@"; }
+        fi
         eval "t_jw_$(declare -f fv.fm._jwd)"
         fv.fm._jwd() { if [[ $1 == 'p '[123456789]* ]]; then printf x > "$R/forked"; while :; do :; done; fi; t_jw_fv.fm._jwd "$@"; }
         tjob
@@ -1731,6 +1745,8 @@ for x in "$R/g.pid" "$R/forked"; do
     bg=$!
     for (( i = 0; i < 400; i++ )); do [[ -s $x && -s $R/forked ]] && break; sleep 0.05; done
     { kill -KILL "$bg"; wait "$bg"; } 2>/dev/null
+    # (left alone, the tool would be there by then)
+    if [[ -n $sp ]]; then sleep 3; fi
     t_gone "$R/t.pid" "$R/g.pid" "$R/o.pid" "$R/wd.pid"; g=$?
     for (( i = 0; i < 100; i++ )); do t_stages; [[ -z $REPLY ]] && break; sleep 0.05; done
     st=$REPLY

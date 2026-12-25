@@ -3831,7 +3831,9 @@ fv.fm._jst() {
 # and is the tool's: with STIME given and its start time known
 # (fv.fm._jst: /proc), that start time is STIME — and only that decides (a
 # reused pid, a child of kfm or 1 now, is spared); else its parent unknown,
-# OWNER or 1 (L1; fv.video._wdstop's check). PID gets SIGSTOP and
+# OWNER or 1 (L1; fv.video._wdstop's check). On the Windows runtimes, where
+# an exec changes the start time, a PID that has another one now is watched
+# for the job's mark, 3 s at most. PID gets SIGSTOP and
 # the tree is frozen (fv.fm._jfrz, at most 1 s: a process forked while the
 # tree was read is in it, and a parent killed first cannot orphan its
 # children out of it; the marked ones join it, fv.fm._jsw); then SIGTERM,
@@ -3865,7 +3867,17 @@ fv.fm._jkill() {
             kill -STOP "$1" 2>/dev/null || :
         fi
     fi
-    if (( ! ${#__fvm_t[@]} )) && ! fv.fm._jsw; then return 0; fi
+    if (( ! ${#__fvm_t[@]} )) && ! fv.fm._jsw; then
+        # (the Windows runtimes: each exec changes the start time, and a tool
+        # killed on its way through `env` has no mark yet: PID is there, not to be
+        # told from another process. Looked at until it has the mark or is gone)
+        if [[ $OSTYPE != cygwin* && $OSTYPE != msys* ]]; then return 0; fi
+        __fvm_e=$(( ${EPOCHREALTIME//[!0123456789]/} + 3000000 ))
+        while fv.video._alive "$1" && ! fv.fm._jsw; do
+            if (( ${EPOCHREALTIME//[!0123456789]/} >= __fvm_e )); then return 0; fi
+        done
+        if (( ! ${#__fvm_t[@]} )); then return 0; fi
+    fi
     fv.fm._jfrz "$(( ${EPOCHREALTIME//[!0123456789]/} + 1000000 ))"
     kill -TERM "${__fvm_t[@]}" 2>/dev/null || :
     kill -CONT "${__fvm_t[@]}" 2>/dev/null || :

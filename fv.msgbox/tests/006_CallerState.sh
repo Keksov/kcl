@@ -39,13 +39,14 @@ if [[ "$a|$RESULT|$v|$d|$role|$r" == 'cmOK|cmOK|y|mine|mine|mine' ]]; then kt_te
 
 kt_test_section "006: over 100 boxes leave nothing"
 # sizes: every global array's element count and every name (variables and
-# functions), after a warm-up run
+# functions), after a warm-up run. __FV_VS_RUN, updateScreen's rows compiled,
+# is a cache: it may fill, up to its 256
 sizes() {
     local v out=''
     for v in $(compgen -v); do
         case $v in FVW_*|FVA_*|FVX_*|RESULT|REPLY|BASH_*|FUNCNAME|PIPESTATUS|_|v|out|COLUMNS|LINES|RANDOM|SECONDS|EPOCH*|SRANDOM|LINENO|BASHPID|i|ev|n|nb|SZ|s0|s1|d|w) continue ;; esac
         local -n __t_a=$v
-        out+="$v:${#__t_a[@]} "
+        if [[ $v == __FV_VS_RUN ]] && (( ${#__t_a[@]} <= 256 )); then out+="$v:cache "; else out+="$v:${#__t_a[@]} "; fi
         unset -n __t_a
     done
     SZ="$out|$(compgen -A function | wc -l)"
