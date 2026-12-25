@@ -423,6 +423,19 @@ getd "$TMP/d.1"
 kt_test_start "Space on a row that is not '..': the command line's (stage 11, Q9), no mark, the focus stays"
 if [[ $FM_RC == 0 && ${DUMP[6]-?} == "" && ${DUMP[2]-} == 1 ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC mirror [${DUMP[6]-}] focus [${DUMP[2]-}]"; fi
 
+# (the attribute of an empty array is an unset value: a caller's set -u stopped the swap)
+xch() {
+    set -u
+    local -a a=() b=([3]=x)
+    local -A c=() d=([k]=v)
+    fv.fm._xchg a b; fv.fm._xchg d c
+    [[ $- == *u* ]] || printf 'set -u lost '
+    printf '%s' "${!a[*]}=${a[*]} ${#b[@]} ${!c[*]}=${c[*]} ${#d[@]}"
+}
+r=$(xch 2>&1)
+kt_test_start "the swap of an empty array under a caller's set -u (indexed and associative; set -u is kept)"
+if [[ $r == '3=x 0 k=v 0' ]]; then kt_test_pass ok; else kt_test_fail "[$r]"; fi
+
 kt_test_section "012: fv.fm._push's scroll rules and the model without a view"
 DIRS=("$BIG" "$OTHER")
 HK=()

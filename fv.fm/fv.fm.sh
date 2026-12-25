@@ -2155,6 +2155,9 @@ fv.fm._reread() {
 # fv.fm._xchg A B — the arrays named A and B (both indexed, sparse or not, or
 # both associative) exchanged
 fv.fm._xchg() {
+    # (the attribute of an empty array under the caller's set -u: `local -` puts it back)
+    local -
+    set +u
     local -n __fvm_a=$1 __fvm_b=$2
     local __fvm_k
     if [[ ${__fvm_a@a} == *A* ]]; then local -A __fvm_t=(); else local -a __fvm_t=(); fi
