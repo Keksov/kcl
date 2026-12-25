@@ -36,6 +36,9 @@ manual: [fv.fm/README.md](fv.fm/README.md).
 * **fv.views**: `TListViewer` has a `Painter` field (a function that draws the
   item rows); `fv.views.cursorView` shows a cursor while the focused view asks
   for none.
+* **fv.keyboard**: on a loaded machine an arrow key or a mouse click no longer
+  falls apart into Esc and stray characters when bash wakes too late for a byte
+  that came in time.
 
 ### A carriage return in a value is kept on Git-bash and MSYS2 (2026-12-24)
 

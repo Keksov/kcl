@@ -16,7 +16,8 @@
 # Which wait was used is read from the globals; the ms bounds are loose
 # (runners are loaded; Windows read -t waits in 15.6 ms steps). Writers are
 # process substitutions that wait by busy-looping on EPOCHREALTIME, recorded,
-# waited for, and killed by the EXIT/INT/TERM trap if the file stops early.
+# waited for, and killed by the EXIT/INT/TERM trap if the file stops early. A
+# timeout with the next byte already there (a loaded reader) is stood in for.
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fvk_testlib.sh"
 fvk_init "$(basename "$0" .sh)" "$@"
@@ -43,10 +44,15 @@ fvk_busy() {        # US — wait US microseconds without a child process
 # once, then each byte of DRIP GAP_US apart, then TAIL right after the last
 fvk_drip() {
     if [[ -n ${FVK_WFD-} ]]; then exec {FVK_WFD}<&-; fvk_reap; fi
+    rm -f -- "$FVK_TMP/gap"
     exec {FVK_WFD}< <({
-        local LC_ALL=C i d=$3
+        local LC_ALL=C i d=$3 g=0 t; fvk_now; t=$REPLY
         printf '%s' "$1"
-        for (( i = 0; i < ${#d}; i++ )); do fvk_busy "$2"; printf '%s' "${d:i:1}"; done
+        for (( i = 0; i < ${#d}; i++ )); do
+            fvk_busy "$2"; printf '%s' "${d:i:1}"
+            fvk_now; if (( REPLY - t > g )); then g=$(( REPLY - t )); fi; t=$REPLY
+        done
+        printf '%s\n' $(( g / 1000 )) > "$FVK_TMP/gap"
         printf '%s' "${4-}"
     } 2>/dev/null)
     FVK_PIDS+=("$!")
@@ -54,6 +60,17 @@ fvk_drip() {
     fv.keyboard.flush
 }
 fvk_done() { exec {FVK_WFD}<&-; FVK_WFD=''; fvk_reap; }
+# fvk_gap — GAP = the last drip's longest gap in ms, once its writer has noted it (no `wait PID`: bash 5.1-5.3
+# can lose the status of a short process substitution and then wait for ever)
+fvk_gap() {
+    local i
+    GAP=''
+    for (( i = 0; i < 1000; i++ )); do
+        if [[ -e $FVK_TMP/gap ]] && IFS= read -r GAP < "$FVK_TMP/gap"; then return 0; fi
+        fvk_busy 10000
+    done
+    GAP=9999
+}
 # fvk_get [ARGS] — getKeyEvent ARGS; R = "rc:key", MS = elapsed ms
 fvk_get() {
     local t0 rc
@@ -86,14 +103,22 @@ fv.keyboard.getKeyEvent 0
 if [[ $__FV_KB_CONS == 0 && $__FV_KB_T == 0.02 && $__FV_KB_TS == 0.1 ]]; then kt_test_pass ok
 else kt_test_fail "CONS $__FV_KB_CONS T $__FV_KB_T TS $__FV_KB_TS"; fi
 
+# (the drip's own pace is the premise: on a loaded runner the writer can be late by more than TS, and then
+# a split key is right. fvk_drip notes the longest gap; a wrong answer counts only when every gap was short)
 fvk_dripkey() {     # TITLE FIRST DRIP WANT_KEY [WANT_CHAR] — the dripped key, then x right after it
     kt_test_start "$1"
-    fvk_drip "$2" 40000 "$3" x
-    fvk_get; local r1="$R:$FV_KEY_CHAR:$FV_KEY_LEN" r2
-    fvk_get; r2="$R:$FV_KEY_CHAR"
-    fvk_done
-    local LC_ALL=C n=$(( ${#2} + ${#3} ))
-    if [[ $r1 == "0:$4:${5-}:$n" && $r2 == 0:kbChar:x ]]; then kt_test_pass "$r1"; else kt_test_fail "$r1 / $r2 (want 0:$4:${5-}:$n, then x)"; fi
+    local r1 r2 gap=0 try n
+    n=$(LC_ALL=C; echo $(( ${#2} + ${#3} )))
+    for (( try = 1; try <= 8; try++ )); do
+        fvk_drip "$2" 40000 "$3" x
+        fvk_get; r1="$R:$FV_KEY_CHAR:$FV_KEY_LEN"
+        fvk_get; r2="$R:$FV_KEY_CHAR"
+        fvk_gap; gap=$GAP
+        fvk_done
+        if [[ $r1 == "0:$4:${5-}:$n" && $r2 == 0:kbChar:x ]]; then kt_test_pass "$r1 (try $try, longest gap $gap ms)"; return; fi
+        if (( gap < 90 )); then kt_test_fail "$r1 / $r2 (want 0:$4:${5-}:$n, then x; longest gap $gap ms)"; return; fi
+    done
+    kt_test_pass "SKIP: ENV: the writer was late 8 times (the last by $gap ms, the wait is 100): $r1 / $r2"
 }
 fvk_dripkey "an arrow ESC [ then 1;5A a byte per 40 ms: kbCtrlUp, then x" $'\e[' '1;5A' kbCtrlUp
 fvk_dripkey "an SGR mouse report ESC [ then <0;10;5M a byte per 40 ms: one kbMouse, then x" $'\e[' '<0;10;5M' kbMouse
@@ -109,6 +134,56 @@ fvk_done
 if [[ $r1 == 0:kbUnknown:4 && $r2 == 0:kbChar:5 ]] && (( m1 < 600 )); then kt_test_pass "after $m1 ms"
 else kt_test_fail "$r1 ($m1 ms) / $r2"; fi
 
+
+# --- a wait that ends with the byte there ---------------------------------------------------
+# (a loaded machine: the reader wakes long after the wait's end, the byte is there, `read -t` still says
+# timeout. `read` stood in for: a timed one has the writer send the rest, waits until it is there and answers
+# 142, taking nothing. No clock decides: the writer sends the rest only then)
+fvk_two() {         # FIRST REST — FV_KEY_FD = a pipe that gets FIRST, then REST and x once $FVK_TMP/go is there
+    if [[ -n ${FVK_WFD-} ]]; then exec {FVK_WFD}<&-; fvk_reap; fi
+    rm -f -- "$FVK_TMP/go"
+    exec {FVK_WFD}< <({
+        LC_ALL=C
+        printf '%s' "$1"
+        for (( i = 0; i < 2000; i++ )); do if [[ -e $FVK_TMP/go ]]; then break; fi; fvk_busy 10000; done
+        printf '%s' "$2"
+    } 2>/dev/null)
+    FVK_PIDS+=("$!")
+    FV_KEY_FD=$FVK_WFD TIMEDOUT=0
+    fv.keyboard.flush
+    read() {
+        local a t='' i
+        for (( i = 1; i <= $#; i++ )); do if [[ ${!i} == -t ]]; then a=$(( i + 1 )); t=${!a}; fi; done
+        if [[ -z $t || $t == 0 ]]; then builtin read "$@"; return; fi
+        : > "$FVK_TMP/go"
+        for (( i = 0; i < 2000; i++ )); do
+            if builtin read -t 0 -u "$FV_KEY_FD"; then break; fi
+            fvk_busy 10000
+        done
+        TIMEDOUT=$(( TIMEDOUT + 1 ))
+        return 142
+    }
+}
+for c in $'\e[|<0;10;5M|kbMouse:' $'\e|[A|kbUp:' $'\e|OP|kbF1:' $'\e[1|;5A|kbCtrlUp:' $'\eO|P|kbF1:' $'\xd0|\xb6|kbChar:ж'; do
+    IFS='|' read -r a b w <<< "$c"
+    printf -v q '%q' "$a"
+    kt_test_start "a wait after $q that says timeout with the next byte there: the byte is taken, ${w%:*}, then x"
+    fvk_two "$a" "${b}x"
+    fvk_get; r1="$FV_KEY:$FV_KEY_CHAR"
+    unset -f read
+    fvk_get; r2="$R:$FV_KEY_CHAR"
+    fvk_done
+    if [[ $r1 == "$w" && $r2 == 0:kbChar:x ]] && (( TIMEDOUT > 0 )); then kt_test_pass "$r1, $TIMEDOUT timeouts"
+    else kt_test_fail "$r1 / $r2 (want $w, then x), $TIMEDOUT timeouts"; fi
+done
+kt_test_start "... but another byte than [ and O after a lone ESC is the next key: kbEsc, then x (never Alt+X)"
+fvk_two $'\e' x
+fvk_get; r1=$R
+unset -f read
+fvk_get; r2="$R:$FV_KEY_CHAR"
+fvk_done
+if [[ $r1 == 0:kbEsc && $r2 == 0:kbChar:x && $TIMEDOUT == 1 ]]; then kt_test_pass ok; else kt_test_fail "$r1 / $r2, $TIMEDOUT timeouts"; fi
+
 # --- the byte after an ESC: T ----------------------------------------------------------------
 
 kt_test_start "off a console a lone Esc waits T 0.02 (kbEsc, < 500 ms), then the late key"
@@ -121,9 +196,13 @@ else kt_test_fail "$r1 ($m1 ms, T $t) / $r2"; fi
 
 kt_test_start "on a console (/dev/cons0): T 0.1, TS 0.1; ESC then [A 40 ms later is kbUp; a lone Esc is kbEsc after T"
 fvk_cons /dev/cons0
-fvk_drip $'\e' 40000 '[A' x
-fvk_get; r1=$R c=$__FV_KB_CONS t=$__FV_KB_T ts=$__FV_KB_TS
-fvk_get; r2="$R:$FV_KEY_CHAR"
+for (( try = 1; try <= 8; try++ )); do      # (as fvk_dripkey: a late writer's answer does not count)
+    fvk_drip $'\e' 40000 '[A' x
+    fvk_get; r1=$R c=$__FV_KB_CONS t=$__FV_KB_T ts=$__FV_KB_TS
+    fvk_get; r2="$R:$FV_KEY_CHAR"
+    fvk_gap
+    if [[ $r1 == 0:kbUp ]] || (( GAP < 90 )); then break; fi
+done
 fvk_drip $'\e' 800000 y
 fvk_get; r3=$R m3=$MS
 fvk_get; r4="$R:$FV_KEY_CHAR"

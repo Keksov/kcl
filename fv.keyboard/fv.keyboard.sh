@@ -212,18 +212,34 @@ fv.keyboard._getc() {
     else
         IFS= read -r -n1 -d '' ${1:+-t "$1"} -u "$FV_KEY_FD" __fvk_c || __fvk_rc=$?
     fi
-    if [[ -z $__fvk_c ]]; then fv.keyboard._nobyte; return 1; fi
+    if [[ -z $__fvk_c ]] && ! fv.keyboard._nobyte; then return 1; fi
     __FV_KB_BUF+=$__fvk_c
     __fvk_i=$(( __fvk_i + 1 ))
 }
 
-# a read with rc __fvk_rc brought no byte: a NUL (it becomes the pending one),
-# a timeout, end of file, or an fd that was closed since its check
+# a read with rc __fvk_rc brought no byte: rc 1 and why — a NUL (it becomes
+# the pending one), a timeout, end of file, or an fd closed since its check.
+# After a key's first byte a timeout is not believed at once: on a loaded
+# machine this process may wake long after the wait's end with the next byte
+# there since long, and `read -t` still says timeout. A byte that is there now
+# is taken (__fvk_c, rc 0); right after a lone ESC only `[` and `O`, which
+# begin a sequence: another one stays in the queue as the next key (Esc, then
+# x typed later, must not become Alt+X)
 fv.keyboard._nobyte() {
+    if (( __fvk_rc > 128 && __fvk_i > __FV_KB_POS )) && read -t 0 -u "$FV_KEY_FD"; then
+        __fvk_rc=0
+        IFS= read -r -n1 -d '' -u "$FV_KEY_FD" __fvk_c || __fvk_rc=$?
+        if [[ -n $__fvk_c ]]; then
+            if (( __fvk_i > __FV_KB_POS + 1 )) || [[ $__fvk_c == [[O] || ${__FV_KB_BUF:__FV_KB_POS:1} != $'\e' ]]; then return 0; fi
+            __FV_KB_BUF+=$__fvk_c __fvk_c=''
+            return 1
+        fi
+    fi
     if (( __fvk_rc == 0 )); then __FV_KB_NULP=$__fvk_i
     elif (( __fvk_rc <= 128 )); then
         if [[ -e /dev/fd/$FV_KEY_FD ]]; then __fvk_eof=1; else __fvk_bad=1; fi
     fi
+    return 1
 }
 
 # fv.keyboard._mod M — OR the xterm modifier parameter M (1-16 = 1 + Shift 1,

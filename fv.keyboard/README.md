@@ -130,6 +130,12 @@ on every platform. That wait costs nothing while the bytes keep coming; only a
 sender that stops inside a sequence makes it show: `ESC [` alone reads as
 `kbAltLftBrack`, a cut sequence as `kbUnknown`, 0.1 s late (instead of 0.02 s).
 
+On a loaded machine the reader itself may wake long after such a wait's end,
+with the next byte there since long, and `read -t` still reports a timeout. So
+a timeout after a key's first byte looks once more, without waiting, and takes
+a byte that is there. After a lone ESC only `[` and `O` are taken this way: any
+other byte stays queued as the next key (Esc, then `x`, is not Alt+X).
+
 **On a Windows console** (Git-bash, MSYS2 or Cygwin in conhost) the MSYS
 runtime hands bash what conhost queued whole, a mouse report or a held arrow
 key's sequence, **one byte per read**, ~1 ms apart when idle; under CPU load
