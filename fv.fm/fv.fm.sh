@@ -2,9 +2,9 @@
 [[ ${__KK_UNITS[@]@a} == A* ]] || source "${BASH_SOURCE%fv.fm.sh}../../kbool.sh" || return
 kk.unit fv.fm || return $__kk_unit_rc
 
-# fv.fm — kfm, a two-panel file manager on the fv.* text UI (plan
-# kcl/docs/dev/fm/PLAN.md, owner decisions FM-D1..FM-D18; work in progress).
-# Stage 2, the skeleton: the application TFmApp (§4.2) with two panels side
+# fv.fm — kfm, a two-panel file manager on the fv.* text UI (README.md; plan
+# and owner decisions FM-D..: kcl/docs/dev/fm/PLAN.md, the § of the comments).
+# The application TFmApp (§4.2) with two panels side
 # by side, a one-row command line and the function-key bar (the NC / MC
 # layout, no menu bar: X6), `fv.fm.main` (the face bin/kfm calls) with the
 # headless options, Tab, F10 / Alt+X and Ctrl+C as a key (FM-D14).
@@ -2759,10 +2759,9 @@ fv.fm._hlist() {
 # palette's 31 + K); the viewer's focus bar is its entry 7 (app 51)
 fv.fm._hPal() { RESULT='50 50 52 55 56 50 51'; }
 # TFmHist.HandleEvent — Ctrl+C (Q14: never a quit) ends it as Esc does
-# (EndModal cmCancel; counted in NCC), else TWindow's
+# (EndModal cmCancel), else TWindow's
 fv.fm._hEvent() {
     if [ "$FV_EV_WHAT" = evKeyDown ] && [ "$FV_EV_KEY" = kbCtrlC ]; then
-        __FV_FM_NCC=$(( __FV_FM_NCC + 1 ))
         fv.views._virt "$1" EndModal cmCancel || :
         fv.views.clearEvent "$1"
         return 0
@@ -4657,8 +4656,23 @@ fv.fm._appIdle() {
 # event or a resize brings the short wait back. A key and a signal end a read
 # at once; a resize only sets a flag, so it is seen up to TQ later. A set
 # FV_IDLE_TIMEOUT stays the wait
+# A Ctrl+C read while a box is open is an Esc (§7.3, Q14), so every box closes on
+# it as on Esc; not counted in NCC (the handlers of kfm's own boxes take a Ctrl+C
+# too: one that did not come through here)
 fv.fm._appGetEvent() {
-    if (( __FV_FM_COVER )); then fv.fm._covGet "$@"; else fv.fm._appRead "$@"; fi
+    if (( __FV_FM_COVER )); then fv.fm._covGet "$@"; else fv.fm._appRead "$@"; fi || return
+    if [ "$FV_EV_KEY" = kbCtrlC ] && [ "$FV_EV_WHAT" = evKeyDown ] && fv.fm._modal; then FV_EV_KEY=kbEsc FV_EV_CHAR='' FV_EV_BASE=''; fi
+    return 0
+}
+# fv.fm._modal — rc 0 while a box is open (a modal view on the desktop)
+fv.fm._modal() {
+    local -n __fvm_dl=${FV_DESKTOP}_views
+    local __fvm_v
+    for __fvm_v in ${__fvm_dl[@]+"${__fvm_dl[@]}"}; do
+        local -n __fvm_vd=${__fvm_v}_data
+        if (( ${__fvm_vd[State]:-0} & FV_SF_MODAL )); then return 0; fi
+    done
+    return 1
 }
 fv.fm._appRead() {
     if ! [ "${__FV_FM_JR[st]-}" = run ] || [[ -z ${__FV_FM_JR[dlg]-} ]]; then
@@ -9611,14 +9625,7 @@ fv.fm._covGet() {
     if [ "$FV_EV_WHAT" = evKeyDown ]; then
         if [ "$FV_EV_KEY" = kbF10 ] || [ "$FV_EV_KEY" = kbCtrlC ]; then __fvm_q=1; fi
     elif ! [[ $FV_EV_WHAT == evMouse* || ( $FV_EV_WHAT == evCommand && $FV_EV_COMMAND == cmPasteText ) ]]; then return 0; fi
-    if [[ -n $__fvm_q && ${__FV_FM_JR[st]-} != run ]]; then
-        local -n __fvm_dl=${FV_DESKTOP}_views
-        local __fvm_v
-        for __fvm_v in ${__fvm_dl[@]+"${__fvm_dl[@]}"}; do
-            local -n __fvm_vd=${__fvm_v}_data
-            if (( ${__fvm_vd[State]:-0} & FV_SF_MODAL )); then __fvm_q=''; break; fi
-        done
-    else __fvm_q=''; fi
+    if [[ ${__FV_FM_JR[st]-} == run ]] || fv.fm._modal; then __fvm_q=''; fi
     fv.drivers.clearEvent
     RESULT=evNothing
     if [[ -n $__fvm_q ]]; then FV_EV_WHAT=evCommand FV_EV_COMMAND=cmQuit RESULT=evCommand; fi

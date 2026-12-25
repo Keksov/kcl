@@ -271,6 +271,29 @@ if [[ $FM_RC == 0 && -z $FM_ERR && ! -e $MSNAP && $(< "$TMP/top") != *fmhelp* &&
 else kt_test_fail "rc $FM_RC err [$FM_ERR] menu=$([[ -e $MSNAP ]]; echo $?) [${a:0:500}]"; fi
 MSNAP='' BSNAP=''
 
+kt_test_section "028: Ctrl+C closes every box (FM-D14), as Esc does"
+# (KEYS…|NAME: the box is up (INBOX ran), Ctrl+C, F10: rc 0 = the box was gone, the panels as before, nothing made)
+boxes=("f7|F7" "f8|F8" "f5|F5" "f6|F6" $'raw:\e[17;2~|Shift+F6' $'raw:\e[1;2S|Shift+F4' "raw:+|+" "raw:-|-" "f2|F2's message"
+    "f7 raw:abc|F7 with a name typed" "f9 raw:h down enter|Help, About")
+if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then boxes+=("altf1|the drive list"); fi
+export EDITOR=true
+go down down
+H=$FM_GRID bad=''
+for b in "${boxes[@]}"; do
+    rm -f -- "$TMP/up"
+    INBOX=': > "$TMP/up"'
+    k=()
+    read -ra k <<< "${b%|*}"
+    go down down "${k[@]}" ctrlc
+    if ! [[ $FM_RC == 0 && $FM_NCC == 0 && -z $FM_ERR && -e $TMP/up && $FM_GRID == "$H" && ! -e $FIX/abc ]]; then
+        bad+=" ${b#*|}(rc $FM_RC ncc $FM_NCC up $([[ -e $TMP/up ]]; echo $?) same $([[ $FM_GRID == "$H" ]]; echo $?) [$FM_ERR])"
+    fi
+done
+INBOX=''
+unset EDITOR
+kt_test_start "F5-F8, Shift+F4, Shift+F6, + and -, the messages (and the drive list): Ctrl+C closes the box, kfm goes on, nothing done (${#boxes[@]} boxes)"
+if [[ -z $bad ]]; then kt_test_pass ok; else kt_test_fail "$bad"; fi
+
 kt_test_section "028: the list"
 __FV_FM_SORT=(name name) __FV_FM_REV=(0 0) __FV_FM_DF=(1 1) __FV_FM_HID=(1 1) __FV_FM_MODE=(full full)
 ost=$OSTYPE

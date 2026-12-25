@@ -448,7 +448,7 @@ KEYS=(); typ 'echo 1 > h1.txt'; KEYS+=(enter); typ 'echo 2 > h2.txt'; KEYS+=(ent
 SNAP=$TMP/snap
 run "${KEYS[@]}"
 SNAP=''
-step "Ctrl+C in the list: closed, nothing taken, counted" 1 t= ncc=1 h=2
+step "Ctrl+C in the list: closed, nothing taken, not the panels' Ctrl+C (not counted)" 1 t= ncc=0 h=2
 # the list's snapshot: find the row with the newest string (focused) and the
 # one with the older string
 fm_screen "$TMP/snap.1" 80 24
