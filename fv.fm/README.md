@@ -1098,7 +1098,9 @@ on the Windows runtimes; on Linux too 10,000 long `cp -v` lines took
 seconds), a file in blocks. So in a job with a staging folder the stdout of
 the scan's find batches and of a `cp -v` goes to a file in the job's own
 folder there (made as a manifest's), which every poll reads on from where it
-stopped, `mapfile` 256 lines at a time within the poll's 30 ms; a line not
+stopped, `mapfile` 256 lines at a time within the poll's 30 ms (its elements
+joined and cut again at the LFs: a line written while it reads comes in two
+of them, anywhere in the array); a line not
 ended yet waits for its rest, and what the tool wrote last is read after it
 has been waited for. The file is emptied when its batch is done. Its stderr
 still comes through the pipe, and the pipe's end is still the tool's end; a
@@ -1108,7 +1110,9 @@ opened: all of it through the pipe, as before. A full disk can cut such a
 file. For `cp` that is a failed batch, or only a count that is short (the
 box decides nothing). A scan decides (`JX`, the mount check), so when a find
 that wrote to a file ends with a status that is not 0, the whole scan is
-made again through the pipe.
+made again through the pipe. FreeBSD's find can end with 0 although a write
+failed: a find with `-printf` that does not call itself GNU's (one
+`find --version` a session) always writes to the pipe.
 
 With the application running, `jobRun` shows the modal `TFmProgress` box:
 the title, the current item (from the last `-v` line, crude and bounded:
@@ -1118,12 +1122,16 @@ lines, at least the batches done), a bar, and [Cancel] (not the default
 button: an Enter typed ahead of the box does nothing). A scan shows
 `Scanning…` and the entries counted so far. A job has one box: it stays when
 a `jobRun` is done and the next one goes on in it; it is deleted before a
-question of the job's own, at a cancel or a stop, and by `jobEnd`. Its rows
+question of the job's own, at a cancel or a stop, and by `jobEnd`. When the
+terminal has become too narrow for it (or a narrow one wide enough for a new
+one) a new one takes its place, in the middle of a run too: under the cover
+of a window that is too small no key would reach it. Its rows
 are drawn at most 10 times a second. The box is display only:
 nothing decides by it. Its polls come from `TFmApp.Idle` and, after an event
 when the last poll is 0.1 s old, from `TFmApp.GetEvent` (a held key keeps the
 job moving); between two polls it waits a quarter of the time the job has
-been silent, 5 ms to `FV_IDLE_TIMEOUT`; a poll reads for at most ~30 ms, and only a chained batch's
+been silent, 5 ms to `FV_IDLE_TIMEOUT` (on bash 5.1 always the latter: its
+`read -t` can miss an alarm that comes at once and then waits for a key); a poll reads for at most ~30 ms, and only a chained batch's
 start forks in one (a test runs the polls with a PATH that holds no tool).
 When the key input ends (headless runs) the job runs on to its end without
 keys. Without an application (tests) `jobRun` polls by itself.
@@ -1159,7 +1167,8 @@ watchdog (its start time with it), and the staging folder is left to the
 watchdog (`jobEnd` says `stuck`). Only the staging folder is ever removed:
 the path the job's own `mkdir` made, named `.kfm-job-*`, a folder and not a
 link, inside T; anything else is refused and left. Every job runs a
-watchdog process (it ignores INT, TERM, HUP and the like): when kfm ends
+watchdog process (it ignores INT, TERM, HUP and the like), told of each tool
+by the tool's own process before it becomes the tool, and by kfm: when kfm ends
 with a job running — it returns, exits, or is killed, SIGKILL too — the
 watchdog's pipe closes and it kills the tool's tree, marked ones too, and
 each stuck process a cancel told it of, and removes the staging folder. A

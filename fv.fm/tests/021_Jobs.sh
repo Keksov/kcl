@@ -35,7 +35,9 @@
 #     cut; a UI poll's 30 ms budget (by polls); polls never fork (PATH
 #     without tools, a command_not_found_handle);
 #   * a live output file: read while its batch runs, a line in two writes, the
-#     last one without LF, no file: the pipe; a scan both ways the same;
+#     last one without LF, no file: the pipe; a scan both ways the same; every
+#     line of mapfile's in two elements; a find that is not GNU's: the pipe;
+#   * the waits between two polls, their floor, a clock that was set back;
 #   * cancel (headless, through JTICK): the tool and its grandchild killed
 #     (SIGTERM: 143), SIGTERM ignored -> SIGKILL, a child forked on SIGTERM
 #     killed too, the tree read with ps (a fake ps), two quiet rounds, the staging folder
@@ -289,6 +291,8 @@ for l in C.UTF-8 en_US.UTF-8 C.utf8 en_US.utf8; do if t_u8 "$l"; then U8=$l; bre
 # t_env FILE — E = the record ft env:FILE wrote
 t_env() { E=(); mapfile -d '' -t E 2>/dev/null < "$1" || :; }
 # jb OP... — a batch of ft (this file's nonce first); t_go — jobRun: RC, REPLY
+# (JFG: the fake finds below know no --version; its own test empties it)
+__FV_FM_JFG=1
 jb() { fv.fm.jobAdd -- "${F[@]}" "$@"; }
 t_go() { RC=0; fv.fm.jobRun || RC=$?; }
 q=\'
@@ -890,17 +894,123 @@ if [ ! -e "$FDONCE" ]; then : > "$FDONCE"; printf 'find: write error\n' >&2; exi
 printf '1 9 f4\n'
 EOF
 } > "$FD/find" && chmod +x "$FD/find" || exit 1
-t_clean
 IT1=("$SC/a b")
+JM0=$__FV_FM_JLMAX
+for jm in "$JM0" 0; do
+t_clean
+rm -f -- "$FD/once"
 fv.fm.jobNew Scan
 fv.fm.jobStage "$T" || :
-__FV_FM_JPF=1
+__FV_FM_JPF=1 __FV_FM_JLMAX=$jm
 FDONCE=$FD/once PATH="$FD:$PATH" fv.fm.jobScan IT1; rc=$?; y=$REPLY
-ok "a find that failed while it wrote to the file: scanned again through the pipe, the mount point in the item seen (JX 1), counted once, no message of the first left" \
-    '[[ $rc == 0 && $y == 0 && "${__FV_FM_JRC[*]}" == "1 0" && "${__FV_FM_JLV[*]}" == 1 && "${__FV_FM_JX[*]}" == 1 && "${__FV_FM_JE[*]}" == 2 && ${__FV_FM_JR[ents]} == 2 && ${__FV_FM_JR[dirs]} == 1 && ${#__FV_FM_JL[@]} == 0 ]]' \
-    "rc $rc $y JRC ${__FV_FM_JRC[*]} JLV [${__FV_FM_JLV[*]-}] JX [${__FV_FM_JX[*]}] JE ${__FV_FM_JE[*]} ents ${__FV_FM_JR[ents]} JL [${__FV_FM_JL[*]-}]"
+__FV_FM_JLMAX=$JM0
+ok "a find that failed while it wrote to the file (at most $jm messages): scanned again through the pipe, the mount point in the item seen (JX 1), counted once, no message of the first left" \
+    '[[ $rc == 0 && $y == 0 && "${__FV_FM_JRC[*]}" == "1 0" && "${__FV_FM_JLV[*]}" == 1 && "${__FV_FM_JX[*]}" == 1 && "${__FV_FM_JE[*]}" == 2 && ${__FV_FM_JR[ents]} == 2 && ${__FV_FM_JR[dirs]} == 1 && ${#__FV_FM_JL[@]} == 0 && ${__FV_FM_JR[lost]} == 0 ]]' \
+    "rc $rc $y JRC ${__FV_FM_JRC[*]} JLV [${__FV_FM_JLV[*]-}] JX [${__FV_FM_JX[*]}] JE ${__FV_FM_JE[*]} ents ${__FV_FM_JR[ents]} JL [${__FV_FM_JL[*]-}] lost ${__FV_FM_JR[lost]}"
 fv.fm.jobEnd
+done
+# (mapfile reads on at the end of a growing file: a line written meanwhile is two
+# elements anywhere in its array. Here it cuts every line so, each at another
+# place, and the polls are the UI's)
+CUT=0
+mapfile() {
+    builtin mapfile "$@" || return
+    if [[ "$1 $2" != '-n 256' ]]; then return 0; fi
+    local e i
+    local -a o=()
+    for e in ${__fvm_a[@]+"${__fvm_a[@]}"}; do
+        i=$(( CUT++ % ${#e} ))
+        if (( i )); then o+=("${e:0:i}" "${e:i}"); else o+=("$e"); fi
+    done
+    __fvm_a=(${o[@]+"${o[@]}"})
+}
+eval "t_jr_$(declare -f fv.fm._jread)"
+fv.fm._jread() { t_jr_fv.fm._jread 0; }
+t_clean
+fv.fm.jobNew Cut
+fv.fm.jobStage "$T"
+jb "rep:700:dir/a file -> S/dir/a file
+" "p:b * -> S/b" sleep:0.1 "p: *\nc -" sleep:0.1 "p:> S/c\n"
+fv.fm._jlive 0
+t_go
+ok "every line cut in two by mapfile: 702 progress lines, none taken for a message" \
+    '[[ $RC == 0 && "${__FV_FM_JLV[*]}" == 1 && ${__FV_FM_JR[n]} == 702 && ${#__FV_FM_JL[@]} == 0 && ${__FV_FM_JR[lost]} == 0 && ${__FV_FM_JR[cur]} == "c -> S/c" ]] && (( CUT > 700 ))' \
+    "rc $RC cut $CUT n ${__FV_FM_JR[n]} JL ${#__FV_FM_JL[@]} [${__FV_FM_JL[*]:0:3}] cur [${__FV_FM_JR[cur]}]"
+fv.fm.jobEnd
+# (fg: `find --version` says $FVER, noted in $R/ver.log; else a folder, a file, an entry on another device, a file)
+FG=$TMP/fgnu
+mkdir -p -- "$FG"
+{
+    printf '#!%s\n' "$BASH"
+    cat <<'EOF'
+for a; do
+    if [ "$a" = -maxdepth ]; then exit 0; fi
+    if [ "$a" = --version ]; then printf 'x\n' >> "$FVLOG"; printf '%s\n' "$FVER"; exit 0; fi
+done
+printf '0 5 d\n1 5 f7\n1 9 d4\n2 5 f1\n'
+EOF
+} > "$FG/find" && chmod +x "$FG/find" || exit 1
+bad=''
+for (( i = 0; i < 8; i++ )); do
+    t_clean
+    fv.fm.jobNew Scan
+    fv.fm.jobStage "$T" || :
+    __FV_FM_JPF=1 CUT=$i
+    PATH="$FG:$PATH" fv.fm.jobScan IT1 || bad+=" rc $?"
+    if ! [[ "${__FV_FM_JLV[*]-} ${__FV_FM_JX[*]} ${__FV_FM_JE[*]} ${__FV_FM_JZ[*]} ${#__FV_FM_JL[@]}" == '1 1 4 8 0' ]]; then bad+=" $i: [${__FV_FM_JLV[*]-} ${__FV_FM_JX[*]} ${__FV_FM_JE[*]} ${__FV_FM_JZ[*]} ${__FV_FM_JL[*]-}]"; fi
+    fv.fm.jobEnd
+done
+ok "… a scan's records cut so, at 8 places: the entry on another device seen (JX 1), 4 entries, 8 bytes" '[[ -z $bad ]]' "$bad"
+unset -f mapfile
+eval "$(declare -f t_jr_fv.fm._jread | sed '1s/t_jr_//')"
+unset -f t_jr_fv.fm._jread
+bad=''
+for v in 'find (GNU findutils) 4.9.0:1' 'find: illegal option -- -:' ':'; do
+    t_clean
+    rm -f -- "$R/ver.log"
+    __FV_FM_JFG=''
+    for i in 1 2; do
+        fv.fm.jobNew Scan
+        if (( i )); then fv.fm.jobStage "$T" || :; fi
+        __FV_FM_JPF=1
+        FVLOG=$R/ver.log FVER=${v%:*} PATH="$FG:$PATH" fv.fm.jobScan IT1 || bad+=" rc $?"
+        if ! [[ "${__FV_FM_JLV[*]-}|${__FV_FM_JX[*]} ${__FV_FM_JE[*]}" == "${v##*:}|1 4" ]]; then bad+=" $v: [${__FV_FM_JLV[*]-}|${__FV_FM_JX[*]} ${__FV_FM_JE[*]}]"; fi
+        fv.fm.jobEnd
+    done
+    if [[ $(< "$R/ver.log") != x ]]; then bad+=" $v: probed [$(< "$R/ver.log")]"; fi
+done
+ok "only a find that says GNU writes its records to the file, any other to the pipe; asked once a session" '[[ -z $bad ]]' "$bad"
+__FV_FM_JFG=1
 __FV_FM_JPF=''
+
+kt_test_section "021: the waits between two polls"
+# w_ JTF AGE — the TIMEOUT fv.fm._appRead gives when the job has been silent AGE us (`usual`: none)
+w_() {
+    __FV_FM_JTF=$1
+    __FV_FM_JR=([st]=run [dlg]=x [more]=0 [epolls]=0 [last]=${EPOCHREALTIME//[!0123456789]/} [act]=$(( ${EPOCHREALTIME//[!0123456789]/} - $2 )))
+    fv.fm._appRead app
+}
+w=$(
+    fv.app._progGetEvent() { printf '%s ' "${2-usual}"; FV_EV_WHAT=evNothing; }
+    w_ 5000 0; w_ 5000 1000000; w_ 5000 -9000000; w_ 50000 0; w_ 50000 100000; w_ 50000 1000000
+)
+ok "5 ms at least; long silent, or the last output still to come (a clock set back): the usual wait; with the floor of bash 5.1 always the usual one" \
+    '[[ $w == "0.00"[56]*" usual usual usual usual usual " ]]' "[$w]"
+ok "… that floor on bash < 5.2 only" '(( __FV_FM_JTF == (BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 502 ? 50000 : 5000) ))' "$__FV_FM_JTF"
+w=$(
+    fv.app._progGetEvent() { FV_EV_WHAT=evKeyDown; }
+    fv.fm._jread() { printf 'poll '; }
+    fv.fm._jshow() { printf 'draw '; }
+    e=${EPOCHREALTIME//[!0123456789]/}
+    for a in 0 -200000 9000000; do
+        __FV_FM_JR=([st]=run [dlg]=x [more]=0 [epolls]=0 [act]=$e [last]=$(( e + a )) [drawn]=$(( e + a )))
+        fv.fm._appRead app
+        printf '/'
+    done
+)
+ok "after a key: no poll within 0.1 s of the last; one, and the rows drawn, after it, and when the last is still to come" \
+    '[[ $w == "/poll draw /poll draw /" ]]' "[$w]"
+t_clean
 
 kt_test_section "021: the polls never fork (PATH without tools)"
 # the batches' tools by absolute path (ft keeps its own PATH), env hashed (a
@@ -1475,6 +1585,8 @@ fv.views._newReserved() { if [ "$2" = fmjob ]; then printf 'x' >> "$R/box"; fi; 
 eval "t_je_$(declare -f fv.fm.jobEnd)"
 fv.fm.jobEnd() {
     local d=${__FV_FM_JR[dlg]-} r=0
+    # (a cancel leaves none, even before the job is closed)
+    if [[ ${__FV_FM_JR[st]-} == cancel && -n $d ]]; then printf cancelled >> "$R/box"; fi
     t_je_fv.fm.jobEnd "$@" || r=$?
     if [[ -n $d && -n ${__FV_VW_LIVE[$d]-} ]]; then printf left >> "$R/box"; fi
     return "$r"
@@ -1540,6 +1652,25 @@ tui 'run tidle' 'key kbAltY y' 'run tidle'
 t_boxes
 ok "a question between two runs of a job: the dialog deleted before it, a second one after it" \
     '[[ ${TR[0]-} == 0 && $REPLY == xx && $(< "$R/d1") == box && $(< "$R/d2") == "0[]" ]]' "res [${TR[*]-}] boxes [$REPLY] [$(< "$R/d1")] [$(< "$R/d2")]"
+# (the terminal narrower than the dialog: under the cover no key would reach
+# it; a new one instead. trz: Esc once the tool runs, the resizes RZ first)
+trz() { if [[ -s $PHF ]]; then FVA_Q=("${RZ[@]}" 'key kbEsc' "${FVA_Q[@]}"); elif (( TI++ < 400 )); then sleep 0.02; FVA_Q=(nothing 'run trz' "${FVA_Q[@]}"); else : > "$R/bound"; fi; }
+PHF=$R/t.pid
+for x in 'between two runs' 'and larger again, in the middle of a run'; do
+    t_clean
+    TJOB='jb p:"${q}f1${q} -> ${q}S/f1${q}\\n"; fv.fm.jobRun; '
+    if [[ $x == between* ]]; then TJOB+='FVA_Q=("resize 50 20" "${FVA_Q[@]}"); fv.app._progGetEvent "$FV_APP" 0; ' RZ=(nothing) y=xx
+    else RZ=('resize 50 20' nothing 'resize 80 24' nothing) y=xxx; fi
+    TJOB+='jb "pid:$R/t.pid" "sleep:$LONG"'
+    TI=0
+    tui 'run trz'
+    t_boxes; bx=$REPLY
+    t_gone "$R/t.pid"; g=$?
+    t_stages; st=$REPLY
+    ok "the terminal narrower than the dialog $x: a new dialog each time, Esc cancels" \
+        '[[ ${TR[0]-} == 1 && ${TR[1]-} == cancel && $bx == "$y" && $g == 0 && -z $st && ! -e $R/bound ]]' "res [${TR[*]-}] boxes [$bx] gone $g [$GONE] stages [$st]"
+    t_reap
+done
 unset -f fv.views._newReserved fv.fm.jobEnd
 __FV_FM_JPF=''
 eval "$(declare -f t_je_fv.fm.jobEnd | sed '1s/t_je_//')"
@@ -1587,6 +1718,27 @@ for TSTAGE in 1 0; do
     done
 done
 TSTAGE=1
+# (killed after the fork, before kfm's own `p PID` to the watchdog — _jwd stops
+# there —: once the tool runs, and at once)
+for x in "$R/g.pid" "$R/forked"; do
+    t_clean
+    (
+        trap - EXIT
+        eval "t_jw_$(declare -f fv.fm._jwd)"
+        fv.fm._jwd() { if [[ $1 == 'p '[123456789]* ]]; then printf x > "$R/forked"; while :; do :; done; fi; t_jw_fv.fm._jwd "$@"; }
+        tjob
+    ) </dev/null >/dev/null 2>&1 &
+    bg=$!
+    for (( i = 0; i < 400; i++ )); do [[ -s $x && -s $R/forked ]] && break; sleep 0.05; done
+    { kill -KILL "$bg"; wait "$bg"; } 2>/dev/null
+    t_gone "$R/t.pid" "$R/g.pid" "$R/o.pid" "$R/wd.pid"; g=$?
+    for (( i = 0; i < 100; i++ )); do t_stages; [[ -z $REPLY ]] && break; sleep 0.05; done
+    st=$REPLY
+    t_clear; nz=$REPLY
+    ok "kfm killed between the fork of a batch and its own word of it to the watchdog (${x##*/}): the tool gone all the same, no staging folder" \
+        '[[ -s $x && -s $R/wd.pid && $g == 0 && -z $st && -z $nz ]]' "gone $g [$GONE] stages [$st] nonce [$nz] $(t_desc $nz)"
+    t_reap
+done
 
 t_clean
 t_stages

@@ -135,7 +135,7 @@ EOS
 # QS the seconds from HOW to its end
 quiet() {
     rm -f "$TMP/fifo" "$TMP/mark"
-    KBOOL_IMAGE=off timeout 60 "$BASH" "$TMP/child.sh" "$FM_UNIT" "$FIX" "$TMP/fifo" "$TMP/mark" "$TMP/q.out" "$FM_KBOOL" </dev/null 2>"$TMP/q.err" &
+    KBOOL_IMAGE=off "$BASH" "$TMP/child.sh" "$FM_UNIT" "$FIX" "$TMP/fifo" "$TMP/mark" "$TMP/q.out" "$FM_KBOOL" </dev/null 2>"$TMP/q.err" &
     local job=$! end=$(( SECONDS + 45 )) pid='' t
     while [[ ! -s $TMP/mark ]] && (( SECONDS < end )); do sleep 0.1; done
     if [[ -s $TMP/mark ]]; then read -r pid < "$TMP/mark"; sleep 0.5; fi
@@ -143,6 +143,9 @@ quiet() {
     if [[ -n $pid ]]; then
         if [[ $1 == term ]]; then kill -TERM "$pid"; else printf '\e[21~' > "$TMP/fifo"; fi
     fi
+    # (no `timeout` on macOS: ended here when it has not ended by itself)
+    while kill -0 "$job" 2>/dev/null && (( SECONDS < end + 20 )); do sleep 0.1; done
+    kill -KILL "$job" 2>/dev/null
     wait "$job"
     QRC=$? QS=$(( SECONDS - t ))
     if [[ -z $pid ]]; then QRC="$QRC, never quiet"; fi
