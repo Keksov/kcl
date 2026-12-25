@@ -101,11 +101,16 @@ done
 * **One `stat` call for a directory of a few thousand entries**, run in the
   directory with the bare names (one call per 64 Ki name characters; 1 Mi
   on the Windows runtimes, which pass long argument lists and where a fork
-  costs most), and the answer parsed in one loop with no function call per
-  entry. Stage 0 of kfm measured this shape on CI: **3–4.5× faster** than
-  the per-entry parser it replaced on Linux, **2.4–3.3×** on macOS, FreeBSD
-  and Windows ([STAGE0.md](../docs/dev/fm/STAGE0.md), 0-1). An empty
-  directory costs no call.
+  costs most), and the answer taken whole, by array-wide expansions: no
+  command per entry — with more than two different modes in it (`/etc`,
+  `/dev`), a look-up of each entry's mode. An answer that is not plain (a
+  missing line, a field that is no number …) or has fewer than 64 lines goes
+  through one loop over its fields, which decides entry by entry; the arrays
+  are the same either way. Stage 0 of kfm measured one call and that loop on CI:
+  **3–4.5× faster** than the per-entry parser they replaced on Linux,
+  **2.4–3.3×** on macOS, FreeBSD and Windows
+  ([STAGE0.md](../docs/dev/fm/STAGE0.md), 0-1). An empty directory costs no
+  call.
 * The `stat` run is the one the old body ran: found through the caller's
   `PATH` **from the caller's directory**, resolved before the `cd`, so a
   `PATH` with an empty or `.` entry never runs a `stat` that sits in `DIR`.
@@ -247,7 +252,7 @@ Per-member upstream reference (and the map of what is *not* ported):
 
 ## Tests
 
-`bash kcl/tdirectory/tests/tests.sh` — 355 cases on bash 5.3.9 and 5.3.15 (and on Cygwin's 5.2.21).
+`bash kcl/tdirectory/tests/tests.sh` — 599 cases on bash 5.3.15 (Git-bash).
 `032_Contract.sh` holds the kcl contract (`set -eu`, the return contract, the
 silent error path, the locale self-heal); `033`–`036` hold the 2026-09-06
 review regressions: the listings (G6-09/17/24/25 and the output array), the
@@ -264,6 +269,8 @@ searches `.`, a function named `cd`, the README's byte-order form and a
 readonly `LC_ALL`. `039_EntriesChunks.sh` holds the slice API: slices of
 every size, out-of-range and malformed `FROM` / `COUNT`, vanished entries and
 directories, re-`entriesBegin`, stat calls counted, and 100 000 names in
-slices of 2 000 (Linux rows only).
+slices of 2 000 (Linux rows only). `040_StatAll.sh` holds the whole-answer
+path equal to the loop: listed odd answers and 3 000 damaged ones under both
+stat formats, arrays with holes, ranges in any order, with and without it.
 `tests/symlink_helper.sh` is the shared probe that asks for a NATIVE
 symlink and verifies it with `[[ -L ]]`.

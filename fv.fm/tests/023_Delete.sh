@@ -1194,7 +1194,8 @@ fv.fm.errNew
 kt_test_section "023: cancel, bad calls"
 fx f:c1 f:c2 f:c3 f:c4 f:c5 d:keep
 fv.fm._load 0 "$J" || exit 1
-fmt_slow_tools "$TMP/slow" 0.4 rm || exit 1
+# (1.5 s an item: a loaded machine must see the cancel before the second one is gone)
+fmt_slow_tools "$TMP/slow" 1.5 rm || exit 1
 IT=("$J/c1" "$J/c2" "$J/c3" "$J/c4" "$J/c5")
 TICK='if [[ ${__FV_FM_JR[q]} == 0 ]] && grep -q "^done rm 1 .*/c1 " "$TMP/slow/slow.log"; then fv.fm._jcancel; fi'
 PATH="$TMP/slow:$PATH" del IT "$J"

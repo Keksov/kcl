@@ -913,13 +913,19 @@ and a re-read. Navigation and marking are on keys (stages 7 and 9).
 | dot names shown | 0, 1 | 1 (X1) |
 | mode (`fv.fm._set N mode …`) | `full`, `brief` | `full` (X3) |
 
-Costs: a sort is O(entries) in bash; a size or date sort of more than
-20 000 entries (40 000 on Git-bash, MSYS2 and Cygwin) runs one `sort -z`,
-as does one whose keys are not all plain integers (the first `sort` on
+Costs: a folder shown as it was read (by name, nothing hidden, no folder in
+it) is a few copies of whole arrays; another order is one simple command or
+a few per entry. A size or date sort of more than 4 000 entries runs one
+external `sort`, as does one whose keys the sort in bash cannot take (a size
+of more than 14 to 17 digits, by the number of entries; the first `sort` on
 `PATH` outside a `System32` or `SysWOW64` folder: Windows' own `sort.exe`
-has no `-z`). A folder is read in slices of 2 000 entries (tdirectory's
+has other options); the names go through it too, unless one holds a control
+character. busybox's `sort` (Alpine) compares numbers as floating-point ones:
+where it does the sorting, files larger than 2^53 bytes (8 PiB) may stand in
+the wrong order among themselves. A folder is read in slices of 2 000 entries (tdirectory's
 `stat` per slice), Esc or Ctrl+C checked between two slices: either stops
-the read and keeps what was read. A folder that cannot be listed (no read
+the read and keeps what was read (no key is looked at while the rows are put
+in order: a half-built order is worse than a late Esc). A folder that cannot be listed (no read
 or search permission) leaves the panel as it was; at start-up such a
 folder shows only `..`. Kfm starts with every setting at its default.
 

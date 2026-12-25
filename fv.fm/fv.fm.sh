@@ -140,7 +140,7 @@ kk.unit fv.fm || return $__kk_unit_rc
 # `__fvfmapp`, `__fvfmapp__fvfmw0`, …), so fv.fm.main in a bash of yours
 # never meets a view of yours; fork-free on every path but the listing's
 # `stat` (tdirectory's) and a size / mtime sort of more than SZT entries or
-# of keys that are not all plain integers (one `sort -z`: fv.fm._sortz),
+# of keys the sparse sort cannot take (one `sort`: fv.fm._sortz),
 # and the writing keys' tools (F7's mkdir; the job runner's, listed there:
 # in a poll only a chained batch's start; F8's rm flag probe, once a session:
 # fv.fm._delRx) and the settings folder's mkdir when it is missing
@@ -209,8 +209,9 @@ kk.lazy --eager --own TFmApp TFmWindow TFilePanel TFmBar TFmPrompt TCmdLine TInp
 #           copy them from / to the panel's view; the keys leave them stale
 #           until a model call pulls); __FMFV_drv the drive dialog's rows
 # Knobs: SLICE the entries one entriesStat reads (2000); SZT the entry
-# count above which a size / mtime sort is one `sort -z` (§5.3: 20000; 40000
-# on the Windows runtimes, where a fork costs more; tests lower it); POLL
+# count above which a size / mtime sort is one external `sort` (§5.3: 4000:
+# bash's arrays are linked lists, keys that come at random walk them; tests
+# change it); POLL
 # the function called between two slices with N (rc 0 = stop; '' none). POLL
 # must not dispatch events or draw: the read is half done then (_ord, _dn,
 # _mk empty, the view's Range stale until fv.fm._push). WMAX the steps a
@@ -222,13 +223,12 @@ kk.lazy --eager --own TFmApp TFmWindow TFilePanel TFmBar TFmPrompt TCmdLine TInp
 # IDL the reads without an event in a row (fv.fm._appRead), TQN how many
 # make kfm quiet, TQ the wait of a quiet read
 declare -g __FV_FM_IDL=0 __FV_FM_TQN=20 __FV_FM_TQ=0.25
-declare -g __FV_FM_NCC=0 __FV_FM_APP='' __FV_FM_CMD='' __FV_FM_SLICE=2000 __FV_FM_SZT=20000 \
+declare -g __FV_FM_NCC=0 __FV_FM_APP='' __FV_FM_CMD='' __FV_FM_SLICE=2000 __FV_FM_SZT=4000 \
     __FV_FM_POLL=fv.fm._pollEsc __FMFV_0_dir='' __FMFV_1_dir='' __FV_FM_WMAX=256 \
     __FV_FM_MTAB=/proc/mounts __FV_FM_MOK='' __FV_FM_CYP=''
 declare -ga __FV_FM_MP __FV_FM_MS __FV_FM_DRV __FMFV_0_kc __FMFV_1_kc
 declare -ga __FV_FM_KK=('' '') __FV_FM_KR=('' '')
 __FV_FM_MP+=() __FV_FM_MS+=() __FV_FM_DRV+=() __FMFV_0_kc+=() __FMFV_1_kc+=()
-if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __FV_FM_SZT=40000; fi
 declare -ga __FV_FM_W __FV_FM_P __FMFV_0_name __FMFV_0_kind __FMFV_0_size __FMFV_0_mtime __FMFV_0_mode \
     __FMFV_1_name __FMFV_1_kind __FMFV_1_size __FMFV_1_mtime __FMFV_1_mode __FMFV_0_ord __FMFV_0_dn __FMFV_0_mk \
     __FMFV_0_fsz __FMFV_0_fdt __FMFV_1_ord __FMFV_1_dn __FMFV_1_mk __FMFV_1_fsz __FMFV_1_fdt __FMFV_0_ld __FMFV_1_ld \
@@ -710,14 +710,22 @@ fv.fm._read() {
         if (( __fvm_f < __fvm_n )) && [[ -n ${__FV_FM_POLL-} ]] && "$__FV_FM_POLL" "$1"; then __FV_FM_INC[$1]=1; break; fi
     done
     if (( ! __fvm_x )); then
-        for (( __fvm_i = __fvm_f; __fvm_i < __fvm_n; __fvm_i++ )); do unset '__fvm_nm[__fvm_i]'; done
+        # (the names not reached, dropped from the end, 16 a command: a slice
+        # of the array would expand every name of it, whatever it keeps)
+        for (( __fvm_i = __fvm_n - __fvm_f; __fvm_i >= 16; __fvm_i -= 16 )); do
+            unset '__fvm_nm[-1]' '__fvm_nm[-1]' '__fvm_nm[-1]' '__fvm_nm[-1]' '__fvm_nm[-1]' '__fvm_nm[-1]' '__fvm_nm[-1]' '__fvm_nm[-1]' \
+                  '__fvm_nm[-1]' '__fvm_nm[-1]' '__fvm_nm[-1]' '__fvm_nm[-1]' '__fvm_nm[-1]' '__fvm_nm[-1]' '__fvm_nm[-1]' '__fvm_nm[-1]'
+        done
+        for (( ; __fvm_i > 0; __fvm_i-- )); do unset '__fvm_nm[-1]'; done
         tdirectory.entriesEnd "$__fvm_p" >/dev/null 2>&1 || :
         __fvm_n=${#__fvm_nm[@]}
-        for (( __fvm_i = 0; __fvm_i < __fvm_n; __fvm_i++ )); do
-            if ! [ "${__fvm_kd[__fvm_i]}" = l ]; then continue; fi
-            fv.fm._join "$__fvm_dr" "${__fvm_nm[__fvm_i]}"
-            if [[ -d $REPLY ]]; then __fvm_ld[__fvm_i]=1; elif ! [[ -e $REPLY ]]; then __fvm_ld[__fvm_i]=2; fi
-        done
+        if [[ "${__fvm_kd[*]}" == *l* ]]; then   # (most folders hold no link: no walk)
+            for (( __fvm_i = 0; __fvm_i < __fvm_n; __fvm_i++ )); do
+                if ! [ "${__fvm_kd[__fvm_i]}" = l ]; then continue; fi
+                fv.fm._join "$__fvm_dr" "${__fvm_nm[__fvm_i]}"
+                if [[ -d $REPLY ]]; then __fvm_ld[__fvm_i]=1; elif ! [[ -e $REPLY ]]; then __fvm_ld[__fvm_i]=2; fi
+            done
+        fi
     fi
     if ! fv.fm._root "$2"; then
         __FV_FM_UP[$1]=$__fvm_n
@@ -772,51 +780,96 @@ fv.fm._pollEsc() {
 # rebuilt; _marks keeps the marked names shown, nothing else. The focus
 # follows its name (NAME, else the focused row's before): FOC[N] = that
 # name's row, else the old row clamped; TOP[N] keeps its distance above the
-# focus. RESULT = the rows
+# focus. RESULT = the rows.
+# Whole arrays where the listing is shown as it was read (each copy of an
+# array counts: a folder of 100 000 entries, and no key is looked at here), a
+# loop only for what is there: dot names to leave out, a folder to put first,
+# a mark, the focused name. Else the rows below `..` are __fvm_c (entry
+# indices) and __fvm_d (their names, so that no name is looked up at a random
+# index, which walks bash's array): fv.fm._byKey fills both, reversed and
+# folders first already; __fvm_d empty: __fvm_c is in the mode's plain order.
+# In the C locale (unless readonly) and with IFS '': names are joined and
+# searched as bytes
 fv.fm._view() {
-    local __fvm_p=__FMFV_$1 __fvm_i __fvm_k __fvm_up=${__FV_FM_UP[$1]-} __fvm_s=${__FV_FM_SORT[$1]-}
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local __fvm_p=__FMFV_$1 __fvm_i __fvm_k __fvm_up=${__FV_FM_UP[$1]-} __fvm_s=${__FV_FM_SORT[$1]-} IFS=''
     local -n __fvm_nm=${__fvm_p}_name __fvm_kd=${__fvm_p}_kind __fvm_or=${__fvm_p}_ord __fvm_dn=${__fvm_p}_dn \
         __fvm_mk=${__fvm_p}_mk __fvm_ma=${__fvm_p}_marks __fvm_ld=${__fvm_p}_ld
-    local -a __fvm_c=() __fvm_r=()
+    local -a __fvm_c=() __fvm_d=() __fvm_e=() __fvm_r=() __fvm_q=()
     local -A __fvm_m2=()
-    local __fvm_n=${__fvm_up:-${#__fvm_nm[@]}} __fvm_f=${__FV_FM_FOC[$1]-} __fvm_t=${__FV_FM_TOP[$1]-} __fvm_fn __fvm_nf=-1
+    local __fvm_n=${__fvm_up:-${#__fvm_nm[@]}} __fvm_f=${__FV_FM_FOC[$1]-} __fvm_t=${__FV_FM_TOP[$1]-} __fvm_fn __fvm_nf=-1 __fvm_rv=0 __fvm_df=0 __fvm_hd=0 __fvm_so=0
     if [[ -z $__fvm_f || $__fvm_f == *[!0-9]* || ${#__fvm_f} -gt 9 ]]; then __fvm_f=0; fi
     if [[ -z $__fvm_t || $__fvm_t == *[!0-9]* || ${#__fvm_t} -gt 9 ]]; then __fvm_t=$__fvm_f; fi
     __fvm_f=$(( 10#$__fvm_f )) __fvm_t=$(( 10#$__fvm_t ))
     __fvm_fn=${2-${__fvm_dn[__fvm_f]-}}
-    for (( __fvm_i = 0; __fvm_i < __fvm_n; __fvm_i++ )); do
-        if [ "${__FV_FM_HID[$1]-}" = 0 ] && [[ ${__fvm_nm[__fvm_i]} == .* ]]; then continue; fi
-        __fvm_c+=("$__fvm_i")
-    done
-    if [ "$__fvm_s" = ext ]; then fv.fm._ext
-    elif [ "$__fvm_s" = size ]; then fv.fm._byKey "${__fvm_p}_size"
-    elif [ "$__fvm_s" = mtime ]; then fv.fm._byKey "${__fvm_p}_mtime"; fi
-    if [ "${__FV_FM_REV[$1]-}" = 1 ]; then
-        for (( __fvm_i = ${#__fvm_c[@]} - 1; __fvm_i >= 0; __fvm_i-- )); do __fvm_r+=("${__fvm_c[__fvm_i]}"); done
-        __fvm_c=(${__fvm_r[@]+"${__fvm_r[@]}"}) __fvm_r=()
+    if [ "${__FV_FM_REV[$1]-}" = 1 ]; then __fvm_rv=1; fi
+    if [ "$__fvm_s" = ext ] || [ "$__fvm_s" = size ] || [ "$__fvm_s" = mtime ]; then __fvm_so=1; fi
+    # (so 1: another order than the read's; rv 1: read backwards; df 1: folders
+    # first, and there is one below `..`; hd 1: a dot name to leave out)
+    if ! [ "${__FV_FM_DF[$1]-}" = 0 ]; then
+        __fvm_k="${__fvm_kd[*]}"
+        if [[ -n $__fvm_up ]]; then __fvm_k=${__fvm_k%d}; fi
+        if [[ $__fvm_k == *d* || "${__fvm_ld[*]}" == *1* ]]; then __fvm_df=1; fi
     fi
-    __fvm_or=()
-    if [[ -n $__fvm_up ]]; then __fvm_or=("$__fvm_up"); fi
-    if [ "${__FV_FM_DF[$1]-}" = 0 ]; then __fvm_or+=(${__fvm_c[@]+"${__fvm_c[@]}"})
+    if [ "${__FV_FM_HID[$1]-}" = 0 ]; then
+        IFS=/
+        __fvm_k="/${__fvm_nm[*]}"
+        IFS=''
+        if [[ -n $__fvm_up ]]; then __fvm_k=${__fvm_k%/*}; fi
+        if [[ $__fvm_k == */.* ]]; then __fvm_hd=1; fi
+    fi
+    __fvm_or=() __fvm_dn=() __fvm_mk=()
+    if (( ! (__fvm_so || __fvm_rv || __fvm_df || __fvm_hd) )); then
+        if [[ -n $__fvm_up ]]; then   # (`..`, the listing's last entry, is the first row)
+            __fvm_or=("$__fvm_up" "${!__fvm_nm[@]}") __fvm_dn=("${__fvm_nm[__fvm_up]}" "${__fvm_nm[@]}")
+            unset '__fvm_or[-1]' '__fvm_dn[-1]'
+        else __fvm_or=("${!__fvm_nm[@]}") __fvm_dn=("${__fvm_nm[@]}"); fi
     else
-        for __fvm_i in ${__fvm_c[@]+"${__fvm_c[@]}"}; do
-            if [ "${__fvm_kd[__fvm_i]-}" = d ] || [ "${__fvm_ld[__fvm_i]-}" = 1 ]; then __fvm_or+=("$__fvm_i"); else __fvm_r+=("$__fvm_i"); fi
-        done
-        __fvm_or+=(${__fvm_r[@]+"${__fvm_r[@]}"})
-    fi
-    __fvm_dn=() __fvm_mk=()
-    __FV_FM_MCN[$1]=0 __FV_FM_MSZ[$1]=0
-    for (( __fvm_k = 0; __fvm_k < ${#__fvm_or[@]}; __fvm_k++ )); do
-        __fvm_i=${__fvm_or[__fvm_k]}
-        __fvm_dn[__fvm_k]=${__fvm_nm[__fvm_i]}
-        if (( __fvm_nf < 0 )) && [ "${__fvm_nm[__fvm_i]}" = "$__fvm_fn" ]; then __fvm_nf=$__fvm_k; fi
-        if [ "${__fvm_ma["${__fvm_nm[__fvm_i]}"]-}" = 1 ] && ! [ "$__fvm_i" = "$__fvm_up" ]; then
-            __fvm_mk[__fvm_k]=1 __fvm_m2["${__fvm_nm[__fvm_i]}"]=1
-            fv.fm._mdelta "$1" "$__fvm_i" 1
+        __fvm_c=("${!__fvm_nm[@]}")
+        if [[ -n $__fvm_up ]]; then unset '__fvm_c[-1]'; fi
+        if (( __fvm_hd )); then
+            for __fvm_i in "${__fvm_c[@]}"; do
+                if [[ ${__fvm_nm[__fvm_i]} != .* ]]; then __fvm_r+=("$__fvm_i"); fi
+            done
+            __fvm_c=("${__fvm_r[@]}") __fvm_r=()
         fi
-    done
+        if [ "$__fvm_s" = ext ]; then fv.fm._ext
+        elif (( __fvm_so )); then fv.fm._byKey "${__fvm_p}_$__fvm_s"; fi
+        if (( ! ${#__fvm_d[@]} && __fvm_rv )); then
+            __fvm_k=${#__fvm_c[@]}
+            for __fvm_i in "${__fvm_c[@]}"; do __fvm_r[--__fvm_k]=$__fvm_i; done
+            __fvm_c=("${__fvm_r[@]}") __fvm_r=()
+        fi
+        if (( ! ${#__fvm_d[@]} && __fvm_df )); then
+            for __fvm_i in "${__fvm_c[@]}"; do
+                if [ "${__fvm_kd[__fvm_i]-}" = d ] || [ "${__fvm_ld[__fvm_i]-}" = 1 ]; then __fvm_e+=("$__fvm_i") __fvm_d+=("${__fvm_nm[__fvm_i]}")
+                else __fvm_r+=("$__fvm_i") __fvm_q+=("${__fvm_nm[__fvm_i]}"); fi
+            done
+            __fvm_c=("${__fvm_e[@]}" "${__fvm_r[@]}") __fvm_d+=("${__fvm_q[@]}")
+        elif (( ! ${#__fvm_d[@]} )); then
+            for __fvm_i in "${__fvm_c[@]}"; do __fvm_d+=("${__fvm_nm[__fvm_i]}"); done
+        fi
+        if [[ -n $__fvm_up ]]; then __fvm_or=("$__fvm_up" "${__fvm_c[@]}") __fvm_dn=("${__fvm_nm[__fvm_up]}" "${__fvm_d[@]}")
+        else __fvm_or=("${__fvm_c[@]}") __fvm_dn=("${__fvm_d[@]}"); fi
+    fi
+    __FV_FM_MCN[$1]=0 __FV_FM_MSZ[$1]=0
+    if [[ "${__fvm_ma[*]}" == *1* ]]; then   # (a marked name; an unmarked one may be kept: '')
+        for __fvm_k in "${!__fvm_dn[@]}"; do
+            if [ "${__fvm_ma["${__fvm_dn[__fvm_k]}"]-}" = 1 ] && ! [ "${__fvm_or[__fvm_k]}" = "$__fvm_up" ]; then
+                __fvm_mk[__fvm_k]=1 __fvm_m2["${__fvm_dn[__fvm_k]}"]=1
+                fv.fm._mdelta "$1" "${__fvm_or[__fvm_k]}" 1
+            fi
+        done
+    fi
     __fvm_ma=()
     for __fvm_i in "${!__fvm_m2[@]}"; do __fvm_ma["$__fvm_i"]=1; done
+    # the focused name's row, looked for only when the name is there (no name holds a `/`)
+    IFS=/
+    if [[ -n $__fvm_fn && "/${__fvm_dn[*]}/" == *"/$__fvm_fn/"* ]]; then
+        for __fvm_k in "${!__fvm_dn[@]}"; do
+            if [ "${__fvm_dn[__fvm_k]}" = "$__fvm_fn" ]; then __fvm_nf=$__fvm_k; break; fi
+        done
+    fi
     if (( __fvm_nf < 0 )); then __fvm_nf=$__fvm_f; fi
     if (( __fvm_nf >= ${#__fvm_or[@]} )); then __fvm_nf=$(( ${#__fvm_or[@]} - 1 )); fi
     if (( __fvm_nf < 0 )); then __fvm_nf=0; fi
@@ -825,55 +878,74 @@ fv.fm._view() {
     RESULT=${#__fvm_or[@]}
 }
 
-# fv.fm._byKey ARRAY — the caller's __fvm_c (entry indices in name order)
-# sorted by ARRAY[i] (_size or _mtime), ties in name order. Up to SZT
-# entries, every key a decimal integer of at most 18 digits (no leading
-# zero) and (max - min) <= 2^62 / M: the sparse index sort
-# s[(v - min) * M + i] = i, M the power of ten above the entry count, read
-# back in key order (§5.3). The keys are checked FIRST: a bad subscript
-# would unwind the caller (critic M2). Anything else: fv.fm._sortz
+# fv.fm._byKey ARRAY — the caller's (fv.fm._view's) __fvm_c, entry indices in
+# name order, sorted by ARRAY[i] (_size or _mtime), ties in name order; with
+# __fvm_rv the whole order backwards, with __fvm_df the folders before the
+# rest; __fvm_d = the names in that order. Up to SZT entries, every key a
+# plain integer (no leading zero) of so few digits that |KEY * M + i| < 10^18,
+# M the power of ten above the entry count: the sparse index sort (§5.3),
+# s[2^60 + KEY * M + i] = i, read back in key order (reversed: 2^60 - …;
+# folders first: every other entry 2^61 higher). One simple command an entry,
+# so the keys are checked FIRST, as one string: a bad subscript would unwind
+# the caller (critic M2). Anything else: fv.fm._sortz
 fv.fm._byKey() {
     local -n __fvm_kv=$1
-    local -a __fvm_s=()
-    local __fvm_i __fvm_v __fvm_u __fvm_lo='' __fvm_hi='' __fvm_m=10 __fvm_z=${__FV_FM_SZT-} __fvm_q=0
-    if [[ -z $__fvm_z || $__fvm_z == *[!0-9]* || ${#__fvm_z} -gt 9 ]]; then __fvm_z=20000; fi
-    if (( ${#__fvm_c[@]} > 10#$__fvm_z )); then __fvm_q=1; fi
-    for __fvm_i in ${__fvm_c[@]+"${__fvm_c[@]}"}; do
-        if (( __fvm_q )); then break; fi
-        __fvm_v=${__fvm_kv[__fvm_i]-} __fvm_u=${__fvm_v#-}
-        if [[ -z $__fvm_u || $__fvm_u == *[!0-9]* || $__fvm_u == 0?* || ${#__fvm_u} -gt 18 ]]; then __fvm_q=1; break; fi
-        if [[ -z $__fvm_lo ]] || (( __fvm_v < __fvm_lo )); then __fvm_lo=$__fvm_v; fi
-        if [[ -z $__fvm_hi ]] || (( __fvm_v > __fvm_hi )); then __fvm_hi=$__fvm_v; fi
-    done
+    local -a __fvm_s=() __fvm_w=()
+    local __fvm_i __fvm_v __fvm_j __fvm_m=10 __fvm_z=${__FV_FM_SZT-} __fvm_g=1 __fvm_o=1 IFS=/
+    if (( ! ${#__fvm_c[@]} )); then return 0; fi
+    if [[ -z $__fvm_z || $__fvm_z == *[!0-9]* || ${#__fvm_z} -gt 9 ]]; then __fvm_z=4000; fi
+    if (( ${#__fvm_c[@]} == __fvm_n )); then __fvm_s=("${__fvm_kv[@]:0:__fvm_n}")
+    else for __fvm_i in "${__fvm_c[@]}"; do __fvm_s+=("${__fvm_kv[__fvm_i]-}"); done; fi
+    __fvm_v=/${__fvm_s[*]}/
+    if [[ $__fvm_v == *-* ]]; then __fvm_s=("${__fvm_s[@]#-}") __fvm_v=/${__fvm_s[*]}/; fi   # (times before 1970)
+    # g 1: every key an integer; fv.fm._sortz takes a record's flag from it
+    if (( ${#__fvm_s[@]} != ${#__fvm_c[@]} )) || [[ $__fvm_v == *[!0-9/]* || $__fvm_v == *//* ]]; then __fvm_g=0; fi
     while (( __fvm_m <= ${#__fvm_nm[@]} )); do __fvm_m=$(( __fvm_m * 10 )); done
-    if (( ! __fvm_q )) && [[ -n $__fvm_lo ]] && (( __fvm_hi - __fvm_lo > (1 << 62) / __fvm_m )); then __fvm_q=1; fi
-    if (( __fvm_q )); then fv.fm._sortz; return 0; fi
-    for __fvm_i in ${__fvm_c[@]+"${__fvm_c[@]}"}; do
-        __fvm_v=$(( (__fvm_kv[__fvm_i] - __fvm_lo) * __fvm_m + __fvm_i ))
-        __fvm_s[__fvm_v]=$__fvm_i
-    done
-    __fvm_c=(${__fvm_s[@]+"${__fvm_s[@]}"})
+    printf -v __fvm_j '%*s' "$(( 20 - ${#__fvm_m} ))" ''
+    __fvm_j=${__fvm_j// /[0-9]}   # (a key of 20 - LENGTH(M) digits is too long)
+    if (( ! __fvm_g || ${#__fvm_c[@]} > 10#$__fvm_z )) || [[ $__fvm_v == */0[0-9]* || $__fvm_v == *$__fvm_j* ]]; then fv.fm._sortz; return 0; fi
+    __fvm_s=()
+    if (( __fvm_rv )); then __fvm_o=-1; fi
+    if (( __fvm_df )); then
+        for __fvm_i in "${__fvm_c[@]}"; do
+            __fvm_v=$(( (1 << 60) + __fvm_o * (__fvm_kv[__fvm_i] * __fvm_m + __fvm_i) ))
+            if ! [ "${__fvm_kd[__fvm_i]-}" = d ] && ! [ "${__fvm_ld[__fvm_i]-}" = 1 ]; then __fvm_v=$(( __fvm_v + (1 << 61) )); fi
+            __fvm_s[__fvm_v]=$__fvm_i __fvm_w[__fvm_v]=${__fvm_nm[__fvm_i]}
+        done
+    else
+        for __fvm_i in "${__fvm_c[@]}"; do
+            __fvm_v=$(( (1 << 60) + __fvm_o * (__fvm_kv[__fvm_i] * __fvm_m + __fvm_i) )) __fvm_s[__fvm_v]=$__fvm_i __fvm_w[__fvm_v]=${__fvm_nm[__fvm_i]}
+        done
+    fi
+    __fvm_c=("${__fvm_s[@]}") __fvm_d=("${__fvm_w[@]}")
 }
 
-# fv.fm._sortz — the caller's __fvm_c sorted by __fvm_kv[i] with one
-# construct: `env LC_ALL=C SORT -z` of the records F<TAB>KEY<TAB>i
-# (NUL-terminated; F 0 for an integer key of any length — sort -n reads it
-# as digits, no overflow — 1 for any other key, after the numbers), numeric
-# on all three fields: ties keep name order, as the sparse sort's. Its cost:
-# three forks (the process substitution, the pipe's two sides) and env's
-# exec of SORT. SORT is the first executable `sort` on PATH outside a
-# folder named System32 or SysWOW64 (Windows' sort.exe takes no -z; a PATH
-# walk per call, no fork). No SORT, a sort that fails or answers short:
-# __fvm_c as it was (name order). The model's one fork construct (001's
-# static scan knows this function)
+# fv.fm._sortz — fv.fm._byKey's work with one construct: `env LC_ALL=C SORT`
+# of the lines i<TAB>D<TAB>F<TAB>KEY<TAB>NAME (D 0 for a folder that goes
+# first, else 1; F 0 for an integer key of any length — sort -n reads it as
+# digits, no overflow — 1 for any other key, after the numbers) by D, F, KEY,
+# i, all numeric, all but D backwards for a reversed order: ties keep name
+# order, as the sparse sort's. D and F are left out when they would be one
+# value for all (no folder to put first, integer keys only). The name goes
+# along, so that none is looked up afterwards — not when a name holds a
+# control character (a newline ends a line, a TAB a field, a CR may be lost in
+# `$( )` on the Windows runtimes): then by index. Its cost: three forks (the
+# substitution, the pipe's two sides) and env's exec of SORT; `$( )`, not
+# mapfile from a pipe, which reads byte by byte. SORT is the first executable
+# `sort` on PATH outside a folder named System32 or SysWOW64 (Windows'
+# sort.exe has none of these options; a PATH walk per call, no fork). No SORT,
+# a sort that fails or answers short: __fvm_c as it was, __fvm_d empty (name
+# order; the caller reverses it and puts the folders first). A SORT that ends
+# its lines with CR LF (a Windows build in text mode): no name that goes along
+# holds a CR, so the one at a line's end is SORT's, and goes. A SORT whose -n
+# compares floating-point numbers (busybox's) may put sizes above 2^53, which
+# it cannot tell apart, in the wrong order. The model's one fork construct
+# (001's static scan knows this function)
 fv.fm._sortz() {
-    local __fvm_i __fvm_v __fvm_u __fvm_tb=$'\t' __fvm_x=''
-    local -a __fvm_q=() __fvm_o=()
-    for __fvm_i in ${__fvm_c[@]+"${__fvm_c[@]}"}; do
-        __fvm_v=${__fvm_kv[__fvm_i]-} __fvm_u=${__fvm_v#-}
-        if [[ -n $__fvm_u && $__fvm_u != *[!0-9]* ]]; then __fvm_q+=(0 "$__fvm_v" "$__fvm_i"); else __fvm_q+=(1 0 "$__fvm_i"); fi
-    done
-    if (( ! ${#__fvm_q[@]} )); then return 0; fi
+    local -
+    set -f   # (the answer is split unquoted)
+    local __fvm_i __fvm_v __fvm_u __fvm_k __fvm_l='' __fvm_tb=$'\t' __fvm_x='' __fvm_h=1 __fvm_rk='' IFS=/
+    local -a __fvm_s=() __fvm_o=() __fvm_a=()
     __fvm_i=${PATH-}:
     while [[ -n $__fvm_i && -z $__fvm_x ]]; do
         __fvm_v=${__fvm_i%%:*} __fvm_i=${__fvm_i#*:}
@@ -881,8 +953,34 @@ fv.fm._sortz() {
         if [[ -n $__fvm_v && $__fvm_u != */system32 && $__fvm_u != */syswow64 && -x $__fvm_v/sort && ! -d $__fvm_v/sort ]]; then __fvm_x=$__fvm_v/sort; fi
     done
     if [[ -z $__fvm_x ]]; then return 0; fi
-    mapfile -d '' -t __fvm_o < <(printf '%s\t%s\t%s\0' "${__fvm_q[@]}" | env LC_ALL=C "$__fvm_x" -z -t "$__fvm_tb" -k1,1n -k2,2n -k3,3n 2>/dev/null)
-    if (( ${#__fvm_o[@]} == ${#__fvm_c[@]} )); then __fvm_c=("${__fvm_o[@]##*"$__fvm_tb"}"); fi
+    if [[ "${__fvm_nm[*]}" == *[[:cntrl:]]* ]]; then __fvm_h=0; fi
+    if (( __fvm_rv )); then __fvm_rk=r; fi
+    if (( __fvm_g && __fvm_h && ! __fvm_df )); then
+        __fvm_a=(-k"2,2n$__fvm_rk" -k"1,1n$__fvm_rk")
+        for __fvm_i in "${__fvm_c[@]}"; do __fvm_s+=("$__fvm_i$__fvm_tb${__fvm_kv[__fvm_i]}$__fvm_tb${__fvm_nm[__fvm_i]}"); done
+    else
+        for __fvm_i in "${__fvm_c[@]}"; do
+            __fvm_v=${__fvm_kv[__fvm_i]-} __fvm_u=0 __fvm_k=1
+            if (( ! __fvm_g )); then
+                __fvm_l=${__fvm_v#-}
+                if [[ -z $__fvm_l || $__fvm_l == *[!0-9]* ]]; then __fvm_v=0 __fvm_u=1; fi
+            fi
+            if (( __fvm_df )) && { [ "${__fvm_kd[__fvm_i]-}" = d ] || [ "${__fvm_ld[__fvm_i]-}" = 1 ]; }; then __fvm_k=0; fi
+            __fvm_l=''
+            if (( __fvm_h )); then __fvm_l=${__fvm_nm[__fvm_i]}; fi
+            __fvm_s+=("$__fvm_i$__fvm_tb$__fvm_k$__fvm_tb$__fvm_u$__fvm_tb$__fvm_v$__fvm_tb$__fvm_l")
+        done
+        __fvm_a=("-k2,2n" -k"3,3n$__fvm_rk" -k"4,4n$__fvm_rk" -k"1,1n$__fvm_rk")
+    fi
+    IFS=$'\n'
+    __fvm_v=$(printf '%s\n' "${__fvm_s[@]}" | env LC_ALL=C "$__fvm_x" -t "$__fvm_tb" "${__fvm_a[@]}" 2>/dev/null) || :
+    __fvm_o=($__fvm_v)
+    __fvm_l=$'\r'   # (a variable: Git-bash drops a $'\r' written inside `a=( )`)
+    if [[ $__fvm_v == *"$__fvm_l"* ]]; then __fvm_o=("${__fvm_o[@]%"$__fvm_l"}"); fi
+    if (( ${#__fvm_o[@]} != ${#__fvm_c[@]} )); then return 0; fi
+    __fvm_c=("${__fvm_o[@]%%"$__fvm_tb"*}")
+    if (( __fvm_h )); then __fvm_d=("${__fvm_o[@]##*"$__fvm_tb"}")
+    else for __fvm_i in "${__fvm_c[@]}"; do __fvm_d+=("${__fvm_nm[__fvm_i]}"); done; fi
 }
 
 # fv.fm._ext — the caller's __fvm_c by extension (§5.3): the part after the

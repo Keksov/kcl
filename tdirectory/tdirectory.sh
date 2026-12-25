@@ -237,6 +237,10 @@ if (( __TPATH_IS_WINDOWS )); then
     __TD_STAT_CHUNK=1048576
 fi
 
+# The names from which on a `stat` answer is taken whole (tdirectory._statAll):
+# its fixed cost is the loop's for some 10 entries of one mode, 45 of 14 modes.
+__TD_STAT_WHOLE=64
+
 # The kind by the file-type nibble of a raw mode, (mode >> 12) & 15:
 # 4 S_IFDIR d, 8 S_IFREG f, 10 S_IFLNK l, anything else o (FIFO, socket, ...).
 __TD_KINDS=oooodooofolooooo
@@ -332,11 +336,12 @@ tdirectory._entriesGlob() {
 # it gone on is then '-' (and __td_bad is not kept up), the entries before
 # keep their details, as the old body kept them.
 #
-# The whole list goes by array-wide expansions when it fits one call. A
-# range's list is built by index: `${a[@]:off:n}` walks the array from its
-# start on every expansion (stage 0, FM-P10: 2 000-name slices of 100 000
-# cost 1.7-2.4x one call). GNU stat reads `-` as standard input, so a name
-# with a leading - goes as ./-NAME.
+# What fits one call goes by array-wide expansions: the whole list, or a
+# range's names. Those come as one `${a[@]:off:n}` unless the range is a small
+# part of the list: bash expands the whole array for it, whatever n is (2 000
+# names: as dear as one command a name when the list has some 14 times as
+# many). Anything longer: call after call, each list built by index. GNU stat
+# reads `-` as standard input, so a name with a leading - goes as ./-NAME.
 tdirectory._statRange() {
     local IFS= __td_i="$1" __td_e="$2" __td_j __td_len __td_sx
     local -a __td_a=()
@@ -350,6 +355,21 @@ tdirectory._statRange() {
         __td_a=( "${__td_xn[@]/#-/./-}" )
         __td_i=$__td_e
         tdirectory._statRun 0 || __td_i=-1
+    elif (( __td_i < __td_e && __td_e - __td_i < ${#__td_xn[@]} )); then
+        if (( ${#__td_xn[@]} <= 12 * (__td_e - __td_i) )); then
+            __td_a=( "${__td_xn[@]:__td_i:__td_e - __td_i}" )
+        else
+            for (( __td_j = __td_i; __td_j < __td_e; __td_j++ )); do __td_a+=( "${__td_xn[__td_j]-}" ); done
+        fi
+        __td_len="${__td_a[*]}"
+        # (the last name is the range's last one: no hole was slid over)
+        if (( ${#__td_len} + __td_e - __td_i <= __TD_STAT_CHUNK && ${#__td_a[@]} == __td_e - __td_i )) \
+            && [ "${__td_a[__td_e - __td_i - 1]}" = "${__td_xn[__td_e - 1]-}" ]; then
+            __td_a=( "${__td_a[@]/#-/./-}" )
+            __td_j=$__td_i
+            __td_i=$__td_e
+            tdirectory._statRun "$__td_j" || __td_i=-1
+        fi
     fi
     while (( __td_i >= 0 && __td_i < __td_e )); do
         __td_a=()
@@ -424,6 +444,9 @@ tdirectory._statRun() {
         tdirectory._statDash "$__td_f" "$__td_e"
         return 1
     fi
+    if (( __td_h == 0 && __td_c >= __TD_STAT_WHOLE )) && tdirectory._statAll; then
+        return 0
+    fi
     __td_w=( $__td_o )
     if (( ${#__td_w[@]} != 3 * __td_c || ( __td_h && __td_rc != 0 ) )); then
         if (( __td_c == 1 )) || (( ${#__td_w[@]} == 0 && __td_rc == 1 )); then
@@ -462,6 +485,115 @@ tdirectory._statRun() {
             + (__td_v >> 3 & 7) * 10 + (__td_v & 7) ))
     done
     return 0
+}
+
+# _statRun's answer __td_o taken whole, by array-wide expansions: no command
+# per entry (one or two for its mode when there are more than two different
+# ones). Only a plain answer: __td_c lines "SIZE MTIME MODE", every field a
+# number, one blank between two; and only at the end of the four detail arrays (FIRST elements in each, none past FIRST - 1:
+# `+=` appends). rc 1 = anything else, nothing changed: _statRun's loop takes
+# the answer entry by entry, and decides what an odd line means. In the C
+# locale unless readonly: the answer is ASCII, and bash's expansions there cost
+# two thirds of what they do in a UTF-8 one.
+tdirectory._statAll() {
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local IFS=$'\n' __td_j __td_d __td_v __td_n __td_mk __td_mb
+    local -a __td_l=() __td_es=() __td_et=() __td_em=() __td_ek=() __td_ep=()
+    local -A __td_dk=() __td_db=()
+    if (( ${#__td_xk[@]} != __td_f || ${#__td_xs[@]} != __td_f || ${#__td_xt[@]} != __td_f || ${#__td_xm[@]} != __td_f )) \
+        || [[ -n "${__td_xk[__td_f]+x}${__td_xs[__td_f]+x}${__td_xt[__td_f]+x}${__td_xm[__td_f]+x}" ]]; then
+        return 1
+    fi
+    # (FIRST elements, but with a hole: one more would not land at FIRST)
+    __td_xk+=( 0 ) __td_xs+=( 0 ) __td_xt+=( 0 ) __td_xm+=( 0 )
+    __td_v="${__td_xk[__td_f]-}${__td_xs[__td_f]-}${__td_xt[__td_f]-}${__td_xm[__td_f]-}"
+    unset '__td_xk[-1]' '__td_xs[-1]' '__td_xt[-1]' '__td_xm[-1]'
+    if [[ "$__td_v" != 0000 ]]; then
+        return 1
+    fi
+    # (an empty line would vanish in the split)
+    if [[ "$__td_o" == $'\n'* || "$__td_o" == *$'\n\n'* ]]; then
+        return 1
+    fi
+    __td_l=( $__td_o )
+    if (( ${#__td_l[@]} != __td_c )); then
+        return 1
+    fi
+    __td_es=( "${__td_l[@]%% *}" )
+    __td_em=( "${__td_l[@]##* }" )
+    __td_et=( "${__td_l[@]#* }" )
+    __td_et=( "${__td_et[@]% *}" )
+    # every size and time digits (a time may have one leading -), none empty
+    __td_j=$'\n'"${__td_es[*]}"$'\n'"${__td_et[*]}"$'\n'
+    __td_v="$__td_j"
+    if [[ "$__td_v" == *-* ]]; then
+        __td_l=( "${__td_et[@]#-}" )
+        __td_v=$'\n'"${__td_es[*]}"$'\n'"${__td_l[*]}"$'\n'
+    fi
+    if [[ "$__td_v" == *[!0-9$'\n']* || "$__td_v" == *$'\n\n'* ]]; then
+        return 1
+    fi
+    __td_v="${__td_em[*]}"
+    if (( __tp_sb == 8 )); then
+        if [[ "$__td_v" == *[!0-7$'\n']* ]]; then
+            return 1
+        fi
+    elif [[ "$__td_v" == *[!0-9a-fA-F$'\n']* ]]; then
+        return 1
+    fi
+    # The fields and two blanks a line must be the whole answer: a line of
+    # fewer fields gave one of them twice. A mode may be empty here only: a
+    # line of two fields and a blank at its end.
+    if (( ${#__td_o} != ${#__td_j} + ${#__td_v} - 1 )) || [[ $'\n'"$__td_v"$'\n' == *$'\n\n'* ]]; then
+        return 1
+    fi
+    __td_d="${__td_em[0]}"
+    __td_l=( ${__td_em[@]#"$__td_d"} )
+    __td_n=${#__td_l[@]}
+    tdirectory._statMode "$__td_d"
+    if (( __td_n == 0 )); then
+        # one mode for all, a folder of plain files: nothing is left without it
+        __td_ek=( "${__td_em[@]/*/$__td_mk}" )
+        __td_ep=( "${__td_em[@]/*/$__td_mb}" )
+    else
+        # Two modes, files and folders: what is left is one text, N times. It
+        # is a mode, not the end of one that starts as the first does, when
+        # the lengths add up; and what the first mode is replaced by must not
+        # look like the second.
+        __td_j="${__td_l[0]}"
+        __td_l=( ${__td_l[@]#"$__td_j"} )
+        if (( ${#__td_l[@]} == 0 && ${#__td_v} == (__td_c - __td_n) * ${#__td_d} + __td_n * ${#__td_j} + __td_c - 1 )) \
+            && [[ "$__td_mk" != "$__td_j"* && "$__td_mb" != "$__td_j"* ]]; then
+            __td_ek=( "${__td_em[@]/#"$__td_d"/$__td_mk}" )
+            __td_ep=( "${__td_em[@]/#"$__td_d"/$__td_mb}" )
+            tdirectory._statMode "$__td_j"
+            __td_ek=( "${__td_ek[@]/#"$__td_j"/$__td_mk}" )
+            __td_ep=( "${__td_ep[@]/#"$__td_j"/$__td_mb}" )
+        else
+            # More (/etc, /dev): each entry's mode looked up. (The table is
+            # keyed by the digits: too many of them are a negative number.)
+            __td_n=0
+            for __td_d in "${__td_em[@]}"; do
+                if [[ -z "${__td_dk["$__td_d"]-}" ]]; then
+                    tdirectory._statMode "$__td_d"
+                    __td_dk["$__td_d"]=$__td_mk __td_db["$__td_d"]=$__td_mb
+                fi
+                __td_ek[__td_n]=${__td_dk["$__td_d"]} __td_ep[__td_n++]=${__td_db["$__td_d"]}
+            done
+        fi
+    fi
+    __td_xk+=( "${__td_ek[@]}" )
+    __td_xs+=( "${__td_es[@]}" )
+    __td_xt+=( "${__td_et[@]}" )
+    __td_xm+=( "${__td_ep[@]}" )
+}
+
+# MODE (digits of base __tp_sb) -> __td_mk = its kind, __td_mb = its permission
+# bits as octal digits, as _statRun's loop has them
+tdirectory._statMode() {
+    local __td_m=$(( $__tp_sb#$1 ))
+    __td_mk=${__TD_KINDS:(__td_m >> 12) & 15:1}
+    __td_mb=$(( (__td_m >> 9 & 7) * 1000 + (__td_m >> 6 & 7) * 100 + (__td_m >> 3 & 7) * 10 + (__td_m & 7) ))
 }
 
 # Drop the '-' entries from the five __td_x* arrays and close the holes a
@@ -796,7 +928,7 @@ tdirectory.getFileSystemEntries() {
 #
 # Cost: a glob, then `stat` in a `cd` into DIR with the bare names, one call
 # per __TD_STAT_CHUNK name characters: one fork for a directory of a few
-# thousand entries, the details parsed in one loop without a call per entry.
+# thousand entries, the details parsed without a call per entry.
 # An entry that disappears between the glob and the stat shortens stat's
 # answer; that call's names are then halved and stat-ed again until the
 # vanished entry stands alone, and it is dropped.
