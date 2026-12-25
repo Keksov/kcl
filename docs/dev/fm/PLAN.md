@@ -3,8 +3,8 @@
 **Status:** PLAN, **revision 3** (2026-12-16): stage 0's CI facts applied (§R3, evidence in
 [`STAGE0.md`](STAGE0.md)). Revision 2 (2026-12-15) followed critic round 1 (findings H1–H5, M1–M10,
 L1–L6; §R). **Accepted**: the owner answered Q1–Q17 on 2026-12-15 (FM-D1–FM-D17, §1). **Q16-b** answered 2026-12-16 (FM-D18: a second pass in staging).
-Stages 0–23 are done (2026-12-25); next: stage 24, then L (the owner's live
-check). What was built stands in the "as built" parts and the ledger.
+Stages 0–24 are done (2026-12-25); next: L (the owner's live check, [`live/LIVE_FM.md`](live/LIVE_FM.md);
+only on their go). What was built stands in the "as built" parts and the ledger.
 **Ledger:** [`fm_ledger.json`](fm_ledger.json) (single source of truth for status once work starts).
 **Probes:** [`probes/`](probes/) (the scripts of Appendix A, kept as evidence).
 
@@ -780,7 +780,9 @@ termios: critic probe 3). **Open:** Windows console runtimes without a pty (conh
 console) are not probed yet — a VM probe before stage L; if the console still raises SIGINT there, kfm
 counts SIGINT as the key on those runtimes only and `kill -INT` does not quit there (documented).
 fv.serve's README claim "Cygwin-family ptys send SIGINT whatever the terminal settings" is contradicted
-for `intr undef` (fv.video 029, fv.fm 006 on Cygwin): a follow-up for fv.serve.
+for `intr undef` (fv.video 029, fv.fm 006 on Cygwin); fv.serve's README is reworded (stage 24). **Ctrl+C in a
+box** is an Esc, in one place (`fv.fm._appGetEvent`, kcl 2bfb46f): until then only the boxes with a handler of
+their own closed on it.
 
 ### 7.4 F3 / F4 in v1
 

@@ -3,7 +3,7 @@
   "project": "kcl/fv.fm + bin/kfm - a two-panel file manager (MC / NC style) in bash on the fv.* units",
   "created": "2026-12-15",
   "updated": "2026-12-25",
-  "status": "stage 23 done 2026-12-25; stage 24 next",
+  "status": "stage 24 done 2026-12-25; stage L (the owner live check) next, on the owner go",
   "plan": "PLAN.md",
   "origin": "fv PLAN D4: after v1 the file manager gets its own plan (on tdirectory.getEntriesInfo); fv v1 released in kbool 0.2.0 (2026-12-14)",
   "decisions": {
@@ -280,7 +280,8 @@
       "name": "docs x fv.fm README, CHANGELOG, live/LIVE_FM.md + termcheck items for the keys to verify, fv P6 closed",
       "lines": "docs",
       "core": false,
-      "status": "planned"
+      "status": "done 2026-12-25 (kcl 77c4d05, kbool f5b4dec): full ci 51806347177 green on 16 rows; flaky, passed on rerun, none in kfm: fv.keyboard 015 (freebsd gnu), fv.dlg 013 (git-bash)",
+      "work": "card STAGE24_CARD.md, two Sonnet workers, reviewed by the supervisor: fv.fm README = the manual + Internals (every back-quoted term and number of the old text kept), kcl README, docs/fv.md, kbool README, both CHANGELOGs, bin/kfm --help; live/LIVE_FM.md; termcheck group kfm (12 keys, 142 items). Fixes: Ctrl+U under set -u (996c478, FM-N18), Ctrl+C closes every box (2bfb46f, found while the live checklist was written; FM-D14)"
     },
     {
       "id": "L",
@@ -382,7 +383,7 @@
   },
   "open_items": [
     "FM-O1 Windows console runtimes without a pty (conhost / WT native console): does a typed Ctrl+C still raise SIGINT with intr undef? VM probe before stage L",
-    "FM-O2 fv.serve README claim that Cygwin ptys send SIGINT whatever the settings is contradicted for intr undef: re-probe / reword fv.serve",
+    "FM-O2 CLOSED 2026-12-25 (stage 24): fv.serve README and comment reworded: with stty -isig a typed Ctrl+C is a SIGINT on the Cygwin ptys because the read -n of bash turns ISIG on and intr stays defined, as on Linux; with intr undef it is a byte (probed on a Cygwin pty)",
     "FM-O3 CLOSED 2026-12-17 (stage 11): TCmdLine.GetPalette = 8 8 8 8 8; the history window TFmHist has the gray dialog history mapping",
     "FM-O4 fv.drivers keeps no record of its event mode: after dosShell / showMainScreen an application that ran initEvents any gets plain initEvents back (kfm does not use any); a 3-line mode record in fv.drivers",
     "FM-O5 fvdlg fallback (no less): a file fvdlg refuses (binary, > 1 MiB) exits 255 like Esc; kfm shows no status, the message is only on the main screen (Ctrl+O). Fix: a pre-check in fv.fm._open or a distinct fvdlg status",
@@ -400,11 +401,11 @@
     "FM-N11 CLOSED 2026-12-23: 011 compared two screens of / with the date of /proc (always now): digits masked",
     "FM-N12 CLOSED 2026-12-25 (stage 23): 025 split in three files; cell limit 1500 s off Windows, 2100 s on Windows; the suite takes 300-800 s off Windows, 900-1450 s there",
     "FM-N13 CLOSED 2026-12-24 (kcl 08aa2a6; ci 51552442292 green on 16 rows, macos gnu on the 2nd attempt, see FM-N15): bash 5.3 of Git-bash and MSYS2 drops a CR from local -a x=(\"$v\"); 15 units declare first and assign after, lint kcl/tests 017",
-    "FM-N14 (watch): fv.dlg 013_Image failed the same two checks (marker=gone alive=1 img=[]) on git-bash and cygwin in ci 51534950434, passed on rerun: the background image writer slower than the test waits?",
+    "FM-N14 (watch): fv.dlg 013_Image failed the same two checks (marker=gone alive=1 img=[]) on git-bash and cygwin in ci 51534950434, passed on rerun: the background image writer slower than the test waits? Again on git-bash in ci 51806347177",
     "FM-N15 (thttpserver, not kfm; found in ci 51552442292): macOS gnu row, 004_Server section 2 (port in use) hung 876 s: the server had no child left, no FIFO fd, only the listener's pipe: it sits in TNetcatTransport._spawn at exec {wr}>fifo (thttpserver.sh:859), whose cat relay is already gone; the TERM of timeout 180 did not wake it. Rare open rendezvous race on macOS (see the memory macos-fifo-open-hang); not from the CR fix. Inferred from hang.txt, not reproduced",
-    "FM-N16 (watch): flaky, passed on rerun: kcl 604_fv.drivers on git-bash, fv.keyboard 015_EscWaits on macOS bsd, tutil 002_Sinks on macOS bsd (lastRc=127), ktests 044 on macOS gnu and git-bash, ktests 052_GateSignals on alpine 5.1 (ci 51719420470), fv.dlg 014_Gauge on alpine 5.3 and 019_CallerLocale on cygwin (same run); in ci 51734343751: fv.keyboard 015_EscWaits on macOS bsd again and on freebsd gnu (a mouse report cut in two by the Esc wait), tstringhelper 066 on cygwin (1011 ms, ceiling 1000), ktests 044 on cygwin. The fv.fm 021 USR2 case (JRC 254) is fixed in stage 23",
+    "FM-N16 (watch): flaky, passed on rerun: kcl 604_fv.drivers on git-bash, fv.keyboard 015_EscWaits on macOS bsd, tutil 002_Sinks on macOS bsd (lastRc=127), ktests 044 on macOS gnu and git-bash, ktests 052_GateSignals on alpine 5.1 (ci 51719420470), fv.dlg 014_Gauge on alpine 5.3 and 019_CallerLocale on cygwin (same run); in ci 51734343751: fv.keyboard 015_EscWaits on macOS bsd again and on freebsd gnu (a mouse report cut in two by the Esc wait), tstringhelper 066 on cygwin (1011 ms, ceiling 1000), ktests 044 on cygwin. The fv.fm 021 USR2 case (JRC 254) is fixed in stage 23 In ci 51806347177: fv.keyboard 015 on freebsd gnu for the third run in a row on a BSD libc (the same case, a mouse report split by the Esc wait): worth a look",
     "FM-N17 (bash, not kfm): \"${a[@]##*X}\" on a name with a backslash, a lone UTF-8 lead byte and a backslash gives a wrong name (5.2, 5.3) or a crash (5.1) under a readonly UTF-8 LC_ALL; tdirectory._entriesGlob and fv.fm._sortz can meet it, nowhere else seen",
-    "FM-N18 (older than stage 23): kfm called from a bash with set -u stops: __fvm_a unbound variable (the critic of step 4, fv.fm.sh, a pty-free session); find and fix",
+    "FM-N18 CLOSED 2026-12-25 (kcl 996c478): Ctrl+U (_xchg) asked for the attribute of an array that may be empty. Only a kfm that itself runs under set -u was hit (bash -u, an exported SHELLOPTS, the sourced unit), not one called from a script with set -u. 17 session test files run with set -u on in _main: nothing else in fv.fm",
     "FM-N19 (kklass, older): kklass.sh prints \"__: command not found\" when the caller IFS holds digits",
     "FM-N20 (watch): fv.fm 021_Jobs on Git-bash took more than 560 s once on the laptop beside another suite (186-341 s otherwise); not seen on CI; slow or hung is not known"
   ]

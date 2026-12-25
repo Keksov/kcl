@@ -2,8 +2,8 @@
   "schema_version": 1,
   "project": "kcl/fv.* - a Free Vision-style text UI library for bash: fv.video, fv.keyboard, fv.mouse, fv.drivers, fv.views, fv.menus, fv.dialogs, fv.app, fv.msgbox, plus face C (one-shot dialogs) and face B (protocol utility)",
   "created": "2026-11-09",
-  "updated": "2026-11-10",
-  "status": "IN PROGRESS - P0 done (owner terminal logs + O1 pending), P1 next",
+  "updated": "2026-12-25",
+  "status": "v1 released in kbool 0.2.0 (2026-12-14); P6 done 2026-12-25; what is still open stands in the phases P3 (3v-2..3v-5) and P4 and in the open items",
   "plan": "PLAN.md",
   "archive": "2026-12-03: phases P0-P2 (closed per PLAN.md status) and the closed stages of P3/P4 moved to docs/dev/archive/fv/fv_ledger.json (their status strings there are as last written). P3 stays here for its deferred 3v-2..3v-5 and the pending 3L live check; P2_DESIGN.md moved to docs/dev/archive/fv/.",
   "decisions": {
@@ -158,7 +158,7 @@
     {
       "id": "P6",
       "name": "docs, examples, bench report, changelog",
-      "status": "planned; FM-D11 (2026-12-15): the two-panel viewer example is kfm milestone M1 (stage 9; M1 done 2026-12-17: bin/kfm) and the bench report takes the kfm rows - see docs/dev/fm/PLAN.md §14"
+      "status": "done 2026-12-25: docs (kcl/docs/fv.md, the unit READMEs) and CHANGELOG shipped in 0.2.0; examples: the form (fv.serve/examples), the one-shot script (fv.dlg/examples/setup.sh), the two-panel viewer = bin/kfm (FM-D11); the bench numbers: tools/bench suites fv, fvviews, fvdlg, fvserve, kfm and the Speed section of fv.fm/README.md - no separate report. See docs/dev/fm/PLAN.md §14"
     }
   ],
   "open_items": {
