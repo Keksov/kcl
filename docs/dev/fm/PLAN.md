@@ -106,6 +106,7 @@ staging directory and reports it as a late conflict), not in the pre-scan (§6.4
 | FM-D19 | 2026-12-24 | The panels' settings are kept for the user between sessions (before: lost at exit): `$XDG_CONFIG_HOME/kfm/settings`, else `~/.config/kfm/settings`, written at each change; `KFM_SETTINGS=FILE` another file, empty = off. The settings of the F9 `Left` / `Right` menus, and the last folders and the active side (written at the end of the session): `kfm` without a DIR opens there, `kfm .` in the present folder. No command history (it may hold passwords). Stage 21. |
 | FM-D20 | 2026-12-25 | Speed targets after stage 23 (§9.1, CI Linux host): the ones a bash program cannot reach are replaced by ceilings near what is measured: Down 7 ms, Tab 32, PgDn 15 / 18 / 27 (ASCII / Cyrillic / CJK), copy of 1 000 files `cp` + 500 ms, of 10 000 files 4 × `cp`, size sort of 10 000 entries 250 ms. Later work must not get slower than these |
 | FM-D21 | 2026-12-26 | The owner after the first use: (1) marks bright red (yellow was hardly to be told from white); the focused marked row bright white on red, titles and totals stay yellow, a link to nothing bright magenta (was red). (2) Space as in Total Commander: on an empty command line it marks, the focus stays, a folder is counted and its size shown (overrides Q9's "Space always to the line"). (3) Ctrl+L: the statistics box. README "Selection", "Statistics", "Counting". Counted by `find` and `awk`, not by a walk with kcl's `tdirectory.getEntriesInfo` (a `stat` fork per folder: 0.85 s against more than 60 s for 1624 folders) nor by TFind (GNU find only; no job with progress and cancel). Since then the count itself is kcl's `tdirectory.getStatistics` (the owner: useful outside kfm too); kfm runs its command as a job. |
+| FM-D22 | 2026-12-26 | The settings box, made to grow (§8.7). (1) A menu `Options` in the F9 bar, one small box per group of settings, not one window with categories; the first group is `Viewer and editor`: the programs of F3 and F4. (2) A program set in kfm wins over `$PAGER` / `$VISUAL` / `$EDITOR`; an empty one leaves them as FM-D8 has it. (3) No "do not wait" for programs with a window yet. (4) When: kfm goes to main first, then this (stages 25a, 25b), then the general functions move to kcl (ledger FM-N24). |
 
 The owner answered Q2–Q12 and Q15–Q17 "all as recommended", Q1 with the name `kfm`, Q13 merge, Q14
 a key (2026-12-15). The design defaults of §12 stand as written unless a later decision changes them.
@@ -153,7 +154,7 @@ v1 = M1 + M2 + M3, then the menu, the screen work, the bench and the docs (stage
 |---|---|---|
 | 1 | **Internal viewer** (F3): search, wrap, hex, files over 1 MiB in windows | fv.dlg's `TDlgText` (a TListViewer over lines) promoted to a public class; big files by window (`dd skip=`, one fork per window). ~600 lines |
 | 2 | **Find file**: name mask and content (`find`, `grep -l`), results as a panel ("panelize") | one `find` fork; the results are a panel array. ~400 |
-| 3 | **More in the settings file** (colours, history; the panels' settings are in v1: FM-D19) | ~100 |
+| 3 | **More settings** (colours, history; the panels' settings are in v1: FM-D19; the settings box and the programs of F3 / F4: FM-D22, §8.7, stages 25a / 25b) | a row in the settings table + what the setting does |
 | 4 | **Compare directories** (Ctrl+X d, marks the differences) | pure bash over the two panels' arrays. ~150 |
 | 5 | **User menu** (F2) in MC's `mc.menu` shape | a menu file + `fv.menus`. ~300 |
 | 6 | **Sourced face**: run inside the user's shell (aliases, functions, `cd` without a wrapper) | fv.dlg's sourced face is the precedent (Q2). ~250 |
@@ -896,6 +897,73 @@ speed, not function.
 * **ASCII**: `__FV_FM_ELL` / `_DOTS` (`~`, `...`), set by `fv.fm._ell` after the start, a resize and a shell-out. **Wide names**: `_nm` gave the last cluster's width in RESULT; `_rows` counts cells.
 * Tried in live terminals 2026-12-26 (`live/RESULTS_2026-12-26.md`): Esc / Ctrl+C now close an open box under the cover. At 40 x 12 the "each" question still cuts the end of its date lines.
 
+### 8.7 The settings box — design (stages 25a and 25b, FM-D22)
+
+Not built yet; revised after a critic's round on 2026-12-26. The aim: a new setting in a group that exists is one row in a table
+and the code that uses it.
+
+**Menu, table, box**
+
+* **Menu**: `Left File Command Options Help Right`. `Options` holds one item per group (`cmFmOpt_GROUP`, one handler). The
+  six names take 43 columns, so on a narrower screen `Command` is `Cmd` (39). The panels' settings stay in `Left` / `Right`; their
+  submenu `Options` on a low screen is renamed `Show`, so that there are not two.
+* **Settings table**: key in the file, type (text, yes / no, one of a list), default, the values allowed with their texts, the
+  variable that holds the value, group (none for the panels' keys: no box), label, short label for a narrow screen. `folder` (encoded,
+  read into `KF`) and `active` (`_side`) stay special cases in the code.
+* **Group table**: name, menu text with its hot letter, box title, in the menu's order. Both tables are read at each use, so a test
+  can add a group.
+* **Box**: made from a group's rows, for one run: an input line, a check box or radio buttons; `[OK]`, `[Cancel]`. It fits 40 x 12
+  (10 rows with the frame: three input lines at most); a group that does not fit is split in two. Nothing changes before OK.
+* **First group**, `Viewer and editor`: `programs.viewer` (F3) and `programs.editor` (F4, Shift+F4), both text, empty by default.
+  Labels: `Viewer (F3), empty: $PAGER or less`, `Editor (F4), empty: $VISUAL, $EDITOR or vi`; narrow: `Viewer; empty: $PAGER or
+  less`, `Editor; empty: $VISUAL, $EDITOR, vi` (35 cells, the most that fits at 40 columns).
+
+**A program's text** (`programs.*` only; `$PAGER` / `$VISUAL` / `$EDITOR` keep today's split)
+
+1. Blanks only: the same as empty.
+2. A text that is itself an executable file is one word, as today.
+3. Else it is split at blanks. `"` switches quoting on and off anywhere in a word and is dropped; `""` alone is an empty word; a `"`
+   itself cannot be written. `'`, `$`, `~`, `*` and `\` are themselves; nothing is expanded or `eval`ed.
+4. The first word is a command on PATH or an absolute path. Absolute is `/…`; on the Windows runtimes also `X:/…`, `X:\…` and `\\…`,
+   and there `\` in the first word becomes `/` for the check and the run (Cygwin's bash 5.2 finds no `C:\…` command, probed; the
+   stored text stays as typed). A relative path counts as not found, by rule 2 too: kfm and the panel may be in different folders.
+
+* **OK** checks the changed fields only, one after the other. An open quote: a message. A program not found: a question whether to
+  keep it (one settings file may serve several systems). After the message, No or Esc the box stays open on that line and nothing is
+  stored. A `TInputLine` `Validator` does this (probed); it runs for unchanged lines too and must pass them.
+* **F3 / F4** with a set program that is not found, or an open quote that came from the file: a message box that names the text and the
+  menu item, nothing run. No quiet change to `less`, fvdlg or `vi`. F3 on a folder still goes in, whatever the program.
+
+**The file** (the same one, FM-D19)
+
+* **Re-read**: kfm writes the whole file from memory, so another open kfm would undo a program set meanwhile. Right before every
+  write, and when a box opens, the keys that have a group and the unknown lines are read again: never the panels' keys, folders or
+  side (`_set` has changed the panel already when it calls the write). For the panels it stays "the last change wins".
+* **Pending**: a box value changed here and not yet in the file. No re-read touches it, `_cfgEnd`'s included. A write that worked clears
+  it; one that failed, or a session that does not write, leaves it for the session. A pending value is reason enough for `_cfgEnd`
+  to write. So `_cfgSave` must tell whether it wrote (today: 0 in every case).
+* **Missing things**: every known key is always written, an empty one as `key=`. A key that is not in the file leaves the value in
+  memory. A file that is missing, unreadable or without one valid line (cut short by a full disk, or read during another kfm's write)
+  changes nothing in memory, the unknown lines included.
+* **Unknown lines** are kept: an older kfm must not drop a newer one's settings (from 25a on; the versions before it do). Kept is a line
+  that matches `^[A-Za-z0-9_][A-Za-z0-9_.-]*=`, 16384 bytes at most, byte for byte but for a CR at its end, never through `_cfgEnc`
+  (its `%25` would grow at each write). Comments are not kept: kfm's own header holds a `=` too and would pile up.
+* **Order**: header, the panels' keys and folders, the keys with a group, the unknown lines in their order, `active=` last (030 relies
+  on it). 256 lines are read, not 64; unknown lines that would push the file past that are dropped. The same key twice: the last
+  valid one counts, one line is written. A known key with an unknown value: the value in memory is written.
+* **Failures**: a write that fails at OK is told each time (a panel's change: once a session, as today). When the session does not write
+  (off, or read only), OK says that the values hold for this session only.
+* **Limits**, for the README: no lock, so of two writes at the same instant one can be lost; F3 / F4 use the value in memory until the
+  next re-read.
+
+**Whose program runs**: until now the settings file was harmless data; from here on whoever can write it chooses what F3 and F4 run
+(README, "Safety"). As root (EUID 0) `programs.*` is taken only from a file that root owns (`-O`), whatever named it: `HOME`,
+`XDG_CONFIG_HOME` or `KFM_SETTINGS`. Not taken: the lines stay in the file as they are, a value set in the box holds for the session.
+
+**Programs with a window**: kfm waits for the command. One that stays until its window is closed holds kfm that long; `code`
+normally returns at once. On Git-bash and MSYS2 `start PROGRAM` should be the way round; read from the script, **not tried**. It
+goes through `cmd`, so names with `%` or `&` need a look before the README recommends it. A check box "do not wait" is a later decision.
+
 ## 9. Performance
 
 All timing on the GitHub CI bench (`tools/bench`, perf branches), as ratios within one run where the
@@ -1020,11 +1088,13 @@ commit; pushes only on the owner's word.
 | **22** | fv.fm × screen: resize, 200×50, a minimum size, ASCII mode, 16 colours, wide-name cuts | 200 | — |
 | **23** | bench × `kfm` suite (§9.1), targets fixed; fv 3v-2 … 3v-5 on the fm rows if the owner agrees | 250 + 3v | **yes** (3v part) |
 | **24** | docs × fv.fm README (keys, safety rules, Windows notes, costs), CHANGELOG, `live/LIVE_FM.md` + termcheck items for the §8.4 keys, fv P6 closed | docs | — |
+| **25a** | fv.fm × the settings table, the file's rules, the programs of F3 / F4 from the file (§8.7, FM-D22); **after kfm is in main** (card: STAGE25_CARD.md); a critic's round, as it can lose the user's settings | 200 | **yes** |
+| **25b** | fv.fm × the `Options` menu and its box `Viewer and editor` (same card) | 200 | — |
 | **L** | the owner's live check (only after "можно тестировать"): keys, mouse, resize driven 2026-12-26 (`live/RESULTS_2026-12-26.md`); left for the owner: VS Code, dragging, Part 6 | — | — |
 
 Order: 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 (M1) → 10 → 11 → 12 (M2) → 13 → 14 → 15 → 16 → 17 → 18
-→ 19 → 20 (M3) → 21 → 22 → 23 → 24 → L. Stages 5 and 10 (other units) can run beside 4 and 7–9.
-About 5 350 lines of unit and test-library code in 24 stages; **14 core stages** (1, 4, 5, 6, 10, 11,
+→ 19 → 20 (M3) → 21 → 22 → 23 → 24 → L → main → 25a → 25b → ledger FM-N24. Stages 5 and 10 (other units) can run beside 4 and 7–9.
+About 5 350 lines of unit and test-library code in stages 1–24; **14 core stages** (1, 4, 5, 6, 10, 11,
 13, 15, 16, 17, 18, 19, 20, 23).
 
 ## 12. Design defaults (proposals; the owner may change any)

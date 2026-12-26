@@ -2,8 +2,8 @@
   "schema_version": 1,
   "project": "kcl/fv.fm + bin/kfm - a two-panel file manager (MC / NC style) in bash on the fv.* units",
   "created": "2026-12-15",
-  "updated": "2026-12-25",
-  "status": "stage 24 done 2026-12-25; stage L (the owner live check) next, on the owner go",
+  "updated": "2026-12-26",
+  "status": "stage 24 done 2026-12-25; stage L: the driven part done 2026-12-26, the owner's part left; then main on the owner's go; then stages 25a, 25b (the settings box, FM-D22); then FM-N24",
   "plan": "PLAN.md",
   "origin": "fv PLAN D4: after v1 the file manager gets its own plan (on tdirectory.getEntriesInfo); fv v1 released in kbool 0.2.0 (2026-12-14)",
   "decisions": {
@@ -25,7 +25,8 @@
     "FM-D16": "Q16 (a): winsymlinks:nativestrict for every tool",
     "FM-D17": "Q17 (b): fm.paint <= 15 ms tracked, not a gate",
     "FM-D18": "Q16-b (b) 2026-12-16: second pass in staging re-creates the links the batches did not make (ln -s of the recorded target, nativestrict); impossible ones stay loud errors; S4 unchanged; ~30 lines in stage 18",
-    "FM-D20": "2026-12-25: speed targets after stage 23 (CI Linux host) replaced by ceilings: Down 7 ms, Tab 32, PgDn 15/18/27, copy.1k cp + 500 ms, copy.10k 4 x cp, size sort of 10k 250 ms; the others unchanged"
+    "FM-D20": "2026-12-25: speed targets after stage 23 (CI Linux host) replaced by ceilings: Down 7 ms, Tab 32, PgDn 15/18/27, copy.1k cp + 500 ms, copy.10k 4 x cp, size sort of 10k 250 ms; the others unchanged",
+    "FM-D22": "2026-12-26: the settings box (PLAN 8.7): (1) an Options menu in F9, one small box per group, first group Viewer and editor (F3 / F4); (2) a program set in kfm wins over $PAGER / $VISUAL / $EDITOR, empty = as FM-D8; (3) no do-not-wait check box yet; (4) order: kfm to main, then stages 25a and 25b, then FM-N24"
   },
   "design_defaults_proposed": [
     "X1 dot files shown",
@@ -284,6 +285,23 @@
       "work": "card STAGE24_CARD.md, two Sonnet workers, reviewed by the supervisor: fv.fm README = the manual + Internals (every back-quoted term and number of the old text kept), kcl README, docs/fv.md, kbool README, both CHANGELOGs, bin/kfm --help; live/LIVE_FM.md; termcheck group kfm (12 keys, 142 items). Fixes: Ctrl+U under set -u (996c478, FM-N18), Ctrl+C closes every box (2bfb46f, found while the live checklist was written; FM-D14)"
     },
     {
+      "id": "25a",
+      "name": "fv.fm x the settings table, the rules of the file, the programs of F3 / F4 from the file (FM-D22, PLAN 8.7)",
+      "lines": 200,
+      "core": true,
+      "status": "planned; not before kfm is in main",
+      "work": "card STAGE25_CARD.md. Also closes gaps of the settings file: an open kfm undoes what another one wrote, unknown keys are dropped at a write, 64 lines at most",
+      "critic": "of the design, 2026-12-26, before the start: fix first, 4 high (a failed write brings old values back; no rule for a missing key or a cut file; kfm's own header would be kept as an unknown line; a C:\\... program does not run on Cygwin), 7 medium, 6 low; all taken into PLAN 8.7 and the card, the stage cut in two. No second round on the new text. The code gets its own round"
+    },
+    {
+      "id": "25b",
+      "name": "fv.fm x the Options menu and the box Viewer and editor (FM-D22, PLAN 8.7)",
+      "lines": 200,
+      "core": false,
+      "status": "planned; after 25a",
+      "work": "card STAGE25_CARD.md"
+    },
+    {
       "id": "L",
       "name": "owner live check (only after the owner's go)",
       "lines": 0,
@@ -418,6 +436,6 @@
     "FM-N21 (watch): fv.fm 012_NavKeys on Git-bash, laptop with other suites beside it: 1 of 36 repeats of the double click on a file had a frame cut in the middle of a colour sequence (a printf to the output FILE failed once), then the whole screen painted again (fv.video._updf, as designed). A terminal drops a sequence cut by an ESC; the tests' VT parser stops there, so the case fails. Why the write failed is not known",
     "FM-N22 (thttpserver, not kfm; ci 51909860842, MSYS2 row): 004_Server hung 2100 s until the cell limit, two `cat FIFO` relays left (STRAY, the row red). err1 of the hung server: a connection received 82 bytes, sent 0. Maybe the same open rendezvous race as FM-N15 (macOS), not shown. Second sighting on a second system: worth its own task. In ci 51930050975 on git-bash 004_Server was flaky (accept_rc=1, shutdown 3.1 s; no hang), passed on rerun. Same run flaky, passed on rerun: fv.dlg 013_Image on MSYS2, kkore 007 on macOS bsd (1047 ms, ceiling 1000)",
     "FM-N23 (watch; ci 51930050975, MSYS2 row, flaky, passed on rerun): 031_Screen, the first run (every box at 40x12): kfm's subshell ended without its rc file and with nothing on stderr, between Ask for each and the first question about one file (fv.fm._cfStat's job); not code the change of FM-L7 touches. Cause not known (its status was not kept): fm_run now gives FM_RC=died:STATUS. 2026-12-26, Git-bash 5.3 on the laptop, the same kind of end seen with its status: died:129 (Hangup) in 5 runs between 16:14:59 and 16:16:22, each within 0.2 s of a cancel's fv.fm._jkill (037's cancel cases and copies of them), two shells at the same second; kfm's HUP trap did not run, its watchdog (which ignores HUP) was gone too and the stopped tools stayed (S, ppid 1). A bystander shell with a HUP trap got nothing. Not seen again in over 100 cancels right after, with short-lived processes around or without. taskkill /F would read as 1, Stop-Process as 127. Another session ran many short php processes at that time. Later that day again: once in 037 at 18:14:58, 6 of 17 cancels between 18:17:51 and 18:18:28, 3 of 14 between 18:25:03 and 18:25:11, with 3 to 5 test scripts running beside it; a HUP trap set in kfm's shell (fv.fm.jobRun) before the kill did not run in the last 3. Not reproduced in 24 cancels beside plain load, 27 beside 001 / 009 / 016 one at a time, 32 beside 001 and 54 in the very mix that had shown it (traced). The other session was at work again (its php servers seen at 18:22). Cause still not known. Watch it on CI",
-    "FM-N24 (after kfm is in main; the owner, 2026-12-26: wait for main, then move ALL of it at once): general functions of kfm into kcl, kfm rewritten onto them, its own copies gone. (1) numbers and sizes for people: _commas, _short, _bytes. (2) the first real tool on PATH, Windows' System32 passed over: _toolPath, the walk in _sortz, tdirectory._statsFind (three copies today). (3) the physical path and 'is this folder inside that one': _canon, _mnt, _phys, _walk, _root. (4) does a folder fold case: _fold (and _mvCase, _cfAs: one entry under another spelling). (5) two trees compared by names, kinds, sizes: jobManifest, mfCompare. (6) the job runner: tools in the background with progress, output, cancel of the whole process tree: job*, _jkill, _jfrz, _jdog, _jwait (see FM-N23 first). Stays in kfm: panels, menu, dialogs, copy / move / delete themselves. Done already: the count (tdirectory.getStatistics, af649b5). Plan with units, names and stages first; 3, 5 and 6 are core stages (Opus + critic)"
+    "FM-N24 (after kfm is in main and after stage 25b, FM-D22; the owner, 2026-12-26: wait for main, then move ALL of it at once): general functions of kfm into kcl, kfm rewritten onto them, its own copies gone. (1) numbers and sizes for people: _commas, _short, _bytes. (2) the first real tool on PATH, Windows' System32 passed over: _toolPath, the walk in _sortz, tdirectory._statsFind (three copies today). (3) the physical path and 'is this folder inside that one': _canon, _mnt, _phys, _walk, _root. (4) does a folder fold case: _fold (and _mvCase, _cfAs: one entry under another spelling). (5) two trees compared by names, kinds, sizes: jobManifest, mfCompare. (6) the job runner: tools in the background with progress, output, cancel of the whole process tree: job*, _jkill, _jfrz, _jdog, _jwait (see FM-N23 first). Stays in kfm: panels, menu, dialogs, copy / move / delete themselves. Done already: the count (tdirectory.getStatistics, af649b5). Plan with units, names and stages first; 3, 5 and 6 are core stages (Opus + critic)"
   ]
 }
