@@ -8,6 +8,21 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### Large folders open at once on Windows (2026-12-26)
+
+* **kfm** shows a folder of 64 entries or more from its names and kinds and reads
+  sizes and dates for the rows on the screen; what needs all of them (a sort by
+  size or time, a group mark) reads them then. A long read shows
+  `Reading 1200 of 9906, Esc stops`. A folder of 9 906 files: 3.2 s before, 0.2 s
+  now; one not looked at since the start of Windows took up to a minute.
+* **tdirectory**: `entriesKinds`, the kinds of a listing without a look at any
+  entry. Names that `stat` cannot answer for cost one more call for a slice, not
+  some 25. An entry that is there but got no answer stays in the listing.
+* On Windows the names of a listing go to `find`'s input, not on a command line:
+  Microsoft Defender took a `stat` with the names of `C:/Windows/System32` for a
+  trojan (ClickFix) and ended it, and up to 2 000 files could be missing in the panel
+  without a word.
+
 ### fv.serve on Windows: a signal ends a server whose client does not read (2026-12-26)
 
 On Cygwin, MSYS2 and Git-bash a headless `bin/fvserve` blocked in an event

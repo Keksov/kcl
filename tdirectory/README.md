@@ -155,8 +155,14 @@ done
   are not. The order is that of `getFileSystemEntries`.
 * `PATTERN` filters by name, as in the other listings (`extglob` on).
 * An entry that disappears between the directory read and the `stat` is
-  dropped; the rest stay aligned. Its call's names are halved and stat-ed
-  again until it stands alone: ~2·log2(n) calls, not one per name.
+  dropped; the rest stay aligned. It costs one more call for its slice, however
+  many are gone (with a newline in one of the slice's names: ~2·log2(n) calls).
+* An entry that is there but got no answer (its call was ended or could not
+  run) **stays**, with its kind and empty details.
+* On Windows (Git-bash, MSYS2, Cygwin) the names go to `find -files0-from -`
+  (GNU find 4.9 or later), not on a command line: Microsoft Defender took a
+  `stat` with some hundred names of `C:/Windows/System32` for an attack, ended it
+  and reported a trojan. An older find: `stat`, as elsewhere.
 * An empty `DIR` or a missing one is rc 1; a `PREFIX` whose array names are
   reserved or malformed is rc 2 (kcl/README.md §1.7). Call it **directly**:
   `$( )` throws the arrays away.
@@ -217,6 +223,7 @@ not one of the command's. kfm's Space and Ctrl+L are made of these three.
 
 ```
 entriesBegin DIR PREFIX [PATTERN]   # the glob only; RESULT = the count
+entriesKinds PREFIX                 # optional: every kind at once, no entry read
 entriesStat PREFIX FROM COUNT       # the details of entries FROM … FROM+COUNT-1
 entriesEnd PREFIX                   # the arrays as getEntriesInfo leaves them
 ```
@@ -242,6 +249,12 @@ tdirectory.entriesEnd P
   scalar is the state between the calls; it lives where the arrays live, so
   a caller that declares the five arrays and `PREFIX_dir` `local` keeps the
   whole listing local.
+* `entriesKinds` fills `PREFIX_kind` for all names from the directory itself
+  (one `find`, no entry is read) and makes the other three arrays `''`, for a
+  caller that shows the names first and asks for details later. On Windows the
+  first `stat` of a file since the start of the system costs 2 to 7 ms (the
+  virus scanner reads it): 5 000 files took 34 s, their kinds 0.1 s. rc 1, and
+  nothing changed, where `find` has no `-printf` (macOS, the BSDs, busybox).
 * `entriesStat` puts the details at the **same indices** as the names. The
   range is cut at the end of the list (a `FROM` past it does nothing,
   `RESULT` 0); slices may come in any order, and an overlap reads again.
@@ -323,7 +336,8 @@ searches `.`, a function named `cd`, the README's byte-order form and a
 readonly `LC_ALL`. `039_EntriesChunks.sh` holds the slice API: slices of
 every size, out-of-range and malformed `FROM` / `COUNT`, vanished entries and
 directories, re-`entriesBegin`, stat calls counted, and 100 000 names in
-slices of 2 000 (Linux rows only). `040_StatAll.sh` holds the whole-answer
+slices of 2 000 (Linux rows only). `042_EntriesKinds.sh` holds `entriesKinds`,
+the cost of vanished entries and the entries that stay without an answer. `040_StatAll.sh` holds the whole-answer
 path equal to the loop: listed odd answers and 3 000 damaged ones under both
 stat formats, arrays with holes, ranges in any order, with and without it.
 `041_Statistics.sh` holds `getStatistics` and its three parts: the sums of a

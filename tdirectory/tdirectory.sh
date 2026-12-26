@@ -83,6 +83,7 @@ class tdirectory
         static proc getFileSystemEntries
         static proc getEntriesInfo
         static proc entriesBegin
+        static proc entriesKinds
         static proc entriesStat
         static proc entriesEnd
         static proc getStatistics
@@ -242,6 +243,15 @@ if (( __TPATH_IS_WINDOWS )); then
     __TD_STAT_CHUNK=1048576
 fi
 
+# On the Windows runtimes the names do not go on a command line at all where
+# find reads them from its input (GNU find 4.9 or later: tdirectory._statFind).
+# Microsoft Defender judges command lines, and one with some hundred names of
+# C:/Windows/System32 (mshta.exe, certutil.exe, curl.exe, ...) looks like an
+# attack to it: it ended that `stat` and told the user of a trojan (2026-12-26).
+# __TD_SF_FIND the find that does it ('' none), __TD_SF_PATH the PATH it was
+# looked up with.
+__TD_SF_FIND='' __TD_SF_PATH=$'\n'
+
 # The names from which on a `stat` answer is taken whole (tdirectory._statAll):
 # its fixed cost is the loop's for some 10 entries of one mode, 45 of 14 modes.
 __TD_STAT_WHOLE=64
@@ -348,7 +358,7 @@ tdirectory._entriesGlob() {
 # many). Anything longer: call after call, each list built by index. GNU stat
 # reads `-` as standard input, so a name with a leading - goes as ./-NAME.
 tdirectory._statRange() {
-    local IFS= __td_i="$1" __td_e="$2" __td_j __td_len __td_sx
+    local IFS= __td_i="$1" __td_e="$2" __td_j __td_len __td_sx __td_fx=''
     local -a __td_a=()
     tdirectory._statPath
     __td_len=$(( __TD_STAT_CHUNK + 1 ))
@@ -395,11 +405,26 @@ tdirectory._statRange() {
 # as the old body's `stat` was: a PATH with an empty or relative entry must
 # not find a `stat` planted in DIR. A `stat` function stays `stat`. '' (no
 # hashing, no stat found, a path that is still not absolute) = stat
-# DIR/NAME paths from here, without the cd.
+# DIR/NAME paths from here, without the cd. On the Windows runtimes also
+# __td_fx = the find to use instead ('' none; not for a `stat` function),
+# whose modes are octal (__tp_sb).
 tdirectory._statPath() {
     __td_sx=stat
     if declare -F stat >/dev/null; then
         return 0
+    fi
+    if (( __TPATH_IS_WINDOWS )); then
+        if [[ "$__TD_SF_PATH" != "${PATH-}" ]]; then
+            tdirectory._statsFind
+            __TD_SF_PATH="${PATH-}" __TD_SF_FIND=''
+            if [[ "$(printf '/\0' | "$__TD_ST_FIND" -files0-from - -maxdepth 0 -printf '%y%p' 2>/dev/null)" == d/ ]]; then
+                __TD_SF_FIND="$__TD_ST_FIND"
+            fi
+        fi
+        __td_fx="$__TD_SF_FIND"
+        if [[ "$__td_fx" != */* ]]; then __td_fx=''; fi   # (a function named find)
+        if [[ -n "$__td_fx" && "$__td_fx" != /* ]] && ! tpath._rooted "$__td_fx"; then __td_fx="${PWD%/}/$__td_fx"; fi
+        if [[ -n "$__td_fx" ]]; then __tp_sb=8; fi
     fi
     __td_sx=''
     if ! builtin hash stat 2>/dev/null; then   # fails under set +h too
@@ -415,6 +440,37 @@ tdirectory._statPath() {
     fi
 }
 
+# SUFFIX NAME... -> stdout: `stat`'s lines for the NAMEs ("SIZE MTIME MODE", the
+# raw mode in octal, then SUFFIX) from __td_fx, which reads the names from its
+# input: none is on a command line. rc = find's (1: a name it cannot read)
+tdirectory._statFind() {
+    local __td_x="$1"
+    shift
+    printf '%s\0' "$@" | "$__td_fx" -files0-from - -maxdepth 0 \( \
+        -type f -printf "%s %Ts 10%04m$__td_x\\n" -o -type d -printf "%s %Ts 4%04m$__td_x\\n" \
+        -o -type l -printf "%s %Ts 12%04m$__td_x\\n" -o -printf "%s %Ts 1%04m$__td_x\\n" \)
+}
+
+# FIRST NAME...: the entries from FIRST on, whose NAMEs got no answer, are '-' -
+# but for one that is there all the same, as bash's own tests see it (the
+# call was ended or could not run): that one keeps a kind and has no details, so
+# that it is not taken for a vanished one. __td_bad += their count.
+tdirectory._statGone() {
+    local __td_i="$1" __td_n __td_p
+    shift
+    for __td_n; do
+        tdirectory._statDash "$__td_i" $(( __td_i + 1 ))
+        __td_p="$__td_pfx$__td_n"
+        if [[ -z "$__td_n" ]]; then :   # (a hole in the names)
+        elif [[ -L "$__td_p" ]]; then __td_xk[__td_i]=l
+        elif [[ -f "$__td_p" ]]; then __td_xk[__td_i]=f
+        elif [[ -d "$__td_p" ]]; then __td_xk[__td_i]=d
+        elif [[ -e "$__td_p" ]]; then __td_xk[__td_i]=o; fi
+        __td_i=$(( __td_i + 1 ))
+        __td_bad=$(( __td_bad + 1 ))
+    done
+}
+
 # FROM END: entries FROM..END-1 get kind '-' and empty details
 tdirectory._statDash() {
     local __td_i
@@ -425,10 +481,14 @@ tdirectory._statDash() {
 
 # FIRST [HALVED]: one `stat` of the names in the caller's __td_a; their
 # details go to FIRST, FIRST+1, ... A short answer means an entry vanished
-# after the glob: the list is halved and each half stat-ed again, down to
-# single names, so a vanished entry costs ~2 log2(n) calls, not one per name
-# (and a list too long to exec would heal the same way). No answer at all
-# from a stat that ran (rc 1) means no name can be read: all '-' at once.
+# after the glob, or one that stat cannot read (Windows: a name of more than
+# 255 bytes in UTF-8): the list is stat-ed once more with the names in the
+# answer (_statNames), which tells the missing ones, however many. Where that
+# does not help (a name with a newline, a list too long to exec) the list is
+# halved and each half stat-ed again, down to single names: ~2 log2(n) calls
+# an entry. No answer at all from a stat that ran (rc 1): no name can be
+# read, no further call. What has no answer in the end is '-', unless it is
+# there after all (_statGone).
 # The old body's rule for a full answer: taken whatever stat's rc, but once
 # halving (HALVED=1; the old body's one call per name) only with rc 0. When
 # `cd` fails, DIR/NAME paths are stat-ed instead: Windows lets stat through
@@ -437,9 +497,14 @@ tdirectory._statDash() {
 tdirectory._statRun() {
     local IFS=$' \t\n' __td_f="$1" __td_h="${2:-0}" __td_c=${#__td_a[@]} __td_o __td_rc=0
     local __td_k __td_s __td_t __td_u __td_v __td_mp='*[!0-9a-fA-F]*'
-    local -a __td_w=()
+    local -a __td_w=() __td_ms=()
     __td_o=$(if [[ -n "$__td_sx" ]] && builtin cd -P -- "$__td_cd"; then
-            "$__td_sx" "$__tp_sf" "$__tp_sm" -- "${__td_a[@]}"
+            if [[ -n "$__td_fx" ]]; then tdirectory._statFind '' "${__td_a[@]}"
+            else "$__td_sx" "$__tp_sf" "$__tp_sm" -- "${__td_a[@]}"; fi
+        elif [[ -n "$__td_fx" ]]; then
+            tdirectory._statFind '' "${__td_a[@]/#/"$__td_pfx"}" && exit
+            [[ -d "$__td_cd" ]] || exit 97
+            exit 1
         else
             stat "$__tp_sf" "$__tp_sm" -- "${__td_a[@]/#/"$__td_pfx"}" && exit
             [[ -d "$__td_cd" ]] || exit 97
@@ -455,8 +520,18 @@ tdirectory._statRun() {
     __td_w=( $__td_o )
     if (( ${#__td_w[@]} != 3 * __td_c || ( __td_h && __td_rc != 0 ) )); then
         if (( __td_c == 1 )) || (( ${#__td_w[@]} == 0 && __td_rc == 1 )); then
-            tdirectory._statDash "$__td_f" $(( __td_f + __td_c ))
-            __td_bad=$(( __td_bad + __td_c ))
+            tdirectory._statGone "$__td_f" "${__td_a[@]}"
+            return 0
+        fi
+        if (( __td_h == 0 )) && tdirectory._statNames; then
+            # (__td_o is a full answer now, its __td_ms-th lines made up)
+            if (( __td_c < __TD_STAT_WHOLE )) || ! tdirectory._statAll; then
+                __td_w=( $__td_o )
+                tdirectory._statLoop
+            fi
+            for __td_k in "${__td_ms[@]}"; do
+                tdirectory._statGone $(( __td_f + __td_k )) "${__td_a[__td_k]}"
+            done
             return 0
         fi
         __td_w=( "${__td_a[@]}" )
@@ -467,11 +542,54 @@ tdirectory._statRun() {
         tdirectory._statRun $(( __td_f + __td_k )) 1
         return
     fi
+    tdirectory._statLoop
+}
+
+# The names of _statRun's __td_a stat-ed again, NAME after each line's fields
+# (the lines come in the order of the names): -> __td_o = a line for every
+# name, "0 0 0" for one stat gave none for, and __td_ms = those, counted from
+# 0. rc 1, nothing changed: a name with a newline, or an answer that is not
+# such lines in that order.
+tdirectory._statNames() {
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local - IFS=$'\n' __td_p __td_i __td_j=0 __td_t __td_n
+    local -a __td_l=() __td_r=() __td_g=()
+    set -f   # (the answer is split unquoted, and names are in it)
+    if [[ -z "$__td_sx" ]]; then return 1; fi
+    IFS=/
+    __td_n="${__td_a[*]}"
+    IFS=$'\n'
+    if [[ "$__td_n" == *$'\n'* ]]; then return 1; fi
+    __td_n='%n'
+    if (( __tp_sb == 8 )); then __td_n='%N'; fi
+    __td_p=$(builtin cd -P -- "$__td_cd" || exit
+        if [[ -n "$__td_fx" ]]; then tdirectory._statFind ' %p' "${__td_a[@]}"
+        else "$__td_sx" "$__tp_sf" "$__tp_sm $__td_n" -- "${__td_a[@]}"; fi 2>/dev/null) || :
+    __td_l=( $__td_p )
+    if (( ${#__td_l[@]} == 0 )); then return 1; fi   # (no exec, maybe: nothing is known)
+    for (( __td_i = 0; __td_i < __td_c; __td_i++ )); do
+        __td_t="${__td_l[__td_j]-}" __td_n="${__td_a[__td_i]}"
+        if [[ -n "$__td_n" ]] && [ "${__td_t#* * * }" = "$__td_n" ]; then
+            __td_r+=( "${__td_t:0:${#__td_t} - ${#__td_n} - 1}" )
+            __td_j=$(( __td_j + 1 ))
+        else
+            __td_r+=( '0 0 0' )
+            __td_g+=( "$__td_i" )
+        fi
+    done
+    if (( __td_j != ${#__td_l[@]} )); then return 1; fi
+    __td_o="${__td_r[*]}"
+    __td_ms=( ${__td_g[@]+"${__td_g[@]}"} )
+}
+
+# _statRun's answer __td_w (three fields a name) taken entry by entry
+tdirectory._statLoop() {
+    local __td_f="$__td_f"
     if (( __tp_sb == 8 )); then
         __td_mp='*[!0-7]*'
     fi
-    # One inlined loop, no call per entry. A field that is not a number (the
-    # guard that keeps a stray token out of $(( ))) makes the entry '-'.
+    # No call per entry. A field that is not a number (the guard that keeps a
+    # stray token out of $(( ))) makes the entry '-'.
     for (( __td_k = 0; __td_k < 3 * __td_c; __td_f++, __td_k += 3 )); do
         __td_s=${__td_w[__td_k]} __td_t=${__td_w[__td_k + 1]} __td_v=${__td_w[__td_k + 2]}
         __td_u=${__td_t#-}
@@ -611,6 +729,9 @@ tdirectory._compact() {
     if (( ${#__td_xk[@]} == __td_n )) && [[ "${__td_xk[*]}" != *-* ]]; then
         return 0
     fi
+    if tdirectory._compactFew; then
+        return 0
+    fi
     for (( __td_i = 0; __td_i < __td_n; __td_i++ )); do
         __td_k=${__td_xk[__td_i]-}
         if [[ "$__td_k" == "-" ]]; then
@@ -627,6 +748,39 @@ tdirectory._compact() {
     __td_xs=( ${__td_cs[@]+"${__td_cs[@]}"} )
     __td_xt=( ${__td_ct[@]+"${__td_ct[@]}"} )
     __td_xm=( ${__td_cm[@]+"${__td_cm[@]}"} )
+    __td_n=${#__td_xn[@]}
+}
+
+# _compact's work without a loop over the entries: at most 64 of them are '-'
+# and the five arrays have no hole. rc 1 = not so, nothing changed.
+tdirectory._compactFew() {
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local IFS= __td_v __td_g __td_p=0
+    local -a __td_i=() __td_h=()
+    for __td_g in __td_xn __td_xk __td_xs __td_xt __td_xm; do
+        local -n __td_rr=$__td_g
+        __td_i=( "${!__td_rr[@]}" )
+        unset -n __td_rr
+        if (( ${#__td_i[@]} != __td_n || __td_i[-1] != __td_n - 1 )); then return 1; fi
+    done
+    __td_v="${__td_xk[*]}"
+    if (( ${#__td_v} != __td_n )); then return 1; fi   # (a kind '': an entry never stat-ed)
+    while [[ "$__td_v" == *-* ]]; do
+        if (( ${#__td_h[@]} == 64 )); then return 1; fi
+        __td_g="${__td_v%%-*}"
+        __td_p=$(( __td_p + ${#__td_g} ))
+        __td_h+=( "$__td_p" )
+        __td_p=$(( __td_p + 1 ))
+        __td_v="${__td_v:${#__td_g} + 1}"
+    done
+    for __td_g in "${__td_h[@]}"; do
+        unset "__td_xn[$__td_g]" "__td_xk[$__td_g]" "__td_xs[$__td_g]" "__td_xt[$__td_g]" "__td_xm[$__td_g]"
+    done
+    __td_xn=( ${__td_xn[@]+"${__td_xn[@]}"} )
+    __td_xk=( ${__td_xk[@]+"${__td_xk[@]}"} )
+    __td_xs=( ${__td_xs[@]+"${__td_xs[@]}"} )
+    __td_xt=( ${__td_xt[@]+"${__td_xt[@]}"} )
+    __td_xm=( ${__td_xm[@]+"${__td_xm[@]}"} )
     __td_n=${#__td_xn[@]}
 }
 
@@ -994,6 +1148,70 @@ tdirectory.entriesBegin() {
     fi
     printf -v "${2}_dir" '%s' "$__td_r"
     tpath._ret "${#__td_xn[@]}"
+}
+
+# entriesKinds PREFIX: the kinds alone, of every name at once, as the directory
+# itself tells them: one `find` that reads no entry, so it costs the same for a
+# folder nobody has read since the start, where Windows takes 2 to 7 ms for the
+# first `stat` of a file (36 000 names: 0.1 s). The other three arrays are ''
+# for every name; entriesStat fills them later, range by range. An entry gone
+# since the glob may be told as f. RESULT = the count. rc 1, nothing changed:
+# no entriesBegin for PREFIX, no find with -printf (macOS, the BSDs, busybox),
+# a find that failed; rc 2 a bad PREFIX.
+tdirectory.entriesKinds() {
+    local __td_o __td_i __td_cd __td_pfx __td_n
+    tdirectory._entriesPrefix "${1:-}" || return
+    local -n __td_xd="${1}_dir" __td_xn="${1}_name" __td_xk="${1}_kind" \
+        __td_xs="${1}_size" __td_xt="${1}_mtime" __td_xm="${1}_mode"
+    local -a __td_l=()
+    local -A __td_g=()
+    if [[ -z "${__td_xd:-}" ]]; then
+        tdirectory._debug "Error: no entriesBegin for '$1'"
+        tpath._ret "" 1
+        return 1
+    fi
+    __td_n=${#__td_xn[@]}
+    if (( __td_n == 0 )); then
+        tpath._ret 0
+        return 0
+    fi
+    tdirectory._statsFind
+    tdirectory._dirForms "$__td_xd"
+    # (DIR/ with its slash: a link to a directory is gone through. A `/` ends
+    # each name, which can hold none; the dot says that find ended well)
+    __td_o=$("$__TD_ST_FIND" "$__td_pfx" -mindepth 1 -maxdepth 1 ! -type f -printf '%y%f/' 2>/dev/null && printf '.') || __td_o=''
+    if [[ "$__td_o" != *. ]] || ! tdirectory._kindsOf "${__td_o%.}"; then
+        tdirectory._debug "Error: no usable find for '$__td_xd'"
+        tpath._ret "" 1
+        return 1
+    fi
+    tpath._ret "$__td_n"
+}
+
+# find's answer (KIND NAME / ...) -> entriesKinds' arrays; rc 1, nothing
+# changed: a kind find could not tell
+tdirectory._kindsOf() {
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local - IFS=/ __td_v
+    set -f
+    __td_l=( $1 )
+    for __td_v in ${__td_l[@]+"${__td_l[@]}"}; do
+        case "${__td_v:0:1}" in
+            d|l) __td_g["${__td_v:1}"]=${__td_v:0:1} ;;
+            [pscbD]) __td_g["${__td_v:1}"]=o ;;
+            *) return 1 ;;
+        esac
+    done
+    __td_xk=( "${__td_xn[@]/*/f}" )
+    __td_xs=( "${__td_xn[@]/*/}" )
+    __td_xt=( "${__td_xs[@]}" )
+    __td_xm=( "${__td_xs[@]}" )
+    if (( ${#__td_g[@]} )); then
+        for __td_i in "${!__td_xn[@]}"; do
+            __td_v="${__td_g["${__td_xn[__td_i]}"]-}"
+            if [[ -n "$__td_v" ]]; then __td_xk[__td_i]=$__td_v; fi
+        done
+    fi
 }
 
 # entriesStat PREFIX FROM COUNT: stat entries FROM..FROM+COUNT-1 of

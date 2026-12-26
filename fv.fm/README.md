@@ -174,8 +174,14 @@ in a name appears as `?`.
   in the path, not the parent of the link's target.
 * A folder that cannot be read (removed, no permission, a link to nothing) is a message box; the
   panel stays where it was.
-* Esc or Ctrl+C while a large folder is read stops the read; the panel keeps what was read and its
+* A read that takes longer than 0.15 s shows how far it is in the line under the panel:
+  `Reading 1200 of 9906, Esc stops`. Esc or Ctrl+C stops it; the panel keeps what was read and its
   divider line says ` incomplete `.
+* On Windows a folder of 64 entries or more is shown at once, with names and kinds only. Sizes,
+  dates and the `*` of executable files follow a moment later for the rows on the screen and the
+  page below. A sort by size or time and a group mark (`+`, `*`) need the sizes of all files: they
+  are read then, with the count shown; Esc gives up and changes nothing. (The first look at a file
+  after a start of Windows takes 2 to 7 ms, a minute for 10 000 files.)
 * The drive list (Git-bash, MSYS2, Cygwin): one row per drive (`C:`, `D:`), OK loads the drive's
   root into that panel (the active side does not change); Esc or Cancel do nothing; a drive with no
   media is a message box.

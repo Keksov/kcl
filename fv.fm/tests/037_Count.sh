@@ -189,7 +189,8 @@ RUNENV=()
 kt_test_section "037: the box of a long count, cancel"
 # (a find of 2.2 s: longer than SZL, shorter than 4 of it; the box counted)
 mkdir -p "$TMP/late"
-printf '#!/bin/sh\nsleep 2.2\nPATH=%q\nexec find "$@"\n' "$PATH" > "$TMP/late/find"; chmod +x "$TMP/late/find"
+# (a listing reads its details by `find -files0-from` on the Windows runtimes: not slowed)
+printf '#!/bin/sh\nif [ "$1" != -files0-from ]; then sleep 2.2; fi\nPATH=%q\nexec find "$@"\n' "$PATH" > "$TMP/late/find"; chmod +x "$TMP/late/find"
 eval "t037_$(declare -f fv.fm._jdlg)"
 fv.fm._jdlg() { printf x >> "$TMP/boxes"; t037_fv.fm._jdlg "$@"; }
 rm -f -- "$TMP"/z.*; : > "$TMP/boxes"
@@ -202,7 +203,7 @@ z 1
 yes "keys typed ahead of a count longer than SZL are the panel's: no box takes them, docs and empty marked" "$([[ $FM_RC == 0 && ${DUMP[6]} == '1,2' && ${DUMP[2]} == 2 && ! -s $TMP/boxes ]]; echo $?)" "rc $FM_RC mk [${DUMP[6]-}] foc [${DUMP[2]-}] boxes [$(< "$TMP/boxes")]"
 eval "$(declare -f t037_fv.fm._jdlg | sed '1s/^t037_//')"
 mkdir -p "$TMP/slow"
-printf '#!/bin/sh\nexec sleep 47\n' > "$TMP/slow/find"; chmod +x "$TMP/slow/find"
+printf '#!/bin/sh\nif [ "$1" != -files0-from ]; then exec sleep 47; fi\nPATH=%q\nexec find "$@"\n' "$PATH" > "$TMP/slow/find"; chmod +x "$TMP/slow/find"
 # (the frames so far when the box gets its first key)
 eval "t037_$(declare -f fv.fm._jEvent)"
 fv.fm._jEvent() { if [[ $FV_EV_WHAT == evKeyDown && ! -e $TMP/shown ]]; then cp -- "$TMP/fm.out" "$TMP/shown"; fi; t037_fv.fm._jEvent "$@"; }

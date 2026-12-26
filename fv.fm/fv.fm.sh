@@ -210,7 +210,17 @@ kk.lazy --eager --own TFmApp TFmWindow TFilePanel TFmBar TFmPrompt TCmdLine TInp
 # FOC[N] / TOP[N]  the focused row and the top row (fv.fm._pull / _push
 #           copy them from / to the panel's view; the keys leave them stale
 #           until a model call pulls); __FMFV_drv the drive dialog's rows
-# Knobs: SLICE the entries one entriesStat reads (2000); SZT the entry
+# LZ[N]     1 while panel N's listing is a quick one: names and kinds are
+#           there, an entry whose size, time and mode were not read yet has
+#           the mode `?` ("details on demand" below); LZK[N] the page whose
+#           rows were all read last; LZP 1 the last idle tick read some: the
+#           next event read does not wait; LZB the entries a tick reads
+# RDT / RDN the text of a read that takes long and its panel: shown in the
+#           mini status's entry row (fv.fm._rdshow)
+# Knobs: LAZ the entries from which a listing is a quick one ('': 64 on the
+# Windows runtimes, never elsewhere; 0 never); SLICE the entries one
+# entriesStat reads ('': 64 first, then as many as take about SLT, 200 ms);
+# RDW the time after which a read shows how far it is (150 ms); SZT the entry
 # count above which a size / mtime sort is one external `sort` (§5.3: 4000:
 # bash's arrays are linked lists, keys that come at random walk them; tests
 # change it); POLL
@@ -225,11 +235,12 @@ kk.lazy --eager --own TFmApp TFmWindow TFilePanel TFmBar TFmPrompt TCmdLine TInp
 # IDL the reads without an event in a row (fv.fm._appRead), TQN how many
 # make kfm quiet, TQ the wait of a quiet read
 declare -g __FV_FM_IDL=0 __FV_FM_TQN=20 __FV_FM_TQ=0.25
-declare -g __FV_FM_NCC=0 __FV_FM_APP='' __FV_FM_CMD='' __FV_FM_SLICE=2000 __FV_FM_SZT=4000 \
+declare -g __FV_FM_NCC=0 __FV_FM_APP='' __FV_FM_CMD='' __FV_FM_SLICE='' __FV_FM_SZT=4000 \
     __FV_FM_POLL=fv.fm._pollEsc __FMFV_0_dir='' __FMFV_1_dir='' __FV_FM_WMAX=256 \
     __FV_FM_MTAB=/proc/mounts __FV_FM_MOK='' __FV_FM_CYP=''
 declare -ga __FV_FM_MP __FV_FM_MS __FV_FM_DRV __FMFV_0_kc __FMFV_1_kc
-declare -ga __FV_FM_KK=('' '') __FV_FM_KR=('' '')
+declare -ga __FV_FM_KK=('' '') __FV_FM_KR=('' '') __FV_FM_LZ=(0 0) __FV_FM_LZK=('' '')
+declare -g __FV_FM_LAZ='' __FV_FM_LZP=0 __FV_FM_LZB=32 __FV_FM_SLT=200000 __FV_FM_RDW=150000 __FV_FM_RDT='' __FV_FM_RDN=''
 __FV_FM_MP+=() __FV_FM_MS+=() __FV_FM_DRV+=() __FMFV_0_kc+=() __FMFV_1_kc+=()
 declare -ga __FV_FM_W __FV_FM_P __FMFV_0_name __FMFV_0_kind __FMFV_0_size __FMFV_0_mtime __FMFV_0_mode \
     __FMFV_1_name __FMFV_1_kind __FMFV_1_size __FMFV_1_mtime __FMFV_1_mode __FMFV_0_ord __FMFV_0_dn __FMFV_0_mk \
@@ -680,7 +691,9 @@ fv.fm._cwdw() {
 # rc 0 stops the read (INC[N]=1): the entries stat-ed so far are kept, the
 # rest dropped (a failing entriesStat, DIR gone or no stat, the same from
 # that slice on) — then entriesEnd (vanished entries dropped: no kind `-`
-# left); _ld set for the links to folders; `..` appended unless DIR is a
+# left). A long listing on a Windows runtime is a quick one instead: the kinds
+# from entriesKinds, no entry read (fv.fm._lazy; LZ[N] 1).
+# _ld set for the links to folders; `..` appended unless DIR is a
 # root (UP[N]); _ord, _dn, _mk, _fsz, _fdt, _fnm, _dsz emptied before the first slice
 # (the display is rebuilt by fv.fm._view). Names in byte order: the global
 # GLOBSORT='' of fv.fm.main, LC_ALL=C here unless readonly. RESULT = the
@@ -690,8 +703,9 @@ fv.fm._cwdw() {
 # `..` as above), rc 0. (stdout to /dev/null: tdirectory answers on stdout
 # too inside $( ), the kcl contract's subshell rule)
 fv.fm._read() {
+    local __fvm_lc=${LC_ALL-}   # (fv.fm._rdshow draws in it)
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
-    local __fvm_p=__FMFV_$1 __fvm_f=0 __fvm_n=0 __fvm_s=${__FV_FM_SLICE-} __fvm_i __fvm_x=0 REPLY
+    local __fvm_p=__FMFV_$1 __fvm_f=0 __fvm_n=0 __fvm_i __fvm_x=0 __fvm_z=1 REPLY
     local -n __fvm_nm=${__fvm_p}_name __fvm_kd=${__fvm_p}_kind __fvm_sz=${__fvm_p}_size __fvm_tm=${__fvm_p}_mtime \
         __fvm_md=${__fvm_p}_mode __fvm_fs=${__fvm_p}_fsz __fvm_fd=${__fvm_p}_fdt __fvm_ld=${__fvm_p}_ld \
         __fvm_or=${__fvm_p}_ord __fvm_dn=${__fvm_p}_dn __fvm_mk=${__fvm_p}_mk __fvm_dr=${__fvm_p}_dir __fvm_fn=${__fvm_p}_fnm __fvm_ds=${__fvm_p}_dsz
@@ -703,14 +717,19 @@ fv.fm._read() {
         __fvm_n=$RESULT
     fi
     __fvm_or=() __fvm_dn=() __fvm_mk=() __fvm_fs=() __fvm_fd=() __fvm_ld=() __fvm_fn=() __fvm_ds=()
-    if [[ -n ${__FV_FM_D[$1]-} ]] && ! [ "${__FV_FM_D[$1]}" = "$2" ]; then __FV_FM_OLD[$1]=${__FV_FM_D[$1]}; fi
+    if [[ -n ${__FV_FM_D[$1]-} ]] && ! [ "${__FV_FM_D[$1]}" = "$2" ]; then __FV_FM_OLD[$1]=${__FV_FM_D[$1]}
+    else
+        # (the same folder again: its marks stay, and their totals need the sizes)
+        local -n __fvm_ma=${__fvm_p}_marks
+        if [[ "${__fvm_ma[*]}" == *1* ]]; then __fvm_z=0; fi
+    fi
+    __FV_FM_LZ[$1]=0 __FV_FM_LZK[$1]=''
     __FV_FM_INC[$1]=$__fvm_x __FV_FM_UP[$1]='' __FV_FM_D[$1]=$2 __FV_FM_FOLD[$1]='' __FV_FM_KK[$1]=''
-    if [[ -z $__fvm_s || $__fvm_s == *[!0-9]* || ${#__fvm_s} -gt 9 ]] || (( 10#$__fvm_s < 1 )); then __fvm_s=2000; fi
-    while (( __fvm_f < __fvm_n )); do
-        if ! tdirectory.entriesStat "$__fvm_p" "$__fvm_f" "$__fvm_s" >/dev/null 2>&1; then __FV_FM_INC[$1]=1; break; fi
-        __fvm_f=$(( __fvm_f + 10#$__fvm_s ))
-        if (( __fvm_f < __fvm_n )) && [[ -n ${__FV_FM_POLL-} ]] && "$__FV_FM_POLL" "$1"; then __FV_FM_INC[$1]=1; break; fi
-    done
+    if (( ! __fvm_x && __fvm_z )) && fv.fm._lazy "$1" "$__fvm_n"; then __fvm_f=$__fvm_n
+    elif (( ! __fvm_x )); then
+        fv.fm._slices "$1" "$__fvm_p" "$__fvm_n" || __FV_FM_INC[$1]=1
+        __fvm_f=$REPLY
+    fi
     if (( ! __fvm_x )); then
         # (the names not reached, dropped from the end, 16 a command: a slice
         # of the array would expand every name of it, whatever it keeps)
@@ -734,6 +753,171 @@ fv.fm._read() {
         __fvm_nm+=(..) __fvm_kd+=(d) __fvm_sz+=('') __fvm_tm+=('') __fvm_md+=('')
     fi
     RESULT=$__fvm_n
+}
+
+# fv.fm._slices N PREFIX COUNT — entriesStat over the first COUNT entries of
+# PREFIX in slices (SLICE), between two of them POLL with N, its rc 0 stops,
+# and once RDW has passed the count shown (fv.fm._rdshow). REPLY = the entries
+# read; rc 1 not all: stopped, or a slice that failed (DIR gone, no stat)
+fv.fm._slices() {
+    local __fvm_f=0 __fvm_s=${__FV_FM_SLICE-} __fvm_a=0 __fvm_b __fvm_t __fvm_u __fvm_rc=0
+    if [[ -z $__fvm_s || $__fvm_s == *[!0-9]* || ${#__fvm_s} -gt 9 ]] || (( 10#$__fvm_s < 1 )); then __fvm_s=64 __fvm_a=1; fi
+    __fvm_s=$(( 10#$__fvm_s )) __fvm_b=${EPOCHREALTIME//[!0123456789]/}
+    __fvm_t=$__fvm_b
+    while (( __fvm_f < $3 )); do
+        if ! tdirectory.entriesStat "$2" "$__fvm_f" "$__fvm_s" >/dev/null 2>&1; then __fvm_rc=1; break; fi
+        __fvm_f=$(( __fvm_f + __fvm_s ))
+        if (( __fvm_f >= $3 )); then break; fi
+        __fvm_u=${EPOCHREALTIME//[!0123456789]/}
+        if (( __fvm_a )); then
+            # (a clock set back, or a slice too quick to measure: eight times as many)
+            __fvm_t=$(( __fvm_u - __fvm_t ))
+            if (( __fvm_t <= __FV_FM_SLT / 8 )); then __fvm_s=$(( __fvm_s * 8 )); else __fvm_s=$(( __fvm_s * __FV_FM_SLT / __fvm_t )); fi
+            __fvm_s=$(( __fvm_s < 16 ? 16 : __fvm_s > 20000 ? 20000 : __fvm_s ))
+        fi
+        if (( __fvm_u - __fvm_b >= __FV_FM_RDW )); then fv.fm._rdshow "$1" "$__fvm_f" "$3"; fi
+        if [[ -n ${__FV_FM_POLL-} ]] && "$__FV_FM_POLL" "$1"; then __fvm_rc=1; break; fi
+        __fvm_t=${EPOCHREALTIME//[!0123456789]/}
+    done
+    __FV_FM_RDT=''
+    REPLY=$(( __fvm_f > $3 ? $3 : __fvm_f ))
+    return "$__fvm_rc"
+}
+
+# fv.fm._rdshow N K TOTAL — `Reading K of TOTAL, Esc stops` on the screen now:
+# panel N's entry row; before the panels are made (the start), the screen's
+# first row, which the first paint covers. In the session's locale (the
+# caller's __fvm_lc: a read runs in C). RESULT kept
+fv.fm._rdshow() {
+    [[ -n ${FV_APP-} && -n ${__FV_VW_LIVE[$FV_APP]-} ]] || return 0
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=$__fvm_lc
+    local RESULT='' REPLY='' __fvm_v=${__FV_FM_S[$1]-} __fvm_o=$__FV_FM_SO
+    __FV_FM_RDT="Reading $2 of $3, Esc stops" __FV_FM_RDN=$1
+    if [[ -n $__fvm_v && -n ${__FV_VW_LIVE[$__fvm_v]-} ]]; then
+        __FV_FM_SO=1
+        fv.views.drawView "$__fvm_v" || :
+        __FV_FM_SO=$__fvm_o
+        fv.views._showNow
+    elif [[ -z $__fvm_v ]]; then
+        fv.video.writeStr 0 0 "$__FV_FM_RDT " "${__FV_VW_APAL:0:1}" || :
+        fv.video.updateScreen || :
+    fi
+}
+
+# ---- details on demand (FM-D23) --------------------------------------------------------
+# On the Windows runtimes the first `stat` of a file since the start of the
+# system costs 2 to 7 ms (it opens the file, and the virus scanner reads it):
+# up to a minute for 10 000 files, where the names and the kinds take 0.1 s. So
+# a listing of LAZ entries or more is shown from those (fv.fm._lazy), and the
+# size, the time and the mode are read
+#   * for the rows of the page and the page after it, when kfm is idle, a few
+#     at a time (fv.fm._lzTick from fv.fm._appIdle): a row shows no size and no
+#     date until then, an executable file no `*`;
+#   * for one entry, before it is marked (the totals) or run (its x bit);
+#   * for all of them, with the count shown and Esc to give up, before a sort by
+#     size or time and before a group is marked (fv.fm._need).
+# An entry that stat cannot read stays, without a size and a date.
+
+# fv.fm._lazy N COUNT — panel N's listing (after entriesBegin) made a quick
+# one: rc 0, LZ[N] 1, every mode `?`. rc 1, nothing changed: too short (LAZ),
+# sorted by size or time, or tdirectory.entriesKinds cannot tell the kinds
+fv.fm._lazy() {
+    local __fvm_l=${__FV_FM_LAZ-}
+    if [[ -z $__fvm_l || $__fvm_l == *[!0123456789]* || ${#__fvm_l} -gt 9 ]]; then
+        __fvm_l=0
+        if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __fvm_l=64; fi
+    fi
+    if (( ! 10#$__fvm_l || $2 < 10#$__fvm_l )) || [ "${__FV_FM_SORT[$1]-}" = size ] || [ "${__FV_FM_SORT[$1]-}" = mtime ]; then return 1; fi
+    tdirectory.entriesKinds "__FMFV_$1" >/dev/null 2>&1 || return 1
+    local -n __fvm_nm=__FMFV_${1}_name __fvm_md=__FMFV_${1}_mode
+    __fvm_md=("${__fvm_nm[@]/*/?}")
+    __FV_FM_LZ[$1]=1 __FV_FM_LZK[$1]=''
+}
+
+# fv.fm._det N E... — the details of panel N's entries E (indices into the
+# five arrays) read, those that have them left out; one stat for all. The
+# kinds stay: the display order was made from them. RESULT kept
+fv.fm._det() {
+    if ! [ "${__FV_FM_LZ[$1]-}" = 1 ]; then return 0; fi
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local -n __fvm_nm=__FMFV_${1}_name __fvm_sz=__FMFV_${1}_size __fvm_tm=__FMFV_${1}_mtime __fvm_md=__FMFV_${1}_mode \
+        __fvm_fs=__FMFV_${1}_fsz __fvm_fd=__FMFV_${1}_fdt __fvm_dr=__FMFV_${1}_dir
+    local __fvm_e __fvm_k RESULT fmlz_dir=$__fvm_dr
+    local -a __fvm_x=() fmlz_name=() fmlz_kind=() fmlz_size=() fmlz_mtime=() fmlz_mode=()
+    for __fvm_e in "${@:2}"; do
+        if [ "${__fvm_md[__fvm_e]-}" = '?' ]; then __fvm_x+=("$__fvm_e") fmlz_name+=("${__fvm_nm[__fvm_e]}"); fi
+    done
+    if (( ! ${#__fvm_x[@]} )); then return 0; fi
+    tdirectory.entriesStat fmlz 0 "${#__fvm_x[@]}" >/dev/null 2>&1 || :
+    for __fvm_k in "${!__fvm_x[@]}"; do
+        __fvm_e=${__fvm_x[__fvm_k]}
+        __fvm_sz[__fvm_e]=${fmlz_size[__fvm_k]-} __fvm_tm[__fvm_e]=${fmlz_mtime[__fvm_k]-} __fvm_md[__fvm_e]=${fmlz_mode[__fvm_k]-}
+        unset '__fvm_fs[__fvm_e]' '__fvm_fd[__fvm_e]'
+    done
+}
+
+# fv.fm._need N — all details of panel N there: read now if the listing is a
+# quick one, the count shown. rc 1, nothing changed: stopped by Esc, or the
+# folder is gone. RESULT and REPLY kept
+fv.fm._need() {
+    if ! [ "${__FV_FM_LZ[$1]-}" = 1 ]; then return 0; fi
+    local __fvm_lc=${LC_ALL-}
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local -n __fvm_nm=__FMFV_${1}_name __fvm_sz=__FMFV_${1}_size __fvm_tm=__FMFV_${1}_mtime __fvm_md=__FMFV_${1}_mode \
+        __fvm_fs=__FMFV_${1}_fsz __fvm_fd=__FMFV_${1}_fdt __fvm_dr=__FMFV_${1}_dir
+    local RESULT REPLY __fvm_rc=0 __fvm_v=${__FV_FM_S[$1]-} fmlz_dir=$__fvm_dr
+    local -a fmlz_name=() fmlz_kind=() fmlz_size=() fmlz_mtime=() fmlz_mode=()
+    fmlz_name=("${__fvm_nm[@]}")
+    if [[ -n ${__FV_FM_UP[$1]-} ]]; then unset 'fmlz_name[-1]'; fi
+    if fv.fm._slices "$1" fmlz "${#fmlz_name[@]}"; then
+        __fvm_sz=("${fmlz_size[@]}") __fvm_tm=("${fmlz_mtime[@]}") __fvm_md=("${fmlz_mode[@]}")
+        if [[ -n ${__FV_FM_UP[$1]-} ]]; then __fvm_sz+=('') __fvm_tm+=('') __fvm_md+=(''); fi
+        __fvm_fs=() __fvm_fd=() __FV_FM_LZ[$1]=0
+    else __fvm_rc=1; fi
+    if [[ -n $__fvm_v && -n ${__FV_VW_LIVE[$__fvm_v]-} ]]; then
+        [[ ${LC_ALL[@]@a} == *r* ]] || LC_ALL=$__fvm_lc
+        fv.views.drawView "$__fvm_v" || :
+    fi
+    return "$__fvm_rc"
+}
+
+# fv.fm._lzTick — an idle tick's share: up to LZB entries of the first page
+# (the active panel's, then the other one's, then the page below each) that
+# has rows without details; the rows of the page drawn. LZB follows the time
+# they take: about 0.1 s, so that a key never waits longer. LZP = 1 when it
+# read some
+fv.fm._lzTick() {
+    local __fvm_an='' __fvm_n __fvm_g __fvm_v __fvm_h __fvm_k __fvm_e __fvm_t __fvm_a __fvm_b
+    local -a __fvm_x=()
+    __FV_FM_LZP=0
+    fv.fm._act
+    __fvm_a=${__fvm_an:-0}
+    for __fvm_g in 0 1; do for __fvm_n in "$__fvm_a" "$(( ! __fvm_a ))"; do
+        __fvm_v=${__FV_FM_P[__fvm_n]-}
+        if ! [ "${__FV_FM_LZ[__fvm_n]-}" = 1 ] || [[ -z $__fvm_v || -z ${__FV_VW_LIVE[$__fvm_v]-} ]]; then continue; fi
+        local -n __fvm_d=${__fvm_v}_data __fvm_or=__FMFV_${__fvm_n}_ord __fvm_md=__FMFV_${__fvm_n}_mode
+        __fvm_h=$(( ${__fvm_d[SizeY]:-1} * ${__fvm_d[NumCols]:-1} )) __fvm_k=${__fvm_d[TopItem]:-0}
+        if [[ ${__FV_FM_LZK[__fvm_n]} == "$__fvm_k/$__fvm_h" ]]; then continue; fi
+        __fvm_b=$(( __fvm_k + __fvm_h * (__fvm_g + 1) ))
+        for (( __fvm_k += __fvm_h * __fvm_g; __fvm_k < __fvm_b && ${#__fvm_x[@]} < __FV_FM_LZB; __fvm_k++ )); do
+            __fvm_e=${__fvm_or[__fvm_k]-}
+            if [[ -n $__fvm_e ]] && [ "${__fvm_md[__fvm_e]-}" = '?' ]; then __fvm_x+=("$__fvm_e"); fi
+        done
+        if (( ! ${#__fvm_x[@]} )); then
+            if (( __fvm_g )); then __FV_FM_LZK[__fvm_n]=${__fvm_d[TopItem]:-0}/$__fvm_h; fi
+            continue
+        fi
+        __fvm_t=${EPOCHREALTIME//[!0123456789]/}
+        fv.fm._det "$__fvm_n" "${__fvm_x[@]}"
+        __fvm_t=$(( ${EPOCHREALTIME//[!0123456789]/} - __fvm_t ))
+        if (( __fvm_t > 0 )); then __FV_FM_LZB=$(( ${#__fvm_x[@]} * 100000 / __fvm_t )); fi
+        __FV_FM_LZB=$(( __FV_FM_LZB < 8 ? 8 : __FV_FM_LZB > 200 ? 200 : __FV_FM_LZB )) __FV_FM_LZP=1
+        if (( ! __fvm_g )); then
+            fv.views.drawView "$__fvm_v" || :
+            fv.fm._qsBar "$__fvm_n"
+        fi
+        return 0
+    done; done
 }
 
 # fv.fm._isUp N I — rc 0 when entry I of panel N (an index into the five
@@ -1053,13 +1237,15 @@ fv.fm._find() {
 
 # fv.fm._markAt N K [1|0|t] — row K of panel N marked (1, the default),
 # unmarked (0) or toggled (t), in the truth (_marks, by name) and in the
-# mirror (_mk[K]); O(1). rc 1, nothing changed: `..`, K not a row
+# mirror (_mk[K]); O(1) (in a quick listing one stat, once an entry). rc 1,
+# nothing changed: `..`, K not a row
 fv.fm._markAt() {
     local __fvm_p=__FMFV_$1 __fvm_s=${3:-1} __fvm_k=$2
     local -n __fvm_or=${__fvm_p}_ord __fvm_dn=${__fvm_p}_dn __fvm_mk=${__fvm_p}_mk __fvm_ma=${__fvm_p}_marks
     if [[ -z $__fvm_k || $__fvm_k == *[!0-9]* || ${#__fvm_k} -gt 9 ]] || (( 10#$__fvm_k >= ${#__fvm_or[@]} )); then return 1; fi
     __fvm_k=$(( 10#$__fvm_k ))
     if fv.fm._isUp "$1" "${__fvm_or[__fvm_k]}"; then return 1; fi
+    fv.fm._det "$1" "${__fvm_or[__fvm_k]}"
     if [ "$__fvm_s" = t ]; then
         if [ "${__fvm_mk[__fvm_k]-}" = 1 ]; then __fvm_s=0; else __fvm_s=1; fi
     fi
@@ -1101,11 +1287,12 @@ fv.fm._mark() {
     return "$__fvm_rc"
 }
 
-# fv.fm._markAll N 1|0 — every row of panel N but `..` marked (1), or no
-# mark left (0)
+# fv.fm._markAll N 1|0 — every row of panel N but `..` marked (1; nothing
+# when the read of their sizes is stopped), or no mark left (0)
 fv.fm._markAll() {
     local -n __fvm_or=__FMFV_${1}_ord __fvm_dn=__FMFV_${1}_dn __fvm_mk=__FMFV_${1}_mk __fvm_ma=__FMFV_${1}_marks
     local __fvm_k
+    if [ "$2" = 1 ]; then fv.fm._need "$1" || return 0; fi
     __fvm_mk=() __fvm_ma=()
     __FV_FM_MCN[$1]=0 __FV_FM_MSZ[$1]=0
     if ! [ "$2" = 1 ]; then return 0; fi
@@ -1175,8 +1362,8 @@ fv.fm._refresh() {
 
 # fv.fm._set N KEY VALUE — one setting of panel N: sort (name ext size
 # mtime unsorted), rev / df / hid (0 1), mode (full brief); then the display
-# rebuilt, the focus kept by name. rc 2, nothing changed, for another KEY or
-# VALUE
+# rebuilt, the focus kept by name. Nothing changed: rc 2 for another KEY or
+# VALUE, rc 0 when the read a sort by size or time needs is stopped
 fv.fm._set() {
     local __fvm_k __fvm_v __fvm_ok=0
     if [ "$2" = sort ]; then
@@ -1190,6 +1377,7 @@ fv.fm._set() {
         if [[ -n ${__fvm_k-} ]] && { [ "$3" = 0 ] || [ "$3" = 1 ]; }; then __fvm_ok=1; fi
     fi
     if (( ! __fvm_ok )); then return 2; fi
+    if [ "$3" = size ] || [ "$3" = mtime ]; then fv.fm._need "$1" || return 0; fi
     fv.fm._pull "$1"
     __fvm_v="__FV_FM_${__fvm_k}[$1]" __fvm_v=${!__fvm_v-}
     printf -v "__FV_FM_${__fvm_k}[$1]" '%s' "$3"
@@ -1698,6 +1886,7 @@ fv.fm._barDraw() {
     fi
     if [[ -n $__FV_FM_ST ]] && [ "$__FV_FM_SN" = "$__fvm_n" ]; then fv.fm._cut "$__FV_FM_ST" "$__fvm_w"; __fmr_t[1]=${REPLY#*/}; fi   # (a command's status, stage 11)
     if [ "$__FV_FM_QN" = "$__fvm_n" ]; then fv.fm._cut "Search: $__FV_FM_QP" "$__fvm_w"; __fmr_t[1]=${REPLY#*/}; fi   # (the quick search's prefix, in place of the entry)
+    if [[ -n $__FV_FM_RDT ]] && [ "$__FV_FM_RDN" = "$__fvm_n" ]; then fv.fm._cut "$__FV_FM_RDT" "$__fvm_w"; __fmr_t[1]=${REPLY#*/}; fi   # (a read that takes long)
     if [ "$__FV_FM_SO" = 1 ]; then fv.views.writeLine 0 1 1 "${__fmr_t[1]}" "${__fmr_a[1]}" || :
     else fv.views.writeLines 0 0 __fmr_t __fmr_a || :; fi
     REPLY=$__fvm_rp
@@ -2121,6 +2310,7 @@ fv.fm._enter() {
     fv.fm._pull "$1"
     __fvm_e=${__fvm_or[${__FV_FM_FOC[$1]:-0}]-}
     if [[ -z $__fvm_e ]]; then return 0; fi   # (a root whose entries are all hidden: no row, and kd[] would read entry 0)
+    if [ "$2" = 1 ] && [ "${__fvm_kd[__fvm_e]-}" = f ]; then fv.fm._det "$1" "$__fvm_e"; fi
     __fvm_x=${__fvm_md[__fvm_e]-}
     if fv.fm._isUp "$1" "$__fvm_e"; then
         if [ "$2" = 1 ]; then fv.fm._up "$1"; fi
@@ -2197,7 +2387,7 @@ fv.fm._swap() {
         if ! [ "${!__fvm_a-}" = "${!__fvm_b-}" ]; then __fvm_c=1; fi
     done
     for __fvm_s in name kind size mtime mode ld ord dn mk fsz fdt fnm dsz marks; do fv.fm._xchg "__FMFV_0_$__fvm_s" "__FMFV_1_$__fvm_s"; done
-    for __fvm_s in SORT REV DF HID INC UP D FOC TOP MODE FOLD MCN MSZ OLD; do
+    for __fvm_s in SORT REV DF HID INC UP D FOC TOP MODE FOLD MCN MSZ OLD LZ LZK; do
         __fvm_a="__FV_FM_$__fvm_s[0]" __fvm_b="__FV_FM_$__fvm_s[1]" __fvm_t=${!__fvm_a-}
         printf -v "$__fvm_a" '%s' "${!__fvm_b-}"
         printf -v "$__fvm_b" '%s' "$__fvm_t"
@@ -2372,6 +2562,7 @@ fv.fm._sel() {
         if ! [ "$RESULT" = cmOK ]; then return 0; fi
         if [[ $fmsel_mask == */ ]]; then __fvm_r=1 fmsel_mask=${fmsel_mask%/} fmsel_mask=${fmsel_mask:-*}; fi
     fi
+    if ! [ "$__fvm_m" = 0 ]; then fv.fm._need "$__fvm_n" || return 0; fi   # (stopped by Esc: nothing marked)
     fv.fm._pull "$__fvm_n"
     fv.fm._fold "$__fvm_n"
     if shopt -q extglob; then __fvm_s+=e; fi
@@ -4835,10 +5026,14 @@ fv.fm._jsrc() {
 # TFmApp.Idle — TProgram's when something may have changed (the first idle
 # tick after an event or a resize, a changed command set, a running job: the
 # status line's Update walks the view chain and kfm has no help context),
-# then a running job's poll (fv.fm._jtick) while its dialog runs
+# then a running job's poll (fv.fm._jtick) while its dialog runs, or with no
+# job the details a quick listing still lacks (fv.fm._lzTick)
 fv.fm._appIdle() {
     if (( ! __FV_FM_IDL || FV_COMMANDSETCHANGED )) || [ "${__FV_FM_JR[st]-}" = run ]; then fv.app._progIdle "$1" || :; fi
-    if [ "${__FV_FM_JR[st]-}" = run ] && [[ -n ${__FV_FM_JR[dlg]-} ]]; then fv.fm._jtick; fi
+    if [ "${__FV_FM_JR[st]-}" = run ]; then
+        if [[ -n ${__FV_FM_JR[dlg]-} ]]; then fv.fm._jtick; fi
+    elif [[ ${__FV_FM_LZ[*]} == *1* ]] && (( ! __FV_FM_COVER )); then fv.fm._lzTick
+    else __FV_FM_LZP=0; fi
     return 0
 }
 # TFmApp.GetEvent [TIMEOUT] (func) — TProgram's (in the menu and the key list
@@ -4879,7 +5074,8 @@ fv.fm._modal() {
 fv.fm._appRead() {
     if ! [ "${__FV_FM_JR[st]-}" = run ] || [[ -z ${__FV_FM_JR[dlg]-} ]]; then
         local __fvm_rz=${__FV_VW_RESIZES:-0}
-        if (( $# == 1 && __FV_FM_IDL >= __FV_FM_TQN && ! FV_VIDEO_RESIZED )) && ! [ "${__FV_FM_JR[st]-}" = run ] \
+        if (( $# == 1 && __FV_FM_LZP )); then set -- "$1" 0
+        elif (( $# == 1 && __FV_FM_IDL >= __FV_FM_TQN && ! FV_VIDEO_RESIZED )) && ! [ "${__FV_FM_JR[st]-}" = run ] \
             && [[ -z ${FV_IDLE_TIMEOUT-} ]]; then set -- "$1" "$__FV_FM_TQ"; fi
         fv.app._progGetEvent "$@" || return
         # (a resize handled by the read leaves evNothing: known by the count)
@@ -10121,7 +10317,7 @@ fv.fm.main() {
     local __fvm_s=0
     [[ ${GLOBSORT[@]@a} == *r* ]] || GLOBSORT=
     __FV_FM_SORT=(name name) __FV_FM_REV=(0 0) __FV_FM_DF=(1 1) __FV_FM_HID=(1 1) __FV_FM_INC=(0 0) __FV_FM_MODE=(full full)
-    __FV_FM_D=('' '') __FV_FM_OLD=('' '') __FV_FM_UPT=''
+    __FV_FM_D=('' '') __FV_FM_OLD=('' '') __FV_FM_UPT='' __FV_FM_LZ=(0 0) __FV_FM_LZK=('' '') __FV_FM_LZP=0 __FV_FM_RDT=''
     fv.fm._toolPath
     if [[ $REPLY != "${PATH-}" && ${PATH@a} != *r* ]]; then
         __FV_FM_UPT=$PATH

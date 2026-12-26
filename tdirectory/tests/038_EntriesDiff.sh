@@ -354,6 +354,14 @@ chmod 0755 "$U" 2>/dev/null || :
 # ---- stat answers the real stat never gives (a `stat` function) ----------------
 # Under both formats (__TP_STAT, tpath's cached flavour): GNU's hex mode and
 # BSD's octal one.
+# These files are there, only the fake has no answer for them. Since 2026-12-26
+# the unit keeps such an entry, without details (tdirectory._statGone; 042 holds
+# that); the old body dropped it: the rule is off for this group.
+eval "gone_$(declare -f tdirectory._statGone)"
+tdirectory._statGone() {
+    tdirectory._statDash "$1" $(( $1 + $# - 1 ))
+    __td_bad=$(( __td_bad + $# - 1 ))
+}
 declare -A FAKE=()
 stat() {   # the fake: a line per name from FAKE, nothing (and rc 1) when absent
     local a past=0 rc=0
@@ -480,6 +488,7 @@ if [[ "$ran" == " gnu bsd" ]]; then kt_test_pass "gnu bsd"; else kt_test_fail "r
 __TP_STAT=$saved_flavour
 tpath._statInfoFmt
 unset -f stat
+tdirectory._statGone() { gone_tdirectory._statGone "$@"; }
 
 # ---- an entry that vanishes after the glob ----------------------------------
 # Two equal directories of 64 files with set mtimes; the stat function removes
