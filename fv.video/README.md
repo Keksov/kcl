@@ -247,6 +247,12 @@ pipes. With that design the same check ran clean: 5 of 5 in Windows Terminal,
 | `0` | off: the terminal is read directly, as on Linux |
 | anything else | one debug line, then auto |
 
+**Known limit: Ctrl+C as a key (`FV_VIDEO_CTRLC=key`) on the MSYS2 runtime
+3.6.9.** A Ctrl+C typed while a background process reads the terminal is lost
+there: no byte, no signal (measured 2026-12-26 in MSYS2's own window). A
+foreground read gets it, so `FV_TTY_READER=0` brings the key back, without the
+reader's advantages. The runtime 3.6.10 of Git-bash and Cygwin is not affected.
+
 **How.** Two bash processes, process substitutions started right after raw
 mode is set, in the process that owns the TUI:
 

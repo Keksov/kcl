@@ -60,6 +60,31 @@ ev evMouseWheel 50 5 1 0; r+="$REPLY $FVW_WRITES"
 fvw_writes_off
 if [[ $r == '0 1 1,0 2 2,0 1 1,0 5 5,0 1 1,0 0 0,0 0 0 0' ]] && fvw_full app; then kt_test_pass "ok"; else kt_test_fail "[$r] $FVW_DIFF"; fi
 
+kt_test_start "the wheel down stops at the last full page (100 items, 21 rows: 79); a page already past it stays, up goes on from there"
+r=''
+fv.views.listSetTopItem w2l 77
+ev evMouseWheel 50 5 2 1; r+="$REPLY,"
+ev evMouseWheel 50 5 2 0; r+="$REPLY,"
+fv.views.listSetTopItem w2l 95; a=${w2l_data[TopItem]}
+ev evMouseWheel 50 5 2 0; r+="$REPLY,"
+ev evMouseWheel 50 5 1 0; r+="$REPLY,"
+h=${w2l_data[SizeY]}
+if [[ $r == "0 $(( 100 - h )) $(( 100 - h )),0 $(( 100 - h )) $(( 100 - h )),0 $a $a,0 $(( a - 1 )) $(( a - 1 ))," ]] && fvw_full app; then kt_test_pass "ok"; else kt_test_fail "[$r] rows $h top $a $FVW_DIFF"; fi
+
+kt_test_start "the wheel on a list that fits its rows: it stays where it is, nothing drawn; two columns: the last full page of columns"
+fv.views.listSetRange w2l 5; fv.views.listSetTopItem w2l 0; fv.views.drawView app
+r=''
+fvw_writes_on; FVW_WRITES=0
+ev evMouseWheel 50 5 2 0; r+="$REPLY,"
+ev evMouseWheel 50 5 2 1; r+="$REPLY $FVW_WRITES,"
+fvw_writes_off
+fv.views.listSetRange w2l 100; w2l_data[NumCols]=2
+for (( i = 0; i < 6; i++ )); do ev evMouseWheel 50 5 2 0; done
+r+=${w2l_data[TopItem]}
+w2l_data[NumCols]=1; fv.views.listSetTopItem w2l 0; fv.views.drawView app
+a=$(( (100 - 2 * h + h - 1) / h * h ))
+if [[ $r == "0 0 0,0 0 0 0,$a" ]] && fvw_full app; then kt_test_pass "ok"; else kt_test_fail "[$r] want top $a $FVW_DIFF"; fi
+
 kt_test_start "the wheel on the bar: the bar moves by ArStep, its cmScrollBarChanged scrolls the list (the list did not move it); Clicked selects the list"
 r=''
 ev evMouseWheel 79 10 2 0; r+="$REPLY,"

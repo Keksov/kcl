@@ -1,0 +1,66 @@
+# LIVE_FM 1.16 - 1.25 (starts with an empty right folder)
+cmd bin/kfm "$T/left" "$T/right"; echo "rc=$?" > "$R/rc1.txt"
+wait 4000
+key Home Down*6 F5
+shot 1.16_box
+key Enter
+wait 1500
+shot 1.16_done
+key F5 Enter
+wait 700
+shot 1.17_exists
+type s
+wait 500
+shot 1.17_after
+key F5
+type /c/Windows
+key Enter
+shot 1.18_jail
+key Enter
+shot 1.18_after
+key Esc F7
+type newdir
+key Enter
+wait 700
+shot 1.19_mkdir
+key Shift+F6
+shot 1.20_box
+type renamed
+key Enter
+wait 700
+shot 1.20_done
+key F6
+shot 1.21_box
+key Enter
+wait 1000
+shot 1.21_done
+key Home Down F5 Enter
+wait 3000
+shot 1.22_copied
+key Tab Home Down F8
+shot 1.22_q1
+type y
+shot 1.22_q2
+type y
+wait 2500
+shot 1.22_gone
+key Tab Home Down*2 F5 Enter
+wait 900
+now 1.23_progress
+key Esc
+wait 1000
+shot 1.23_list
+key Enter
+shot 1.23_after
+key F10
+file rc1.txt 15
+cmd ls -A "$T/right" > "$R/right.txt"; ls -A "$T" >> "$R/right.txt"; stty -a | grep -o ' -*echo \| -*icanon' >> "$R/right.txt"
+file right.txt 5
+type typed letters
+shot 1.24_letters
+key Ctrl+C
+cmd bin/kfm "$T/left" "$T/right"; echo "rc=$?" > "$R/rc2.txt"
+wait 1500
+key Alt+X
+file rc2.txt 15
+shot 1.25_altx

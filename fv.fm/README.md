@@ -446,7 +446,8 @@ rows wrap on a narrow screen, F8's note has a short form on a low one.
 
 Below that, or while an open box is larger than the screen after a resize, a
 **cover** lies over everything: `The window is too small` and `NNxNN, needs
-NNxNN`. Keys, clicks and pastes are dropped (not kept); only a resize counts
+NNxNN`. Keys, clicks and pastes are dropped (not kept); only a resize counts,
+Esc and Ctrl+C, which close an open box (the cover says `Esc closes the box`),
 and, with no box and no job, F10 and Ctrl+C, which quit. A running job goes
 on; a question waits.
 
@@ -525,8 +526,13 @@ Git-bash, MSYS2 and Cygwin.
 * **Drives.** Alt+F1 and Alt+F2 list the drives of the left and right panel. mintty does not send
   them: use F9, then Left or Right, then `Drive...`.
 * **Alt+Enter** is full screen in Windows Terminal and the classic console; use Ctrl+X p.
-* **Ctrl+C** is a key in kfm: it clears the command line and cancels a job. This is tested on the
-  pseudo-terminals of MSYS2 and Cygwin, not yet in a native console window.
+* **Ctrl+C** is a key in kfm: it clears the command line and cancels a job. Checked in Windows
+  Terminal, the classic console and mintty with Git-bash. **In MSYS2 with runtime 3.6.9** (`uname -r`)
+  a Ctrl+C never reaches kfm: use Esc for boxes and jobs, Ctrl+Y to empty the line. Git-bash and
+  Cygwin with runtime 3.6.10 are not affected.
+* **A key right after a resize.** In Windows Terminal and the classic console a function key pressed
+  while the window is being resized may arrive in pieces (`OP` on the command line). The console loses
+  the bytes before kfm reads them. Press the key again.
 * **Names.** `\` reads as `/`. Windows folds case, and `prog` also names `prog.exe`; kfm refuses a
   copy that would put one over the other.
 * **Speed.** Starting a program costs much more on Windows than on Linux, so a folder read, a copy
@@ -1111,7 +1117,8 @@ only while its identity is the one noted before `cp` (`fv.fm._jmsrd`).
 failed`), a list of `name — message` (the item's last component and the
 tool's message where one names it, else kfm's reason; both through the
 name sanitizer of the panels; `-` for the dash in ASCII), [Retry failed]
-(only with a hook) and [Close], the default; at most 64 columns, 10 rows of
+(only with a hook) and [Close], the default; 64 columns, up to 100 when a row
+needs them and the screen has them, 10 rows of
 list (a scroll bar past that), centred, never past the desktop (a small
 one: the box at its corner, its height, the rows past it cut). Close, Esc,
 Enter and Ctrl+C end it; Retry runs the hook over the failed items (each

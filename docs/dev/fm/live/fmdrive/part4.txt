@@ -1,0 +1,60 @@
+# LIVE_FM part 4 (keys)
+cmd bin/kfm "$T/left" "$T/right"; echo "rc=$?" > "$R/rc1.txt"
+wait 4000
+line echo one
+wait 1200
+line echo two
+wait 1200
+key Ctrl+S
+shot 4_ctrl_s
+key Esc Ctrl+O
+wait 300
+shot 4_ctrl_o
+key Space Ctrl+U
+shot 4_ctrl_u
+key Ctrl+U
+mkfile outside.txt
+key Ctrl+R
+wait 500
+shot 4_ctrl_r
+rmfile outside.txt
+key Ctrl+R
+wait 300
+key Home Down Ctrl+X
+type p
+shot 4_ctrl_x_p
+key Ctrl+C Home Down*4 Ins Ins Ctrl+X
+type t
+shot 4_ctrl_x_t
+key Ctrl+C Alt+.
+shot 4_alt_dot
+key Alt+. Home Down
+toggle Alt+Enter
+shot 4_alt_enter
+key Ctrl+C Alt+P
+shot 4_alt_p1
+key Alt+P
+shot 4_alt_p2
+key Alt+N
+shot 4_alt_n
+key Ctrl+C Shift+F4
+shot 4_shift_f4
+key Esc Shift+F6
+shot 4_shift_f6
+key Esc Home Down Ctrl+PgDn
+wait 300
+shot 4_ctrl_pgdn
+key Ctrl+PgUp
+wait 300
+shot 4_ctrl_pgup
+type +
+shot 4_plus
+key Esc
+type -
+shot 4_minus
+key Esc
+type *
+shot 4_star
+type *
+key F10
+file rc1.txt 15

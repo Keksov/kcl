@@ -1009,6 +1009,19 @@ for k in kbEsc kbCtrlC kbEnter; do
     etui "key $k" 'run esnap'
     ok "$k closes it: no retry, errEnd rc 0, the dialog gone before the next event" '[[ $TE == "0|0" && ! -e $R/fe.1 ]] && getsnap 1 && [[ -z ${SN[0]-} ]]' "TE [$TE] snap [${SN[*]-}]"
 done
+# (a message longer than the 64 of the box: wider, 100 at most and never the
+# screen's last four columns)
+ROUND1='fv.fm.errNew; fv.fm.errAdd "$T/words.txt" "refused: the target folder is outside the jail (KFM_JAIL)"'
+etui 'run esnap' 'key kbEnter'
+getsnap 1
+ok "a long message: the box as wide as it needs (74 of 80), the row whole" \
+    '[[ $(< "$R/ew.1") == "74 3 "* && ${SN[4]-} == "words.txt — refused: the target folder is outside the jail (KFM_JAIL)" ]] && boxrow 1 "outside the jail (KFM_JAIL)"' "[$(< "$R/ew.1")] snap [${SN[*]-}]"
+printf -v x '%0150d' 0
+ROUND1="fv.fm.errNew; fv.fm.errAdd \"\$T/f1\" $x"
+w=''
+for ESIZE in 80x24 200x50; do etui 'run esnap' 'key kbEnter'; w+="$(< "$R/ew.1"),"; done
+ESIZE=''
+ok "… longer than the screen: 76 of 80 columns; 100 of 200" '[[ $w == "76 2 "*",100 50 "*"," ]]' "[$w]"
 ROUND1='fv.fm.errNew
 fv.fm.errAdd "$T/f1" $'"'"'cut\e[1m'"'"'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
 etui 'run esnap' 'key kbAltR r' 'run esnap' 'key kbEnter'

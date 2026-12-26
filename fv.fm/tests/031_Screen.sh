@@ -210,13 +210,28 @@ load ok; [[ $TXT != *'too small'* && ${ROW[0]:0:1} == '╔' && $TXT != *' Left  
 check "started at 1x1, 39x12, 40x11: the cover and its two lines; keys under it lost, then the panels" "$([[ $FM_RC == 0 && -z $FM_ERR && -z $bad ]]; echo $?)" "$bad"
 
 run 80x24 'key kbDown' 'key kbDown' 'key kbDown' 'key kbF8' 'snap q' 'rsz 30 8' 'snap c' 'key kbEnter' 'key kbChar y' 'key kbChar  ' 'click 10 5' \
-    'key kbTab' 'key kbF10' 'key kbCtrlC' 'rsz 80 24' 'snap back' 'key kbEsc' 'snap after'
+    'key kbTab' 'key kbF10' 'rsz 80 24' 'snap back' 'key kbEsc' 'snap after'
 bad=''
-has c 'The window is too small' '30x8, needs'
+has c 'The window is too small' '30x8, needs' 'Esc closes the box'
 load c; [[ $TXT != *Delete* ]] || bad+=' question seen'
 if load q; then a=$TXT; load back; [[ $TXT == "$a" && ${#BOXES[@]} == 1 ]] || bad+=' not as before'; fi
-check "a Delete question under the cover: Enter, y, Space, a click, F10, Ctrl+C do nothing; then it is there as before" \
+check "a Delete question under the cover: Enter, y, Space, a click, F10 do nothing; then it is there as before" \
     "$([[ $FM_RC == 0 && -z $bad && -f $L/a.txt && -f $FVW_TMP/s.after ]]; echo $?)" "$bad"
+
+# the key list is wider and higher than the questions: Esc / Ctrl+C close it
+# under the cover, else only a larger window would let go of it
+for k in kbEsc kbCtrlC; do
+    run 100x40 'key kbF1' 'snap help' 'rsz 60 16' 'snap c' 'key kbF10' "key $k" 'snap z'
+    bad=''
+    has c 'The window is too small' '60x16, needs' 'Esc closes the box'
+    load z; [[ $TXT != *'too small'* && ${#BOXES[@]} == 0 ]] || bad+=" z:[$TXT]"
+    check "the key list under the cover: F10 does nothing, $k closes it, the panels are back" "$([[ $FM_RC == 0 && -z $FM_ERR && -z $bad ]]; echo $?)" "$bad"
+done
+run 80x24 'key kbF8' 'key kbEsc' 'key kbDown' 'key kbDown' 'key kbDown' 'key kbF8' 'rsz 30 8' 'key kbCtrlC' 'snap c' 'rsz 80 24' 'snap z'
+bad=''
+load c; [[ $TXT == *'too small'* && $TXT != *'Esc closes'* ]] || bad+=" c:[$TXT]"
+load z; (( ! ${#BOXES[@]} )) || bad+=' box'
+check "a Delete question closed by Ctrl+C under the cover: nothing deleted, the cover's Esc line gone" "$([[ $FM_RC == 0 && -z $bad && -f $L/a.txt ]]; echo $?)" "$bad"
 
 run 30x8 'key kbF10' 'snap no'
 check "F10 under the cover with no box quits" "$([[ $FM_RC == 0 && ! -f $FVW_TMP/s.no ]]; echo $?)"

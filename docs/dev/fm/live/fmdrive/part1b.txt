@@ -1,0 +1,39 @@
+# LIVE_FM 1.8 - 1.15
+cmd bin/kfm "$T/left" "$T/right"; echo "rc=$?" > "$R/rc1.txt"
+wait 4000
+key Home Down*4 Ins Ins
+shot 1.08_marks
+type *
+shot 1.09_inv
+type *
+shot 1.09_inv2
+type +
+shot 1.10_plus
+key Esc
+type -
+shot 1.10_minus
+key Esc Ctrl+S
+type tw
+shot 1.11_search
+key Esc
+line ls
+wait 1500
+shot 1.12_ls
+key Ctrl+O
+shot 1.13_main
+key Space
+shot 1.13_back
+key Home Down*6 F3
+wait 800
+shot 1.14_view
+type q
+shot 1.14_back
+key F4
+wait 1500
+shot 1.15_edit
+key Esc
+line :q!
+wait 500
+shot 1.15_back
+key F10
+file rc1.txt 15

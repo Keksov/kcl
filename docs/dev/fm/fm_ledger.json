@@ -382,7 +382,7 @@
     "FM-P15": "2026-12-16 CI 0-6 (13 pty rows): fv.video restores every flag it sets (echo, icanon, ixon, control chars) during the child and at the end; macOS only: pendin set after doneVideo (lflag 0x20000000; the Darwin tty sets it when icanon comes back) - not an fv.video bug; stty comparisons on macOS ignore pendin - PLAN 7.2, 10, stage 10"
   },
   "open_items": [
-    "FM-O1 Windows console runtimes without a pty (conhost / WT native console): does a typed Ctrl+C still raise SIGINT with intr undef? VM probe before stage L",
+    "FM-O1 CLOSED 2026-12-26 (stage L): WT, conhost and mintty with Git-bash: a typed Ctrl+C is the key, kfm never quits on it (Part 3 all OK). The MSYS2 runtime 3.6.9 loses it: FM-L1",
     "FM-O2 CLOSED 2026-12-25 (stage 24): fv.serve README and comment reworded: with stty -isig a typed Ctrl+C is a SIGINT on the Cygwin ptys because the read -n of bash turns ISIG on and intr stays defined, as on Linux; with intr undef it is a byte (probed on a Cygwin pty)",
     "FM-O3 CLOSED 2026-12-17 (stage 11): TCmdLine.GetPalette = 8 8 8 8 8; the history window TFmHist has the gray dialog history mapping",
     "FM-O4 fv.drivers keeps no record of its event mode: after dosShell / showMainScreen an application that ran initEvents any gets plain initEvents back (kfm does not use any); a 3-line mode record in fv.drivers",
@@ -407,6 +407,14 @@
     "FM-N17 (bash, not kfm): \"${a[@]##*X}\" on a name with a backslash, a lone UTF-8 lead byte and a backslash gives a wrong name (5.2, 5.3) or a crash (5.1) under a readonly UTF-8 LC_ALL; tdirectory._entriesGlob and fv.fm._sortz can meet it, nowhere else seen",
     "FM-N18 CLOSED 2026-12-25 (kcl 996c478): Ctrl+U (_xchg) asked for the attribute of an array that may be empty. Only a kfm that itself runs under set -u was hit (bash -u, an exported SHELLOPTS, the sourced unit), not one called from a script with set -u. 17 session test files run with set -u on in _main: nothing else in fv.fm",
     "FM-N19 (kklass, older): kklass.sh prints \"__: command not found\" when the caller IFS holds digits",
-    "FM-N20 (watch): fv.fm 021_Jobs on Git-bash took more than 560 s once on the laptop beside another suite (186-341 s otherwise); not seen on CI; slow or hung is not known"
+    "FM-N20 (watch): fv.fm 021_Jobs on Git-bash took more than 560 s once on the laptop beside another suite (186-341 s otherwise); not seen on CI; slow or hung is not known",
+    "FM-L1 (known limit, documented): MSYS2 runtime 3.6.9: a typed Ctrl+C is lost (no byte, no SIGINT) while a forked background bash (the reader, D13) reads the terminal; a foreground read or an exec'ed child gets it; Git-bash and Cygwin 3.6.10 are fine. FV_TTY_READER=0 brings the key back, but a job's cancel came very late in that run. Not verified: MSYS2 updated to 3.6.10",
+    "FM-L2 CLOSED 2026-12-26: a box larger than the window (F1 after a font zoom) could not be closed under the cover; Esc / Ctrl+C reach it now when no job runs, the cover says so (031)",
+    "FM-L3 CLOSED 2026-12-26: the wheel scrolled a list that fits until one row was left (FV's way); fv.views stops at the last full page (024)",
+    "FM-L4 CLOSED 2026-12-26: the Errors box cut long messages; 64 to 100 wide by need (022)",
+    "FM-L5 CLOSED 2026-12-26: '1 of 1 files exists' is '1 file exists' (025)",
+    "FM-L6 (known limit, documented): right after a resize in WT, rarely conhost, an F key can arrive in pieces ('OP' typed, even the ESC lost): with and without the reader and stty size, so the console side of the runtime; 0 of 40 without resizes",
+    "FM-L7 (owner's choice): Esc at the 'exists' question opens the Errors box 'Copied 0 of 1; 1 failed' with 'not copied (cancelled)'; by the design of stage 19, MC says nothing",
+    "FM-N21 (watch): fv.fm 012_NavKeys on Git-bash, laptop with other suites beside it: 1 of 36 repeats of the double click on a file had a frame cut in the middle of a colour sequence (a printf to the output FILE failed once), then the whole screen painted again (fv.video._updf, as designed). A terminal drops a sequence cut by an ESC; the tests' VT parser stops there, so the case fails. Why the write failed is not known"
   ]
 }

@@ -1,0 +1,229 @@
+<#
+.SYNOPSIS
+    fmdrive.ps1 -- drives LIVE_FM.md's checks in one real terminal window: a plain list of
+    actions (fmdrive\*.txt) is typed / clicked, and every "shot" is saved as a PNG for a person to judge.
+
+.DESCRIPTION
+    Built on ..\..\fv\live\livedrive.ps1 (and so on tools\termcheck\autodrive.ps1): the same SendInput
+    wrapper and rails (the target window in front before every batch, abort when the mouse is moved or
+    a modifier is held by hand, mouse points only over the window), the same start and cleanup. Default
+    is a dry run. A live run first waits until nobody has touched the computer for -IdleSeconds.
+
+    pwsh -File kcl\docs\dev\fm\live\fmdrive.ps1 -Terminal wt -Script part1 -OutDir DIR [-Live]
+
+    Actions, one per line (# = a comment):
+      cmd TEXT       a shell command line (waits for a quiet screen first), Enter
+      type TEXT      typed characters          line TEXT   the same, then Enter
+      key K [K ...]  keys: Enter Esc F1 Ctrl+S Alt+. Shift+F6 Ctrl+PgDn ...; K*N = N times
+      hold K MS      K repeated every 33 ms    wait MS
+      shot NAME      wait until the screen holds still (<= 6 s), save NAME.png
+      now NAME       save NAME.png at once
+      file NAME S    wait up to S seconds for $R/NAME (a cmd writes it), log its text; none = the unit fails
+      click C R [right|dbl]    wheel C R N    (cells from 0; N notches, + = up); zoom N = Ctrl + wheel
+      toggle K       K, and once more when the window's size changed (Alt+Enter = full screen)
+      mkfile / rmfile NAME   in the test folder's left, from outside kfm
+      resize DC DR   by cells        px W H   the window's outer size in pixels       size0  as at the start
+#>
+[CmdletBinding()]
+param(
+    [ValidateSet('wt', 'conhost', 'mintty', 'msys2', 'cygwin')][string]$Terminal = 'wt',
+    [Parameter(Mandatory)][string]$Script,
+    [Parameter(Mandatory)][string]$OutDir,
+    [int]$IdleSeconds = 20,
+    [int]$MaxMinutes = 15,
+    [switch]$Live
+)
+$script:FM = @{ Terminal = $Terminal; Script = $Script; Idle = $IdleSeconds; Live = [bool]$Live; Dir = $PSScriptRoot }
+. (Join-Path $PSScriptRoot '..\..\fv\live\livedrive.ps1') -LibraryOnly -Live:$Live -OutDir $OutDir -MaxMinutes $MaxMinutes -Steps '1' -Terminals 'wt'
+
+if (-not ('FmLive.Idle' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+namespace FmLive { public static class Idle {
+    [StructLayout(LayoutKind.Sequential)] struct LII { public uint cb; public uint t; }
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LII i);
+    public static double Seconds() { var i = new LII(); i.cb = 8; GetLastInputInfo(ref i); return unchecked((uint)Environment.TickCount - i.t) / 1000.0; }
+} }
+'@
+}
+
+# ---- keys -----------------------------------------------------------------------------------------
+$script:FmKeyName = @{ '.' = 'O_Period'; '0' = 'D_0'; '+' = 'O_Equal'; '=' = 'O_Equal'; '-' = 'O_Minus' }
+$script:FmPlain = @('Enter', 'Tab', 'Esc', 'Space', 'Backspace', 'Up', 'Down', 'Left', 'Right', 'Home', 'End', 'PgUp', 'PgDn', 'Ins', 'Del') + (1..10 | ForEach-Object { "F$_" })
+$script:FmCombos = @{
+    LCtrl  = @('L_C', 'L_S', 'L_O', 'L_U', 'L_R', 'L_X', 'PgUp', 'PgDn', 'D_0', 'O_Equal', 'O_Minus')
+    LAlt   = @('L_X', 'L_P', 'L_N', 'O_Period', 'Enter')
+}
+function Get-NamedKeyBatch([string]$name) {
+    $mods = @(); $k = $name
+    while ($k -match '^(Ctrl|Alt|Shift)\+(.+)$') { $mods += $script:ModMap[$Matches[1]]; $k = $Matches[2] }
+    if ($k -match '^[A-Za-z]$') { $k = "L_$($k.ToUpperInvariant())" } elseif ($script:FmKeyName.ContainsKey($k)) { $k = $script:FmKeyName[$k] }
+    if (-not $script:KeyDefs.ContainsKey($k)) { throw "no key '$name'" }
+    New-KeyBatch $mods $k
+}
+function Use-LdAllowList([string]$which) {
+    $names = @($script:CharMap.Values | ForEach-Object { $_.Key }) + $script:FmPlain + @('LShift', 'LCtrl', 'LAlt', 'CapsLock')
+    [TcAuto.Inj]::SetAllowed([uint16[]]@($names | ForEach-Object { $script:KeyDefs[$_][0] } | Sort-Object -Unique))
+}
+Use-LdAllowList 'fm'
+function Send-LdBatch($batch) {
+    $downs = @($batch | Where-Object { $_.Kind -eq 'key' -and -not $_.Up })
+    foreach ($m in 'LCtrl', 'LAlt') {
+        $vk = $script:KeyDefs[$m][0]
+        if (-not @($downs | Where-Object { $_.Vk -eq $vk }).Count) { continue }
+        $others = @($downs | Where-Object { $_.Vk -ne $vk })
+        if ($others.Count -eq 0 -and $m -eq 'LCtrl' -and @($batch | Where-Object { $_.Kind -eq 'wheel' }).Count) { continue }
+        if ($others.Count -ne 1 -or $script:FmCombos[$m] -notcontains $others[0].Name) { throw "refused: $m with $(($others | ForEach-Object { $_.Name }) -join ' ')" }
+    }
+    [TcAuto.Inj]::Send($batch)
+    Sync-InjLog
+}
+
+# ---- the window -----------------------------------------------------------------------------------
+$script:GridTerm['cygwin'] = 'cygwin'
+$cls = @{ wt = 'CASCADIA_HOSTING_WINDOW_CLASS'; conhost = 'ConsoleWindowClass'; mintty = 'mintty'; msys2 = 'mintty'; cygwin = 'mintty' }
+$script:SessionSpecs = @{ fm = @{ Terminal = $Terminal; Shell = 'bash'; Dir = $script:TcRepo; Class = $cls[$Terminal]; Inner = $null; What = "$Terminal, bash"; Remote = $false } }
+function Get-SessionLaunch([string]$name, [string]$nonce) {
+    $title = "LD-$nonce"; $sh = "-h never -t $title -e /usr/bin/bash --login -i"
+    switch ($script:FM.Terminal) {
+        'wt' { return @{ Exe = 'wt.exe'; Args = "-w new new-tab -p `"$script:WtGitBashProfile`" --title $title --suppressApplicationTitle -d `"$script:TcRepo`""; Msystem = $null } }
+        'conhost' { return @{ Exe = 'conhost.exe'; Args = 'C:\bin\Git\bin\bash.exe'; Msystem = $null } }
+        'mintty' { return @{ Exe = 'C:\bin\Git\usr\bin\mintty.exe'; Args = $sh; Msystem = 'UCRT64' } }
+        'msys2' { return @{ Exe = 'C:\bin\msys64\usr\bin\mintty.exe'; Args = $sh; Msystem = 'MSYS' } }
+        'cygwin' { return @{ Exe = 'C:\bin\cygwin64\bin\mintty.exe'; Args = $sh; Msystem = $null } }
+    }
+}
+# a new console may miss the first request: ask again; a conhost that never reports the change goes on
+# (the ready file proves the typing: with another layout the setup line cannot write it)
+function Set-TargetLayout([IntPtr]$hwnd, [IntPtr]$hkl) {
+    for ($k = 0; $k -lt 30; $k++) {
+        if ($k % 5 -eq 0) { [void][TcAuto.W]::PostMessage($hwnd, 0x0050, [IntPtr]::Zero, $hkl) }
+        Start-Sleep -Milliseconds 100
+        if ((Format-Hkl (Get-TargetHkl $hwnd)) -eq (Format-Hkl $hkl)) { return $true }
+    }
+    Write-DLog "NOTE the layout reads $(Format-Hkl (Get-TargetHkl $hwnd)) after 6 requests"
+    $script:FM.Terminal -eq 'conhost'
+}
+# the checklist's session block (T, KFM_JAIL, KFM_SETTINGS), a plain prompt, R = the run folder
+function Get-SetupLines([string]$name, [string]$runDir, [string]$term = '') {
+    $env = @("PS1='$ '; unset PROMPT_COMMAND; cd `"`$(cygpath -u '$script:TcRepo')`"", "R=`"`$(cygpath -u '$runDir')`"",
+        "T=`"`$(cygpath -u `"`$LOCALAPPDATA`")/Temp/kfmlive`"; export KFM_JAIL=`"`$T`" KFM_SETTINGS=`"`$T/settings`"", 'clear',
+        "echo `"TERM=[`$TERM] `$BASH_VERSION `$OSTYPE size=`$(stty size) ED=[`${EDITOR-}] jail=`$KFM_JAIL`" > `"`$R/env.txt`"; echo READY > `"`$R/ready_$name.txt`"") -join "`n"
+    if ($script:FM.Live) { Write-LfFile (Join-Path $runDir 'env.sh') "$env`n" }
+    , @(". `"`$(cygpath -u '$runDir')/env.sh`"")
+}
+
+# ---- the actions ----------------------------------------------------------------------------------
+function ConvertFrom-StepSpec([string]$spec) { , [int[]]@(1) }
+function Get-Units { @{ fm = @{ Steps = @(1); Session = 'fm'; Keys = 'fm' } } }
+function Select-Units($units, [int[]]$steps, [string[]]$terms) { @{ Run = @('fm'); Skip = [ordered]@{} } }
+function Get-UnitActions([string]$id) {
+    $f = (Test-Path $script:FM.Script) ? $script:FM.Script : (Join-Path $script:FM.Dir "fmdrive\$($script:FM.Script).txt")
+    @('*size') + @(Get-Content -LiteralPath $f -Encoding utf8 | Where-Object { $_ -and $_ -notmatch '^\s*#' })
+}
+function Send-One($ctx, $batch, [string]$what) {
+    Send-LdBatch $batch
+    if ($ctx.Live) { [TcAuto.Inj]::AllowFrontRecovery = $false } else { Add-Plan $ctx "  $what"; [TcAuto.Inj]::Plan.Clear() }
+}
+function Save-Shot($ctx, [string]$name, [int]$ms) {
+    if (-not $ctx.Live) { Add-Plan $ctx "  shot $name"; return }
+    $prev = $null; $sw = [System.Diagnostics.Stopwatch]::StartNew(); $same = 0
+    while ($sw.ElapsedMilliseconds -lt $ms -and $same -lt 3) {
+        Wait-Ms $ctx 130
+        $s = Get-ClientShot $ctx.Session.Win.Hwnd
+        if ($prev -and $s -and [TcLive.Pix]::Diff($prev.Bytes, $s.Bytes) -lt 0.0015) { $same++ } else { $same = 0 }
+        $prev = $s
+    }
+    [void](Get-ClientShot $ctx.Session.Win.Hwnd (Join-Path $ctx.RunDir "$name.png"))
+    Write-DLog "shot $name ($($sw.ElapsedMilliseconds) ms$($ms -and $same -lt 3 ? ', never still' : ''))"
+}
+function Move-To($ctx, [int]$c, [int]$r) {
+    $g = Get-ClickGeometry $ctx
+    $pt = Get-CellPoint $g.Client $ctx.Cols $ctx.Rows $g.Terminal $g.Scale $c $r
+    Send-One $ctx @((New-MouseEv move $pt.X $pt.Y)) "move $c,$r"
+    Wait-Ms $ctx 60
+}
+function Set-Outer($ctx, [int]$w, [int]$h) {
+    if (-not $ctx.Live) { Add-Plan $ctx "  size ${w}x$h"; return }
+    [void][TcAuto.W]::SetWindowPos($ctx.Session.Win.Hwnd, [IntPtr]::Zero, 0, 0, $w, $h, 0x0016)
+    Write-DLog "window ${w}x$h px"
+}
+function Get-Outer($ctx) { $r = [TcAuto.RECT]::new(); [void][TcAuto.W]::GetWindowRect($ctx.Session.Win.Hwnd, [ref]$r); @(($r.Right - $r.Left), ($r.Bottom - $r.Top)) }
+function Invoke-LdAction($ctx, $line) {
+    $op, $rest = $line.Trim() -split ' ', 2
+    $a = @(($rest ?? '') -split ' ' | Where-Object { $_ })
+    if ($ctx.Live) { Write-DLog "> $line" }
+    switch ($op) {
+        '*size' {
+            if (-not $ctx.Live) { break }
+            $t = Get-RunText $ctx 'env.txt'; Write-DLog $t
+            if ($t -match 'size=(\d+) (\d+)') { $ctx.Rows = [int]$Matches[1]; $ctx.Cols = [int]$Matches[2] }
+            $script:FM.Outer = Get-Outer $ctx
+            $g = Get-ClickGeometry $ctx; $p = Get-CellPoint $g.Client $ctx.Cols $ctx.Rows $g.Terminal $g.Scale 0 0
+            $script:FM.Cell = @($p.Cw, $p.Ch)
+        }
+        'cmd' { Invoke-Type $ctx $rest $true $false $true }
+        'type' { Invoke-Type $ctx $rest $false }
+        'line' { Invoke-Type $ctx $rest $true }
+        'key' {
+            foreach ($k in $a) {
+                $n = 1; if ($k -match '^(.+)\*(\d+)$') { $k = $Matches[1]; $n = [int]$Matches[2] }
+                for ($i = 0; $i -lt $n; $i++) {
+                    Send-One $ctx (Get-NamedKeyBatch $k) "key $k"
+                    Wait-Ms $ctx 120
+                    if ($ctx.Live -and $k -match '^Alt|F10$' -and [TcAuto.W]::InMenuMode($ctx.Session.Win.Hwnd)) {
+                        Write-DLog "NOTE the window went into its menu mode after $k; Esc"
+                        Send-LdBatch (New-KeyBatch @() 'Esc'); Start-Sleep -Milliseconds 150
+                    }
+                }
+            }
+        }
+        'hold' { for ($i = 0; $i -lt [int]$a[1] / 33; $i++) { Send-One $ctx (Get-NamedKeyBatch $a[0]) "key $($a[0])"; Wait-Ms $ctx 33 } }
+        'wait' { Wait-Ms $ctx ([int]$a[0]) }
+        'shot' { Save-Shot $ctx $a[0] 6000 }
+        'now' { Save-Shot $ctx $a[0] 0 }
+        'file' {
+            if (-not $ctx.Live) { Add-Plan $ctx "  file $($a[0])"; break }
+            $f = Join-Path $ctx.RunDir $a[0]
+            if (-not (Wait-Until $ctx ([double]$a[1]) { Test-FileMatch $f '\S' })) { throw "no $($a[0]) within $($a[1]) s" }
+            Write-DLog "file $($a[0]): $((Get-RunText $ctx $a[0]).Trim())"
+        }
+        'click' {
+            Move-To $ctx ([int]$a[0]) ([int]$a[1])
+            $how = $a.Count -gt 2 ? $a[2] : 'left'; $b = $how -eq 'right' ? 2 : 1
+            for ($i = 0; $i -lt ($how -eq 'dbl' ? 2 : 1); $i++) { Send-One $ctx @((New-MouseEv down $b), (New-MouseEv up $b)) "click $how"; Wait-Ms $ctx 80 }
+        }
+        'wheel' {
+            Move-To $ctx ([int]$a[0]) ([int]$a[1]); $n = [int]$a[2]
+            for ($i = 0; $i -lt [math]::Abs($n); $i++) { Send-One $ctx @((New-MouseEv wheel (120 * [math]::Sign($n)))) 'wheel'; Wait-Ms $ctx 60 }
+        }
+        'zoom' {
+            Move-To $ctx 5 5; $n = [int]$a[0]
+            for ($i = 0; $i -lt [math]::Abs($n); $i++) { Send-One $ctx @((New-KeyEv 'LCtrl' $false), (New-MouseEv wheel (120 * [math]::Sign($n))), (New-KeyEv 'LCtrl' $true)) 'ctrl+wheel'; Wait-Ms $ctx 250 }
+        }
+        'toggle' {     # a key a terminal may take for full screen: sent again when the window's size changed
+            $o = $ctx.Live ? (Get-Outer $ctx) -join 'x' : ''
+            Send-One $ctx (Get-NamedKeyBatch $a[0]) "key $($a[0])"; Wait-Ms $ctx 1500
+            if ($ctx.Live -and ((Get-Outer $ctx) -join 'x') -ne $o) { Write-DLog "NOTE $($a[0]) changed the window ($o -> $((Get-Outer $ctx) -join 'x')); sent again"; Send-LdBatch (Get-NamedKeyBatch $a[0]); Wait-Ms $ctx 1500 }
+        }
+        { $_ -in 'mkfile', 'rmfile' } {     # a file made / removed from outside, in the test folder only
+            $f = Join-Path $env:LOCALAPPDATA "Temp\kfmlive\left\$([System.IO.Path]::GetFileName($a[0]))"
+            if (-not $ctx.Live) { Add-Plan $ctx "  $line" } elseif ($op -eq 'mkfile') { [System.IO.File]::WriteAllText($f, 'x') } else { Remove-Item -LiteralPath $f }
+        }
+        'resize' { if ($ctx.Live) { $o = Get-Outer $ctx; Set-Outer $ctx ([int]($o[0] + [int]$a[0] * $script:FM.Cell[0])) ([int]($o[1] + [int]$a[1] * $script:FM.Cell[1])) } else { Add-Plan $ctx "  $line" } }
+        'px' { Set-Outer $ctx ([int]$a[0]) ([int]$a[1]) }
+        'size0' { if ($ctx.Live) { Set-Outer $ctx $script:FM.Outer[0] $script:FM.Outer[1] } }
+        default { throw "unknown action: $line" }
+    }
+}
+function Get-StepResults($ctx, [int[]]$steps, $skip) { if ($ctx.UnitErrors.Count) { "UNIT FAILED: $($ctx.UnitErrors['fm'])" } else { 'unit done' } }
+function Write-LdResults($ctx, $res, [string]$path, [string[]]$head) { Write-LfFile $path (($head + $res) -join "`n") }
+
+if ($script:FM.Live) {
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    while ([FmLive.Idle]::Seconds() -lt $script:FM.Idle) {
+        if ($sw.Elapsed.TotalMinutes -gt 5) { Write-Output "NOT STARTED: the computer is in use (no $($script:FM.Idle) s without input in 5 minutes)"; exit 4 }
+        Start-Sleep -Seconds 1
+    }
+}
+Invoke-LdMain

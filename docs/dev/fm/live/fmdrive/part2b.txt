@@ -1,0 +1,57 @@
+# 2.5: a resize while a copy runs; how fast the screen is right after a resize
+cmd bin/kfm "$T/left" "$T/right"; echo "rc=$?" > "$R/rc1.txt"
+wait 3500
+resize -20 -5
+wait 150
+now a1
+wait 150
+now a2
+wait 150
+now a3
+wait 150
+now a4
+wait 150
+now a5
+wait 150
+now a6
+size0
+wait 1000
+key F1
+wait 500
+resize -30 -6
+wait 200
+now k1
+wait 200
+now k2
+wait 200
+now k3
+wait 200
+now k4
+wait 200
+now k5
+wait 200
+now k6
+wait 200
+now k7
+wait 200
+now k8
+size0
+wait 1200
+key Esc
+wait 400
+key Home Down*2 F5 Enter
+wait 5500
+now p0
+resize -20 -6
+wait 900
+now p1
+size0
+wait 900
+now p2
+wait 24000
+shot p3_done
+key Enter
+key F10
+file rc1.txt 40
+cmd ls "$T/right" > "$R/r.txt"; ls -d "$T/right/slow"/* | wc -l >> "$R/r.txt"; find "$T/right/slow" -type f | wc -l >> "$R/r.txt"
+file r.txt 20

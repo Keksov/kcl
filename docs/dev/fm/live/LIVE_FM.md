@@ -4,6 +4,11 @@ Checks that need a real terminal window. Parts 1 to 7 take 10-15 minutes each an
 (each starts with the "session block" below). Write the result of each numbered step as **OK** or what
 was seen (a screenshot helps for anything odd), and send the list back.
 
+**Already done on 2026-12-26** by a script (`fmdrive.ps1`; results in `RESULTS_2026-12-26.md`): Parts 1, 3
+and 4, Part 5 in WT, and Part 2 with the window resized by a program. **Left for a person:** Part 2 by
+dragging (2.1, 2.5, 2.8), Part 4 in the VS Code terminal, Part 5 in conhost and mintty, Part 6, and
+Part 7 if wanted. Part 0 is needed first only if the test folder is gone.
+
 ## The session block
 
 Paste this first in **every** new Bash window used here (Git-bash, MSYS2 or Cygwin):
@@ -162,7 +167,8 @@ with the window**, and does the copy end? (If it ends too fast to resize, say so
 2.6. Make the window smaller than 40 columns by 12 rows. **A text `The window is too small` with the
 size now and `needs 40x12`?** Press some letters and `Enter`: **nothing happens?** Make it large again:
 **the panels are back as they were?**
-2.7. Press `F1`, shrink below 40 x 12, then enlarge. **Is the Keys box still there?** `Esc`.
+2.7. Press `F1`, shrink below 40 x 12, then enlarge. **Is the Keys box still there?** Shrink again and
+press `Esc` under the cover (it says `Esc closes the box`), then enlarge. **Is the box gone?**
 2.8. Zoom the font with `Ctrl` + mouse wheel, in and out, several steps, in the panels and with the
 `F1` box open. **Does the screen redraw cleanly at every step?** `Ctrl+0` sets the font back.
 2.9. Below 40 x 12 with no box open, press `F10`. **kfm quits and the terminal is normal?**

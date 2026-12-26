@@ -6103,13 +6103,22 @@ fv.views._lvScroll() {
 }
 # fv.views._lvWheel V — FV: the top item down (FV_EV_WHEEL 2) / up (1) by a
 # column (SizeY) with several columns, else by 1 (a double wheel event: 4);
-# handled
+# down no further than the last full page (not FV's: there a list that fits its
+# rows scrolls until one row is left); a list already past it stays; handled
 fv.views._lvWheel() {
     local -n __fvw_ld=${1}_data
     local __fvw_d=1
     if (( ${__fvw_ld[NumCols]:-1} > 1 )); then __fvw_d=${__fvw_ld[SizeY]:-1}; elif (( ${FV_EV_MOUSE_DOUBLE:-0} == 1 )); then __fvw_d=4; fi
     if (( FV_EV_WHEEL == 1 )); then __fvw_d=$(( -__fvw_d )); elif (( FV_EV_WHEEL != 2 )); then return 0; fi
-    fv.views._lvScroll "$1" "$(( ${__fvw_ld[TopItem]:-0} + __fvw_d ))"
+    local __fvw_t=${__fvw_ld[TopItem]:-0} __fvw_h=${__fvw_ld[SizeY]:-0} __fvw_c=${__fvw_ld[NumCols]:-1} __fvw_m
+    if (( __fvw_d > 0 && __fvw_h > 0 )); then
+        if (( __fvw_c < 1 )); then __fvw_c=1; fi
+        __fvw_m=$(( ${__fvw_ld[Range]:-0} - __fvw_h * __fvw_c ))
+        if (( __fvw_c > 1 && __fvw_m > 0 )); then __fvw_m=$(( (__fvw_m + __fvw_h - 1) / __fvw_h * __fvw_h )); fi
+        if (( __fvw_m < __fvw_t )); then __fvw_m=$__fvw_t; fi
+        if (( __fvw_t + __fvw_d > __fvw_m )); then __fvw_d=$(( __fvw_m - __fvw_t )); fi
+    fi
+    fv.views._lvScroll "$1" "$(( __fvw_t + __fvw_d ))"
     FV_EV_WHAT=evNothing FV_EV_INFO=$1
 }
 # fv.views._lvMouse V — FV's mouse-down: the item under the mouse (row +

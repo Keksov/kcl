@@ -22,7 +22,7 @@ LOST='its copy went from the staging folder' UNSURE='perhaps not copied: what is
 pol() { cpy IT "$T" '' '' "$1"; }
 isl() { [[ -L $1 ]]; }
 # cnt N OF — REPLY = the question's count: `of OF` where find's -printf tells the kinds
-cnt() { if [[ $__FV_FM_JPF == 1 ]]; then REPLY="$1 of $2 files"; elif (( $1 == 1 )); then REPLY='1 file'; else REPLY="$1 files"; fi; }
+cnt() { if [[ $__FV_FM_JPF == 1 ]] && (( $2 > 1 )); then REPLY="$1 of $2 files"; elif (( $1 == 1 )); then REPLY='1 file'; else REPLY="$1 files"; fi; }
 # ANS: the buttons, one a question (none left: ''); UIF 1: an application is there. ASK: TEXT DEF BUTTONS
 UIF='' ANS=() ASK=() CTS=()
 eval "t_cd_$(declare -f fv.fm._cfDlg)"

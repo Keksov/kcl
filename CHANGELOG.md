@@ -35,7 +35,7 @@ manual: [fv.fm/README.md](fv.fm/README.md).
   many texts are measured in one call.
 * **fv.views**: `TListViewer` has a `Painter` field (a function that draws the
   item rows); `fv.views.cursorView` shows a cursor while the focused view asks
-  for none.
+  for none. The wheel no longer scrolls a list past its last full page.
 * **fv.keyboard**: on a loaded machine an arrow key or a mouse click no longer
   falls apart into Esc and stray characters when bash wakes too late for a byte
   that came in time.

@@ -1183,7 +1183,9 @@ fv.views.insert "$FV_DESKTOP" files
   handler of `cmListItemSelected` that moves the focus: the row is painted
   right after SelectItem instead).
 * **The wheel**: `TopItem` ± 1 (a double wheel event ± 4; several columns ± a
-  column, FV); nothing drawn when it did not move.
+  column, FV); nothing drawn when it did not move. Down stops at the last full
+  page, and a list that fits its rows stays (in FV both scroll until one row is
+  left); a `TopItem` already past that page stays.
 * **The mouse** (FV): the press focuses the item under it (`row + SizeY ·
   (X div ColWidth) + TopItem`, kept in Range); while the button is held the
   item under the mouse; outside the list every 4th `evMouseAuto` (FV

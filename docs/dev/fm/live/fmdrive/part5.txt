@@ -1,0 +1,45 @@
+# LIVE_FM part 5 (mouse; cells of a 120x30 window)
+cmd bin/kfm "$T/left" "$T/right"; echo "rc=$?" > "$R/rc1.txt"
+wait 4000
+click 10 6
+shot 5.1_left
+click 70 3
+shot 5.1_right
+click 10 3 dbl
+wait 400
+shot 5.2_many
+click 5 2 dbl
+wait 400
+shot 5.2_back
+click 10 6 right
+shot 5.3_mark
+click 10 6 right
+shot 5.3_unmark
+click 10 3 dbl
+wait 400
+wheel 10 10 -5
+shot 5.4_wheel
+key Backspace
+click 3 29
+shot 5.5_keys
+wheel 50 10 -5
+shot 5.5_wheel
+click 60 25
+shot 5.5_ok
+click 47 29
+shot 5.6_mkdir
+click 82 14
+shot 5.6_cancel
+click 64 29
+click 8 0
+shot 5.7_file
+click 12 4
+shot 5.7_newfile
+key Esc
+key F10
+file rc1.txt 15
+click 30 10
+wheel 30 10 2
+type typed
+shot 5.9_prompt
+key Ctrl+C

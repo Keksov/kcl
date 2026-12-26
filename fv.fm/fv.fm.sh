@@ -5551,9 +5551,9 @@ fv.fm._eretry() {
     return 0
 }
 
-# fv.fm._edlg VERB TOTAL — TFmErrors over the middle of the desktop (64 wide
-# at most, fv.fm._msg's frame; L + 8 high, L the list's rows: the errors, at
-# most 10 and what the desktop leaves; never past the desktop): `VERB D of
+# fv.fm._edlg VERB TOTAL — TFmErrors over the middle of the desktop (64 wide,
+# up to 100 where a row needs it and the screen has it, fv.fm._msg's frame;
+# L + 8 high, L the list's rows: the errors, at most 10 and what the desktop leaves; never past the desktop): `VERB D of
 # TOTAL; F failed` (F the list's length, D = TOTAL - F, at least 0), a TListBox of `name — message`
 # (__FMFV_err: the path's last component, then ET, else EM, else `failed`;
 # each through fv.fm._nm, the sanitizer of names on screen, the name in 3/5
@@ -5566,7 +5566,16 @@ fv.fm._edlg() {
     fv.fm._scr
     local __fvm_w=$__fvm_sw __fvm_n=${#__FV_FM_EP[@]} __fvm_l __fvm_h __fvm_x __fvm_y __fvm_d __fvm_b='' __fvm_r=2
     local __fvm_k __fvm_s __fvm_c __fvm_lw __fvm_nw __fvm_bar=0 __fvm_m=—
-    if (( __fvm_w > 64 )); then __fvm_w=64; fi
+    # (a row's length: name, ` — `, message; the bar and the frame are 5)
+    __fvm_x=$(( __fvm_w > 104 ? 100 : __fvm_w - 4 )) __fvm_c=64
+    for (( __fvm_k = 0; __fvm_k < __fvm_n && __fvm_c < __fvm_x; __fvm_k++ )); do
+        __fvm_s=${__FV_FM_EP[__fvm_k]##*/} __fvm_d=${__FV_FM_ET[__fvm_k]-}
+        if [[ -z $__fvm_d ]]; then __fvm_d=${__FV_FM_EM[__fvm_k]-}; fi
+        if (( ${#__fvm_s} + ${#__fvm_d} + 8 > __fvm_c )); then __fvm_c=$(( ${#__fvm_s} + ${#__fvm_d} + 8 )); fi
+    done
+    if (( __fvm_c > __fvm_x )); then __fvm_c=$__fvm_x; fi
+    if (( __fvm_c < 64 )); then __fvm_c=64; fi
+    if (( __fvm_w > __fvm_c )); then __fvm_w=$__fvm_c; fi
     __fvm_l=$(( __fvm_sh - 8 ))
     if (( __fvm_l > 10 )); then __fvm_l=10; fi
     if (( __fvm_l > __fvm_n )); then __fvm_l=$__fvm_n; fi
@@ -8020,8 +8029,9 @@ fv.fm._cfAsk() {
         if [ "${__FV_FM_JR[sm]}" = 1 ]; then
             __fvm_a=$(( ${__FV_FM_JR[ents]:-0} - ${__FV_FM_JR[dirs]:-0} ))
             if (( __fvm_a < __fvm_n )); then __fvm_a=$__fvm_n; fi
-            __fvm_t="$__fvm_n of $__fvm_a files"
-        elif (( __fvm_n == 1 )); then __fvm_t='1 file'; fi
+            if (( __fvm_a > 1 )); then __fvm_t="$__fvm_n of $__fvm_a files"; fi
+        fi
+        if [[ $__fvm_t == '1 files' ]]; then __fvm_t='1 file'; fi
         if (( __fvm_i )); then
             if (( ${#__fvm_in[@]} == 1 )); then for __fvm_k in "${!__fvm_in[@]}"; do fv.fm._nm "${__fvmc_nm[__fvm_k]}" 40; done; __fvm_c=" ($__fvm_i inside folder $REPLY)"
             else __fvm_c=" ($__fvm_i inside ${#__fvm_in[@]} folders)"; fi
@@ -9583,7 +9593,7 @@ fv.fm._cover() {
     [[ -n $__FV_FM_APP && -n ${__FV_VW_LIVE[$__FV_FM_APP]-} && -n ${FV_DESKTOP-} ]] || return 0
     local -n __fvm_ad=${__FV_FM_APP}_data __fvm_dl=${FV_DESKTOP}_views
     local __fvm_w=${__fvm_ad[SizeX]:-0} __fvm_h=${__fvm_ad[SizeY]:-0} __fvm_nw=$__FV_FM_MINW __fvm_nh=$__FV_FM_MINH __fvm_v __fvm_t='' __fvm_r=${RESULT-}
-    local __fvm_c=__fvfmapp__fvfmcover __fvm_a='The window is too small' __fvm_b
+    local __fvm_c=__fvfmapp__fvfmcover __fvm_a='The window is too small' __fvm_b __fvm_e=''
     if (( __FV_FM_MINW || __FV_FM_MINH )); then
         for __fvm_v in ${__fvm_dl[@]+"${__fvm_dl[@]}"}; do
             local -n __fvm_vd=${__fvm_v}_data
@@ -9593,15 +9603,18 @@ fv.fm._cover() {
         done
     fi
     __fvm_b="${__fvm_w}x$__fvm_h, needs ${__fvm_nw}x$__fvm_nh"
+    # (a box that may be closed under the cover: fv.fm._covGet)
+    if ! [ "${__FV_FM_JR[st]-}" = run ] && fv.fm._modal; then __fvm_e='Esc closes the box'; fi
     if (( __fvm_w < __fvm_nw || __fvm_h < __fvm_nh )) && (( __FV_FM_MINW || __FV_FM_MINH )); then
-        if [[ $__FV_FM_CVK == "$__fvm_b" && -n ${__FV_VW_LIVE[$__fvm_c]-} ]]; then RESULT=$__fvm_r; return 0; fi
-        __FV_FM_CVK=$__fvm_b __FV_FM_COVER=1
+        if [[ $__FV_FM_CVK == "$__fvm_b$__fvm_e" && -n ${__FV_VW_LIVE[$__fvm_c]-} ]]; then RESULT=$__fvm_r; return 0; fi
+        __FV_FM_CVK=$__fvm_b$__fvm_e __FV_FM_COVER=1
         if [[ -n ${__FV_VW_LIVE[$__fvm_c]-} ]]; then fv.views.delete "$__FV_FM_APP" "$__fvm_c" || :; "$__fvm_c.delete" || :; fi
         for (( __fvm_v = (__fvm_h - 2) / 2; __fvm_v > 0; __fvm_v-- )); do __fvm_t+=$'\n'; done
         # (^C: a centred line)
         # (TStaticText wraps a line as wide as the box: one cell less)
         __fvm_v=$(( __fvm_w > 1 ? __fvm_w - 1 : 1 ))
         __fvm_t+=$'\x03'${__fvm_a:0:__fvm_v}$'\n\x03'${__fvm_b:0:__fvm_v}
+        if [[ -n $__fvm_e ]]; then __fvm_t+=$'\n\x03'${__fvm_e:0:__fvm_v}; fi
         if fv.views._newReserved "$__FV_FM_APP" fmcover TStaticText 0 0 "$__fvm_w" "$__fvm_h" "$__fvm_t"; then
             fv.views.insert "$__FV_FM_APP" "$__fvm_c" || :
         fi
@@ -9615,8 +9628,10 @@ fv.fm._cover() {
 }
 
 # fv.fm._covGet [TIMEOUT] — TFmApp.GetEvent while the cover is up: a box that
-# went may let it drop; keys, presses and pastes read are dropped. With no box
-# and no job F10 and Ctrl+C quit, as F10 does
+# went may let it drop; keys, presses and pastes read are dropped. With no job
+# running, Esc and Ctrl+C (fv.fm._appGetEvent makes it an Esc) reach an open box
+# — else a box larger than the window could only be left by a larger window; the
+# cover says so — and with no box F10 and Ctrl+C quit, as F10 does
 fv.fm._covGet() {
     fv.fm._cover
     fv.fm._appRead "$@" || return
@@ -9625,7 +9640,11 @@ fv.fm._covGet() {
     if [ "$FV_EV_WHAT" = evKeyDown ]; then
         if [ "$FV_EV_KEY" = kbF10 ] || [ "$FV_EV_KEY" = kbCtrlC ]; then __fvm_q=1; fi
     elif ! [[ $FV_EV_WHAT == evMouse* || ( $FV_EV_WHAT == evCommand && $FV_EV_COMMAND == cmPasteText ) ]]; then return 0; fi
-    if [[ ${__FV_FM_JR[st]-} == run ]] || fv.fm._modal; then __fvm_q=''; fi
+    if [[ ${__FV_FM_JR[st]-} == run ]]; then __fvm_q=''
+    elif fv.fm._modal; then
+        if [ "$FV_EV_WHAT" = evKeyDown ] && [[ $FV_EV_KEY == kbEsc || $FV_EV_KEY == kbCtrlC ]]; then return 0; fi
+        __fvm_q=''
+    fi
     fv.drivers.clearEvent
     RESULT=evNothing
     if [[ -n $__fvm_q ]]; then FV_EV_WHAT=evCommand FV_EV_COMMAND=cmQuit RESULT=evCommand; fi

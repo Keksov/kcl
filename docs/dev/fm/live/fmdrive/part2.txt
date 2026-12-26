@@ -1,0 +1,97 @@
+# LIVE_FM part 2 (resize; the right folder holds renamed and two words.txt)
+cmd bin/kfm "$T/left" "$T/right"; echo "rc=$?" > "$R/rc1.txt"
+wait 4000
+resize -30 -8
+shot 2.1_small
+resize 50 12
+shot 2.1_large
+resize -6 -2
+wait 70
+resize -6 -2
+wait 70
+resize -6 -2
+wait 70
+resize -6 -2
+wait 70
+resize -6 -2
+wait 70
+resize -6 -2
+wait 70
+resize 5 1
+wait 70
+resize 5 1
+wait 70
+resize 5 1
+wait 70
+resize 5 1
+wait 70
+shot 2.1_fast
+size0
+key F1
+wait 400
+resize -30 -6
+shot 2.2_keys
+key Esc
+shot 2.2_after
+size0
+wait 500
+key F9 Enter
+resize -15 -4
+shot 2.3_menu
+key Esc
+size0
+wait 500
+key Home Down*6 F5 Enter
+wait 700
+resize -20 -6
+shot 2.4_question
+key Esc
+size0
+wait 500
+key Home Down*2 F5 Enter
+wait 4500
+resize -20 -6
+wait 700
+now 2.5_progress1
+size0
+wait 700
+now 2.5_progress2
+wait 25000
+shot 2.5_done
+key Tab Home Down*2 F8
+shot 2.5_delete
+type yy
+wait 9000
+shot 2.5_deleted
+key Tab
+px 420 300
+shot 2.6_tiny
+type abc
+key Enter
+size0
+shot 2.6_back
+key F1
+px 420 300
+wait 400
+size0
+shot 2.7_keys
+key Esc
+zoom -4
+shot 2.8_out
+zoom 8
+shot 2.8_in
+key Ctrl+0
+wait 300
+key F1
+zoom -3
+shot 2.8_keys_out
+zoom 3
+key Esc
+key Ctrl+0
+shot 2.8_reset
+px 420 300
+wait 500
+key F10
+file rc1.txt 15
+size0
+shot 2.9_prompt

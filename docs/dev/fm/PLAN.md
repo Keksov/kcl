@@ -776,9 +776,9 @@ kitty report is the same key (`__FV_KB_ISIG=0`). No child in kfm's process group
 Ctrl+C. A SIGINT from outside quits with the terminal restored (130), as SIGTERM (143) and SIGHUP (129)
 do; kfm sets no trap, so a caller's INT trap survives. It must be in initVideo's own `stty` (a later
 `stty` is undone on the Cygwin-family runtimes by the reader's in-flight read restoring its saved
-termios: critic probe 3). **Open:** Windows console runtimes without a pty (conhost / WT on a native
-console) are not probed yet — a VM probe before stage L; if the console still raises SIGINT there, kfm
-counts SIGINT as the key on those runtimes only and `kill -INT` does not quit there (documented).
+termios: critic probe 3). **Windows consoles (stage L, 2026-12-26):** in WT and conhost with Git-bash a typed
+Ctrl+C is the key and never quits, as in mintty. Only the MSYS2 runtime 3.6.9 loses it (no byte, no SIGINT:
+its terminal is read by the reader, a background process); README, Windows notes.
 fv.serve's README claim "Cygwin-family ptys send SIGINT whatever the terminal settings" is contradicted
 for `intr undef` (fv.video 029, fv.fm 006 on Cygwin); fv.serve's README is reworded (stage 24). **Ctrl+C in a
 box** is an Esc, in one place (`fv.fm._appGetEvent`, kcl 2bfb46f): until then only the boxes with a handler of
@@ -891,7 +891,7 @@ speed, not function.
   (every modal child of the desktop), an open menu closes with nothing chosen.
 * **Menus on few rows**: no separators, then submenus (Order, Options; New, Select). At 80 x 24 as before.
 * **ASCII**: `__FV_FM_ELL` / `_DOTS` (`~`, `...`), set by `fv.fm._ell` after the start, a resize and a shell-out. **Wide names**: `_nm` gave the last cluster's width in RESULT; `_rows` counts cells.
-* Not tried in a live terminal (stage L). At 40 x 12 the "each" question still cuts the end of its date lines.
+* Tried in live terminals 2026-12-26 (`live/RESULTS_2026-12-26.md`): Esc / Ctrl+C now close an open box under the cover. At 40 x 12 the "each" question still cuts the end of its date lines.
 
 ## 9. Performance
 
@@ -1017,7 +1017,7 @@ commit; pushes only on the owner's word.
 | **22** | fv.fm × screen: resize, 200×50, a minimum size, ASCII mode, 16 colours, wide-name cuts | 200 | — |
 | **23** | bench × `kfm` suite (§9.1), targets fixed; fv 3v-2 … 3v-5 on the fm rows if the owner agrees | 250 + 3v | **yes** (3v part) |
 | **24** | docs × fv.fm README (keys, safety rules, Windows notes, costs), CHANGELOG, `live/LIVE_FM.md` + termcheck items for the §8.4 keys, fv P6 closed | docs | — |
-| **L** | the owner's live check (only after "можно тестировать") | — | — |
+| **L** | the owner's live check (only after "можно тестировать"): keys, mouse, resize driven 2026-12-26 (`live/RESULTS_2026-12-26.md`); left for the owner: VS Code, dragging, Part 6 | — | — |
 
 Order: 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 (M1) → 10 → 11 → 12 (M2) → 13 → 14 → 15 → 16 → 17 → 18
 → 19 → 20 (M3) → 21 → 22 → 23 → 24 → L. Stages 5 and 10 (other units) can run beside 4 and 7–9.

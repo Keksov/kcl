@@ -1,0 +1,51 @@
+# LIVE_FM part 3 (Ctrl+C)
+cmd bin/kfm "$T/left" "$T/right"; echo "rc=$?" > "$R/rc1.txt"
+wait 4000
+type abc
+shot 3.1_abc
+key Ctrl+C
+shot 3.1_empty
+key Ctrl+C
+shot 3.2_again
+key F1
+shot 3.3_keys
+key Ctrl+C
+shot 3.3_keys_closed
+key F9
+wait 200
+key Ctrl+C
+shot 3.3_menu_closed
+key Home Down*6 F8
+shot 3.4_f8
+key Ctrl+C
+shot 3.4_f8_closed
+key F5
+wait 200
+key Ctrl+C
+shot 3.4_f5_closed
+key F7
+type ab
+wait 200
+now 3.4_f7
+key Ctrl+C
+shot 3.4_f7_closed
+key Home Down*2 F5 Enter
+wait 5000
+now 3.5_progress
+key Ctrl+C
+wait 1500
+shot 3.5_list
+key Enter
+shot 3.5_after
+line sleep 30
+wait 2000
+key Ctrl+C
+wait 1000
+shot 3.6_sleep
+key F10
+file rc1.txt 15
+cmd ls -A "$T/right" "$T/left" > "$R/right.txt"
+file right.txt 5
+type typed letters
+key Ctrl+C
+shot 3.7_prompt
