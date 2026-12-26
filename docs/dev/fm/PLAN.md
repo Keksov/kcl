@@ -899,14 +899,14 @@ speed, not function.
 
 ### 8.7 The settings box — design (stages 25a and 25b, FM-D22)
 
-Not built yet; revised after a critic's round on 2026-12-26. The aim: a new setting in a group that exists is one row in a table
+Not built yet; revised after two critic's rounds on 2026-12-26. The aim: a new setting in a group that exists is one row in a table
 and the code that uses it.
 
 **Menu, table, box**
 
 * **Menu**: `Left File Command Options Help Right`. `Options` holds one item per group (`cmFmOpt_GROUP`, one handler). The
   six names take 43 columns, so on a narrower screen `Command` is `Cmd` (39). The panels' settings stay in `Left` / `Right`; their
-  submenu `Options` on a low screen is renamed `Show`, so that there are not two.
+  submenu `O~p~tions` on a low screen becomes `Dis~p~lay` (the same hot letter), so that there are not two.
 * **Settings table**: key in the file, type (text, yes / no, one of a list), default, the values allowed with their texts, the
   variable that holds the value, group (none for the panels' keys: no box), label, short label for a narrow screen. `folder` (encoded,
   read into `KF`) and `active` (`_side`) stay special cases in the code.
@@ -926,11 +926,13 @@ and the code that uses it.
    itself cannot be written. `'`, `$`, `~`, `*` and `\` are themselves; nothing is expanded or `eval`ed.
 4. The first word is a command on PATH or an absolute path. Absolute is `/…`; on the Windows runtimes also `X:/…`, `X:\…` and `\\…`,
    and there `\` in the first word becomes `/` for the check and the run (Cygwin's bash 5.2 finds no `C:\…` command, probed; the
-   stored text stays as typed). A relative path counts as not found, by rule 2 too: kfm and the panel may be in different folders.
+   stored text stays as typed). A first word with a `/`, on the Windows runtimes also one with a `\`, is a path; a relative path counts
+   as not found, by rule 2 too: kfm and the panel may be in different folders.
 
-* **OK** checks the changed fields only, one after the other. An open quote: a message. A program not found: a question whether to
-  keep it (one settings file may serve several systems). After the message, No or Esc the box stays open on that line and nothing is
-  stored. A `TInputLine` `Validator` does this (probed); it runs for unchanged lines too and must pass them.
+* **OK** checks the fields from the top, but not an unchanged one, nor a text already answered Yes while this box is open. An open quote: a
+  message. A program not found: a question whether to keep it (one settings file may serve several systems). After the message, No
+  or Esc the box stays open on that line and nothing is stored. The box's own `Valid` does this (a small class on TDialog, as
+  `TFmConflict` is); a `TInputLine` `Validator` cannot: it gets the text without the line, and a group asks its lines last first.
 * **F3 / F4** with a set program that is not found, or an open quote that came from the file: a message box that names the text and the
   menu item, nothing run. No quiet change to `less`, fvdlg or `vi`. F3 on a folder still goes in, whatever the program.
 
@@ -943,22 +945,28 @@ and the code that uses it.
   it; one that failed, or a session that does not write, leaves it for the session. A pending value is reason enough for `_cfgEnd`
   to write. So `_cfgSave` must tell whether it wrote (today: 0 in every case).
 * **Missing things**: every known key is always written, an empty one as `key=`. A key that is not in the file leaves the value in
-  memory. A file that is missing, unreadable or without one valid line (cut short by a full disk, or read during another kfm's write)
-  changes nothing in memory, the unknown lines included.
+  memory.
+* **A cut file**: the file is written in place and in pieces, so another kfm can read a part of it (seen in a probe under stress, once in the
+  middle of a program's name), and a full disk can leave one. `active=`, the last line, is the end mark: a re-read of the grouped keys and
+  the unknown lines counts only when the file has a line `active=left` or `active=right`; else it changes none of them in memory. At
+  the start every valid line counts, and what `_cfgEnd` reads for the panels stays as it is today (030 has a file without `active=`).
 * **Unknown lines** are kept: an older kfm must not drop a newer one's settings (from 25a on; the versions before it do). Kept is a line
   that matches `^[A-Za-z0-9_][A-Za-z0-9_.-]*=`, 16384 bytes at most, byte for byte but for a CR at its end, never through `_cfgEnc`
   (its `%25` would grow at each write). Comments are not kept: kfm's own header holds a `=` too and would pile up.
-* **Order**: header, the panels' keys and folders, the keys with a group, the unknown lines in their order, `active=` last (030 relies
-  on it). 256 lines are read, not 64; unknown lines that would push the file past that are dropped. The same key twice: the last
+* **Order**: header, the keys with a group, the panels' keys and folders, the unknown lines in their order, `active=` last (two checks of
+  030 want `right.folder=` right before `active=`). 256 lines are read, not 64; unknown lines that would push the file past that are dropped. The same key twice: the last
   valid one counts, one line is written. A known key with an unknown value: the value in memory is written.
 * **Failures**: a write that fails at OK is told each time (a panel's change: once a session, as today). When the session does not write
   (off, or read only), OK says that the values hold for this session only.
 * **Limits**, for the README: no lock, so of two writes at the same instant one can be lost; F3 / F4 use the value in memory until the
-  next re-read.
+  next re-read; a pending value is written at the next chance, also over one that another kfm has stored since.
 
 **Whose program runs**: until now the settings file was harmless data; from here on whoever can write it chooses what F3 and F4 run
-(README, "Safety"). As root (EUID 0) `programs.*` is taken only from a file that root owns (`-O`), whatever named it: `HOME`,
-`XDG_CONFIG_HOME` or `KFM_SETTINGS`. Not taken: the lines stay in the file as they are, a value set in the box holds for the session.
+(README, "Safety"). As root (EUID 0) an existing file that root does not own (`-O`), whatever named it
+(`HOME`, `XDG_CONFIG_HOME` or `KFM_SETTINGS`), leaves `programs.*` out both ways: they are not taken from it, and a write puts their lines
+back as they were, or none when there were none (this goes before "every known key is always written"). A value set in the box then stays
+pending for the session, is no reason for `_cfgEnd` to write, and OK says "this session only". A file that does not exist yet counts as
+root's: root makes it, and owns it.
 
 **Programs with a window**: kfm waits for the command. One that stays until its window is closed holds kfm that long; `code`
 normally returns at once. On Git-bash and MSYS2 `start PROGRAM` should be the way round; read from the script, **not tried**. It

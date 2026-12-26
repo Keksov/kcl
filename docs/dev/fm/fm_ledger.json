@@ -291,7 +291,7 @@
       "core": true,
       "status": "planned; not before kfm is in main",
       "work": "card STAGE25_CARD.md. Also closes gaps of the settings file: an open kfm undoes what another one wrote, unknown keys are dropped at a write, 64 lines at most",
-      "critic": "of the design, 2026-12-26, before the start: fix first, 4 high (a failed write brings old values back; no rule for a missing key or a cut file; kfm's own header would be kept as an unknown line; a C:\\... program does not run on Cygwin), 7 medium, 6 low; all taken into PLAN 8.7 and the card, the stage cut in two. No second round on the new text. The code gets its own round"
+      "critic": "of the design, 2026-12-26, before the start: fix first, 4 high (a failed write brings old values back; no rule for a missing key or a cut file; kfm's own header would be kept as an unknown line; a C:\\... program does not run on Cygwin), 7 medium, 6 low; all taken into PLAN 8.7 and the card, the stage cut in two. Round 2 on a98ac37: 1 high (a file cut in the middle passes for a whole one), 3 medium (the order of the lines broke 030, root's write, the box's check), 3 low: all taken in, the pending value over a later one as a documented limit; its end-mark rule narrowed to the grouped keys and unknown lines, else a case of 030 fails. No third round. The code gets its own round"
     },
     {
       "id": "25b",

@@ -11,21 +11,22 @@ kcl/fv.fm/fv.fm.sh. Today F3 and F4 run `$PAGER` / `$VISUAL` / `$EDITOR`, and no
 - kcl/docs/dev/fm/PLAN.md: **§8.7 is the design and binds**; also FM-D8, FM-D19, FM-D22, §7.4, §8.5, §8.6.
 - kcl/fv.fm/fv.fm.sh: `_cfgPath`, `_cfgRead`, `_cfgOpen`, `_cfgEnc`, `_cfgSave`, `_cfgEnd`, `_set`, `_swap`, `_tool`, `_open`; for 25b also
   `_mlist`, `_mpanel`, `_mcmd`, `_klist`, `_cpDlg` (a box with an input line), `_scr`, `_msg`, `_ask`.
-- 25b: kcl/fv.dialogs/README.md: TInputLine (its `Validator`), TCheckBoxes, TRadioButtons, TLabel.
+- 25b: kcl/fv.dialogs/README.md: TDialog (`Valid`), TInputLine, TCheckBoxes, TRadioButtons, TLabel.
 - kcl/fv.fm/README.md: "View and edit", "Settings", "Menu", "Safety", "Limits". Tests 018, 028, 030, 031, fm_testlib.sh, fm_navlib.sh.
 
 ## 25a, in this order
 1. The settings table; the panels' keys read and written from it. The file is the same as before, byte for byte: 030 green, unchanged.
-2. The file's rules of §8.7: re-read, pending, missing things, unknown lines, order, 256 lines; `_cfgSave` tells whether it wrote. 030
+2. The file's rules of §8.7: re-read, pending, missing things, a cut file, unknown lines, order, 256 lines; `_cfgSave` tells whether it wrote. 030
    changes in two places only: its 64-line case becomes 256, and its `body()` skips `programs.*`.
 3. `programs.viewer` / `programs.editor` in `_open`: the split, absolute paths, the messages, root's rule.
 4. README: Settings, View and edit, Safety, Limits; bin/kfm --help where it names the programs.
 
-The box does not exist yet: a pending value is set by the function the box will call; test that function.
+The box does not exist yet: a value is set by the function the box will call; test that function. The message for a program that is not
+found names the key and the settings file; 25b changes it to the menu item.
 
 ## 25b, in this order
-1. `Options` in the bar, `Cmd` below 43 columns, the low screen's submenu renamed `Show`; the group table.
-2. The box from a group's rows, the Validator with its message and question, OK's messages.
+1. `Options` in the bar, `Cmd` below 43 columns, the low screen's submenu `Dis~p~lay`; the group table.
+2. The box from a group's rows, its own `Valid` with the message and the question, OK's messages.
 3. README (Menu; the box in Settings), F1's `Good to know`.
 
 The box draws all three types though only text is used now; the other two are tested with a group that only the test adds.
@@ -43,27 +44,33 @@ The box draws all three types though only text is used now; the other two are te
 One new file a part, with the next free number, about 25 assertions each, several checks per run of kfm, no sleeps. Every test sets
 KFM_SETTINGS (fm_init does). Programs are small scripts in the fixture that record their arguments: never a real editor, never a window.
 
-Tools: a second session is a child `bin/kfm --fv-headless` with the same KFM_SETTINGS (one shell cannot run two). The `HK` hooks do not
+Tools: a second session that changes a panel or ends is a child `bin/kfm --fv-headless` with the same KFM_SETTINGS (one shell cannot run
+two). One that sets a program (25a has no key for it) is a rewrite of the file by a hook, as 030 does it (with an `active=` line, or it does not count), or a child bash that sources
+the unit and calls the setter. The `HK` hooks do not
 run while a box is open: for that copy the driver of 031 (`STEPS`, with its `run CODE` and `snap`).
 
 **25a**
 - Set wins over the environment; empty: as before (018 unchanged). Shift+F4 uses the editor too.
 - The split, rule by rule (§8.7, 1 to 4), with `$(...)` and `*` taken as text. A **run** of a program given as `X:\…\name` with a blank in the
   path, on Git-bash and on Cygwin.
-- Not found, a relative path, an open quote in the file: the message at F3 and at F4, nothing started. F3 on a folder goes in all the same.
+- Not found, a relative path (with `/`, on the Windows runtimes with `\` too), an open quote in the file: the message at F3 and at F4, nothing started. F3 on a folder goes in all the same.
 - Two sessions: A open, B sets the editor, A changes the order: B's editor stays, and A's order is in the file. B clears the editor: it stays empty.
 - A failed write: the value holds after the next change; once a write has worked, B's later value is not undone.
-- The file emptied, removed, or without the key while A is open: A's values are written at its next change.
+- The file emptied, removed, without the key, cut after `right.sort=` or in the middle of `programs.editor=` while A is open: A's values and
+  unknown lines are written at its next change.
 - Three writes in a row give the same bytes, with unknown lines (one with `%`, one with a byte that is not UTF-8), a comment and CR LF in
-  the first file. A comment and a line over 16384 bytes are gone, the others kept. 300 unknown lines: every known key is still read.
+  the first file. A comment and a line over 16384 bytes are gone, the others kept. 300 unknown lines after the known keys: after kfm's
+  write every known key and `active=` are within the 256 lines.
 - Root (`__FV_FM_UID` is the hook; see how 030 does it, and give the ownership test one too if it needs it): a program from a file that is
-  not root's is not used and its line stays; the panels' settings are used.
+  not root's is not used and its line stays byte for byte after a write, also with a value set in the session; the panels' settings are used. No
+  file yet: root's value is saved.
 
 **25b**
 - Cancel, Esc and Ctrl+C change nothing; OK with no change does not write the file.
 - Not found at OK: No keeps the box open on that line, Yes stores it. An unchanged line with a missing program is not asked about.
+- Two bad lines: the upper one first; Yes for it and No for the lower, then OK again: only the lower is asked about.
 - A's box open while B changes the other field: after A's OK both changes are in the file.
-- Off and read only: OK says "this session only", F4 uses the value. A failed write is told at each OK.
+- Off, read only, and root with a file that is not root's: OK says "this session only", F4 uses the value. A failed write is told at each OK.
 - The box and the bar at 40x12 and 80x24: whole, hot letters distinct, `Right` visible; a resize while the box is open.
 - 028 pins the bar's text and its hot letters, 029 the end of the key list, 031 every box at 40x12: extend them.
 
