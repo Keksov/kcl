@@ -149,6 +149,18 @@ yes "docs and file marked: '1 file and 1 folder', their sums" "$([[ $b == *'|1 f
 SNAP=''
 
 kt_test_section "037: the box of a long count, cancel"
+# (a find of 2.2 s: longer than SZL, shorter than 4 of it; the box counted)
+mkdir -p "$TMP/late"
+printf '#!/bin/sh\nsleep 2.2\nPATH=%q\nexec find "$@"\n' "$PATH" > "$TMP/late/find"; chmod +x "$TMP/late/find"
+eval "t037_$(declare -f fv.fm._jdlg)"
+fv.fm._jdlg() { printf x >> "$TMP/boxes"; t037_fv.fm._jdlg "$@"; }
+rm -f -- "$TMP"/z.*; : > "$TMP/boxes"
+RUNENV=(PATH="$TMP/late:$PATH") __FV_FM_SZL=2000000 __FV_FM_SZM=$m
+go down space down space f12
+__FV_FM_SZL=60000000
+z 1
+yes "keys typed ahead of a count longer than SZL are the panel's: no box takes them, docs and empty marked" "$([[ $FM_RC == 0 && ${DUMP[6]} == '1,2' && ${DUMP[2]} == 2 && ! -s $TMP/boxes ]]; echo $?)" "rc $FM_RC mk [${DUMP[6]-}] foc [${DUMP[2]-}] boxes [$(< "$TMP/boxes")]"
+eval "$(declare -f t037_fv.fm._jdlg | sed '1s/^t037_//')"
 mkdir -p "$TMP/slow"
 printf '#!/bin/sh\nexec sleep 47\n' > "$TMP/slow/find"; chmod +x "$TMP/slow/find"
 # (the frames so far when the box gets its first key)

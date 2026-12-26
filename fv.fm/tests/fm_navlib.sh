@@ -38,6 +38,8 @@ NOREAD='' SNAP='' POST='' RUNENV=() DIRS=()
 DUMP=()
 
 fmn_init() {
+    # (a loaded runner: Space on a folder shows no box that would take the next key; 037 sets its own)
+    __FV_FM_SZL=60000000
     eval "fmn_ae_$(declare -f fv.fm._appEvent)"
     fv.fm._appEvent() {
         if [[ ${FV_EV_WHAT-} == evKeyDown && -n ${HK[${FV_EV_KEY-}]-} ]]; then

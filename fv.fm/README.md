@@ -678,7 +678,7 @@ kind of batch (`JQ` 4). `sh` runs `find -P` over the paths; its `-printf`, or `s
 none, prints a kind, a size and the blocks of each entry, and `awk` adds them up, with a line every
 500 entries for the box. Nothing is written to a disk and no name is in the output, so no name can
 break it. `fv.fm._jquiet` polls the job for the first half second (`__FV_FM_SZL`) without a box; a
-key typed meanwhile waits for the panel, and an Esc brings the box, which cancels.
+key typed meanwhile waits for the panel (the box, which would swallow it, then comes after 2 s), and an Esc brings the box, which cancels.
 
 ### Case folding and the quick search
 

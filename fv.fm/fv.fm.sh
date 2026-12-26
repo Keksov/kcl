@@ -4634,14 +4634,15 @@ fv.fm.jobRun() {
 # fv.fm._jquiet US — the running job polled without its box for at most US
 # (JR[late]; a count, "counting" below: a short one must not flash a box).
 # The waits are reads of a key: the first event ends them — it goes back to
-# fv.drivers' slot, for the box or, when the job ends in time, for the panel
-# — and an Esc or Ctrl+C brings the box at once (which cancels on it)
+# fv.drivers' slot, for the panel when the job ends in time; the box would
+# swallow it (Space, Down, Space typed fast), so with a key waiting it comes
+# only after 4 times US — and an Esc or Ctrl+C brings the box at once (which cancels on it)
 fv.fm._jquiet() {
-    local __fvm_0=${EPOCHREALTIME//[!0123456789]/} __fvm_k='' __fvm_z
+    local __fvm_0=${EPOCHREALTIME//[!0123456789]/} __fvm_k=0 __fvm_z
     printf -v __fvm_z '0.%06d' "$(( __FV_FM_JTF < 20000 ? 20000 : __FV_FM_JTF ))"
-    while [ "${__FV_FM_JR[st]}" = run ] && ! fv.fm._jlate "$__fvm_0" "$1"; do
+    while [ "${__FV_FM_JR[st]}" = run ] && ! fv.fm._jlate "$__fvm_0" "$(( $1 * (__fvm_k ? 4 : 1) ))"; do
         fv.fm._jread 0
-        if [[ -n $__fvm_k ]] || ! [ "${__FV_FM_JR[st]}" = run ]; then continue; fi
+        if (( __fvm_k )) || ! [ "${__FV_FM_JR[st]}" = run ]; then continue; fi
         fv.app._progGetEvent "$FV_APP" "$__fvm_z" || return 0
         if [ "${FV_EV_WHAT:-evNothing}" = evNothing ]; then continue; fi
         fv.drivers.putEvent
