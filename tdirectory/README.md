@@ -229,6 +229,7 @@ not one of the command's. kfm's Space and Ctrl+L are made of these three.
 ```
 entriesBegin DIR PREFIX [PATTERN]   # the glob only; RESULT = the count
 entriesKinds PREFIX                 # optional: every kind at once, no entry read
+entriesSizes PREFIX                 # optional, Windows: every file's size and time, no file read
 entriesStat PREFIX FROM COUNT       # the details of entries FROM … FROM+COUNT-1
 entriesEnd PREFIX                   # the arrays as getEntriesInfo leaves them
 ```
@@ -260,6 +261,13 @@ tdirectory.entriesEnd P
   first `stat` of a file since the start of the system costs 2 to 7 ms (the
   virus scanner reads it): 5 000 files took 34 s, their kinds 0.1 s. rc 1, and
   nothing changed, where `find` has no `-printf` (macOS, the BSDs, busybox).
+* `entriesSizes`, after `entriesKinds`, fills `PREFIX_size` and `PREFIX_mtime` of all files (kind `f`)
+  from the directory itself, on the Windows runtimes: Windows' `robocopy /L` lists them (nothing is
+  copied) and no file is opened, so the virus scanner has nothing to read. 9 906 files: about 1.5 s,
+  in a folder nobody has opened lately too. `RESULT` = the files told; one that is not keeps `''`, and
+  so do folders, links and all modes: `entriesStat` has them. A directory may tell an old size of a
+  file that is open for writing or has several hard links. The list goes through a temporary file. rc
+  1, and nothing changed, on another system and without `robocopy` or `gawk`.
 * `entriesStat` puts the details at the **same indices** as the names. The
   range is cut at the end of the list (a `FROM` past it does nothing,
   `RESULT` 0); slices may come in any order, and an overlap reads again.
@@ -298,6 +306,7 @@ tdirectory.entriesEnd P
 | `getFiles` / `getDirectories` / `getFileSystemEntries` | see **Listings** | |
 | `getEntriesInfo d PREFIX [pattern]` | the count | a kcl extension: five arrays of name, kind, size, mtime, mode; see **Listings** |
 | `entriesBegin d PREFIX [pattern]` / `entriesStat PREFIX from count` / `entriesEnd PREFIX` | the count / the entries with details / the count | a kcl extension: `getEntriesInfo` in slices; see **Listings** |
+| `entriesKinds PREFIX` / `entriesSizes PREFIX` | the count / the files told | a kcl extension: all kinds, all files' sizes and times at once from the directory itself; see **Listings** |
 | `getStatistics PREFIX p...` | the bytes | a kcl extension: whole trees counted; see **Listings** |
 | `statisticsBegin PREFIX` / `statisticsCommand OUTARRAY p...` / `statisticsRead PREFIX line` | — / the words / — | a kcl extension: the parts of `getStatistics`, for a caller that runs the command itself |
 | `getAttributes p [followLink]` | FPC token list | delegates to `tpath.getAttributes` |
@@ -341,7 +350,7 @@ searches `.`, a function named `cd`, the README's byte-order form and a
 readonly `LC_ALL`. `039_EntriesChunks.sh` holds the slice API: slices of
 every size, out-of-range and malformed `FROM` / `COUNT`, vanished entries and
 directories, re-`entriesBegin`, stat calls counted, and 100 000 names in
-slices of 2 000 (Linux rows only). `042_EntriesKinds.sh` holds `entriesKinds`,
+slices of 2 000 (Linux rows only). `042_EntriesKinds.sh` holds `entriesKinds`, `entriesSizes`,
 the cost of vanished entries and the entries that stay without an answer. `040_StatAll.sh` holds the whole-answer
 path equal to the loop: listed odd answers and 3 000 damaged ones under both
 stat formats, arrays with holes, ranges in any order, with and without it.

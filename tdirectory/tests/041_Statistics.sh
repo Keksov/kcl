@@ -197,7 +197,7 @@ if [[ "$n" == *' 500 1000 1101' ]]; then kt_test_pass ok; else kt_test_fail "[$n
 # (a find whose sizes take 30 s: the kinds alone come at once; the tools beside
 # it are the real ones)
 if (( __TPATH_IS_WINDOWS )); then
-    F="$W/fast"; mkdir -p "$F/a b/no 100%" "$F/é & ^x/deep" "$W/shim"
+    F="$W/fast Папка ソ"; mkdir -p "$F/a b/no 100%" "$F/é & ^x/deep" "$W/shim"
     printf '%70000s' '' > "$F/a b/no 100%/big one.txt"
     printf '12345' > "$F/a b/.hid"
     printf '1' > "$F/é & ^x/-n"

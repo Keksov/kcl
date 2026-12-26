@@ -84,6 +84,7 @@ class tdirectory
         static proc getEntriesInfo
         static proc entriesBegin
         static proc entriesKinds
+        static proc entriesSizes
         static proc entriesStat
         static proc entriesEnd
         static proc getStatistics
@@ -1214,6 +1215,118 @@ tdirectory._kindsOf() {
     fi
 }
 
+# The sh text of entriesSizes: TOOLS AWK ROBOCOPY DIR. robocopy /L lists DIR
+# (nothing is copied) into a file of UTF-16, on a pipe its names would come
+# in the console's code page, with `?` for what that lacks. The shell is in
+# C.UTF-8: in the C locale cygpath spoils a path that is not ASCII. -> `SIZE MTIME/NAME/`
+# for each file, `.` at the end
+__TD_SZ_SH='
+b=$1 a=$2 k=$3 d=$4
+f=$("$b/mktemp") || exit 1
+trap "\"$b/rm\" -f \"$f\"" 0
+trap "exit 1" 1 2 15
+MSYS2_ARG_CONV_EXCL="*" "$k" "$("$b/cygpath" -w -- "$d")" "C:\\kcl-no-such-folder" /L /LEV:1 /XJ /BYTES /TS \
+    /NC /NDL /NJH /NJS /NP /R:0 /W:0 "/UNILOG:$("$b/cygpath" -w "$f")" </dev/null >/dev/null
+if [ $? -ge 8 ]; then exit 1; fi
+env LC_ALL=C "$b/gawk" "$a" "$f" && echo .
+'
+# A line: tab, blanks, tab, tab, SIZE yyyy/mm/dd hh:mm:ss (UTC), tab, DIR\NAME.
+# A name of plain ASCII loses its zero bytes at once, another goes through dec
+# (UTF-16 -> UTF-8; U+F001..U+F07F are Cygwin'\''s stand-ins for the characters
+# Windows does not allow in a name)
+__TD_SZ_AWK='
+function dec(x,   n, i, u, v, r) {
+    n = length(x); r = ""
+    for (i = 1; i < n; i += 2) {
+        u = O[substr(x, i, 1)] + 256 * O[substr(x, i + 1, 1)]
+        if (u > 61440 && u < 61568) u -= 61440
+        if (u < 128) r = r C[u]
+        else if (u < 2048) r = r C[192 + int(u / 64)] C[128 + u % 64]
+        else if (u < 55296 || u > 57343) r = r C[224 + int(u / 4096)] C[128 + int(u / 64) % 64] C[128 + u % 64]
+        else {
+            i += 2
+            v = O[substr(x, i, 1)] + 256 * O[substr(x, i + 1, 1)]
+            if (u > 56319 || v < 56320 || v > 57343) return ""
+            u = 65536 + (u - 55296) * 1024 + v - 56320
+            r = r C[240 + int(u / 262144)] C[128 + int(u / 4096) % 64] C[128 + int(u / 64) % 64] C[128 + u % 64]
+        }
+    }
+    return r
+}
+BEGIN {
+    RS = "\r\0\n\0"
+    for (i = 0; i < 256; i++) { C[i] = sprintf("%c", i); O[C[i]] = i }
+}
+match($0, /^([ -~\t]\0)*\t\0/) {
+    h = substr($0, 1, RLENGTH); x = substr($0, RLENGTH + 1)
+    if (!l) { l = length(x); while (l > 0 && substr(x, l - 1, 2) != "\\\0") l -= 2 }
+    x = substr(x, l + 1)
+    gsub(/\0/, "", h)
+    if (!match(h, /[0-9]+ +[0-9]+\/[0-9]+\/[0-9]+ +[0-9]+:[0-9]+:[0-9]+/)) next
+    h = substr(h, RSTART, RLENGTH); s = h; sub(/ .*/, "", s); sub(/^[0-9]+ +/, "", h); gsub(/[\/:]/, " ", h)
+    if (x ~ /^([ -~]\0)+$/) gsub(/\0/, "", x); else x = dec(x)
+    if (x != "") printf "%s %d/%s/", s, mktime(h, 1), x
+}
+'
+
+# entriesSizes PREFIX: the size and the time of every file (kind f: after
+# entriesKinds) at once, as the directory itself tells them, on the Windows
+# runtimes: no file is opened, so it costs the same for a folder nobody has read
+# lately (entriesKinds' reason; 9906 files: 1.5 s). The modes, and all of the
+# other kinds, stay as they are. RESULT = the files told; one that is not (its
+# entry changed since the glob) stays as it was. A directory may tell an old
+# size of a file that is open for writing or has several hard links. rc 1,
+# nothing changed: no entriesBegin for PREFIX, another system, no robocopy
+# or gawk, a call that failed; rc 2 a bad PREFIX.
+tdirectory.entriesSizes() {
+    local __td_o='' __td_i __td_cd __td_pfx __td_n __td_c=0 __td_r="${SYSTEMROOT:-${WINDIR:-C:/Windows}}" __td_b
+    tdirectory._entriesPrefix "${1:-}" || return
+    local -n __td_xd="${1}_dir" __td_xn="${1}_name" __td_xk="${1}_kind" \
+        __td_xs="${1}_size" __td_xt="${1}_mtime"
+    local -a __td_l=()
+    local -A __td_g=()
+    if [[ -z "${__td_xd:-}" ]]; then
+        tdirectory._debug "Error: no entriesBegin for '$1'"
+        tpath._ret "" 1
+        return 1
+    fi
+    __td_n=${#__td_xn[@]}
+    if (( __TPATH_IS_WINDOWS && __td_n )); then
+        tdirectory._statsFind
+        tdirectory._dirForms "$__td_xd"
+        __td_r="${__td_r//\\//}/System32/robocopy.exe" __td_b="${__TD_ST_FIND%/*}"
+        if [[ -x "$__td_r" && -x "$__td_b/gawk" ]]; then
+            __td_o=$(env LC_ALL=C.UTF-8 sh -c "$__TD_SZ_SH" tdirectory "$__td_b" "$__TD_SZ_AWK" "$__td_r" "$__td_pfx" 2>/dev/null) || __td_o=''
+        fi
+    fi
+    if [[ "$__td_o" != *. ]] && (( __td_n || ! __TPATH_IS_WINDOWS )); then
+        tdirectory._debug "Error: the directory's own sizes cannot be read for '$__td_xd'"
+        tpath._ret "" 1
+        return 1
+    fi
+    tdirectory._sizesOf "${__td_o%.}"
+    tpath._ret "$__td_c"
+}
+
+# the answer (SIZE MTIME / NAME / ...) -> entriesSizes' arrays; __td_c = the count
+tdirectory._sizesOf() {
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local - IFS=/ __td_v
+    set -f
+    __td_l=( $1 )
+    for (( __td_i = 1; __td_i < ${#__td_l[@]}; __td_i += 2 )); do
+        __td_g["${__td_l[__td_i]}"]=${__td_l[__td_i - 1]}
+    done
+    for __td_i in "${!__td_xn[@]}"; do
+        if [[ "${__td_xk[__td_i]-}" != f ]]; then continue; fi
+        __td_v="${__td_g["${__td_xn[__td_i]}"]-}"
+        if [[ -n "$__td_v" ]]; then
+            __td_xs[__td_i]=${__td_v%% *} __td_xt[__td_i]=${__td_v#* }
+            __td_c=$(( __td_c + 1 ))
+        fi
+    done
+}
+
 # entriesStat PREFIX FROM COUNT: stat entries FROM..FROM+COUNT-1 of
 # PREFIX_name (the range is cut at the end of the list, so FROM past it
 # does nothing) into the same indices of the other four arrays. An entry
@@ -1353,6 +1466,8 @@ __TD_ST_AWK='
 }
 END { printf "S %.0f %.0f %.0f %.0f %s %d\n", f, d, o, s, (u ? "-" : sprintf("%.0f", b)), (rc != 0) }
 '
+# (robocopy from a shell in C.UTF-8: in the C locale cygpath spoils a path that
+# is not ASCII)
 # The sh text: FIND FORM STEP AWK WAIT ROBOCOPY PATH... (WAIT '' = no limit;
 # `timeout` from find's folder: Windows has another one. --foreground: it stays
 # in the process group a caller cancels)
@@ -1376,8 +1491,9 @@ fast() {
     for i; do
         shift
         if [ -d "$i" ] && [ ! -L "$i" ]; then
-            MSYS2_ARG_CONV_EXCL="*" "$k" "$("${x%/*}/cygpath" -w -- "$i")" "C:\\kcl-no-such-folder" \
-                /L /E /XJ /BYTES /NC /NDL /NJH /NJS /NP /R:0 /W:0 </dev/null
+            env LC_ALL=C.UTF-8 MSYS2_ARG_CONV_EXCL="*" sh -c '\''"$1" "$("$2/cygpath" -w -- "$3")" \
+                "C:\\kcl-no-such-folder" /L /E /XJ /BYTES /NC /NDL /NJH /NJS /NP /R:0 /W:0'\'' \
+                sh "$k" "${x%/*}" "$i" </dev/null
             r=$?
             if [ "$r" -ge 8 ]; then echo "E $r"; fi
         else

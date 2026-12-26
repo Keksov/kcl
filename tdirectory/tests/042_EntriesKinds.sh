@@ -6,6 +6,9 @@
 #     and a FIFO; the other arrays '' and dense; entriesStat afterwards, in
 #     slices, ends in getEntriesInfo's arrays; DIR forms; an empty DIR; the
 #     refusals (rc, RESULT, nothing changed), a find without -printf;
+#   * entriesSizes (Windows runtimes; elsewhere rc 1): the sizes and times of the
+#     files are entriesStat's, on names of every kind of character; the modes and
+#     the other kinds untouched; no file left behind; the refusals;
 #   * tdirectory._statNames: N missing names cost ONE more stat call, however
 #     many and wherever they are; a name with a newline: the halving, the same
 #     answer; the same without a `stat` function (the Windows runtimes: names
@@ -108,6 +111,74 @@ printf '#!/bin/sh\nprintf "Ua/"\n' > "$W/bin/find"
 tdirectory.entriesKinds P >>"$W/out" 2>&1; rc+=$?
 PATH=$sv
 eq "a find that fails, or cannot tell a kind: rc 1, silent, nothing changed" "11::$a" "$rc:$(<"$W/out"):$(dump P)"
+
+# ---- entriesSizes ---------------------------------------------------------------
+Z="$W/sizes é ソ"
+mkdir -p "$Z/dir" "$Z/.hdir"
+i=0
+for n in a '-dash' 'with  two blanks' '[x]!' '$(id)' 'a%b&c^d' 'é' 'ж' 'Софья.txt' 'ソース表' 'Љ' 'Ѐ' '𝄞 clef' 'q"r' 'c:d' 'x|y*z?' 'tail.' 'blank ' .dot 'a.b.c' UPPER; do
+    i=$(( i + 1 ))
+    { printf '%*s' "$(( i * 111 ))" '' > "$Z/$n"; } 2>/dev/null || continue
+    printf -v t '%(%Y%m%d%H%M.%S)T' "$(( 1000000000 + i * 15552001 ))"
+    touch -t "$t" "$Z/$n"
+done
+: > "$Z/zero"; printf '%1234567s' '' > "$Z/big"
+ln -s a "$Z/lnk" 2>/dev/null || :
+tdirectory.entriesBegin "$Z" P; tdirectory.entriesStat P 0 1000; n=$RESULT
+nf=0; w=''
+for i in "${!P_name[@]}"; do if [[ ${P_kind[i]} == f ]]; then nf=$(( nf + 1 )); w+="${P_name[i]}:${P_size[i]}:${P_mtime[i]}/"; else w+="${P_name[i]}::/"; fi; done
+sz() { GOT=''; for i in "${!P_name[@]}"; do GOT+="${P_name[i]}:${P_size[i]}:${P_mtime[i]}/"; done; }
+if (( __TPATH_IS_WINDOWS )); then
+    mkdir -p "$W/tmp"; sv=${TMPDIR-}; export TMPDIR="$W/tmp"
+    tdirectory.entriesBegin "$Z" P; tdirectory.entriesKinds P; k="${P_kind[*]}"
+    P_mode=("${P_mode[@]/*/?}")
+    tdirectory.entriesSizes P >"$W/out" 2>&1; rc=$?; r=$RESULT; sz
+    eq "sizes and times of $nf files with names of all kinds: entriesStat's; nothing for the folders and links; silent" "0:$nf::$w" "$rc:$r:$(<"$W/out"):$GOT"
+    IFS=''; m="${P_mode[*]}"; IFS=$' \t\n'
+    eq "the kinds and the modes as they were" "$k:$n" "${P_kind[*]}:${#m}"
+    eq "no file left behind" "" "$(ls -A "$W/tmp")"
+    e=''
+    cd "$W" || exit
+    tdirectory.entriesBegin "${Z##*/}/" P; cd /; tdirectory.entriesKinds P; tdirectory.entriesSizes P; sz
+    if [[ $GOT != "$w" ]]; then e+=" relative [$GOT]"; fi
+    if MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict ln -s "$Z" "$W/tosizes" 2>/dev/null; then
+        tdirectory.entriesBegin "$W/tosizes" P; tdirectory.entriesKinds P; tdirectory.entriesSizes P; sz
+        if [[ $GOT != "$w" ]]; then e+=" link [$GOT]"; fi
+    fi
+    tdirectory.entriesBegin "$Z" P 'a*'; tdirectory.entriesKinds P; tdirectory.entriesSizes P
+    if [[ $RESULT != "${#P_name[@]}" || $RESULT != 3 ]]; then e+=" pattern $RESULT"; fi
+    cd "$SCRIPT_DIR" || exit
+    eq "DIR relative (a cd after entriesBegin), a link to a folder; a PATTERN" "" "$e"
+    tdirectory.entriesBegin "$Z" P; tdirectory.entriesKinds P; : > "$Z/later"; P_name[0]=gone
+    tdirectory.entriesSizes P
+    eq "a file that is not in the folder stays without a size, a new one is passed over" "0::" "$(( RESULT - nf + ($(IFS=:; [[ ${P_kind[0]} == f ]] && echo 1 || echo 0)) )):${P_size[0]}:${P_mtime[0]}"
+    tdirectory.entriesBegin "$W/empty" P; tdirectory.entriesSizes P; rc=$?
+    eq "an empty DIR: rc 0, RESULT 0" "0:0" "$rc:$RESULT"
+    out="$(bash -c "set -eu; source '$SCRIPT_DIR/../tdirectory.sh'; shopt -s nocasematch; IFS=1
+        tdirectory.entriesBegin '$Z' P; tdirectory.entriesKinds P; tdirectory.entriesSizes P; echo \"\$RESULT\"" 2>&1)"
+    eq "set -eu, nocasematch, a caller's IFS" "$(( nf + 1 ))" "$out"
+    # (the refusals: no gawk beside find, a gawk that fails, no temporary file)
+    mkdir -p "$W/zb"; e=''
+    for x in find cygpath rm mktemp; do printf '#!/bin/sh\nexec %q "$@"\n' "$(type -P "$x")" > "$W/zb/$x"; chmod +x "$W/zb/$x"; done
+    tdirectory.entriesBegin "$Z" P; tdirectory.entriesKinds P; a="$(dump P)"
+    PATH="$W/zb:$PATH"
+    tdirectory.entriesSizes P; e+="$?:$RESULT "
+    printf '#!/bin/sh\nprintf "5 5/a/"\nexit 1\n' > "$W/zb/gawk"; chmod +x "$W/zb/gawk"
+    tdirectory.entriesSizes P; e+="$?:$RESULT "
+    printf '#!/bin/sh\nexit 1\n' > "$W/zb/mktemp"
+    tdirectory.entriesSizes P; e+="$?:$RESULT"
+    PATH=${PATH#*:}
+    eq "no gawk, a gawk that fails, no temporary file: rc 1, RESULT '', nothing changed, nothing left" "1: 1: 1::$a:" "$e:$(dump P):$(ls -A "$W/tmp")"
+    if [[ -n $sv ]]; then TMPDIR=$sv; else unset TMPDIR; fi
+else
+    tdirectory.entriesBegin "$Z" P; tdirectory.entriesKinds P; a="$(dump P)"
+    tdirectory.entriesSizes P >"$W/out" 2>&1; rc=$?
+    eq "another system: rc 1, RESULT '', silent, nothing changed" "1:::$a" "$rc:$RESULT:$(<"$W/out"):$(dump P)"
+fi
+e=''
+RESULT=x; tdirectory.entriesSizes nb; e+="$?:$RESULT "
+RESULT=x; tdirectory.entriesSizes '1bad'; e+="$?:$RESULT"
+eq "entriesSizes: no entriesBegin: rc 1; a bad PREFIX: rc 2; RESULT ''" "1: 2:" "$e"
 
 # ---- names stat does not answer for ---------------------------------------------
 V="$W/v"; mkdir "$V"

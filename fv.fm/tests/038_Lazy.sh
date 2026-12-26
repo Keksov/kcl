@@ -11,6 +11,10 @@
 #     and orders are those of a full read; Esc in it: nothing changed;
 #   * Ctrl+R keeps the marks and their totals; Ctrl+U; an entry without a stat
 #     answer stays, without a size;
+#   * where the folder tells the sizes itself (fv.fm._quick; the cases above are
+#     without it): a sort, a group, a read with marks or sorted by size stat no
+#     file, the orders and totals are those of a full read; what it does not
+#     tell is stat-ed; the modes come later and change no size;
 #   * the slices: 64 first, more when they are quick; `Reading K of N, Esc
 #     stops` in the panel, at the start on the first row, gone afterwards.
 # Where find has no -printf no listing is quick: those cases are left out.
@@ -32,6 +36,25 @@ fm_keys "$TMP/none.keys"
 
 eval "t_ge_$(declare -f fv.drivers.getEvent)"
 eval "t_es_$(declare -f tdirectory.entriesStat)"
+eval "t_sz_$(declare -f tdirectory.entriesSizes)"
+# (the folder's own sizes: FSZ '' none, real = the unit's, else a stand-in for
+# every system, which leaves out the first FSZ files)
+FSZ=''
+tdirectory.entriesSizes() {
+    if [[ -z $FSZ ]]; then return 1; fi
+    if [[ $FSZ == real ]]; then t_sz_tdirectory.entriesSizes "$@"; return; fi
+    local -n t_nm=${1}_name t_kd=${1}_kind t_zz=${1}_size t_tt=${1}_mtime t_dd=${1}_dir
+    local t_i t_c=0
+    local -a t_name t_kind t_size t_mtime t_mode
+    local t_dir
+    tdirectory.entriesBegin "$t_dd" t; t_es_tdirectory.entriesStat t 0 "$RESULT"
+    for t_i in "${!t_name[@]}"; do
+        if [[ ${t_kd[t_i]} != f ]]; then continue; fi
+        t_c=$(( t_c + 1 ))
+        if (( t_c > FSZ )); then t_zz[t_i]=${t_size[t_i]} t_tt[t_i]=${t_mtime[t_i]}; fi
+    done
+    RESULT=$t_c
+}
 STN=0 STL=''
 tdirectory.entriesStat() { STL+=" $1:$2:$3"; t_es_tdirectory.entriesStat "$@" || return; STN=$(( STN + RESULT )); }
 fv.drivers.getEvent() {
@@ -169,6 +192,55 @@ if [[ -x $FIX/f03 ]]; then
     ok "Enter on an executable file whose mode was not read yet runs it" "$e"
     fv.fm._exec() { t_ex_fv.fm._exec "$@"; }
 fi
+fi
+
+if (( QUICK )); then
+kt_test_section "038: sizes from the folder itself"
+RC=0 ERR=''
+__FV_FM_LAZ=0; fv.fm._load 0 "$FIX"; fv.fm._markAll 0 1; tot; a=$REPLY
+for q in size mtime; do fv.fm._set 0 sort "$q"; a+=" ${__FMFV_0_dn[*]}"; done
+fv.fm._set 0 sort name; fv.fm._markAll 0 0
+__FV_FM_LAZ=1
+for FSZ in 0 3 real; do
+    if [[ $FSZ == real ]] && (( ! __TPATH_IS_WINDOWS )); then continue; fi
+    # (the folders, and the files left out: one stat)
+    w=$(( FSZ == 3 ? 6 : 3 )) e=''
+    fv.fm._load 0 "$FIX"; STN=0 STL=''; fv.fm._markAll 0 1; tot; b=$REPLY
+    if [[ $STL != " fmlz:0:$w" || ${__FV_FM_LZ[0]}${__FV_FM_LZS[0]} != 11 ]]; then e+=" mark: stat [$STL] ${__FV_FM_LZ[0]}${__FV_FM_LZS[0]}"; fi
+    for q in size mtime; do
+        fv.fm._markAll 0 0; fv.fm._load 0 "$FIX"; STL=''; fv.fm._set 0 sort "$q"; v="${__FMFV_0_dn[*]}"; b+=" $v"
+        if [[ $STL != " fmlz:0:$w" ]]; then e+=" $q: stat [$STL]"; fi
+        # (read again in that order: a quick listing too)
+        STL=''; fv.fm._refresh 0
+        if [[ $STL != " fmlz:0:$w" || ${__FV_FM_LZ[0]} != 1 || "${__FMFV_0_dn[*]}" != "$v" ]]; then e+=" $q again [$STL]"; fi
+        __FV_FM_SORT[0]=name
+    done
+    if [[ $a != "$b" ]]; then e+=" [$a] [$b]"; fi
+    ok "($FSZ) all marked, sorted by size, by time: as after a full read, no file stat-ed that the folder told" "$e"
+done
+FSZ=0; fv.fm._load 0 "$FIX"
+fv.fm._mark 0 1 f10 f11; tot; a=$REPLY; fv.fm._refresh 0; tot; e=''
+if [[ $a != 2/* || $REPLY != "$a" || ${__FV_FM_LZ[0]}${__FV_FM_LZS[0]} != 11 ]]; then e="[$a] [$REPLY] ${__FV_FM_LZ[0]}${__FV_FM_LZS[0]}"; fi
+ok "read again with marks: a quick listing, the same totals" "$e"
+# (f10 grows after its size was taken: its mode is read later, the totals hold)
+for i in "${!__FMFV_0_name[@]}"; do if [[ ${__FMFV_0_name[i]} == f10 ]]; then break; fi; done
+v=${__FMFV_0_size[i]} w=$(<"$FIX/f10"); printf '%500s' '' >> "$FIX/f10"
+e="${__FMFV_0_mode[i]}"; fv.fm._det 0 "$i"; e+=" ${__FMFV_0_mode[i]:+m} ${__FMFV_0_size[i]}"
+fv.fm._mark 0 0 f10 f11; tot; e+=" $REPLY"
+if [[ $e == "? m $v 0/0" ]]; then e=''; fi
+printf %s "$w" > "$FIX/f10"
+ok "a mode read later leaves the size: nothing marked is 0 bytes" "$e"
+FSZ=70; fv.fm._load 0 "$FIX"; STL=''; fv.fm._set 0 sort size; e=''
+if [[ $STL != ' fmlz:0:64'* || ${__FV_FM_LZ[0]} != 0 ]]; then e+=" need [$STL] ${__FV_FM_LZ[0]}"; fi
+STL=''; fv.fm._load 0 "$FIX"
+if [[ $STL != ' __FMFV_0:0:64'* || ${__FV_FM_LZ[0]} != 0 ]]; then e+=" read [$STL] ${__FV_FM_LZ[0]}"; fi
+if [[ $(model) != "$(__FV_FM_LAZ=0; fv.fm._load 0 "$FIX"; model)" ]]; then e+=' model'; fi
+__FV_FM_SORT[0]=name
+ok "more than 64 files not told: all by stat, in slices" "$e"
+FSZ=0; fv.fm._load 0 "$FIX"; fv.fm._need 0; fv.fm._load 1 "$FIX/m"; e="${__FV_FM_LZS[*]}"; fv.fm._swap; e+=" ${__FV_FM_LZS[*]}"
+if [[ $e == '1 0 0 1' ]]; then e=''; fi
+ok "Ctrl+U takes the state along" "$e"
+FSZ=''
 fi
 
 kt_test_section "038: slices, and the count"

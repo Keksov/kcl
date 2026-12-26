@@ -180,8 +180,9 @@ in a name appears as `?`.
 * On Windows a folder of 64 entries or more is shown at once, with names and kinds only. Sizes,
   dates and the `*` of executable files follow a moment later for the rows on the screen and the
   page below. A sort by size or time and a group mark (`+`, `*`) need the sizes of all files: they
-  are read then, with the count shown; Esc gives up and changes nothing. (The first look at a file
-  after a start of Windows takes 2 to 7 ms, a minute for 10 000 files.)
+  come from the folder itself then, all at once (10 000 files: about 2 seconds). Only where that does
+  not work each file is looked at, with the count shown; Esc gives up and changes nothing. (The first
+  look at a file nobody has opened lately takes 2 to 85 ms, minutes for 10 000 files.)
 * The drive list (Git-bash, MSYS2, Cygwin): one row per drive (`C:`, `D:`), OK loads the drive's
   root into that panel (the active side does not change); Esc or Cancel do nothing; a drive with no
   media is a message box.

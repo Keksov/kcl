@@ -12,7 +12,8 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 * **kfm** shows a folder of 64 entries or more from its names and kinds and reads
   sizes and dates for the rows on the screen; what needs all of them (a sort by
-  size or time, a group mark) reads them then. A long read shows
+  size or time, a group mark) takes them from the folder itself, about 2 seconds for
+  10 000 files (new in **tdirectory**: `entriesSizes`). A long read shows
   `Reading 1200 of 9906, Esc stops`. A folder of 9 906 files: 3.2 s before, 0.2 s
   now; one not looked at since the start of Windows took up to a minute.
 * **tdirectory**: `entriesKinds`, the kinds of a listing without a look at any
