@@ -173,7 +173,7 @@ compgen -A function | LC_ALL=C sort > '$TMP/f1'
 printf '%s|%s|%s|%s|%s|%s|%s|' \"\${GLOBSORT-unset}\" \"\$__FV_FM_APP\" \"\$__FV_FM_CMD\" \"\${#__FV_FM_W[@]}\" \"\${#__FV_FM_P[@]}\" \"\${#__FV_FM_H[@]}\" \"\${#__FV_FM_S[@]}\"
 for v in \"\${!__FV_VW_LIVE[@]}\"; do [[ \$v == *__fvfm* ]] && printf '%s ' \"\$v\"; done
 " 2>&1)"
-newv="$(comm -13 "$TMP/v0" "$TMP/v1" | grep -vE '^(__FV_FM_[A-Z]+|__FMFV_(drv|err|keys)|__FMFV_[01]_(name|kind|size|mtime|mode|dir|ord|dn|mk|marks|fsz|fdt|fnm|ld|kc)|T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmHist|FmProgress|FmErrors|FmConflict)_[A-Za-z_]+|GLOBSORT|BASH_REMATCH|RESULT|REPLY|KK_UNIT_DIR|__FV_(VW|VS|VI|DR|KB|KL|MS|UN|UC|HL|DG|AP|MN)_[A-Za-z0-9_]+|FV_[A-Z0-9_]+|__KK_SITE_[A-Z0-9]+|__TD_[A-Z_]+|__kk_ft|__kk_[a-z_]+)$' | tr '\n' ' ')"
+newv="$(comm -13 "$TMP/v0" "$TMP/v1" | grep -vE '^(__FV_FM_[A-Z]+|__FMFV_(drv|err|keys)|__FMFV_[01]_(name|kind|size|mtime|mode|dir|ord|dn|mk|marks|fsz|fdt|fnm|dsz|ld|kc)|T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmHist|FmProgress|FmErrors|FmConflict)_[A-Za-z_]+|GLOBSORT|BASH_REMATCH|RESULT|REPLY|KK_UNIT_DIR|__FV_(VW|VS|VI|DR|KB|KL|MS|UN|UC|HL|DG|AP|MN)_[A-Za-z0-9_]+|FV_[A-Z0-9_]+|__KK_SITE_[A-Z0-9]+|__TD_[A-Z_]+|__kk_ft|__kk_[a-z_]+)$' | tr '\n' ' ')"
 newf="$(comm -13 "$TMP/f0" "$TMP/f1" | grep -vE '^(fv\.fm\..*|T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmHist|FmProgress|FmErrors|FmConflict)\..*|__kk[cm]\.T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmHist|FmProgress|FmErrors|FmConflict).*)$' | tr '\n' ' ')"
 if [[ $out == '|||0|0|0|0|' && -z $newv && -z $newf ]]; then kt_test_pass ok; else kt_test_fail "stray vars: [$newv] functions: [$newf] output: [$out]"; fi
 
@@ -213,13 +213,15 @@ $MAIN
 printf done" 2>&1)"
 if [[ $out == done ]]; then kt_test_pass ok; else kt_test_fail "out='$out'"; fi
 
-kt_test_start "the static scan: no forking construct (but the one line of fv.fm._sortz, §5.3, the one of fv.fm._mkd: F7's mkdir, and the job runner's: one in fv.fm._jstart, one in fv.fm._jwdon, one in fv.fm._jfrz, the empty subshell of fv.fm._jreap, fv.fm._jfg's find --version; the one subshell of fv.fm._jtool, the rm probe's tool runner, stage 17, and the one of fv.fm._cfgSave, the settings folder's mkdir, stage 21), no stty and no trap on a code line of fv.fm.sh (but two in the watchdog process fv.fm._jdog, and the USR1 of a job: set and, without a watchdog, off again in fv.fm._jwdon, off in fv.fm._jwdoff; PIPE for one write in fv.fm._jtell); FV_VIDEO_CTRLC=key set once, in fv.fm._main (FM-D14)"
-bad='' n=0 fn='' cc='' nz=0 nm=0
+kt_test_start "the static scan: no forking construct (but the one line of fv.fm._sortz, §5.3, the one of fv.fm._mkd: F7's mkdir, and the job runner's: one in fv.fm._jstart, one in fv.fm._jwdon, one in fv.fm._jfrz, the empty subshell of fv.fm._jreap, fv.fm._jfg's find --version; the one subshell of fv.fm._jtool, the rm probe's tool runner, stage 17, and the one of fv.fm._cfgSave, the settings folder's mkdir, stage 21; the texts of the count's sh and awk, from SZM's line to SZ's, are no bash of kfm's), no stty and no trap on a code line of fv.fm.sh (but two in the watchdog process fv.fm._jdog, and the USR1 of a job: set and, without a watchdog, off again in fv.fm._jwdon, off in fv.fm._jwdoff; PIPE for one write in fv.fm._jtell); FV_VIDEO_CTRLC=key set once, in fv.fm._main (FM-D14)"
+bad='' n=0 fn='' cc='' nz=0 nm=0 tx=0 nt=0
 declare -A jt=([fv.fm._jdog]=0 [fv.fm._jwdon]=0 [fv.fm._jwdoff]=0 [fv.fm._jtell]=0) jf=([fv.fm._jstart]=0 [fv.fm._jwdon]=0 [fv.fm._jfrz]=0 [fv.fm._jtool]=0 [fv.fm._jreap]=0 [fv.fm._cfgSave]=0 [fv.fm._jfg]=0)
 while IFS= read -r l || [[ -n $l ]]; do
     n=$(( n + 1 ))
     if [[ $l =~ ^([A-Za-z_][A-Za-z0-9_.]*)\(\)\ \{ ]]; then fn=${BASH_REMATCH[1]}; fi
     [[ $l =~ ^[[:space:]]*(#|$) ]] && continue
+    if [[ $l == 'declare -g __FV_FM_SZM='* ]]; then tx=1; elif [[ $l == 'declare -ga __FV_FM_SZ='* ]]; then tx=0; fi
+    if (( tx )); then nt=$(( nt + 1 )); continue; fi
     if fvw_forks "$l"; then
         if [ "$fn" = fv.fm._sortz ]; then nz=$(( nz + 1 )); elif [ "$fn" = fv.fm._mkd ]; then nm=$(( nm + 1 )); elif [[ -n ${jf[$fn]+x} ]]; then jf[$fn]=$(( jf[$fn] + 1 )); else bad+=" $n(${fn:-file}):[$l]"; fi
     fi
@@ -229,7 +231,7 @@ while IFS= read -r l || [[ -n $l ]]; do
 done < "$UNIT"
 want="fv.fm._main:[[ \${FV_VIDEO_CTRLC[@]@a} == *r* ]] || local FV_VIDEO_CTRLC=key|"
 jw="${jf[fv.fm._cfgSave]} ${jf[fv.fm._jstart]} ${jf[fv.fm._jwdon]} ${jf[fv.fm._jfrz]} ${jf[fv.fm._jtool]} ${jf[fv.fm._jreap]} ${jf[fv.fm._jfg]} trap ${jt[fv.fm._jdog]} ${jt[fv.fm._jwdon]} ${jt[fv.fm._jwdoff]} ${jt[fv.fm._jtell]}"
-if [[ -z $bad && $cc == "$want" && $nz == 1 && $nm == 1 && $jw == '1 1 1 1 1 1 1 trap 2 2 1 2' ]] && (( n > 200 )); then kt_test_pass "$n lines clean"; else kt_test_fail "${bad:-only $n lines} ctrlc [$cc] sortz forks $nz mkdir forks $nm job [$jw]"; fi
+if [[ -z $bad && $cc == "$want" && $nz == 1 && $nm == 1 && $jw == '1 1 1 1 1 1 1 trap 2 2 1 2' ]] && (( n > 200 && nt > 20 && nt < 60 )); then kt_test_pass "$n lines clean"; else kt_test_fail "${bad:-only $n lines} ctrlc [$cc] sortz forks $nz mkdir forks $nm job [$jw]"; fi
 
 # (bash 5.3 of Git-bash and MSYS2 drops a CR from the words of a compound assignment
 # that is an argument of local / declare: a file's name would become another's)

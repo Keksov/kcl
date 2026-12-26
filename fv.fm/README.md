@@ -19,6 +19,7 @@ Manual:
 * [Menu: F9](#menu-f9)
 * [Moving around](#moving-around)
 * [Selection](#selection)
+* [Statistics: Ctrl+L](#statistics-ctrll)
 * [Quick search](#quick-search)
 * [The command line](#the-command-line)
 * [View and edit: F3, F4, Shift+F4](#view-and-edit-f3-f4-shiftf4)
@@ -42,8 +43,8 @@ delete, copy, move, path checks, the job runner, verify and errors, tests.
 
 * **bash 5.1 or later.** macOS's `/bin/bash` 3.2 is refused with one line; `brew install bash`.
 * **The usual file tools**, GNU, BSD or busybox: `stat` (every folder read), `find`, `sort` (large
-  folders), `cp`, `mv`, `rm`, `rmdir`, `mkdir`, `ln`, `env`, `stty`; `ps` on macOS and FreeBSD
-  (to cancel a job). `stdbuf` is used when it is there.
+  folders), `cp`, `mv`, `rm`, `rmdir`, `mkdir`, `ln`, `env`, `stty`; `sh`, `awk` and `df` (to count);
+  `ps` on macOS and FreeBSD (to cancel a job). `stdbuf` is used when it is there.
 * **A pager and an editor** for F3 and F4: `$PAGER` or `less`, `$VISUAL`, `$EDITOR` or `vi`.
 * **A terminal.** A terminal on Linux, macOS or FreeBSD, or Windows Terminal, the classic console
   window or mintty (the window of Git-bash, MSYS2 and Cygwin). Some terminals keep a few keys for
@@ -88,8 +89,9 @@ new folder inside `/tmp/try`.
 2. **Move**: the arrows, PgUp, PgDn, Home, End. Enter on a folder goes into it. Backspace, or Enter
    on `..`, goes up. Tab switches to the other panel.
 3. **Another folder**: type `cd /some/folder` and press Enter. The active panel goes there.
-4. **Mark**: Ins marks the file under the highlight and goes one row down. The line under the list
-   shows how many bytes and files are marked.
+4. **Mark**: Ins marks the file under the highlight and goes one row down; Space marks it and stays,
+   and shows the size of a folder. Marked names are red. The line under the list shows how many
+   bytes and files are marked. Ctrl+L counts everything in the marked files and folders.
 5. **Copy**: F5. The box suggests the other panel's folder. Press Enter. Without marks F5 copies the
    highlighted file.
 6. **Delete**: F8. kfm asks first and `No` is the default. Press `y` to delete.
@@ -112,9 +114,10 @@ F1 lists every key. F9 opens the menu. A key your terminal swallows has a menu i
 | Ctrl+U | swap the panels: folders, listings, settings, marks and highlight; the active side stays |
 | Alt+. | show / hide the dot names of the active panel |
 | Alt+F1 / Alt+F2 | the drive list of the left / right panel (Git-bash, MSYS2, Cygwin) |
-| Ins, a right click, `+` `-` `*` | marking: [Selection](#selection) |
+| Ins, Space, a right click, `+` `-` `*` | marking: [Selection](#selection) |
+| Ctrl+L | how many files, folders and bytes: [Statistics](#statistics-ctrll) |
 | Ctrl+S, Alt+character | [quick search](#quick-search) |
-| typing, Space, Ctrl+X p / t, Alt+Enter, Alt+P / N / H, Shift+Ins | [the command line](#the-command-line) |
+| typing, Ctrl+X p / t, Alt+Enter, Alt+P / N / H, Shift+Ins | [the command line](#the-command-line) |
 | a click | the row under it is highlighted; a click on the other panel makes it active too |
 | a double click | Enter on the row under it (nothing below the last row) |
 | the wheel | scrolls the page, not the highlight |
@@ -147,7 +150,7 @@ a question or a progress box is open there is no menu.
 | Menu | Items |
 |---|---|
 | Left, Right (that panel, whichever is active) | Full list, Brief list; Name, Extension, Size, Time order; Reverse order, Folders first, Show dot files (`* ` marks what is on); Read again; Drive... (Git-bash, MSYS2, Cygwin) |
-| File | View, Edit, New file, Copy, Rename or move, Rename, New folder, Delete; Select group, Unselect group, Invert selection (these work with text on the command line too); Quit |
+| File | View, Edit, New file, Copy, Rename or move, Rename, New folder, Delete; Select group, Unselect group, Invert selection, Statistics (these work with text on the command line too); Quit |
 | Command | Swap panels, Quick search, Main screen, Command history; Insert name, Insert marked names, Insert other panel's name, Insert its marked names |
 | Help | Keys, About |
 
@@ -186,7 +189,7 @@ is hidden or gone loses its mark. `..` is never marked.
 | Key | Does |
 |---|---|
 | Ins | mark / unmark the focused row, then the focus goes down one row (MC). On `..` it only moves down; on the last row it stays |
-| Space | not a mark key: always a blank typed into the command line, also on an empty line; Ins and a right click mark |
+| Space | mark / unmark the focused row, the focus stays (Total Commander). A folder that gets the mark is counted: the size of all files in it takes the place of `<DIR>`. On `..` nothing. With text on the command line it is a blank typed into it |
 | right click | mark / unmark the row under the mouse, the focus goes to the row below it (the last row: stays). On `..` it only moves the focus; below the last row it does nothing. On the other panel it makes that panel current first, as a left click does |
 | `+` | "Select group": an input box (default mask `*`); the files that match are marked |
 | `-` | "Unselect group": the same box; the files that match are unmarked |
@@ -212,13 +215,33 @@ Several masks in one box (`a*,b*`) are not supported: `,` and `;` are
 characters.
 
 **Totals**: when anything is marked, the divider line under the rows shows
-MC's ` 123,456 bytes in 3 files ` in the marked colour, from its second
-cell (` 1 byte in 1 file `, ` 0 bytes in 2 files `). A marked folder (or a link
-to one) is an entry and adds no bytes; a link to anything else adds its own
+MC's ` 123,456 bytes in 3 files ` in the titles' colour, from its second
+cell (` 1 byte in 1 file `, ` 0 bytes in 2 files `). A marked folder is an entry and
+adds the bytes Space has counted in it, none when it was not counted (marked by Ins, a right click or
+a mask); a link to a folder adds none; a link to anything else adds its own
 size; a size that is not a number adds none and one of 16 digits or more counts
 as 10^15 (so the sum cannot overflow). A line too narrow for it shows
 ` 3 files `, a narrower one nothing. An incomplete read (` incomplete `) keeps
 its label instead. The mini status below still shows the focused entry.
+
+**A folder's size** is what Space found at that moment: it stays when the mark is taken off and is
+gone after every read of the panel's folder (Ctrl+R, a copy, another folder). A `>` before it: a part
+of the folder could not be read, so there is more. A count that takes longer than half a second shows
+a box; Esc stops it, and the folder is marked without a size.
+
+## Statistics: Ctrl+L
+
+Ctrl+L (F9, File, Statistics) counts the marked entries, or the highlighted one when nothing is
+marked; on `..` the whole folder of the panel. It works with text on the command line too. The box
+shows:
+
+* `Files` and `Folders`, at every depth (a marked folder is one of them; the panel's own folder is
+  not); `Others`: links, devices, pipes, when there are any;
+* `Size`, the bytes of all the files; `On disk`, the space they and the folders take;
+* `Free`, the free space of the disk and its size.
+
+Links are not followed. A file with several names (hard links) counts once for each name. What cannot
+be read is left out, and the box says so. Esc stops a long count.
 
 ## Quick search
 
@@ -255,7 +278,7 @@ the keys (E = the line holds text):
 
 | Key | Does |
 |---|---|
-| a typed character (ASCII, UTF-8), Space | goes into the line — but `+` `-` `*` while the line is empty stay the panel's (the masks). A typed byte that is not UTF-8: refused (a message box) |
+| a typed character (ASCII, UTF-8) | goes into the line — but `+` `-` `*` and Space while the line is empty stay the panel's (the masks, the mark). A typed byte that is not UTF-8: refused (a message box) |
 | ← → Home End Backspace Del Ctrl+← Ctrl+→ Ctrl+Y | edit the line while E; else the panel's (Backspace on an empty line: up one folder) |
 | ↑ ↓ PgUp PgDn Ins, Tab, the F keys | always the panel's / kfm's |
 | Shift+Ins, a bracketed paste | into the line at the cursor: a TAB becomes a blank, other control characters are dropped; a paste with a line break (CR, LF) or a byte that is not UTF-8 (or a character the line would show as `?`) is refused whole, with a message box |
@@ -641,11 +664,21 @@ Each panel has the marks in two forms that always agree: the truth, `_marks`, ke
 view and the painter read). Every change goes through `fv.fm._markAt` / `_markAll` (the unit's
 functions; `TFilePanel`'s `SelectItem` is one of their callers), which also keep a running count
 and byte total per panel (`__FV_FM_MCN`, `__FV_FM_MSZ`), so the divider line costs nothing per
-key; only a read, a sort or a hide (`fv.fm._view`) recount, once.
+key; only a read, a sort or a hide (`fv.fm._view`) recount, once. A folder's counted size is in `_dsz`
+(`fv.fm._dset`), next to the read's `_size`.
 
 Cost: Ins, Space and a right click repaint the rows that change (`TListViewer`'s rule 4: the
 marked row and the new focus row in one call when they are neighbours) and write the two-row mini
-status once; a mask or `*` repaints the panel once. None of them forks.
+status once; a mask or `*` repaints the panel once. None of them forks, but Space on a folder.
+
+### Counting
+
+Space on a folder and Ctrl+L run `fv.fm._count`: a job of the [runner](#the-job-runner) with its own
+kind of batch (`JQ` 4). `sh` runs `find -P` over the paths; its `-printf`, or `stat` where there is
+none, prints a kind, a size and the blocks of each entry, and `awk` adds them up, with a line every
+500 entries for the box. Nothing is written to a disk and no name is in the output, so no name can
+break it. `fv.fm._jquiet` polls the job for the first half second (`__FV_FM_SZL`) without a box; a
+key typed meanwhile waits for the panel, and an Esc brings the box, which cancels.
 
 ### Case folding and the quick search
 
@@ -769,10 +802,11 @@ run.sh           1234 2020-01-02 03:04     the mini status
   to nothing (its target does not exist: one `-e` per link at the read),
   `@` other link, `*` executable file (any x bit), `|` other (FIFO, socket,
   device), blank for a plain file.
-* Size (X5): `UP--DIR` for `..`, `<DIR>` for a folder or a link to one,
+* Size (X5): `UP--DIR` for `..`, `<DIR>` for a folder (its counted size after
+  Space) or a link to one,
   bytes up to 9 999 999, then K, M, G, T, P with one decimal, cut, not
   rounded (10 000 000 is `9765.6K`). The mini status uses MC's brief words:
-  `UP--DIR`, `SUB-DIR` (a folder or a link to one), `SYMLINK` (another
+  `UP--DIR`, `SUB-DIR` (a folder without a size or a link to one), `SYMLINK` (another
   link), else the size.
 * Date (X4): `YYYY-MM-DD HH:MM` in local time (`TZ`), by bash's
   `printf %(…)T` (an mtime of -1 or -2, which that printf reads as "now" /
@@ -792,12 +826,13 @@ run.sh           1234 2020-01-02 03:04     the mini status
   read empties the caches. A long folder title is cut by cells from the
   left (`…` and the path's end).
 * Colours (X8, MC's default skin) come from the fv palette, not from escape
-  codes: the panel palette maps to the application palette's entries 16–23,
-  which kfm sets at start (`fv.fm._colors`; FV's cyan window, which kfm does
-  not use). File and link lightgray, a link to nothing bright red, folder
-  bright white, executable bright green, marked and the column titles
-  yellow, the focused row black on cyan in the active panel (marked: yellow
-  on cyan). The other panel shows no bar: its focused row keeps its colour
+  codes: the panel palette maps to the application palette's entries 16–23
+  and 15, which kfm sets at start (`fv.fm._colors`; FV's cyan window, which
+  kfm does not use, and the blue one's reserved entry). File and link
+  lightgray, a link to nothing bright magenta, folder bright white,
+  executable bright green, marked bright red, the column titles and the
+  totals yellow, the focused row black on cyan in the active panel (marked:
+  bright white on red). The other panel shows no bar: its focused row keeps its colour
   (MC). Dividers in the file colour, in the focused row the row's.
 * The divider line under the rows has `┴` under each column divider and
   starts with ` incomplete ` when the last read was stopped (Esc), with

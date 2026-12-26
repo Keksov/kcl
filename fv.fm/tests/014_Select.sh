@@ -5,8 +5,8 @@
 # model, the marks' two sides checked against each other (the truth _marks by
 # name, the mirror _mk by row, the running totals MCN / MSZ recomputed from
 # the arrays: fmsel_chk) and the frames so far:
-#   * Ins marks the focused row and moves down, toggles; Space is the command
-#     line's (stage 11, Q9: no mark, no repaint); `..` is never marked (Ins
+#   * Ins marks the focused row and moves down, toggles; Space toggles too and
+#     stays (what it counts: 037); `..` is never marked (Ins
 #     on it just moves down); a folder is marked like a file; on the last row
 #     Ins stays;
 #   * a right click marks the row under the mouse and moves the focus below it
@@ -28,7 +28,7 @@
 #   * `*` inverts the files (folders keep their marks); with the quick search
 #     on, `+` `-` `*` are the search's characters (the search ends first when
 #     it is off);
-#   * the totals on the divider line: ` 1,000 bytes in 1 file ` in the marked
+#   * the totals on the divider line: ` 1,000 bytes in 1 file ` in the titles'
 #     colour (the entry row stays the focused entry), `byte` / `file` for 1,
 #     folders add a file and no bytes, sizes of any width up to the cap, ` 3
 #     files ` where the full text does not fit, nothing where even that does
@@ -52,7 +52,7 @@ fi
 TMP=$FVW_TMP
 ESC=$'\e'
 K_ESC=raw:$'\e[27u' K_BS=raw:$'\x7f' K_END=raw:$'\e[F'
-C_FILE=7/4/0 C_MARK=11/4/1
+C_FILE=7/4/0 C_MARK=9/4/1 C_HEAD=11/4/1
 S=$TMP/s M=$TMP/many
 # the display order of S: .., Bdir, adir, then .hid README a.txt abc b.txt c.log readme.md 'with space'
 # (rows 0-10; sizes 5 6 4 1 10 1000 3 0)
@@ -147,7 +147,7 @@ lrow() { REPLY=${FM_ROW[$1]:1:38}; }
 rrow() { REPLY=${FM_ROW[$1]:41:38}; }
 POST='__FV_FM_FOLD=(0 0)'
 
-kt_test_section "014: Ins (TListViewer's key, SelectItem through the model); Space is the command line's (stage 11, Q9)"
+kt_test_section "014: Ins (TListViewer's key, SelectItem through the model); Space"
 sgo ins
 want "Ins on '..': nothing marked, the focus moves down to Bdir" '' Bdir 0/0
 sgo space
@@ -157,9 +157,11 @@ want "Ins on a folder (Bdir) marks it (a folder is one entry, no bytes) and move
 sgo down down down down ins
 want "Ins on README marks it (6 bytes) and moves down to a.txt" 'README|' a.txt 1/6
 sgo down space
-want "Space on Bdir: the command line's, nothing marked, the focus stays" '' Bdir 0/0
+want "Space on Bdir (an empty folder) marks it, the focus stays" 'Bdir|' Bdir 1/0
+sgo down down down down space down down space
+want "Space on README and abc: 6 + 1 bytes, the focus stays on abc" 'README|abc|' abc 2/7
 sgo down space space
-want "Space twice: still nothing marked" '' Bdir 0/0
+want "Space twice: unmarked again" '' Bdir 0/0
 sgo down ins up ins
 want "Ins, Up, Ins on the same row: unmarked again (the focus ends on adir)" '' adir 0/0
 sgo "$K_END" ins
@@ -167,7 +169,7 @@ want "Ins on the last row marks it (0 bytes in 1 file) and the focus stays" 'wit
 sgo down down down down ins ins ins
 want "three Ins in a row (README, a.txt, abc): 6 + 4 + 1 bytes in 3 files, the focus on b.txt" 'README|a.txt|abc|' b.txt 3/11
 sgo down ins down down down down down down ins up up space
-want "marks on rows apart (Bdir, c.log), then Space two rows above c.log (b.txt): the command line's, b.txt not marked; totals 2 entries, 1000 bytes" 'Bdir|c.log|' b.txt 2/1000
+want "marks on rows apart (Bdir, c.log), then Space two rows above the focus (b.txt): marked too; totals 3 entries, 1010 bytes" 'Bdir|b.txt|c.log|' b.txt 3/1010
 sgo ins ins
 want "Ins on '..' (moves down), then Ins on Bdir: only Bdir is marked" 'Bdir|' adir 1/0
 
@@ -508,8 +510,8 @@ kt_test_start "c.log marked (the focus moved on to readme.md): ' 1,000 bytes in 
 if [[ $a == '─ 1,000 bytes in 1 file ──────────────' && $b == '─────────────┴───────┴────────────────' && $c == 'readme.md '*'3 '* ]]; then kt_test_pass ok
 else kt_test_fail "[$a] [$b] [$c]"; fi
 at 1 19; a=$REPLY; at 2 19; b=$REPLY; at 12 19; c=$REPLY; at 24 19; d=$REPLY; at 25 19; e=$REPLY; at 3 20; f=$REPLY; at 41 19; g=$REPLY
-kt_test_start "colours: the label (cells 1-23) in the marked colour, the ─ before and after it in the file colour, the entry row and the other panel's line in the file colour"
-if [[ $a == "$C_FILE" && $b == "$C_MARK" && $c == "$C_MARK" && $d == "$C_MARK" && $e == "$C_FILE" && $f == "$C_FILE" && $g == "$C_FILE" ]]; then kt_test_pass ok
+kt_test_start "colours: the label (cells 1-23) in the titles' colour, the ─ before and after it in the file colour, the entry row and the other panel's line in the file colour"
+if [[ $a == "$C_FILE" && $b == "$C_HEAD" && $c == "$C_HEAD" && $d == "$C_HEAD" && $e == "$C_FILE" && $f == "$C_FILE" && $g == "$C_FILE" ]]; then kt_test_pass ok
 else kt_test_fail "[$a] [$b] [$c] [$d] [$e] [$f] [$g]"; fi
 sgo down down down down down down down down ins ctrlu
 rrow 19; a=$REPLY; lrow 19; b=$REPLY
@@ -576,7 +578,7 @@ if [[ $FM_RC == 255 && -z $FM_ERR && -z $FM_VT && $a != *files* ]]; then kt_test
 SW=80 SH=24 SZ=()
 POST='__FV_FM_FOLD=(0 0)'
 
-kt_test_section "014: rule 4 (Ins and a right click repaint the rows that change, one status write; Space reaches no panel)"
+kt_test_section "014: rule 4 (Ins and a right click repaint the rows that change, one status write; Space its row only)"
 DIRS=("$M" "$M")
 PLOG=$TMP/paint.log
 eval "fm_pt_$(declare -f fv.fm._paint)"
@@ -622,10 +624,10 @@ plog ins
 kt_test_start "Ins on '..' (nothing marked): rows 0-1 and the entry row only, as a Down"
 if [[ $REPLY == 'p0 0 2 1|b0 1|' ]]; then kt_test_pass ok; else kt_test_fail "[$REPLY]"; fi
 plog down space
-kt_test_start "Space on row 1: the command line's (stage 11, Q9): no row painted, no status write after the Down's"
-if [[ $REPLY == 'p0 0 2 1|b0 1|' ]]; then kt_test_pass ok; else kt_test_fail "[$REPLY]"; fi
+kt_test_start "Space on row 1: that row painted, then the whole status once"
+if [[ $REPLY == 'p0 0 2 1|b0 1|p0 1 2 1|b0 0|' ]]; then kt_test_pass ok; else kt_test_fail "[$REPLY]"; fi
 plog space
-kt_test_start "Space on '..': the command line's: nothing painted"
+kt_test_start "Space on '..': nothing painted"
 if [[ -z $REPLY ]]; then kt_test_pass ok; else kt_test_fail "[$REPLY]"; fi
 rcl 6 5; plog "$REPLY"
 kt_test_start "right click on row 2 (the focus on '..'): row 2 painted marked, then the focus move (rows 0 and 3), then the status once (whole)"

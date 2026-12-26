@@ -5,8 +5,8 @@
 # hook: the line's text and cursor, the active panel, the run status, NCC,
 # the history's count, fm_navlib's dump of the model, the frames so far):
 #   * the routing table, each key on an empty line and on a line with text:
-#     a character goes to the line, Space too (PLAN §8, Q9), but `+` `-` `*`
-#     only while it is empty (the masks); Left Right Home End Backspace Del
+#     a character goes to the line, but `+` `-` `*` and Space only while it has
+#     text (else the masks and the mark, FM-D21); Left Right Home End Backspace Del
 #     edit the text, on an empty line they are the panel's (Backspace: `..`);
 #     Up Down PgUp PgDn Ins are always the panel's; Enter with text runs it,
 #     on an empty line (or blanks only, emptied) it is the panel's Enter;
@@ -138,7 +138,7 @@ DIRS=("$S" "$S2")
 RUNENV=()
 
 kt_test_section "016: the routing, an empty line"
-KEYS=(f12 down f12 "$EN" f12 "$HM" f12 pgdn f12 up f12 space f12 ctrlc ins f12 'raw:*' f12 raw:- enter f12 raw:+ enter f12
+KEYS=(f12 down f12 "$EN" f12 "$HM" f12 pgdn f12 up f12 space f12 space ctrlc ins f12 'raw:*' f12 raw:- enter f12 raw:+ enter f12
     "$LEFT" f12 "$RIGHT" f12 "$DEL" f12 ctrl:X raw:p f12 ctrlc f12 "$BS" f12 enter f12)
 run "${KEYS[@]}"
 step "the start: an empty line, the left panel active, the focus on '..'" 1 t= p=0 a=0 f0=0 d0="$S" ncc=0
@@ -147,7 +147,7 @@ step "End: the panel's (the last row)" 3 t= f0=9
 step "Home: the panel's (the first row)" 4 t= f0=0
 step "PgDn: the panel's" 5 t= f0=9
 step "Up: the panel's" 6 t= f0=8 n0=d.txt
-step "Space: the line's (a blank typed; no mark, the focus stays)" 7 t=' ' p=1 f0=8 ma0=
+step "Space: the panel's (marks, the focus stays)" 7 t= p=0 f0=8 ma0=d.txt
 step "Ctrl+C, Ins: the panel's (marks, moves down)" 8 t= f0=9 ma0=d.txt ncc=1
 step "'*': the panel's (the files inverted)" 9 t= mc0=4
 step "'-' + Enter: the panel's mask box (all unmarked)" 10 t= mc0=0
@@ -164,7 +164,7 @@ if [[ $FM_RC == 0 && -z $FM_ERR ]]; then kt_test_pass ok; else kt_test_fail "rc 
 
 kt_test_section "016: the routing, a line with text"
 KEYS=(raw:ab f12 "$LEFT" f12 raw:X f12 "$HM" f12 "$EN" f12); typ '+-* '; KEYS+=(f12 "$BS" f12 "$HM" "$DEL" f12 down f12 pgdn f12 up f12 ins f12
-    ctrlc f12 space f12 "$BS" raw:a space "$HM" "$DEL" f12 "$PGUP" enter f12 "$RIGHT" raw:q "$EN" ctrl:Y f12)
+    ctrlc f12 space f12 raw:a space "$HM" "$DEL" f12 "$PGUP" enter f12 "$RIGHT" raw:q "$EN" ctrl:Y f12)
 run "${KEYS[@]}"
 step "typed: the line's, the panel unmoved" 1 t=ab p=2 f0=0
 step "Left: the line's" 2 t=ab p=1
@@ -179,8 +179,8 @@ step "PgDn: the panel's" 10 t='Xb+-*' f0=9
 step "Up: the panel's" 11 t='Xb+-*' f0=8
 step "Ins: the panel's (marks, moves down)" 12 t='Xb+-*' ma0=d.txt f0=9
 step "Ctrl+C: the line emptied (NCC 1), the focus and the marks kept" 13 t= ncc=1 f0=9 ma0=d.txt
-step "Space on the emptied line: the line's too (no mark)" 14 t=' ' p=1 mc0=1
-step "Backspace, 'a', Space, Home, Del: the line's" 15 t=' ' p=0
+step "Space on the emptied line: the panel's (a second mark)" 14 t= p=0 mc0=2
+step "'a', Space, Home, Del: the line's" 15 t=' ' p=0
 step "Enter on blanks only: the line emptied, then the panel's Enter (on '..': up)" 16 t= d0="$TMP"
 step "Ctrl+Y: the line's (the text deleted)" 17 t= p=0
 kt_test_start "the run: rc 0, nothing on stderr"

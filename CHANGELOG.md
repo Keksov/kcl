@@ -14,6 +14,8 @@ New unit `fv.fm` and the command `bin/kfm`, after Midnight Commander. The
 manual: [fv.fm/README.md](fv.fm/README.md).
 
 * Two panels with sort orders, hidden files, quick search, marks and the mouse.
+* Space marks and shows a folder's size, Ctrl+L counts files, folders and bytes
+  (Total Commander's keys); marked names are red.
 * A command line that runs in the active panel's folder; Ctrl+O shows the
   output; F3 / F4 / Shift+F4 run your pager and editor.
 * F5 copy, F6 move and rename, F7 new folder, F8 delete, with progress,

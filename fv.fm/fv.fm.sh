@@ -185,13 +185,15 @@ kk.lazy --eager --own TFmApp TFmWindow TFilePanel TFmBar TFmPrompt TCmdLine TInp
 #           (fv.fm._markAt). TListViewer's own Ins / Space toggle only the
 #           mirror: TFilePanel.SelectItem (fv.fm._pSel) goes through _markAt
 # MCN[N] / MSZ[N]  the marked entries of panel N and their bytes (a folder
-#           or a link to one adds 1 to MCN, nothing to MSZ), kept by
+#           adds 1 to MCN, to MSZ its counted size, if it has one), kept by
 #           fv.fm._markAt / _markAll (fv.fm._mdelta) and rebuilt by _view; the
 #           divider line's ` 123 bytes in 3 files ` (fv.fm._tot)
 # __FMFV_<N>_fsz/_fdt  size / date strings per entry index (the painter
 #           fills them for the rows it draws: fv.fm._fill), emptied by every
 #           read; _fnm the same for a name that is not printable ASCII:
-#           "W/O/" + its W-cell cut (fv.fm._cut; O 1 when fv.fm._odd)
+#           "W/O/" + its W-cell cut (fv.fm._cut; O 1 when fv.fm._odd);
+#           _dsz a folder's counted bytes (Space: fv.fm._dset; `+` after
+#           them: a part could not be read), emptied by every read too
 # SORT[N]   name | ext | size | mtime | unsorted (name); REV[N] 1 reversed;
 # DF[N]     1 directories first (X2); HID[N] 1 dot names shown (X1);
 # MODE[N]   full | brief (X3: full; "the panel painter");
@@ -232,7 +234,7 @@ __FV_FM_MP+=() __FV_FM_MS+=() __FV_FM_DRV+=() __FMFV_0_kc+=() __FMFV_1_kc+=()
 declare -ga __FV_FM_W __FV_FM_P __FMFV_0_name __FMFV_0_kind __FMFV_0_size __FMFV_0_mtime __FMFV_0_mode \
     __FMFV_1_name __FMFV_1_kind __FMFV_1_size __FMFV_1_mtime __FMFV_1_mode __FMFV_0_ord __FMFV_0_dn __FMFV_0_mk \
     __FMFV_0_fsz __FMFV_0_fdt __FMFV_1_ord __FMFV_1_dn __FMFV_1_mk __FMFV_1_fsz __FMFV_1_fdt __FMFV_0_ld __FMFV_1_ld \
-    __FMFV_0_fnm __FMFV_1_fnm __FMFV_drv __FV_FM_H __FV_FM_S
+    __FMFV_0_fnm __FMFV_1_fnm __FMFV_0_dsz __FMFV_1_dsz __FMFV_drv __FV_FM_H __FV_FM_S
 declare -ga __FV_FM_FOLD=('' '') __FV_FM_SORT=(name name) __FV_FM_REV=(0 0) __FV_FM_DF=(1 1) __FV_FM_HID=(1 1) __FV_FM_INC=(0 0) \
     __FV_FM_UP=('' '') __FV_FM_D=('' '') __FV_FM_FOC=(0 0) __FV_FM_TOP=(0 0) __FV_FM_MODE=(full full) __FV_FM_MCN=(0 0) __FV_FM_MSZ=(0 0)
 # The command line (stage 11, "the command line" below): PRM the prompt view;
@@ -249,7 +251,7 @@ declare -ga __FV_FM_OLD=('' '')
 declare -gA __FMFV_0_marks __FMFV_1_marks __FV_FM_AT
 declare -g __FV_FM_PAD __FV_FM_SO='' __FV_FM_QN='' __FV_FM_QP=''
 printf -v __FV_FM_PAD '%1024s' ''
-__FMFV_0_fnm+=() __FMFV_1_fnm+=() __FMFV_drv+=() __FV_FM_H+=() __FV_FM_S+=() __FV_FM_AT+=()
+__FMFV_0_fnm+=() __FMFV_1_fnm+=() __FMFV_0_dsz+=() __FMFV_1_dsz+=() __FMFV_drv+=() __FV_FM_H+=() __FV_FM_S+=() __FV_FM_AT+=()
 __FV_FM_W+=() __FV_FM_P+=() __FMFV_0_name+=() __FMFV_0_kind+=() __FMFV_0_size+=() __FMFV_0_mtime+=() __FMFV_0_mode+=()
 __FMFV_1_name+=() __FMFV_1_kind+=() __FMFV_1_size+=() __FMFV_1_mtime+=() __FMFV_1_mode+=() __FMFV_0_marks+=() __FMFV_1_marks+=()
 __FMFV_0_ord+=() __FMFV_0_dn+=() __FMFV_0_mk+=() __FMFV_0_fsz+=() __FMFV_0_fdt+=()
@@ -394,7 +396,7 @@ build TFmWindow
 # (_mk), its Painter fv.fm._paint (no Draw override: rule 4 kept);
 # GetPalette the panel colours (fv.fm._pPal); HandleEvent TListViewer's,
 # then the mini status drawn again when the focus moved; SelectItem the mark
-# toggle through the model (fv.fm._pSel: Ins; Space is the command line's)
+# toggle through the model (fv.fm._pSel: Ins; Space is fv.fm._space's)
 class TFilePanel : TListViewer
     public
         var Dir
@@ -679,7 +681,7 @@ fv.fm._cwdw() {
 # rest dropped (a failing entriesStat, DIR gone or no stat, the same from
 # that slice on) — then entriesEnd (vanished entries dropped: no kind `-`
 # left); _ld set for the links to folders; `..` appended unless DIR is a
-# root (UP[N]); _ord, _dn, _mk, _fsz, _fdt, _fnm emptied before the first slice
+# root (UP[N]); _ord, _dn, _mk, _fsz, _fdt, _fnm, _dsz emptied before the first slice
 # (the display is rebuilt by fv.fm._view). Names in byte order: the global
 # GLOBSORT='' of fv.fm.main, LC_ALL=C here unless readonly. RESULT = the
 # entries (`..` not counted). rc 1, nothing changed (arrays, settings,
@@ -692,7 +694,7 @@ fv.fm._read() {
     local __fvm_p=__FMFV_$1 __fvm_f=0 __fvm_n=0 __fvm_s=${__FV_FM_SLICE-} __fvm_i __fvm_x=0 REPLY
     local -n __fvm_nm=${__fvm_p}_name __fvm_kd=${__fvm_p}_kind __fvm_sz=${__fvm_p}_size __fvm_tm=${__fvm_p}_mtime \
         __fvm_md=${__fvm_p}_mode __fvm_fs=${__fvm_p}_fsz __fvm_fd=${__fvm_p}_fdt __fvm_ld=${__fvm_p}_ld \
-        __fvm_or=${__fvm_p}_ord __fvm_dn=${__fvm_p}_dn __fvm_mk=${__fvm_p}_mk __fvm_dr=${__fvm_p}_dir __fvm_fn=${__fvm_p}_fnm
+        __fvm_or=${__fvm_p}_ord __fvm_dn=${__fvm_p}_dn __fvm_mk=${__fvm_p}_mk __fvm_dr=${__fvm_p}_dir __fvm_fn=${__fvm_p}_fnm __fvm_ds=${__fvm_p}_dsz
     if [ "${3-}" = 0 ]; then
         __fvm_nm=() __fvm_kd=() __fvm_sz=() __fvm_tm=() __fvm_md=() __fvm_x=2
     elif ! [[ -d $2 && -r $2 && -x $2 ]] || ! tdirectory.entriesBegin "$2" "$__fvm_p" >/dev/null 2>&1; then
@@ -700,7 +702,7 @@ fv.fm._read() {
     else
         __fvm_n=$RESULT
     fi
-    __fvm_or=() __fvm_dn=() __fvm_mk=() __fvm_fs=() __fvm_fd=() __fvm_ld=() __fvm_fn=()
+    __fvm_or=() __fvm_dn=() __fvm_mk=() __fvm_fs=() __fvm_fd=() __fvm_ld=() __fvm_fn=() __fvm_ds=()
     if [[ -n ${__FV_FM_D[$1]-} ]] && ! [ "${__FV_FM_D[$1]}" = "$2" ]; then __FV_FM_OLD[$1]=${__FV_FM_D[$1]}; fi
     __FV_FM_INC[$1]=$__fvm_x __FV_FM_UP[$1]='' __FV_FM_D[$1]=$2 __FV_FM_FOLD[$1]='' __FV_FM_KK[$1]=''
     if [[ -z $__fvm_s || $__fvm_s == *[!0-9]* || ${#__fvm_s} -gt 9 ]] || (( 10#$__fvm_s < 1 )); then __fvm_s=2000; fi
@@ -1073,15 +1075,15 @@ fv.fm._markAt() {
 
 # fv.fm._mdelta N I SIGN — panel N's running totals (MCN, MSZ) after entry I
 # (an index into the five arrays) was marked (SIGN 1) or unmarked (-1): the
-# count by one; the bytes by its size, but for a folder or a link to one and
-# for a size that is not plain digits (a size of 16 digits or more counts as
+# count by one; the bytes by its size, a folder's by its counted one (_dsz),
+# but not for a size that is not plain digits (a size of 16 digits or more counts as
 # 10^15, so a sum of any number of entries stays far below 2^63). No
 # nameref: it is called from loops that hold their own
 fv.fm._mdelta() {
     local __fvm_mr="__FMFV_${1}_kind[$2]" __fvm_ms="__FMFV_${1}_ld[$2]" __fvm_mz="__FMFV_${1}_size[$2]"
     __FV_FM_MCN[$1]=$(( ${__FV_FM_MCN[$1]:-0} + $3 ))
-    if [ "${!__fvm_mr-}" = d ] || [ "${!__fvm_ms-}" = 1 ]; then return 0; fi
-    __fvm_mz=${!__fvm_mz-}
+    if [ "${!__fvm_mr-}" = d ] || [ "${!__fvm_ms-}" = 1 ]; then __fvm_mz="__FMFV_${1}_dsz[$2]"; fi
+    __fvm_mz=${!__fvm_mz-} __fvm_mz=${__fvm_mz%+}
     if [[ -z $__fvm_mz || $__fvm_mz == *[!0123456789]* ]]; then return 0; fi
     if (( ${#__fvm_mz} > 15 )); then __fvm_mz=1000000000000000; fi
     __FV_FM_MSZ[$1]=$(( ${__FV_FM_MSZ[$1]:-0} + $3 * 10#$__fvm_mz ))
@@ -1251,8 +1253,8 @@ fv.fm._push() {
 # TListViewer's column geometry). T, MC's type mark: `/` folder (and `..`),
 # `~` link to a folder, `!` link to nothing, `@` other link, `*` executable
 # file (an x bit), `|` other (tdirectory's kind o: FIFO, socket, device),
-# blank file. Size: `UP--DIR` for `..`, `<DIR>` for a folder or a link to
-# one, bytes up to 9 999 999, then K M G T P with one decimal (X5); date
+# blank file. Size: `UP--DIR` for `..`, `<DIR>` for a folder (until Space
+# has counted it) or a link to one, bytes up to 9 999 999, then K M G T P with one decimal (X5); date
 # `YYYY-MM-DD HH:MM` by printf %(…)T (X4: local time, TZ's). Both cached per
 # entry (_fsz / _fdt, filled for the rows drawn). Names: printable ASCII cut
 # by characters, any other name by cells (fv.fm._cut, fv.fm._cl: the format
@@ -1560,15 +1562,22 @@ fv.fm._odd() {
 fv.fm._fill() {
     local -n __fvm_zf=__FMFV_${1}_fsz __fvm_zd=__FMFV_${1}_fdt __fvm_zk=__FMFV_${1}_kind __fvm_zs=__FMFV_${1}_size \
         __fvm_zt=__FMFV_${1}_mtime __fvm_zl=__FMFV_${1}_ld
-    local __fvm_v=${__fvm_zs[$2]-} __fvm_m=${__fvm_zt[$2]-} __fvm_u=0 __fvm_b=1024 __fvm_x=KMGTPE
+    local __fvm_v=${__fvm_zs[$2]-} __fvm_m=${__fvm_zt[$2]-} __fvm_u=0 __fvm_b=1024 __fvm_x=KMGTPE __fvm_g='' __fvm_w=1
+    if [ "${__fvm_zk[$2]-}" = d ] || [ "${__fvm_zl[$2]-}" = 1 ]; then
+        # (a folder: its counted size, `>` before one that could not all be read: a cell less for the number)
+        __fvm_v="__FMFV_${1}_dsz[$2]" __fvm_v=${!__fvm_v-} __fvm_g='<DIR>'
+        if [[ $__fvm_v == *+ ]]; then __fvm_v=${__fvm_v%+} __fvm_w=10; fi
+    fi
     if fv.fm._isUp "$1" "$2"; then __fvm_x=UP--DIR
-    elif [ "${__fvm_zk[$2]-}" = d ] || [ "${__fvm_zl[$2]-}" = 1 ]; then __fvm_x='<DIR>'
-    elif [[ -z $__fvm_v || $__fvm_v == *[!0123456789]* || ${#__fvm_v} -gt 18 ]]; then __fvm_x=''
-    elif (( 10#$__fvm_v <= 9999999 )); then __fvm_x=$(( 10#$__fvm_v ))
+    elif [[ -z $__fvm_v || $__fvm_v == *[!0123456789]* || ${#__fvm_v} -gt 18 ]]; then __fvm_x=$__fvm_g
     else
-        __fvm_v=$(( 10#$__fvm_v ))
-        while (( __fvm_v / __fvm_b >= 10000 )); do __fvm_b=$(( __fvm_b * 1024 )) __fvm_u=$(( __fvm_u + 1 )); done
-        __fvm_x=$(( __fvm_v / __fvm_b )).$(( __fvm_v % __fvm_b * 10 / __fvm_b ))${__fvm_x:__fvm_u:1}
+        __fvm_v=$(( 10#$__fvm_v )) __fvm_g=''
+        if (( __fvm_w > 1 )); then __fvm_g='>'; fi
+        if (( __fvm_v < 10000000 / __fvm_w )); then __fvm_x=$__fvm_g$__fvm_v
+        else
+            while (( __fvm_v / __fvm_b >= 10000 / __fvm_w )); do __fvm_b=$(( __fvm_b * 1024 )) __fvm_u=$(( __fvm_u + 1 )); done
+            __fvm_x=$__fvm_g$(( __fvm_v / __fvm_b )).$(( __fvm_v % __fvm_b * 10 / __fvm_b ))${__fvm_x:__fvm_u:1}
+        fi
     fi
     __fvm_zf[$2]=$__fvm_x __fvm_x=''
     if [[ -n ${__fvm_m#-} && ${__fvm_m#-} != *[!0123456789]* && ${#__fvm_m} -le 15 ]]; then
@@ -1593,17 +1602,18 @@ fv.fm._ctr() {
 fv.fm._line() { printf -v REPLY '%*s' "$1" ''; REPLY=${REPLY// /─}; }
 
 # TFmBar.Draw — Part h: the column titles (`Name`, `Size`, `Modify time`
-# centred, colour 5; the dividers 1), one writeLine. Part s: the divider line
-# (`┴` under the dividers; at its start, colour 5, ` incomplete ` for INC[N]
+# centred, colour 9; the dividers 1), one writeLine. Part s: the divider line
+# (`┴` under the dividers; at its start, colour 9, ` incomplete ` for INC[N]
 # 1, ` cannot read ` for 2, when the first name column has room) and the
 # focused entry: its name (%q-escaped when fv.fm._odd; the cut _fnm holds
-# when it fits), MC's brief size (UP--DIR, SUB-DIR for a folder or a link to
-# one, SYMLINK for another link, else the size column's) and the date; one
+# when it fits), MC's brief size (UP--DIR, SUB-DIR for a folder without a
+# counted size or a link to one, SYMLINK for another link, else the size
+# column's) and the date; one
 # writeLines of the two rows, the entry row alone while SO is 1. REPLY kept
 fv.fm._barDraw() {
     if ! [ "${FV_DRAW_VIEW-}" = "$1" ]; then return 0; fi
     local -n __fvm_b=${1}_data
-    local __fvm_n=${__fvm_b[Num]:-0} __fvm_w=${__fvm_b[SizeX]:-0} __fvm_rp=${REPLY-} __fvm_c=${FV_DRAW_PAL:0:1} __fvm_hc=${FV_DRAW_PAL:4:1}
+    local __fvm_n=${__fvm_b[Num]:-0} __fvm_w=${__fvm_b[SizeX]:-0} __fvm_rp=${REPLY-} __fvm_c=${FV_DRAW_PAL:0:1} __fvm_hc=${FV_DRAW_PAL:8:1}
     local __fvm_h=${__fvm_b[Part]-} __fvm_nc __fvm_cw __fvm_sw __fvm_dw __fvm_j __fvm_x __fvm_k __fvm_t='' __fvm_a='' __fvm_v __fvm_e __fvm_s __fvm_q __fvm_tt='' __fvm_dv=''
     local -a __fmr_t=() __fmr_a=()
     __fvm_c=${__fvm_c:-$__FV_VW_ERRSYM} __fvm_hc=${__fvm_hc:-$__FV_VW_ERRSYM}
@@ -1649,7 +1659,7 @@ fv.fm._barDraw() {
         if (( __fvm_dw )); then fv.fm._line "$__fvm_dw"; __fvm_t+="┴$REPLY" __fvm_a+=${__FV_FM_AT[$__fvm_c]:0:__fvm_dw+1}; fi
         if (( __fvm_x + __fvm_cw - 1 < __fvm_w )); then __fvm_t+='┴' __fvm_a+=$__fvm_c; fi
     done
-    if [[ -n $__fvm_tt ]]; then   # (a cell at a time: the label in the marked colour from cell 1, `┴` on the dividers, `─` else)
+    if [[ -n $__fvm_tt ]]; then   # (a cell at a time: the label in the titles' colour from cell 1, `┴` on the dividers, `─` else)
         __fvm_dv+=' '
         for (( __fvm_j = 0; __fvm_j < __fvm_w; __fvm_j++ )); do
             if (( __fvm_j >= 1 && __fvm_j <= ${#__fvm_tt} )); then __fvm_t+=${__fvm_tt:__fvm_j-1:1} __fvm_a+=$__fvm_hc
@@ -1680,7 +1690,8 @@ fv.fm._barDraw() {
             if [[ -z ${__fvm_fs[__fvm_e]+x} ]]; then fv.fm._fill "$__fvm_n" "$__fvm_e"; fi
             __fvm_s=${__fvm_fs[__fvm_e]} __fvm_t=${__fvm_fd[__fvm_e]-}
             if fv.fm._isUp "$__fvm_n" "$__fvm_e"; then :
-            elif [ "${__fvm_kd[__fvm_e]-}" = d ] || [ "${__fvm_ld[__fvm_e]-}" = 1 ]; then __fvm_s=SUB-DIR
+            elif [ "$__fvm_s" = '<DIR>' ]; then __fvm_s=SUB-DIR
+            elif [ "${__fvm_kd[__fvm_e]-}" = d ]; then :   # (its counted size)
             elif [ "${__fvm_kd[__fvm_e]-}" = l ]; then __fvm_s=SYMLINK; fi
             __fmr_t[1]+="  ${__FV_FM_PAD:0:7-${#__fvm_s}}$__fvm_s $__fvm_t${__FV_FM_PAD:0:16-${#__fvm_t}}"
         fi
@@ -2041,8 +2052,10 @@ fv.fm._keep() {
 #   double click  Enter on the row under the mouse (a click below the last
 #                 row only focuses)
 #   Ins           on `..`: nothing is marked (Ins moves down, as MC); on any
-#                 other row TListViewer's, for stage 9 (Space: the same, but
-#                 stage 11's command line takes every Space first)
+#                 other row TListViewer's, for stage 9
+#   Space         with an empty command line: marks, the focus stays, a
+#                 folder's size counted; Ctrl+L the statistics ("counting"
+#                 below)
 #   Ctrl+D E X A F G V   taken and dropped: TListViewer maps them to
 #                 cursor keys and marks (Ctrl+X: TFmApp takes it first);
 #                 Ctrl+C is TFmApp's, Ctrl+H is Backspace. Ctrl+S is the
@@ -2054,15 +2067,18 @@ fv.fm._keep() {
 # fits in it. FORMAT through printf with the PARAMs (a name is a PARAM, never
 # in FORMAT); returns when it is closed. A text of more rows than the box has
 # makes it higher; more than the desktop has, the PARAMs are cut in their
-# middle, so that what follows them (the reason) stays
+# middle, so that what follows them (the reason) stays. `-i W` first: an
+# information box, W cells wide
 fv.fm._msg() {
-    local __fvm_f=$1 __fvm_sw __fvm_sh __fvm_w __fvm_x __fvm_y __fvm_h=9 __fvm_t __fvm_n __fvm_i
+    local __fvm_f __fvm_sw __fvm_sh __fvm_w __fvm_x __fvm_y __fvm_h=9 __fvm_t __fvm_n __fvm_i __fvm_k=$FV_MF_ERROR __fvm_m=64
     local -a __fvm_p=()
+    if [ "$1" = -i ]; then __fvm_k=$FV_MF_INFORMATION __fvm_m=$2; shift 2; fi
+    __fvm_f=$1
     shift
     __fvm_p=("$@")
     fv.fm._jbox0
     fv.fm._scr
-    __fvm_w=$(( __fvm_sw > 64 ? 64 : __fvm_sw ))
+    __fvm_w=$(( __fvm_sw > __fvm_m ? __fvm_m : __fvm_sw ))
     for (( __fvm_n = 100; ; __fvm_n -= 8 )); do
         printf -v __fvm_t "$__fvm_f" ${__fvm_p[@]+"${__fvm_p[@]}"}
         fv.fm._rows "$__fvm_t" "$(( __fvm_w - 5 ))"
@@ -2072,7 +2088,7 @@ fv.fm._msg() {
     if (( REPLY + 5 > __fvm_h )); then __fvm_h=$(( REPLY + 5 > __fvm_sh && __fvm_sh >= 9 ? __fvm_sh : REPLY + 5 )); fi
     __fvm_x=$(( (__fvm_sw - __fvm_w) / 2 )) __fvm_y=$(( (__fvm_sh - __fvm_h) / 2 ))
     if (( __fvm_y < 0 )); then __fvm_y=0; fi
-    fv.msgbox.messageBoxRect "$__fvm_x" "$__fvm_y" "$(( __fvm_x + __fvm_w ))" "$(( __fvm_y + __fvm_h ))" "$__fvm_f" "$(( FV_MF_ERROR | FV_MF_OKBUTTON ))" -- ${__fvm_p[@]+"${__fvm_p[@]}"} || :
+    fv.msgbox.messageBoxRect "$__fvm_x" "$__fvm_y" "$(( __fvm_x + __fvm_w ))" "$(( __fvm_y + __fvm_h ))" "$__fvm_f" "$(( __fvm_k | FV_MF_OKBUTTON ))" -- ${__fvm_p[@]+"${__fvm_p[@]}"} || :
 }
 
 # fv.fm._cannot DIR — a message box: Cannot read folder DIR: why (does not
@@ -2180,7 +2196,7 @@ fv.fm._swap() {
         __fvm_a="__FV_FM_$__fvm_s[0]" __fvm_b="__FV_FM_$__fvm_s[1]"
         if ! [ "${!__fvm_a-}" = "${!__fvm_b-}" ]; then __fvm_c=1; fi
     done
-    for __fvm_s in name kind size mtime mode ld ord dn mk fsz fdt fnm marks; do fv.fm._xchg "__FMFV_0_$__fvm_s" "__FMFV_1_$__fvm_s"; done
+    for __fvm_s in name kind size mtime mode ld ord dn mk fsz fdt fnm dsz marks; do fv.fm._xchg "__FMFV_0_$__fvm_s" "__FMFV_1_$__fvm_s"; done
     for __fvm_s in SORT REV DF HID INC UP D FOC TOP MODE FOLD MCN MSZ OLD; do
         __fvm_a="__FV_FM_$__fvm_s[0]" __fvm_b="__FV_FM_$__fvm_s[1]" __fvm_t=${!__fvm_a-}
         printf -v "$__fvm_a" '%s' "${!__fvm_b-}"
@@ -2245,12 +2261,13 @@ fv.fm._pAct() {
             kbCtrlPgUp) __fvm_a=up ;;
             kbCtrlR) __fvm_a=reread ;;
             kbCtrlU) __fvm_a=swap ;;
+            kbCtrlL) __fvm_a=stat ;;
             kbBack) __fvm_a=up ;;
             kbAltPeriod) __fvm_a=dot ;;
             kbAltF1) __fvm_a=drive0 ;;
             kbAltF2) __fvm_a=drive1 ;;
             kbCtrl[DEXAFGV]) __fvm_a=drop ;;
-            kbChar) case $FV_EV_CHAR in '+') __fvm_a=sel1 ;; -) __fvm_a=sel0 ;; '*') __fvm_a=inv ;; esac ;;   # (with the quick search on TFmApp.HandleEvent has taken the key: fv.fm._qs)
+            kbChar) case $FV_EV_CHAR in '+') __fvm_a=sel1 ;; -) __fvm_a=sel0 ;; '*') __fvm_a=inv ;; ' ') __fvm_a=space ;; esac ;;   # (with the quick search on TFmApp.HandleEvent has taken the key: fv.fm._qs)
         esac
         if [[ $__fvm_a == drive? && $OSTYPE != cygwin* && $OSTYPE != msys* ]]; then __fvm_a=''; fi
     elif [ "$FV_EV_WHAT" = evMouseDown ]; then
@@ -2298,6 +2315,8 @@ fv.fm._pAct() {
         drive?) fv.fm._drive "${__fvm_a#drive}" || : ;;
         sel?) fv.fm._sel "$__fvm_n" "${__fvm_a#sel}" ;;
         inv) fv.fm._sel "$__fvm_n" i ;;
+        stat) fv.fm._stats "$__fvm_n" ;;
+        space) fv.fm._space "$__fvm_n" "$1" "$__fvm_f"; return 2 ;;
         *) return 2 ;;
     esac
     return 0
@@ -2307,8 +2326,7 @@ fv.fm._pAct() {
 # The marks' truth is _marks (by name), its mirror _mk (by row); every change
 # goes through fv.fm._markAt / _markAll, which keep both and the totals
 # (MCN, MSZ). Ins (mark, focus down) is TListViewer's own key (its Space
-# never reaches a panel: stage 11 routes every Space to the command line,
-# PLAN §8 / Q9), whose SelectItem is fv.fm._pSel; a right click marks the row under it and moves
+# never reaches it: fv.fm._pAct takes it, "counting" below), whose SelectItem is fv.fm._pSel; a right click marks the row under it and moves
 # the focus below it (fv.fm._pAct); `..` is never marked (Ins on it just moves
 # down). `+` / `-` ask for a mask (an input box, default `*`), `*` inverts the
 # files: fv.fm._sel. They act only while the quick search is off (with it on
@@ -2377,18 +2395,210 @@ fv.fm._sel() {
     fv.fm._push "$__fvm_n"
 }
 
+# ---- counting: Space and Ctrl+L (Total Commander's keys, FM-D21) ------------------------
+# Space, with an empty command line: the focused row marked or unmarked, the
+# focus stays on it; a folder that gets the mark is counted, and the size of
+# what is in it shown in place of `<DIR>` and added to the totals (`>` before
+# it: a part could not be read). A mark taken off leaves the size where it
+# stands; every read of the folder drops it. A link to a folder is only
+# marked. Ins, a right click, `+` and `*` mark without counting. Ctrl+L
+# (Statistics in the menu): the marked rows, else the focused one, on `..`
+# the panel's folder: files, folders, bytes, the space they take and the
+# free space, in a box.
+# The count is a job of its own kind of batch (JQ 4): `sh` runs SZS, whose
+# find prints a kind, a size and the blocks per entry (of 512 bytes, but GNU
+# stat's own, 1024 on the Windows runtimes; its links not
+# followed, a hard link counted each time) and whose awk (SZA) adds them up:
+# bash would take seconds for a large folder. SZM the form of find's line (0
+# not known yet: the first count finds out; 1 -printf, 2 GNU stat, 3 BSD
+# stat). SZF reads df's answer. SZL the time without a box (_jquiet). The
+# result: SZ[] files, folders, others, bytes, bytes on disk, 1 when a part could not
+# be read, the batches that answered; SZD[] the disk's KB and the free ones
+declare -g __FV_FM_SZM=0 __FV_FM_SZL=500000 __FV_FM_SZA='
+{
+    if ($1 == "E") { rc = $2; next }
+    b += $3 * (NF > 3 ? $4 : 512)
+    if ($1 == "f" || $1 == "10" || $1 ~ /^8...$/) { f++; s += $2 }
+    else if ($1 == "d" || $1 == "4" || $1 == "04" || $1 ~ /^4...$/) d++
+    else o++
+    if (NR % 500 == 0) { printf "N %d\n", NR; fflush() }
+}
+END { printf "S %.0f %.0f %.0f %.0f %.0f %d\n", f, d, o, s, b, (rc != 0) }
+' __FV_FM_SZF='
+NR > 1 && match($0, / [0-9]+ +-?[0-9]+ +-?[0-9]+ +([0-9]+%|-) /) {
+    split(substr($0, RSTART, RLENGTH), v, " ")
+    if (v[3] !~ /^-/) printf "F %s %s\n", v[1], v[3]
+    exit
+}
+' __FV_FM_SZS='
+a=$1 f=$2 d=$3 m=$4
+shift 4
+if [ "$m" = 0 ]; then
+    m=3
+    case $(find -P / -maxdepth 0 -printf "%y %s %b\n" 2>/dev/null) in
+        "d "[0-9]*" "[0-9]*) m=1 ;;
+        *) case $(stat -c "%f %s %b %B" / 2>/dev/null) in 4*" "[0-9]*" "[0-9]*) m=2 ;; esac ;;
+    esac
+    echo "M $m"
+fi
+{
+    case $m in
+        1) find -P "$@" -printf "%y %s %b\n" ;;
+        2) find -P "$@" -exec stat -c "%f %s %b %B" {} + ;;
+        *) find -P "$@" -exec stat -f "%Hp %z %b" {} + ;;
+    esac
+    echo "E $?"
+} 2>/dev/null | awk "$a"
+if [ -n "$d" ]; then df -P -k "$d" 2>/dev/null | awk "$f"; fi
+'
+declare -ga __FV_FM_SZ=() __FV_FM_SZD=()
+
+# fv.fm._czl LINE — a line of a count's batch: `N n` its entries so far, `S …`
+# its sums, `F KB FREE` the disk, `M m` the form of find's line. rc 1: another
+# line (a message: fv.fm._jline keeps it)
+fv.fm._czl() {
+    local IFS=' ' __fvm_i
+    local -a __fvm_v=()
+    [[ $1 =~ ^[NSFM](\ [0123456789]+)+$ ]] || return 1
+    __fvm_v=($1)
+    case ${__fvm_v[0]}${#__fvm_v[@]} in
+        N2) __FV_FM_JR[ents]=$(( __FV_FM_JR[wn] + __fvm_v[1] )) ;;
+        S7) for __fvm_i in 0 1 2 3 4; do __FV_FM_SZ[__fvm_i]=$(( __FV_FM_SZ[__fvm_i] + __fvm_v[__fvm_i + 1] )); done
+            if (( __fvm_v[6] )); then __FV_FM_SZ[5]=1; fi
+            __FV_FM_SZ[6]=$(( __FV_FM_SZ[6] + 1 ))
+            __FV_FM_JR[wn]=$(( __FV_FM_SZ[0] + __FV_FM_SZ[1] + __FV_FM_SZ[2] )) __FV_FM_JR[ents]=${__FV_FM_JR[wn]} ;;
+        F3) __FV_FM_SZD=("${__fvm_v[1]}" "${__fvm_v[2]}") ;;
+        M2) __FV_FM_SZM=${__fvm_v[1]} ;;
+        *) return 1 ;;
+    esac
+}
+
+# fv.fm._count TITLE DISK PATHS — the paths of the array PATHS (absolute, by
+# name) counted into SZ / SZD (DISK a path on the disk to ask about, '' none)
+# as a job of its own, TITLE its box's. rc 1 cancelled; 2 not counted: a
+# message box has said why
+fv.fm._count() {
+    local -n __fvm_ci=$3
+    local __fvm_d=$2 __fvm_j __fvm_k __fvm_r=0 __fvm_n=0 __fvm_w='no answer from find and awk'
+    local -a __fvm_a=()
+    __FV_FM_SZ=(0 0 0 0 0 0 0) __FV_FM_SZD=()
+    if (( ! ${#__fvm_ci[@]} )) || ! fv.fm.jobNew "$1"; then return 2; fi
+    __FV_FM_JR[ents]=0 __FV_FM_JR[late]=$__FV_FM_SZL
+    fv.fm.jobSplit "$3" "${#__fvm_ci[@]}"
+    for (( __fvm_j = 0; __fvm_j + 1 < ${#__FV_FM_JSP[@]}; __fvm_j++ )); do
+        __fvm_a=()
+        for (( __fvm_k = __FV_FM_JSP[__fvm_j]; __fvm_k < __FV_FM_JSP[__fvm_j + 1]; __fvm_k++ )); do __fvm_a+=("${__fvm_ci[__fvm_k]}"); done
+        fv.fm._jadd 4 0 sh -c "$__FV_FM_SZS" kfm "$__FV_FM_SZA" "$__FV_FM_SZF" "$__fvm_d" "$__FV_FM_SZM" "${__fvm_a[@]}"
+        __fvm_d='' __fvm_n=$(( __fvm_n + 1 ))
+    done
+    fv.fm.jobRun || __fvm_r=$?
+    if (( ${#__FV_FM_JL[@]} )); then __fvm_w=${__FV_FM_JL[0]}; fi
+    fv.fm.jobEnd || :
+    if (( __fvm_r == 1 )); then return 1; fi
+    if (( __fvm_r || __FV_FM_SZ[6] != __fvm_n )); then fv.fm._msg 'Cannot count: %s' "$__fvm_w"; return 2; fi
+    return 0
+}
+
+# fv.fm._dset N K BYTES — the counted size of the folder on row K of panel N
+# (BYTES with a `+` after it: a part could not be read): its column, and the
+# totals when the row is marked
+fv.fm._dset() {
+    local -n __fvm_dz=__FMFV_${1}_dsz __fvm_fz=__FMFV_${1}_fsz __fvm_or=__FMFV_${1}_ord __fvm_mk=__FMFV_${1}_mk
+    local __fvm_e=${__fvm_or[$2]-} __fvm_m=0
+    if [[ -z $__fvm_e ]]; then return 0; fi
+    if [ "${__fvm_mk[$2]-}" = 1 ]; then __fvm_m=1; fv.fm._mdelta "$1" "$__fvm_e" -1; fi
+    __fvm_dz[__fvm_e]=$3
+    unset '__fvm_fz[__fvm_e]'
+    if (( __fvm_m )); then fv.fm._mdelta "$1" "$__fvm_e" 1; fi
+}
+
+# fv.fm._space N VIEW K — Space on row K of panel N, VIEW its panel: the mark
+# is drawn before the count begins, the size after it (a cancelled count: a
+# mark without a size). The mini status after it is fv.fm._pEvent's
+fv.fm._space() {
+    local -n __fvm_or=__FMFV_${1}_ord __fvm_mk=__FMFV_${1}_mk __fvm_kd=__FMFV_${1}_kind
+    local __fvm_e=${__fvm_or[$3]-} __fvm_s=${__FV_FM_S[$1]-}
+    local -a fmsp_it=()
+    if ! fv.fm._markAt "$1" "$3" t; then return 0; fi
+    fv.views._lvRows "$2" "$3" "$3"
+    if ! [ "${__fvm_mk[$3]-}" = 1 ] || ! [ "${__fvm_kd[__fvm_e]-}" = d ] || ! fv.fm._epath "$1" "$__fvm_e"; then return 0; fi
+    fmsp_it=("$REPLY")
+    if [[ -n $__fvm_s && -n ${__FV_VW_LIVE[$__fvm_s]-} ]]; then fv.views.drawView "$__fvm_s" || :; fi
+    fv.views._showNow
+    fv.fm._count 'Folder size' '' fmsp_it || return 0
+    __fvm_s=${__FV_FM_SZ[3]}
+    if (( __FV_FM_SZ[5] )); then __fvm_s+=+; fi
+    fv.fm._dset "$1" "$3" "$__fvm_s"
+    if [[ -n ${__FV_VW_LIVE[$2]-} ]]; then fv.views._lvRows "$2" "$3" "$3"; fi
+}
+
+# fv.fm._stats N — Ctrl+L in panel N: the box
+fv.fm._stats() {
+    local __fvm_w __fvm_t __fvm_u=0
+    local -a __fvm_tg=() fmst_it=()
+    if fv.fm._targets "$1" __fvm_tg all; then
+        fv.fm._many "$1" __fvm_tg 44
+        __fvm_w=$REPLY
+        for __fvm_t in "${__fvm_tg[@]}"; do if fv.fm._epath "$1" "$__fvm_t"; then fmst_it+=("$REPLY"); fi; done
+    else
+        # (`..`: the panel's folder, itself not one of the folders in it)
+        fmst_it=("${__FV_FM_D[$1]}") __fvm_u=1
+        fv.fm._lcut "${__FV_FM_D[$1]}" 44
+        fv.fm._nm "$REPLY" 44
+        __fvm_w=$REPLY
+    fi
+    fv.fm._count Statistics "${__FV_FM_D[$1]}" fmst_it || return 0
+    if (( __fvm_u && __FV_FM_SZ[1] )); then __FV_FM_SZ[1]=$(( __FV_FM_SZ[1] - 1 )); fi
+    __fvm_t=$__fvm_w$'\n'
+    fv.fm._commas "${__FV_FM_SZ[0]}"; __fvm_t+=$'\n'"Files:   $REPLY"
+    fv.fm._commas "${__FV_FM_SZ[1]}"; __fvm_t+=$'\n'"Folders: $REPLY"
+    if (( __FV_FM_SZ[2] )); then fv.fm._commas "${__FV_FM_SZ[2]}"; __fvm_t+=$'\n'"Others:  $REPLY"; fi
+    fv.fm._bytes "${__FV_FM_SZ[3]}"; __fvm_t+=$'\n'"Size:    $REPLY"
+    fv.fm._bytes "${__FV_FM_SZ[4]}"; __fvm_t+=$'\n'"On disk: $REPLY"
+    if (( ${#__FV_FM_SZD[@]} == 2 )); then
+        fv.fm._short "$(( __FV_FM_SZD[1] * 1024 ))"; __fvm_t+=$'\n'"Free:    $REPLY"
+        fv.fm._short "$(( __FV_FM_SZD[0] * 1024 ))"; __fvm_t+=" of $REPLY"
+    fi
+    if (( __FV_FM_SZ[5] )); then __fvm_t+=$'\n\nA part could not be read: it is not counted.'; fi
+    fv.fm._msg -i 54 '%s' "$__fvm_t"
+}
+
+# fv.fm._short BYTES — REPLY = `12 bytes`, `1.2 KB`, … (1024 a step)
+fv.fm._short() {
+    local __fvm_v=$1 __fvm_b=1 __fvm_i=0
+    local -a __fvm_n=(bytes KB MB GB TB PB EB)
+    while (( __fvm_v / __fvm_b >= 1024 )); do __fvm_b=$(( __fvm_b * 1024 )) __fvm_i=$(( __fvm_i + 1 )); done
+    if (( ! __fvm_i )); then REPLY="$__fvm_v bytes"; if [ "$__fvm_v" = 1 ]; then REPLY='1 byte'; fi; return 0; fi
+    REPLY="$(( __fvm_v / __fvm_b )).$(( __fvm_v % __fvm_b / (__fvm_b / 1024) * 10 / 1024 )) ${__fvm_n[__fvm_i]}"
+}
+# fv.fm._bytes BYTES — REPLY = `1,234,567 bytes (1.1 MB)`, without the short form under 1024
+fv.fm._bytes() {
+    local __fvm_s
+    fv.fm._short "$1"
+    if (( $1 < 1024 )); then return 0; fi
+    __fvm_s=$REPLY
+    fv.fm._commas "$1"
+    REPLY="$REPLY bytes ($__fvm_s)"
+}
+# fv.fm._commas N — REPLY = the digits N with thousands commas
+fv.fm._commas() {
+    local __fvm_u=$1 __fvm_r=''
+    while (( ${#__fvm_u} > 3 )); do __fvm_r=,${__fvm_u: -3}$__fvm_r __fvm_u=${__fvm_u:0:${#__fvm_u}-3}; done
+    REPLY=$__fvm_u$__fvm_r
+}
+
 # fv.fm._tot N W — REPLY = panel N's totals for the divider line, MC's ` 123,456
 # bytes in 3 files ` (the sum with thousands commas; `byte` / `file` for 1),
 # or ` 3 files ` when that is wider than W - 2 cells; '' (rc 1) when nothing is
 # marked or even that does not fit
 fv.fm._tot() {
-    local __fvm_c=${__FV_FM_MCN[$1]:-0} __fvm_u=${__FV_FM_MSZ[$1]:-0} __fvm_r='' __fvm_b=bytes __fvm_f=files
+    local __fvm_c=${__FV_FM_MCN[$1]:-0} __fvm_u=${__FV_FM_MSZ[$1]:-0} __fvm_b=bytes __fvm_f=files
     REPLY=''
     if (( __fvm_c <= 0 )); then return 1; fi
     if (( __fvm_c == 1 )); then __fvm_f=file; fi
     if (( __fvm_u == 1 )); then __fvm_b=byte; fi
-    while (( ${#__fvm_u} > 3 )); do __fvm_r=,${__fvm_u: -3}$__fvm_r __fvm_u=${__fvm_u:0:${#__fvm_u}-3}; done
-    REPLY=" $__fvm_u$__fvm_r $__fvm_b in $__fvm_c $__fvm_f "
+    fv.fm._commas "$__fvm_u"
+    REPLY=" $REPLY $__fvm_b in $__fvm_c $__fvm_f "
     if (( ${#REPLY} <= $2 - 2 )); then return 0; fi
     REPLY=" $__fvm_c $__fvm_f "
     if (( ${#REPLY} <= $2 - 2 )); then return 0; fi
@@ -2657,7 +2867,7 @@ fv.fm._clRoute() {
             kbAltN) __fvm_a=new ;;
             kbAltH) __fvm_a=list ;;
             kbShiftIns) __fvm_a=clip ;;
-            kbChar) if (( __fvm_e )) || ! [[ $__fvm_c == [-+*] ]]; then __fvm_a=key; fi ;;
+            kbChar) if (( __fvm_e )) || ! [[ $__fvm_c == [-+*' '] ]]; then __fvm_a=key; fi ;;
             # (a byte that is not UTF-8: fv.keyboard's kbUnknown with the raw bytes; an unknown ESC sequence is a key)
             kbUnknown) if [[ -n ${FV_KEY_SEQ-} && ${FV_KEY_SEQ:0:1} != $'\e' ]]; then __fvm_a=bad; fi ;;
             kbEnter)
@@ -4191,6 +4401,7 @@ fv.fm._jline() {
     local __fvm_l=${1%$'\r'}
     if [[ -z $__fvm_l ]]; then return 0; fi
     if [ "${__FV_FM_JR[q]}" = 1 ]; then fv.fm._jrec "$__fvm_l" && return 0
+    elif [ "${__FV_FM_JR[q]}" = 4 ]; then fv.fm._czl "$__fvm_l" && return 0
     elif [ "${__FV_FM_JR[q]}" = 0 ] && [[ $__fvm_l == *' -> '* && $__fvm_l != "${__FV_FM_JR[tool]}: "* ]]; then
         __FV_FM_JR[n]=$(( __FV_FM_JR[n] + 1 )) __FV_FM_JR[cur]=$__fvm_l
         return 0
@@ -4406,7 +4617,9 @@ fv.fm.jobRun() {
     __FV_FM_JR[st]=run __FV_FM_JR[last]=0 __FV_FM_JR[more]=1
     fv.fm._jgo
     if [ "${__FV_FM_JR[st]}" = run ]; then
-        if [[ -n ${FV_APP-} && -n ${__FV_VW_LIVE[$FV_APP]-} && -n ${FV_DESKTOP-} && -n ${__FV_VW_LIVE[$FV_DESKTOP]-} ]]; then fv.fm._jdlg
+        if [[ -n ${FV_APP-} && -n ${__FV_VW_LIVE[$FV_APP]-} && -n ${FV_DESKTOP-} && -n ${__FV_VW_LIVE[$FV_DESKTOP]-} ]]; then
+            if (( ${__FV_FM_JR[late]:-0} )); then fv.fm._jquiet "${__FV_FM_JR[late]}"; fi
+            if [ "${__FV_FM_JR[st]}" = run ]; then fv.fm._jdlg; fi
         else
             while [ "${__FV_FM_JR[st]}" = run ]; do
                 fv.fm._jread 1
@@ -4416,6 +4629,25 @@ fv.fm.jobRun() {
     fi
     REPLY=${__FV_FM_JR[fail]}
     case ${__FV_FM_JR[st]} in done) return 0 ;; cancel) return 1 ;; *) return 2 ;; esac
+}
+
+# fv.fm._jquiet US — the running job polled without its box for at most US
+# (JR[late]; a count, "counting" below: a short one must not flash a box).
+# The waits are reads of a key: the first event ends them — it goes back to
+# fv.drivers' slot, for the box or, when the job ends in time, for the panel
+# — and an Esc or Ctrl+C brings the box at once (which cancels on it)
+fv.fm._jquiet() {
+    local __fvm_0=${EPOCHREALTIME//[!0123456789]/} __fvm_k='' __fvm_z
+    printf -v __fvm_z '0.%06d' "$(( __FV_FM_JTF < 20000 ? 20000 : __FV_FM_JTF ))"
+    while [ "${__FV_FM_JR[st]}" = run ] && ! fv.fm._jlate "$__fvm_0" "$1"; do
+        fv.fm._jread 0
+        if [[ -n $__fvm_k ]] || ! [ "${__FV_FM_JR[st]}" = run ]; then continue; fi
+        fv.app._progGetEvent "$FV_APP" "$__fvm_z" || return 0
+        if [ "${FV_EV_WHAT:-evNothing}" = evNothing ]; then continue; fi
+        fv.drivers.putEvent
+        if [ "$FV_EV_WHAT" = evKeyDown ] && [[ $FV_EV_KEY == kbEsc || $FV_EV_KEY == kbCtrlC ]]; then return 0; fi
+        __fvm_k=1
+    done
 }
 
 # fv.fm._jcancel — the running job cancelled (S5, S9): the tool's tree
@@ -4555,7 +4787,8 @@ fv.fm._jbox0() {
 # `n of N` (n the progress lines, at least the weight of the batches done,
 # at most N, the job's weight); a manifest's (stage 16): `Verifying…`, `n of N` of its
 # batches' weight (items, then files: JR[m0] the weight done before it); a
-# work batch's (fv.fm._jwork): `Verifying…`, `wn of wm`; the
+# work batch's (fv.fm._jwork): `Verifying…`, `wn of wm`; a
+# count's (JQ 4): `Counting…`, `E entries`, no bar; the
 # bar (fv.dlg's TDlgGauge's look; ASCII mode # and :)
 fv.fm._jshow() {
     local __fvm_d=${__FV_FM_JR[dlg]} __fvm_n=${__FV_FM_JR[n]} __fvm_m=${__FV_FM_JR[tw]} __fvm_w __fvm_t __fvm_f __fvm_p=0
@@ -4576,6 +4809,11 @@ fv.fm._jshow() {
         if (( __fvm_n > __fvm_m )); then __fvm_m=$__fvm_n; fi
         fv.fm._jset 0 "Verifying$__FV_FM_DOTS"
         fv.fm._jset 1 "$__fvm_n of $__fvm_m"
+    elif [ "${__FV_FM_JR[q]}" = 4 ]; then
+        # (a count: nobody knows the end, so no bar)
+        fv.fm._jset 0 "Counting$__FV_FM_DOTS"
+        fv.fm._jset 1 "${__FV_FM_JR[ents]:-0} entries"
+        return 0
     else
         if (( __fvm_n < __FV_FM_JR[dw] )); then __fvm_n=${__FV_FM_JR[dw]}; fi
         __fvm_t=${__FV_FM_JSY[${__FV_FM_JR[b]}]-${__FV_FM_JR[say]-}}
@@ -6381,7 +6619,7 @@ fv.fm._cdw() {
 
 # TFmWindow.GetPalette / TFilePanel.GetPalette, TFmBar.GetPalette (funcs)
 fv.fm._wPal() { RESULT='8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23'; }
-fv.fm._pPal() { RESULT='9 10 11 12 13 14 15 16'; }
+fv.fm._pPal() { RESULT='9 10 11 12 13 14 15 16 8'; }
 
 # TFmWindow.GetTitle MAXSIZE (func) — the Title through fv.fm._lcut (a
 # MAXSIZE that is not digits: the Title as it is). REPLY kept
@@ -6424,15 +6662,16 @@ fv.fm._lcut() {
 }
 
 # fv.fm._colors — the panel colours into the app palette's entries 16-23
-# (FV's cyan window, which kfm does not use), MC's default skin (X8; FG BG
-# BOLD, the 256-colour indices): file and link lightgray, folder bright
-# white, an executable bright green, a link to nothing bright red, marked
-# and the titles yellow, the focused row black on cyan (marked: yellow on
-# cyan). One fv.app.setAppPalettes before the first paint (FV_APP '' for
+# (FV's cyan window, which kfm does not use) and 15 (the blue window's
+# reserved one), MC's default skin but for the marks (X8, FM-D21; FG BG BOLD,
+# the 256-colour indices): file and link lightgray, folder bright white, an
+# executable bright green, a link to nothing bright magenta, marked bright
+# red, the focused row black on cyan (marked: bright white on red, red on
+# cyan could not be read), the titles, totals and labels (15) yellow. One fv.app.setAppPalettes before the first paint (FV_APP '' for
 # the call: no redraw); the application's Done puts the colours back
 fv.fm._colors() {
     local FV_APP=''
-    fv.app.setAppPalettes '16 7 4 0' '17 15 4 1' '18 10 4 1' '19 7 4 0' '20 11 4 1' '21 0 6 0' '22 11 6 1' '23 9 4 0' || :
+    fv.app.setAppPalettes '15 11 4 1' '16 7 4 0' '17 15 4 1' '18 10 4 1' '19 7 4 0' '20 9 4 1' '21 0 6 0' '22 15 1 1' '23 13 4 0' || :
 }
 
 # ---- copy (stage 18, PLAN §6.2 S1-S6 S8, §6.3, §6.5 row 1, §6.6, §6.8, Q16-b) ------------------
@@ -9238,7 +9477,7 @@ fv.fm._mlist() {
     # (a narrow screen: the two widest names shortened, so that Command fits)
     local __fvm_on="Insert ~o~ther panel's name" __fvm_im='Insert ~i~ts marked names'
     if (( ${__fvm_md[SizeX]:-80} < 50 )); then __fvm_on='Insert ~o~ther name' __fvm_im='Insert ~i~ts marked'; fi
-    if (( __fvm_av >= 16 )); then __fvm_fl=(line); fi
+    if (( __fvm_av >= 17 )); then __fvm_fl=(line); fi
     if (( __fvm_av >= 11 )); then __fvm_cl=(line); fi
     __fvm_l=(sub '~L~eft')
     fv.fm._mpanel 0
@@ -9246,12 +9485,12 @@ fv.fm._mlist() {
         sub '~F~ile'
             item '~V~iew' F3 kbF3 cmFmView ''
             item '~E~dit' F4 kbF4 cmFmEdit '')
-    if (( __fvm_av >= 14 )); then
+    if (( __fvm_av >= 15 )); then
         __fvm_l+=(item 'Ne~w~ file' Shift+F4 kbShiftF4 cmFmNew '')
     fi
     __fvm_l+=(item '~C~opy' F5 kbF5 cmFmCopy ''
             item '~R~ename or move' F6 kbF6 cmFmRenMov '')
-    if (( __fvm_av >= 14 )); then
+    if (( __fvm_av >= 15 )); then
         __fvm_l+=(item 'Re~n~ame' Shift+F6 kbShiftF6 cmFmRename ''
             item 'New ~f~older' F7 kbF7 cmFmMkdir ''
             item '~D~elete' F8 kbF8 cmFmDelete ''
@@ -9259,6 +9498,7 @@ fv.fm._mlist() {
             item '~S~elect group' + '' cmFmSel1 ''
             item '~U~nselect group' - '' cmFmSel0 ''
             item '~I~nvert selection' '*' '' cmFmSeli ''
+            item 'S~t~atistics' Ctrl+L '' cmFmStat ''
             ${__fvm_fl[@]+"${__fvm_fl[@]}"})
     else
         __fvm_l+=(item '~D~elete' F8 kbF8 cmFmDelete ''
@@ -9271,6 +9511,7 @@ fv.fm._mlist() {
                 item '~S~elect group' + '' cmFmSel1 ''
                 item '~U~nselect group' - '' cmFmSel0 ''
                 item '~I~nvert selection' '*' '' cmFmSeli ''
+                item 'S~t~atistics' Ctrl+L '' cmFmStat ''
             end)
     fi
     __fvm_l+=(item '~Q~uit' F10 '' cmQuit ''
@@ -9343,6 +9584,7 @@ fv.fm._mcmd() {
         cmFmRead[01]) fv.fm._reread "${2: -1}" ;;
         cmFmDrive[01]) fv.fm._drive "${2: -1}" || : ;;
         cmFmSel[01i]) fv.fm._sel "$__fvm_an" "${2: -1}" ;;
+        cmFmStat) fv.fm._stats "$__fvm_an" ;;
         cmFmSwap) fv.fm._swap ;;
         cmFmSearch)
             # (the search's own start, as the key makes it)
@@ -9402,9 +9644,11 @@ fv.fm._klist() {
         ''
         'Marks'
         '  Ins                     mark and move down'
+        "  Space                   mark, count a folder's size (empty line)"
         '  +, -                    select / unselect by a mask (empty line)'
         '  *                       invert the marks of the files (empty line)'
         '  Mouse                   a right click marks the row'
+        '  Ctrl+L                  count the files, folders and bytes'
         ''
         'Files'
         '  F3, F4                  view / edit the file'
@@ -9416,7 +9660,7 @@ fv.fm._klist() {
         '  Esc, Ctrl+C             in a progress box: cancel the job'
         ''
         'Command line'
-        '  letters, Space          type into the line'
+        '  letters                 type into the line'
         '  Enter                   run the line'
         '  Left, Right, Home, End  move in the line'
         '  Ctrl+Left, Ctrl+Right   move by words'

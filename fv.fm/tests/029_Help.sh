@@ -124,7 +124,7 @@ if [[ -z $miss ]] && (( n >= 13 )); then kt_test_pass "$n bindings"; else kt_tes
 ESCB=$'\e' CSX=$'\e['
 declare -A BY=([Tab]=$'\t' [Up]=${CSX}A [Down]=${CSX}B [Right]=${CSX}C [Left]=${CSX}D [Home]=${CSX}H [End]=${CSX}F
     [PgUp]=${CSX}5~ [PgDn]=${CSX}6~ [Ctrl+PgDn]="${CSX}6;5~" [Ctrl+PgUp]="${CSX}5;5~" [Backspace]=$'\x7f'
-    [Ctrl+R]=$'\x12' [Ctrl+U]=$'\x15' [Alt+.]=$ESCB. [Alt+F1]="${CSX}1;3P" [Alt+F2]="${CSX}1;3Q" [Ctrl+S]=$'\x13'
+    [Ctrl+R]=$'\x12' [Ctrl+U]=$'\x15' [Ctrl+L]=$'\x0c' [Alt+.]=$ESCB. [Alt+F1]="${CSX}1;3P" [Alt+F2]="${CSX}1;3Q" [Ctrl+S]=$'\x13'
     [Alt+letter]=${ESCB}f [Esc]=$'\x13'"${CSX}27u" [Ins]=${CSX}2~ [+]=+ [-]=- ['*']='*' [F1]=${ESCB}OP [F2]=${ESCB}OQ
     [F3]=${ESCB}OR [F4]=${ESCB}OS [Shift+F4]="${CSX}1;2S" [F5]=${CSX}15~ [F6]=${CSX}17~ [Shift+F6]="${CSX}17;2~"
     [F7]=${CSX}18~ [F8]=${CSX}19~ [F9]=${CSX}20~ [letters]=q [Space]=' ' [Ctrl+Left]="${CSX}1;5D" [Ctrl+Right]="${CSX}1;5C"
@@ -153,7 +153,7 @@ for t in "${TOK[@]}"; do
     NM+=("$s $k")
 done
 
-STUBS=(_open _copy _mkdir _delete _sel _swap _hlist _names _set _reread _drive _hist _run _menu _mcmd _up _enter)
+STUBS=(_open _copy _mkdir _delete _sel _space _stats _swap _hlist _names _set _reread _drive _hist _run _menu _mcmd _up _enter)
 NM_=${#NM[@]}
 HK[kbF11]='local __fvm_an; set +u; eval "${PRE[PN]}"; PN=$(( PN + 1 ))'
 HK[kbF12]='rec'

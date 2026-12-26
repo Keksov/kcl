@@ -51,7 +51,7 @@ export TZ=UTC
 ESC=$'\e'
 # the VT model's FG/BG/BOLD of each panel colour (fv.fm._colors); a link is
 # lightgray as a file (MC's skin), a link to nothing bright red
-C_FILE=7/4/0 C_DIR=15/4/1 C_EXE=10/4/1 C_LINK=7/4/0 C_MARK=11/4/1 C_FOC=0/6/0 C_FOCM=11/6/1 C_STALE=9/4/0
+C_FILE=7/4/0 C_DIR=15/4/1 C_EXE=10/4/1 C_LINK=7/4/0 C_MARK=9/4/1 C_FOC=0/6/0 C_FOCM=15/1/1 C_STALE=13/4/0 C_HEAD=11/4/1
 
 # Hooks, inherited by fm_run's subshell:
 #   FM_INJ=1   the listing changed after fv.fm._read for these names: huge
@@ -188,9 +188,9 @@ for x in 1 2 14 15 22 38; do
 done
 if [[ -z $bad ]]; then kt_test_pass ok; else kt_test_fail "$bad"; fi
 
-kt_test_start "the titles in the marked colour, their dividers in the file colour; the divider line and the mini status in the file colour"
+kt_test_start "the titles in their own colour, their dividers in the file colour; the divider line and the mini status in the file colour"
 at 5 1; a=$REPLY; at 14 1; b=$REPLY; at 3 19; c=$REPLY; at 3 20; d=$REPLY
-if [[ $a == "$C_MARK" && $b == "$C_FILE" && $c == "$C_FILE" && $d == "$C_FILE" ]]; then kt_test_pass ok; else kt_test_fail "[$a] [$b] [$c] [$d]"; fi
+if [[ $a == "$C_HEAD" && $b == "$C_FILE" && $c == "$C_FILE" && $d == "$C_FILE" ]]; then kt_test_pass ok; else kt_test_fail "[$a] [$b] [$c] [$d]"; fi
 
 
 kt_test_section "010: the mini status of a name longer than the name column (ASCII)"
@@ -488,9 +488,9 @@ CH=$TMP/ch
 fmt_tree "$CH" f:c1 f:c2 f:c3 f:c4 f:c5 f:c7 >/dev/null
 fm_keys "$TMP/escf10.keys" raw:$'\e[27u' f10
 fm_run __FV_FM_SLICE=2 -- --fv-keys "$TMP/escf10.keys" "$CH"
-kt_test_start "a read stopped by Esc (INC 1, the left panel): ' incomplete ' on its divider line in the marked colour after a ─; the right one's plain"
+kt_test_start "a read stopped by Esc (INC 1, the left panel): ' incomplete ' on its divider line in the titles' colour after a ─; the right one's plain"
 lrow 19; a=$REPLY; rrow 19; b=$REPLY; at 3 19; c=$REPLY; at 1 19; d=$REPLY
-if [[ $FM_RC == 0 && $a == '─ incomplete ┴───────┴────────────────' && $b == '─────────────┴───────┴────────────────' && $c == "$C_MARK" && $d == "$C_FILE" ]]; then kt_test_pass ok
+if [[ $FM_RC == 0 && $a == '─ incomplete ┴───────┴────────────────' && $b == '─────────────┴───────┴────────────────' && $c == "$C_HEAD" && $d == "$C_FILE" ]]; then kt_test_pass ok
 else kt_test_fail "rc $FM_RC [$a] [$b] [$c] [$d]"; fi
 
 NOREAD=$TMP/nr
@@ -498,7 +498,7 @@ fm_mk "$NOREAD" a b
 fm_run HOME="$TMP" -- --fv-keys "$TMP/f10.keys" "$NOREAD" "$CH"
 kt_test_start "a folder that cannot be read at the start (INC 2): ' cannot read ' on its divider line (13 cells: no ─ before it), only '..' listed; the other panel plain"
 lrow 19; a=$REPLY; rrow 19; b=$REPLY; at 1 19; c=$REPLY; lrow 3; d=$REPLY
-if [[ $FM_RC == 0 && $a == ' cannot read ┴───────┴────────────────' && $b == '─────────────┴───────┴────────────────' && $c == "$C_MARK" && $d == "$BLANK" ]]; then kt_test_pass ok
+if [[ $FM_RC == 0 && $a == ' cannot read ┴───────┴────────────────' && $b == '─────────────┴───────┴────────────────' && $c == "$C_HEAD" && $d == "$BLANK" ]]; then kt_test_pass ok
 else kt_test_fail "rc $FM_RC [$a] [$b] [$c] [$d]"; fi
 fm_run HOME="$TMP" -- --fv-keys "$TMP/f10.keys" --fv-size 200x50 "$NOREAD" "$CH"
 kt_test_start "the same at 200x50: '─ cannot read ' and the line on"

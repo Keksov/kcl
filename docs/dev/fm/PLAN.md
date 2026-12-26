@@ -105,6 +105,7 @@ staging directory and reports it as a late conflict), not in the pre-scan (§6.4
 | FM-D18 | 2026-12-16 | Q16-b (b): on MSYS2 / Cygwin, after the last batch and before the finish, kfm re-creates in the staging directory (`ln -s` of the recorded target, under nativestrict) every source link the batches did not make; the links still impossible (dangling, or a target outside the item that is absent in staging) stay loud error items with the reason named. S4 unchanged. ~30 lines in stage 18. |
 | FM-D19 | 2026-12-24 | The panels' settings are kept for the user between sessions (before: lost at exit): `$XDG_CONFIG_HOME/kfm/settings`, else `~/.config/kfm/settings`, written at each change; `KFM_SETTINGS=FILE` another file, empty = off. The settings of the F9 `Left` / `Right` menus, and the last folders and the active side (written at the end of the session): `kfm` without a DIR opens there, `kfm .` in the present folder. No command history (it may hold passwords). Stage 21. |
 | FM-D20 | 2026-12-25 | Speed targets after stage 23 (§9.1, CI Linux host): the ones a bash program cannot reach are replaced by ceilings near what is measured: Down 7 ms, Tab 32, PgDn 15 / 18 / 27 (ASCII / Cyrillic / CJK), copy of 1 000 files `cp` + 500 ms, of 10 000 files 4 × `cp`, size sort of 10 000 entries 250 ms. Later work must not get slower than these |
+| FM-D21 | 2026-12-26 | The owner after the first use: (1) marks bright red (yellow was hardly to be told from white); the focused marked row bright white on red, titles and totals stay yellow, a link to nothing bright magenta (was red). (2) Space as in Total Commander: on an empty command line it marks, the focus stays, a folder is counted and its size shown (overrides Q9's "Space always to the line"). (3) Ctrl+L: the statistics box. README "Selection", "Statistics", "Counting". |
 
 The owner answered Q2–Q12 and Q15–Q17 "all as recommended", Q1 with the name `kfm`, Q13 merge, Q14
 a key (2026-12-15). The design defaults of §12 stand as written unless a later decision changes them.
@@ -704,8 +705,8 @@ the next if gone), marks kept for names that still exist. No polling in v1 (Q12)
 * History: Alt+P / Alt+N and a list (fv.histlist); in-session in v1.
 
 **As built (stage 11, 2026-12-17; fv.fm README "The command line").** `TFmPrompt` + `TCmdLine` (never
-focused: TFmApp routes keys to it, `fv.fm._clRoute` after the quick search). Space always goes to the
-line (Q9; Ins / right click mark); `+` `-` `*` are masks only on an empty line; Up / Down / PgUp / PgDn /
+focused: TFmApp routes keys to it, `fv.fm._clRoute` after the quick search). Space always went to the
+line (Q9) until FM-D21: on an empty line it marks; `+` `-` `*` are masks only on an empty line; Up / Down / PgUp / PgDn /
 Ins always go to the panel. The line shows the terminal cursor while the panels have the focus
 (`fv.views.cursorView`). A lone `cd`: words quote-removed first, then bash's rules (`--`, `-` = the
 panel's previous folder, `~`, CDPATH, Windows `X:` / `X:\` / `\\host` forms); anything else runs as a
@@ -827,9 +828,9 @@ fm() {
 |---|---|---|---|
 | Up / Down / PgUp / PgDn / Home / End | move | Tab | the other panel |
 | Enter | open a directory / run an executable via the command line | Ctrl+PgUp, Backspace on an empty line | `..` (focus on the directory we came from) |
-| Insert, right click | mark and move down | `+` / `-` / `*` on an empty line | select by mask / unselect / invert |
+| Insert, right click; Space on an empty line | mark and move down; mark, count a folder's size, stay (FM-D21) | `+` / `-` / `*` on an empty line | select by mask / unselect / invert |
 | Ctrl+S, Alt+letter | quick search | Ctrl+R | re-read the panel |
-| Ctrl+U | swap the panels | Alt+. | dot files on / off |
+| Ctrl+U; Ctrl+L | swap the panels; the statistics (FM-D21) | Alt+. | dot files on / off |
 | F3 / F4 / Shift+F4 | view / edit / new | F5 / F6 / Shift+F6 / F7 / F8 | copy / move / rename / mkdir / delete |
 | F9 | the menu bar | F10, Alt+X | quit |
 | Ctrl+O | the main screen | Ctrl+X p / Ctrl+X t | the focused / marked names into the command line |
@@ -838,7 +839,7 @@ fm() {
 **Interceptions** (critic M3): TListViewer maps Ctrl+S/D/E/X/A/F/G/V/R/C/H to cursor keys
 (`__FV_VW_C2A`, fv.views.sh:348), takes Ctrl+PgUp as "the page's first item" and Space as
 SelectItem. `TFilePanel.HandleEvent` handles Ctrl+S, Ctrl+R, Ctrl+X (prefix), Ctrl+U, Ctrl+PgUp and
-Space (to the command line, Q9) **before** `inherited`, and drops the other WordStar mappings (Ctrl+E
+Space (a mark on an empty line, FM-D21) **before** `inherited`, and drops the other WordStar mappings (Ctrl+E
 / D / A / F / G / V / C), so no key does two things.
 
 ### 8.2 Quick search

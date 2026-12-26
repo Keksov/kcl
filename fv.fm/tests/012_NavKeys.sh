@@ -8,7 +8,7 @@
 #     titles and prompt follow; twice is the identity;
 #   * Alt+.: dot names off and on in the active panel only, `..` and the
 #     focus (by name) kept;
-#   * Ins on `..` marks nothing (it moves down; Space is the command line's; an
+#   * Ins on `..` marks nothing (it moves down; Space marks nothing there either; an
 #     Ins on another row still moves down); Ctrl+S D E X A F G V are dropped
 #     (the WordStar maps TListViewer would act on: moves, a mark; brief mode
 #     so that the column moves show); Ctrl+R re-reads, it is not PgUp;
@@ -122,7 +122,7 @@ if [[ $FM_RC == 0 && ${DUMP[6]-?} == '' && ${DUMP[8]-?} == '' && $m == sub ]]; t
 go space f12
 getd "$TMP/d.1"
 mini0; m=$REPLY
-kt_test_start "Space on '..': the command line's (stage 11, Q9): nothing marked, the focus stays on '..'"
+kt_test_start "Space on '..': nothing marked, the focus stays on '..'"
 if [[ $FM_RC == 0 && ${DUMP[6]-?} == '' && ${DUMP[8]-?} == '' && $m == .. && ${DUMP[2]-} == 0 ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [${DUMP[6]-?}] [${DUMP[8]-?}] [$m]"; fi
 go down ins
 mini0; m=$REPLY
@@ -420,8 +420,8 @@ kt_test_start "Ins on a row that is not '..' is the list's own: the row is marke
 if [[ $FM_RC == 0 && ${DUMP[6]-} == 1 && ${DUMP[2]-} == 2 ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC mirror [${DUMP[6]-}] focus [${DUMP[2]-}]"; fi
 go down space f12
 getd "$TMP/d.1"
-kt_test_start "Space on a row that is not '..': the command line's (stage 11, Q9), no mark, the focus stays"
-if [[ $FM_RC == 0 && ${DUMP[6]-?} == "" && ${DUMP[2]-} == 1 ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC mirror [${DUMP[6]-}] focus [${DUMP[2]-}]"; fi
+kt_test_start "Space on a row that is not '..': the row is marked, the focus stays"
+if [[ $FM_RC == 0 && ${DUMP[6]-?} == 1 && ${DUMP[2]-} == 1 ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC mirror [${DUMP[6]-}] focus [${DUMP[2]-}]"; fi
 
 # (the attribute of an empty array is an unset value: a caller's set -u stopped the swap)
 xch() {
@@ -594,7 +594,7 @@ if (( WIN )); then
 else kt_test_pass "SKIP: ENV not a Windows runtime ($OSTYPE)"; fi
 
 kt_test_section "012: PATH='' (no fork on these key paths)"
-KEYS=(ins space altdot altdot ctrlu ctrlu down down down enter ctrlpgdn ctrl:X ctrl:V tab ctrlu tab click:6:5 click:6:5 wheeld:6:5)
+KEYS=(ins altdot altdot ctrlu ctrlu down down down space enter ctrlpgdn ctrl:X ctrl:V tab ctrlu tab click:6:5 click:6:5 wheeld:6:5)
 go "${KEYS[@]}"
 GF=$FM_GRID
 rcf=$FM_RC
@@ -603,7 +603,7 @@ RUNENV=(OSTYPE=linux-gnu)
 go "${KEYS[@]}" altf1 altf2
 POST=''
 RUNENV=()
-kt_test_start "Ins, Space, Alt+., Ctrl+U, a file's Enter and Ctrl+PgDn, dropped WordStar keys, Tab, clicks, the wheel: rc 0, nothing on stderr, the screen as with a PATH"
+kt_test_start "Ins, Alt+., Ctrl+U, Space on a file, its Enter and Ctrl+PgDn, dropped WordStar keys, Tab, clicks, the wheel: rc 0, nothing on stderr, the screen as with a PATH"
 if [[ $rcf == 0 && $FM_RC == 0 && -z $FM_ERR && -z $FM_VT && $FM_GRID == "$GF" ]]; then kt_test_pass ok
 else kt_test_fail "rc $rcf / $FM_RC err [$FM_ERR] vt [$FM_VT]: same screen=$([[ $FM_GRID == "$GF" ]] && echo 1 || echo 0)"; fi
 

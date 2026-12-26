@@ -228,6 +228,8 @@ Preparation for the history keys: type `echo one`, `Enter`, `echo two`, `Enter`.
 | `+` | a box `Select group` (`Esc`) | File > Select group |
 | `-` | a box `Unselect group` (`Esc`) | File > Unselect group |
 | `*` | the marks of the files invert | File > Invert selection |
+| `Space` on `many` (empty line) | the name turns red, its size instead of `<DIR>`, the highlight stays | none (`Ins` marks) |
+| `Ctrl+L` | a box with files, folders, size, on disk, free (`Enter`) | File > Statistics |
 
 For `Ctrl+R`: in Explorer open `%LOCALAPPDATA%\Temp\kfmlive\left`, make a new text file there, then
 press `Ctrl+R` in kfm. (A name that uses an emoji may be written as `$'...\360...'` on the command line.

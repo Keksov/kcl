@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+# 037_Count.sh - Space counts a folder, Ctrl+L the statistics (FM-D21; TC's keys):
+#   * the engine (fv.fm._count): files, folders, others and bytes of a known
+#     tree (dot files, names with a blank, an LF, a leading dash; a link
+#     counted as itself, not followed), the same sums by every form of find's
+#     line this system has (-printf, GNU stat, BSD stat) and in several
+#     batches; the disk's size and free space; a folder that cannot be read:
+#     counted as far as it goes and marked so; no awk: rc 2;
+#   * the size column of a counted folder (`>` before a part's), 7 cells at most;
+#   * Space: the mark, the size in place of <DIR>, in the mini status and in
+#     the totals; unmarked: the size stays; a link to a folder and a file are
+#     only marked; Ctrl+U takes the size along, Ctrl+R drops it;
+#   * the box of Ctrl+L: the marked rows, the focused one, on `..` the panel's
+#     folder; text on the command line stays;
+#   * a count that is short shows no job box, a long one does; Esc cancels it
+#     (at once, before the box is due too): the mark stays, no size, nothing
+#     left running.
+
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_testlib.sh"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_navlib.sh"
+fm_init "$(basename "$0" .sh)" "$@"
+fmn_init
+TMP=$FVW_TMP K_ESC=raw:$'\e[27u'
+# (a loaded runner: no job box, however long the count takes; the box's own cases set it)
+__FV_FM_SZL=60000000
+S=$TMP/s
+# docs: 3 files (1500 + 1000 + 0 bytes), 2 folders in it
+mkdir -p "$S/docs/sub/deep" "$S/empty"
+printf '%1500s' '' > "$S/docs/.hid"
+printf '%1000s' '' > "$S/docs/sub/-a b"
+: > "$S/docs/sub/deep/z"
+printf 'xyz' > "$S/file"
+yes() { kt_test_start "$1"; if [[ $2 == 0 ]]; then kt_test_pass ok; else kt_test_fail "$3"; fi; }
+
+kt_test_section "037: the engine"
+cnt() { fv.fm._count T "$1" IT; rc=$?; REPLY="$rc ${__FV_FM_SZ[*]:0:4} ${__FV_FM_SZ[*]:5}"; }
+IT=("$S/docs" "$S/file")
+cnt "$S"; a=$REPLY m=$__FV_FM_SZM bl=${__FV_FM_SZ[4]}
+yes "two items: 4 files, 3 folders (docs too), no others, 2503 bytes; find's form known now ($m)" "$([[ $a == '0 4 3 0 2503 0 1' && $m == [123] ]]; echo $?)" "[$a] m $m"
+yes "the disk asked about: its KB and the free ones" "$([[ ${#__FV_FM_SZD[@]} == 2 && ${__FV_FM_SZD[0]} -gt 0 && ${__FV_FM_SZD[1]} -ge 0 && ${__FV_FM_SZD[1]} -le ${__FV_FM_SZD[0]} ]]; echo $?)" "[${__FV_FM_SZD[*]}]"
+bad='' forms=''
+for f in 1 2 3; do
+    # (is there this form here at all: its own tool on one file)
+    case $f in
+        1) v=$(find -P "$S/file" -printf '%y %s %b\n' 2>/dev/null) ;;
+        2) v=$(stat -c '%f %s %b %B' "$S/file" 2>/dev/null) ;;
+        3) v=$(stat -f '%Hp %z %b' "$S/file" 2>/dev/null) ;;
+    esac
+    [[ $v =~ ^[0-9a-f]+\ 3\ [0-9]+(\ [0-9]+)?$ ]] || continue
+    __FV_FM_SZM=$f forms+=" $f"
+    cnt ''
+    [[ $REPLY == "$a" && ${__FV_FM_SZ[4]} == "$bl" && ${#__FV_FM_SZD[@]} == 0 ]] || bad+=" form $f: [$REPLY] blocks ${__FV_FM_SZ[4]}"
+done
+yes "every form of find's line this system has gives the same (forms$forms); no disk asked: none" "$([[ -z $bad && -n $forms ]]; echo $?)" "$bad"
+__FV_FM_SZM=$m
+IT=() mb=$__FV_FM_JMB
+for (( i = 0; i < 12; i++ )); do IT+=("$S/docs"); done
+__FV_FM_JMB=$(( (${#S} + 6) * 5 ))
+cnt "$S"; b=$REPLY
+__FV_FM_JMB=$mb
+yes "12 items in 3 batches: the sums over all, the disk once" "$([[ $b == '0 36 36 0 30000 0 3' && ${#__FV_FM_SZD[@]} == 2 ]]; echo $?)" "[$b]"
+lk=$TMP/lk; mkdir -p "$lk"
+if printf 'q' > "$lk/a"$'\n'"b" 2>/dev/null && [[ -e $lk/a$'\n'b ]] && MSYS=winsymlinks:nativestrict ln -s "$S/docs" "$lk/l" 2>/dev/null && [[ -L $lk/l ]]; then
+    IT=("$lk"); cnt ''
+    yes "a name with an LF is one file; a link is one of the others, not followed" "$([[ $REPLY == '0 1 1 1 1 0 1' ]]; echo $?)" "[$REPLY]"
+else kt_test_start "a name with an LF, a link"; kt_test_pass "SKIP: ENV no such names or links here"; fi
+nr=$TMP/nr; mkdir -p "$nr/no"; printf 'ab' > "$nr/f"; printf 'cd' > "$nr/no/g"; chmod 000 "$nr/no"
+if [[ ! -r $nr/no ]]; then
+    IT=("$nr"); cnt ''
+    yes "a folder that cannot be read: the rest counted, the result marked as a part" "$([[ $REPLY == '0 1 2 0 2 1 1' ]]; echo $?)" "[$REPLY]"
+else kt_test_start "a folder that cannot be read"; kt_test_pass "SKIP: ENV every folder can be read here"; fi
+chmod 755 "$nr/no"
+# (awk gone: a shim that fails)
+mkdir -p "$TMP/noawk"; printf '#!/bin/sh\nexit 127\n' > "$TMP/noawk/awk"; chmod +x "$TMP/noawk/awk"
+IT=("$S/docs") op=$PATH msg=''
+eval "t037_$(declare -f fv.fm._msg)"
+fv.fm._msg() { msg="$1|$2"; }
+PATH=$TMP/noawk:$PATH; hash -r; cnt ''; PATH=$op; hash -r
+eval "$(declare -f t037_fv.fm._msg | sed '1s/^t037_//')"
+yes "an awk that does not work: rc 2 and a message box, no sums made up" "$([[ $REPLY == 2* && $msg == 'Cannot count: %s|no answer from find and awk' ]]; echo $?)" "[$REPLY] [$msg]"
+yes "no job left open" "$([[ ${__FV_FM_JR[st]} == idle ]]; echo $?)" "${__FV_FM_JR[st]}"
+
+kt_test_section "037: the numbers"
+__FMFV_0_kind=(d) __FMFV_0_size=(4096) __FMFV_0_mtime=(1) __FMFV_0_ld=() __FV_FM_UP=('' '')
+bad=''
+for p in '=<DIR>' 0=0 9999999=9999999 10000000=9765.6K 10239999999=9765.6M 0+='>0' 999999+='>999999' 1000000+='>976.5K' 1048575999+='>999.9M'; do
+    __FMFV_0_dsz=()
+    if [[ -n ${p%%=*} ]]; then __FMFV_0_dsz[0]=${p%%=*}; fi
+    fv.fm._fill 0 0
+    [[ ${__FMFV_0_fsz[0]} == "${p#*=}" && ${#__FMFV_0_fsz[0]} -le 7 ]] || bad+=" $p:[${__FMFV_0_fsz[0]}]"
+done
+yes "the size column of a counted folder: a file's formats, \`>\` before a part's, at most 7 cells" "$([[ -z $bad ]]; echo $?)" "$bad"
+bad=''
+for p in '0=0 bytes' '1=1 byte' '1023=1023 bytes' '1024=1,024 bytes (1.0 KB)' '1234567=1,234,567 bytes (1.1 MB)' '1099511627775=1,099,511,627,775 bytes (1023.9 GB)'; do
+    fv.fm._bytes "${p%%=*}"
+    [[ $REPLY == "${p#*=}" ]] || bad+=" [$p]:[$REPLY]"
+done
+yes "the box's sizes: with commas, and short from 1 KB on" "$([[ -z $bad ]]; echo $?)" "$bad"
+__FMFV_0_kind=() __FMFV_0_size=() __FMFV_0_mtime=() __FMFV_0_dsz=() __FMFV_0_fsz=() __FMFV_0_fdt=()
+
+kt_test_section "037: Space"
+DIRS=("$S" "$S")
+# (rows: 0 .., 1 docs, 2 empty, 3 file; the state at each F12: the frames so far)
+HK[kbF12]='SN_=$(( ${SN_:-0} + 1 )); cp -- "$TMP/fm.out" "$TMP/z.$SN_"; dump "$TMP/d.$SN_"'
+z() { fm_screen "$TMP/z.$1" 80 24; getd "$TMP/d.$1"; }
+rm -f -- "$TMP"/z.*
+go down space f12 down space f12 down space f12 up up space f12 ctrlu f12 ctrlr f12
+r="$FM_RC$FM_ERR"
+z 1; l=${FM_ROW[3]:1:22} t=${FM_ROW[19]:1:30} e=${FM_ROW[20]:1:22}
+yes "Space on docs: marked, the focus stays; its size in the column and the mini status, 2,500 bytes in the totals" "$([[ $r == 0 && ${DUMP[6]} == 1 && ${DUMP[2]} == 1 && $l == '/docs        │   2500│' && $t == '─ 2,500 bytes in 1 file ──────' && $e == 'docs             2500 ' ]]; echo $?)" "rc $r mk [${DUMP[6]}] foc [${DUMP[2]}] [$l] [$t] [$e]"
+z 3; l=${FM_ROW[4]:1:22} t=${FM_ROW[19]:1:30}
+yes "Space on empty and on file: 0 bytes shown for the folder, 2,503 bytes in 3" "$([[ ${DUMP[6]} == '1,2,3' && $l == '/empty       │      0│' && $t == '─ 2,503 bytes in 3 files ─────' ]]; echo $?)" "[${DUMP[6]}] [$l] [$t]"
+z 4; l=${FM_ROW[3]:1:22} t=${FM_ROW[19]:1:30}
+yes "Space on docs again: unmarked, 3 bytes in 2, its size still shown" "$([[ ${DUMP[6]} == '2,3' && $l == '/docs        │   2500│' && $t == '─ 3 bytes in 2 files ┴────────' ]]; echo $?)" "[${DUMP[6]}] [$l] [$t]"
+z 5; l=${FM_ROW[3]:41:22} t=${FM_ROW[3]:1:22}
+yes "Ctrl+U: the size goes with its panel" "$([[ $l == '/docs        │   2500│' && $t == '/docs        │  <DIR>│' ]]; echo $?)" "[$l] [$t]"
+z 6; l=${FM_ROW[3]:1:22}
+yes "the active panel's Ctrl+R reads it: <DIR>" "$([[ $l == '/docs        │  <DIR>│' ]]; echo $?)" "[$l]"
+INJ[docs]='l 1'
+rm -f -- "$TMP"/z.*
+go down space f12
+INJ=()
+z 1; l=${FM_ROW[3]:1:22} t=${FM_ROW[19]:1:30}
+yes "a link to a folder is only marked" "$([[ ${DUMP[6]} == 1 && $l == '~docs        │  <DIR>│' && $t == '─ 0 bytes in 1 file ─┴'* ]]; echo $?)" "[${DUMP[6]}] [$l] [$t]"
+
+kt_test_section "037: Ctrl+L"
+SNAP=$TMP/snap
+# box N — REPLY = snapshot N's rows inside the box, `|` after each, the blanks at both ends dropped
+box() {
+    local y t s=''
+    fm_screen "$TMP/snap.$1" 80 24
+    for (( y = 1; y < 23; y++ )); do
+        t=${FM_ROW[y]:14:52}
+        if [[ ${FM_ROW[y]:13:1} != '║' ]]; then continue; fi
+        t=${t#"${t%%[! ]*}"} t=${t%"${t##*[! ]}"}
+        s+="$t|"
+    done
+    REPLY=$s
+}
+# (Enter closes the box: a typed-ahead Esc cancels the count)
+go down ctrl:l enter raw:ab ctrl:l enter f12
+nsnap; n=$REPLY; box 1; a=$REPLY; box 2; b=$REPLY
+yes "on docs: its name, 3 files, 3 folders, 2,500 bytes, on disk, free" "$([[ $FM_RC == 0 && $n == 2 && $a == *'|docs|'*'|Files:   3|Folders: 3|Size:    2,500 bytes (2.4 KB)|On disk: '*'|Free:    '*' of '*B'|'* && $a != *Others* && $a != *'not counted'* ]]; echo $?)" "rc $FM_RC n $n [$a]"
+yes "with text on the command line too: the same box" "$([[ $b == "$a" ]]; echo $?)" "[$b]"
+go ctrl:l enter down ins down ins ctrl:l enter
+box 1; a=$REPLY; box 2; b=$REPLY
+yes "on '..': the panel's folder: 4 files, 4 folders in it, 2,503 bytes" "$([[ $a == *'|Files:   4|Folders: 4|Size:    2,503 bytes (2.4 KB)|'* ]]; echo $?)" "[$a]"
+yes "docs and file marked: '1 file and 1 folder', their sums" "$([[ $b == *'|1 file and 1 folder|'*'|Files:   4|Folders: 3|Size:    2,503 bytes (2.4 KB)|'* ]]; echo $?)" "[$b]"
+SNAP=''
+
+kt_test_section "037: the box of a long count, cancel"
+mkdir -p "$TMP/slow"
+printf '#!/bin/sh\nexec sleep 47\n' > "$TMP/slow/find"; chmod +x "$TMP/slow/find"
+# (the frames so far when the box gets its first key)
+eval "t037_$(declare -f fv.fm._jEvent)"
+fv.fm._jEvent() { if [[ $FV_EV_WHAT == evKeyDown && ! -e $TMP/shown ]]; then cp -- "$TMP/fm.out" "$TMP/shown"; fi; t037_fv.fm._jEvent "$@"; }
+rm -f -- "$TMP"/z.* "$TMP/shown"
+RUNENV=(PATH="$TMP/slow:$PATH")
+t0=${EPOCHREALTIME//[!0-9]/}
+go down space "$K_ESC" f12
+el=$(( (${EPOCHREALTIME//[!0-9]/} - t0) / 1000000 ))
+z 1
+yes "Esc cancels a count before its box is due (60 s here): the mark stays, no size" "$([[ $FM_RC == 0 && ${DUMP[6]} == 1 && ${FM_ROW[3]:1:22} == '/docs        │  <DIR>│' && $el -lt 40 ]]; echo $?)" "rc $FM_RC [$FM_ERR] mk [${DUMP[6]-}] [${FM_ROW[3]:1:22}] ${el}s"
+rm -f -- "$TMP"/z.* "$TMP/shown"
+__FV_FM_SZL=1
+go down space "$K_ESC" f12
+fm_screen "$TMP/shown" 80 24; a=$FM_SCR
+z 1
+yes "a long one has the box: Folder size, Counting, entries, no bar, Cancel; Esc closes it" "$([[ $FM_RC == 0 && $a == *' Folder size '* && $a == *'Counting…'* && $a == *'0 entries'* && $a != *'%'* && $a == *Cancel* && ${FM_ROW[3]:1:22} == '/docs        │  <DIR>│' ]]; echo $?)" "rc $FM_RC [$a]"
+RUNENV=()
+eval "$(declare -f t037_fv.fm._jEvent | sed '1s/^t037_//')"
+
+kt_test_log "037_Count.sh completed"
