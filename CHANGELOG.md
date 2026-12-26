@@ -18,6 +18,10 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 * **tdirectory**: `entriesKinds`, the kinds of a listing without a look at any
   entry. Names that `stat` cannot answer for cost one more call for a slice, not
   some 25. An entry that is there but got no answer stays in the listing.
+* **kfm**'s Ctrl+L and Space on a folder count files nobody has opened lately in
+  seconds, not minutes, on Windows: after 2 s the sizes come from the folders
+  themselves (`robocopy /L`; new in **tdirectory**: `TDIRECTORY_STATS_WAIT`). The box
+  has no line `On disk` then. The count stood at `0 entries` for long before.
 * On Windows the names of a listing go to `find`'s input, not on a command line:
   Microsoft Defender took a `stat` with the names of `C:/Windows/System32` for a
   trojan (ClickFix) and ended it, and up to 2 000 files could be missing in the panel

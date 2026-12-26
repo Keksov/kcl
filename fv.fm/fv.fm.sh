@@ -2600,9 +2600,10 @@ fv.fm._sel() {
 # statisticsCommand; its lines go to statisticsRead, which adds them up in
 # __FMFV_c_*. One more batch asks for the disk: `sh` runs SZS, whose awk (SZF)
 # reads df's answer. SZL the time without a box (_jquiet). The result: SZ[]
-# files, folders, others, bytes, bytes on disk, 1 when a part could not be
+# files, folders, others, bytes, bytes on disk ('' not known: find took more
+# than SZW seconds, TDIRECTORY_STATS_WAIT), 1 when a part could not be
 # read, the batches that answered; SZD[] the disk's KB and the free ones
-declare -g __FV_FM_SZL=500000 __FV_FM_SZF='
+declare -g __FV_FM_SZL=500000 __FV_FM_SZW=2 __FV_FM_SZF='
 NR > 1 && match($0, / [0-9]+ +-?[0-9]+ +-?[0-9]+ +([0-9]+%|-) /) {
     split(substr($0, RSTART, RLENGTH), v, " ")
     if (v[3] !~ /^-/) printf "F %s %s\n", v[1], v[3]
@@ -2626,7 +2627,7 @@ fv.fm._czl() {
 # message box has said why
 fv.fm._count() {
     local -n __fvm_ci=$3
-    local __fvm_d=$2 __fvm_j __fvm_k __fvm_r=0 __fvm_n=0 __fvm_w='no answer from find and awk'
+    local __fvm_d=$2 __fvm_j __fvm_k __fvm_r=0 __fvm_n=0 __fvm_w='no answer from find and awk' TDIRECTORY_STATS_WAIT=$__FV_FM_SZW
     local -a __fvm_a=()
     __FV_FM_SZ=(0 0 0 0 0 0 0) __FV_FM_SZD=()
     tdirectory.statisticsBegin __FMFV_c
@@ -2705,7 +2706,7 @@ fv.fm._stats() {
     fv.fm._commas "${__FV_FM_SZ[1]}"; __fvm_t+=$'\n'"Folders: $REPLY"
     if (( __FV_FM_SZ[2] )); then fv.fm._commas "${__FV_FM_SZ[2]}"; __fvm_t+=$'\n'"Others:  $REPLY"; fi
     fv.fm._bytes "${__FV_FM_SZ[3]}"; __fvm_t+=$'\n'"Size:    $REPLY"
-    fv.fm._bytes "${__FV_FM_SZ[4]}"; __fvm_t+=$'\n'"On disk: $REPLY"
+    if [[ -n ${__FV_FM_SZ[4]} ]]; then fv.fm._bytes "${__FV_FM_SZ[4]}"; __fvm_t+=$'\n'"On disk: $REPLY"; fi
     if (( ${#__FV_FM_SZD[@]} == 2 )); then
         fv.fm._short "$(( __FV_FM_SZD[1] * 1024 ))"; __fvm_t+=$'\n'"Free:    $REPLY"
         fv.fm._short "$(( __FV_FM_SZD[0] * 1024 ))"; __fvm_t+=" of $REPLY"

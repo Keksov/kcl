@@ -182,7 +182,7 @@ Everything at and below the paths (files or directories), added up in the caller
 | `PREFIX_dirs` | directories, a `PATH` that is one included |
 | `PREFIX_others` | symlinks (never followed), FIFOs, sockets, devices |
 | `PREFIX_size` | the bytes of the regular files |
-| `PREFIX_disk` | the bytes all entries take on the disk |
+| `PREFIX_disk` | the bytes all entries take on the disk; `''` = not known (only with `TDIRECTORY_STATS_WAIT`, below) |
 | `PREFIX_partial` | `1`: a part could not be read and is not in the sums; else `0` |
 
 ```bash
@@ -203,6 +203,11 @@ fi
 * No GNU `find` is needed: where `find` has no `-printf`, `stat` (GNU, busybox or BSD) runs through
   its `-exec`. Windows' own `find.exe` is passed over, wherever `System32` stands on `PATH`. No name
   is in the pipeline's output, so no name can break it.
+* **Windows, files nobody has opened lately:** `find` opens a file for its size, and a virus scanner
+  then reads the file: 1415 files took more than a minute. With `TDIRECTORY_STATS_WAIT=2` a count
+  that `find` has not ended after 2 seconds is made another way: the kinds from a `find` that opens
+  no file, the bytes from the directories by Windows' `robocopy /L`, which only lists. The same 1415
+  files: 0.2 s. `PREFIX_disk` is `''` then. Not set, or on another system: `find` alone.
 
 A caller that must stay responsive (a progress, a cancel) runs the command itself:
 
@@ -342,6 +347,7 @@ path equal to the loop: listed odd answers and 3 000 damaged ones under both
 stat formats, arrays with holes, ranges in any order, with and without it.
 `041_Statistics.sh` holds `getStatistics` and its three parts: the sums of a
 known tree by every form of `find`'s line the system has, odd paths, missing
-and unreadable ones, several commands, Windows' `find.exe` first on `PATH`.
+and unreadable ones, several commands, Windows' `find.exe` first on `PATH`,
+a `find` too slow for the sizes (`TDIRECTORY_STATS_WAIT`).
 `tests/symlink_helper.sh` is the shared probe that asks for a NATIVE
 symlink and verifies it with `[[ -L ]]`.

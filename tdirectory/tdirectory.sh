@@ -1291,7 +1291,8 @@ tdirectory.entriesEnd() {
 #   PREFIX_dirs     directories, a PATH that is one included
 #   PREFIX_others   symlinks (never followed), FIFOs, sockets, devices
 #   PREFIX_size     the bytes of the regular files
-#   PREFIX_disk     the bytes all entries take on the disk
+#   PREFIX_disk     the bytes all entries take on the disk ('' = not known, only
+#                   with TDIRECTORY_STATS_WAIT, below)
 #   PREFIX_partial  1: a part could not be read and is not in the sums, else 0
 # RESULT = PREFIX_size. rc 1: no PATH, an empty one, nothing there to count,
 # or no find / awk; rc 2: a bad PREFIX. A file with several hard links is
@@ -1315,6 +1316,14 @@ tdirectory.entriesEnd() {
 #   statisticsRead PREFIX LINE         a line of that output added: rc 0; rc 1
 #                                      a line that is not one of its lines
 # A command that was ended or could not run leaves PREFIX_answers as it was.
+#
+# TDIRECTORY_STATS_WAIT=SECONDS (a caller's variable; '' = none) is for the
+# Windows runtimes, where find opens each file for its size: a virus scanner
+# then reads a file nobody has opened lately, up to 85 ms each (1415 files:
+# more than a minute). When find has not ended after SECONDS, the count is
+# made another way: the kinds from a find that opens no file, the bytes from
+# the directories themselves by Windows' robocopy /L, which only lists (the
+# same 1415 files: 0.2 s). PREFIX_disk is '' then: directories do not tell it.
 
 # __TD_ST_FORM  how find's line is made: 0 not known yet (the next command
 #               finds out and says so), 1 -printf, 2 `stat -c`, 3 `stat -f`
@@ -1324,21 +1333,32 @@ __TD_ST_FORM=0 __TD_ST_FIND='' __TD_ST_PATH=''
 # The awk text: a line per entry (type or raw mode, size, blocks and, from
 # GNU stat, the block's size: 512, but 1024 on the Windows runtimes) summed;
 # `N n` every p entries; `S files dirs others size disk partial` at the end.
+# After `R` (find took too long) from 0 again: a line per entry with its type
+# alone, `B size` for a PATH that is a file, robocopy's lines (a tab, the size,
+# the name) and whatever else it says, which is passed over; the disk is `-`.
 __TD_ST_AWK='
 {
-    if ($1 == "E") { rc = $2; next }
+    if ($1 == "R") { u = 1; f = d = o = s = b = rc = n = 0; next }
+    if ($1 == "E") { if ($2) rc = $2; next }
+    if (u) {
+        if (/^\t/ || $1 == "B") { s += (/^\t/ ? $1 : $2); next }
+        if ($0 !~ /^[a-zA-Z?]$/) next
+    }
+    n++
     b += $3 * (NF > 3 ? $4 : 512)
     if ($1 == "f" || $1 == "10" || $1 ~ /^8...$/) { f++; s += $2 }
     else if ($1 == "d" || $1 == "4" || $1 == "04" || $1 ~ /^4...$/) d++
     else o++
-    if (p && NR % p == 0) { printf "N %d\n", NR; fflush() }
+    if (p && n % p == 0) { printf "N %d\n", n; fflush() }
 }
-END { printf "S %.0f %.0f %.0f %.0f %.0f %d\n", f, d, o, s, b, (rc != 0) }
+END { printf "S %.0f %.0f %.0f %.0f %s %d\n", f, d, o, s, (u ? "-" : sprintf("%.0f", b)), (rc != 0) }
 '
-# The sh text: FIND FORM STEP AWK PATH...
+# The sh text: FIND FORM STEP AWK WAIT ROBOCOPY PATH... (WAIT '' = no limit;
+# `timeout` from find's folder: Windows has another one. --foreground: it stays
+# in the process group a caller cancels)
 __TD_ST_SH='
-x=$1 m=$2 p=$3 a=$4
-shift 4
+x=$1 m=$2 p=$3 a=$4 w=$5 k=$6
+shift 6
 if [ "$m" = 0 ]; then
     m=3
     case $("$x" -P / -maxdepth 0 -printf "%y %s %b\n" 2>/dev/null) in
@@ -1347,13 +1367,34 @@ if [ "$m" = 0 ]; then
     esac
     echo "M $m"
 fi
+t=${x%/*}/timeout
+if [ "$m" != 1 ] || [ ! -x "$t" ]; then w=; fi
+fast() {
+    echo R
+    "$x" -P "$@" -printf "%y\n"
+    echo "E $?"
+    for i; do
+        shift
+        if [ -d "$i" ] && [ ! -L "$i" ]; then
+            MSYS2_ARG_CONV_EXCL="*" "$k" "$("${x%/*}/cygpath" -w -- "$i")" "C:\\kcl-no-such-folder" \
+                /L /E /XJ /BYTES /NC /NDL /NJH /NJS /NP /R:0 /W:0 </dev/null
+            r=$?
+            if [ "$r" -ge 8 ]; then echo "E $r"; fi
+        else
+            set -- "$@" "$i"
+        fi
+    done
+    if [ $# -gt 0 ]; then "$x" -P "$@" -maxdepth 0 -type f -printf "B %s\n"; fi
+}
 {
     case $m in
-        1) "$x" -P "$@" -printf "%y %s %b\n" ;;
+        1) if [ -n "$w" ]; then "$t" --foreground "$w" "$x" -P "$@" -printf "%y %s %b\n"
+            else "$x" -P "$@" -printf "%y %s %b\n"; fi ;;
         2) "$x" -P "$@" -exec stat -c "%f %s %b %B" {} + ;;
         *) "$x" -P "$@" -exec stat -f "%Hp %z %b" {} + ;;
     esac
-    echo "E $?"
+    r=$?
+    if [ -n "$w" ] && [ "$r" = 124 ]; then fast "$@"; else echo "E $r"; fi
 } 2>/dev/null | awk -v p="$p" "$a"
 '
 
@@ -1387,9 +1428,13 @@ tdirectory._statsFind() {
 
 # PATH... -> the caller's __td_w = the command's words, STEP from its __td_p
 tdirectory._statsWords() {
-    local __td_a
+    local __td_a __td_s="${TDIRECTORY_STATS_WAIT-}" __td_r="${SYSTEMROOT:-${WINDIR:-C:/Windows}}"
     tdirectory._statsFind
-    __td_w=(env LC_ALL=C sh -c "$__TD_ST_SH" tdirectory "$__TD_ST_FIND" "$__TD_ST_FORM" "$__td_p" "$__TD_ST_AWK")
+    __td_r="${__td_r//\\//}/System32/robocopy.exe"
+    if (( ! __TPATH_IS_WINDOWS )) || [[ ! "$__td_s" =~ ^[0123456789]{1,6}(\.[0123456789]{1,3})?$ || ! -x "$__td_r" ]]; then
+        __td_s='' __td_r=''
+    fi
+    __td_w=(env LC_ALL=C sh -c "$__TD_ST_SH" tdirectory "$__TD_ST_FIND" "$__TD_ST_FORM" "$__td_p" "$__TD_ST_AWK" "$__td_s" "$__td_r")
     for __td_a; do
         # (find would read `-x`, `!`, `(` … as its expression)
         if [[ "$__td_a" != [/.]* ]] \
@@ -1411,7 +1456,7 @@ tdirectory._statsZero() {
 # PREFIX LINE: rc 1, nothing changed, for a line that is not the command's
 tdirectory._statsLine() {
     local __td_l="${2%$'\r'}" __td_k='([0123456789]+)'
-    if [[ "$__td_l" =~ ^S\ $__td_k\ $__td_k\ $__td_k\ $__td_k\ $__td_k\ ([01])$ ]]; then
+    if [[ "$__td_l" =~ ^S\ $__td_k\ $__td_k\ $__td_k\ $__td_k\ ([0123456789]+|-)\ ([01])$ ]]; then
         local -n __td_s1="${1}_files" __td_s2="${1}_dirs" __td_s3="${1}_others" \
             __td_s4="${1}_size" __td_s5="${1}_disk" __td_s6="${1}_partial" \
             __td_s7="${1}_seen" __td_s8="${1}_answers"
@@ -1419,7 +1464,9 @@ tdirectory._statsLine() {
         __td_s2=$(( __td_s2 + BASH_REMATCH[2] ))
         __td_s3=$(( __td_s3 + BASH_REMATCH[3] ))
         __td_s4=$(( __td_s4 + BASH_REMATCH[4] ))
-        __td_s5=$(( __td_s5 + BASH_REMATCH[5] ))
+        # (once not known, never known)
+        if [[ "${BASH_REMATCH[5]}" == - ]]; then __td_s5=''
+        elif [[ -n "$__td_s5" ]]; then __td_s5=$(( __td_s5 + BASH_REMATCH[5] )); fi
         if (( BASH_REMATCH[6] )); then __td_s6=1; fi
         __td_s7=$(( __td_s1 + __td_s2 + __td_s3 ))
         __td_s8=$(( __td_s8 + 1 ))

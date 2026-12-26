@@ -6,6 +6,8 @@
 #   others, bytes, bytes on the disk, a part that could not be read. The
 #   oracles are the byte counts the fixture writes; every form of find's line
 #   this system has (-printf, GNU / busybox stat, BSD stat) gives the same.
+#   TDIRECTORY_STATS_WAIT (Windows): a find too slow for the sizes, the same sums
+#   made without it.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 KTESTS_LIB_DIR="$SCRIPT_DIR/../../../ktests"
@@ -190,6 +192,58 @@ n=''
 while IFS= read -r l; do tdirectory.statisticsRead p "$l"; n+=" $p_seen"; done < <("${cmd[@]}" </dev/null)
 kt_test_start "1100 files: the progress every 500 entries, then the sums"
 if [[ "$n" == *' 500 1000 1101' ]]; then kt_test_pass ok; else kt_test_fail "[$n]"; fi
+
+# --- TDIRECTORY_STATS_WAIT: find too slow, the bytes from the directories ----------
+# (a find whose sizes take 30 s: the kinds alone come at once; the tools beside
+# it are the real ones)
+if (( __TPATH_IS_WINDOWS )); then
+    F="$W/fast"; mkdir -p "$F/a b/no 100%" "$F/é & ^x/deep" "$W/shim"
+    printf '%70000s' '' > "$F/a b/no 100%/big one.txt"
+    printf '12345' > "$F/a b/.hid"
+    printf '1' > "$F/é & ^x/-n"
+    printf '22' > "$F/é & ^x/deep/日本 ソ"
+    : > "$F/zero"
+    for x in timeout cygpath; do
+        printf '#!/bin/sh\nexec %q "$@"\n' "$(type -P "$x")" > "$W/shim/$x"
+    done
+    printf '#!/bin/sh\ncase "$*" in *maxdepth*) ;; *%%b*) echo x >> %q; exec sleep 30 ;; esac\nexec %q "$@"\n' "$W/slow" "$__TD_ST_FIND" > "$W/shim/find"
+    chmod +x "$W/shim"/*
+    st "$F"; exp=$GOT edisk=$s_disk
+    TDIRECTORY_STATS_WAIT=60; st "$F"
+    eq "find in time: the count as without the variable, the disk too" "$exp $edisk" "$GOT $s_disk"
+    op=$PATH; PATH="$W/shim:$PATH"; TDIRECTORY_STATS_WAIT=0.5
+    t0=$SECONDS; st "$F"; t0=$(( SECONDS - t0 ))
+    eq "find too slow: the same files, directories and bytes, the disk not known" "$exp []" "$GOT [$s_disk]"
+    kt_test_start "it does not wait for that find"
+    if [[ -s $W/slow ]] && (( t0 < 20 )); then kt_test_pass ok; else kt_test_fail "$t0 s, slow [$(cat "$W/slow" 2>&1)]"; fi
+    st "$F/a b/" "$F/zero" "$W/file" "$W/empty" "$F/é & ^x/-n"
+    eq "several paths, files among them, a trailing separator" "0 70009 | 5 3 0 70009 0 []" "$GOT [$s_disk]"
+    st "$F" "$W/none"
+    eq "a path that is not there: the rest, marked as a part" "${exp% *} 1 []" "$GOT [$s_disk]"
+    if MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict ln -s "$W/d" "$F/lnk" 2>/dev/null && [[ -L "$F/lnk" ]]; then
+        MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict ln -s "$W/d/.hid" "$F/lnf"
+        TDIRECTORY_STATS_WAIT=''; PATH=$op; st "$F"; exp=$GOT
+        TDIRECTORY_STATS_WAIT=0.5; PATH="$W/shim:$PATH"; st "$F"
+        eq "links to a directory and to a file: two of the others, not followed" "$exp []" "$GOT [$s_disk]"
+        st "$F/lnk"
+        eq "a path that is a link: one of the others" "0 0 | 0 0 1 0 0 []" "$GOT [$s_disk]"
+    else kt_test_start "links"; kt_test_pass "SKIP: ENV no native links here"; fi
+    tdirectory.statisticsBegin p
+    tdirectory.statisticsCommand cmd "$many"
+    n=''
+    while IFS= read -r l; do tdirectory.statisticsRead p "$l"; n+=" $p_seen"; done < <("${cmd[@]}" </dev/null)
+    eq "the progress of the count made again" " 500 1000 1101 []" "$n [$p_disk]"
+    tdirectory.statisticsRead p 'S 1 0 0 5 512 0'
+    eq "sums added to a disk that is not known: it stays so" "1101 5 []" "$p_files $p_size [$p_disk]"
+    PATH=$op bad=''
+    for x in '' x '1;echo' '1 2' -1 1.; do
+        TDIRECTORY_STATS_WAIT=$x; tdirectory.statisticsCommand cmd "$D"
+        if [[ "${cmd[10]}" != "" ]]; then bad+=" [$x]:[${cmd[10]}]"; fi
+    done
+    TDIRECTORY_STATS_WAIT=2.5; tdirectory.statisticsCommand cmd "$D"
+    eq "a wait that is not a number of seconds is none" " 2.5" "$bad ${cmd[10]}"
+    unset TDIRECTORY_STATS_WAIT
+fi
 
 # --- strict mode ----------------------------------------------------------------
 v=$(bash -c "set -eu; source '$UNIT'; tdirectory.getStatistics s '$D'; echo \"\$RESULT \$s_files\"

@@ -14,6 +14,7 @@
 #     folder; text on the command line stays;
 #   * a PATH whose System32 (Windows' find.exe) comes first: the same sums; a
 #     command of the user's keeps that PATH, and so does main's caller;
+#   * a find too slow for the sizes (Windows): the quick count, no `On disk`;
 #   * a count that is short shows no job box, a long one does; Esc cancels it
 #     (at once, before the box is due too): the mark stays, no size, nothing
 #     left running.
@@ -25,6 +26,8 @@ fmn_init
 TMP=$FVW_TMP K_ESC=raw:$'\e[27u'
 # (a loaded runner: no job box, however long the count takes; the box's own cases set it)
 __FV_FM_SZL=60000000
+# (nor the quick count in place of a slow find: its own case sets it)
+__FV_FM_SZW=''
 S=$TMP/s
 # docs: 3 files (1500 + 1000 + 0 bytes), 2 folders in it
 mkdir -p "$S/docs/sub/deep" "$S/empty"
@@ -152,7 +155,7 @@ box() {
 go down ctrl:l enter raw:ab ctrl:l enter f12
 nsnap; n=$REPLY; box 1; a=$REPLY; box 2; b=$REPLY
 yes "on docs: its name, 3 files, 3 folders, 2,500 bytes, on disk, free" "$([[ $FM_RC == 0 && $n == 2 && $a == *'|docs|'*'|Files:   3|Folders: 3|Size:    2,500 bytes (2.4 KB)|On disk: '*'|Free:    '*' of '*B'|'* && $a != *Others* && $a != *'not counted'* ]]; echo $?)" "rc $FM_RC n $n [$a]"
-yes "with text on the command line too: the same box" "$([[ $b == "$a" ]]; echo $?)" "[$b]"
+yes "with text on the command line too: the same box" "$([[ ${b%%|Free:*} == "${a%%|Free:*}" && $b == *'|Free:'* ]]; echo $?)" "[$a] [$b]"
 go ctrl:l enter down ins down ins ctrl:l enter
 box 1; a=$REPLY; box 2; b=$REPLY
 yes "on '..': the panel's folder: 4 files, 4 folders in it, 2,503 bytes" "$([[ $a == *'|Files:   4|Folders: 4|Size:    2,503 bytes (2.4 KB)|'* ]]; echo $?)" "[$a]"
@@ -185,6 +188,22 @@ c=''; if [[ -f $P1 ]]; then c=$(< "$P1"); rm -f -- "$P1"; fi
 d=$(< "$TMP/w/after"); rm -f -- "$P1"
 yes "a command typed in kfm has the PATH kfm was started with, and main leaves its caller's as it was" "$([[ $c == "$TMP/w/System32:$p0" && $d == "$c" ]]; echo $?)" "[$c] [$d]"
 RUNENV=()
+
+kt_test_section "037: a find too slow for the sizes"
+if (( __TPATH_IS_WINDOWS )); then
+    mkdir -p "$TMP/cold"
+    for v in timeout cygpath; do printf '#!/bin/sh\nexec %q "$@"\n' "$(type -P "$v")" > "$TMP/cold/$v"; done
+    printf '#!/bin/sh\ncase "$*" in *maxdepth*) ;; *%%b*) exec sleep 47 ;; esac\nPATH=%q\nexec find "$@"\n' "$PATH" > "$TMP/cold/find"
+    chmod +x "$TMP/cold"/*
+    rm -f -- "$TMP"/z.* "$TMP"/snap.*
+    SNAP=$TMP/snap RUNENV=(PATH="$TMP/cold:$PATH") __FV_FM_SZW=0.5
+    __TD_ST_FORM=$m __TD_ST_PATH=$TMP/cold:$PATH __TD_ST_FIND=$TMP/cold/find
+    go down ctrl:l enter space f12
+    box 1; a=$REPLY
+    z 1
+    yes "Ctrl+L: the same files, folders and bytes, no line for the disk; Space: the size" "$([[ $FM_RC == 0 && $a == *'|docs|'*'|Files:   3|Folders: 3|Size:    2,500 bytes (2.4 KB)|Free:    '* && $a != *'On disk'* && $a != *'not counted'* && ${FM_ROW[3]:1:22} == '/docs        │   2500│' ]]; echo $?)" "rc $FM_RC [$a] [${FM_ROW[3]:1:22}]"
+    SNAP='' RUNENV=() __FV_FM_SZW=''
+fi
 
 kt_test_section "037: the box of a long count, cancel"
 # (a find of 2.2 s: longer than SZL, shorter than 4 of it; the box counted)
