@@ -263,6 +263,22 @@ load back; [[ $TXT != *'too small'* && ${#BOXES[@]} == 0 ]] || bad+=" back:[$TXT
 check "a copy job runs to its end under the cover, Esc / Ctrl+C / F10 lost" "$([[ $FM_RC == 0 && -z $bad && -f $R/a.txt ]]; echo $?)" "$bad"
 mk
 
+# (the read's own poll ends the scan and brings the Esc: st is no longer run)
+for k in kbEsc kbCtrlC; do
+    a=$(
+        fv.fm._cover() { :; }
+        fv.fm._modal() { return 0; }
+        fv.fm._appRead() { __FV_FM_JR[st]=$next FV_EV_WHAT=evKeyDown FV_EV_KEY=$k; }
+        __FV_FM_COVER=1
+        for x in run:done run:run done:done; do
+            __FV_FM_JR[st]=${x%:*} next=${x#*:}
+            fv.fm._covGet
+            printf '%s ' "$FV_EV_WHAT"
+        done
+    )
+    check "$k that comes with the end of a job's phase is lost under the cover, too (it would cancel the job)" "$([[ $a == 'evNothing evNothing evKeyDown ' ]]; echo $?)" "[$a]"
+done
+
 kt_test_section "031: resizes"
 # centred NAME W H — the top box in the middle of a W x H screen
 centred() {

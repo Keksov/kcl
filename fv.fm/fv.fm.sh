@@ -9633,14 +9633,16 @@ fv.fm._cover() {
 # — else a box larger than the window could only be left by a larger window; the
 # cover says so — and with no box F10 and Ctrl+C quit, as F10 does
 fv.fm._covGet() {
+    # (JR[st] before the read: its poll may end a scan or a batch, and a key it
+    # brings would cancel the job at that very moment)
+    local __fvm_q='' __fvm_js=${__FV_FM_JR[st]-}
     fv.fm._cover
     fv.fm._appRead "$@" || return
     if (( ! __FV_FM_COVER )); then return 0; fi
-    local __fvm_q=''
     if [ "$FV_EV_WHAT" = evKeyDown ]; then
         if [ "$FV_EV_KEY" = kbF10 ] || [ "$FV_EV_KEY" = kbCtrlC ]; then __fvm_q=1; fi
     elif ! [[ $FV_EV_WHAT == evMouse* || ( $FV_EV_WHAT == evCommand && $FV_EV_COMMAND == cmPasteText ) ]]; then return 0; fi
-    if [[ ${__FV_FM_JR[st]-} == run ]]; then __fvm_q=''
+    if [[ $__fvm_js == run || ${__FV_FM_JR[st]-} == run ]]; then __fvm_q=''
     elif fv.fm._modal; then
         if [ "$FV_EV_WHAT" = evKeyDown ] && [[ $FV_EV_KEY == kbEsc || $FV_EV_KEY == kbCtrlC ]]; then return 0; fi
         __fvm_q=''
