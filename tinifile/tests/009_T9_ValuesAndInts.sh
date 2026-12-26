@@ -190,6 +190,21 @@ I.WriteString n k65 '99999999999999999999'
 I.ReadInt64 n k65 -1; b="$RESULT"
 [[ "$a" == "32" && "$b" == "-1" ]] && kt_test_pass "32 / Default" || kt_test_fail "a=$a b=$b"
 
+kt_test_start "WriteInt64: both ends of the range, a hex form stored as decimal; no number, or one too big: rc 1, the old value stays"
+bad=""
+for v in 9223372036854775807:9223372036854775807 -9223372036854775808:-9223372036854775808 0:0 ' x20:32'; do
+    I.WriteInt64 n w64 "${v%%:*}"; r=$?
+    I.ReadString n w64 RAW; a="$RESULT"
+    I.ReadInt64 n w64 -7
+    if [[ "$r:$a:$RESULT" != "0:${v#*:}:${v#*:}" ]]; then bad+=" [$v] $r:$a:$RESULT"; fi
+done
+for v in 99999999999999999999 12x ''; do
+    I.WriteInt64 n w64 "$v" 2>/dev/null; r=$?
+    I.ReadString n w64 RAW
+    if [[ "$r:$RESULT" != "1:32" ]]; then bad+=" [$v] $r:$RESULT"; fi
+done
+[[ -z "$bad" ]] && kt_test_pass "ok" || kt_test_fail "wrong:$bad"
+
 kt_test_start "T11: WriteInteger canonicalises the new forms and refuses overflow"
 I.WriteInteger n c1 ' x1F'; r1=$?
 I.ReadString n c1 RAW; v1="$RESULT"

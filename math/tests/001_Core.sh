@@ -21,6 +21,7 @@ if [[ "$(math.pi)" == "3.1415926535897932385" && "$(math.e)" == "2.7182818284590
    && "$(math.minDouble)" == "2.2250738585072014e-308" \
    && "$(math.maxDouble)" == "1.7976931348623157e+308" \
    && "$(math.minSingle)" == "1.1754943508e-38" && "$(math.maxSingle)" == "3.4028234664e+38" \
+   && "$(math.minExtended)" == "3.36210314311209350626e-4932" \
    && "$(math.maxExtended)" == "1.18973149535723176502e+4932" ]]; then
     kt_test_pass "constant getters return the __MATH_* values"
 else

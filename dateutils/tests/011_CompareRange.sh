@@ -56,6 +56,20 @@ ny=$(dateutils.encodeDate 2011 1 1); ty=$(dateutils.encodeDate 2000 1 1)
 $ok && kt_test_pass "withinPast* compare the corresponding *Between to the range" \
      || kt_test_fail "withinPast* wrong"
 
+# (5 days = 7200 minutes; the bound itself is within, one less is not)
+kt_test_start "withinPastMinutes / Seconds / MilliSeconds: the bound, either order of the dates, a bad argument"
+bad=""
+for p in Minutes:7200 Seconds:432000 MilliSeconds:432000000; do
+    f=dateutils.withinPast${p%:*} r=${p#*:}
+    [[ "$($f $now $then5 $r)" == true ]]           || bad+=" $f $r"
+    [[ "$($f $now $then5 $(( r - 1 )))" == false ]] || bad+=" $f $r-1"
+    [[ "$($f $then5 $now $r)" == true ]]           || bad+=" $f turned"
+    [[ "$($f $now $now 0)" == true ]]              || bad+=" $f same"
+    RESULT=x; if $f "$now" "$then5" abc >/dev/null 2>&1 || [[ -n "$RESULT" ]]; then bad+=" $f abc [$RESULT]"; fi
+done
+[[ -z "$bad" ]] && kt_test_pass "withinPastMinutes / Seconds / MilliSeconds" \
+     || kt_test_fail "wrong:$bad"
+
 # --- dateTimeInRange inclusive/exclusive ------------------------------------
 kt_test_start "dateTimeInRange honors the inclusive flag (default true)"
 s=$(dateutils.encodeDateTime 2011 3 26 8 0 0 0)

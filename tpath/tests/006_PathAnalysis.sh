@@ -85,6 +85,23 @@ else
     kt_test_fail "isUNCPath - non-UNC path (expected: false, got: '$result')"
 fi
 
+# Test 8a: isUNCRooted - two leading separators of either kind
+kt_test_start "isUNCRooted - two leading separators of either kind, nothing else"
+bad=""
+for p in '//server/share' '\\server\share' '/\server' '\/server' '//'; do
+    RESULT=x; tpath.isUNCRooted "$p" >/dev/null; r=$?
+    if [[ "$r:$RESULT" != "0:true" ]]; then bad+=" [$p] $r:$RESULT"; fi
+done
+for p in '' / /home/user C:/x 'C:\x' a//b ' //server' '\one'; do
+    RESULT=x; tpath.isUNCRooted "$p" >/dev/null; r=$?
+    if [[ "$r:$RESULT" != "1:false" ]]; then bad+=" [$p] $r:$RESULT"; fi
+done
+if [[ -z "$bad" ]]; then
+    kt_test_pass "isUNCRooted"
+else
+    kt_test_fail "isUNCRooted:$bad"
+fi
+
 # Test 9: isDriveRooted - drive path (Windows-style)
 kt_test_start "isDriveRooted - drive path"
 result=$(tpath.isDriveRooted "C:/Users")

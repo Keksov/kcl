@@ -93,4 +93,29 @@ else
 fi
 testlist.delete
 
+# Test: Expand (FPC: room for more, the items as they were)
+kt_test_start "Expand: the capacity grows as Grow makes it, the items stay"
+TList.new testlist
+caps=""
+for i in 1 2 3 4 5; do testlist.Expand; caps+=" $(testlist.capacity)"; done
+testlist.Add a; testlist.Add b
+testlist.Expand; rc=$?
+testlist.Get 0; first="$RESULT"
+testlist.Get 1
+if [[ "$caps" == " 4 8 16 24 36" && "$rc:$(testlist.capacity):$(testlist.count):$first:$RESULT" == "0:54:2:a:b" ]]; then
+    kt_test_pass "Expand:$caps"
+else
+    kt_test_fail "Expand:$caps, then $rc:$(testlist.capacity):$(testlist.count):$first:$RESULT"
+fi
+
+# Test: Find is a stub here (TStringList has the real one)
+kt_test_start "Find: rc 1, nothing printed, the list untouched"
+out=$(testlist.Find a 2>/dev/null); rc=$?
+if [[ "$rc:$out:$(testlist.count)" == "1::2" ]]; then
+    kt_test_pass "Find is a stub"
+else
+    kt_test_fail "Find: $rc:$out:$(testlist.count)"
+fi
+testlist.delete
+
 kt_test_log "016_Adaptive_Growth.sh completed"

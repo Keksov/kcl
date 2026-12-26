@@ -435,20 +435,6 @@ dateutils._weekday_iso() {
 # single space. _parse_iso accepts a 'T' or ' ' separator, optional seconds/ms,
 # and an optional trailing zone (Z or ±hh[:]mm) captured for P6 (naive in P0).
 
-# _fmt_date KDT -> REPLY "YYYY-MM-DD".
-dateutils._fmt_date() {
-    local __kdt_y __kdt_mo __kdt_d __kdt_h __kdt_mi __kdt_s __kdt_ms __kdt_n __kdt_day __kdt_dow
-    dateutils._split_kdt "$1"
-    printf -v REPLY '%04d-%02d-%02d' "$__kdt_y" "$__kdt_mo" "$__kdt_d"
-}
-
-# _fmt_time KDT -> REPLY "hh:mm:ss.zzz".
-dateutils._fmt_time() {
-    local __kdt_y __kdt_mo __kdt_d __kdt_h __kdt_mi __kdt_s __kdt_ms __kdt_n __kdt_day __kdt_dow
-    dateutils._split_kdt "$1"
-    printf -v REPLY '%02d:%02d:%02d.%03d' "$__kdt_h" "$__kdt_mi" "$__kdt_s" "$__kdt_ms"
-}
-
 # _fmt_datetime KDT -> REPLY "YYYY-MM-DD hh:mm:ss.zzz".
 dateutils._fmt_datetime() {
     local __kdt_y __kdt_mo __kdt_d __kdt_h __kdt_mi __kdt_s __kdt_ms __kdt_n __kdt_day __kdt_dow

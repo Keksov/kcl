@@ -14,7 +14,9 @@
 #     only selected; a disabled item: nothing;
 #   * Id: cmIdCommunicate to the top view on Press (FV_EV_ID, INFO);
 #   * GetHelpCtx = HelpCtx + Sel; setItems, setButtonState (ofSelectable);
-#   * a Mark override is asked per item and drawn.
+#   * a Mark override is asked per item and drawn;
+#   * an item wider than its room is cut: ASCII, wide characters (one that does
+#     not fit whole is left out), a hot letter before and after the cut.
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fvg_testlib.sh"
 fvg_init "$(basename "$0" .sh)" "$@"
@@ -142,4 +144,18 @@ fv.views.delete dlg cols; cols.delete
 fv.views.insert dlg odd
 fvg_cells 12 11 6; a=$RESULT; fvg_cells 12 12 6; b=$RESULT
 if [[ $a == ' [ ] a' && $b == ' [X] b' ]] && fvw_full app; then kt_test_pass ok; else kt_test_fail "[$a] [$b]"; fi
+
+kt_test_section "006: an item wider than its room"
+fv.views.delete dlg odd; odd.delete
+TCheckBoxes.new cut 2 7 12 9 '~L~ong label ~h~ere' '日本語 x'
+fv.views.insert dlg cut
+fv.views.focus ok
+# (a wide character is one character of RESULT, two cells of REPLY)
+fvg_cells 12 11 10; a=$RESULT q=$REPLY; fvg_cells 12 12 10; b=${RESULT:0:8} r=$REPLY
+fvw_check "ASCII: cut at the cluster's edge, the hot letter before the cut in its colour" " [ ] Long |$n1$n1$n1$n1$n1$n3$n1$n1$n1$n1" "$a|$q"
+fvw_check "wide characters: the third, half of which would fit, is left out, a blank there" " [ ] 日本 |$n1$n1$n1$n1$n1$n1$n1$n1$n1$n1" "$b|$r"
+kt_test_start "marked and focused: the same as a full repaint, nothing past the edge"
+fv.views.focus cut; k kbChar ' '
+fvg_cells 12 11 10; a=$RESULT; fvg_cells 22 11 1; b=$RESULT
+if [[ $a == ' [X] Long ' && $b == ' ' ]] && fvw_full app; then kt_test_pass ok; else kt_test_fail "[$a] [$b] $FVW_DIFF"; fi
 fvg_unscene
