@@ -12,6 +12,8 @@
 #     only marked; Ctrl+U takes the size along, Ctrl+R drops it;
 #   * the box of Ctrl+L: the marked rows, the focused one, on `..` the panel's
 #     folder; text on the command line stays;
+#   * a PATH whose System32 (Windows' find.exe) comes first: the same sums; a
+#     command of the user's keeps that PATH, and so does main's caller;
 #   * a count that is short shows no job box, a long one does; Esc cancels it
 #     (at once, before the box is due too): the mark stays, no size, nothing
 #     left running.
@@ -146,7 +148,34 @@ go ctrl:l enter down ins down ins ctrl:l enter
 box 1; a=$REPLY; box 2; b=$REPLY
 yes "on '..': the panel's folder: 4 files, 4 folders in it, 2,503 bytes" "$([[ $a == *'|Files:   4|Folders: 4|Size:    2,503 bytes (2.4 KB)|'* ]]; echo $?)" "[$a]"
 yes "docs and file marked: '1 file and 1 folder', their sums" "$([[ $b == *'|1 file and 1 folder|'*'|Files:   4|Folders: 3|Size:    2,503 bytes (2.4 KB)|'* ]]; echo $?)" "[$b]"
+
+kt_test_section "037: Windows' find first on PATH"
+# (a find that answers as Windows' does: two lines for a file, a status not 0)
+mkdir -p "$TMP/w/System32" "$TMP/w/plain"
+printf '#!/bin/sh\n: > %q\necho\necho "---------- $2"\nexit 2\n' "$TMP/w/ran" > "$TMP/w/System32/find"; chmod +x "$TMP/w/System32/find"
+# (p0: this system's PATH without such folders of its own)
+P0=$PATH p0=''
+IFS=: read -r -a pp <<< "$PATH"
+for v in ${pp[@]+"${pp[@]}"}; do if [[ ${v,,} != */system32 && ${v,,} != */system32/ && ${v,,} != */syswow64* ]]; then p0+=:$v; fi; done
+p0=${p0#:}
+tp() { PATH=$1; fv.fm._toolPath; PATH=$P0; }
+tp "$TMP/w/System32:$p0"; a=$REPLY
+tp "$p0:$TMP/w/System32"; b=$REPLY
+tp "$TMP/w/plain:$TMP/w/System32/::$p0"; c=$REPLY
+yes "the tools' PATH: System32 to its end when its find is the first, else as it was; an empty entry kept" "$([[ $a == "$p0:$TMP/w/System32" && $b == "$p0:$TMP/w/System32" && $c == "$TMP/w/plain::$p0:$TMP/w/System32/" ]]; echo $?)" "[$a] [$b] [$c]"
+rm -f -- "$TMP"/snap.*
+RUNENV=(PATH="$TMP/w/System32:$p0") __FV_FM_SZM=0
+go down ctrl:l enter down ctrl:l enter f12
+box 1; a=$REPLY; box 2; b=$REPLY
+yes "Ctrl+L on docs and on empty: the right sums, that find never run" "$([[ $FM_RC == 0 && $a == *'|Files:   3|Folders: 3|Size:    2,500 bytes (2.4 KB)|'* && $b == *'|Files:   0|Folders: 1|Size:    0 bytes|'* && $a$b != *'not counted'* && ! -e $TMP/w/ran ]]; echo $?)" "rc $FM_RC [$a] [$b] $(ls "$TMP/w")"
 SNAP=''
+P1=$TMP/w/path; export P1
+go 'raw:printf %s "$PATH" > "$P1"' enter
+c=''; if [[ -f $P1 ]]; then c=$(< "$P1"); rm -f -- "$P1"; fi
+( PATH=$TMP/w/System32:$p0; fv.fm.main --fv-headless --fv-keys "$TMP/k.keys" "$S" "$S" >/dev/null 2>&1; printf %s "$PATH" > "$TMP/w/after" )
+d=$(< "$TMP/w/after"); rm -f -- "$P1"
+yes "a command typed in kfm has the PATH kfm was started with, and main leaves its caller's as it was" "$([[ $c == "$TMP/w/System32:$p0" && $d == "$c" ]]; echo $?)" "[$c] [$d]"
+RUNENV=() __FV_FM_SZM=$m
 
 kt_test_section "037: the box of a long count, cancel"
 # (a find of 2.2 s: longer than SZL, shorter than 4 of it; the box counted)

@@ -246,7 +246,7 @@ declare -ga __FV_FM_FOLD=('' '') __FV_FM_SORT=(name name) __FV_FM_REV=(0 0) __FV
 # folder last written to it; OLD[N] panel N's folder before its last change
 # (`cd -`)
 declare -g __FV_FM_PRM='' __FV_FM_PR='' __FV_FM_PW=0 __FV_FM_PK='' __FV_FM_LW=0 __FV_FM_CX='' __FV_FM_HLI=250 __FV_FM_HI=-1 \
-    __FV_FM_HD='' __FV_FM_ST='' __FV_FM_SN='' __FV_FM_CWF='' __FV_FM_CWD=''
+    __FV_FM_HD='' __FV_FM_ST='' __FV_FM_SN='' __FV_FM_CWF='' __FV_FM_CWD='' __FV_FM_UPT=''
 declare -ga __FV_FM_OLD=('' '')
 declare -gA __FMFV_0_marks __FMFV_1_marks __FV_FM_AT
 declare -g __FV_FM_PAD __FV_FM_SO='' __FV_FM_QN='' __FV_FM_QP=''
@@ -3005,7 +3005,10 @@ fv.fm._run() {
 # loops end
 fv.fm._exec() {
     local __fvm_r=0
-    if [[ -d ${__FV_FM_D[$1]} ]]; then fv.fm._shell "$1" "$2" || __fvm_r=$?
+    if [[ -d ${__FV_FM_D[$1]} ]]; then
+        # (the user's own PATH for the command: fv.fm._toolPath)
+        if [[ -n $__FV_FM_UPT ]]; then PATH=$__FV_FM_UPT fv.fm._shell "$1" "$2" || __fvm_r=$?
+        else fv.fm._shell "$1" "$2" || __fvm_r=$?; fi
     else fv.fm._cannot "${__FV_FM_D[$1]}"; __fvm_r=2; fi
     if (( __fvm_r == 1 )); then return 0; fi
     __FV_FM_ST='Not run' __FV_FM_SN=$1
@@ -10116,6 +10119,29 @@ fv.fm._appGetEventT() {
     return "$__fvm_r"
 }
 
+# fv.fm._toolPath — REPLY = the PATH a session's own tools are looked up
+# with: PATH as it is, but where its first `find` lies in a folder named
+# System32 or SysWOW64 (a bash started with Windows' PATH: Windows' find.exe
+# searches text, sort.exe and timeout.exe are others too), those folders after
+# all the rest. No fork. The commands the user runs get the PATH as it was
+# (UPT, fv.fm._exec)
+fv.fm._toolPath() {
+    local __fvm_i=${PATH-}: __fvm_v __fvm_u __fvm_a='' __fvm_b='' __fvm_f=''
+    REPLY=${PATH-}
+    while [[ -n $__fvm_i ]]; do
+        __fvm_v=${__fvm_i%%:*} __fvm_i=${__fvm_i#*:}
+        __fvm_u=${__fvm_v,,} __fvm_u=${__fvm_u%/}
+        if [[ $__fvm_u == */system32 || $__fvm_u == */syswow64 ]]; then
+            __fvm_b+=:$__fvm_v
+            if [[ -z $__fvm_f && -x $__fvm_v/find && ! -d $__fvm_v/find ]]; then __fvm_f=w; fi
+        else
+            __fvm_a+=:$__fvm_v
+            if [[ -z $__fvm_f && -x ${__fvm_v:-.}/find && ! -d ${__fvm_v:-.}/find ]]; then return 0; fi
+        fi
+    done
+    if [[ -n $__fvm_f ]]; then __fvm_a+=$__fvm_b REPLY=${__fvm_a:1}; fi
+}
+
 # fv.fm.main [--fv-headless [--fv-keys FILE] [--fv-size WxH] [--fv-out FILE] [--fv-times FILE]] [--cwd-file F]
 #     [--] [DIR1 [DIR2]] — one kfm session (bin/kfm's face): the global
 # GLOBSORT='' (§5.3: a readonly one is left alone), the panels' SORT, REV,
@@ -10135,7 +10161,12 @@ fv.fm.main() {
     local __fvm_s=0
     [[ ${GLOBSORT[@]@a} == *r* ]] || GLOBSORT=
     __FV_FM_SORT=(name name) __FV_FM_REV=(0 0) __FV_FM_DF=(1 1) __FV_FM_HID=(1 1) __FV_FM_INC=(0 0) __FV_FM_MODE=(full full)
-    __FV_FM_D=('' '') __FV_FM_OLD=('' '')
+    __FV_FM_D=('' '') __FV_FM_OLD=('' '') __FV_FM_UPT=''
+    fv.fm._toolPath
+    if [[ $REPLY != "${PATH-}" && ${PATH@a} != *r* ]]; then
+        __FV_FM_UPT=$PATH
+        local -x PATH=$REPLY
+    fi
     fv.video._gu fv.fm._main "$@" || __fvm_s=$?
     return "$__fvm_s"
 }

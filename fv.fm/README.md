@@ -656,6 +656,9 @@ Cygwin, MSYS2; a SKIP elsewhere).
   has no drive menu there (its `cd /` and the command line cover it).
 * A listing is read with tdirectory's `stat` per slice, so a folder read needs `stat` on `PATH`;
   everything else on the navigation keys is fork-free.
+* Windows' own `find.exe`: when the first `find` on `PATH` lies in a `System32` or `SysWOW64`
+  folder (a bash started with Windows' `PATH`), kfm looks its own tools up with those folders after
+  all the others (`fv.fm._toolPath`). A command typed in kfm keeps the `PATH` kfm was started with.
 
 ### Marks
 
