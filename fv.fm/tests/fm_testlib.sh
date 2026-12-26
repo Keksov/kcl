@@ -144,14 +144,14 @@ fm_screen() {
 
 fm_run() {
     local -a env=() args=()
-    local w=80 h=24 a prev='' v
+    local w=80 h=24 a prev='' v died
     while (( $# )) && [ "$1" != -- ]; do env+=("$1"); shift; done
     shift
     for a; do
         if [ "$prev" = --fv-size ]; then w=${a%x*} h=${a#*x}; fi
         prev=$a
     done
-    rm -f "$FVW_TMP/fm.out"
+    rm -f "$FVW_TMP/fm.out" "$FVW_TMP/fm.rc"
     (
         # (a subshell: the VARs and the call's globals go with it; the
         # results come back through files)
@@ -160,8 +160,10 @@ fm_run() {
         r=$?
         printf '%s %s\n' "$r" "$__FV_FM_NCC" > "$FVW_TMP/fm.rc"
     )
+    died=$?
     FM_RC='' FM_NCC='' FM_ERR=''
-    { read -r FM_RC FM_NCC || :; } < "$FVW_TMP/fm.rc"
+    # (no file: kfm's shell ended before it, by a signal or an exit; its status says which)
+    if [[ -f $FVW_TMP/fm.rc ]]; then { read -r FM_RC FM_NCC || :; } < "$FVW_TMP/fm.rc"; else FM_RC=died:$died; fi
     { IFS= read -r -d '' FM_ERR || :; } < "$FVW_TMP/fm.err"
     if [[ -f $FVW_TMP/fm.out ]]; then fm_screen "$FVW_TMP/fm.out" "$w" "$h"; else FM_SCR='' FM_ROW=() FM_GRID='' FM_FRAMES=''; fi
 }
