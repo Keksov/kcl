@@ -16,17 +16,20 @@ kcl/fv.fm/fv.fm.sh. Today F3 and F4 run `$PAGER` / `$VISUAL` / `$EDITOR`, and no
 
 ## 25a, in this order
 1. The settings table; the panels' keys read and written from it. The file is the same as before, byte for byte: 030 green, unchanged.
-2. The file's rules of §8.7: re-read, pending, missing things, a cut file, unknown lines, order, 256 lines; `_cfgSave` tells whether it wrote. 030
+2. The file's rules of §8.7: re-read, pending, missing things, a cut file, unknown lines, order, 256 lines; `_cfgSave` tells: written, failed (and why), or
+   not written in this session (off, read only, root with another's file). 030
    changes in two places only: its 64-line case becomes 256, and its `body()` skips `programs.*`.
 3. `programs.viewer` / `programs.editor` in `_open`: the split, absolute paths, the messages, root's rule.
 4. README: Settings, View and edit, Safety, Limits; bin/kfm --help where it names the programs.
 
-The box does not exist yet: a value is set by the function the box will call; test that function. The message for a program that is not
+The box does not exist yet: a value is set by the function the box will call; test that function. It takes a
+key and a value, marks the value pending and does not write: one `_cfgSave` follows for all the fields of an OK. The message for a program that is not
 found names the key and the settings file; 25b changes it to the menu item.
 
 ## 25b, in this order
 1. `Options` in the bar, `Cmd` below 43 columns, the low screen's submenu `Dis~p~lay`; the group table.
-2. The box from a group's rows, its own `Valid` with the message and the question, OK's messages.
+2. The box from a group's rows, its own `Valid` with the message and the question, OK's messages. The F3 / F4 message of 25a names the
+   menu item now, with its test.
 3. README (Menu; the box in Settings), F1's `Good to know`.
 
 The box draws all three types though only text is used now; the other two are tested with a group that only the test adds.
