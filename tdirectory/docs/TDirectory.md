@@ -14,7 +14,8 @@
 >   an optional output-ARRAY argument, and the bash extras `getEntriesInfo`
 >   (no member in this reference: every entry with its kind, size, write
 >   time and mode, from one `stat` call) and `entriesBegin` / `entriesStat` /
->   `entriesEnd` (the same listing in slices)
+>   `entriesEnd` (the same listing in slices); `getStatistics` (whole trees
+>   counted) with `statisticsBegin` / `statisticsCommand` / `statisticsRead`
 > * attributes — `getAttributes`, `setAttributes`
 > * timestamps — `get`/`set` × `CreationTime`, `LastAccessTime`,
 >   `LastWriteTime`, each with a `Utc` twin (`setCreationTime*` answers rc 1:

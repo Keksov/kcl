@@ -2405,72 +2405,28 @@ fv.fm._sel() {
 # (Statistics in the menu): the marked rows, else the focused one, on `..`
 # the panel's folder: files, folders, bytes, the space they take and the
 # free space, in a box.
-# The count is a job of its own kind of batch (JQ 4): `sh` runs SZS, whose
-# find prints a kind, a size and the blocks per entry (of 512 bytes, but GNU
-# stat's own, 1024 on the Windows runtimes; its links not
-# followed, a hard link counted each time) and whose awk (SZA) adds them up:
-# bash would take seconds for a large folder. SZM the form of find's line (0
-# not known yet: the first count finds out; 1 -printf, 2 GNU stat, 3 BSD
-# stat). SZF reads df's answer. SZL the time without a box (_jquiet). The
-# result: SZ[] files, folders, others, bytes, bytes on disk, 1 when a part could not
-# be read, the batches that answered; SZD[] the disk's KB and the free ones
-declare -g __FV_FM_SZM=0 __FV_FM_SZL=500000 __FV_FM_SZA='
-{
-    if ($1 == "E") { rc = $2; next }
-    b += $3 * (NF > 3 ? $4 : 512)
-    if ($1 == "f" || $1 == "10" || $1 ~ /^8...$/) { f++; s += $2 }
-    else if ($1 == "d" || $1 == "4" || $1 == "04" || $1 ~ /^4...$/) d++
-    else o++
-    if (NR % 500 == 0) { printf "N %d\n", NR; fflush() }
-}
-END { printf "S %.0f %.0f %.0f %.0f %.0f %d\n", f, d, o, s, b, (rc != 0) }
-' __FV_FM_SZF='
+# The count is a job of its own kind of batch (JQ 4) that runs tdirectory's
+# statisticsCommand; its lines go to statisticsRead, which adds them up in
+# __FMFV_c_*. One more batch asks for the disk: `sh` runs SZS, whose awk (SZF)
+# reads df's answer. SZL the time without a box (_jquiet). The result: SZ[]
+# files, folders, others, bytes, bytes on disk, 1 when a part could not be
+# read, the batches that answered; SZD[] the disk's KB and the free ones
+declare -g __FV_FM_SZL=500000 __FV_FM_SZF='
 NR > 1 && match($0, / [0-9]+ +-?[0-9]+ +-?[0-9]+ +([0-9]+%|-) /) {
     split(substr($0, RSTART, RLENGTH), v, " ")
     if (v[3] !~ /^-/) printf "F %s %s\n", v[1], v[3]
     exit
 }
-' __FV_FM_SZS='
-a=$1 f=$2 d=$3 m=$4
-shift 4
-if [ "$m" = 0 ]; then
-    m=3
-    case $(find -P / -maxdepth 0 -printf "%y %s %b\n" 2>/dev/null) in
-        "d "[0-9]*" "[0-9]*) m=1 ;;
-        *) case $(stat -c "%f %s %b %B" / 2>/dev/null) in 4*" "[0-9]*" "[0-9]*) m=2 ;; esac ;;
-    esac
-    echo "M $m"
-fi
-{
-    case $m in
-        1) find -P "$@" -printf "%y %s %b\n" ;;
-        2) find -P "$@" -exec stat -c "%f %s %b %B" {} + ;;
-        *) find -P "$@" -exec stat -f "%Hp %z %b" {} + ;;
-    esac
-    echo "E $?"
-} 2>/dev/null | awk "$a"
-if [ -n "$d" ]; then df -P -k "$d" 2>/dev/null | awk "$f"; fi
-'
+' __FV_FM_SZS='df -P -k "$1" 2>/dev/null | awk "$2"'
 declare -ga __FV_FM_SZ=() __FV_FM_SZD=()
 
-# fv.fm._czl LINE — a line of a count's batch: `N n` its entries so far, `S …`
-# its sums, `F KB FREE` the disk, `M m` the form of find's line. rc 1: another
-# line (a message: fv.fm._jline keeps it)
+# fv.fm._czl LINE — a line of a count's batch: tdirectory.statisticsRead's, or
+# `F KB FREE`, the disk. rc 1: another line (a message: fv.fm._jline keeps it)
 fv.fm._czl() {
-    local IFS=' ' __fvm_i
-    local -a __fvm_v=()
-    [[ $1 =~ ^[NSFM](\ [0123456789]+)+$ ]] || return 1
-    __fvm_v=($1)
-    case ${__fvm_v[0]}${#__fvm_v[@]} in
-        N2) __FV_FM_JR[ents]=$(( __FV_FM_JR[wn] + __fvm_v[1] )) ;;
-        S7) for __fvm_i in 0 1 2 3 4; do __FV_FM_SZ[__fvm_i]=$(( __FV_FM_SZ[__fvm_i] + __fvm_v[__fvm_i + 1] )); done
-            if (( __fvm_v[6] )); then __FV_FM_SZ[5]=1; fi
-            __FV_FM_SZ[6]=$(( __FV_FM_SZ[6] + 1 ))
-            __FV_FM_JR[wn]=$(( __FV_FM_SZ[0] + __FV_FM_SZ[1] + __FV_FM_SZ[2] )) __FV_FM_JR[ents]=${__FV_FM_JR[wn]} ;;
-        F3) __FV_FM_SZD=("${__fvm_v[1]}" "${__fvm_v[2]}") ;;
-        M2) __FV_FM_SZM=${__fvm_v[1]} ;;
-        *) return 1 ;;
-    esac
+    local RESULT=''
+    if [[ $1 =~ ^F\ ([0123456789]+)\ ([0123456789]+)$ ]]; then __FV_FM_SZD=("${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"); return 0; fi
+    tdirectory.statisticsRead __FMFV_c "$1" || return 1
+    __FV_FM_JR[ents]=$__FMFV_c_seen
 }
 
 # fv.fm._count TITLE DISK PATHS — the paths of the array PATHS (absolute, by
@@ -2482,18 +2438,22 @@ fv.fm._count() {
     local __fvm_d=$2 __fvm_j __fvm_k __fvm_r=0 __fvm_n=0 __fvm_w='no answer from find and awk'
     local -a __fvm_a=()
     __FV_FM_SZ=(0 0 0 0 0 0 0) __FV_FM_SZD=()
+    tdirectory.statisticsBegin __FMFV_c
     if (( ! ${#__fvm_ci[@]} )) || ! fv.fm.jobNew "$1"; then return 2; fi
     __FV_FM_JR[ents]=0 __FV_FM_JR[late]=$__FV_FM_SZL
     fv.fm.jobSplit "$3" "${#__fvm_ci[@]}"
     for (( __fvm_j = 0; __fvm_j + 1 < ${#__FV_FM_JSP[@]}; __fvm_j++ )); do
         __fvm_a=()
         for (( __fvm_k = __FV_FM_JSP[__fvm_j]; __fvm_k < __FV_FM_JSP[__fvm_j + 1]; __fvm_k++ )); do __fvm_a+=("${__fvm_ci[__fvm_k]}"); done
-        fv.fm._jadd 4 0 sh -c "$__FV_FM_SZS" kfm "$__FV_FM_SZA" "$__FV_FM_SZF" "$__fvm_d" "$__FV_FM_SZM" "${__fvm_a[@]}"
-        __fvm_d='' __fvm_n=$(( __fvm_n + 1 ))
+        tdirectory.statisticsCommand __FMFV_cw "${__fvm_a[@]}" || :
+        fv.fm._jadd 4 0 "${__FMFV_cw[@]}"
+        __fvm_n=$(( __fvm_n + 1 ))
     done
+    if [[ -n $__fvm_d ]]; then fv.fm._jadd 4 0 sh -c "$__FV_FM_SZS" kfm "$__fvm_d" "$__FV_FM_SZF"; fi
     fv.fm.jobRun || __fvm_r=$?
     if (( ${#__FV_FM_JL[@]} )); then __fvm_w=${__FV_FM_JL[0]}; fi
     fv.fm.jobEnd || :
+    __FV_FM_SZ=("$__FMFV_c_files" "$__FMFV_c_dirs" "$__FMFV_c_others" "$__FMFV_c_size" "$__FMFV_c_disk" "$__FMFV_c_partial" "$__FMFV_c_answers")
     if (( __fvm_r == 1 )); then return 1; fi
     if (( __fvm_r || __FV_FM_SZ[6] != __fvm_n )); then fv.fm._msg 'Cannot count: %s' "$__fvm_w"; return 2; fi
     return 0

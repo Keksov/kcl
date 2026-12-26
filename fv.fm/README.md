@@ -677,8 +677,9 @@ status once; a mask or `*` repaints the panel once. None of them forks, but Spac
 ### Counting
 
 Space on a folder and Ctrl+L run `fv.fm._count`: a job of the [runner](#the-job-runner) with its own
-kind of batch (`JQ` 4). `sh` runs `find -P` over the paths; its `-printf`, or `stat` where there is
-none, prints a kind, a size and the blocks of each entry, and `awk` adds them up, with a line every
+kind of batch (`JQ` 4), the command of `tdirectory.statisticsCommand`: `find -P` over the paths,
+whose `-printf`, or `stat` where there is none, prints a kind, a size and the blocks of each entry,
+and `awk` adds them up (`tdirectory.statisticsRead` takes its lines), with a line every
 500 entries for the box. Nothing is written to a disk and no name is in the output, so no name can
 break it. `fv.fm._jquiet` polls the job for the first half second (`__FV_FM_SZL`) without a box; a
 key typed meanwhile waits for the panel (the box, which would swallow it, then comes after 2 s), and an Esc brings the box, which cancels.

@@ -54,6 +54,7 @@ kk.uses tpath || return
 # does NOT descend into a directory symlink (R13, finding G6-17).
 # getEntriesInfo (a kcl extension) lists one directory with the size, write
 # time, kind and mode of every entry, from one `stat` call.
+# getStatistics (a kcl extension) counts whole trees: files, directories, bytes.
 #
 # ---- Internal helpers ------------------------------------------------------
 # tdirectory._* are NOT class members: plain functions, so members share logic
@@ -84,6 +85,10 @@ class tdirectory
         static proc entriesBegin
         static proc entriesStat
         static proc entriesEnd
+        static proc getStatistics
+        static proc statisticsBegin
+        static proc statisticsCommand
+        static proc statisticsRead
         # attributes
         static proc getAttributes
         static proc setAttributes
@@ -1058,6 +1063,228 @@ tdirectory.entriesEnd() {
     fi
     tdirectory._compact
     tpath._ret "$__td_n"
+}
+
+# ---- statistics: whole trees counted (a kcl extension) --------------------
+#
+# getStatistics PREFIX PATH... : everything at and below the PATHs (files or
+# directories), added up in the caller's variables
+#   PREFIX_files    regular files
+#   PREFIX_dirs     directories, a PATH that is one included
+#   PREFIX_others   symlinks (never followed), FIFOs, sockets, devices
+#   PREFIX_size     the bytes of the regular files
+#   PREFIX_disk     the bytes all entries take on the disk
+#   PREFIX_partial  1: a part could not be read and is not in the sums, else 0
+# RESULT = PREFIX_size. rc 1: no PATH, an empty one, nothing there to count,
+# or no find / awk; rc 2: a bad PREFIX. A file with several hard links is
+# counted at each of them, and so is an entry two of the PATHs both hold.
+#
+# Cost: one pipeline (sh, find, awk) for all the PATHs, per __TD_STAT_CHUNK
+# characters of them. bash adds nothing up itself: a walk with getEntriesInfo
+# takes a `stat` fork per directory (1624 directories, 10 259 entries on
+# Git-bash: more than 60 s, against 0.85 s). It needs no GNU find: where find
+# has no -printf, it runs `stat` (GNU's, busybox's or BSD's) through -exec.
+# No name is in the pipeline's output, so none can break it.
+#
+# For a caller that runs the command itself, to show a progress or to cancel:
+#   statisticsBegin PREFIX             the variables at 0; also PREFIX_seen,
+#                                      the entries so far, and PREFIX_answers,
+#                                      the commands that have ended
+#   statisticsCommand OUTARRAY PATH... OUTARRAY = one command's words; its
+#                                      stdout is for statisticsRead. Not
+#                                      split: a caller with very many PATHs
+#                                      runs several commands
+#   statisticsRead PREFIX LINE         a line of that output added: rc 0; rc 1
+#                                      a line that is not one of its lines
+# A command that was ended or could not run leaves PREFIX_answers as it was.
+
+# __TD_ST_FORM  how find's line is made: 0 not known yet (the next command
+#               finds out and says so), 1 -printf, 2 `stat -c`, 3 `stat -f`
+# __TD_ST_FIND  the find to run, __TD_ST_PATH the PATH both belong to
+__TD_ST_FORM=0 __TD_ST_FIND='' __TD_ST_PATH=''
+
+# The awk text: a line per entry (type or raw mode, size, blocks and, from
+# GNU stat, the block's size: 512, but 1024 on the Windows runtimes) summed;
+# `N n` every p entries; `S files dirs others size disk partial` at the end.
+__TD_ST_AWK='
+{
+    if ($1 == "E") { rc = $2; next }
+    b += $3 * (NF > 3 ? $4 : 512)
+    if ($1 == "f" || $1 == "10" || $1 ~ /^8...$/) { f++; s += $2 }
+    else if ($1 == "d" || $1 == "4" || $1 == "04" || $1 ~ /^4...$/) d++
+    else o++
+    if (p && NR % p == 0) { printf "N %d\n", NR; fflush() }
+}
+END { printf "S %.0f %.0f %.0f %.0f %.0f %d\n", f, d, o, s, b, (rc != 0) }
+'
+# The sh text: FIND FORM STEP AWK PATH...
+__TD_ST_SH='
+x=$1 m=$2 p=$3 a=$4
+shift 4
+if [ "$m" = 0 ]; then
+    m=3
+    case $("$x" -P / -maxdepth 0 -printf "%y %s %b\n" 2>/dev/null) in
+        "d "[0-9]*" "[0-9]*) m=1 ;;
+        *) case $(stat -c "%f %s %b %B" / 2>/dev/null) in 4*" "[0-9]*" "[0-9]*) m=2 ;; esac ;;
+    esac
+    echo "M $m"
+fi
+{
+    case $m in
+        1) "$x" -P "$@" -printf "%y %s %b\n" ;;
+        2) "$x" -P "$@" -exec stat -c "%f %s %b %B" {} + ;;
+        *) "$x" -P "$@" -exec stat -f "%Hp %z %b" {} + ;;
+    esac
+    echo "E $?"
+} 2>/dev/null | awk -v p="$p" "$a"
+'
+
+# -> __TD_ST_FIND = the first `find` on PATH outside a folder named System32
+# or SysWOW64: Windows' find.exe searches text. None: `find`. No fork; kept
+# until PATH changes (another PATH may bring another find: its form unknown)
+tdirectory._statsFind() {
+    local __td_l="${PATH-}:" __td_d __td_u
+    if [[ -n "$__TD_ST_FIND" && "$__TD_ST_PATH" == "${PATH-}" ]]; then
+        return 0
+    fi
+    if [[ "$__TD_ST_PATH" != "${PATH-}" ]]; then
+        __TD_ST_FORM=0
+    fi
+    __TD_ST_PATH="${PATH-}" __TD_ST_FIND=find
+    while [[ -n "$__td_l" ]]; do
+        __td_d="${__td_l%%:*}"
+        __td_l="${__td_l#*:}"
+        __td_u="${__td_d,,}"
+        __td_u="${__td_u%/}"
+        if [[ "$__td_u" == */system32 || "$__td_u" == */syswow64 ]]; then
+            continue
+        fi
+        __td_d="${__td_d:-.}"
+        if [[ -x "$__td_d/find" && ! -d "$__td_d/find" ]]; then
+            __TD_ST_FIND="$__td_d/find"
+            return 0
+        fi
+    done
+}
+
+# PATH... -> the caller's __td_w = the command's words, STEP from its __td_p
+tdirectory._statsWords() {
+    local __td_a
+    tdirectory._statsFind
+    __td_w=(env LC_ALL=C sh -c "$__TD_ST_SH" tdirectory "$__TD_ST_FIND" "$__TD_ST_FORM" "$__td_p" "$__TD_ST_AWK")
+    for __td_a; do
+        # (find would read `-x`, `!`, `(` … as its expression)
+        if [[ "$__td_a" != [/.]* ]] \
+            && ! { (( __TPATH_IS_WINDOWS )) && [[ "$__td_a" == [A-Za-z]:* ]]; }; then
+            __td_a="./$__td_a"
+        fi
+        __td_w+=("$__td_a")
+    done
+}
+
+# PREFIX: the variables at 0
+tdirectory._statsZero() {
+    local __td_v
+    for __td_v in files dirs others size disk partial seen answers; do
+        printf -v "${1}_$__td_v" '%s' 0
+    done
+}
+
+# PREFIX LINE: rc 1, nothing changed, for a line that is not the command's
+tdirectory._statsLine() {
+    local __td_l="${2%$'\r'}" __td_k='([0123456789]+)'
+    if [[ "$__td_l" =~ ^S\ $__td_k\ $__td_k\ $__td_k\ $__td_k\ $__td_k\ ([01])$ ]]; then
+        local -n __td_s1="${1}_files" __td_s2="${1}_dirs" __td_s3="${1}_others" \
+            __td_s4="${1}_size" __td_s5="${1}_disk" __td_s6="${1}_partial" \
+            __td_s7="${1}_seen" __td_s8="${1}_answers"
+        __td_s1=$(( __td_s1 + BASH_REMATCH[1] ))
+        __td_s2=$(( __td_s2 + BASH_REMATCH[2] ))
+        __td_s3=$(( __td_s3 + BASH_REMATCH[3] ))
+        __td_s4=$(( __td_s4 + BASH_REMATCH[4] ))
+        __td_s5=$(( __td_s5 + BASH_REMATCH[5] ))
+        if (( BASH_REMATCH[6] )); then __td_s6=1; fi
+        __td_s7=$(( __td_s1 + __td_s2 + __td_s3 ))
+        __td_s8=$(( __td_s8 + 1 ))
+    elif [[ "$__td_l" =~ ^N\ $__td_k$ ]]; then
+        local -n __td_s1="${1}_files" __td_s2="${1}_dirs" __td_s3="${1}_others" __td_s7="${1}_seen"
+        __td_s7=$(( __td_s1 + __td_s2 + __td_s3 + BASH_REMATCH[1] ))
+    elif [[ "$__td_l" =~ ^M\ ([123])$ ]]; then
+        __TD_ST_FORM="${BASH_REMATCH[1]}"
+    else
+        return 1
+    fi
+}
+
+tdirectory.statisticsBegin() {
+    tdirectory._entriesPrefix "${1:-}" || return
+    tdirectory._statsZero "$1"
+    tpath._ret ""
+}
+
+tdirectory.statisticsCommand() {
+    local __td_p=500 __td_a
+    local -a __td_w=()
+    if [[ -z "${1:-}" ]] || tpath._badOutName "$1"; then
+        tdirectory._debug "Error: bad output array '${1:-}'"
+        tpath._ret "" 2
+        return 2
+    fi
+    if (( $# < 2 )); then tpath._ret "" 1; return 1; fi
+    for __td_a in "${@:2}"; do
+        if [[ -z "$__td_a" ]]; then tpath._ret "" 1; return 1; fi
+    done
+    tdirectory._statsWords "${@:2}"
+    local -n __td_o="$1"
+    __td_o=("${__td_w[@]}")
+    tpath._ret "${#__td_w[@]}"
+}
+
+tdirectory.statisticsRead() {
+    tdirectory._entriesPrefix "${1:-}" || return
+    if ! tdirectory._statsLine "$1" "${2:-}"; then
+        tpath._ret "" 1
+        return 1
+    fi
+    tpath._ret ""
+}
+
+tdirectory.getStatistics() {
+    local __td_x="${1:-}" __td_p=0 __td_t __td_i=1 __td_j __td_n __td_c=0
+    local -a __td_w=()
+    tdirectory._entriesPrefix "$__td_x" || return
+    tdirectory._statsZero "$__td_x"
+    for __td_t in "${@:2}"; do
+        if [[ -z "$__td_t" ]]; then
+            tdirectory._debug "Error: an empty path"
+            tpath._ret "" 1
+            return 1
+        fi
+    done
+    while (( __td_i < $# )); do
+        # (at least one PATH, else as many as fit)
+        __td_j=$__td_i __td_n=0
+        while (( __td_j < $# )); do
+            __td_t="${@:__td_j + 1:1}"
+            __td_n=$(( __td_n + ${#__td_t} + 1 ))
+            if (( __td_j > __td_i && __td_n > __TD_STAT_CHUNK )); then break; fi
+            __td_j=$(( __td_j + 1 ))
+        done
+        tdirectory._statsWords "${@:__td_i + 1:__td_j - __td_i}"
+        __td_t=$(command "${__td_w[@]}" </dev/null 2>/dev/null) || :
+        __td_t+=$'\n'
+        while [[ "$__td_t" == *$'\n'* ]]; do
+            tdirectory._statsLine "$__td_x" "${__td_t%%$'\n'*}" || :
+            __td_t="${__td_t#*$'\n'}"
+        done
+        __td_c=$(( __td_c + 1 )) __td_i=$__td_j
+    done
+    local -n __td_q1="${__td_x}_answers" __td_q2="${__td_x}_seen" __td_q3="${__td_x}_size"
+    if (( __td_q1 != __td_c || __td_q2 == 0 )); then
+        tdirectory._debug "Error: nothing counted (no such path, or no find / awk)"
+        tpath._ret "" 1
+        return 1
+    fi
+    tpath._ret "$__td_q3"
 }
 
 # ---- attributes ------------------------------------------------------------

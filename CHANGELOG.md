@@ -42,6 +42,14 @@ manual: [fv.fm/README.md](fv.fm/README.md).
   falls apart into Esc and stray characters when bash wakes too late for a byte
   that came in time.
 
+### tdirectory: whole trees counted (2026-12-26)
+
+* `tdirectory.getStatistics PREFIX PATH...`: files, directories, bytes and the
+  space on the disk of whole trees, in one pipeline of `find` and `awk`. GNU
+  `find` is not needed, and Windows' `find.exe` on `PATH` is passed over.
+  `statisticsBegin` / `statisticsCommand` / `statisticsRead` are its parts, for
+  a program that shows a progress or can cancel (kfm does).
+
 ### A carriage return in a value is kept on Git-bash and MSYS2 (2026-12-24)
 
 bash 5.3 of Git-bash and MSYS2 drops every CR from the values of

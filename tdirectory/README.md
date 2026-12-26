@@ -161,6 +161,58 @@ done
   reserved or malformed is rc 2 (kcl/README.md §1.7). Call it **directly**:
   `$( )` throws the arrays away.
 
+### Whole trees counted: `getStatistics` (a kcl extension)
+
+```
+getStatistics PREFIX PATH...
+```
+
+Everything at and below the paths (files or directories), added up in the caller's variables;
+`RESULT` is `PREFIX_size`:
+
+| Variable | Holds |
+|---|---|
+| `PREFIX_files` | regular files |
+| `PREFIX_dirs` | directories, a `PATH` that is one included |
+| `PREFIX_others` | symlinks (never followed), FIFOs, sockets, devices |
+| `PREFIX_size` | the bytes of the regular files |
+| `PREFIX_disk` | the bytes all entries take on the disk |
+| `PREFIX_partial` | `1`: a part could not be read and is not in the sums; else `0` |
+
+```bash
+if tdirectory.getStatistics s ~/projects /etc/hosts; then
+    echo "$s_files files, $s_dirs folders, $s_size bytes"
+    if (( s_partial )); then echo 'some of it could not be read'; fi
+fi
+```
+
+* rc 1: no path, an empty one, nothing there to count, or no `find` / `awk` / `sh`. One path of
+  several that is not there is not an error: the rest is counted and `PREFIX_partial` is 1. rc 2: a
+  bad `PREFIX`. Call it **directly**: `$( )` keeps only the bytes.
+* A file with several hard links is counted at each of them (as `du -l` does), and so is an entry
+  that two of the paths both hold.
+* **One pipeline** (`sh`, `find`, `awk`) counts all the paths. A walk with `getEntriesInfo` takes a
+  `stat` fork per directory: a tree of 1624 directories and 8635 files took it more than 60 s on
+  Git-bash, and `getStatistics` about 1 s.
+* No GNU `find` is needed: where `find` has no `-printf`, `stat` (GNU, busybox or BSD) runs through
+  its `-exec`. Windows' own `find.exe` is passed over, wherever `System32` stands on `PATH`. No name
+  is in the pipeline's output, so no name can break it.
+
+A caller that must stay responsive (a progress, a cancel) runs the command itself:
+
+```bash
+tdirectory.statisticsBegin s                  # the variables at 0
+tdirectory.statisticsCommand cmd "$dir"       # cmd = the command's words
+while IFS= read -r line; do                   # its stdout, line by line
+    tdirectory.statisticsRead s "$line" || continue
+    printf '\r%s entries' "$s_seen"           # a line every 500 entries
+done < <("${cmd[@]}" </dev/null)
+```
+
+`statisticsRead` adds to the sums, so one `PREFIX` can take the output of several commands;
+`PREFIX_answers` counts those that ended (one that was killed gives no sums). rc 1: a line that is
+not one of the command's. kfm's Space and Ctrl+L are made of these three.
+
 ### Listing in slices: `entriesBegin` / `entriesStat` / `entriesEnd`
 
 ```
@@ -228,6 +280,8 @@ tdirectory.entriesEnd P
 | `getFiles` / `getDirectories` / `getFileSystemEntries` | see **Listings** | |
 | `getEntriesInfo d PREFIX [pattern]` | the count | a kcl extension: five arrays of name, kind, size, mtime, mode; see **Listings** |
 | `entriesBegin d PREFIX [pattern]` / `entriesStat PREFIX from count` / `entriesEnd PREFIX` | the count / the entries with details / the count | a kcl extension: `getEntriesInfo` in slices; see **Listings** |
+| `getStatistics PREFIX p...` | the bytes | a kcl extension: whole trees counted; see **Listings** |
+| `statisticsBegin PREFIX` / `statisticsCommand OUTARRAY p...` / `statisticsRead PREFIX line` | — / the words / — | a kcl extension: the parts of `getStatistics`, for a caller that runs the command itself |
 | `getAttributes p [followLink]` | FPC token list | delegates to `tpath.getAttributes` |
 | `setAttributes p '[fa…]'` | — | `faReadOnly` → `chmod a-w`, anything else → `chmod u+w` |
 | `getCreationTime[Utc] d` | `YYYY-MM-DD HH:MM:SS` | `stat %W`, falling back to `%Y` |
@@ -272,5 +326,8 @@ directories, re-`entriesBegin`, stat calls counted, and 100 000 names in
 slices of 2 000 (Linux rows only). `040_StatAll.sh` holds the whole-answer
 path equal to the loop: listed odd answers and 3 000 damaged ones under both
 stat formats, arrays with holes, ranges in any order, with and without it.
+`041_Statistics.sh` holds `getStatistics` and its three parts: the sums of a
+known tree by every form of `find`'s line the system has, odd paths, missing
+and unreadable ones, several commands, Windows' `find.exe` first on `PATH`.
 `tests/symlink_helper.sh` is the shared probe that asks for a NATIVE
 symlink and verifies it with `[[ -L ]]`.

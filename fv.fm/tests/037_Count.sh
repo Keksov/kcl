@@ -37,7 +37,7 @@ yes() { kt_test_start "$1"; if [[ $2 == 0 ]]; then kt_test_pass ok; else kt_test
 kt_test_section "037: the engine"
 cnt() { fv.fm._count T "$1" IT; rc=$?; REPLY="$rc ${__FV_FM_SZ[*]:0:4} ${__FV_FM_SZ[*]:5}"; }
 IT=("$S/docs" "$S/file")
-cnt "$S"; a=$REPLY m=$__FV_FM_SZM bl=${__FV_FM_SZ[4]}
+cnt "$S"; a=$REPLY m=$__TD_ST_FORM bl=${__FV_FM_SZ[4]}
 yes "two items: 4 files, 3 folders (docs too), no others, 2503 bytes; find's form known now ($m)" "$([[ $a == '0 4 3 0 2503 0 1' && $m == [123] ]]; echo $?)" "[$a] m $m"
 yes "the disk asked about: its KB and the free ones" "$([[ ${#__FV_FM_SZD[@]} == 2 && ${__FV_FM_SZD[0]} -gt 0 && ${__FV_FM_SZD[1]} -ge 0 && ${__FV_FM_SZD[1]} -le ${__FV_FM_SZD[0]} ]]; echo $?)" "[${__FV_FM_SZD[*]}]"
 bad='' forms=''
@@ -49,12 +49,12 @@ for f in 1 2 3; do
         3) v=$(stat -f '%Hp %z %b' "$S/file" 2>/dev/null) ;;
     esac
     [[ $v =~ ^[0-9a-f]+\ 3\ [0-9]+(\ [0-9]+)?$ ]] || continue
-    __FV_FM_SZM=$f forms+=" $f"
+    __TD_ST_FORM=$f forms+=" $f"
     cnt ''
     [[ $REPLY == "$a" && ${__FV_FM_SZ[4]} == "$bl" && ${#__FV_FM_SZD[@]} == 0 ]] || bad+=" form $f: [$REPLY] blocks ${__FV_FM_SZ[4]}"
 done
 yes "every form of find's line this system has gives the same (forms$forms); no disk asked: none" "$([[ -z $bad && -n $forms ]]; echo $?)" "$bad"
-__FV_FM_SZM=$m
+__TD_ST_FORM=$m
 IT=() mb=$__FV_FM_JMB
 for (( i = 0; i < 12; i++ )); do IT+=("$S/docs"); done
 __FV_FM_JMB=$(( (${#S} + 6) * 5 ))
@@ -164,7 +164,7 @@ tp "$p0:$TMP/w/System32"; b=$REPLY
 tp "$TMP/w/plain:$TMP/w/System32/::$p0"; c=$REPLY
 yes "the tools' PATH: System32 to its end when its find is the first, else as it was; an empty entry kept" "$([[ $a == "$p0:$TMP/w/System32" && $b == "$p0:$TMP/w/System32" && $c == "$TMP/w/plain::$p0:$TMP/w/System32/" ]]; echo $?)" "[$a] [$b] [$c]"
 rm -f -- "$TMP"/snap.*
-RUNENV=(PATH="$TMP/w/System32:$p0") __FV_FM_SZM=0
+RUNENV=(PATH="$TMP/w/System32:$p0")
 go down ctrl:l enter down ctrl:l enter f12
 box 1; a=$REPLY; box 2; b=$REPLY
 yes "Ctrl+L on docs and on empty: the right sums, that find never run" "$([[ $FM_RC == 0 && $a == *'|Files:   3|Folders: 3|Size:    2,500 bytes (2.4 KB)|'* && $b == *'|Files:   0|Folders: 1|Size:    0 bytes|'* && $a$b != *'not counted'* && ! -e $TMP/w/ran ]]; echo $?)" "rc $FM_RC [$a] [$b] $(ls "$TMP/w")"
@@ -175,7 +175,7 @@ c=''; if [[ -f $P1 ]]; then c=$(< "$P1"); rm -f -- "$P1"; fi
 ( PATH=$TMP/w/System32:$p0; fv.fm.main --fv-headless --fv-keys "$TMP/k.keys" "$S" "$S" >/dev/null 2>&1; printf %s "$PATH" > "$TMP/w/after" )
 d=$(< "$TMP/w/after"); rm -f -- "$P1"
 yes "a command typed in kfm has the PATH kfm was started with, and main leaves its caller's as it was" "$([[ $c == "$TMP/w/System32:$p0" && $d == "$c" ]]; echo $?)" "[$c] [$d]"
-RUNENV=() __FV_FM_SZM=$m
+RUNENV=()
 
 kt_test_section "037: the box of a long count, cancel"
 # (a find of 2.2 s: longer than SZL, shorter than 4 of it; the box counted)
@@ -184,7 +184,9 @@ printf '#!/bin/sh\nsleep 2.2\nPATH=%q\nexec find "$@"\n' "$PATH" > "$TMP/late/fi
 eval "t037_$(declare -f fv.fm._jdlg)"
 fv.fm._jdlg() { printf x >> "$TMP/boxes"; t037_fv.fm._jdlg "$@"; }
 rm -f -- "$TMP"/z.*; : > "$TMP/boxes"
-RUNENV=(PATH="$TMP/late:$PATH") __FV_FM_SZL=2000000 __FV_FM_SZM=$m
+RUNENV=(PATH="$TMP/late:$PATH") __FV_FM_SZL=2000000
+# (find's form known: the shim is slow once a count)
+__TD_ST_FORM=$m __TD_ST_PATH=$TMP/late:$PATH __TD_ST_FIND=$TMP/late/find
 go down space down space f12
 __FV_FM_SZL=60000000
 z 1
