@@ -1405,7 +1405,7 @@ tdirectory.entriesEnd() {
 #   PREFIX_others   symlinks (never followed), FIFOs, sockets, devices
 #   PREFIX_size     the bytes of the regular files
 #   PREFIX_disk     the bytes all entries take on the disk ('' = not known, only
-#                   with TDIRECTORY_STATS_WAIT, below)
+#                   on the Windows runtimes, below)
 #   PREFIX_partial  1: a part could not be read and is not in the sums, else 0
 # RESULT = PREFIX_size. rc 1: no PATH, an empty one, nothing there to count,
 # or no find / awk; rc 2: a bad PREFIX. A file with several hard links is
@@ -1415,7 +1415,10 @@ tdirectory.entriesEnd() {
 # characters of them. bash adds nothing up itself: a walk with getEntriesInfo
 # takes a `stat` fork per directory (1624 directories, 10 259 entries on
 # Git-bash: more than 60 s, against 0.85 s). It needs no GNU find: where find
-# has no -printf, it runs `stat` (GNU's, busybox's or BSD's) through -exec.
+# has no -printf, it runs `stat` (GNU's, busybox's or BSD's) through -exec; on
+# macOS and FreeBSD find's own -ls: `stat` cannot open a path of more than
+# PATH_MAX bytes (1024 there), and such entries were lost. busybox has neither:
+# below 4096 bytes of path all is counted, the rest is a part (PREFIX_partial).
 # No name is in the pipeline's output, so none can break it.
 #
 # For a caller that runs the command itself, to show a progress or to cancel:
@@ -1437,21 +1440,37 @@ tdirectory.entriesEnd() {
 # made another way: the kinds from a find that opens no file, the bytes from
 # the directories themselves by Windows' robocopy /L, which only lists (the
 # same 1415 files: 0.2 s). PREFIX_disk is '' then: directories do not tell it.
+#
+# Long names on the Windows runtimes, with the variable or without: Windows
+# allows a name of 255 characters, Cygwin one of 255 bytes in UTF-8 (127
+# Cyrillic letters). readdir cuts a longer one, and find has no answer for what
+# is left: the file, or the folder with all it holds, was not in the sums. When
+# find misses a name the count is made again in the way above, and what is at
+# or below a folder with such a name comes from robocopy's log, in UTF-16: on a
+# pipe its names have `?` for most letters. A PATH that is such a name itself
+# (cut, as readdir gives it) is looked up in its folder; when several names
+# there begin with these 255 bytes and not all of them are among the PATHs, it
+# is not known which is meant: PREFIX_partial. Links below such a folder are
+# not counted (robocopy passes them over).
 
 # __TD_ST_FORM  how find's line is made: 0 not known yet (the next command
-#               finds out and says so), 1 -printf, 2 `stat -c`, 3 `stat -f`
+#               finds out and says so), 1 -printf, 2 `stat -c`, 3 `stat -f`,
+#               4 -ls (macOS, FreeBSD)
 # __TD_ST_FIND  the find to run, __TD_ST_PATH the PATH both belong to
 __TD_ST_FORM=0 __TD_ST_FIND='' __TD_ST_PATH=''
 
 # The awk text: a line per entry (type or raw mode, size, blocks and, from
 # GNU stat, the block's size: 512, but 1024 on the Windows runtimes) summed;
 # `N n` every p entries; `S files dirs others size disk partial` at the end.
-# After `R` (find took too long) from 0 again: a line per entry with its type
-# alone, `B size` for a PATH that is a file, robocopy's lines (a tab, the size,
-# the name) and whatever else it says, which is passed over; the disk is `-`.
+# After `R` (find took too long, or missed a name) from 0 again: a line per
+# entry with its type alone (`F`: a file whose name is 255 bytes long, or was
+# cut there), `B size` for a PATH that is a file, robocopy's lines (a tab, the
+# size, the name) and whatever else it says, which is passed over; `L files
+# dirs size` from its log, the F files among them; the disk is `-`.
 __TD_ST_AWK='
 {
     if ($1 == "R") { u = 1; f = d = o = s = b = rc = n = 0; next }
+    if ($1 == "L" && u) { l = 1; f += $2; d += $3; s += $4; next }
     if ($1 == "E") { if ($2) rc = $2; next }
     if (u) {
         if (/^\t/ || $1 == "B") { s += (/^\t/ ? $1 : $2); next }
@@ -1459,38 +1478,215 @@ __TD_ST_AWK='
     }
     n++
     b += $3 * (NF > 3 ? $4 : 512)
-    if ($1 == "f" || $1 == "10" || $1 ~ /^8...$/) { f++; s += $2 }
+    if ($1 == "F") g++
+    else if ($1 == "f" || $1 == "10" || $1 ~ /^8...$/) { f++; s += $2 }
     else if ($1 == "d" || $1 == "4" || $1 == "04" || $1 ~ /^4...$/) d++
     else o++
     if (p && n % p == 0) { printf "N %d\n", n; fflush() }
 }
-END { printf "S %.0f %.0f %.0f %.0f %s %d\n", f, d, o, s, (u ? "-" : sprintf("%.0f", b)), (rc != 0) }
+END { printf "S %.0f %.0f %.0f %.0f %s %d\n", (l ? f : f + g), d, o, s, (u ? "-" : sprintf("%.0f", b)), (rc != 0) }
+'
+# The awk text for BSD find's -ls: `INODE BLOCKS MODE LINKS OWNER GROUP SIZE Mon
+# DD HH:MM //PATH` -> `4 SIZE BLOCKS`, the line of form 3. The paths given to
+# find begin with // or .//, and no name holds a slash: a line without // is the
+# rest of a name with an LF in it. (An owner or a group may hold blanks: the size
+# is found by the date after it.) A link comes from `stat` with // before it,
+# not from -ls, whose line would hold its target, any text at all.
+__TD_ST_LS='
+/^\/\/E / { print "E " $2; next }
+/^\/\// { print substr($0, 3); next }
+!/\/\// { next }
+match($0, / [0-9]+ +[A-Z][a-z][a-z] +[0-9]+ +[0-9:]+ +\.?\/\//) && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ {
+    split(substr($0, RSTART, RLENGTH), v, " ")
+    k = substr($3, 1, 1)
+    print (k == "d" ? 4 : k == "-" ? 10 : 2), v[1], $2
+    next
+}
+{ print "2 0 0"; print "E 1" }
+'
+# The gawk text for robocopy's log (UTF-16; `tab blanks count tab DIR\` and the
+# lines of its files, `tab blanks tab tab size tab NAME`), LC_ALL=C.
+# m = "t", a tree -> `L files dirs size`: the bytes of all files, but only those
+# files and directories that find does not tell: at or below a directory whose
+# name Cygwin cannot hold, and files whose names have 255 bytes or more (`F`).
+# m = "p", the files, then (after the log is made again) the directories of the
+# folder P, ARGV the PATHs to look up there -> `D PATH` for a directory,
+# `L 1 0 size` for a file, `E 1` for a PATH not found or not certain.
+# u8: UTF-16 -> UTF-8, Z = its bytes as Cygwin counts them (U+F001..U+F07F are
+# one byte each), Y = 1 with half a surrogate pair, which find cannot open.
+__TD_ST_LOG='
+function u8(x, w,   n, i, u, v, r) {
+    n = length(x); r = ""; Z = Y = 0
+    for (i = 1; i < n; i += 2) {
+        u = O[substr(x, i, 1)] + 256 * O[substr(x, i + 1, 1)]
+        if (u > 61440 && u < 61568) { Z++; if (w) { r = r C[u - 61440]; continue } Z -= 3 }
+        if (u < 128) { r = r C[u]; Z++ }
+        else if (u < 2048) { r = r C[192 + int(u / 64)] C[128 + u % 64]; Z += 2 }
+        else if (u > 55295 && u < 56320) {
+            v = O[substr(x, i + 2, 1)] + 256 * O[substr(x, i + 3, 1)]
+            if (i + 2 > n || v < 56320 || v > 57343) { Y = 1; Z += 3; continue }
+            i += 2; Z += 4
+            u = 65536 + (u - 55296) * 1024 + v - 56320
+            r = r C[240 + int(u / 262144)] C[128 + int(u / 4096) % 64] C[128 + int(u / 64) % 64] C[128 + u % 64]
+        }
+        else {
+            if (u > 56319 && u < 57344) Y = 1
+            r = r C[224 + int(u / 4096)] C[128 + int(u / 64) % 64] C[128 + u % 64]; Z += 3
+        }
+    }
+    return r
+}
+# (x = a directory`s path with the \ at its end: 1 when find cannot open it)
+function hid(x,   n, i, j) {
+    if (x ~ /^([ -~]\0)*$/) return 0
+    n = length(x)
+    for (i = j = 1; i < n; i += 2) if (substr(x, i, 2) == "\\\0") {
+        u8(substr(x, j, i - j), 1)
+        if (Z > 255 || Y) return 1
+        j = i + 2
+    }
+    return 0
+}
+function hit(b, l) {
+    b = (b in W) ? b : substr(b, 1, 255)
+    if (b in W) { H[b]++; T[b] = T[b] l "\n" }
+}
+BEGIN {
+    RS = "\r\0\n\0"
+    for (i = 0; i < 256; i++) { C[i] = sprintf("%c", i); O[C[i]] = i }
+    if (m == "p") {
+        P = ENVIRON["TD_P"]
+        for (i = 1; i < ARGC - 2; i++) {
+            x = ARGV[i]; ARGV[i] = ""; sub(/\/+$/, "", x); b = x; sub(/.*\//, "", b)
+            if (length(b) < 255) continue
+            if (substr(x, 1, length(x) - length(b)) == P) W[b]++
+        }
+    }
+}
+match($0, /^\t\0( \0)*(-\0)?([0-9]\0)+\t\0/) {
+    x = substr($0, RLENGTH + 1)
+    if (m == "t") { h = hid(x); if (h) d++; next }
+    if (!q[FILENAME]++) { base = length(x); next }
+    if (FILENAME == ARGV[ARGC - 1] && length(x) - base > 170) {
+        b = u8(substr(x, base + 1, length(x) - base - 2), 1); if (Z < 256) next
+        x = u8(substr(x, 1, length(x) - 2), 0); hit(b, Y ? "E 1" : "D " x)
+    }
+    next
+}
+match($0, /^\t\0( \0)*\t\0\t\0( \0)*([0-9]\0)+\t\0/) {
+    z = substr($0, 1, RLENGTH); gsub(/[^0-9]/, "", z); x = substr($0, RLENGTH + 1)
+    if (m == "t") {
+        s += z
+        if (h) f++
+        else if (length(x) > 168) { u8(x, 1); if (Z > 254) f++ }
+    }
+    else if (length(x) > 168) { b = u8(x, 1); if (Z > 255) hit(b, "L 1 0 " z) }
+}
+END {
+    if (m == "t") printf "L %.0f %.0f %.0f\n", f, d, s
+    else for (b in W) if (H[b] == W[b]) printf "%s", T[b]; else print "E 1"
+}
+'
+# The sh text for it, run in C.UTF-8 (the locale of the names given to
+# robocopy): GAWK_TEXT ROBOCOPY PATH... (directories, and PATHs to look up; what
+# else is there is passed over). PATHs of one folder are looked up at once.
+__TD_ST_LONG='
+a=$1 k=$2
+shift 2
+f=$(mktemp) && g=$(mktemp) || { echo "E 1"; exit 1; }
+trap "rm -f \"$f\" \"$g\"" 0
+trap "exit 1" 1 2 15
+list() {
+    d=$1 e=$2
+    shift 2
+    : > "$e"
+    "$k" "$d" "C:\\kcl-no-such-folder" "$@" /L /XJ /BYTES /NC /NJH /NJS /NP /R:0 /W:0 \
+        "/UNILOG:$(cygpath -w "$e")" </dev/null >/dev/null
+    if [ $? -ge 8 ]; then echo "E 8"; fi
+}
+tree() {
+    list "$1" "$f" /E
+    LC_ALL=C gawk -v m=t "$a" "$f" || echo "E 1"
+}
+n="
+"
+s=$n
+for i; do
+    shift
+    if [ -d "$i" ] && [ ! -L "$i" ]; then tree "$(cygpath -w -- "$i")"
+    elif [ ! -e "$i" ] && [ ! -L "$i" ]; then set -- "$@" "$i"; fi
+done
+for i; do
+    while [ "$i" != "${i%/}" ]; do i=${i%/}; done
+    p=${i%/*}/
+    case $s in *"$n$p$n"*) continue ;; esac
+    s=$s$p$n
+    w=$(cygpath -w -- "$p")
+    list "$w" "$f" /LEV:1
+    list "$w" "$g" /E /LEV:2 /XF "*"
+    r=$(TD_P=$p LC_ALL=C gawk -v m=p "$a" "$@" "$f" "$g") || r="E 1"
+    printf "%s\n" "$r" | while IFS= read -r l; do
+        case $l in "D "*) tree "${l#D }" ;; *) printf "%s\n" "$l" ;; esac
+    done
+done
 '
 # (robocopy from a shell in C.UTF-8: in the C locale cygpath spoils a path that
 # is not ASCII)
 # The sh text: FIND FORM STEP AWK WAIT ROBOCOPY PATH... (WAIT '' = no limit;
 # `timeout` from find's folder: Windows has another one. --foreground: it stays
-# in the process group a caller cancels)
+# in the process group a caller cancels). After ROBOCOPY come LONG LOG LS, the
+# three texts above.
+# look: runs find, its lines to 4, the pipeline -> r its status, l the names it
+# missed, o whether it said anything else; gone: -> g the PATHs that are not
+# there, those that may be a cut name aside. More missed than gone: long names.
 __TD_ST_SH='
-x=$1 m=$2 p=$3 a=$4 w=$5 k=$6
-shift 6
+x=$1 m=$2 p=$3 a=$4 w=$5 k=$6 q=$7 v=$8 z=$9
+shift 9
 if [ "$m" = 0 ]; then
     m=3
     case $("$x" -P / -maxdepth 0 -printf "%y %s %b\n" 2>/dev/null) in
         "d "[0-9]*" "[0-9]*) m=1 ;;
-        *) case $(stat -c "%f %s %b %B" / 2>/dev/null) in 4*" "[0-9]*" "[0-9]*) m=2 ;; esac ;;
+        *) case $(stat -c "%f %s %b %B" / 2>/dev/null) in 4*" "[0-9]*" "[0-9]*) m=2 ;; esac
+            case $(uname -s) in Darwin|FreeBSD)
+                case $("$x" -P / -maxdepth 0 -ls 2>/dev/null) in *" d"*" /") m=4 ;; esac ;;
+            esac ;;
     esac
     echo "M $m"
 fi
 t=${x%/*}/timeout
 if [ "$m" != 1 ] || [ ! -x "$t" ]; then w=; fi
+look() {
+    l=$({ "$@" 2>&1 >&4; echo "r $?"; } | awk '\''
+        /^r [0-9]+$/ { r = $2; next }
+        /(No such file or directory|File name too long)$/ { l++; next }
+        { o = 1 }
+        END { print r + 0, l + 0, o + 0 }'\'')
+    r=${l%% *} o=${l##* } l=${l#* }
+    l=${l% *}
+}
+gone() {
+    g=0
+    for i; do
+        if [ -e "$i" ] || [ -L "$i" ]; then continue; fi
+        while [ "$i" != "${i%/}" ]; do i=${i%/}; done
+        i=${i##*/}
+        if [ ${#i} -lt 255 ]; then g=$((g + 1)); fi
+    done
+}
+c="????????????????????????????????"
+c=$c$c$c$c$c$c$c${c#?}
 fast() {
     echo R
-    "$x" -P "$@" -printf "%y\n"
-    echo "E $?"
+    look "$x" -P "$@" \( -name "$c" -type f -printf "F\n" \) -o -printf "%y\n"
+    if [ "$l" -gt "$g" ]; then
+        if [ "$o$g" != 00 ]; then echo "E 1"; fi
+        env LC_ALL=C.UTF-8 MSYS2_ARG_CONV_EXCL="*" sh -c "$q" tdirectory "$v" "$k" "$@"
+        k=
+    else echo "E $r"; fi
     for i; do
         shift
         if [ -d "$i" ] && [ ! -L "$i" ]; then
+            if [ -z "$k" ]; then continue; fi
             env LC_ALL=C.UTF-8 MSYS2_ARG_CONV_EXCL="*" sh -c '\''"$1" "$("$2/cygpath" -w -- "$3")" \
                 "C:\\kcl-no-such-folder" /L /E /XJ /BYTES /NC /NDL /NJH /NJS /NP /R:0 /W:0'\'' \
                 sh "$k" "${x%/*}" "$i" </dev/null
@@ -1500,18 +1696,32 @@ fast() {
             set -- "$@" "$i"
         fi
     done
-    if [ $# -gt 0 ]; then "$x" -P "$@" -maxdepth 0 -type f -printf "B %s\n"; fi
+    # (a file of 255 bytes of name: its F does not count beside the log`s)
+    if [ -n "$k" ]; then c=; fi
+    if [ $# -gt 0 ]; then "$x" -P "$@" -maxdepth 0 -type f \( -name "$c" -printf "L 1 0 %s\n" -o -printf "B %s\n" \); fi
 }
 {
     case $m in
-        1) if [ -n "$w" ]; then "$t" --foreground "$w" "$x" -P "$@" -printf "%y %s %b\n"
-            else "$x" -P "$@" -printf "%y %s %b\n"; fi ;;
-        2) "$x" -P "$@" -exec stat -c "%f %s %b %B" {} + ;;
-        *) "$x" -P "$@" -exec stat -f "%Hp %z %b" {} + ;;
+        1) if [ -z "$k" ]; then "$x" -P "$@" -printf "%y %s %b\n"; r=$?
+            else
+                if [ -n "$w" ]; then look "$t" --foreground "$w" "$x" -P "$@" -printf "%y %s %b\n"
+                else look "$x" -P "$@" -printf "%y %s %b\n"; fi
+                g=0
+                if [ "$l" != 0 ]; then gone "$@"; fi
+                if [ "$l" -gt "$g" ] || { [ -n "$w" ] && [ "$r" = 124 ]; }; then gone "$@"; fast "$@"; r=0; fi
+            fi ;;
+        2) "$x" -P "$@" -exec stat -c "%f %s %b %B" {} +; r=$? ;;
+        4) for i; do
+                shift
+                case $i in /*) i=/$i ;; *) i=.//$i ;; esac
+                set -- "$@" "$i"
+            done
+            { "$x" -P "$@" \( -type l -exec /usr/bin/stat -f "//%Hp %z %b" {} + \) -o -ls; echo "//E $?"; } | awk "$z"
+            r=0 ;;
+        *) "$x" -P "$@" -exec stat -f "%Hp %z %b" {} +; r=$? ;;
     esac
-    r=$?
-    if [ -n "$w" ] && [ "$r" = 124 ]; then fast "$@"; else echo "E $r"; fi
-} 2>/dev/null | awk -v p="$p" "$a"
+    echo "E $r"
+} 2>/dev/null 4>&1 | awk -v p="$p" "$a"
 '
 
 # -> __TD_ST_FIND = the first `find` on PATH outside a folder named System32
@@ -1547,15 +1757,19 @@ tdirectory._statsWords() {
     local __td_a __td_s="${TDIRECTORY_STATS_WAIT-}" __td_r="${SYSTEMROOT:-${WINDIR:-C:/Windows}}"
     tdirectory._statsFind
     __td_r="${__td_r//\\//}/System32/robocopy.exe"
-    if (( ! __TPATH_IS_WINDOWS )) || [[ ! "$__td_s" =~ ^[0123456789]{1,6}(\.[0123456789]{1,3})?$ || ! -x "$__td_r" ]]; then
-        __td_s='' __td_r=''
-    fi
-    __td_w=(env LC_ALL=C sh -c "$__TD_ST_SH" tdirectory "$__TD_ST_FIND" "$__TD_ST_FORM" "$__td_p" "$__TD_ST_AWK" "$__td_s" "$__td_r")
+    if (( ! __TPATH_IS_WINDOWS )) || [[ ! -x "$__td_r" ]]; then __td_r=''; fi
+    if [[ -z "$__td_r" || ! "$__td_s" =~ ^[0123456789]{1,6}(\.[0123456789]{1,3})?$ ]]; then __td_s=''; fi
+    __td_w=(env LC_ALL=C sh -c "$__TD_ST_SH" tdirectory "$__TD_ST_FIND" "$__TD_ST_FORM" "$__td_p" "$__TD_ST_AWK" "$__td_s" "$__td_r"
+        "$__TD_ST_LONG" "$__TD_ST_LOG" "$__TD_ST_LS")
     for __td_a; do
         # (find would read `-x`, `!`, `(` … as its expression)
         if [[ "$__td_a" != [/.]* ]] \
             && ! { (( __TPATH_IS_WINDOWS )) && [[ "$__td_a" == [A-Za-z]:* ]]; }; then
             __td_a="./$__td_a"
+        fi
+        # (form 4 knows a path by its `//`; on Windows //server/share is one)
+        if (( ! __TPATH_IS_WINDOWS )); then
+            while [[ "$__td_a" == *//* ]]; do __td_a="${__td_a//'//'//}"; done
         fi
         __td_w+=("$__td_a")
     done
@@ -1589,7 +1803,7 @@ tdirectory._statsLine() {
     elif [[ "$__td_l" =~ ^N\ $__td_k$ ]]; then
         local -n __td_s1="${1}_files" __td_s2="${1}_dirs" __td_s3="${1}_others" __td_s7="${1}_seen"
         __td_s7=$(( __td_s1 + __td_s2 + __td_s3 + BASH_REMATCH[1] ))
-    elif [[ "$__td_l" =~ ^M\ ([123])$ ]]; then
+    elif [[ "$__td_l" =~ ^M\ ([1234])$ ]]; then
         __TD_ST_FORM="${BASH_REMATCH[1]}"
     else
         return 1

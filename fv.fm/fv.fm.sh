@@ -2638,7 +2638,7 @@ fv.fm._sel() {
 # __FMFV_c_*. One more batch asks for the disk: `sh` runs SZS, whose awk (SZF)
 # reads df's answer. SZL the time without a box (_jquiet). The result: SZ[]
 # files, folders, others, bytes, bytes on disk ('' not known: find took more
-# than SZW seconds, TDIRECTORY_STATS_WAIT), 1 when a part could not be
+# than SZW seconds, TDIRECTORY_STATS_WAIT, or missed a long name), 1 when a part could not be
 # read, the batches that answered; SZD[] the disk's KB and the free ones
 declare -g __FV_FM_SZL=500000 __FV_FM_SZW=2 __FV_FM_SZF='
 NR > 1 && match($0, / [0-9]+ +-?[0-9]+ +-?[0-9]+ +([0-9]+%|-) /) {

@@ -182,7 +182,7 @@ Everything at and below the paths (files or directories), added up in the caller
 | `PREFIX_dirs` | directories, a `PATH` that is one included |
 | `PREFIX_others` | symlinks (never followed), FIFOs, sockets, devices |
 | `PREFIX_size` | the bytes of the regular files |
-| `PREFIX_disk` | the bytes all entries take on the disk; `''` = not known (only with `TDIRECTORY_STATS_WAIT`, below) |
+| `PREFIX_disk` | the bytes all entries take on the disk; `''` = not known (only on Windows, below) |
 | `PREFIX_partial` | `1`: a part could not be read and is not in the sums; else `0` |
 
 ```bash
@@ -201,13 +201,23 @@ fi
   `stat` fork per directory: a tree of 1624 directories and 8635 files took it more than 60 s on
   Git-bash, and `getStatistics` about 1 s.
 * No GNU `find` is needed: where `find` has no `-printf`, `stat` (GNU, busybox or BSD) runs through
-  its `-exec`. Windows' own `find.exe` is passed over, wherever `System32` stands on `PATH`. No name
+  its `-exec`; on macOS and FreeBSD `find -ls` answers, which also counts what lies deeper than their
+  limit of 1024 bytes for a path. busybox (Alpine): what lies deeper than 4096 bytes is not counted
+  and `PREFIX_partial` is 1. Windows' own `find.exe` is passed over, wherever `System32` stands on `PATH`. No name
   is in the pipeline's output, so no name can break it.
 * **Windows, files nobody has opened lately:** `find` opens a file for its size, and a virus scanner
   then reads the file: 1415 files took more than a minute. With `TDIRECTORY_STATS_WAIT=2` a count
   that `find` has not ended after 2 seconds is made another way: the kinds from a `find` that opens
   no file, the bytes from the directories by Windows' `robocopy /L`, which only lists. The same 1415
-  files: 0.2 s. `PREFIX_disk` is `''` then. Not set, or on another system: `find` alone.
+  files: 0.2 s. `PREFIX_disk` is `''` then. Not set, or on another system: `find` is waited for.
+* **Windows, long names:** Windows allows 255 characters in a name, Cygwin, MSYS2 and Git-bash 255
+  bytes of UTF-8 (127 Cyrillic letters, 85 Chinese ones): their tools cannot open a file with a longer
+  name, nor a folder and what it holds. When `find` misses a name, the count is made again from the
+  directories by `robocopy /L`, with the variable or without: every file, folder and byte is in the
+  sums, `PREFIX_disk` is `''`. It needs `gawk` and two temporary files. A `PATH` that ends in such a
+  name, cut to 255 bytes as a glob gives it, is looked up in its folder; where several names begin
+  with the same 255 bytes and only some of them are asked for, it is not known which are meant:
+  they are left out and `PREFIX_partial` is 1. Links inside a folder with such a name are not counted.
 
 A caller that must stay responsive (a progress, a cancel) runs the command itself:
 
@@ -357,6 +367,8 @@ stat formats, arrays with holes, ranges in any order, with and without it.
 `041_Statistics.sh` holds `getStatistics` and its three parts: the sums of a
 known tree by every form of `find`'s line the system has, odd paths, missing
 and unreadable ones, several commands, Windows' `find.exe` first on `PATH`,
-a `find` too slow for the sizes (`TDIRECTORY_STATS_WAIT`).
+a `find` too slow for the sizes (`TDIRECTORY_STATS_WAIT`), names of more than 255
+bytes (`tests/longname_helper.sh` makes them, through `cmd` on Windows) and
+paths of more than 1024.
 `tests/symlink_helper.sh` is the shared probe that asks for a NATIVE
 symlink and verifies it with `[[ -L ]]`.

@@ -7,12 +7,14 @@
 #   oracles are the byte counts the fixture writes; every form of find's line
 #   this system has (-printf, GNU / busybox stat, BSD stat) gives the same.
 #   TDIRECTORY_STATS_WAIT (Windows): a find too slow for the sizes, the same sums
-#   made without it.
+#   made without it. Names of more than 255 bytes, at every place they can stand
+#   (longname_helper.sh), and paths of more than 1024: nothing falls out.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 KTESTS_LIB_DIR="$SCRIPT_DIR/../../../ktests"
 source "$KTESTS_LIB_DIR/ktest.sh"
 source "$SCRIPT_DIR/symlink_helper.sh"
+source "$SCRIPT_DIR/longname_helper.sh"
 
 kt_test_init "Statistics" "$SCRIPT_DIR" "$@"
 
@@ -118,12 +120,13 @@ chmod 755 "$W/part/no"
 # --- every form of find's line this system has --------------------------------
 st "$D"; form=$__TD_ST_FORM
 bad='' forms=''
-for f in 1 2 3; do
+for f in 1 2 3 4; do
     v=''
     case $f in
         1) v=$(find -P "$W/file" -printf '%y %s %b\n' 2>/dev/null) || : ;;
         2) v=$(stat -c '%f %s %b %B' "$W/file" 2>/dev/null) || : ;;
         3) v=$(stat -f '%Hp %z %b' "$W/file" 2>/dev/null) || : ;;
+        4) if [[ "$OSTYPE" == darwin* || "$OSTYPE" == freebsd* ]]; then v='4 3 0'; fi ;;
     esac
     [[ "$v" =~ ^[0-9a-f]+\ 3\ [0-9]+(\ [0-9]+)?$ ]] || continue
     forms+=" $f"
@@ -142,6 +145,92 @@ done
 __TD_ST_FORM=$form
 kt_test_start "every form of find's line gives the same sums (here:$forms; found out: $form)"
 if [[ -z "$bad" && " $forms " == *" $form "* ]]; then kt_test_pass ok; else kt_test_fail "$bad (disk $disk)"; fi
+
+# (every form: names that look like a line of the output, a link whose target does)
+mkdir -p "$W/forge"
+printf 'ab' > "$W/forge/"$'a\n1 8 -rw-r--r-- 1 u g 99 Dec 26 21:57 x\n10 99 8\nf 99 8\nE 1\nR\nL 9 9 9'
+printf 'c' > "$W/forge/two  blanks -> x"
+n=0
+if kt_make_symlink "$W/forge/l" $'none\n1 8 -rw-r--r-- 1 u g 99 Dec 26 21:57 //x\n//E 1'; then n=1; else rm -rf -- "$W/forge/l"; fi
+bad=''
+for f in $forms; do
+    __TD_ST_FORM=$f; st "$W/forge"
+    if [[ "$GOT" != "0 3 | 2 1 $n 3 0" ]]; then bad+=" form $f: [$GOT]"; fi
+done
+__TD_ST_FORM=$form
+eq "names and a link's target that look like lines of the output" "" "$bad"
+
+# --- long names, long paths -----------------------------------------------------
+# lt PATH... — GOT without the variable, then by the quick count where there is one
+# (Windows; find never gets the time to tell the sizes): DIFF is that one if it differs
+lt() {
+    local a
+    DIFF=''
+    st "$@"; a=$GOT
+    if (( __TPATH_IS_WINDOWS )); then
+        TDIRECTORY_STATS_WAIT=0.001; st "$@"; unset TDIRECTORY_STATS_WAIT
+        if [[ "$GOT" != "$a" ]]; then DIFF=" quick: [$GOT]"; fi
+    fi
+    GOT=$a
+}
+L="$W/long 漢"
+if ln_tree "$L"; then
+    lt "$L"
+    eq "names of 271 bytes: two files, a folder with all it holds" "0 51 | 7 4 0 51 0" "$GOT$DIFF"
+    lt "$L/e" "$L" "$L/short"
+    eq "the same with other paths beside it" "0 63 | 9 5 0 63 0" "$GOT$DIFF"
+    lt "$L" "$W/none"
+    eq "a path that is not there beside it: a part" "0 51 | 7 4 0 51 1" "$GOT$DIFF"
+    # (the glob gives the names as the system tells them: cut at 255 bytes on Windows)
+    a=("$L"/D*)
+    lt "${a[@]}"
+    eq "a folder with such a name as the path itself" "0 24 | 2 2 0 24 0" "$GOT$DIFF"
+    lt "${a[0]}/"
+    eq "with a trailing separator" "0 24 | 2 2 0 24 0" "$GOT$DIFF"
+    a=("$L"/a*)
+    lt "${a[@]}"
+    eq "two files whose names begin with the same 255 bytes, both given" "0 12 | 2 0 0 12 0" "$GOT$DIFF"
+    lt "${a[0]}" "$L/short"
+    if (( __TPATH_IS_WINDOWS )); then
+        eq "one of the two: not known which, so a part, and the rest counted" "0 10 | 1 0 0 10 1" "$GOT$DIFF"
+    else
+        eq "one of the two: that one" "0 15 | 2 0 0 15 0" "$GOT$DIFF"
+    fi
+    lt "$L"/*
+    eq "everything in the folder, path by path" "0 51 | 7 3 0 51 0" "$GOT$DIFF"
+    rm -f -- "$W"/none
+    if (( __TPATH_IS_WINDOWS )); then
+        ( cd "$L" && ln_cmd del "a${LN_90}2" )
+        lt "${a[0]}"
+        eq "a file with such a name as the path itself" "0 5 | 1 0 0 5 0" "$GOT$DIFF"
+        ( cd "$L" && ln_cmd attrib +s +r "a$LN_90" )
+        lt "$L"
+        eq "a file with such a name, system and read-only" "0 44 | 6 4 0 44 0" "$GOT$DIFF"
+        ( cd "$L" && ln_cmd attrib -s -r "a$LN_90" )
+    fi
+else
+    lt "$L"
+    eq "names of 255 bytes, the longest this file system has" "0 15 | 3 2 0 15 0" "$GOT$DIFF"
+fi
+lt "$L/e/$LN_85"
+eq "a file of just 255 bytes of name as the path itself" "0 2 | 1 0 0 2 0" "$GOT$DIFF"
+ln_remove "$L"
+kt_test_start "the fixture with the long names is gone"
+if [[ ! -e "$L" ]]; then kt_test_pass ok; else kt_test_fail "$(ls -b "$L" 2>&1 | cut -c1-200)"; fi
+
+# (built from the inside out, and taken apart the same way: no path is long
+# before the last `mv`; 8 levels of 181 characters, macOS and FreeBSD stop at 1024)
+printf -v N '%0180d' 0
+mkdir -p "$W/deep"; printf 1 > "$W/deep/f"
+for (( i = 0; i < 8; i++ )); do
+    mkdir "$W/up"; printf 1 > "$W/up/f"
+    mv "$W/deep" "$W/up/$N"; mv "$W/up" "$W/deep"
+done
+lt "$W/deep"
+eq "a path of 1450 characters below the folder: every file, every folder" "0 9 | 9 9 0 9 0" "$GOT$DIFF"
+for (( i = 0; i < 8; i++ )); do
+    mv "$W/deep/$N" "$W/up"; rm -rf -- "$W/deep"; mv "$W/up" "$W/deep"
+done
 
 # --- many paths: several commands ---------------------------------------------
 a=()

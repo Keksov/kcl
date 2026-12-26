@@ -15,12 +15,15 @@
 #   * a PATH whose System32 (Windows' find.exe) comes first: the same sums; a
 #     command of the user's keeps that PATH, and so does main's caller;
 #   * a find too slow for the sizes (Windows): the quick count, no `On disk`;
+#   * names of more than 255 bytes, below the folder and on the rows themselves:
+#     every file in the box;
 #   * a count that is short shows no job box, a long one does; Esc cancels it
 #     (at once, before the box is due too): the mark stays, no size, nothing
 #     left running.
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_testlib.sh"
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_navlib.sh"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../tdirectory/tests/longname_helper.sh"
 fm_init "$(basename "$0" .sh)" "$@"
 fmn_init
 TMP=$FVW_TMP K_ESC=raw:$'\e[27u'
@@ -41,15 +44,16 @@ kt_test_section "037: the engine"
 cnt() { fv.fm._count T "$1" IT; rc=$?; REPLY="$rc ${__FV_FM_SZ[*]:0:4} ${__FV_FM_SZ[*]:5}"; }
 IT=("$S/docs" "$S/file")
 cnt "$S"; a=$REPLY m=$__TD_ST_FORM bl=${__FV_FM_SZ[4]}
-yes "two items: 4 files, 3 folders (docs too), no others, 2503 bytes; find's form known now ($m)" "$([[ $a == '0 4 3 0 2503 0 1' && $m == [123] ]]; echo $?)" "[$a] m $m"
+yes "two items: 4 files, 3 folders (docs too), no others, 2503 bytes; find's form known now ($m)" "$([[ $a == '0 4 3 0 2503 0 1' && $m == [1234] ]]; echo $?)" "[$a] m $m"
 yes "the disk asked about: its KB and the free ones" "$([[ ${#__FV_FM_SZD[@]} == 2 && ${__FV_FM_SZD[0]} -gt 0 && ${__FV_FM_SZD[1]} -ge 0 && ${__FV_FM_SZD[1]} -le ${__FV_FM_SZD[0]} ]]; echo $?)" "[${__FV_FM_SZD[*]}]"
 bad='' forms=''
-for f in 1 2 3; do
+for f in 1 2 3 4; do
     # (is there this form here at all: its own tool on one file)
     case $f in
         1) v=$(find -P "$S/file" -printf '%y %s %b\n' 2>/dev/null) ;;
         2) v=$(stat -c '%f %s %b %B' "$S/file" 2>/dev/null) ;;
         3) v=$(stat -f '%Hp %z %b' "$S/file" 2>/dev/null) ;;
+        4) v=''; if [[ $OSTYPE == darwin* || $OSTYPE == freebsd* ]]; then v='4 3 0'; fi ;;
     esac
     [[ $v =~ ^[0-9a-f]+\ 3\ [0-9]+(\ [0-9]+)?$ ]] || continue
     forms+=" $f"
@@ -204,6 +208,39 @@ if (( __TPATH_IS_WINDOWS )); then
     yes "Ctrl+L: the same files, folders and bytes, no line for the disk; Space: the size" "$([[ $FM_RC == 0 && $a == *'|docs|'*'|Files:   3|Folders: 3|Size:    2,500 bytes (2.4 KB)|Free:    '* && $a != *'On disk'* && $a != *'not counted'* && ${FM_ROW[3]:1:22} == '/docs        │   2500│' ]]; echo $?)" "rc $FM_RC [$a] [${FM_ROW[3]:1:22}]"
     SNAP='' RUNENV=() __FV_FM_SZW=''
 fi
+
+kt_test_section "037: names of more than 255 bytes"
+# (files without them where the file system has none: ext4, UFS)
+S0=$S S=$TMP/ln d0=("${DIRS[@]}")
+mkdir -p "$S"
+DIRS=("$S" "$S")
+if ln_tree "$S/long"; then n=7 d=4 b=51; else n=3 d=2 b=15; fi
+IT=("$S/long")
+cnt ''; a=$REPLY
+yes "the engine: $n files, $d folders, $b bytes, nothing left out" "$([[ $a == "0 $n $d 0 $b 0 1" ]]; echo $?)" "[$a]"
+rm -f -- "$TMP"/z.* "$TMP"/snap.*
+SNAP=$TMP/snap
+go down ctrl:l enter space f12
+box 1; a=$REPLY; z 1
+yes "Ctrl+L on the folder: all of them in the box; Space: its size" "$([[ $FM_RC == 0 && $a == *"|Files:   $n|Folders: $d|Size:    $b bytes|"* && $a != *'not counted'* && ${FM_ROW[3]:1:22} == "/long        │     $b│" ]]; echo $?)" "rc $FM_RC [$a] [${FM_ROW[3]:1:22}]"
+if (( n == 7 )); then
+    DIRS=("$S/long" "$S/long") a='' v='|Files:   2|Folders: 2|Size:    24 bytes|'
+    if (( __TPATH_IS_WINDOWS )); then
+        # (a panel there has rows for such files only, and only in a quick listing,
+        # 64 entries and up, without a folder of such a name: after `..` and e the
+        # two that look the same)
+        ( cd "$S/long" && ln_cmd rd /s /q "D$LN_90" )
+        for (( i = 0; i < 70; i++ )); do : > "$S/long/p$i"; done
+        go down down space down space ctrl:l enter f12
+        v='|Files:   2|Folders: 0|Size:    12 bytes|'
+    else
+        go down ctrl:l enter f12
+    fi
+    box 1; a=$REPLY
+    yes "Ctrl+L on rows whose own names are that long: they, and what a folder holds" "$([[ $FM_RC == 0 && $a == *"$v"* && $a != *'not counted'* ]]; echo $?)" "rc $FM_RC [$a]"
+fi
+S=$S0 SNAP='' DIRS=("${d0[@]}")
+ln_remove "$TMP/ln/long"
 
 kt_test_section "037: the box of a long count, cancel"
 # (a find of 2.2 s: longer than SZL, shorter than 4 of it; the box counted)

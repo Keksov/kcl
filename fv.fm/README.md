@@ -253,6 +253,8 @@ be read is left out, and the box says so. Esc stops a long count.
 On Windows a count of files that nobody has opened lately would take minutes, because the virus
 scanner reads each of them. After 2 seconds kfm takes the sizes from the folders themselves instead:
 the box comes soon after, without the line `On disk`, which folders do not tell.
+Files and folders with names too long for Cygwin's tools (more than 255 bytes, 127 Cyrillic letters)
+are counted in the same way.
 
 ## Quick search
 
@@ -692,8 +694,9 @@ kind of batch (`JQ` 4), the command of `tdirectory.statisticsCommand`: `find -P`
 whose `-printf`, or `stat` where there is none, prints a kind, a size and the blocks of each entry,
 and `awk` adds them up (`tdirectory.statisticsRead` takes its lines), with a line every
 500 entries for the box. On the Windows runtimes a `find` slower than `__FV_FM_SZW` (2 s) is given up
-for the quick count of `TDIRECTORY_STATS_WAIT` (see [tdirectory](../tdirectory/README.md)). Nothing is written to a disk and no name is in the output, so no name can
-break it. `fv.fm._jquiet` polls the job for the first half second (`__FV_FM_SZL`) without a box; a
+for the quick count of `TDIRECTORY_STATS_WAIT` (see [tdirectory](../tdirectory/README.md)), and so is
+one that missed a name of more than 255 bytes. Only for such names two temporary files are written, and
+no name is in the output, so no name can break it. `fv.fm._jquiet` polls the job for the first half second (`__FV_FM_SZL`) without a box; a
 key typed meanwhile waits for the panel (the box, which would swallow it, then comes after 2 s), and an Esc brings the box, which cancels.
 
 ### Case folding and the quick search

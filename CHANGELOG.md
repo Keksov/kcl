@@ -8,6 +8,16 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### No file falls out of the statistics (2026-12-27)
+
+* **tdirectory** `getStatistics`, and with it **kfm**'s Ctrl+L and Space: on Windows files
+  with names of more than 255 bytes in UTF-8 (127 Cyrillic letters) were not counted, nor
+  folders with such names and all they hold. They are now, from the folders themselves
+  (`robocopy /L`); the box has no line `On disk` then. The quick count for files nobody has
+  opened lately told too few files and folders below such a folder: fixed as well.
+* On macOS what lies deeper than 1024 bytes of path was not counted: `find -ls` in place
+  of `find -exec stat`.
+
 ### Large folders open at once on Windows (2026-12-26)
 
 * **kfm** shows a folder of 64 entries or more from its names and kinds and reads
