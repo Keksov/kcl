@@ -104,8 +104,12 @@ rm -rf -- "$T"; mkdir "$T"; fxt f:a=old f:m/x=old; asks 1
 ok "… Overwrite all" '[[ ${#ASK[@]} == 1 && ${#EP[@]} == 0 ]] && cont "$T/a" new && cont "$T/m/x" new && clean' "$WHY"
 for f in 5 ''; do
     rm -rf -- "$T"; mkdir "$T"; fxt f:a=old f:m/x=old; asks "$f"
-    ok "… ${f:+Cancel}${f:-Esc}: rc 1, T as it was, every item 'not copied (cancelled)'" '[[ $RC == 1 && ${#EP[@]} == 4 && ${EM[0]} == "not copied (cancelled)" ]] && was && clean' "$WHY"
+    ok "… ${f:+Cancel}${f:-Esc}: rc 1, T as it was, every item 'not copied (cancelled)', no error box" '[[ $RC == 1 && ${#EP[@]} == 4 && ${EM[0]} == "not copied (cancelled)" && ${#EE[@]} == 0 ]] && was && clean' "${EE[*]-} $WHY"
 done
+rm -rf -- "$T"; mkdir "$T"; fxt f:a=old f:m/x=old; asks 4 1 5
+ok "… Ask for each, Cancel at the second: the same, no error box" '[[ $RC == 1 && ${#ASK[@]} == 3 && ${#EP[@]} == 4 && ${#EE[@]} == 0 ]] && was && clean' "${EE[*]-} $WHY"
+rm -rf -- "$T"; mkdir "$T"; fxt f:a=old f:m=old; asks 5
+ok "… Cancel, one item refused before the question: the box is shown, all four in it" '[[ $RC == 1 && ${#ASK[@]} == 1 && ${#EP[@]} == 4 && "${EE[*]-}" == "Copied 4" ]] && em "$S/m" "$FILE" && em "$S/a" "not copied (cancelled)" && was && clean' "${EE[*]-} $WHY"
 fx f:m/x=1 f:m/s/y=1 f:b=1; fxt f:m/z=old f:m/s/w=old; all; asks
 ok "a merge without a conflict inside: nothing asked" '[[ ${#ASK[@]} == 0 && $RC == 0 && ${#EP[@]} == 0 ]] && cont "$T/m/x" 1 && cont "$T/m/s/y" 1 && cont "$T/m/z" old && cont "$T/m/s/w" old && clean' "$WHY"
 fx f:a=1 f:m/x=1 f:n/x=1; fxt f:m/x=old f:n/x=old; all; asks 2; cnt 2 3

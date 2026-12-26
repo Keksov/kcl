@@ -370,7 +370,7 @@ exist in /x/y (2 inside folder d):` (macOS: `3 files exist in …`).
 * **Overwrite older**: only where the source is newer. A link on either side is skipped.
 * **Ask for each**: a box for each file with the size and date of both sides: Overwrite, Skip (the
   default), Overwrite all and Skip all for the rest, Cancel.
-* **Cancel** (Esc, Ctrl+C): nothing is copied.
+* **Cancel** (Esc, Ctrl+C): nothing is copied, you are back in the panels.
 
 A read-only file that would be overwritten is asked about again: `report.pdf is read-only.
 Overwrite?` Yes, All, Skip (the default).
@@ -1365,7 +1365,8 @@ The engine (`fv.fm.copyItems`) then works in this order:
    the folder where T is now; a 0555 one then keeps `u+w`).
 7. **Cancel** (Esc, Ctrl+C, [Cancel]) before the finish leaves T as it was; in
    the finish the items placed by then are complete, the rest is not there.
-   Both are listed `not copied (cancelled)`.
+   Both are listed `not copied (cancelled)`. A Cancel in a question about what is
+   in T ("Conflicts") shows no error box, unless an item was refused before it.
 8. Both panels are read again; the items copied whole lose their mark, the
    failed ones keep it. The error box `Copied N of TOTAL; F failed` has [Retry
    failed]: the same T (still the held folder), the same new name, every check
@@ -1423,7 +1424,9 @@ folder d)`), then the lines are cut.
 - **Ask for each**: a box a file with the size and date of both sides:
   Overwrite, Skip (the default), Overwrite all and Skip all for the rest,
   Cancel for the whole copy;
-- **Cancel** (Esc, Ctrl+C): nothing is copied, T stays as it is.
+- **Cancel** (Esc, Ctrl+C): nothing is copied, T stays as it is, and no error
+  box is shown (the marks stay). Only when an item was refused before the
+  question, or in a Retry, the box lists what was not copied.
 
 Then, for each read-only file that would be overwritten: `report.pdf is
 read-only. Overwrite?` Yes, All, Skip (the default). A merge that meets no

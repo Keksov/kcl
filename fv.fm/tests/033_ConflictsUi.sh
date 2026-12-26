@@ -91,15 +91,15 @@ cnt 3 4; w=$REPLY; if [[ -f $R/cf.1 ]]; then
     ok "… the box: the text, the five buttons" '[[ $FM_SCR == *"$w exist in"* && $FM_SCR == *"Overwrite all"*"Skip all"* && $FM_SCR == *"Overwrite older"* && $FM_SCR == *"Ask for each"* && $FM_SCR == *Cancel* ]]' "${FM_SCR//|/$'\n'}"
 else ok "… the box was there" false; fi
 rt; kui down ins ins ins ins f5 enter raw:o
-ku "O: Overwrite all: every mark gone" '[[ ${#XP[@]} == 0 && -z ${DUMP[8]-} ]] && cont "$T/a.txt" new && cont "$T/b.txt" new && cont "$T/m/in" new && cont "$T/m/z" old && clean'
+ku "O: Overwrite all: every mark gone" '[[ -f $R/ee.log && ${#XP[@]} == 0 && -z ${DUMP[8]-} ]] && cont "$T/a.txt" new && cont "$T/b.txt" new && cont "$T/m/in" new && cont "$T/m/z" old && clean'
 rt; kui down ins ins ins ins f5 enter raw:c
-ku "C: Cancel" '[[ ${DUMP[8]-} == *a.txt*c.txt* || ${DUMP[8]-} == *c.txt*a.txt* ]] && was && clean'
+ku "C: Cancel: no error box, the marks stay" '[[ ! -f $R/ee.log && ( ${DUMP[8]-} == *a.txt*c.txt* || ${DUMP[8]-} == *c.txt*a.txt* ) ]] && was && clean'
 rt; kui down ins ins ins ins f5 enter raw:$'\e[27u'
-ku "Esc: the same" 'was && clean'
+ku "Esc: the same" '[[ ! -f $R/ee.log && ${DUMP[8]-} == *a.txt* && ${DUMP[8]-} == *c.txt* ]] && was && clean'
 rt; kui down down f5 enter raw:a raw:o
 ku "a.txt alone, Ask for each, Overwrite" '[[ ${#XP[@]} == 0 ]] && cont "$T/a.txt" new && cont "$T/b.txt" old && clean'
 rt; kui down down f5 enter ctrl:c
-ku "Ctrl+C in the question: nothing copied" 'was && clean'
+ku "Ctrl+C in the question: nothing copied, no error box" '[[ ! -f $R/ee.log ]] && was && clean'
 x=a_rather_long_folder_name_number_one y=another_long_folder_name_inside_it_two f1=report_of_2026.pdf
 DIRS0=("${DIRS[@]}")
 for z in 80x24 40x12 30x10; do

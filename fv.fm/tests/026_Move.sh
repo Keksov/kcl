@@ -95,7 +95,7 @@ ok "skip: the skipped files stay in the source with the folders above them, no e
 fm1; mov
 ok "nobody to ask: listed, the conflicting files stay, the rest moved" '[[ ${#EP[@]} == 2 ]] && em "$S/a" exists && em "$S/m" "moved without 2 entries: " && ! em "$S/m" "source kept" && cont "$S/m/x" nX && cont "$T/m/x" oX && gone m/y && safe' "$WHY"
 fm1; asks 4 1 2 5
-ok "the question, Cancel at the third: nothing moved, all of it listed" '[[ $RC == 1 && ${#ASK[@]} == 4 && ${ASK[1]} == *"To move: 2 bytes"* && ${#EP[@]} == 2 ]] && em "$S/a" "not moved (cancelled)" && was && wass && safe' "$WHY ${ASK[*]-}"
+ok "the question, Cancel at the third: nothing moved, all of it listed, no error box" '[[ $RC == 1 && ${#EE[@]} == 0 && ${#ASK[@]} == 4 && ${ASK[1]} == *"To move: 2 bytes"* && ${#EP[@]} == 2 ]] && em "$S/a" "not moved (cancelled)" && was && wass && safe' "$WHY ${ASK[*]-}"
 fm1; asks 4 2 1 2
 ok "each: skip, overwrite, skip" '[[ ${#EP[@]} == 0 ]] && cont "$S/a" nA && cont "$T/a" oA && if cont "$T/m/x" nX; then cont "$S/m/sub/x" nSX && gone m/x; else cont "$T/m/sub/x" nSX && cont "$S/m/x" nX && gone m/sub; fi && safe oX oSX' "$WHY"
 fx f:m/a=N1 f:f=N2 d:g f:g/i=N3; fxt f:m/a/keep=O1 d:f f:g=O3; all; mov all

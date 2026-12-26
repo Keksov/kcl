@@ -520,7 +520,9 @@ Asked of the file system, per item (critic H3):
   late conflict, one that is gone was placed.
 
 One dialog for all the conflicts of a job: "3 of 120 files exist in /x/y (2 inside folder d):
-[Overwrite all] [Skip all] [Overwrite older] [Ask for each] [Cancel]".
+[Overwrite all] [Skip all] [Overwrite older] [Ask for each] [Cancel]". Cancel or Esc there: back to the
+panels without the error box, as in MC (owner, 2026-12-26); the box is shown when an item was refused
+before the question, and in a Retry.
 
 **As built (stage 19, 2026-12-23; fv.fm README "Conflicts").** `fv.fm.copyItems ITEMS T [NAME [REF
 [POLICY]]]`, POLICY `''` (ask), `all`, `skip`, `older`, `each`. After the scan and before cp: the

@@ -6495,11 +6495,12 @@ fv.fm._colors() {
 #    and in T: placed.
 # 7. Cancelled before the finish: S removed, T as it was; in the finish: the
 #    items placed by then are complete, the rest not there. Listed `not
-#    copied (cancelled)`.
+#    copied (cancelled)`; the list is not shown when the cancel was the answer
+#    to a question about what is in T and nothing else is in it.
 # 8. Placed whole: unmarked in the panel it came from (fv.fm._copy). A status
 #    that is not 0 with nothing missing (a time or an owner not kept), a
 #    staging folder that could not be removed, a T that moved: a box (CPN).
-#    Both panels read again, fv.fm.errEnd. Retry (fv.fm._cpRetry): the same T
+#    Both panels read again, fv.fm.errEnd (but 7.). Retry (fv.fm._cpRetry): the same T
 #    (its fd), the same NAME, every check again (a folder placed incomplete is
 #    a merge now), every question too: of the answers only `skip` is kept; what
 #    a check refused is listed again, not run. No Retry where T could not be held.
@@ -6526,7 +6527,7 @@ fv.fm.copyItems() {
 
 # fv.fm._cpItems — fv.fm.copyItems and, with _mv 1 (stage 20), fv.fm.moveItems
 fv.fm._cpItems() {
-    local __fvmc_t=${2-} __fvmc_n=${3-} __fvmc_fd='' __fvmc_s='' __fvmc_q='' __fvmc_po=${5-} __fvmc_d='' __fvmc_sn=0
+    local __fvmc_t=${2-} __fvmc_n=${3-} __fvmc_fd='' __fvmc_s='' __fvmc_q='' __fvmc_po=${5-} __fvmc_d='' __fvmc_sn=0 __fvmc_no=0
     local __fvm_own=0 __fvm_r=0 __fvm_k __fvm_p __fvm_w='' __FV_FM_JSD=0
     local -a __fvmc_it=() __fvmc_nm=() __fvmc_ok=() __fvm_hk=() __fvmc_mg=() __fvmc_rt=()
     local __fvm_hf=fv.fm._cpRetry __fvm_v=Copied
@@ -6585,7 +6586,8 @@ fv.fm._cpItems() {
         if (( ${#__FV_FM_CPN[@]} > 1 )); then __fvm_w=" (and $(( ${#__FV_FM_CPN[@]} - 1 )) more)"; fi
         fv.fm._msg '%s%s' "${__FV_FM_CPN[0]}" "$__fvm_w"
     fi
-    fv.fm.errEnd "$__fvm_v" "$(( ${#__fvmc_it[@]} - __fvmc_sn ))"
+    # (Cancel or Esc in a question and nothing else to tell: no box, as in MC; the list is kept)
+    if (( ! __fvmc_no )); then fv.fm.errEnd "$__fvm_v" "$(( ${#__fvmc_it[@]} - __fvmc_sn ))"; fi
     if (( __fvm_own )); then
         exec {__fvmc_fd}<&-
         if [ "${__FV_FM_EH[0]-}" = "$__fvm_hf" ]; then __FV_FM_EH=(); fi
@@ -6962,6 +6964,8 @@ fv.fm._cpRun() {
         { { (( ! __fvmc_mv )) || fv.fm._mvRoute; } && fv.fm._cpNames && fv.fm._cfAll && { (( ! __fvmc_mv )) || fv.fm._mvBase; }; } || __fvm_cx=1
     fi
     if (( __fvm_cx )); then
+        # (something refused is listed already: the box is shown)
+        if (( ${#__FV_FM_EP[@]} )); then __fvmc_no=0; fi
         for __fvm_k in ${__fvmc_ok[@]+"${__fvmc_ok[@]}"}; do fv.fm._cpErr "$__fvm_k" 'not copied (cancelled)'; done
         fv.fm.jobEnd || :
         return 1
@@ -8004,7 +8008,7 @@ fv.fm._cfQ() {
 # fv.fm._cfAsk — the questions over the conflicts _q: the answers o and s
 # into _an, the policy into _po (`each` is ''; a Retry asks no more after
 # `skip` only: fv.fm.copyItems). Without an application POLICY '' and each list them as they are.
-# rc 1: [Cancel], Esc, or cancelled
+# rc 1: [Cancel] or Esc (_no 1), or cancelled
 fv.fm._cfAsk() {
     local __fvm_y=$__fvmc_po __fvm_n=${#__fvmw_q[@]} __fvm_j __fvm_k __fvm_p __fvm_a __fvm_i=0 __fvm_t __fvm_w __fvm_c='' __fvm_all=0
     local -a __fvm_ro=() __fvm_x=() __fvm_st=()
@@ -8038,7 +8042,7 @@ fv.fm._cfAsk() {
         fi
         fv.fm._nmid "$__fvmc_t" 100
         fv.fm._cfDlg "$__fvm_t $__fvm_w in $REPLY$__fvm_c:" 2 '~O~verwrite all' '~S~kip all' 'Overwrite o~l~der' '~A~sk for each' '~C~ancel'
-        case $REPLY in 1) __fvm_y=all ;; 2) __fvm_y=skip ;; 3) __fvm_y=older ;; 4) __fvm_y=each ;; *) return 1 ;; esac
+        case $REPLY in 1) __fvm_y=all ;; 2) __fvm_y=skip ;; 3) __fvm_y=older ;; 4) __fvm_y=each ;; *) __fvmc_no=1; return 1 ;; esac
     fi
     if ! [ "$__fvm_y" = each ]; then __fvmc_po=$__fvm_y
     else
@@ -8057,7 +8061,7 @@ fv.fm._cfAsk() {
                 fv.fm._cfSay "${__fvm_st[__fvm_i]-}" "${__fvm_x[__fvm_i]}"; __fvm_t+=$'\n'"To $__fvmc_w: $REPLY"
                 fv.fm._cfSay "${__fvmc_id[k$__fvm_p]}" "$__fvmc_d$__fvm_p"; __fvm_t+=$'\n'"Target: $REPLY"
                 fv.fm._cfDlg "$__fvm_t" 2 '~O~verwrite' '~S~kip' 'O~v~erwrite all' 'S~k~ip all' '~C~ancel'
-                case $REPLY in 1) __fvm_a=o ;; 2) ;; 3) __fvm_a=o __fvm_y=all ;; 4) __fvm_y=skip ;; *) return 1 ;; esac ;;
+                case $REPLY in 1) __fvm_a=o ;; 2) ;; 3) __fvm_a=o __fvm_y=all ;; 4) __fvm_y=skip ;; *) __fvmc_no=1; return 1 ;; esac ;;
         esac
         __fvmc_an[k$__fvm_p]=$__fvm_a
         if [[ $__fvm_a == o && -n ${__fvmw_ro[__fvm_j]-} ]]; then __fvm_ro+=("$__fvm_p"); fi
@@ -8069,7 +8073,7 @@ fv.fm._cfAsk() {
         fv.fm._nmid "$__fvm_p" 150
         __fvm_c=''
         fv.fm._cfDlg "$REPLY is read-only. Overwrite?" 3 '~Y~es' '~A~ll' '~S~kip'
-        case $REPLY in 1) ;; 2) __fvm_all=1 ;; 3) __fvmc_an[k$__fvm_p]=s ;; *) return 1 ;; esac
+        case $REPLY in 1) ;; 2) __fvm_all=1 ;; 3) __fvmc_an[k$__fvm_p]=s ;; *) __fvmc_no=1; return 1 ;; esac
     done
 }
 
