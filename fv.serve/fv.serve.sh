@@ -118,9 +118,14 @@ kk.lazy --eager TServeApp TDesktop TBackground || return
 #            drop the bytes: the line is retried; so do NetBSD and OpenBSD
 #            (4.4BSD's __sflush), and DragonFly for a write that wrote
 #            nothing (it keeps only the rest of a partial one): KEEP 0 there.
+# HOLD       1 on Cygwin / MSYS2 / Git-bash: a pipe with a few bytes free
+#            takes a part of the line, a signal then ends that write(2) with
+#            the short count, and stdio blocks again on the rest: no trap can
+#            run until the client reads (CI 51971559223). Linux writes a line
+#            up to PIPE_BUF whole or not at all.
 #            OWNSIG the signals whose trap is fv.serve._sig's (set by
 #            fv.serve.traps: "INT TERM HUP"; whoever replaces one of those
-#            traps takes it out); DFL (fv.serve.main: KEEP 1, no UI up) the
+#            traps takes it out); DFL (fv.serve.main: KEEP or HOLD 1, no UI up) the
 #            OWNSIG signals that keep their default action while an event
 #            write is under way: such a signal then kills at once (no bye, as
 #            during a blocked write), also in that second flush
@@ -131,6 +136,8 @@ declare -g __FVS_OWNSIG=${__FVS_OWNSIG-}
 declare -ga __FVS_DFL=()
 declare -g __FVS_KEEP=0
 if [[ $OSTYPE == freebsd* || $OSTYPE == darwin* ]]; then __FVS_KEEP=1; fi
+declare -g __FVS_HOLD=0
+if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __FVS_HOLD=1; fi
 declare -g __FVS_BUF='' __FVS_NSPLIT=$(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 503 ))
 declare -g __FVS_IFD=0 __FVS_QH=0 __FVS_QT=0 __FVS_IH=0 __FVS_IT=0 __FVS_APP='' __FVS_MORE=0 __FVS_KGONE=0 __FVS_LAST=0
 declare -g __FVS_TA=0.05 __FVS_TQ=0.25 __FVS_QAFTER=2000000 __FVS_BUDGET=20000 __FVS_BLK=0 __FVS_HB=0 __FVS_QS=0
@@ -213,7 +220,7 @@ fv.serve._esc() {
 # the start): that flush may have been cut too, and bash purges what it
 # kept (the line lost, or cut without its LF), so the session ends as for
 # a failed write. DFL's signals keep their default action during the
-# printf (KEEP's flush would hold their traps until the client reads); one
+# printf (KEEP's flush, HOLD's rest would hold their traps until the client reads); one
 # that came a moment before `trap -` and is still pending then meets the
 # default (bash's two `run_pending_traps: bad value` warnings; accepted:
 # a window of microseconds). A
@@ -1884,10 +1891,10 @@ fv.serve._main() {
         fi
         FV_APP_HEADLESS=1 FV_SCREEN_W=$__fvs_x FV_SCREEN_H=$__fvs_y FV_VIDEO_OUT_FD=$__fvs_ofd FV_KEY_FD=$__fvs_kfd
     fi
-    # (KEEP: a signal during a blocked event write kills by its default
+    # (KEEP, HOLD: a signal during a blocked event write kills by its default
     # action — no UI to restore; with the UI up fv.video's traps chain ours
     # and the signal waits for the client to read or close)
-    if (( __FVS_KEEP )) && [ "$FV_APP_HEADLESS" = 1 ]; then
+    if (( __FVS_KEEP || __FVS_HOLD )) && [ "$FV_APP_HEADLESS" = 1 ]; then
         for __fvs_t in INT TERM HUP; do
             if [[ " $__FVS_OWNSIG " == *" $__fvs_t "* ]]; then __FVS_DFL+=("$__fvs_t"); fi
         done

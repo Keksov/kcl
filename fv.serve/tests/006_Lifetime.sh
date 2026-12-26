@@ -185,7 +185,8 @@ kt_test_section "006: a signal during a blocked event write, the bye's guards"
 # window between main's bye and its end — fv.dlg._bufOff called from
 # fv.serve._main sends it; noh: a SIGTERM before the hello —
 # fv.serve._hello sends it first); headless. keep: KEEP 1 whatever the
-# libc (the FreeBSD / macOS rule: DFL lifts the traps during each write)
+# libc (the FreeBSD / macOS rule: DFL lifts the traps during each write).
+# T_PROG set: one byte into that file before each event write (blk_wait)
 {
     printf 'source %q || exit 90\nkk.uses fv.serve || exit 91\n' "$ROOT/kbool.sh"
     cat <<'EOF'
@@ -204,6 +205,11 @@ case $2 in
         src=$(declare -f fv.serve._hello); eval "__t_he${src#fv.serve._hello}"
         fv.serve._hello() { kill -TERM "$BASHPID"; __t_he "$@"; } ;;
 esac
+if [[ -n ${T_PROG-} ]]; then
+    exec 9>>"$T_PROG"
+    src=$(declare -f fv.serve._out); eval "__t_ou${src#fv.serve._out}"
+    fv.serve._out() { printf . >&9; __t_ou "$@"; }
+fi
 printf '%s' "$BASHPID" > "$1"
 fv.serve.main --fv-headless
 fv.serve._net
@@ -224,17 +230,32 @@ while IFS= read -r l; do n=$(( n + 1 )) last=$l; if [[ $l == key$'\t'*kbCtrlC* ]
 if [[ $rc == 0 && $n == 3003 && $nk == 1 && $last == bye$'\t'eof && ! -s $TMP/b.err ]]; then kt_test_pass ok
 else kt_test_fail "rc $rc lines $n (want 3003) keys $nk last [$last] err [$(<"$TMP/b.err")]"; fi
 
+# blk_wait — waits (30 s at most) until the server blocks in an event write:
+# T_PROG has grown and then stood still for a second. A fixed wait caught a
+# slow machine's server between two writes (CI 51971559223, msys2).
+blk_wait() {
+    local a=0 b still=0 end=$(( SECONDS + 30 ))
+    while (( SECONDS < end )); do
+        b=$(wc -c < "$TMP/prog" 2>/dev/null) b=$(( ${b:-0} + 0 ))
+        if (( b > 0 && b == a )); then still=$(( still + 1 )); else still=0; fi
+        if (( still >= 10 )); then return 0; fi
+        a=$b
+        sleep 0.1
+    done
+    return 1
+}
+
 # (KEEP forced on glibc / musl / newlib passes with the old code too — 143
-# either way, the trap's death; only where KEEP is the libc's own (FreeBSD,
-# macOS) does the first row test the default action during the write)
+# either way, the trap's death; only where KEEP or HOLD is the system's own
+# (FreeBSD, macOS; Windows) does the first row test the default action during the write)
 for k in '' keep; do
     kt_test_start "SIGTERM while an event write is blocked (the client never reads; KEEP ${k:+1 forced}${k:-as this libc}): the server dies of it (143) at once, no bye (it would block), nothing on stderr"
-    rm -f "$TMP/b.pid" "$TMP/b.rc" "$TMP/r.pid"
-    { "$BASH" "$TMP/srvc.sh" "$TMP/b.pid" int ${k:+"$k"} < "$TMP/big.cmds" 2>"$TMP/b.err"; printf '%s' "$?" > "$TMP/b.rc"; } 2>/dev/null \
-        | { printf '%s' "$BASHPID" > "$TMP/r.pid"; exec sleep 30; } &
+    rm -f "$TMP/b.pid" "$TMP/b.rc" "$TMP/r.pid" "$TMP/prog"
+    { T_PROG="$TMP/prog" "$BASH" "$TMP/srvc.sh" "$TMP/b.pid" int ${k:+"$k"} < "$TMP/big.cmds" 2>"$TMP/b.err"; printf '%s' "$?" > "$TMP/b.rc"; } 2>/dev/null \
+        | { printf '%s' "$BASHPID" > "$TMP/r.pid"; exec sleep 60; } &
     bg=$!
     for (( i = 0; i < 200; i++ )); do [[ -s $TMP/b.pid ]] && break; sleep 0.05; done
-    sleep 1.5
+    blk_wait
     kill -TERM "$(<"$TMP/b.pid")" 2>/dev/null
     for (( i = 0; i < 200; i++ )); do kill -0 "$(<"$TMP/b.pid")" 2>/dev/null || break; sleep 0.05; done
     hang=0

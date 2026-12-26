@@ -8,6 +8,12 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### fv.serve on Windows: a signal ends a server whose client does not read (2026-12-26)
+
+On Cygwin, MSYS2 and Git-bash a headless `bin/fvserve` blocked in an event
+write could sit through SIGTERM, SIGINT or SIGHUP until the client read
+again. It now dies of the signal at once, as on the other systems.
+
 ### kfm, a two-panel file manager (2026-12-14 .. 2026-12-25)
 
 New unit `fv.fm` and the command `bin/kfm`, after Midnight Commander. The
