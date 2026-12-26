@@ -49,8 +49,17 @@ for f in 1 2 3; do
         3) v=$(stat -f '%Hp %z %b' "$S/file" 2>/dev/null) ;;
     esac
     [[ $v =~ ^[0-9a-f]+\ 3\ [0-9]+(\ [0-9]+)?$ ]] || continue
-    __TD_ST_FORM=$f forms+=" $f"
-    cnt ''
+    forms+=" $f"
+    # (the blocks of a file just written may change for some seconds, FreeBSD: counted
+    # by the known form before and after, once more when that has changed)
+    for i in 1 2 3 4 5 6 7 8; do
+        __TD_ST_FORM=$m; cnt ''; bl=${__FV_FM_SZ[4]}
+        __TD_ST_FORM=$f; cnt ''; b=$REPLY c=${__FV_FM_SZ[4]}
+        __TD_ST_FORM=$m; cnt ''
+        if [[ ${__FV_FM_SZ[4]} == "$bl" ]]; then break; fi
+        sleep 1
+    done
+    REPLY=$b __FV_FM_SZ[4]=$c
     [[ $REPLY == "$a" && ${__FV_FM_SZ[4]} == "$bl" && ${#__FV_FM_SZD[@]} == 0 ]] || bad+=" form $f: [$REPLY] blocks ${__FV_FM_SZ[4]}"
 done
 yes "every form of find's line this system has gives the same (forms$forms); no disk asked: none" "$([[ -z $bad && -n $forms ]]; echo $?)" "$bad"

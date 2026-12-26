@@ -48,7 +48,6 @@ printf 'xyz' > "$W/file"
 
 st "$D"
 eq "a tree: files, directories (its own too), bytes; RESULT the bytes, silent" "0 2506 | 5 3 0 2506 0" "$GOT"
-disk=$s_disk
 eq "bytes on the disk: a number that is a multiple of 512" 0 "$(( s_disk % 512 ))"
 st "$D" "$W/file"
 eq "two paths, one of them a file" "0 2509 | 6 3 0 2509 0" "$GOT"
@@ -125,8 +124,17 @@ for f in 1 2 3; do
         3) v=$(stat -f '%Hp %z %b' "$W/file" 2>/dev/null) || : ;;
     esac
     [[ "$v" =~ ^[0-9a-f]+\ 3\ [0-9]+(\ [0-9]+)?$ ]] || continue
-    __TD_ST_FORM=$f forms+=" $f"
-    st "$D"
+    forms+=" $f"
+    # (the blocks of a file just written may change for some seconds, FreeBSD:
+    # counted by the known form before and after, again when that has changed)
+    for i in 1 2 3 4 5 6 7 8; do
+        __TD_ST_FORM=$form; st "$D"; disk=$s_disk
+        __TD_ST_FORM=$f; st "$D"; v=$GOT n=$s_disk
+        __TD_ST_FORM=$form; st "$D"
+        if [[ "$s_disk" == "$disk" ]]; then break; fi
+        sleep 1
+    done
+    GOT=$v s_disk=$n
     if [[ "$GOT" != "0 2506 | 5 3 0 2506 0" || "$s_disk" != "$disk" ]]; then bad+=" form $f: [$GOT] disk $s_disk"; fi
 done
 __TD_ST_FORM=$form
