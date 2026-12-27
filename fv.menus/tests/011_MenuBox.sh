@@ -13,7 +13,8 @@
 # **Esc**: in a box under the bar it closes the box and the bar (FV puts
 # the Esc back to the bar), in a nested box only that box (FV clears it);
 # TMenuPopup executed by a view's owner (the command, or execView's
-# cmCancel; removed after); the screen == a full repaint after every close.
+# cmCancel; removed after); the screen == a full repaint after every close; a
+# popup with `~~` (a literal `~`) drawn and chosen by key.
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../fv.app/tests/fva_testlib.sh"
 fva_init "$(basename "$0" .sh)" "$@"
@@ -96,6 +97,26 @@ fv.views.execView "$FV_DESKTOP" pop
 fvw_check "TMenuPopup run by its owner: Down Enter -> cmPaste; Esc -> execView's cmCancel (Execute answered none); c -> cmCopy; removed after" \
     "cmPaste||cmCancel/|cmCopy" "$r1|$o1|$r2|$RESULT"
 fvw_check "the popup's Default follows the last choice; == a full repaint" "0|0" "${pop_mdef[0]}|$(fvw_full app && echo 0)"
+pop.delete
+
+# `~~`: a popup drawn and chosen by key
+TMenuPopup.new pop 20 5 70 20 item '~P~~~1' '' '' cmCopy 0 item 'PROGRA~~1' '~C~~~2' '' cmPaste 0 item '~~~a~' '' '' cmCut 0 \
+    item 'x~~' '' '' cmUndo 0 item '帮~~~助~' '' '' cmNew 0
+LIT=''
+lit() { fvm_cells 20 7 11 21; LIT=$REPLY; fv.video.getRow 11; if [[ $RESULT == *'│ 帮~助 '* ]]; then LIT+=wide; fi; }
+fva_events 'run lit' 'key kbEsc'
+fv.views.execView "$FV_DESKTOP" pop
+fvw_check "'~~' drawn in a box: one literal ~, the Param ending at SizeX-3" \
+    " │ P~1             │ | │ PROGRA~1    C~2 │ | │ ~a              │ | │ x~              │ |wide" "$LIT"
+r=''
+for k in '1' '~' 'a' 'p' '助'; do
+    fva_events "key kbChar $k" 'key kbEsc'
+    fv.views.execView "$FV_DESKTOP" pop
+    r+="$RESULT,"
+    __FV_VW_EOF=0
+done
+fvw_check "  keys: 1 and ~ choose nothing (PROGRA~~1 has no hot letter); a, p and 助 after a literal ~ do" \
+    "cmCancel,cmCancel,cmCut,cmCopy,cmNew," "$r"
 pop.delete
 
 fva_unapp

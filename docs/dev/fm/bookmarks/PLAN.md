@@ -1,6 +1,6 @@
 # Bookmarks in kfm (Ctrl+D), and `TBookmarks`, the class under them
 
-Status: **revision 3, 2026-12-27, after critic's round 1 (§10); answered by the owner (§8); no code yet; next: stage B0.**
+Status: **revision 3, 2026-12-27, after critic's round 1 (§10); answered by the owner (§8); stage B0 done 2026-12-27; next: B1.**
 The owner's request (2026-12-27): bookmarks as in Total Commander by Ctrl+D, made as a service class that plugins can use later: a plugin
 saves its own set and shows a menu with it. A place is written as in [../plugins/PLAN.md §4](../plugins/PLAN.md) (the owner, the same day:
 the same in the bookmarks and in the history by Alt+Down).
@@ -207,7 +207,7 @@ As [../PLAN.md §11](../PLAN.md): one concern each, own tests, CI, a critic afte
 
 | stage | content | lines | core |
 |---|---|---|---|
-| **B0** | fv.menus: `~~` in a text is a literal `~`, pairs taken from the left (`~P~~~1`: hot P, then `~1`), in `_pat1` (items, Params, the status line) and `_mmaps` (hot letters). Only texts that hold `~~` change; none in fv.* does. fv.dialogs reads `~` with its own code and stays. README, CHANGELOG | 30 | — |
+| **B0** | fv.menus: `~~` in a text is a literal `~`, pairs taken from the left (`~P~~~1` draws `P~1`, the `~` hot with the P), in `_pat1` (items, Params, the status line) and `_mmaps` (hot letters). Only texts that hold `~~` change; none in fv.* does. fv.dialogs reads `~` with its own code and stays. README, CHANGELOG. **Done 2026-12-27**; CI not run yet | 30 | — |
 | **B1** | `fv.bookmarks`: the records, all members but `Execute`, the file (§3, §6); the unit's README, its row in kcl/tests' list of units | 280 | yes |
 | **B2a** | `Execute`: levels, pages, letters, closing (§5); an own cut by cells (kfm's is in fv.fm) | 220 | yes |
 | **B2b** | the box for one bookmark, `Add`, the messages and questions of §6 | 180 | — |

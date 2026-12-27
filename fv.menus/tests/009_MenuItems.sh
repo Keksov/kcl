@@ -10,7 +10,8 @@
 # ' NAME ' [+ ' - ' PARAM], 2 + the items) shortened or moved inside its
 # bounds, fv.menus.newSubView, the refusals (a malformed list: rc 2, one
 # Error line, nothing made; newSubView's arguments), the destructor freeing
-# the arrays (a borrowed menu stays), the re-creation guard.
+# the arrays (a borrowed menu stays), the re-creation guard; `~~` as a literal
+# `~` (the text drawn, the hot letters, the box's width).
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../fv.app/tests/fva_testlib.sh"
 fva_init "$(basename "$0" .sh)" "$@"
@@ -101,6 +102,34 @@ malformed "sub without a text" TMenuBar sub
 malformed "end without a sub" TMenuBar item 'a' '' '' cmA 0 end
 malformed "sub without its end" TMenuBar sub 'a' item 'b' '' '' cmB 0
 malformed "an unknown word" TMenuBar sub 'a' items end
+
+# `~~` is one literal `~`, pairs taken from the left
+TMenuPopup.new lt 0 0 80 24 item '~P~~~1' '' '' cmA 0 item 'PROGRA~~1' '~C~~~2' '' cmB 0 item '~~~a~' '' '' cmC 0 \
+    item 'x~~' '' '' cmD 0 item '~帮~~~助' '' '' cmE 0 item 'a~~b~c~' '' '' cmF 0
+shown() { fv.menus._mpats lt; local i r=''; for i in "${!lt_mpl[@]}"; do r+="${lt_mpl[i]}:${lt_mpp[i]},"; done; REPLY=$r; }
+shown
+fvw_check "'~~': the text drawn and its cells (a literal ~ in the colour of its part, one cell)" \
+    " P~1 :+--++, PROGRA~1 :++++++++++, ~a :++-+, x~ :++++, 帮~助 :+---+++, a~bc :++++-+," "$REPLY"
+fvw_check "  in a Param too" "C~2|--+" "${lt_mqpl[1]}|${lt_mqpp[1]}"
+FV_ASCII=1 fv.video.initScreen
+shown
+fvw_check "  ASCII mode: the wide characters one cell each, the literal ~ kept" \
+    " P~1 :+--++, PROGRA~1 :++++++++++, ~a :++-+, x~ :++++, 帮~助 :+--++, a~bc :++++-+," "$REPLY"
+unset FV_ASCII; fv.video.initScreen
+hm=''
+for k in '0:p' '0:a' '0:帮' '0:c' '0:1' '0:~' '0:b' '0:x'; do hm+="$k=${lt_mhot[$k]-none},"; done
+fvw_check "  the hot letter follows the first switching ~; only literal ~s give none" \
+    "0:p=0,0:a=2,0:帮=4,0:c=5,0:1=none,0:~=none,0:b=none,0:x=none,|4" "$hm|${#lt_mhot[@]}"
+# FV's W = 5 + (' PROGRA~1 ' 10 + ' - ' 3 + 'C~2' 3)
+fv.views.getBounds lt
+fvw_check "  the box's width counts a literal ~ (from the list)" "0 0 21 8" "$RESULT"
+lt.delete
+TMenuBar.new lb 0 0 80 1 sub 'S' item 'PROGRA~~1' '~C~~~2' '' cmB 0 end
+fv.menus.newSubView lb 0 1 80 24 lb:1 lb
+nb=$RESULT
+fv.views.getBounds "$nb"
+fvw_check "  and from the items of a bar's submenu (newSubView)" "0 1 21 4" "$RESULT"
+"$nb.delete"; lb.delete
 
 # the destructor frees the owner's arrays and entries
 mb.delete

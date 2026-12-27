@@ -70,7 +70,11 @@ build TMyStatus
   go into an implicit `def 0 65535`. A word `def` is a def only when two
   numbers follow it; an item whose text is `def` has a key name or `''`
   second, so it never reads as one.
-  * `TEXT`: FV's text with `~` around the highlighted part; `''` = a
+  * `TEXT`: FV's text with `~` around the highlighted part (`~F1~ Help`).
+    **`~~` is one literal `~`**, pairs taken from the left; every other `~`
+    switches the highlight and is not drawn: `PROGRA~~1` shows `PROGRA~1`,
+    `~P~~~1` shows `P~1` with `P~` highlighted. A literal `~` takes one cell
+    and has the colour of the part it stands in. `''` = a
     key-only binding (FV's `NewStatusKey('', kbF10, cmMenu, …)`): not drawn,
     not clickable.
   * `KEY`: an [fv.keyboard](../fv.keyboard/README.md) key name (`kbF10`,
@@ -296,6 +300,13 @@ app.Run           # F10 / Alt+F / a click opens the bar; cmOpen ... reach Handle
   | `item TEXT PARAM KEY CMD HELPCTX` | `NewItem(Name, Param, KeyCode, Command, HelpCtx)`; `KEY` `''` or a key name (`kbF3`, `kbAltX`), `CMD` a command name, `HELPCTX` digits (`''` = 0, hcNoContext) |
   | `line` | `NewLine` |
   | `sub TEXT [HELPCTX] … end` | `NewSubMenu(Name, HelpCtx, NewMenu(…))`, nested freely |
+
+  In an item's `TEXT` and `PARAM`, `~` marks the highlighted part and `~~` is
+  one literal `~`, pairs taken from the left, as in the status line's `TEXT`.
+  The hot letter is the character after the first `~` that is not part of a
+  `~~` pair: `~~~a~` is a literal `~` and the hot letter a; `PROGRA~~1` has
+  none. A name that may hold a `~` (a file name) is passed with each `~`
+  doubled.
 
   A view made with a LIST owns its items (`Menu` = `NAME:0`, freed by its
   destructor). A malformed list is refused **before anything is made**: rc 2,
@@ -577,6 +588,10 @@ elided), the same item for every cell (a 240-point comparison).
     untouched;
   * the built-in `Hint` reads the hint table (FV answers `''` and leaves the
     texts to a subclass): an extension, an override still wins.
+  * `~~` in a text is one literal `~` (FV has no way to draw a `~`: each one
+    switches the highlight, so its `~~` draws nothing). Pairs are taken from
+    the left, so a literal `~` straight after a highlighted part belongs to
+    that part (`~P~~~1`: `P~` is highlighted).
 
 ## Tests
 
@@ -596,13 +611,13 @@ file's stderr is captured: anything on it fails one test.
 | 002_Items | the constructor's defaults, the list (implicit def, a `def` text), the arrays, the key map and its chains, addDef / addItem and the aliases, FindItems, refusals, the malformed list (rc 2, Error, no view), the destructor, the re-creation guard |
 | 003_Keys | keys through the app's dispatch (pre-process before the focused leaf, the posted record, disabled commands, a key twice in a def, another def's keys, a key-only item, case-sensitive names also under nocasematch), F6 → cmNext through the modal loop, the counts of a key mapped to a command |
 | 004_Mouse | the press tracking (pressed colours, moving between items / off the items / off the row, a press on the blank part, a disabled item, the end of input, the record put back (`FV_EV_BASE` too), the writes per press, the dispatches), a click through the modal loop, == a full repaint |
-| 005_Draw | one write per draw, no dispatch; the colours, greyed commands, the Hint, wide labels and a `~` between wide characters, two rows high, ASCII mode, clipped to a narrow line, an unexposed tree, a GetPalette override, cmCommandSetChanged (0 / 1 write), `_quiet` |
+| 005_Draw | one write per draw, no dispatch; the colours, greyed commands, the Hint, wide labels and a `~` between wide characters, two rows high, ASCII mode, clipped to a narrow line, an unexposed tree, a GetPalette override, cmCommandSetChanged (0 / 1 write), `_quiet`, `~~` in a status line text |
 | 006_Hint | Hint's default; Update: no change / same def / another def (the counts), sfDragging, the top view of a modal dialog, no top view, a GetHelpCtx override, a Hint override (redrawn when the hint changes), a Draw override (every change), an Update override |
 | 007_ZeroFork | the unit's whole path with `PATH=''` (stage 3f: the menus' too — a bar, Alt+F, a nested drop, F3, a press + release, a popup, the hint table, cmCommandSetChanged, the destructors); the static scan of `fv.menus.sh` |
 | 008_CallerState | one scene under nocasematch, failglob, nullglob, noglob, extglob, globasciiranges, odd IFS (digits, `-`, letters, empty), `set -eu` + pipefail, a C locale, all at once: same output, state kept; stage 3f: a menu scene (the bar's draw, Alt+F → DoSelect → the box → Down / Enter, a plain Cyrillic hot letter, cmMenu + F3, a press + release, Alt+Cyrillic to another top item, a popup) under the same setups and IFS `$'\x1f'`, `RESULT` kept |
-| 009_MenuItems | stage 3f, the model: the flat list laid out per submenu (first / last / Default, the sub index), Disabled from the command set, the key map in HotKey's depth-first order with its chain, hot letters per submenu (folded, Cyrillic, a `~` at the end), the classes' options / state / grow mode, the box's size (FV's formula; shortened, moved left / up), newSubView and its refusals, the malformed lists (rc 2, one Error line, nothing made), the destructor (a borrowed menu stays), the re-creation guard |
+| 009_MenuItems | stage 3f, the model: the flat list laid out per submenu (first / last / Default, the sub index), Disabled from the command set, the key map in HotKey's depth-first order with its chain, hot letters per submenu (folded, Cyrillic, a `~` at the end), the classes' options / state / grow mode, the box's size (FV's formula; shortened, moved left / up), newSubView and its refusals, the malformed lists (rc 2, one Error line, nothing made), the destructor (a borrowed menu stays), the re-creation guard, `~~`: the text drawn and its colours (items, a Param, CJK, ASCII mode), the hot letters after and without it, the box's width |
 | 010_MenuBar | the bar in an application: its draw (one write, the colours), pre-processed keys (a mapped key posts, a disabled one goes on, Alt+X → HotKey, an unknown key goes on), F10 → cmMenu → the bar modal (Default, Left / Right / Ctrl+S / Ctrl+D with wrapping, Esc, the Default remembered), Enter drops the box (owned by the application) and a nested one, a command posted after the menu, Alt+F at once, cmCommandSetChanged (1 / 0 writes), == a full repaint after every close |
-| 011_MenuBox | the box in FV's flow: its draw (frame, separator, Param, the submenu mark, the current bar, a disabled item), Down / Up / Ctrl+X / Ctrl+E / Home / End, F10 inside does nothing, a plain hot letter, F3 (HotKey), Left / Right / Alt+W to other submenus, Enter / hot letter on a disabled item do nothing, Esc in a box under the bar closes both, in a nested box one level, the nested box's place, TMenuPopup run by an owner (a command, cmCancel, removed), == a full repaint after every close |
+| 011_MenuBox | the box in FV's flow: its draw (frame, separator, Param, the submenu mark, the current bar, a disabled item), Down / Up / Ctrl+X / Ctrl+E / Home / End, F10 inside does nothing, a plain hot letter, F3 (HotKey), Left / Right / Alt+W to other submenus, Enter / hot letter on a disabled item do nothing, Esc in a box under the bar closes both, in a nested box one level, the nested box's place, TMenuPopup run by an owner (a command, cmCancel, removed), == a full repaint after every close, a popup with `~~` drawn and chosen by key |
 | 012_MenuMouse | a press on a bar item opens its box, a drag into it and a release choose; a release on the bar item keeps the box; a press outside closes all; a drag along the bar switches boxes; a release on a separator closes (FV's MouseActive); moves without a button and a wheel change nothing; a popup by press + release, a press outside it |
 | 013_MenuStatus | the hint table (answers, removal, a redraw only for the shown context, refusals, an override wins, freed with the line); the status line follows the open menu (Open / Save hints, Undo (0) → Edit's context, Cascade (0) → Layout's), back after the menu; GetHelpCtx outside a run |
 | 014_MenuBudget | §8.1: open + drop + close ≤ 24 dispatches / 28 writes (with `TMyApp`), a highlight move 0 / 3 with a hint change, 0 / 2 without, the same in a 40-item box, the box's draw 1 writeLines + 2 shadow writes, the bar's 1; no leak after 100 open / drop / close cycles |

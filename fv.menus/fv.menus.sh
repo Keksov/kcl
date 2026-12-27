@@ -59,8 +59,9 @@ kk.uses kklass_pascal fv.views || return
 #   ${sl}_sdfirst             def i's first item; its items end where def
 #                             i+1's begin (or at the last item)
 #   ${sl}_sitext ${sl}_sikey ${sl}_sicmd
-#                             item j's text (with FV's `~` hot marks), key
-#                             name ('' = none: a click-only item) and command
+#                             item j's text (with FV's `~` hot marks; `~~` is a
+#                             literal `~`), key name ('' = none: a click-only
+#                             item) and command
 #   ${sl}_skey (assoc)        the KEY MAP: "DEF:KEY" -> the first item of
 #                             def DEF with that key; ${sl}_sinext[j] = the
 #                             next item of the same def with item j's key
@@ -68,9 +69,9 @@ kk.uses kklass_pascal fv.views || return
 #                             whose command is enabled" walks a short chain.
 #                             Built as items are added (once per def)
 #   ${sl}_siplain ${sl}_sipat item j's text as drawn (' ' TEXT ' ' without
-#                             the `~`) and its cell pattern: one character
-#                             per display cell, `+` for FV's Lo colour and
-#                             `-` for the Hi one (the `~` parts); made
+#                             the switching `~`s) and its cell pattern: one
+#                             character per display cell, `+` for FV's Lo colour
+#                             and `-` for the Hi one (the `~` parts); made
 #                             lazily for the screen's ASCII mode (AM)
 #   ${sl}_hints (assoc)       the HINT TABLE (stage 3f, D22): HelpCtx -> the
 #                             text the built-in Hint answers
@@ -288,13 +289,17 @@ fv.menus._pats() {
     __FV_MN_AM[$1]=${FV_VIDEO_ASCII:-0}
     RESULT=$__fvm_rr
 }
-# fv.menus._pat1 TEXT — the caller's __fvm_s = ' TEXT ' as drawn (without
-# the `~`) and __fvm_p = its cell pattern: one character per display cell,
-# `+` for FV's Lo colour and `-` for the Hi one (the `~` parts). FV CStrLen /
-# CTextWidth: `~` takes no cell; a wide character 2 cells (fv.video's width
-# table; in ASCII mode 1). A text whose parts measure differently from the
-# whole (a cluster cut by a `~`) is drawn in Lo only. RESULT is clobbered
+# fv.menus._pat1 TEXT — the caller's __fvm_s = ' TEXT ' as drawn and __fvm_p =
+# its cell pattern: one character per display cell, `+` for FV's Lo colour and
+# `-` for the Hi one (the `~` parts). In TEXT a `~` switches the highlight and
+# is not drawn; `~~` is one literal `~` (pairs taken from the left, so `~~~`
+# is a literal `~` and then a switch), in the colour of the part it stands in.
+# FV CStrLen / CTextWidth: a switching `~` takes no cell; a wide character 2
+# cells (fv.video's width table; in ASCII mode 1). A text whose parts measure
+# differently from the whole (a cluster cut by a `~`) is drawn in Lo only.
+# RESULT is clobbered
 fv.menus._pat1() {
+    if [[ $1 == *'~~'* ]]; then fv.menus._pat1Lit "$1"; return 0; fi
     local __fvm_r __fvm_h=0 __fvm_m __fvm_x=" $1 "
     __fvm_p=''
     while :; do
@@ -308,6 +313,28 @@ fv.menus._pat1() {
         __fvm_x=${__fvm_x#*'~'} __fvm_h=$(( ! __fvm_h ))
     done
     __fvm_s=" ${1//'~'/} "
+    fv.video.strWidth "$__fvm_s" || RESULT=${#__fvm_s}
+    if (( ${#__fvm_p} != RESULT )); then printf -v __fvm_p '%*s' "$RESULT" ''; __fvm_p=${__fvm_p// /+}; fi
+}
+
+# fv.menus._pat1Lit TEXT — fv.menus._pat1 for a TEXT that holds `~~`: the
+# same results, a part's literal `~`s measured with the part
+fv.menus._pat1Lit() {
+    local __fvm_r __fvm_g='' __fvm_h=0 __fvm_m __fvm_x=" $1 "
+    __fvm_p='' __fvm_s=''
+    while :; do
+        __fvm_r=${__fvm_x%%'~'*}
+        __fvm_g+=$__fvm_r __fvm_x=${__fvm_x#"$__fvm_r"}
+        if [[ $__fvm_x == '~~'* ]]; then __fvm_g+='~' __fvm_x=${__fvm_x#'~~'}; continue; fi
+        if [[ -n $__fvm_g ]]; then
+            fv.video.strWidth "$__fvm_g" || RESULT=${#__fvm_g}
+            printf -v __fvm_m '%*s' "$RESULT" ''
+            if (( __fvm_h )); then __fvm_p+=${__fvm_m// /-}; else __fvm_p+=${__fvm_m// /+}; fi
+            __fvm_s+=$__fvm_g __fvm_g=''
+        fi
+        if [[ -z $__fvm_x ]]; then break; fi
+        __fvm_x=${__fvm_x#'~'} __fvm_h=$(( ! __fvm_h ))
+    done
     fv.video.strWidth "$__fvm_s" || RESULT=${#__fvm_s}
     if (( ${#__fvm_p} != RESULT )); then printf -v __fvm_p '%*s' "$RESULT" ''; __fvm_p=${__fvm_p// /+}; fi
 }
@@ -578,8 +605,8 @@ fv.menus.addDef() {
 # fv.menus.addItem SL TEXT KEY CMD — FV NewStatusKey(TEXT, KEY, CMD, …)
 # appended to the LAST def (an implicit `def 0 65535` when there is none):
 # TEXT '' = a key-only binding (not drawn), KEY '' = a click-only item; `~`
-# marks the highlighted part of TEXT. RESULT is kept. The line is redrawn
-# when the item belongs to the def it shows
+# marks the highlighted part of TEXT (`~~`: a literal `~`). RESULT is kept. The
+# line is redrawn when the item belongs to the def it shows
 fv.menus.addItem() {
     if (( $# != 4 )); then fv.menus._bad "${FUNCNAME#fv.menus.}" 'wrong argument count'; return; fi
     fv.menus._sl "$1" addItem || return
@@ -662,7 +689,8 @@ fv.menus.setHint() {
 #                    (fv.menus._hkSub)
 #   ${o}_mhot (assoc) + ${o}_mhnext
 #                    the HOT LETTERS: "S:L" -> the first item of submenu S whose
-#                    hot letter (the character after its first `~`, folded,
+#                    hot letter (the character after its first switching
+#                    `~`, not one of a `~~` pair; folded,
 #                    any script) is L; next[i] the next one (-1: none)
 #   ${o}_mpl ${o}_mpp ${o}_mqpl ${o}_mqpp
 #                    ' NAME ' as drawn and its cell pattern (fv.menus._pat1),
@@ -903,15 +931,18 @@ fv.menus._mlayout() {
 fv.menus._mmaps() {
     local -n __fvm_T=${1}_mtext __fvm_K=${1}_mkey __fvm_S=${1}_msub __fvm_F=${1}_mfirst __fvm_L=${1}_mlast \
         __fvm_kn=${1}_mknext __fvm_hn=${1}_mhnext __fvm_km=${1}_mkmap __fvm_hm=${1}_mhot
-    local __fvm_s __fvm_i __fvm_j __fvm_x __fvm_l
+    local __fvm_s __fvm_i __fvm_j __fvm_x __fvm_y __fvm_l
     __fvm_kn=() __fvm_hn=() __fvm_km=() __fvm_hm=()
     for (( __fvm_s = 0; __fvm_s < ${#__fvm_F[@]}; __fvm_s++ )); do
         for (( __fvm_i = __fvm_F[__fvm_s]; __fvm_i <= __fvm_L[__fvm_s]; __fvm_i++ )); do
             __fvm_kn[__fvm_i]=-1 __fvm_hn[__fvm_i]=-1
-            __fvm_x=${__fvm_T[__fvm_i]#*'~'}
+            # (the pairs `~~`, literal `~`s, set aside: from the left, as _pat1)
+            __fvm_x=${__fvm_T[__fvm_i]}
+            if [[ $__fvm_x == *'~~'* ]]; then __fvm_x=${__fvm_x//'~~'/_}; fi
+            __fvm_y=${__fvm_x#*'~'}
             # (FV: a `~` that is not the last character)
-            if [ "$__fvm_x" = "${__fvm_T[__fvm_i]}" ] || [[ -z $__fvm_x ]]; then continue; fi
-            fv.menus._letter "$__fvm_x"
+            if [ "$__fvm_y" = "$__fvm_x" ] || [[ -z $__fvm_y ]]; then continue; fi
+            fv.menus._letter "$__fvm_y"
             __fvm_j=${__fvm_hm["$__fvm_s:$__fvm_l"]-}
             if [[ -z $__fvm_j ]]; then __fvm_hm["$__fvm_s:$__fvm_l"]=$__fvm_i; continue; fi
             while (( __fvm_hn[__fvm_j] >= 0 )); do __fvm_j=${__fvm_hn[__fvm_j]}; done

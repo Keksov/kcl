@@ -9,7 +9,8 @@
 # rect" (== a full repaint from garbage); a line narrower than its items
 # (clipped to it); not drawn without an exposed root; a GetPalette override;
 # cmCommandSetChanged: redrawn only when the greyed state changed (0 / 1
-# write), and fv.views._quiet answers "not quiet" for the line and its root.
+# write), and fv.views._quiet answers "not quiet" for the line and its root;
+# `~~` as a literal `~` in a text.
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fvm_testlib.sh"
 fvm_init "$(basename "$0" .sh)" "$@"
@@ -104,6 +105,21 @@ unset FV_ASCII; fv.video.initScreen
 fv.views.drawView root
 fvm_st
 fvw_check "back in UTF-8 mode: the patterns follow" " Alt+X Exit " "${RESULT:0:12}"
+
+# `~~` is one literal `~` (pairs from the left), in the colour of its part
+TStatusLine.new tl 0 16 60 17 '~P~~~1' kbF2 cmA 'PROGRA~~1' kbF3 cmB '~~~a~' kbF4 cmC 'x~~' kbF5 cmD '~帮~~~助' kbF6 cmE
+fv.views.insert root tl
+fv.views.drawView tl
+fv.video.getRow 16
+fvw_check "'~~' in a status line: P~1 (P~ Hi), PROGRA~1, a literal ~ then hot a, x~, a ~ between wide characters" \
+    " P~1  PROGRA~1  ~a  x~  帮~助 |244222222222222224222222444222" "${RESULT:0:28}|${REPLY:0:30}"
+FV_ASCII=1 fv.video.initScreen
+fv.views.drawView root
+fv.video.getRow 16
+fvw_check "  ASCII mode: the literal ~ stays beside the '?'s" \
+    " P~1  PROGRA~1  ~a  x~  ?~? |2442222222222222242222224422" "${RESULT:0:28}|${REPLY:0:28}"
+unset FV_ASCII; fv.video.initScreen
+fv.views.delete root tl; tl.delete
 
 # a line narrower than its items: clipped to its own width
 TStatusLine.new nar 0 20 15 21 '~Alt+X~ Exit' kbAltX cmQuit '~F10~ Menu' kbF10 cmMenu
