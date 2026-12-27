@@ -43,6 +43,7 @@
 #                         trimmed at the end
 
 FM_TESTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+FM_SUITE_DIR=${FM_SUITE_DIR:-$FM_TESTS_DIR}   # (the folder of the running suite: fileops/tests sets its own)
 source "$FM_TESTS_DIR/../../fv.app/tests/fva_testlib.sh"
 source "$FM_TESTS_DIR/../../fv.video/tests/fvv_vt.sh"
 
@@ -53,7 +54,7 @@ fm_init() {
     export KFM_SETTINGS=   # (set, empty: no run of a test reads or writes the user's settings)
     if [[ -n ${FM_UNIT_FILE-} ]]; then source "$FM_TESTS_DIR/../../../kbool.sh" || return; fi   # (a mutant copy is not two folders below kbool.sh: load it first)
     source "${FM_UNIT_FILE:-$FM_TESTS_DIR/../fv.fm.sh}"
-    kt_test_init "$name" "$FM_TESTS_DIR" "$@"
+    kt_test_init "$name" "$FM_SUITE_DIR" "$@"
     FVW_TMP="$(cd "$(kt_fixture_tmpdir)" && pwd)"
     FVW_ERR=$FVW_TMP/stderr.txt
     exec {FVW_ERRFD}>&2 2>"$FVW_ERR"

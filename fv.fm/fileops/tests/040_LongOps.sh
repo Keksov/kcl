@@ -19,7 +19,7 @@
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_testlib.sh"
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_navlib.sh"
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../tdirectory/tests/longname_helper.sh"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../tdirectory/tests/longname_helper.sh"
 fm_init "$(basename "$0" .sh)" "$@"
 fmn_init
 TMP=$FVW_TMP

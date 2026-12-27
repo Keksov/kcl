@@ -9,7 +9,8 @@
 #
 #   NAME <TAB> SED-EXPR <TAB> TESTFILE [TESTFILE...]
 #
-# (TESTFILEs are names in TESTSDIR, space separated.) For each mutant (or the
+# (TESTFILEs are names in TESTSDIR, or in ../fileops/tests when TESTSDIR has no
+# such file, space separated.) For each mutant (or the
 # NAMEs given): fmt_mutate makes a scratch COPY of UNIT (default ../fv.fm.sh)
 # through sed -e SED-EXPR, then each TESTFILE runs as `bash TESTFILE` with
 # FM_UNIT_FILE=COPY in its environment: fm_testlib's fm_init loads the copy
@@ -64,11 +65,13 @@ while IFS=$'\t' read -r name expr files; do
     case $? in 0) note='' ;; 3) note=' [no change]' ;; *) echo "ERROR    $name  (sed failed)"; continue ;; esac
     verdict=SURVIVED why=''
     for f in $files; do
-        env -u KK_OUTPUT_COUNTS FM_UNIT_FILE="$cp" ${TMO[@]+"${TMO[@]}"} bash "$TESTS/$f" > "$SCR/m$n/out" 2>&1 < /dev/null
+        f=$TESTS/$f
+        [[ -f $f ]] || f=$HERE/../fileops/tests/${f##*/}
+        env -u KK_OUTPUT_COUNTS FM_UNIT_FILE="$cp" ${TMO[@]+"${TMO[@]}"} bash "$f" > "$SCR/m$n/out" 2>&1 < /dev/null
         rc=$?
         if (( rc )); then
             l=$(grep -a -m1 -F '[FAIL]' "$SCR/m$n/out")
-            verdict=KILLED why="  ($f rc $rc: ${l:0:100})" note=''
+            verdict=KILLED why="  (${f##*/} rc $rc: ${l:0:100})" note=''
             break
         fi
     done

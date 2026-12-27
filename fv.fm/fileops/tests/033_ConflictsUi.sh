@@ -15,7 +15,7 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_navlib.sh"
 fm_init "$(basename "$0" .sh)" "$@"
 fmn_init
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_copylib.sh"
-source "$FM_TESTS_DIR/fm_conflictlib.sh"   # (fm_copylib.sh changed the folder: BASH_SOURCE may be relative)
+source "$FM_SUITE_DIR/fm_conflictlib.sh"   # (fm_copylib.sh changed the folder: BASH_SOURCE may be relative)
 
 kt_test_section "033: whole or not at all"
 fx f:trunc=0123456789 f:a=new f:m/trunc2=0123456789 f:m/x=new f:m/s/trunc3=0123456789

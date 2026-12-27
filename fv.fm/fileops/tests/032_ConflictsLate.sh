@@ -17,7 +17,7 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_navlib.sh"
 fm_init "$(basename "$0" .sh)" "$@"
 fmn_init
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_copylib.sh"
-source "$FM_TESTS_DIR/fm_conflictlib.sh"   # (fm_copylib.sh changed the folder: BASH_SOURCE may be relative)
+source "$FM_SUITE_DIR/fm_conflictlib.sh"   # (fm_copylib.sh changed the folder: BASH_SOURCE may be relative)
 
 kt_test_section "032: late conflicts"
 # late NAME CODE TEXT ITEMTEXT — a, m/x and m/y changed by CODE right before the finish: kept, listed with TEXT

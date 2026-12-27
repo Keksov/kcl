@@ -1351,7 +1351,8 @@ engine: `errNew; errRetry FN ANSWERS…` before its job, `errAdd` per failed
 item, `jobEnd`, `errEnd VERB TOTAL`.
 
 ```bash
-bash kcl/fv.fm/tests/tests.sh
+bash kcl/fv.fm/tests/tests.sh           # the panels, keys, menus, settings, viewer
+bash kcl/fv.fm/fileops/tests/tests.sh   # jobs, mkdir, delete, copy, move, conflicts, long names
 ```
 
 ### Mkdir and the delete questions

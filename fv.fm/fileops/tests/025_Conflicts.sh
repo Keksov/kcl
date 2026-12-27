@@ -22,7 +22,7 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_navlib.sh"
 fm_init "$(basename "$0" .sh)" "$@"
 fmn_init
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_copylib.sh"
-source "$FM_TESTS_DIR/fm_conflictlib.sh"   # (fm_copylib.sh changed the folder: BASH_SOURCE may be relative)
+source "$FM_SUITE_DIR/fm_conflictlib.sh"   # (fm_copylib.sh changed the folder: BASH_SOURCE may be relative)
 
 kt_test_section "025: the kinds"
 fx f:a=new d:dir f:dir/in=1 f:fil=new f:f2=new d:dl f:dl/in=1 f:m/x=new f:m/y=new f:m/sub/x=new f:m/sub/deep/n=1 f:other=1
