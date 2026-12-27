@@ -1,7 +1,8 @@
 # Archives in kfm, and `tarchive`, the kcl unit under them
 
-Status: **revision 2, 2026-12-26, after critic round 1 (§8); answered by the owner 2026-12-27 (§7);
-stage A0 next.** The owner's request (2026-12-26): work with archive files in kfm as in Total
+Status: **revision 2, 2026-12-26, after critic round 1 (§8); answered by the owner 2026-12-27 (§7).
+ON HOLD since 2026-12-27: no stage, A0–A4 included, starts before kfm's plugin contract is ready
+(AR-D5).** The owner's request (2026-12-26): work with archive files in kfm as in Total
 Commander, probably over a wrapper in kcl. This is the "own plan" that row 10 of
 [../PLAN.md §2.4](../PLAN.md) asks for.
 
@@ -47,6 +48,9 @@ found by the critic and repeated by the supervisor. Linux, macOS, FreeBSD, MSYS2
 | F12 | C+: `7z d a.zip NAME -u- '-u!NEW.zip'` writes the changed archive to `NEW.zip`; the original is untouched |
 | F13 | C+: the runner's way of reading a pipe (`read -t … -n 4096`) is slow: 52 KB in 0.9 s (the critic: 83 KB in 5.3 s), 0.14 s without `-t`. `mapfile` of a file of that size: 0.06 s |
 | F14 | C+: today F5 of one file with `…/a.zip` as the target, answered Overwrite, replaces the archive with that file |
+| F15 | The cure for F6 (2026-12-27): names given back exactly as 7z listed them, each in double quotes in the list file, all unpacked, zip and 7z. Without the quotes a name with a leading space was missed |
+| F16 | (2026-12-27) GNU tar cannot append as a filter (`-r` with `-f -` is refused), so adding to a compressed tar needs an uncompressed temporary one; F11 holds for deleting only |
+| F17 | (2026-12-27) `unzip` takes patterns, not names: `a[1].txt` and `star*q?.txt`, escaped with brackets, were not found, in a UTF-8 locale too |
 
 Listing the tree (10 101 entries), without the runner: the tools alone 0.05–0.16 s; 7z's blocks read
 by a bash loop 7.1 s; tar's lines by a bash loop 3.7 s; 7z → `awk` → `mapfile` 1.1 s. The parsing
@@ -153,6 +157,10 @@ after the core ones.
 | **K7** | F6 in and out | yes |
 | **K8** | key list, manual, speed rows, the live check list | — |
 
+**On hold (AR-D5).** Archives become kfm's first plugin, so §4.1, §4.2, K1 and maybe K0 are to be
+rewritten for the contract before the first stage starts. A0 has a probe script, but no CI row has
+run it yet.
+
 A0–A4 do not touch kfm. The K stages build on the runner and the tree compare that ledger FM-N24 moves
 to kcl, and each has a cancel, so FM-N23 (kfm's shell ended by a Hangup near a cancel, cause not known)
 is to be looked at before K0.
@@ -170,10 +178,11 @@ is to be looked at before K0.
 
 | # | decision | not chosen |
 |---|---|---|
-| AR-D1 | **Order**: `tarchive` (A0–A4) now; the kfm stages (K0–K8) after FM-N24, so after main → 25a → 25b → FM-N24 (FM-D22) | the kfm stages right after main; all of it after FM-N24 |
+| AR-D1 | **Replaced by AR-D5 the same day.** Order: `tarchive` (A0–A4) now; the kfm stages (K0–K8) after FM-N24, so after main → 25a → 25b → FM-N24 (FM-D22) | the kfm stages right after main; all of it after FM-N24 |
 | AR-D2 | **How far**: unpack, then pack, then change inside, F6 too (K0–K8 all) | no changes inside; reading only |
 | AR-D3 | **Zip without 7-Zip**: `unzip` for reading and unpacking; packing and changing need 7-Zip | `zip` for packing too; 7-Zip only |
 | AR-D4 | **Conflicts at unpacking** are asked after unpacking to the staging folder, before anything is placed | asked before, from the listing |
+| AR-D5 | **Order** (2026-12-27, later than AR-D1): 25a → 25b → FM-N24 → the plugin contract together with the Alt+Down history → archives, `tarchive` (A0–A4) included | the CI probes and `tarchive` now, in parallel with the contract |
 
 ## 8. Critic round 1 (2026-12-26, read only, Git-bash)
 
