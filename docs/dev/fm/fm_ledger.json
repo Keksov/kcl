@@ -3,7 +3,7 @@
   "project": "kcl/fv.fm + bin/kfm - a two-panel file manager (MC / NC style) in bash on the fv.* units",
   "created": "2026-12-15",
   "updated": "2026-12-26",
-  "status": "stage 24 done 2026-12-25; stage L: the driven part done 2026-12-26, the owner's part left; in main since 2026-12-27 (kbool f36f61e, kcl 64ead0c); stage 25a done 2026-12-27, now 25b (the settings box, FM-D22); then FM-N24",
+  "status": "stage 24 done 2026-12-25; stage L: the driven part done 2026-12-26, the owner's part left; in main since 2026-12-27 (kbool f36f61e, kcl 64ead0c); stage 25a done 2026-12-27, 25b (the settings box, FM-D22) done the same day, both not pushed to main; next: Ctrl+D bookmarks (their stage B4), then FM-N24",
   "plan": "PLAN.md",
   "origin": "fv PLAN D4: after v1 the file manager gets its own plan (on tdirectory.getEntriesInfo); fv v1 released in kbool 0.2.0 (2026-12-14)",
   "decisions": {
@@ -298,7 +298,7 @@
       "name": "fv.fm x the Options menu and the box Viewer and editor (FM-D22, PLAN 8.7)",
       "lines": 200,
       "core": false,
-      "status": "in work since 2026-12-27 (Sonnet worker), on kcl d981a7a",
+      "status": "done 2026-12-27: kcl c049de8, kbool c06293d; full CI 52128179148 green on 16 jobs; reviewed by the supervisor, no critic round (not core); the box not tried in a real terminal yet; not pushed to main",
       "work": "card STAGE25_CARD.md"
     },
     {
