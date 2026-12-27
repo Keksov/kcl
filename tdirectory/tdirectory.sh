@@ -359,8 +359,9 @@ tdirectory._entriesGlob() {
 # many). Anything longer: call after call, each list built by index. GNU stat
 # reads `-` as standard input, so a name with a leading - goes as ./-NAME.
 tdirectory._statRange() {
-    local IFS= __td_i="$1" __td_e="$2" __td_j __td_len __td_sx __td_fx=''
+    local IFS= __td_i="$1" __td_e="$2" __td_j __td_len __td_sx __td_fx='' __td_lr=0
     local -a __td_a=()
+    local -A __td_lk=()
     tdirectory._statPath
     __td_len=$(( __TD_STAT_CHUNK + 1 ))
     if (( __td_i == 0 && __td_e == ${#__td_xn[@]} )); then
@@ -454,10 +455,11 @@ tdirectory._statFind() {
 
 # FIRST NAME...: the entries from FIRST on, whose NAMEs got no answer, are '-' -
 # but for one that is there all the same, as bash's own tests see it (the
-# call was ended or could not run): that one keeps a kind and has no details, so
+# call was ended or could not run), or as `ls` does (a name these tests cannot
+# reach: _lsKinds): that one keeps a kind and has no details, so
 # that it is not taken for a vanished one. __td_bad += their count.
 tdirectory._statGone() {
-    local __td_i="$1" __td_n __td_p
+    local __td_i="$1" __td_n __td_p __td_lv
     shift
     for __td_n; do
         tdirectory._statDash "$__td_i" $(( __td_i + 1 ))
@@ -466,10 +468,59 @@ tdirectory._statGone() {
         elif [[ -L "$__td_p" ]]; then __td_xk[__td_i]=l
         elif [[ -f "$__td_p" ]]; then __td_xk[__td_i]=f
         elif [[ -d "$__td_p" ]]; then __td_xk[__td_i]=d
-        elif [[ -e "$__td_p" ]]; then __td_xk[__td_i]=o; fi
+        elif [[ -e "$__td_p" ]]; then __td_xk[__td_i]=o
+        else
+            tdirectory._lsKind "${__td_n#./}"
+            if [[ -n "$__td_lv" ]]; then __td_xk[__td_i]=$__td_lv; fi
+        fi
         __td_i=$(( __td_i + 1 ))
         __td_bad=$(( __td_bad + 1 ))
     done
+}
+
+# The Windows runtimes cut a name of more than 255 bytes in UTF-8 (Windows
+# allows 255 characters) to 255 bytes, and nothing can be opened by what is
+# left. readdir still tells what such an entry is, and `ls --file-type` prints
+# that without a look at any entry.
+# -> the caller's __td_lk[NAME] = the kinds of the entries `ls` calls NAME, a
+# letter each (several long names may be cut to the same one), __td_lr = 1.
+# Nothing on another system, or where DIR is not to be entered (no x bit: no
+# entry can be reached then, whatever its name).
+tdirectory._lsKinds() {
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local - IFS=$'\n' __td_o __td_v __td_u
+    local -a __td_l=()
+    __td_lr=1
+    if (( ! __TPATH_IS_WINDOWS )) || [[ ! -x "$__td_cd" ]]; then return 0; fi
+    set -f
+    tdirectory._statsFind
+    __td_u=ls
+    if [[ "$__TD_ST_FIND" == */* ]]; then __td_u="${__TD_ST_FIND%/*}/ls"; fi
+    __td_o=$("$__td_u" -AUN --file-type -- "$__td_pfx" 2>/dev/null) || return 0
+    __td_l=( $__td_o )
+    for __td_v in ${__td_l[@]+"${__td_l[@]}"}; do
+        if [[ "$__td_v" == */ ]]; then __td_v=${__td_v%/}; __td_lk["$__td_v"]+=d
+        else __td_lk["$__td_v"]+=f; fi
+    done
+    # (a file may end in the character that marks a link: only a name that is
+    # not there without it)
+    for __td_v in ${__td_l[@]+"${__td_l[@]}"}; do
+        if [[ "$__td_v" != ?*[@=\|] ]]; then continue; fi
+        __td_u=${__td_v%?}
+        if [[ "${__td_lk["$__td_u"]-}" != *[df]* ]]; then
+            if [[ "$__td_v" == *@ ]]; then __td_lk["$__td_u"]+=l; else __td_lk["$__td_u"]+=o; fi
+        fi
+    done
+}
+
+# NAME -> __td_lv = its kind as `ls` tells it, '' for a name it does not list;
+# asked again for the same one: the next entry of that name
+tdirectory._lsKind() {
+    __td_lv=''
+    if (( ! __td_lr )); then tdirectory._lsKinds; fi
+    __td_lv="${__td_lk["$1"]-}"
+    if (( ${#__td_lv} > 1 )); then __td_lk["$1"]=${__td_lv:1}; fi
+    __td_lv=${__td_lv:0:1}
 }
 
 # FROM END: entries FROM..END-1 get kind '-' and empty details
@@ -1156,16 +1207,18 @@ tdirectory.entriesBegin() {
 # folder nobody has read since the start, where Windows takes 2 to 7 ms for the
 # first `stat` of a file (36 000 names: 0.1 s). The other three arrays are ''
 # for every name; entriesStat fills them later, range by range. An entry gone
-# since the glob may be told as f. RESULT = the count. rc 1, nothing changed:
+# since the glob may be told as f. One that the Windows runtimes cannot open
+# (a name of more than 255 bytes) has its kind all the same (_lsKinds).
+# RESULT = the count. rc 1, nothing changed:
 # no entriesBegin for PREFIX, no find with -printf (macOS, the BSDs, busybox),
 # a find that failed; rc 2 a bad PREFIX.
 tdirectory.entriesKinds() {
-    local __td_o __td_i __td_cd __td_pfx __td_n
+    local __td_o __td_i __td_cd __td_pfx __td_n __td_lr=0 __td_cut=0
     tdirectory._entriesPrefix "${1:-}" || return
     local -n __td_xd="${1}_dir" __td_xn="${1}_name" __td_xk="${1}_kind" \
         __td_xs="${1}_size" __td_xt="${1}_mtime" __td_xm="${1}_mode"
     local -a __td_l=()
-    local -A __td_g=()
+    local -A __td_g=() __td_lk=()
     if [[ -z "${__td_xd:-}" ]]; then
         tdirectory._debug "Error: no entriesBegin for '$1'"
         tpath._ret "" 1
@@ -1181,12 +1234,33 @@ tdirectory.entriesKinds() {
     # (DIR/ with its slash: a link to a directory is gone through. A `/` ends
     # each name, which can hold none; the dot says that find ended well)
     __td_o=$("$__TD_ST_FIND" "$__td_pfx" -mindepth 1 -maxdepth 1 ! -type f -printf '%y%f/' 2>/dev/null && printf '.') || __td_o=''
+    if [[ "$__td_o" != *. ]] && (( __TPATH_IS_WINDOWS )); then
+        # (it passes over what it cannot find, and fails for any other reason)
+        __td_o=$("$__TD_ST_FIND" "$__td_pfx" -ignore_readdir_race -mindepth 1 -maxdepth 1 ! -type f -printf '%y%f/' 2>/dev/null && printf '.') || __td_o=''
+        __td_cut=1
+    fi
     if [[ "$__td_o" != *. ]] || ! tdirectory._kindsOf "${__td_o%.}"; then
         tdirectory._debug "Error: no usable find for '$__td_xd'"
         tpath._ret "" 1
         return 1
     fi
+    if (( __td_cut )); then tdirectory._kindsCut; fi
     tpath._ret "$__td_n"
+}
+
+# The entries find passed over -> their kinds in entriesKinds' arrays: those
+# `ls` does not call plain files and bash's own tests cannot reach either (few
+# are asked: a test opens the file on Windows)
+tdirectory._kindsCut() {
+    local __td_v __td_lv
+    tdirectory._lsKinds
+    for __td_i in "${!__td_xn[@]}"; do
+        __td_v="${__td_xn[__td_i]}"
+        if [[ "${__td_lk["$__td_v"]-}" != *[dlo]* || -n "${__td_g["$__td_v"]-}" ]]; then continue; fi
+        if [[ -e "$__td_pfx$__td_v" || -L "$__td_pfx$__td_v" ]]; then continue; fi
+        tdirectory._lsKind "$__td_v"
+        __td_xk[__td_i]=$__td_lv
+    done
 }
 
 # find's answer (KIND NAME / ...) -> entriesKinds' arrays; rc 1, nothing
@@ -1215,17 +1289,19 @@ tdirectory._kindsOf() {
     fi
 }
 
-# The sh text of entriesSizes: TOOLS AWK ROBOCOPY DIR. robocopy /L lists DIR
+# The sh text of entriesSizes: TOOLS AWK ROBOCOPY DIR [MASK...]. robocopy /L lists DIR
 # (nothing is copied) into a file of UTF-16, on a pipe its names would come
 # in the console's code page, with `?` for what that lacks. The shell is in
 # C.UTF-8: in the C locale cygpath spoils a path that is not ASCII. -> `SIZE MTIME/NAME/`
-# for each file, `.` at the end
+# for each file, `.` at the end. A NAME of more than 255 bytes is cut to them, as
+# these runtimes do; `SIZE MTIME;SIZE MTIME/NAME/` for several that are then the same
 __TD_SZ_SH='
 b=$1 a=$2 k=$3 d=$4
+shift 4
 f=$("$b/mktemp") || exit 1
 trap "\"$b/rm\" -f \"$f\"" 0
 trap "exit 1" 1 2 15
-MSYS2_ARG_CONV_EXCL="*" "$k" "$("$b/cygpath" -w -- "$d")" "C:\\kcl-no-such-folder" /L /LEV:1 /XJ /BYTES /TS \
+MSYS2_ARG_CONV_EXCL="*" "$k" "$("$b/cygpath" -w -- "$d")" "C:\\kcl-no-such-folder" "$@" /L /LEV:1 /XJ /BYTES /TS \
     /NC /NDL /NJH /NJS /NP /R:0 /W:0 "/UNILOG:$("$b/cygpath" -w "$f")" </dev/null >/dev/null
 if [ $? -ge 8 ]; then exit 1; fi
 env LC_ALL=C "$b/gawk" "$a" "$f" && echo .
@@ -1265,8 +1341,10 @@ match($0, /^([ -~\t]\0)*\t\0/) {
     if (!match(h, /[0-9]+ +[0-9]+\/[0-9]+\/[0-9]+ +[0-9]+:[0-9]+:[0-9]+/)) next
     h = substr(h, RSTART, RLENGTH); s = h; sub(/ .*/, "", s); sub(/^[0-9]+ +/, "", h); gsub(/[\/:]/, " ", h)
     if (x ~ /^([ -~]\0)+$/) gsub(/\0/, "", x); else x = dec(x)
-    if (x != "") printf "%s %d/%s/", s, mktime(h, 1), x
+    if (length(x) > 254) { x = substr(x, 1, 255); V[x] = (x in V ? V[x] ";" : "") s " " mktime(h, 1) }
+    else if (x != "") printf "%s %d/%s/", s, mktime(h, 1), x
 }
+END { for (x in V) printf "%s/%s/", V[x], x }
 '
 
 # entriesSizes PREFIX: the size and the time of every file (kind f: after
@@ -1274,7 +1352,10 @@ match($0, /^([ -~\t]\0)*\t\0/) {
 # runtimes: no file is opened, so it costs the same for a folder nobody has read
 # lately (entriesKinds' reason; 9906 files: 1.5 s). The modes, and all of the
 # other kinds, stay as they are. RESULT = the files told; one that is not (its
-# entry changed since the glob) stays as it was. A directory may tell an old
+# entry changed since the glob) stays as it was. Names of more than 255 bytes
+# are told too, which no `stat` can do; several that are the same when cut get
+# their sizes in turn. A list of up to 64 such names alone is asked for by name:
+# the rest of a large folder is not listed then. A directory may tell an old
 # size of a file that is open for writing or has several hard links. rc 1,
 # nothing changed: no entriesBegin for PREFIX, another system, no robocopy
 # or gawk, a call that failed; rc 2 a bad PREFIX.
@@ -1292,11 +1373,12 @@ tdirectory.entriesSizes() {
     fi
     __td_n=${#__td_xn[@]}
     if (( __TPATH_IS_WINDOWS && __td_n )); then
+        if (( __td_n <= 64 )); then tdirectory._sizesMasks; fi
         tdirectory._statsFind
         tdirectory._dirForms "$__td_xd"
         __td_r="${__td_r//\\//}/System32/robocopy.exe" __td_b="${__TD_ST_FIND%/*}"
         if [[ -x "$__td_r" && -x "$__td_b/gawk" ]]; then
-            __td_o=$(env LC_ALL=C.UTF-8 sh -c "$__TD_SZ_SH" tdirectory "$__td_b" "$__TD_SZ_AWK" "$__td_r" "$__td_pfx" 2>/dev/null) || __td_o=''
+            __td_o=$(env LC_ALL=C.UTF-8 sh -c "$__TD_SZ_SH" tdirectory "$__td_b" "$__TD_SZ_AWK" "$__td_r" "$__td_pfx" ${__td_l[@]+"${__td_l[@]}"} 2>/dev/null) || __td_o=''
         fi
     fi
     if [[ "$__td_o" != *. ]] && (( __td_n || ! __TPATH_IS_WINDOWS )); then
@@ -1306,6 +1388,22 @@ tdirectory.entriesSizes() {
     fi
     tdirectory._sizesOf "${__td_o%.}"
     tpath._ret "$__td_c"
+}
+
+# -> __td_l = a mask for each name when every one has 255 bytes (only then: a
+# virus scanner judges the names on a command line), else empty: the first 200
+# bytes, down to the last whole character, and `*`; `?` for what no Windows name
+# holds (Cygwin has its own characters for it there) and for a leading `-`
+tdirectory._sizesMasks() {
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local __td_v
+    for __td_v in "${__td_xn[@]}"; do
+        if (( ${#__td_v} < 255 )); then __td_l=(); return 0; fi
+        __td_v=${__td_v:0:200}
+        while [[ "$__td_v" == *[$'\x80'-$'\xbf'] ]]; do __td_v=${__td_v%?}; done
+        __td_v=${__td_v%?} __td_v=${__td_v//[\"*:<>|\\[:cntrl:]]/?}
+        __td_l+=( "${__td_v/#-/?}*" )
+    done
 }
 
 # the answer (SIZE MTIME / NAME / ...) -> entriesSizes' arrays; __td_c = the count
@@ -1321,6 +1419,10 @@ tdirectory._sizesOf() {
         if [[ "${__td_xk[__td_i]-}" != f ]]; then continue; fi
         __td_v="${__td_g["${__td_xn[__td_i]}"]-}"
         if [[ -n "$__td_v" ]]; then
+            if [[ "$__td_v" == *';'* ]]; then
+                __td_g["${__td_xn[__td_i]}"]=${__td_v#*;}
+                __td_v=${__td_v%%;*}
+            fi
             __td_xs[__td_i]=${__td_v%% *} __td_xt[__td_i]=${__td_v#* }
             __td_c=$(( __td_c + 1 ))
         fi

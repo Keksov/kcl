@@ -183,6 +183,10 @@ in a name appears as `?`.
   come from the folder itself then, all at once (10 000 files: about 2 seconds). Only where that does
   not work each file is looked at, with the count shown; Esc gives up and changes nothing. (The first
   look at a file nobody has opened lately takes 2 to 85 ms, minutes for 10 000 files.)
+* Windows allows longer names than Cygwin's tools can open (more than 255 bytes, 127 Cyrillic
+  letters). Files and folders with such names are in the panel, files with size and date, and Ctrl+L
+  and the totals of the marks count them. Nothing else can be done with them here: Enter, F5, F6 and
+  F8 say `its name is too long` and change nothing. Rename them in the Explorer first.
 * The drive list (Git-bash, MSYS2, Cygwin): one row per drive (`C:`, `D:`), OK loads the drive's
   root into that panel (the active side does not change); Esc or Cancel do nothing; a drive with no
   media is a message box.
@@ -1266,7 +1270,8 @@ text whole, up to the desktop's height).
    never followed); still of the kind the question saw (a folder swapped for
    a link, a file for a folder, an empty folder filled meanwhile: refused).
    A refused item is never run and goes into the error list with its reason
-   (`refused: …`, `it is no longer there`) — after a cancelled scan or an
+   (`refused: …`, `it is no longer there`, `its name is too long`: one the Windows runtimes have
+   cut, `fv.fm._tooLong`) — after a cancelled scan or an
    Esc on the mount question too.
 2. **The pre-scan** (`jobScan` with the items' folder as TOP: entry counts
    for the progress; `JX` 1 a mount point below an item — an entry on

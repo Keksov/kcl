@@ -16,6 +16,10 @@
 #   * a call that is ended or cannot run (Microsoft Defender ended one for the
 #     names of C:/Windows/System32 in it): no entry that is there is lost; on
 #     the Windows runtimes no name is on a command line;
+#   * names of more than 255 bytes in UTF-8, which the Windows runtimes cut and
+#     cannot open: getEntriesInfo, the slices and entriesKinds keep them with
+#     their kind, entriesSizes tells their sizes, names that are the same when
+#     cut included; one that is really gone is dropped;
 #   * tdirectory._compactFew against _compact's loop: 0 to 200 dropped entries.
 # Where find has no -printf (macOS, the BSDs, busybox) entriesKinds is rc 1:
 # the first group is that one test there.
@@ -27,6 +31,7 @@ source "$KTESTS_LIB_DIR/ktest.sh"
 kt_test_init "EntriesKinds" "$SCRIPT_DIR" "$@"
 
 source "$SCRIPT_DIR/../tdirectory.sh"
+source "$SCRIPT_DIR/longname_helper.sh"
 W="$(cd "$(kt_fixture_tmpdir)" && pwd)"
 CALLS="$W/stat_calls.txt"
 
@@ -241,6 +246,75 @@ if [[ "$OSTYPE" == cygwin* || "$OSTYPE" == msys* ]]; then
     e=$(<"$W/args.txt"); if [[ "$e" == *files0-from* && "$e" != *v0* && "$e" != *gone* ]]; then e=''; fi
     eq "the Windows runtimes: no name among the arguments of a program" "202:" "$a:$e"
 fi
+
+# ---- names of more than 255 bytes -------------------------------------------------
+L="$W/long"
+# (what the runtime calls the entries: a name is cut there; in byte order)
+nD="D$LN_90" n1="a$LN_90" n2="a${LN_90}2"
+if (( __TPATH_IS_WINDOWS )); then
+    lc=${LC_ALL-}; LC_ALL=C; nD=${nD:0:255} n1=${n1:0:255} n2=${n2:0:255}; LC_ALL=$lc
+fi
+long() {   # what PREFIX P holds: KIND SIZE a name, told by the name; + for a time
+    local i k; GOT=''
+    for i in "${!P_name[@]}"; do
+        case ${P_name[i]} in "$nD") k=D ;; "$n1"|"$n2") k=a ;; "$LN_85") k=x ;; *) k=${P_name[i]} ;; esac
+        GOT+="$k:${P_kind[i]}:"; if [[ ${P_kind[i]} == f ]]; then GOT+="${P_size[i]}"; fi
+        GOT+="${P_mtime[i]:+${1-}} "
+    done
+}
+if ln_tree "$L"; then
+    lc=${LC_ALL-}; LC_ALL=C
+    # (Windows: stat has no answer for the cut ones)
+    z1=5 z2=7 t=+; if (( __TPATH_IS_WINDOWS )); then z1='' z2='' t=''; fi
+    w="D:d:$t a:f:$z1$t a:f:$z2$t e:d:+ short:f:10+ x:f:3+ "
+    tdirectory.getEntriesInfo "$L" P; rc=$?; n=$RESULT; long +
+    eq "long names: getEntriesInfo has all 6 entries, a folder is a folder" "0:6:$w" "$rc:$n:$GOT"
+    tdirectory.entriesBegin "$L" P
+    for i in 0 1 2 3 4 5; do tdirectory.entriesStat P "$i" 1; done
+    tdirectory.entriesEnd P; n=$RESULT; long +
+    eq "... and entry by entry" "6:$w" "$n:$GOT"
+    tdirectory.getEntriesInfo "$L" P 'D*'; long
+    eq "... and with a PATTERN" "1:D:d: " "$RESULT:$GOT"
+    if (( __TPATH_IS_WINDOWS )); then
+        mkdir -p "$W/tmpl"; sv=${TMPDIR-}; export TMPDIR="$W/tmpl"
+        w='D:d: a:f:5+ a:f:7+ e:d: short:f:10+ x:f:3+ '
+        tdirectory.entriesBegin "$L" P; tdirectory.entriesKinds P; rc=$?; long
+        eq "entriesKinds beside a folder with such a name: rc 0, all kinds" "0:D:d: a:f: a:f: e:d: short:f: x:f: " "$rc:$GOT"
+        tdirectory.entriesSizes P; rc=$?; n=$RESULT; long +
+        eq "entriesSizes: each of the two that are the same when cut has a size of its own" "0:4:$w" "$rc:$n:$GOT"
+        # (only long names in the list: asked for by name; robocopy's words are noted)
+        S_dir=$L S_name=("$n1" "$n2" "$LN_85") S_kind=(f f f) S_size=('' '' '') S_mtime=('' '' '') S_mode=(1 2 3)
+        eval "sm_$(declare -f tdirectory._sizesMasks)"
+        tdirectory._sizesMasks() { sm_tdirectory._sizesMasks; MASKS=${#__td_l[@]}; }
+        MASKS=x; tdirectory.entriesSizes S
+        eq "a list of such names alone: asked for by 3 masks, the same sizes" "3:3:5 7 3:1 2 3" "$MASKS:$RESULT:${S_size[*]}:${S_mode[*]}"
+        S_name+=(short) S_kind+=(f) S_size=('' '' '' '') S_mtime=('' '' '' '')
+        MASKS=x; tdirectory.entriesSizes S
+        eq "a short name in the list: no name on a command line" "0:4:5 7 3 10" "$MASKS:$RESULT:${S_size[*]}"
+        unset -f tdirectory._sizesMasks; eval "$(declare -f sm_tdirectory._sizesMasks | sed '1s/^sm_//')"
+        eq "no file left behind" "" "$(ls -A "$W/tmpl")"
+        if [[ -n $sv ]]; then TMPDIR=$sv; else unset TMPDIR; fi
+        # (characters no Windows name holds, which Cygwin puts in its own way; a leading -)
+        mkdir "$W/odd"; e=''
+        ( cd "$W/odd" && printf 12345678 > t && ln_cmd copy t "-b $LN_90" && rm -f t )
+        tdirectory.entriesBegin "$W/odd" S; tdirectory.entriesStat S 0 9
+        tdirectory.entriesSizes S; e="$RESULT:${S_kind[*]}:${S_size[*]}"
+        eq "a long name with a leading -" "1:f:8" "$e"
+        ln_remove "$W/odd"
+    fi
+    # one that is gone: a name of 255 bytes that nothing in the folder has
+    g=${LN_85//漢/字}
+    tdirectory.entriesBegin "$L" P; P_name+=("$g"); tdirectory.entriesStat P 0 9; tdirectory.entriesEnd P
+    e=$RESULT; for i in "${P_name[@]}"; do if [[ $i == "$g" ]]; then e+=' there'; fi; done
+    eq "a name of 255 bytes that is gone is dropped, the others stay" 6 "$e"
+    LC_ALL=$lc
+    out="$(bash -c "set -eu; source '$SCRIPT_DIR/../tdirectory.sh'; shopt -s nocasematch; IFS=1
+        tdirectory.getEntriesInfo '$L' P; IFS=' '; echo \"\$RESULT \${P_kind[*]}\"" 2>&1)"
+    eq "set -eu, nocasematch, a caller's IFS" "6 d d f f f f" "${out%% *} $(tr ' ' '\n' <<< "${out#* }" | sort | tr '\n' ' ' | sed 's/ $//')"
+else
+    kt_test_start "names of more than 255 bytes"; kt_test_pass "SKIP: ENV no such names on this file system"
+fi
+ln_remove "$L"
 
 # ---- _compactFew against the loop -------------------------------------------------
 eval "few_$(declare -f tdirectory._compactFew)"

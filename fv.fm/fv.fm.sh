@@ -214,9 +214,9 @@ kk.lazy --eager --own TFmApp TFmWindow TFilePanel TFmBar TFmPrompt TCmdLine TInp
 #           there, an entry whose size, time and mode were not read yet has
 #           the mode `?` ("details on demand" below); LZK[N] the page whose
 #           rows were all read last; LZS[N] 1 the sizes and times are there all
-#           the same (fv.fm._quick), only modes are not; LZP 1 the last idle
-#           tick read some: the
-#           next event read does not wait; LZB the entries a tick reads
+#           the same (fv.fm._quick), only modes are not; LNG[N] 1 those of files
+#           with a name too long to open were looked up (fv.fm._long); LZP 1 the last idle
+#           tick read some: the next event read does not wait; LZB the entries a tick reads
 # RDT / RDN the text of a read that takes long and its panel: shown in the
 #           mini status's entry row (fv.fm._rdshow)
 # Knobs: LAZ the entries from which a listing is a quick one ('': 64 on the
@@ -241,7 +241,7 @@ declare -g __FV_FM_NCC=0 __FV_FM_APP='' __FV_FM_CMD='' __FV_FM_SLICE='' __FV_FM_
     __FV_FM_POLL=fv.fm._pollEsc __FMFV_0_dir='' __FMFV_1_dir='' __FV_FM_WMAX=256 \
     __FV_FM_MTAB=/proc/mounts __FV_FM_MOK='' __FV_FM_CYP=''
 declare -ga __FV_FM_MP __FV_FM_MS __FV_FM_DRV __FMFV_0_kc __FMFV_1_kc
-declare -ga __FV_FM_KK=('' '') __FV_FM_KR=('' '') __FV_FM_LZ=(0 0) __FV_FM_LZK=('' '') __FV_FM_LZS=(0 0)
+declare -ga __FV_FM_KK=('' '') __FV_FM_KR=('' '') __FV_FM_LZ=(0 0) __FV_FM_LZK=('' '') __FV_FM_LZS=(0 0) __FV_FM_LNG=(0 0)
 declare -g __FV_FM_LAZ='' __FV_FM_LZP=0 __FV_FM_LZB=32 __FV_FM_SLT=200000 __FV_FM_RDW=150000 __FV_FM_RDT='' __FV_FM_RDN=''
 __FV_FM_MP+=() __FV_FM_MS+=() __FV_FM_DRV+=() __FMFV_0_kc+=() __FMFV_1_kc+=()
 declare -ga __FV_FM_W __FV_FM_P __FMFV_0_name __FMFV_0_kind __FMFV_0_size __FMFV_0_mtime __FMFV_0_mode \
@@ -727,7 +727,7 @@ fv.fm._read() {
         if [[ "${__fvm_ma[*]}" == *1* ]]; then __fvm_z=0; fi
     fi
     if [ "${__FV_FM_SORT[$1]-}" = size ] || [ "${__FV_FM_SORT[$1]-}" = mtime ]; then __fvm_z=0; fi
-    __FV_FM_LZ[$1]=0 __FV_FM_LZK[$1]='' __FV_FM_LZS[$1]=0
+    __FV_FM_LZ[$1]=0 __FV_FM_LZK[$1]='' __FV_FM_LZS[$1]=0 __FV_FM_LNG[$1]=0
     __FV_FM_INC[$1]=$__fvm_x __FV_FM_UP[$1]='' __FV_FM_D[$1]=$2 __FV_FM_FOLD[$1]='' __FV_FM_KK[$1]=''
     if (( ! __fvm_x )) && fv.fm._lazy "$1" "$__fvm_n" && { (( __fvm_z )) || fv.fm._quick "$1"; }; then __fvm_f=$__fvm_n
     elif (( ! __fvm_x )); then
@@ -745,6 +745,7 @@ fv.fm._read() {
         for (( ; __fvm_i > 0; __fvm_i-- )); do unset '__fvm_nm[-1]'; done
         tdirectory.entriesEnd "$__fvm_p" >/dev/null 2>&1 || :
         __fvm_n=${#__fvm_nm[@]}
+        if ! [ "${__FV_FM_LZ[$1]}" = 1 ]; then fv.fm._long "$1"; fi
         if [[ "${__fvm_kd[*]}" == *l* ]]; then   # (most folders hold no link: no walk)
             for (( __fvm_i = 0; __fvm_i < __fvm_n; __fvm_i++ )); do
                 if ! [ "${__fvm_kd[__fvm_i]}" = l ]; then continue; fi
@@ -823,7 +824,37 @@ fv.fm._rdshow() {
 #     marked (fv.fm._need): the sizes and the times at once from the folder
 #     itself (fv.fm._quick, LZS[N] 1; the modes are still read as above), else
 #     by stat, with the count shown and Esc to give up.
-# An entry that stat cannot read stays, without a size and a date.
+# An entry that stat cannot read stays, without a size and a date; a file whose
+# name is too long for the runtime (more than 255 bytes in UTF-8, cut to them in
+# the listing) gets them from the folder: fv.fm._long, short listings too.
+
+# fv.fm._long N — the sizes and times of panel N's files with a name of 255
+# bytes that stat gave none for, all at once, from tdirectory.entriesSizes; once
+# a listing (LNG[N] 1). RESULT kept
+fv.fm._long() {
+    if [ "${__FV_FM_LNG[$1]-}" = 1 ] || ! [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then return 0; fi
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local -n __fvm_nm=__FMFV_${1}_name __fvm_kd=__FMFV_${1}_kind __fvm_sz=__FMFV_${1}_size __fvm_tm=__FMFV_${1}_mtime \
+        __fvm_fs=__FMFV_${1}_fsz __fvm_fd=__FMFV_${1}_fdt __fvm_dr=__FMFV_${1}_dir
+    local __fvm_e __fvm_k RESULT fmlg_dir=$__fvm_dr
+    local -a __fvm_y=() fmlg_name=() fmlg_kind=() fmlg_size=() fmlg_mtime=() fmlg_mode=()
+    for __fvm_e in "${!__fvm_nm[@]}"; do
+        if (( ${#__fvm_nm[__fvm_e]} < 255 )); then continue; fi
+        if [ "${__fvm_kd[__fvm_e]-}" = f ] && [[ -z ${__fvm_sz[__fvm_e]-} ]]; then
+            # (a quick listing: the ones stat can read are asked by their row)
+            fv.fm._join "$__fvm_dr" "${__fvm_nm[__fvm_e]}"
+            if ! [[ -e $REPLY ]]; then __fvm_y+=("$__fvm_e") fmlg_name+=("${__fvm_nm[__fvm_e]}") fmlg_kind+=(f) fmlg_size+=('') fmlg_mtime+=(''); fi
+        fi
+    done
+    __FV_FM_LNG[$1]=1
+    if (( ! ${#__fvm_y[@]} )); then return 0; fi
+    tdirectory.entriesSizes fmlg >/dev/null 2>&1 || return 0
+    for __fvm_k in "${!__fvm_y[@]}"; do
+        __fvm_e=${__fvm_y[__fvm_k]}
+        __fvm_sz[__fvm_e]=${fmlg_size[__fvm_k]} __fvm_tm[__fvm_e]=${fmlg_mtime[__fvm_k]}
+        unset '__fvm_fs[__fvm_e]' '__fvm_fd[__fvm_e]'
+    done
+}
 
 # fv.fm._lazy N COUNT — panel N's listing (after entriesBegin) made a quick
 # one: rc 0, LZ[N] 1, every mode `?`. rc 1, nothing changed: too short (LAZ),
@@ -871,7 +902,7 @@ fv.fm._det() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
     local -n __fvm_nm=__FMFV_${1}_name __fvm_sz=__FMFV_${1}_size __fvm_tm=__FMFV_${1}_mtime __fvm_md=__FMFV_${1}_mode \
         __fvm_fs=__FMFV_${1}_fsz __fvm_fd=__FMFV_${1}_fdt __fvm_dr=__FMFV_${1}_dir
-    local __fvm_e __fvm_k RESULT fmlz_dir=$__fvm_dr
+    local __fvm_e __fvm_k __fvm_l=0 RESULT fmlz_dir=$__fvm_dr
     local -a __fvm_x=() fmlz_name=() fmlz_kind=() fmlz_size=() fmlz_mtime=() fmlz_mode=()
     for __fvm_e in "${@:2}"; do
         if [ "${__fvm_md[__fvm_e]-}" = '?' ]; then __fvm_x+=("$__fvm_e") fmlz_name+=("${__fvm_nm[__fvm_e]}"); fi
@@ -884,7 +915,9 @@ fv.fm._det() {
         if [[ -n ${__fvm_sz[__fvm_e]-} ]]; then continue; fi
         __fvm_sz[__fvm_e]=${fmlz_size[__fvm_k]-} __fvm_tm[__fvm_e]=${fmlz_mtime[__fvm_k]-}
         unset '__fvm_fs[__fvm_e]' '__fvm_fd[__fvm_e]'
+        if [[ -z ${__fvm_sz[__fvm_e]} ]] && (( ${#fmlz_name[__fvm_k]} >= 255 )); then __fvm_l=1; fi
     done
+    if (( __fvm_l )); then fv.fm._long "$1"; fi
 }
 
 # fv.fm._need N — all sizes and times of panel N there: read now if the listing
@@ -909,7 +942,8 @@ fv.fm._need() {
     if fv.fm._slices "$1" fmlz "${#fmlz_name[@]}"; then
         __fvm_sz=("${fmlz_size[@]}") __fvm_tm=("${fmlz_mtime[@]}") __fvm_md=("${fmlz_mode[@]}")
         if [[ -n ${__FV_FM_UP[$1]-} ]]; then __fvm_sz+=('') __fvm_tm+=('') __fvm_md+=(''); fi
-        __fvm_fs=() __fvm_fd=() __FV_FM_LZ[$1]=0
+        __fvm_fs=() __fvm_fd=() __FV_FM_LZ[$1]=0 __FV_FM_LNG[$1]=0
+        fv.fm._long "$1"
     else __fvm_rc=1; fi
     if [[ -n $__fvm_v && -n ${__FV_VW_LIVE[$__fvm_v]-} ]]; then
         [[ ${LC_ALL[@]@a} == *r* ]] || LC_ALL=$__fvm_lc
@@ -2318,13 +2352,30 @@ fv.fm._msg() {
 }
 
 # fv.fm._cannot DIR — a message box: Cannot read folder DIR: why (does not
-# exist, is not a folder, permission denied, cannot be listed)
+# exist, is not a folder, permission denied, cannot be listed, a name that the
+# Windows runtimes cut)
 fv.fm._cannot() {
     local __fvm_w='permission denied'
-    if ! [[ -e $1 ]]; then __fvm_w='does not exist'
+    if fv.fm._tooLong "$1"; then __fvm_w=$__FV_FM_LONGNM
+    elif ! [[ -e $1 ]]; then __fvm_w='does not exist'
     elif ! [[ -d $1 ]]; then __fvm_w='is not a folder'
     elif [[ -r $1 && -x $1 ]]; then __fvm_w='cannot be listed'; fi
     fv.fm._msg 'Cannot read folder %s: %s' "$1" "$__fvm_w"
+}
+
+# fv.fm._tooLong PATH — rc 0: PATH is an entry its folder lists, but its name is
+# one the Windows runtimes have cut to 255 bytes, so nothing can be opened by
+# it. No fork
+__FV_FM_LONGNM='its name is too long'
+fv.fm._tooLong() {
+    [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]] || return 1
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local __fvm_c=${1##*/} __fvm_g __fvm_f='' __fvm_r=1
+    if (( ${#__fvm_c} != 255 )) || [[ -e $1 || -L $1 ]]; then return 1; fi
+    if shopt -q failglob; then __fvm_f=1; shopt -u failglob; fi
+    for __fvm_g in "${1%?}"*; do if [ "$__fvm_g" = "$1" ]; then __fvm_r=0; break; fi; done
+    if [[ -n $__fvm_f ]]; then shopt -s failglob; fi
+    return "$__fvm_r"
 }
 
 # fv.fm._go N DIR [NAME] — panel N on DIR (fv.fm._abs's form), the focus on
@@ -2424,7 +2475,7 @@ fv.fm._swap() {
         if ! [ "${!__fvm_a-}" = "${!__fvm_b-}" ]; then __fvm_c=1; fi
     done
     for __fvm_s in name kind size mtime mode ld ord dn mk fsz fdt fnm dsz marks; do fv.fm._xchg "__FMFV_0_$__fvm_s" "__FMFV_1_$__fvm_s"; done
-    for __fvm_s in SORT REV DF HID INC UP D FOC TOP MODE FOLD MCN MSZ OLD LZ LZK LZS; do
+    for __fvm_s in SORT REV DF HID INC UP D FOC TOP MODE FOLD MCN MSZ OLD LZ LZK LZS LNG; do
         __fvm_a="__FV_FM_$__fvm_s[0]" __fvm_b="__FV_FM_$__fvm_s[1]" __fvm_t=${!__fvm_a-}
         printf -v "$__fvm_a" '%s' "${!__fvm_b-}"
         printf -v "$__fvm_b" '%s' "$__fvm_t"
@@ -6493,7 +6544,7 @@ fv.fm._delChk() {
             fi
         fi
         if [[ -z $__fvm_w ]]; then __fvm_o+=("$__fvm_k"); continue; fi
-        fv.fm._delWhy "$__fvm_w"
+        fv.fm._delWhy "$__fvm_w" "$__fvm_p"
         fv.fm.errAdd "$__fvm_p" "$REPLY"
         __fvmd_rf[k$__fvm_p]=$REPLY
     done
@@ -6535,12 +6586,15 @@ fv.fm._mt() {
     return "$__fvm_r"
 }
 
-# fv.fm._delWhy WORD — REPLY = the error list's text for a refusal's word
+# fv.fm._delWhy WORD [PATH] — REPLY = the error list's text for a refusal's word
 # (fv.fm._delChk, fv.fm._cpChk; the path checks' words, stage 13), a move's
-# own way (fv.fm._cpTxt)
+# own way (fv.fm._cpTxt); with the item's PATH a `gone` that is there, but under
+# a name the Windows runtimes have cut, is told as that
 fv.fm._delWhy() {
     case $1 in
-        gone) REPLY='it is no longer there' ;;
+        gone)
+            REPLY='it is no longer there'
+            if [[ -n ${2-} ]] && fv.fm._tooLong "$2"; then REPLY=$__FV_FM_LONGNM; fi ;;
         moved) REPLY='refused: its folder is no longer the one it was asked in' ;;
         kind) REPLY='refused: it changed after the question' ;;
         slash) REPLY='refused: a path that ends in /' ;;
@@ -7144,7 +7198,7 @@ fv.fm._cpChk() {
             fi
         fi
         if [[ -z $__fvm_w ]]; then __fvm_o+=("$__fvm_k"); continue; fi
-        fv.fm._delWhy "$__fvm_w"
+        fv.fm._delWhy "$__fvm_w" "$__fvm_p"
         fv.fm.errAdd "$__fvm_p" "$REPLY"
         if [[ " gone exists twice names away file folder rosrc nohold " != *" $__fvm_w "* ]]; then __fvmc_rf[k$__fvm_p]=$REPLY; fi
     done
@@ -10355,7 +10409,7 @@ fv.fm.main() {
     local __fvm_s=0
     [[ ${GLOBSORT[@]@a} == *r* ]] || GLOBSORT=
     __FV_FM_SORT=(name name) __FV_FM_REV=(0 0) __FV_FM_DF=(1 1) __FV_FM_HID=(1 1) __FV_FM_INC=(0 0) __FV_FM_MODE=(full full)
-    __FV_FM_D=('' '') __FV_FM_OLD=('' '') __FV_FM_UPT='' __FV_FM_LZ=(0 0) __FV_FM_LZK=('' '') __FV_FM_LZS=(0 0) __FV_FM_LZP=0 __FV_FM_RDT=''
+    __FV_FM_D=('' '') __FV_FM_OLD=('' '') __FV_FM_UPT='' __FV_FM_LZ=(0 0) __FV_FM_LZK=('' '') __FV_FM_LZS=(0 0) __FV_FM_LNG=(0 0) __FV_FM_LZP=0 __FV_FM_RDT=''
     fv.fm._toolPath
     if [[ $REPLY != "${PATH-}" && ${PATH@a} != *r* ]]; then
         __FV_FM_UPT=$PATH

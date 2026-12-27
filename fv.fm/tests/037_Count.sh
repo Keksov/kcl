@@ -224,20 +224,14 @@ go down ctrl:l enter space f12
 box 1; a=$REPLY; z 1
 yes "Ctrl+L on the folder: all of them in the box; Space: its size" "$([[ $FM_RC == 0 && $a == *"|Files:   $n|Folders: $d|Size:    $b bytes|"* && $a != *'not counted'* && ${FM_ROW[3]:1:22} == "/long        │     $b│" ]]; echo $?)" "rc $FM_RC [$a] [${FM_ROW[3]:1:22}]"
 if (( n == 7 )); then
-    DIRS=("$S/long" "$S/long") a='' v='|Files:   2|Folders: 2|Size:    24 bytes|'
-    if (( __TPATH_IS_WINDOWS )); then
-        # (a panel there has rows for such files only, and only in a quick listing,
-        # 64 entries and up, without a folder of such a name: after `..` and e the
-        # two that look the same)
-        ( cd "$S/long" && ln_cmd rd /s /q "D$LN_90" )
-        for (( i = 0; i < 70; i++ )); do : > "$S/long/p$i"; done
-        go down down space down space ctrl:l enter f12
-        v='|Files:   2|Folders: 0|Size:    12 bytes|'
-    else
-        go down ctrl:l enter f12
-    fi
+    # (rows: .., D..., e, the two a..., short, the one of 255 bytes)
+    DIRS=("$S/long" "$S/long")
+    go down ctrl:l enter f12
     box 1; a=$REPLY
-    yes "Ctrl+L on rows whose own names are that long: they, and what a folder holds" "$([[ $FM_RC == 0 && $a == *"$v"* && $a != *'not counted'* ]]; echo $?)" "rc $FM_RC [$a]"
+    yes "Ctrl+L on a folder whose own name is that long: what it holds" "$([[ $FM_RC == 0 && $a == *'|Files:   2|Folders: 2|Size:    24 bytes|'* && $a != *'not counted'* ]]; echo $?)" "rc $FM_RC [$a]"
+    go down down down space down space ctrl:l enter f12
+    box 1; a=$REPLY
+    yes "Ctrl+L on two marked files with such names (the same first 255 bytes): both" "$([[ $FM_RC == 0 && $a == *'|Files:   2|Folders: 0|Size:    12 bytes|'* && $a != *'not counted'* ]]; echo $?)" "rc $FM_RC [$a]"
 fi
 S=$S0 SNAP='' DIRS=("${d0[@]}")
 ln_remove "$TMP/ln/long"

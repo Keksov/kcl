@@ -159,6 +159,11 @@ done
   many are gone (with a newline in one of the slice's names: ~2·log2(n) calls).
 * An entry that is there but got no answer (its call was ended or could not
   run) **stays**, with its kind and empty details.
+* **Windows, long names:** Windows allows 255 characters in a name, Cygwin, MSYS2 and Git-bash 255
+  bytes of UTF-8 (127 Cyrillic letters). An entry with a longer name is listed under the first 255
+  bytes, with its kind (from `ls`, which opens nothing) and empty details, a folder too. Nothing can
+  be opened by that name, and two entries may have the same one. `entriesSizes` tells the size and
+  the time of such files.
 * On Windows (Git-bash, MSYS2, Cygwin) the names go to `find -files0-from -`
   (GNU find 4.9 or later), not on a command line: Microsoft Defender took a
   `stat` with some hundred names of `C:/Windows/System32` for an attack, ended it
@@ -361,7 +366,8 @@ readonly `LC_ALL`. `039_EntriesChunks.sh` holds the slice API: slices of
 every size, out-of-range and malformed `FROM` / `COUNT`, vanished entries and
 directories, re-`entriesBegin`, stat calls counted, and 100 000 names in
 slices of 2 000 (Linux rows only). `042_EntriesKinds.sh` holds `entriesKinds`, `entriesSizes`,
-the cost of vanished entries and the entries that stay without an answer. `040_StatAll.sh` holds the whole-answer
+the cost of vanished entries, the entries that stay without an answer and names of more than 255
+bytes. `040_StatAll.sh` holds the whole-answer
 path equal to the loop: listed odd answers and 3 000 damaged ones under both
 stat formats, arrays with holes, ranges in any order, with and without it.
 `041_Statistics.sh` holds `getStatistics` and its three parts: the sums of a

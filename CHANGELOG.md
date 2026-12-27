@@ -8,6 +8,15 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### Names of more than 255 bytes are in the panel (2026-12-27)
+
+* **kfm** on Windows: a folder with a name of more than 255 bytes in UTF-8 (127 Cyrillic
+  letters) was not in the panel, nor were files with such names beside it or in a folder of
+  fewer than 64 entries. They all are now, files with size and date. Cygwin's tools cannot open
+  them: Enter, F5, F6 and F8 say `its name is too long` and change nothing.
+* **tdirectory** `getEntriesInfo`, `entriesStat` and `entriesKinds` list such entries with their
+  kind (before: left out, or rc 1), `entriesSizes` tells the size and the time of such files.
+
 ### No file falls out of the statistics (2026-12-27)
 
 * **tdirectory** `getStatistics`, and with it **kfm**'s Ctrl+L and Space: on Windows files
