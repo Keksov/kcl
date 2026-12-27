@@ -136,7 +136,7 @@ getd "$TMP/d.1"
 GB=$FM_GRID
 kt_test_start "(the control for the WordStar keys: five Downs in brief mode: focus row 5, nothing marked)"
 if [[ $FM_RC == 0 && ${DUMP[2]-} == 5 && ${DUMP[6]-?} == '' ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [${DUMP[2]-}] [${DUMP[6]-?}]"; fi
-for L in s d e x a f g v; do
+for L in s e x a f g v; do
     HK[kbF11]='fv.fm._set 0 mode brief; HK[kbF11]=""'
     go f11 down down down down down "ctrl:$L" f12
     getd "$TMP/d.1"

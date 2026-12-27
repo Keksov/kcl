@@ -1,6 +1,6 @@
 # Bookmarks in kfm (Ctrl+D), and `TBookmarks`, the class under them
 
-Status: **revision 3, 2026-12-27, after critic's round 1 (§10); answered by the owner (§8); stages B0, B1, B2a, B2b and B3 done 2026-12-27 (critics: §11, §12, §13); next: B4.**
+Status: **revision 3, 2026-12-27, after critic's round 1 (§10); answered by the owner (§8); all stages, B0 to B5, done 2026-12-28 (critics: §11 to §14). Left: the owner's live check, [../live/LIVE_FM.md](../live/LIVE_FM.md) Part 8.**
 The owner's request (2026-12-27): bookmarks as in Total Commander by Ctrl+D, made as a service class that plugins can use later: a plugin
 saves its own set and shows a menu with it. A place is written as in [../plugins/PLAN.md §4](../plugins/PLAN.md) (the owner, the same day:
 the same in the bookmarks and in the history by Alt+Down).
@@ -215,8 +215,8 @@ As [../PLAN.md §11](../PLAN.md): one concern each, own tests, CI, a critic afte
 | **B2a** | `Execute`: levels, pages, letters, closing (§5); an own cut by cells (kfm's is in fv.fm). **Done 2026-12-27**, green on CI | 220 | yes |
 | **B2b** | the box for one bookmark, `Add`, the messages and questions of §6. **Done 2026-12-27**, critic: §13 | 180 | — |
 | **B3** | the box of the list (§7). **Done 2026-12-27**, critic: §13 | 250 | — |
-| **B5** | a small second client in `fv.bookmarks/examples`, values that are not places: the test that the class does not depend on kfm | 60 | — |
-| **B4** | **after stage 25b.** kfm: `_place` and `_goPlace` for folders, Ctrl+D, the menu item (F7: the four `Insert ...` items into a submenu on low screens), `fv.fm.bookmarkFile`, F1, README, `--help`, termcheck and live items. The unit is loaded at the first Ctrl+D, its stderr off the screen, a failure is a message. A double click on a bookmark: its second press comes to the panel as a double one, which is Enter there (and runs a program); B4 drops it | 120 | — |
+| **B5** | a small second client in `fv.bookmarks/examples`, values that are not places: the test that the class does not depend on kfm (`examples/queries.sh`). **Done 2026-12-28** | 60 | — |
+| **B4** | **after stage 25b.** kfm: `_place` and `_goPlace` for folders, Ctrl+D, the menu item (F7: the four `Insert ...` items into a submenu on low screens), `fv.fm.bookmarkFile`, F1, README, `--help`, termcheck and live items. The unit is loaded at the first Ctrl+D, its stderr off the screen, a failure is a message. A double click on a bookmark: its second press comes to the panel as a double one, which is Enter there (and runs a program); B4 drops it. **Done 2026-12-28**, critic: §14 | 120 | — |
 
 Order: B0 → B1 → B2a → B2b → B3 → B5; B4 after 25b (BM-D4). Only B4 touches fv.fm: `_pAct`, `_mlist`, `_mcmd` and `_klist`, which stage 25b and the archives' K stages change
 too. The history (H1–H3) needs the same encoder, a file written beside and renamed, and the submenu of F7: whichever is built second takes them from the first.
@@ -285,3 +285,18 @@ Verdict: fix first. 196 random walks against a tree model and 40 runs of random 
 * Left as it is: a double click below the last row edits the last record (so does fv's list); the letter of a bookmark without a value counts as used, for the box shows that bookmark;
   a move to a level that has the letter says nothing.
 * Not checked: a real terminal, mouse and keyboard; real root; kfm as the caller (B4).
+
+## 14. Critic's round on B4, Ctrl+D in kfm (2026-12-27, Git-bash, headless)
+
+Verdict: fix first. No S2.
+
+* S1, closed: with a folder that loads longer than 0.44 s the clicks wait and are read late, so fv.drivers takes the second for a single one and the third for a
+  double one, and that ran the program under the pointer (reproduced with 8000 files).
+* S3, closed: the message "The bookmarks cannot be opened" had no guard; a bookmark to the panel's own folder that is gone said nothing; `_goPlace`'s rc 1 had no test;
+  the names of the file in F1 and `--help`; README on `_place`, `_goPlace` and `bookmarkFile`.
+* **The owner's decision (2026-12-27): the second press of a double click is closed for all of kfm's windows**, not for the bookmarks only. A double click on the Ok of F2's
+  message or on `Swap panels` in the menu did the same before B4. The rule is `fv.fm._press`: a second or third press counts only in the window that got the first one. The time that kfm
+  was busy does not count, but such a press is only dropped, never made a double one: that could run a program by two slow clicks.
+* Found on the way, closed: a press read while a short count runs (`_jquiet`) went round the rule to the next box.
+* Found by the stage in the class, closed: with an application's name that begins with `__fv` the box of the list was empty, and Del deleted a record nobody saw.
+* Not checked: a real terminal, mouse and keyboard (LIVE_FM Part 8); real root.

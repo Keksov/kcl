@@ -51,7 +51,7 @@ shot f1 "$END"; b=$REPLY
 shot f1 "$END" "$HOMEK"; c=$REPLY
 kt_test_start "F1: the dialog 'Keys' with the headings and Tab's row; End shows the facts at the end; Home the start again"
 if [[ $a == *' Keys '*'Panels'*'Tab                     the other panel'* && $a != *'Good to know'* \
-    && $b == *'Good to know'*'hard-linked'*'Delete is permanent.'*'names, kinds and sizes'*'the menu Options'*'$PAGER or less'*'~/.config/kfm/settings'* && $b != *'the other panel'$' '* && $c == "$a" ]]; then kt_test_pass ok
+    && $b == *'Good to know'*'hard-linked'*'Delete is permanent.'*'names, kinds and sizes'*'the menu Options'*'$PAGER or less'*'~/.config/kfm/settings'*'and .bookmarks after it.'* && $b != *'the other panel'$' '* && $c == "$a" ]]; then kt_test_pass ok
 else kt_test_fail "a=[${a:0:600}] b=[${b:0:900}] same $([[ $c == "$a" ]]; echo $?)"; fi
 shot f1 "$PGDN" "$PGDN"; b=$REPLY
 shot f1 wheeld:20:8; c=$REPLY
@@ -130,7 +130,7 @@ declare -A BY=([Tab]=$'\t' [Up]=${CSX}A [Down]=${CSX}B [Right]=${CSX}C [Left]=${
     [F7]=${CSX}18~ [F8]=${CSX}19~ [F9]=${CSX}20~ [letters]=q [Space]=' ' [Ctrl+Left]="${CSX}1;5D" [Ctrl+Right]="${CSX}1;5C"
     [Del]=${CSX}3~ [Ctrl+Y]=$'\x19' [Ctrl+C]=$'\x03' [Shift+Ins]="${CSX}2;2~" ['Ctrl+X p']=$'\x18p' 
     ['Ctrl+X t']=$'\x18t' ['Ctrl+X Ctrl+P']=$'\x18\x10' ['Ctrl+X Ctrl+T']=$'\x18\x14' [Alt+P]=${ESCB}p [Alt+N]=${ESCB}n
-    [Alt+H]=${ESCB}h [Ctrl+O]=$'\x0f')
+    [Alt+H]=${ESCB}h [Ctrl+O]=$'\x0f' [Ctrl+D]=$'\x04')
 # (a CR in a compound assignment is lost on the Windows runtimes: one element at a time)
 BY[Enter]=$'\x0d' BY[Alt+Enter]=$ESCB$'\x0d'
 PRE=() SEQ=() NM=() quits=() unknown=''
@@ -153,7 +153,7 @@ for t in "${TOK[@]}"; do
     NM+=("$s $k")
 done
 
-STUBS=(_open _copy _mkdir _delete _sel _space _stats _swap _hlist _names _set _reread _drive _hist _run _menu _mcmd _up _enter)
+STUBS=(_open _copy _mkdir _delete _sel _space _stats _swap _hlist _names _set _reread _drive _hist _run _menu _mcmd _up _enter _books)
 NM_=${#NM[@]}
 HK[kbF11]='local __fvm_an; set +u; eval "${PRE[PN]}"; PN=$(( PN + 1 ))'
 HK[kbF12]='rec'

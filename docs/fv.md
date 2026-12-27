@@ -188,7 +188,7 @@ fv.views.execView "$FV_DESKTOP" dlg
 dlg.delete                                              # with its controls
 ```
 
-The two demos are worth reading as code, and both also run without a terminal. The larger example of
+These demos are worth reading as code, and all of them also run without a terminal. The larger example of
 an application is the file manager [`kfm`](../fv.fm/README.md) (`fv.fm/fv.fm.sh`).
 
 * [fv.app/examples/demo.sh](../fv.app/examples/demo.sh): two windows, the status line, and
@@ -196,6 +196,8 @@ an application is the file manager [`kfm`](../fv.fm/README.md) (`fv.fm/fv.fm.sh`
 * [fv.dialogs/examples/widgets.sh](../fv.dialogs/examples/widgets.sh): a menu bar with
   submenus and hints, two file panels with real lists, a dialog with every kind of control,
   input history, message and input boxes.
+* [fv.bookmarks/examples/queries.sh](../fv.bookmarks/examples/queries.sh): a short program with a list of
+  SQL queries in a menu.
 
 ## The units
 
@@ -228,7 +230,7 @@ everything it needs, so a script names only the top units it calls.
 | [fv.msgbox](../fv.msgbox/README.md) | `messageBox`, `inputBox` and their `…Rect` forms | `MsgBox` |
 | [fv.dlg](../fv.dlg/README.md) | whiptail- and dialog-compatible dialogs: `fv.dlg.run`, sessions, the command `bin/fvdlg` | — |
 | [fv.serve](../fv.serve/README.md) | the dialog server `bin/fvserve` and its line protocol | — |
-| [fv.fm](../fv.fm/README.md) | the two-panel file manager `bin/kfm` (Midnight Commander's layout and keys): navigation, marks, quick search, a command line, view and edit, copy, move, delete, a menu, kept settings | — |
+| [fv.fm](../fv.fm/README.md) | the two-panel file manager `bin/kfm` (Midnight Commander's layout and keys): navigation, marks, quick search, a command line, view and edit, copy, move, delete, a menu, bookmarks, kept settings | — |
 
 ## From Free Vision to bash
 

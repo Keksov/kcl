@@ -2,7 +2,7 @@
 
 `TBookmarks` keeps a list of bookmarks with submenus and separators, and the file
 it lives in, shows it as a menu in an `fv.*` program, and lets the user add to it and change it there.
-It is made for the file manager [kfm](../fv.fm/README.md) (which does not use it yet) and for other
+It is made for the file manager [kfm](../fv.fm/README.md) (Ctrl+D there) and for other
 programs that want a list of places, servers or queries: a bookmark's **value** is
 any text, and the class never looks into it, runs it or expands it.
 
@@ -34,6 +34,8 @@ if marks.Execute "$FV_DESKTOP" 10 3 'me@host:/srv' 'host'; then
     connect "$RESULT"                                    # the value that was chosen
 fi
 ```
+
+A whole program: [`examples/queries.sh`](examples/queries.sh), a list of SQL queries (`bash kcl/fv.bookmarks/examples/queries.sh [FILE]`).
 
 ## The records
 
@@ -259,7 +261,7 @@ behind it is replaced. A missing folder is made with mode 700 and a new file wit
 
 ## Contract (kcl README §1)
 
-Locals `__fvb_*` and `__bkc_*`, globals `__FV_BK_*`; `set -eu` clean; the caller's IFS, `nocasematch`,
+Locals `__fvb_*` and `__bkc_*`, globals `__FV_BK_*`, and `fvbk_*` while a list is on the screen; `set -eu` clean; the caller's IFS, `nocasematch`,
 `failglob`, `noglob`, `noclobber` and locale neither change the result nor are changed. Bytes are
 compared in the C locale; under a readonly `LC_ALL` in that one, with the same result. Forks:
 only in `Save` and `Add`, when something is written. An instance `B` keeps its records in the
@@ -299,6 +301,7 @@ The box of the list: 0.13 s until it is there, a move 0.045 s, a delete 0.05 s, 
 | 013_ListWays | Cancel after each kind of change gives the same bytes; every way out, the program's code meanwhile, a list over a list; sizes and resizes |
 | 014_ListSave | OK and the file: nothing before it, `Move` through two levels and back, another session or a file that is gone with every answer, a list that has not been shown, writes that fail; files that an editor has made (unknown lines, nine levels, 600 records) |
 | 015_ListCaller | the box of the list under 16 states of the caller's shell and locale; no fork before OK |
+| 016_Example | `examples/queries.sh`: values that are no places, of several lines, chosen, added, kept and read again; a file that is something else |
 
 `fvb_testlib.sh`, `fvb_menulib.sh` and `fvb_statelib.sh` are shared by them.
 

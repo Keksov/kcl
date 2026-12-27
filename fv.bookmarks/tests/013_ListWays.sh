@@ -116,6 +116,19 @@ file "${LL[@]}"; m.Load; st; a=$ST; D=$FV_DESKTOP
 fva_events 'key kbF4' "$dn" "$q" 'run gone' "$q"
 m.Execute "$D" 1 1 /v t 2>/dev/null; REPLY="$?$RESULT$(names)"; __FV_VW_EOF=0; out; ck "the owner goes away with the program" 1
 
+# (an application whose name is a reserved one, as kfm's: its views' names begin with __fv)
+fv.views._newReserved '' rsv TApplication; rsv=$RESULT
+fv.app._firstPaint "$rsv"; __FV_AP_SHOWN=1
+file "${LL[@]}"; CAP=()
+fva_events 'key kbF4' 'run cap' 'key kbDown' 'key kbDown' 'run po' 'key kbDel' "$ok"; PO=''
+m.Execute "$FV_DESKTOP" 0 0 /new New; dlg 0; nb; rows; REPLY="${REPLY#*|} $PO $RL"; __FV_VW_EOF=0
+ck "an application with a reserved name: the list shows its rows, Del takes the highlighted one" 'Edit the list|A;S >;B;C;Edit   New   Delete;Up   Down   OK   Cancel; B; A,,/a S{ } C,,/c'
+CAP=()
+fva_events 'key kbIns' 'key kbAltS s' 'run cap' 'key kbDown' "$q" "$q"
+m.Execute "$FV_DESKTOP" 0 0 /new New; dlg 0; nb; rows; REPLY="${REPLY#*|} $RL"; __FV_VW_EOF=0
+ck "... the list of the submenus too" 'Submenu|(top level);S;OK   Cancel; A,,/a S{ New,n,/new } C,,/c'
+"$rsv.delete"
+
 kt_test_section "013: sizes"
 fvbm_app
 l=(); for (( i = 0; i < 40; i++ )); do l+=("item=Item $i" "value=/$i"); done; file "${l[@]}"

@@ -1406,9 +1406,9 @@ fv.bookmarks._pick() {
         if [[ ${__fvb_mk[__fvb_i]} == sub ]]; then __fvb_ix+=("$__fvb_i"); fi
     done
     fv.bookmarks._bxOpen 'Submenu' 50 "$(( ${#__fvb_ix[@]} > 16 ? 20 : ${#__fvb_ix[@]} + 4 ))" || return 1
-    # (named after the view, no local: the program may open another such list over this one)
-    declare -ga "${__fvb_d}__fvlist_bkr"
-    local -n __fvb_rr=${__fvb_d}__fvlist_bkr
+    # (named after the view, as those of the list below; no local: the program may open another such list over this one)
+    declare -ga "fvbk_${__fvb_d}__fvlist_bkr"
+    local -n __fvb_rr=fvbk_${__fvb_d}__fvlist_bkr
     __fvb_rr=('(top level)')
     for __fvb_i in "${!__fvb_mk[@]}"; do
         case ${__fvb_mk[__fvb_i]} in
@@ -1424,7 +1424,7 @@ fv.bookmarks._pick() {
     fv.bookmarks._bxPut "$(( FV_GF_GROWHIX + FV_GF_GROWHIY ))" list TListBox 2 1 "$(( __fvb_bw - 3 ))" "$(( __fvb_i - 3 ))" 1 "$__fvb_b"; __fvb_l=$RESULT
     fv.bookmarks._bxPut "$FV_GF_GROWALL" ok TButton "$(( __fvb_bw - 23 ))" "$(( __fvb_i - 3 ))" "$(( __fvb_bw - 13 ))" "$(( __fvb_i - 1 ))" 'O~K~' cmOK "$FV_BF_DEFAULT"
     fv.bookmarks._bxPut "$FV_GF_GROWALL" cancel TButton "$(( __fvb_bw - 12 ))" "$(( __fvb_i - 3 ))" "$(( __fvb_bw - 2 ))" "$(( __fvb_i - 1 ))" Cancel cmCancel "$FV_BF_NORMAL"
-    fv.dialogs.newList "$__fvb_l" "${__fvb_l}_bkr" || :
+    fv.dialogs.newList "$__fvb_l" "fvbk_${__fvb_l}_bkr" || :
     fv.views._lvFocusNum "$__fvb_l" "$__fvb_h" || :
     fv.views.selectNext "$__fvb_d" 0 || :
     fv.bookmarks._bxShow
@@ -1434,7 +1434,7 @@ fv.bookmarks._pick() {
         __fvb_xs=${__fvb_ix[${!__fvb_i}]} __fvb_r=0
     fi
     fv.bookmarks._bxShut
-    unset -v "${__fvb_l}_bkr"
+    unset -v "fvbk_${__fvb_l}_bkr"
     return "$__fvb_r"
 }
 
@@ -1448,7 +1448,8 @@ fv.bookmarks._pick() {
 #   __fvb_on              on: the last thing done was a step up or down (_bxRun)
 #   __fvb_sk st sl sv sb sa  the six arrays of the records, __fvb_sf the fields, as they were
 # The rows are arrays of the list view V, not locals: the program may open another menu, and its
-# list, over this one. V_bkx INDEX, V_bkd depth, V_bkp INDEX of the submenu around it; V_bkn the instance
+# list, over this one: fvbk_V_bkx INDEX, _bkd depth, _bkp INDEX of the submenu around it; _bkn the instance.
+# (V alone may begin with __fv, and no list box takes an array with such a name)
 
 # _boxEdit — `Edit the list...`. The box works on memory by the members; OK is Save.
 # All other ends put the records, `dirty` and what is known of the file back
@@ -1478,10 +1479,10 @@ fv.bookmarks._boxEdit() {
     fv.bookmarks._bxPut "$__fvb_x" down TButton 9 "$__fvb_y" 17 "$(( __fvb_y + 2 ))" 'Do~w~n' cmBkDown "$FV_BF_NORMAL"
     fv.bookmarks._bxPut "$FV_GF_GROWALL" ok TButton "$(( __fvb_bw - 21 ))" "$__fvb_y" "$(( __fvb_bw - 13 ))" "$(( __fvb_y + 2 ))" 'O~K~' cmOK "$FV_BF_NORMAL"
     fv.bookmarks._bxPut "$FV_GF_GROWALL" cancel TButton "$(( __fvb_bw - 12 ))" "$__fvb_y" "$(( __fvb_bw - 2 ))" "$(( __fvb_y + 2 ))" Cancel cmCancel "$FV_BF_NORMAL"
-    declare -g "${__fvb_ll}_bkn=$__inst__"
-    declare -ga "${__fvb_ll}_bkx" "${__fvb_ll}_bkd" "${__fvb_ll}_bkp"
+    declare -g "fvbk_${__fvb_ll}_bkn=$__inst__"
+    declare -ga "fvbk_${__fvb_ll}_bkx" "fvbk_${__fvb_ll}_bkd" "fvbk_${__fvb_ll}_bkp"
     fv.bookmarks._rows
-    fv.dialogs.newList "$__fvb_ll" "${__fvb_ll}_bkx" fv.bookmarks._row || :
+    fv.dialogs.newList "$__fvb_ll" "fvbk_${__fvb_ll}_bkx" fv.bookmarks._row || :
     fv.views.selectNext "$__fvb_d" 0 || :
     __fvb_lb=$__fvb_d
     fv.bookmarks._bxShow
@@ -1501,7 +1502,7 @@ fv.bookmarks._boxEdit() {
     done
     __fvb_lb=''
     fv.bookmarks._bxShut
-    unset -v "${__fvb_ll}_bkn" "${__fvb_ll}_bkx" "${__fvb_ll}_bkd" "${__fvb_ll}_bkp"
+    unset -v "fvbk_${__fvb_ll}_bkn" "fvbk_${__fvb_ll}_bkx" "fvbk_${__fvb_ll}_bkd" "fvbk_${__fvb_ll}_bkp"
     fv.bookmarks._alive || return 0
     if [[ -n $__fvb_ch ]] && { [[ -z $__fvb_ok ]] || ! fv.bookmarks._changed; }; then fv.bookmarks._do _back; fi
     if [[ -z $__fvb_ok ]]; then return 0; fi
@@ -1534,7 +1535,7 @@ fv.bookmarks._asKept() {
 }
 # _rows — the rows for the records of _snap; __fvb_h = the row of record __fvb_i
 fv.bookmarks._rows() {
-    local -n __fvb_rx=${__fvb_ll}_bkx __fvb_rd=${__fvb_ll}_bkd __fvb_rp=${__fvb_ll}_bkp
+    local -n __fvb_rx=fvbk_${__fvb_ll}_bkx __fvb_rd=fvbk_${__fvb_ll}_bkd __fvb_rp=fvbk_${__fvb_ll}_bkp
     local __fvb_j __fvb_n=0 __fvb_q=0
     local -a __fvb_z=('')
     __fvb_rx=() __fvb_rd=() __fvb_rp=()
@@ -1548,8 +1549,8 @@ fv.bookmarks._rows() {
 # _row ROW WIDTH — the list's formatter: RESULT = the text of a row (WIDTH: the list's and 1):
 # the letter's column, the title by its depth, for a submenu ` >`
 fv.bookmarks._row() {
-    local -n __fvb_rx=${FV_DRAW_VIEW}_bkx __fvb_rd=${FV_DRAW_VIEW}_bkd
-    local __fvb_t="${FV_DRAW_VIEW}_bkn" __fvb_j=${__fvb_rx[$1]-} __fvb_m=$(( $2 - 6 )) __fvb_n __fvb_l='' __fvb_e='' __fvb_w=0 REPLY
+    local -n __fvb_rx=fvbk_${FV_DRAW_VIEW}_bkx __fvb_rd=fvbk_${FV_DRAW_VIEW}_bkd
+    local __fvb_t="fvbk_${FV_DRAW_VIEW}_bkn" __fvb_j=${__fvb_rx[$1]-} __fvb_m=$(( $2 - 6 )) __fvb_n __fvb_l='' __fvb_e='' __fvb_w=0 REPLY
     local -n __fvb_rk=${!__fvb_t}_bk_k __fvb_rt=${!__fvb_t}_bk_t __fvb_rl=${!__fvb_t}_bk_l __fvb_rv=${!__fvb_t}_bk_v
     RESULT=''
     if [[ -z $__fvb_j ]]; then return 0; fi
@@ -1571,7 +1572,7 @@ fv.bookmarks._row() {
 }
 # _act WHAT — a button or key of the box: Chg New Del Up Down, for the highlighted record
 fv.bookmarks._act() {
-    local -n __fvb_rx=${__fvb_ll}_bkx __fvb_rp=${__fvb_ll}_bkp
+    local -n __fvb_rx=fvbk_${__fvb_ll}_bkx __fvb_rp=fvbk_${__fvb_ll}_bkp
     local __fvb_xt='' __fvb_xl='' __fvb_xv='' __fvb_xs __fvb_lp='' __fvb_c __fvb_f=$1 __fvb_j
     __fvb_h="${__fvb_ll}_data[Focused]" __fvb_h=${!__fvb_h}
     __fvb_i=${__fvb_rx[__fvb_h]-} __fvb_xs=${__fvb_rp[__fvb_h]-} __fvb_c=${__fvb_mk[__fvb_i]-}

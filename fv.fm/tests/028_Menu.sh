@@ -165,6 +165,7 @@ CSX=$'\e[' TAB_=(
     "cq|$(printf '\x13')|_qs search"
     "cm|$(printf '\x0f')|screen "
     "ch|$(printf '\eh')|_hlist "
+    "cb|$(printf '\x04')|_books 0"
     "cn|$(printf '\x18p')|_names 0 p"
     "ck|$(printf '\x18t')|_names 0 t"
     "co|$(printf '\x18\x10')|_names 1 p"
@@ -177,7 +178,7 @@ CSX=$'\e[' TAB_=(
     "rg|-|_reread 1"
 )
 if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then TAB_+=("lv|${CSX}1;3P|_drive 0" "rv|-|_drive 1"); fi
-STUBS=(_open _copy _mkdir _delete _sel _stats _swap _hlist _names _keys _about _set _reread _drive _qs _sbox)
+STUBS=(_open _copy _mkdir _delete _sel _stats _swap _hlist _names _keys _about _set _reread _drive _qs _sbox _books)
 for f in "${STUBS[@]}"; do eval "t028_o_$(declare -f "fv.fm.$f")"; eval "fv.fm.$f() { printf '%s %s\n' $f \"\$*\" >> \"\$TMP/log\"; }"; done
 eval "t028_o_$(declare -f fv.app.showMainScreen)"
 fv.app.showMainScreen() { printf 'screen %s\n' "$*" >> "$TMP/log"; }
@@ -276,7 +277,8 @@ MSNAP='' BSNAP=''
 kt_test_section "028: Ctrl+C closes every box (FM-D14), as Esc does"
 # (KEYS…|NAME: the box is up (INBOX ran), Ctrl+C, F10: rc 0 = the box was gone, the panels as before, nothing made)
 boxes=("f7|F7" "f8|F8" "f5|F5" "f6|F6" $'raw:\e[17;2~|Shift+F6' $'raw:\e[1;2S|Shift+F4' "raw:+|+" "raw:-|-" "f2|F2's message"
-    "f7 raw:abc|F7 with a name typed" "f9 raw:h down enter|Help, About")
+    "f7 raw:abc|F7 with a name typed" "f9 raw:h down enter|Help, About"
+    "ctrl:d|the bookmarks" "ctrl:d f4|the bookmarks' list" "ctrl:d ins|a new bookmark")
 if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then boxes+=("altf1|the drive list"); fi
 export EDITOR=true
 go down down
@@ -293,7 +295,7 @@ for b in "${boxes[@]}"; do
 done
 INBOX=''
 unset EDITOR
-kt_test_start "F5-F8, Shift+F4, Shift+F6, + and -, the messages (and the drive list): Ctrl+C closes the box, kfm goes on, nothing done (${#boxes[@]} boxes)"
+kt_test_start "F5-F8, Shift+F4, Shift+F6, + and -, the messages, the bookmarks (and the drive list): Ctrl+C closes the box, kfm goes on, nothing done (${#boxes[@]} boxes)"
 if [[ -z $bad ]]; then kt_test_pass ok; else kt_test_fail "$bad"; fi
 
 kt_test_section "028: the list"

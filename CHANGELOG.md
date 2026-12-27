@@ -8,6 +8,17 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### kfm: bookmarks by Ctrl+D (2026-12-27)
+
+* **kfm**: Ctrl+D (or F9, Command, Bookmarks) opens a menu of folders over the active panel; a letter, Enter
+  or a click goes there. `Add this place...` (Ins) and `Edit the list...` (F4) are in the menu. Before, Ctrl+D did nothing.
+* The list is in a file of its own beside the settings, `~/.config/kfm/settings.bookmarks`. The start of kfm
+  is as fast as before: the list is loaded at the first Ctrl+D.
+* **A double click no longer goes through a box that its first click has closed.** Before, a double click on the Ok
+  of any message or box could run the program that lay in the panel under it. Now the second click counts only
+  when the first one came to the same window.
+* On a screen of 12 rows the four `Insert ...` items of the menu Command are in a submenu `Insert`.
+
 ### New unit fv.bookmarks: a list of bookmarks, its file and its menu (2026-12-27)
 
 * **fv.bookmarks**: the class `TBookmarks` keeps bookmarks, submenus and separators in
@@ -19,8 +30,7 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 * `Add this place...` in the menu opens a box with title, letter, submenu and value. A change by another session, or
   a file that cannot be written, is asked about or said there.
 * `Edit the list...` shows all of it in a box: edit, new, delete, move up and down, also into submenus and
-  out of them. Nothing is written before OK; Cancel gives back what was there. kfm does not use it yet:
-  Ctrl+D there comes later.
+  out of them. Nothing is written before OK; Cancel gives back what was there. kfm uses it for Ctrl+D.
 
 ### kfm: your own programs for F3 and F4, set in a box (2026-12-27)
 

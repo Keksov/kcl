@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# fm_steplib.sh - what 043_Bookmarks.sh, 044_Clicks.sh and
+# 045_BookmarkFile.sh share: a run of kfm
+# in this shell, headless, driven by STEPS, one taken at each read of the event
+# source (042's driver, with a mouse whose presses are single, double or triple
+# ones); the folders, the bookmarks' file and the checks. Not a test file.
+# Sourced after fm_init.
+
+TMP=$FVW_TMP
+mkdir -p -- "$TMP/cwd"
+cd "$TMP/cwd" || exit 1
+A=$TMP/one B=$TMP/two E=$TMP/exe O=$TMP/odd S=$TMP/settings LOGF=$TMP/prog.log ASKED=$TMP/asked
+BM=$S.bookmarks
+WIN=0
+if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then WIN=1; fi
+fmt_tree "$A" d:beta d:other f:a.txt f:b.txt f:c.txt >/dev/null
+fmt_tree "$B" d:sub f:z.txt >/dev/null
+# (a folder with a program on every row of the panel but the first)
+mkdir -p -- "$E"
+for (( i = 10; i < 34; i++ )); do printf '%s\n' '#!/usr/bin/env bash' 'printf "%s|" "${0##*/}" >> "$FAKE_LOG"' > "$E/p$i"; done
+chmod +x "$E"/p*
+
+# ---- the driver ----------------------------------------------------------------
+STEPS=() SI=0 TQ='' MX=0 MY=0
+eval "t_ge_$(declare -f fv.drivers.getEvent)"
+fv.drivers.getEvent() {
+    if (( ${#__FV_DR_PEND[@]} )); then t_ge_fv.drivers.getEvent "$@"; return; fi
+    local s a b
+    while [[ -n $TQ ]] || (( SI < ${#STEPS[@]} )); do
+        fv.drivers.clearEvent
+        if [[ -n $TQ ]]; then
+            FV_EV_WHAT=evKeyDown FV_EV_KEY=kbChar FV_EV_CHAR=${TQ:0:1} RESULT=evKeyDown
+            TQ=${TQ:1}
+            return 0
+        fi
+        s=${STEPS[SI]} SI=$(( SI + 1 ))
+        a=${s#* }
+        case ${s%% *} in
+            snap) snap_ "$a" ;;
+            st) st_ "$a" ;;
+            run) eval "$a" ;;
+            type) TQ=$a ;;
+            at) at_ "$a" ;;   # the mouse on the first cell of this text
+            key) b=''; if [[ $a == *' '* ]]; then b=${a#* }; fi
+                FV_EV_WHAT=evKeyDown FV_EV_KEY=${a%% *} FV_EV_CHAR=$b RESULT=evKeyDown
+                return 0 ;;
+            down) FV_EV_WHAT=evMouseDown FV_EV_MOUSE_X=$MX FV_EV_MOUSE_Y=$MY FV_EV_MOUSE_BUTTONS=1 RESULT=evMouseDown
+                if [[ $a == right ]]; then FV_EV_MOUSE_BUTTONS=2; fi
+                if [[ $a == 2 ]]; then FV_EV_MOUSE_DOUBLE=1; elif [[ $a == 3 ]]; then FV_EV_MOUSE_TRIPLE=1; fi
+                return 0 ;;
+            up) FV_EV_WHAT=evMouseUp FV_EV_MOUSE_X=$MX FV_EV_MOUSE_Y=$MY RESULT=evMouseUp
+                return 0 ;;
+            rsz) FV_EV_WHAT=evCommand FV_EV_COMMAND=cmResizeApp FV_EV_ID=${a% *} FV_EV_INFO=${a#* } RESULT=evCommand
+                return 0 ;;
+        esac
+    done
+    t_ge_fv.drivers.getEvent "$@"
+}
+at_() {
+    local y r
+    MX=0 MY=0
+    for (( y = 0; y < __FV_VS_H; y++ )); do
+        if [[ ${__FV_VS_CH[y]} == *"$1"* ]]; then r=${__FV_VS_CH[y]%%"$1"*} MX=${#r} MY=$y; return 0; fi
+    done
+    printf 'no [%s] on the screen|' "$1" >> "$TMP/bad"
+}
+snap_() {
+    local y
+    for (( y = 0; y < __FV_VS_H; y++ )); do printf '%s\n' "${__FV_VS_CH[y]}"; done > "$TMP/s.$1"
+}
+# st_ NAME: the panels' folders, the command line, the quick search's panel, the
+# left panel's focus, whether the unit is loaded
+st_() {
+    local l=- r=$RESULT
+    local -n vd=${__FV_FM_P[0]}_data
+    if [[ -n ${__KK_UNITS[fv.bookmarks]+x} ]]; then l=loaded; fi
+    fv.dialogs.getText "$__FV_FM_CMD"
+    printf '%s\0' "${__FV_FM_D[0]}" "${__FV_FM_D[1]}" "$RESULT" "$__FV_FM_QN" "${vd[Focused]}" "$l" > "$TMP/t.$1"
+    RESULT=$r
+}
+# state NAME — ST[] left right line search focus unit
+state() { ST=(- - - - - -); mapfile -d '' -t ST < "$TMP/t.$1" 2>/dev/null || :; }
+# load NAME — ROW[] TXT (the rows) FLAT (without blanks and frames)
+load() {
+    ROW=() TXT='' FLAT=''
+    [[ -f $TMP/s.$1 ]] || return 1
+    mapfile -t ROW < "$TMP/s.$1"
+    printf -v TXT '%s\n' "${ROW[@]}"
+    FLAT=${TXT//[$' \n'║│]/}
+}
+eval "t_o_$(declare -f fv.fm._msg)"
+fv.fm._msg() { local m; if [[ $1 == -i ]]; then printf -v m "${@:3}"; else printf -v m "$@"; fi; printf 'msg %s|' "$m" >> "$ASKED"; [[ -n $MSG0 ]] || t_o_fv.fm._msg "$@"; }
+eval "t_o_$(declare -f fv.fm._load)"
+fv.fm._load() { printf 'load|' >> "$TMP/loads"; if [[ -n $SLOW && $2 == "$E" && $1 == 0 && -n $__FV_FM_BK ]]; then sleep "$SLOW"; fi; t_o_fv.fm._load "$@"; }
+eval "t_o_$(declare -f fv.msgbox.messageBox)"
+fv.msgbox.messageBox() { t_o_fv.msgbox.messageBox "$@"; if [[ -n $TWICE ]]; then t_o_fv.msgbox.messageBox "$@"; fi; }
+# (MSG0: kfm's messages noted, not shown; TWICE: every box of a message twice;
+# SLOW: seconds that the left panel needs for the folder of programs)
+MSG0='' TWICE='' SLOW=''
+# (PRE and AFTER run round a session, RO makes it a read only one)
+PRE='' AFTER='' RO=''
+eval "t_o_$(declare -f fv.fm.main)"
+fv.fm.main() {
+    eval "$PRE"
+    t_o_fv.fm.main "$@"
+    local r=$?
+    eval "$AFTER"
+    return "$r"
+}
+eval "t_o_$(declare -f fv.fm._cfgPath)"
+fv.fm._cfgPath() { t_o_fv.fm._cfgPath "$@"; if [[ -n $RO ]]; then __FV_FM_CFGRO=1; fi; }
+
+SIZE=80x24 L=$A R=$B
+# run STEP... — kfm on L and R; then LOG (the programs run), Q (the messages),
+# BAD (what the driver did not find), ST at the end
+run() {
+    STEPS=("$@" 'st end') SI=0 TQ=''
+    rm -f -- "$TMP"/s.* "$TMP"/t.* "$LOGF" "$ASKED" "$TMP/bad" "$TMP/after" "$TMP/loads"
+    fm_keys "$TMP/k.keys" f10
+    fm_run HOME=/nonexistent "FAKE_LOG=$LOGF" "KFM_SETTINGS=$S" -- --fv-keys "$TMP/k.keys" --fv-size "$SIZE" "$L" "$R" > "$TMP/stdout"
+    LOG='' Q='' BAD='' OUT=''
+    { IFS= read -r -d '' OUT < "$TMP/stdout" || :; } 2>/dev/null
+    { IFS= read -r -d '' LOG < "$LOGF" || :; } 2>/dev/null
+    { IFS= read -r -d '' Q < "$ASKED" || :; } 2>/dev/null
+    { IFS= read -r -d '' BAD < "$TMP/bad" || :; } 2>/dev/null
+    state end
+}
+# ok TITLE 'CONDITION' — pass when the condition holds and the run was clean
+ok() {
+    kt_test_start "$1"
+    if eval "$2" && [[ $FM_RC == 0 && -z $FM_ERR$OUT && -z $BAD ]]; then kt_test_pass ok
+    else infile; kt_test_fail "$2 rc [$FM_RC] err [$FM_ERR] out [$OUT] bad [$BAD] state [${ST[*]}] asked [$Q] log [$LOG] file [$FILE]"; fi
+}
+# marks [TITLE LETTER VALUE]... — the bookmarks' file; infile — FILE its text
+marks() {
+    printf '%s\n' '# kbool bookmarks 1' > "$BM"
+    while (( $# )); do printf 'item=%s\nletter=%s\nvalue=%s\n' "$1" "$2" "${3//'%'/%25}" >> "$BM"; shift 3; done
+}
+infile() { FILE=''; { IFS= read -r -d '' FILE < "$BM" || :; } 2>/dev/null; }
+CD='key kbCtrlD' ENTER='key kbEnter' ESC='key kbEsc'
+add=("$CD" 'key kbIns' "$ENTER")
+dbl=('down 1' 'up' 'down 2' 'up')

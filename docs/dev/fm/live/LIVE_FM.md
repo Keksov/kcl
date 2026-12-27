@@ -1,8 +1,10 @@
 # Owner live check: kfm (bin/kfm, the two-panel file manager)
 
-Checks that need a real terminal window. Parts 1 to 7 take 10-15 minutes each and are independent
+Checks that need a real terminal window. Parts 1 to 8 take 10-15 minutes each and are independent
 (each starts with the "session block" below). Write the result of each numbered step as **OK** or what
 was seen (a screenshot helps for anything odd), and send the list back.
+
+**New, not done yet:** Part 8, the bookmarks (`Ctrl+D`), and the row `Ctrl+D` of Part 4.
 
 **Already done on 2026-12-26** by a script (`fmdrive.ps1`; results in `RESULTS_2026-12-26.md`): Parts 1, 3
 and 4, Part 5 in WT, and Part 2 with the window resized by a program. **Left for a person:** Part 2 by
@@ -215,6 +217,7 @@ Preparation for the history keys: type `echo one`, `Enter`, `echo two`, `Enter`.
 | `Ctrl+S` | `Search:` under the panel (`Esc` ends) | Command > Quick search |
 | `Ctrl+O` | the main screen, any key returns | Command > Main screen |
 | `Ctrl+U` | the two panels change places (press again) | Command > Swap panels |
+| `Ctrl+D` | a small menu at the panel's upper left corner (`Esc`) | Command > Bookmarks |
 | `Ctrl+R` | a file made outside kfm appears (see below) | Left or Right > Read again |
 | `Ctrl+X`, then `p` | the highlighted name on the command line | Command > Insert name |
 | `Ctrl+X`, then `t` | the marked names (mark two with `Ins` first) | Command > Insert marked names |
@@ -242,6 +245,7 @@ Results (one row per key, one column per terminal):
 | Ctrl+S | | | | | | |
 | Ctrl+O | | | | | | |
 | Ctrl+U | | | | | | |
+| Ctrl+D | | | | | | |
 | Ctrl+R | | | | | | |
 | Ctrl+X p | | | | | | |
 | Ctrl+X t | | | | | | |
@@ -306,3 +310,44 @@ export KFM_JAIL="$T" KFM_SETTINGS="$T/settings"
 7.2. Do 1.1-1.6, 1.8-1.13, 1.16, 1.22, 1.24 of Part 1 (skip the `C:` drive step). **All as in WT?**
 7.3. Do 2.1 and 2.6, and 3.1, 3.5, 3.6.
 7.4. Remove: `unset KFM_JAIL KFM_SETTINGS; rm -rf /tmp/kfmlive`.
+
+---
+
+## Part 8 — Bookmarks: Ctrl+D (WT; 8.4 to 8.7 in conhost and mintty too)
+
+Paste the session block, then this. It makes a folder whose rows are all small programs: a double click that
+goes wrong would run one of them and leave the file `RAN`.
+
+```
+mkdir -p "$T/prog" "$T/gone"
+for i in {10..40}; do printf '#!/bin/sh\necho ran >> "%s/RAN"\n' "$T" > "$T/prog/p$i"; done
+chmod +x "$T/prog/"p*
+rm -f "$T/RAN" "$T/settings.bookmarks"
+bin/kfm "$T/left" "$T/right"
+```
+
+8.1. Type `abc`, press `Ctrl+D`. **A menu in the upper left corner of the left panel** with `Add this place...` and
+`Edit the list...`? Press `Esc`. **The panels as before, `abc` still there?** `Ctrl+C` empties the line.
+8.2. `F9`, `c`, `b`. **The same menu?** Press `Ins`. **A box with the title `left` and the letter `l`?** Press `Enter`.
+8.3. Type `cd ../prog`, `Enter`, then `Ctrl+D`, `Ins`, `Enter`. Type `cd ../gone`, `Enter`, and again `Ctrl+D`, `Ins`,
+`Enter`. Press `Ctrl+D`. **Three lines: `l left`, `p prog`, `g gone`?** Press `l`. **The left panel shows
+`left`?**
+8.4. Switch the keyboard to **Russian**. Press `Ctrl+D`. **The menu?** Press the key where `p` is (`з`). **The panel
+shows `prog`?** Press `Ctrl+D`, then the key of `l` (`д`): **`left` again?** Switch the keyboard back.
+8.5. Press `Ctrl+D` and **double-click** the line `prog`. **The panel shows `prog`, and nothing else happens** (no
+flash of the main screen, no `Exit status`)? Do it three times (`Ctrl+D`, `l` between them).
+8.6. In `prog` press `Ctrl+D` and click the empty right panel. **Only the menu closes?** Do it once more with a
+double click.
+8.7. Press `Tab`, `Ctrl+D`, `p`: **the right panel shows `prog`?** Then `Ctrl+D`, `F4`. **The list of three bookmarks?**
+Double-click the button `OK`. **Only the box closes?**
+Press `F2` and double-click the button `Ok`. **Only the message closes?** `F9`, `c`, double-click `Swap panels`. **The panels
+change places, once?** (Press `Ctrl+U` to put them back.)
+Press `F10` and type `ls "$T/RAN"`. **`No such file or directory`?** (If the file is there, a program was run.)
+8.8. Start kfm again: `bin/kfm "$T/left" "$T/right"`. Press `Ctrl+D`, `F4`, highlight `gone`, press `Enter`. **A box with
+its title, letter and folder?** Change the title to `Away`, `Enter`, then click `OK`. `Ctrl+D`: **`Away` is there?** `Esc`.
+8.9. Type `rmdir ../gone`, `Enter`. Press `Ctrl+D`, `g`. **A message `Cannot read folder …: does not exist`**, and after
+`Enter` the panel is where it was?
+8.10. Make the window about 40 columns by 12 rows (the line `The window is too small` must not show). `Ctrl+D`: **the
+whole menu is there?** `Esc`, `F9`, `c`: **`Bookmarks` and `Insert` in the box?** Press `i`: **four `Insert ...` items?**
+Press `Esc` three times. `Ctrl+D` and resize: **the menu closes?** `F10`.
+8.11. Remove what this part has made: `rm -rf "${T:?}/prog" "${T:?}/gone" "${T:?}/RAN" "${T:?}/settings.bookmarks"`.

@@ -121,6 +121,9 @@ kk.unit fv.fm || return $__kk_unit_rc
 # others have a box, one a group (stage 25b, the menu `Options`, "the settings
 # box" below): the programs of F3 and F4.
 #
+# Bookmarks (stage B4, "bookmarks" below): Ctrl+D shows the menu of a TBookmarks
+# (kcl/fv.bookmarks), a unit that is loaded at the first Ctrl+D only.
+#
 # Copy (stage 18, "copy" below): F5 asks where (an input line with a
 # history, the other panel's folder in it) and runs fv.fm.copyItems: each
 # item checked (the jail, never into itself), one question about what the
@@ -155,7 +158,9 @@ kk.unit fv.fm || return $__kk_unit_rc
 # fv.app's _appEvent, _progIdle, _progGetEvent; fv.dialogs' _dlgEvent
 # (TFmErrors' too: Esc / Enter / the buttons); fv.video's _gu (the
 # locale scope of the entry point), _fdclose, _alive, _ppid, _mine (the job
-# runner's tools and their tree).
+# runner's tools and their tree); fv.views' __FV_VW_TOPVIEW, fv.drivers'
+# __FV_DR_PEND and __FV_DR_DD, and a key FmPr in the data of the view that runs
+# (fv.fm._press).
 
 kk.uses kklass_pascal fv.app fv.msgbox fv.dialogs fv.histlist tdirectory || return
 # lazy image: in kfm's own image (`kk.image fv.fm`) the classes every start
@@ -370,6 +375,11 @@ __FMFV_keys+=()
 declare -g __FV_FM_PGV='' __FV_FM_PGE='' __FV_FM_CFGW='' __FV_FM_CFGH='# kfm settings (written by kfm): one key=value per line'
 declare -ga __FV_FM_CFGU=()
 declare -gA __FV_FM_CFGF=() __FV_FM_CFGP=()
+# ("bookmarks" below): BK the session's list ('' until the first Ctrl+D)
+declare -g __FV_FM_BK=''
+# (the last mouse press, fv.fm._press: PRV the modal view it came to, PRC its cell
+# and buttons, PRW the microseconds kfm has waited for input since, '' too many)
+declare -g __FV_FM_PRV='' __FV_FM_PRC='' __FV_FM_PRW=''
 
 # The screen ("the screen" below): MINW x MINH the smallest screen kfm works
 # on (both 0, a test's hook: no cover, boxes at the desktop's own size); COVER
@@ -2346,7 +2356,8 @@ fv.fm._keep() {
 #   Space         with an empty command line: marks, the focus stays, a
 #                 folder's size counted; Ctrl+L the statistics ("counting"
 #                 below)
-#   Ctrl+D E X A F G V   taken and dropped: TListViewer maps them to
+#   Ctrl+D        the bookmarks ("bookmarks" below)
+#   Ctrl+E X A F G V   taken and dropped: TListViewer maps them to
 #                 cursor keys and marks (Ctrl+X: TFmApp takes it first);
 #                 Ctrl+C is TFmApp's, Ctrl+H is Backspace. Ctrl+S is the
 #                 quick search (stage 8, "quick search" below), taken by
@@ -2576,7 +2587,8 @@ fv.fm._pAct() {
             kbAltPeriod) __fvm_a=dot ;;
             kbAltF1) __fvm_a=drive0 ;;
             kbAltF2) __fvm_a=drive1 ;;
-            kbCtrl[DEXAFGV]) __fvm_a=drop ;;
+            kbCtrlD) __fvm_a=book ;;
+            kbCtrl[EXAFGV]) __fvm_a=drop ;;
             kbChar) case $FV_EV_CHAR in '+') __fvm_a=sel1 ;; -) __fvm_a=sel0 ;; '*') __fvm_a=inv ;; ' ') __fvm_a=space ;; esac ;;   # (with the quick search on TFmApp.HandleEvent has taken the key: fv.fm._qs)
         esac
         if [[ $__fvm_a == drive? && $OSTYPE != cygwin* && $OSTYPE != msys* ]]; then __fvm_a=''; fi
@@ -2626,6 +2638,7 @@ fv.fm._pAct() {
         sel?) fv.fm._sel "$__fvm_n" "${__fvm_a#sel}" ;;
         inv) fv.fm._sel "$__fvm_n" i ;;
         stat) fv.fm._stats "$__fvm_n" ;;
+        book) fv.fm._books "$__fvm_n" ;;
         space) fv.fm._space "$__fvm_n" "$1" "$__fvm_f"; return 2 ;;
         *) return 2 ;;
     esac
@@ -5018,6 +5031,8 @@ fv.fm._jquiet() {
         fv.fm._jread 0
         if (( __fvm_k )) || ! [ "${__FV_FM_JR[st]}" = run ]; then continue; fi
         fv.app._progGetEvent "$FV_APP" "$__fvm_z" || return 0
+        # (put back, it does not come to fv.fm._press again: here)
+        if [ "$FV_EV_WHAT" = evMouseDown ]; then fv.fm._press; fi
         if [ "${FV_EV_WHAT:-evNothing}" = evNothing ]; then continue; fi
         fv.drivers.putEvent
         if [ "$FV_EV_WHAT" = evKeyDown ] && [[ $FV_EV_KEY == kbEsc || $FV_EV_KEY == kbCtrlC ]]; then return 0; fi
@@ -5275,11 +5290,40 @@ fv.fm._appIdle() {
 # FV_IDLE_TIMEOUT stays the wait
 # A Ctrl+C read while a box is open is an Esc (§7.3, Q14), so every box closes on
 # it as on Esc; not counted in NCC (the handlers of kfm's own boxes take a Ctrl+C
-# too: one that did not come through here)
+# too: one that did not come through here). A mouse press goes through
+# fv.fm._press, but not one a view has put back (it has been there)
 fv.fm._appGetEvent() {
+    local __fvm_n=${#__FV_DR_PEND[@]} __fvm_t=''
+    if [[ -n $__FV_FM_PRW ]]; then __fvm_t=${EPOCHREALTIME//[!0123456789]/}; fi
     if (( __FV_FM_COVER )); then fv.fm._covGet "$@"; else fv.fm._appRead "$@"; fi || return
+    if [[ -n $__fvm_t ]]; then
+        __fvm_t=$(( ${EPOCHREALTIME//[!0123456789]/} - __fvm_t ))
+        __FV_FM_PRW=$(( __FV_FM_PRW + (__fvm_t > 0 ? __fvm_t : 0) ))
+        if (( __FV_FM_PRW > __FV_DR_DD )); then __FV_FM_PRW=''; fi
+    fi
+    if [ "$FV_EV_WHAT" = evMouseDown ] && (( ! __fvm_n )); then fv.fm._press; fi
     if [ "$FV_EV_KEY" = kbCtrlC ] && [ "$FV_EV_WHAT" = evKeyDown ] && fv.fm._modal; then FV_EV_KEY=kbEsc FV_EV_CHAR='' FV_EV_BASE=''; fi
     return 0
+}
+# fv.fm._press — a mouse press just read: the second and third press of a double
+# or triple click whose first one came to another window (a box or a menu it has
+# closed or opened) is dropped, or a double click on a box's Ok would run the
+# program under it. The second press is one fv.drivers calls double or triple,
+# or one on the same cell for which kfm has waited no longer than the double
+# click's time: presses that came while kfm was busy (a long folder) are read
+# late, and fv.drivers counts that time. The window is the modal view that runs
+# now, else the application; its data get a mark (FmPr), as the next box may have
+# the name of the last one
+fv.fm._press() {
+    local __fvm_v=${__FV_VW_TOPVIEW:-$__FV_FM_APP} __fvm_c="$FV_EV_MOUSE_X $FV_EV_MOUSE_Y $FV_EV_MOUSE_BUTTONS"
+    [[ -n $__fvm_v ]] || return 0
+    local -n __fvm_d=${__fvm_v}_data
+    if { (( FV_EV_MOUSE_DOUBLE || FV_EV_MOUSE_TRIPLE )) || { [[ -n $__FV_FM_PRW ]] && [ "$__fvm_c" = "$__FV_FM_PRC" ]; }; } \
+        && [[ -n $__FV_FM_PRV ]] && ! { [ "$__fvm_v" = "$__FV_FM_PRV" ] && [[ -n ${__fvm_d[FmPr]-} ]]; }; then
+        fv.drivers.clearEvent
+        RESULT=evNothing
+    else __FV_FM_PRV=$__fvm_v __FV_FM_PRC=$__fvm_c __fvm_d[FmPr]=1; fi
+    __FV_FM_PRW=0
 }
 # fv.fm._modal — rc 0 while a box is open (a modal view on the desktop)
 fv.fm._modal() {
@@ -10375,7 +10419,12 @@ fv.fm._mlist() {
     local __fvm_on="Insert ~o~ther panel's name" __fvm_im='Insert ~i~ts marked names'
     if (( ${__fvm_md[SizeX]:-80} < 50 )); then __fvm_on='Insert ~o~ther name' __fvm_im='Insert ~i~ts marked'; fi
     if (( __fvm_av >= 17 )); then __fvm_fl=(line); fi
-    if (( __fvm_av >= 11 )); then __fvm_cl=(line); fi
+    if (( __fvm_av >= 12 )); then __fvm_cl=(line); fi
+    local -a __fvm_in=(item 'Insert ~n~ame' 'Ctrl+X p' '' cmFmNamesp ''
+        item 'Insert mar~k~ed names' 'Ctrl+X t' '' cmFmNamest ''
+        item "$__fvm_on" 'Ctrl+X Ctrl+P' '' cmFmOtherp ''
+        item "$__fvm_im" 'Ctrl+X Ctrl+T' '' cmFmOthert '')
+    if (( __fvm_av < 11 )); then __fvm_in=(sub '~I~nsert' "${__fvm_in[@]}" end); fi
     # (the bar's six names take 43 columns)
     local __fvm_cm='~C~ommand' __fvm_g
     local -a __fvm_rf=()
@@ -10422,11 +10471,9 @@ fv.fm._mlist() {
             item '~Q~uick search' Ctrl+S '' cmFmSearch ''
             item '~M~ain screen' Ctrl+O '' cmFmScreen ''
             item 'Command ~h~istory' Alt+H '' cmFmHist ''
+            item '~B~ookmarks' Ctrl+D '' cmFmBook ''
             ${__fvm_cl[@]+"${__fvm_cl[@]}"}
-            item 'Insert ~n~ame' 'Ctrl+X p' '' cmFmNamesp ''
-            item 'Insert mar~k~ed names' 'Ctrl+X t' '' cmFmNamest ''
-            item "$__fvm_on" 'Ctrl+X Ctrl+P' '' cmFmOtherp ''
-            item "$__fvm_im" 'Ctrl+X Ctrl+T' '' cmFmOthert ''
+            "${__fvm_in[@]}"
         end
         sub '~O~ptions')
     for __fvm_g in ${__FV_FM_CFGG[@]+"${__FV_FM_CFGG[@]}"}; do
@@ -10499,6 +10546,7 @@ fv.fm._mcmd() {
             fv.fm._qs "$1" ;;
         cmFmScreen) fv.app.showMainScreen || : ;;
         cmFmHist) fv.fm._hlist ;;
+        cmFmBook) fv.fm._books "$__fvm_an" ;;
         cmFmNames[pt]) fv.fm._names "$__fvm_an" "${2: -1}" ;;
         cmFmOther[pt]) fv.fm._names "$(( 1 - __fvm_an ))" "${2: -1}" ;;
         cmFmHelp) fv.fm._keys ;;
@@ -10542,6 +10590,7 @@ fv.fm._klist() {
         '  Backspace               up one folder (empty command line)'
         '  Ctrl+R                  read the folder again'
         '  Ctrl+U                  swap the panels'
+        '  Ctrl+D                  the bookmarks: go to one, add this folder'
         '  Alt+.                   show or hide the dot files')
     if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then
         __FMFV_keys+=('  Alt+F1, Alt+F2          the drives of the left / right panel')
@@ -10599,7 +10648,8 @@ fv.fm._klist() {
         '  $PAGER or less, and $VISUAL, $EDITOR or vi.'
         "  The settings and the last folders are kept in"
         '  ~/.config/kfm/settings ($XDG_CONFIG_HOME/kfm/settings, or the'
-        '  file KFM_SETTINGS names).')
+        '  file KFM_SETTINGS names), the bookmarks in a second file beside'
+        '  it, with the same name and .bookmarks after it.')
 }
 
 # fv.fm._keys — F1: the key list in a dialog: a TListBox with a scroll bar and
@@ -11065,7 +11115,7 @@ fv.fm._cfgOpen() {
     if [ "$__FV_FM_KA" = right ]; then __fvm_s=1; fi
     for __fvm_n in 0 1; do
         __fvm_f=${__FV_FM_KF[__fvm_n]}
-        if [[ $__fvm_f != /* ]] && ! [[ ($OSTYPE == cygwin* || $OSTYPE == msys*) && $__fvm_f == [A-Za-z]:/* ]]; then continue; fi
+        fv.fm._isAbs "$__fvm_f" || continue
         fv.fm._abs "$__fvm_f"
         __fvm_f=$REPLY
         while ! [[ -d $__fvm_f && -r $__fvm_f && -x $__fvm_f ]]; do
@@ -11185,6 +11235,71 @@ fv.fm._cfgEnd() {
     done
     if [[ -z $__fvm_p ]] && [ "${__FV_FM_KF[0]}" = "${__FV_FM_D[0]}" ] && [ "${__FV_FM_KF[1]}" = "${__FV_FM_D[1]}" ] && [ "$__FV_FM_KA" = "$__fvm_w" ]; then return 0; fi
     fv.fm._cfgSave quiet || :
+}
+
+# ---- bookmarks (stage B4, plan docs/dev/fm/bookmarks/PLAN.md §4) ------------------------
+# fv.fm._place N — REPLY = panel N's place as text: its folder's path. This and
+# fv.fm._goPlace are all that a list of places (bookmarks, a history) knows of a
+# panel; a plugin's place will be `NAME:DATA`
+fv.fm._place() { REPLY=${__FV_FM_D[$1]}; }
+
+# fv.fm._goPlace N TEXT — panel N goes to a place. An absolute path only (on
+# the Windows runtimes `\` counts as `/`), any other text is a message; where
+# the panel is already nothing happens. rc 1: the panel stays as it was
+fv.fm._goPlace() {
+    local __fvm_p=$2 REPLY
+    if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __fvm_p=${__fvm_p//\\//}; fi
+    if ! fv.fm._isAbs "$__fvm_p"; then fv.fm._msg 'Cannot go to %s: this is not the full path of a folder' "$2"; return 1; fi
+    fv.fm._abs "$__fvm_p"
+    if [ "$REPLY" = "${__FV_FM_D[$1]}" ] && [[ -d $REPLY ]]; then return 0; fi
+    fv.fm._go "$1" "$REPLY"
+}
+
+# fv.fm._isAbs PATH — rc 0: an absolute path (Windows runtimes: `C:/...` too)
+fv.fm._isAbs() {
+    local __fvm_l=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
+    [[ $1 == /* || ( $OSTYPE == cygwin* || $OSTYPE == msys* ) && $1 == ["$__fvm_l"]:/* ]]
+}
+
+# fv.fm.bookmarkFile [NAME] — RESULT = the file of kfm's bookmarks, beside the
+# settings: `SETTINGS.bookmarks`; of the list NAME (a plugin's own):
+# `SETTINGS.bookmarks.NAME`. '' (a list for this session only) while no session
+# runs, with the settings off, and when they are no regular file (/dev/null).
+# rc 2: NAME is not a small letter and small letters or digits after it
+fv.fm.bookmarkFile() {
+    local __fvm_l=abcdefghijklmnopqrstuvwxyz
+    RESULT=''
+    # (`${1,,}`: under nocasematch the letters match capitals too)
+    if (( $# > 1 )) || { (( $# )) && { [[ $1 != ["$__fvm_l"]?* || $1 == *[!"$__fvm_l"0123456789]* ]] || ! [ "${1,,}" = "$1" ]; }; }; then
+        kk.debug "Error: fv.fm.bookmarkFile: [NAME], NAME = [a-z][a-z0-9]+"
+        return 2
+    fi
+    if [[ -z $__FV_FM_CFG || -e $__FV_FM_CFG && ! -f $__FV_FM_CFG ]]; then return 0; fi
+    RESULT=$__FV_FM_CFG.bookmarks${1+.$1}
+}
+
+# fv.fm._books N — Ctrl+D: the bookmarks' menu over panel N, which goes to the
+# one that is chosen. The first call loads the unit and makes the list; it lives
+# until the session ends (fv.fm._main), with a change that could not be written
+fv.fm._books() {
+    local __fvm_p __fvm_t __fvm_w=${__FV_FM_W[$1]} __fvm_s=0 REPLY IFS=$' \t\n'
+    local __kk_return_silent=1   # (kklass prints a method's RESULT in a subshell)
+    if [[ -z $__FV_FM_BK ]]; then
+        fv.fm.bookmarkFile
+        __fvm_p=$RESULT
+        if ! { kk.uses fv.bookmarks && fv.views._newReserved '' fmbook TBookmarks "$__fvm_p" ${__FV_FM_CFGRO:+readonly}; } >/dev/null 2>&1; then
+            fv.fm._msg 'The bookmarks cannot be opened: the unit fv.bookmarks was not loaded'
+            return 0
+        fi
+        __FV_FM_BK=$RESULT
+    fi
+    fv.fm._place "$1"
+    __fvm_p=$REPLY __fvm_t=${REPLY##*/}
+    if fv.fm._root "$__fvm_p"; then __fvm_t=$__fvm_p; fi
+    local -n __fvm_d=${__fvm_w}_data
+    "$__FV_FM_BK.Execute" "$FV_DESKTOP" "$(( __fvm_d[OriginX] + 1 ))" "$(( __fvm_d[OriginY] + 1 ))" "$__fvm_p" "$__fvm_t" || __fvm_s=$?
+    if (( __fvm_s )); then return 0; fi
+    fv.fm._goPlace "$1" "$RESULT" || :
 }
 
 # ---- the settings box (stage 25b, PLAN §8.7) -------------------------------------------
@@ -11521,7 +11636,7 @@ fv.fm._main() {
         if ! [ "${__FV_VW_IMPL[$__fvm_t]-}" = "${__FV_FM_IMPL[$__fvm_t]}" ]; then fv.fm._register; break; fi
     done
     __FV_FM_NCC=0 __FV_FM_CMD='' __FV_FM_PRM='' __FV_FM_PK='' __FV_FM_QN='' __FV_FM_QP='' __FV_FM_CX='' __FV_FM_HI=-1 __FV_FM_ST='' __FV_FM_SN='' __FV_FM_KM=''
-    __FV_FM_COVER=0 __FV_FM_CVK='' __FV_FM_MOFF=0 __FV_FM_IDL=0
+    __FV_FM_COVER=0 __FV_FM_CVK='' __FV_FM_MOFF=0 __FV_FM_IDL=0 __FV_FM_BK='' __FV_FM_PRV='' __FV_FM_PRC='' __FV_FM_PRW=''
     __FV_FM_CWF=${__fvm_o[cwd]-} __FV_FM_CWD='' __FV_FM_TF=${__fvm_o[times]-}
     if [[ -n $__FV_FM_TF && -n ${__KFM_T_LOADED-} ]]; then fv.fm._tmark loaded "$__KFM_T_LOADED"; fi
     if fv.views._newReserved '' fmapp TFmApp; then
@@ -11559,6 +11674,7 @@ fv.fm._main() {
             fv.fm._say 'cannot build the panels'
             __fvm_rc=255
         fi
+        if [[ -n $__FV_FM_BK ]]; then local IFS=$' \t\n'; "$__FV_FM_BK.delete" || :; fi
         "$__FV_FM_APP.delete" || :
         if (( __fvm_rc == 254 )); then fv.fm._say "cannot write the cwd file '$__FV_FM_CWF'"; __fvm_rc=255; fi
         if (( __fvm_eof && ! __fvm_rc )); then __fvm_rc=255; fi
@@ -11566,7 +11682,7 @@ fv.fm._main() {
         fv.fm._say "no terminal (${FV_TTY:-/dev/tty})"
         __fvm_rc=255
     fi
-    __FV_FM_APP='' __FV_FM_CMD='' __FV_FM_PRM='' __FV_FM_PK='' __FV_FM_CWF='' __FV_FM_CFG='' __FV_FM_W=() __FV_FM_P=() __FV_FM_H=() __FV_FM_S=()
+    __FV_FM_APP='' __FV_FM_CMD='' __FV_FM_PRM='' __FV_FM_PK='' __FV_FM_CWF='' __FV_FM_CFG='' __FV_FM_BK='' __FV_FM_PRV='' __FV_FM_W=() __FV_FM_P=() __FV_FM_H=() __FV_FM_S=()
     if [[ -n $__fvm_kfd ]]; then exec {__fvm_kfd}<&- {__fvm_ofd}>&-; fi
     if [[ -n $__FV_FM_TF ]]; then fv.fm._tmark exit; __FV_FM_TF=''; fi
     return "$__fvm_rc"

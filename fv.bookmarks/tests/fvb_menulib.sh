@@ -255,7 +255,7 @@ st() { ST=$(declare -p m_bk_k m_bk_t m_bk_l m_bk_v m_bk_b m_bk_a m_data); }
 po() {
     local v i
     for v in "${!__FV_VW_LIVE[@]}"; do if [[ $v == *__fvlist ]]; then break; fi; done
-    i="${v}_data[Focused]" i=${!i}; i="${v}_bkx[$i]" i=${!i-none}
+    i="${v}_data[Focused]" i=${!i}; i="fvbk_${v}_bkx[$i]" i=${!i-none}
     if [[ $i == none ]]; then PO+='none;'; else PO+="${m_bk_t[i]:-${m_bk_k[i]}};"; fi
 }
 ok='key kbAltK k' q='key kbEnter' esc='key kbEsc' yes='key kbChar y'

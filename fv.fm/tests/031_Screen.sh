@@ -127,7 +127,7 @@ mk
 
 # boxes FILE-PREFIX — the steps that open every box once and snap it
 # (rows: .. sub a-very-long a.txt b.sh)
-BOXNAMES=(mkdir newfile copy copyerr rename delete folder select help f2 about settings hist conflict each errors)
+BOXNAMES=(mkdir newfile copy copyerr rename delete folder select help f2 about settings hist bkadd bklist conflict each errors)
 boxsteps() {
     local -a drive=()
     # (the drive box: the Windows runtimes only)
@@ -144,6 +144,7 @@ boxsteps() {
         'key kbF9' 'key kbChar h' 'key kbChar a' 'snap about' 'key kbEsc'
         'key kbF9' 'key kbChar o' 'key kbChar v' 'snap settings' 'key kbEsc'
         'run fv.histlist.historyAdd "$__FV_FM_HLI" "echo a very long command that is wider than the screen" || :' 'key kbAltH' 'snap hist' 'key kbEsc'
+        'key kbCtrlD' 'key kbIns' 'snap bkadd' 'key kbEsc' 'key kbCtrlD' 'key kbF4' 'snap bklist' 'key kbEsc'
         'key kbDown' 'key kbF5' 'key kbEnter' 'until Overwrite' 'snap conflict' 'key kbChar a' 'until Target:' 'snap each' 'key kbEsc'
         'run KFM_JAIL=$FVW_TMP/r; export KFM_JAIL' 'key kbF8' 'key kbChar y' 'until Close' 'snap errors' 'key kbEsc'
         'run unset KFM_JAIL' ${drive[@]+"${drive[@]}"})
@@ -172,6 +173,8 @@ has delete 'Delete a very' '?' 'It cannot be undone' Yes No
 has folder 'Folder sub is not empty' 'everything in it?' Yes No
 has select 'Mask:' OK Cancel
 has help Keys OK
+has bkadd Title Letter 'top level' OK Cancel
+has bklist 'Edit the list' Delete OK Cancel
 has f2 'There is no user menu yet.' 'F9 opens the menu.'
 has about 'kfm 0' Ok
 has settings 'Viewer and editor' 'Viewer; empty:' 'Editor; empty:' OK Cancel
@@ -294,6 +297,7 @@ run 80x24 'key kbF7' 'type newdir' 'rsz 100 30' 'snap mkdir' 'rsz 72 20' 'rsz 90
     'key kbF8' 'key kbTab' 'key kbTab' 'key kbTab' 'key kbLeft' 'rsz 80 24' 'snap ask' 'key kbEsc' \
     'key kbF1' 'key kbPgDn' 'snap h1' 'rsz 100 24' 'snap help' 'key kbEsc' \
     'key kbF2' 'rsz 120 40' 'snap f2' 'key kbEsc' \
+    'rsz 80 24' 'key kbCtrlD' 'key kbIns' 'rsz 40 12' 'snap bkadd' 'key kbEsc' 'key kbCtrlD' 'key kbF4' 'rsz 100 30' 'snap bklist' 'rsz 40 12' 'snap bksmall' 'key kbEsc' 'rsz 120 40' \
     'run fv.histlist.historyAdd "$__FV_FM_HLI" "echo one" || :' 'key kbAltH' 'rsz 80 24' 'snap hist' 'key kbEsc' \
     'key kbF5' 'key kbEnter' 'until Overwrite' 'rsz 100 30' 'snap conflict' 'key kbEsc' 'wait' 'key kbEsc'
 bad=''
@@ -302,6 +306,9 @@ centred two 90 26 || bad+=" two:$BAD"
 centred copy 100 30 || bad+=" copy:$BAD"
 centred ask 80 24 || bad+=" ask:$BAD"
 centred f2 120 40 || bad+=" f2:$BAD"
+framed bkadd || bad+=" bkadd:$BAD"
+centred bklist 100 30 || bad+=" bklist:$BAD"
+framed bksmall || bad+=" bksmall:$BAD"
 centred conflict 100 30 || bad+=" conflict:$BAD"
 framed hist || bad+=" hist:$BAD"
 check "open boxes centred after a resize, typed text kept; Enter then made the folder" "$([[ $FM_RC == 0 && -z $FM_ERR && -z $bad && -d $L/newdir ]]; echo $?)" "$bad"
@@ -379,6 +386,7 @@ cmds() { local -a l=(); local x; declare -gA SET=(); BAD=''; mapfile -t l < "$FV
 run 80x24 'key kbF9' 'run t_model' 'key kbEsc' 'rsz 40 12' 'key kbF9' 'snap bar' 'run t_model' 'key kbEsc' \
     'key kbF9' 'key kbChar l' 'key kbChar o' 'snap order' 'key kbEsc' 'key kbEsc' 'key kbEsc' \
     'key kbF9' 'key kbChar l' 'key kbChar p' 'key kbChar d' 'snap z' \
+    'key kbF9' 'key kbChar c' 'key kbChar i' 'snap ins' 'key kbEsc' 'key kbEsc' 'key kbEsc' \
     'key kbF9' 'key kbChar f' 'key kbChar s' 'snap sel' 'key kbChar i' 'snap inv'
 cmds 24; bad=$BAD; a="${!SET[*]}"; n=${#SET[@]}
 declare -A BIG=(); for x in "${!SET[@]}"; do BIG[$x]=1; done
@@ -390,6 +398,7 @@ check "at 40x12 every box fits, hot letters distinct, the same commands as at 80
 bad=''
 has order 'Name order' 'Time order' 'Extension order'
 has sel 'Invert selection' 'Select group'
+has ins 'Insert name' 'Insert marked names' 'Insert other name' 'Insert its marked'
 load order; [[ ${ROW[10]} == *'$ '* && ${ROW[11]} == *Quit* || ${ROW[11]} == *' 1Help'* ]] || bad+=' bars covered'
 load inv; [[ $TXT == *'bytes in '* || $TXT == *'file'* ]] || bad+=' inv'
 check "the submenus open and their items act" "$([[ -z $bad ]]; echo $?)" "$bad [$TXT]"

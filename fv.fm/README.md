@@ -20,6 +20,7 @@ Manual:
 * [Moving around](#moving-around)
 * [Selection](#selection)
 * [Statistics: Ctrl+L](#statistics-ctrll)
+* [Bookmarks: Ctrl+D](#bookmarks-ctrld)
 * [Quick search](#quick-search)
 * [The command line](#the-command-line)
 * [View and edit: F3, F4, Shift+F4](#view-and-edit-f3-f4-shiftf4)
@@ -113,6 +114,7 @@ F1 lists every key. F9 opens the menu. A key your terminal swallows has a menu i
 | Backspace | up one folder (with text on the command line: delete a character) |
 | Ctrl+R | read the folder of the active panel again (highlight, marks and settings kept; a folder that is gone: the nearest parent that exists) |
 | Ctrl+U | swap the panels: folders, listings, settings, marks and highlight; the active side stays |
+| Ctrl+D | go to a [bookmark](#bookmarks-ctrld), or make one |
 | Alt+. | show / hide the dot names of the active panel |
 | Alt+F1 / Alt+F2 | the drive list of the left / right panel (Git-bash, MSYS2, Cygwin) |
 | Ins, Space, a right click, `+` `-` `*` | marking: [Selection](#selection) |
@@ -120,7 +122,7 @@ F1 lists every key. F9 opens the menu. A key your terminal swallows has a menu i
 | Ctrl+S, Alt+character | [quick search](#quick-search) |
 | typing, Ctrl+X p / t, Alt+Enter, Alt+P / N / H, Shift+Ins | [the command line](#the-command-line) |
 | a click | the row under it is highlighted; a click on the other panel makes it active too |
-| a double click | Enter on the row under it (nothing below the last row) |
+| a double click | Enter on the row under it (nothing below the last row). Both clicks must come to the same window: after a click that closed or opened a box or a menu, the next quick click on that spot does nothing |
 | the wheel | scrolls the page, not the highlight |
 | F1, a click on `1Help` | the list of all keys |
 | F2, a click on `2Menu` | there is no user menu yet: a message says so |
@@ -135,7 +137,7 @@ F1 lists every key. F9 opens the menu. A key your terminal swallows has a menu i
 | Ctrl+O | the main screen (what the shell printed before kfm and the output of commands) until any key; then kfm again. The mouse is off and the cursor shown meanwhile; a paste is kept for kfm; a quick search ends first |
 | Esc | ends the quick search; cancels a box or a job; stops a folder read |
 
-Ctrl+D, E, A, F, G and V do nothing in a panel.
+Ctrl+E, A, F, G and V do nothing in a panel.
 
 The F1 list is the same list, in a box that scrolls (arrows, PgUp / PgDn, Home / End, the wheel;
 Esc, Enter, F1, F10, Ctrl+C and OK close it). On a screen under 76 columns its rows are wrapped.
@@ -153,14 +155,14 @@ there is no menu.
 |---|---|
 | Left, Right (that panel, whichever is active) | Full list, Brief list; Name, Extension, Size, Time order; Reverse order, Folders first, Show dot files (`* ` marks what is on); Read again; Drive... (Git-bash, MSYS2, Cygwin) |
 | File | View, Edit, New file, Copy, Rename or move, Rename, New folder, Delete; Select group, Unselect group, Invert selection, Statistics (these work with text on the command line too); Quit |
-| Command | Swap panels, Quick search, Main screen, Command history; Insert name, Insert marked names, Insert other panel's name, Insert its marked names |
+| Command | Swap panels, Quick search, Main screen, Command history, Bookmarks; Insert name, Insert marked names, Insert other panel's name, Insert its marked names |
 | Options | Viewer and editor... (the [programs of F3 and F4](#programs-set-in-kfm), in a box) |
 | Help | Keys, About |
 
 A menu item does what its key does. On few rows a box that would cover the key bar loses its
 separators; still too high, part of it goes into submenus: the four orders into `Order`, reverse /
 folders first / dot files into `Display` (Left, Right), New file, New folder and Rename into `New`,
-the selection commands into `Select` (File). At 40 x 12 every box fits and every command is there.
+the selection commands into `Select` (File), the four Insert commands into `Insert` (Command). At 40 x 12 every box fits and every command is there.
 Under 50 columns two names of the Command menu are shorter. A resize closes an open menu, nothing
 chosen.
 
@@ -277,6 +279,29 @@ scanner reads each of them. After 2 seconds kfm takes the sizes from the folders
 the box comes soon after, without the line `On disk`, which folders do not tell.
 Files and folders with names too long for Cygwin's tools (more than 255 bytes, 127 Cyrillic letters)
 are counted in the same way.
+
+## Bookmarks: Ctrl+D
+
+Ctrl+D, or F9, Command, Bookmarks, opens a menu of your bookmarks over the active panel. A letter,
+Enter or a click takes that panel to the folder; the other panel and the text on the command line stay
+as they are. In the menu:
+
+* **Add this place...** (Ins) makes a bookmark of the panel's folder. The box proposes the folder's
+  name as the title and a free letter; Enter takes both. It can go into a submenu.
+* **Edit the list...** (F4) changes the list: edit, new (a bookmark, a submenu or a separator),
+  delete, move up and down. Nothing is written before OK.
+* Esc closes the menu, or one submenu; F10, a click beside it and a resize close all of it.
+
+All the keys, the boxes and what happens when two kfm change the list at once:
+[fv.bookmarks](../fv.bookmarks/README.md).
+
+* A bookmark holds the full path of a folder. Any other text (`foo`, or `C:/x` on Linux) and a folder that is
+  gone are a message box: the panel stays where it was, and so does the bookmark.
+* `$HOME`, `~` and `%VAR%` in a path are not replaced: they are read as they stand.
+* On Windows `\` counts as `/`. Git-bash and Cygwin have different names for one folder (`/c/x`,
+  `/cygdrive/c/x`); a bookmark that both are to use is written `C:/x`.
+* A double click on a bookmark is the same as one click: the second one never comes to the panel under it.
+* The list is kept in a file beside the [settings](#settings).
 
 ## Quick search
 
@@ -558,6 +583,12 @@ mark, no command typed.
   the other settings still apply.
 * A kept folder on a network drive that does not answer can delay the start;
   `kfm .` does not look at it.
+* **The [bookmarks](#bookmarks-ctrld) are in a second file beside it**, named after it:
+  `~/.config/kfm/settings.bookmarks`, or `FILE.bookmarks` with `KFM_SETTINGS=FILE`. It is read at each
+  Ctrl+D and written when you change the list, never at the start or the end. With the settings off, or with a
+  settings file that is not a regular file (`/dev/null`), the bookmarks hold for this session only. As
+  root with another user's `HOME` the default file is read, never written; what you change
+  holds for this session. A change that cannot be written is told and stays until kfm ends.
 
 ## Screen size, ASCII, colours
 
@@ -693,6 +724,7 @@ kfm does not have:
 * archives as folders, or remote (ssh, ftp) panels;
 * a trash: delete is permanent;
 * editing of owners, groups or permissions, or creation of links;
+* bookmarks for a pair of folders or for a command: one is one folder;
 * a user menu (F2), a file search, a folder compare, a directory tree;
 * automatic refresh: Ctrl+R reads a folder again;
 * name order by the rules of your language: names sort by bytes;
@@ -741,6 +773,23 @@ it: "Verify and errors"), `TFmConflict` (TDialog: a copy's questions, "Conflicts
 a program; a row of the table `__FV_FM_CFGT` is a field, a row of
 `__FV_FM_CFGG` a group and its menu item). `bin/kfm` starts from a load image (`kk.image --background
 fv.fm`) with the start set eager (`kk.lazy --eager`).
+
+**Bookmarks.** Ctrl+D (`fv.fm._books`) loads the unit [fv.bookmarks](../fv.bookmarks/README.md) at its first use in a
+session and makes one `TBookmarks`, which lives until the session ends. The first two of these functions
+know nothing of bookmarks and serve any list of places; the third gives a plugin a file for its own list:
+
+| Function | Does |
+|---|---|
+| `fv.fm._place N` | `REPLY` = panel N's place as text, today its folder |
+| `fv.fm._goPlace N TEXT` | panel N goes there; anything but an absolute path is a message; where the panel is already, nothing happens (but a folder that is gone is told). rc 1: the panel stayed |
+| `fv.fm.bookmarkFile [NAME]` | `RESULT` = the file of kfm's bookmarks, with NAME (`[a-z][a-z0-9]+`) of a list of its own beside it, `settings.bookmarks.NAME`; empty: no session runs, or it keeps nothing. rc 2: another NAME |
+
+**Double clicks.** `TFmApp.GetEvent` gives every mouse press to `fv.fm._press`, which drops the second and
+third press of a double or triple click whose first one came to another window (the modal view that runs, or the
+application). Without it a double click on a box's Ok would run the program in the panel under it. A press on
+the same cell counts as the second one while kfm has *waited* for input no longer than the double click's time:
+clicks made while kfm lists a long folder are read late, and fv.drivers takes them for single ones. The marks of
+one window do not hold for the next: a box writes the key `FmPr` into the data of its own view.
 
 **Idle.** The event loop is fv.app's: `TFmApp.GetEvent` reads a key with a
 timeout, `TFmApp.Idle` runs when none came. The timeout is fv.drivers' 0.05 s.

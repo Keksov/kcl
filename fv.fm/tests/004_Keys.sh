@@ -7,7 +7,7 @@
 #   * F10 and Alt+X quit (rc 0) at once: keys after them are never read;
 #     a click on the key bar's `10Quit` quits too; the end of the keys
 #     without a quit is 255; F1-F9 post commands nothing handles: no quit,
-#     the screen as it started;
+#     the screen as it started; Ctrl+D's menu and Esc leave it so too;
 #   * Ctrl+C (FM-D14) is a key: the byte 0x03 is taken by TFmApp (NCC
 #     counts it), never quits (the keys' end then: 255) and does nothing
 #     visible — not even the panel's WordStar PgDn (a list longer than the
@@ -86,6 +86,10 @@ g0=$FM_GRID
 grid_of f11 f12 sf11 sf12
 kt_test_start "F11, F12, Shift+F11, Shift+F12 (keys nothing is bound to): no quit (F10 after them quits: rc 0), the screen as it started"
 if [[ $FM_RC == 0 && -z $FM_ERR && $FM_GRID == "$g0" ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$FM_ERR] same=$([[ $FM_GRID == "$g0" ]] && echo 1 || echo 0)"; fi
+
+grid_of ctrl:d raw:$'\e[27u'
+kt_test_start "Ctrl+D and Esc: the bookmarks' menu came and went, the screen as it started (043 has the rest)"
+if [[ $FM_RC == 0 && -z $FM_ERR && $FM_GRID == "$g0" && $FM_FRAMES == *'Edit the list'* ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$FM_ERR] same=$([[ $FM_GRID == "$g0" ]] && echo 1 || echo 0)"; fi
 
 kt_test_section "004: Ctrl+C is a key (FM-D14)"
 grid_of ctrlc
