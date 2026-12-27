@@ -1,6 +1,6 @@
 # Bookmarks in kfm (Ctrl+D), and `TBookmarks`, the class under them
 
-Status: **revision 3, 2026-12-27, after critic's round 1 (§10); answered by the owner (§8); stage B0 done 2026-12-27; next: B1.**
+Status: **revision 3, 2026-12-27, after critic's round 1 (§10); answered by the owner (§8); stages B0 and B1 done 2026-12-27 (B1's critic: §11); next: CI, then B2a.**
 The owner's request (2026-12-27): bookmarks as in Total Commander by Ctrl+D, made as a service class that plugins can use later: a plugin
 saves its own set and shows a menu with it. A place is written as in [../plugins/PLAN.md §4](../plugins/PLAN.md) (the owner, the same day:
 the same in the bookmarks and in the history by Alt+Down).
@@ -67,7 +67,7 @@ marks.delete
 |---|---|
 | `Create FILE [readonly]` | nothing is read yet |
 | `Execute OWNER X Y [VALUE TITLE]` | reads the file, shows the menu, does adding and editing itself. rc 0 and `RESULT` = the value; rc 1 and `RESULT` empty: nothing chosen; rc 2: a malformed call, or a subshell. Without `VALUE TITLE` there is no `Add this ...` |
-| `Load` | the file into memory, what was in memory is gone; rc 1: `reason` |
+| `Load` | the file into memory, what was in memory is gone; rc 1: `reason`. A failed one (`unreadable`, `notfile`, `foreign`, or `missing` after a list was seen there) leaves memory as it was |
 | `Save [force]` | memory into the file (§6); rc 1: `reason` |
 | `Add VALUE TITLE [LETTER [SUB]]` | at the end of the top level, or of the submenu with the INDEX `SUB`; then `Save` |
 | `Insert INDEX KIND [TITLE [LETTER [VALUE]]]`, `Change INDEX TITLE LETTER VALUE`, `Remove INDEX`, `Move INDEX -1\|1` | change memory only; the caller ends with `Save`. A `sub` is inserted with its `end`, removed and moved with all it holds |
@@ -144,18 +144,19 @@ both, so a place is the same bytes in both. Everything is read and compared in t
 
 | state | when | the list | may be written |
 |---|---|---|---|
-| `missing` | nothing there | empty | yes; when this session has read a list from it that was not empty: only after a question |
-| ok | a regular file whose first line is `# kbool bookmarks 1` (a BOM before it and CR LF ends are taken), or an empty file | read | yes |
-| `foreign` | another first line | empty | no |
-| `toolong` | more than 4000 lines, or a line over 16384 bytes | what was read | no |
-| `notfile`, `unreadable` | a folder, a FIFO (never opened), no permission | empty | no |
+| `missing` | nothing there, or an empty file where this session has seen a list | empty; when this session has seen a list there that was not empty: memory stays | yes; in the second case only after a question |
+| ok | a regular file whose first line is `# kbool bookmarks 1` (a BOM before it and CR LF ends are taken), or an empty file where no list was seen | read | yes |
+| `foreign` | another first line, or a NUL byte in the file | memory stays (at first: empty) | no |
+| `toolong` | more than 4000 lines, or a line over 16384 bytes | what was read | no; when the file is good or gone later: `changed` / `missing`, and that part never goes over a list, also not with `force` |
+| `notfile`, `unreadable` | a folder, a FIFO (never opened), no permission, a read that broke off (a part locked by another program: bash's `mapfile` says rc 0 then, `read` does not) | memory stays (at first: empty) | no |
 
 In a state that may not be written the menu opens all the same, and changing says why it cannot be kept. **The limit for the user** is lower, 500 records: an
 `Add` or `Insert` past it is refused with `full`, so a list never locks itself.
 
-**Lines the class does not know** are kept byte for byte (a CR at the end is dropped):
+**Lines the class does not know** are kept byte for byte (CRs at the end are dropped):
 
-* `KEY=...` right after a record's own lines (also a second `letter=`): belongs to that record and is written after it;
+* `KEY=...` right after a record's own lines (also a second `letter=`): belongs to that record and is written after it. Right after the first line of the file:
+  belongs to the file, stays there and never goes with a record (a later version's settings);
 * everything else (a comment, a blank line, a line without `=`): belongs to the next record, `end` too, and is written before it; after the last record: the tail of the
   file. When a record is deleted its comments go with it;
 * an `end=` without a `sub=` is dropped; a missing one is added at the end of the file. A `letter=` that §5 does not allow counts as none.
@@ -167,7 +168,7 @@ In a state that may not be written the menu opens all the same, and changing say
 3. **A symlink** is followed step by step by plain `readlink` (no `-f`: not on every system), a relative target from the link's folder, 40 steps at most. The real file is
    replaced, the link stays. A link to nothing: the file is made there when its folder exists, else `folder`.
 4. The folder is made (700) when it is missing, but not a link's target folder. A folder that cannot be written: `folder`, also when the file itself could be.
-5. A new file beside the real one, its name `.NAME.tmp.PID.RANDOM` (never a plugin's list), made with noclobber and umask 077; over an old file `cp -p` comes first and
+5. A new file beside the real one, its name `.bookmarks.tmp.PID.RANDOM` (never a plugin's list; not made of the file's name, which may be as long as a name can be), made with noclobber and umask 077; over an old file `cp -p` comes first and
    gives mode and owner. The text is written and **read back and compared**; then `mv -f`, only while the target is still a regular file or missing. On every
    failure the new file is removed: `write`.
 
@@ -176,7 +177,8 @@ Forks are fine here: it happens only when the user changes the list. No lock: of
 **Changes that are not in the file** (`dirty`): a write that failed, a session without a file, `changed`. While it is 1 `Execute` does **not** read the file, so nothing the user did
 is lost while kfm runs; the next `Save` that works writes all of it and clears it. In the boxes:
 
-* `Add`: not dirty: `Load`, add, `Save`; so two sessions that each add keep both. Dirty: add to memory, `Save`.
+* `Add`: not dirty: `Load`, add, `Save`; so two sessions that each add keep both. Dirty: add to memory, `Save`. With `SUB`, when the file is not the one the
+  caller's list came from: `changed`, nothing is added (an INDEX of an old list); with `dirty` 0 there is nothing of one's own to write, so the box only shows the new list.
 * `changed`: a question, `Another session has changed the list.` [Write mine] (`Save force`) [Take the other one] (`Load`) [Cancel] (stays dirty).
 * another reason: a message with it, and that the change holds for this session only. Told at each change.
 
@@ -208,7 +210,7 @@ As [../PLAN.md §11](../PLAN.md): one concern each, own tests, CI, a critic afte
 | stage | content | lines | core |
 |---|---|---|---|
 | **B0** | fv.menus: `~~` in a text is a literal `~`, pairs taken from the left (`~P~~~1` draws `P~1`, the `~` hot with the P), in `_pat1` (items, Params, the status line) and `_mmaps` (hot letters). Only texts that hold `~~` change; none in fv.* does. fv.dialogs reads `~` with its own code and stays. README, CHANGELOG. **Done 2026-12-27**; CI not run yet | 30 | — |
-| **B1** | `fv.bookmarks`: the records, all members but `Execute`, the file (§3, §6); the unit's README, its row in kcl/tests' list of units | 280 | yes |
+| **B1** | `fv.bookmarks`: the records, all members but `Execute`, the file (§3, §6); the unit's README, its row in kcl/tests' list of units. **Done 2026-12-27**; CI not run yet | 280 | yes |
 | **B2a** | `Execute`: levels, pages, letters, closing (§5); an own cut by cells (kfm's is in fv.fm) | 220 | yes |
 | **B2b** | the box for one bookmark, `Add`, the messages and questions of §6 | 180 | — |
 | **B3** | the box of the list (§7) | 250 | — |
@@ -243,3 +245,14 @@ unreadable file taken for an empty one, the line limit that locked the list, own
 in another way: levels as popups of the class's own in place of fv.menus' submenus (so they page, and close by F10), the letter in a column, Ins and F4 for the fixed items in place of
 letters. Repeated by the supervisor: the wrapped event source over two levels, Ins as an item's key, `noun = `, Ctrl+C in kfm (read). Revision 3 has not been before a critic. Not checked by anyone: any runtime but Git-bash, real symlinks, root, two
 processes at once, the mouse on two levels.
+
+## 11. Critic's round on B1's code (2026-12-27, Git-bash and Cygwin)
+
+Verdict: fix first. All findings are taken over, each with a test:
+
+* S1: a read that breaks off (a real lock on Windows) counted as an empty list, and "Write mine" then wiped the file. Now `unreadable`; repeated by the supervisor with a real lock.
+* S2: no way out of `toolong` but a new session, also when the file was good again; a file cut to 0 bytes loaded as an empty list; five rules without a test.
+* S3: `List` into another instance's arrays or `LC_ALL`; other letters under a readonly UTF-8 `LC_ALL`; allexport; file names over about 230 bytes; more than one CR at a line's end;
+  limits missing in the README (ACL and Hidden on Git-bash, no fsync, a loop of links).
+
+Not checked by anyone yet: Linux, macOS, FreeBSD, MSYS2, bash 5.1, real root. Two tests can fail only on Linux: `read` on a real read error, allexport with a long list.

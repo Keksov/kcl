@@ -4,7 +4,7 @@
 
 kcl is a set of bash ports of Free Pascal RTL/FCL units, built on the
 [kklass](https://github.com/Keksov/kklass/tree/main) OOP framework and the [kkore](https://github.com/Keksov/kkore/tree/main) helpers. Every
-file is a kbool **unit** (section 1.10): 43 units in 40 folders — each folder
+file is a kbool **unit** (section 1.10): 44 units in 41 folders — each folder
 `kcl/<unit>/` holds `<unit>.sh`, except the thttpserver package, whose folder
 holds four (`thttpmessage`, `thttprouter`, `thttpserver`, `thttpapplication`).
 Each folder has its own test suite (`kcl/<unit>/tests/tests.sh`); development
@@ -450,7 +450,7 @@ for every unit by `kcl/tests` (section 3):
 
 ## 2. Units
 
-Forty-two units in thirty-nine folders are implemented — one row per folder
+Forty-four units in forty-one folders are implemented — one row per folder
 below; the thttpserver row is a package of four units — and `fpjson` is
 planned. **Kind** is how the unit is called: a *static* unit has one class
 whose members are called on the class (`tpath.getFileName x`), an *instance*
@@ -460,7 +460,7 @@ how the unit meets section 1: "§1 in full" means 1.1–1.9 with no exception;
 class — that is meant to stay; a "known limitation" is a gap that is
 documented, not designed. Every unit meets 1.10 (checked by `kcl/tests`).
 
-The fourteen `fv.*` units make one text user interface after Free Vision. Start from
+The fifteen `fv.*` units make one text user interface after Free Vision. Start from
 [the fv overview](docs/fv.md): which unit or command fits a task, how the units stack,
 and the rules they share.
 
@@ -468,6 +468,7 @@ and the rules they share.
 |---|---|---|---|
 | [dateutils](dateutils/README.md) | `DateUtils` (185 members) | static | §1; deviations, all FPC-checked: `TryISOStrToDateTime` rejects `2011` / `20110326` / `T19:25` because FPC splits ISO strings **by position** (`dateutil.inc:2849`); `tryISO8601ToDate` still accepts a date-only string, which FPC rejects; a boolean member reports a non-numeric argument as rc 1 + `RESULT=''`, not as `false` |
 | [fv.app](fv.app/README.md) | FV `App` (`app.inc`): `TBackground`, `TDesktop` (`cmNext` / `cmPrev`, `Tile` / `Cascade` with FV's tiling maths), `TProgram` / `TApplication` (`Init` / `Done`, `Run`, `GetEvent` with the resize handled at once and `Idle`, `PutEvent`, Alt+1…9, `cmQuit`, `cmTile` / `cmCascade` / `cmResizeApp`), the app palette (`fv.app.setAppPalette`, `setAppPalettes` for several entries in one call); headless mode `FV_APP_HEADLESS=1` (tests, the bench); a runnable demo `examples/demo.sh` (live, or `--headless`); the views layer of the `fv.*` text UI | instance | §1; deviations: kklass classes with FV field names, other instances' fields under the kklass friend contract, friend entries into fv.views (event hooks, elision tables); the globals `FV_APP` `FV_DESKTOP` `FV_STATUSLINE` `FV_MENUBAR`; one application at a time (a second one: rc 1, one `Error:` line); `Run` refuses in a subshell (rc 2). From FV: the menu bar only on request (an `InitMenuBar` override or `fv.menus.menuBar`; without one the desktop takes row 0; FV always makes an empty bar); `Run` is a procedure (the end of input shows as `__FV_VW_EOF=1`); `Init` draws nothing (the first paint is `Run`'s); no `Alt+F12`, `ExecuteDialog`, `InsertWindow`, `ValidView`, `CanMoveFocus`, `DosShell`, `SetScreenMode` |
+| [fv.bookmarks](fv.bookmarks/README.md) | a list of bookmarks with submenus and separators and the file it is kept in (in progress: its menu comes later): `TBookmarks` with `Load`, `Save [force]`, `Add`, `Insert`, `Change`, `Remove`, `Move`, `List`; a value is any text, never run or expanded; two sessions, failed writes, links, unknown lines and comments are taken care of; loads no other `fv.*` unit yet | instance | §1; deviations: forks only when the file is written; `Load` of a file that is not there is rc 1 (`reason` = `missing`) |
 | [fv.dialogs](fv.dialogs/README.md) | FV `Dialogs` (`dialogs.inc`; a showcase `examples/widgets.sh`, live or `--headless`): `TDialog` (Esc / Ctrl+F4 → `cmCancel`, Enter → the default button, `cmOK cmCancel cmYes cmNo` end the modal state, FPC's `CalcBounds`), `TButton` (default grab / release, hot keys, Space / Enter, press tracking, `bfBroadcast` / `bfGrabFocus` / `bfLeftJust`), `TStaticText` (FV_UNICODE's wrap, `^C` / `^B`), `TParamText` (`printf -v`), `TLabel`, `TCluster` / `TCheckBoxes` / `TRadioButtons` (FV's columns, keys, mouse, `EnableMask`, `Id`); `TInputLine` (clusters, FV's keys, selection, password mode, the clipboard, bracketed paste) and `TListBox`; `THistory` / `THistoryViewer` / `THistoryWindow` (the input history over [fv.histlist](fv.histlist/README.md): Down or a click opens FV's history window, `cmRecordHistory`, a password line never recorded); `fv.dialogs.getData` / `setData` / `dataSize` over the `GetData` / `SetData` / `DataSize` virtuals; the setters and FV's `NewButton` / `NewLabel`; hot keys with any keyboard layout through fv.views' hot-key map; the widgets layer of the `fv.*` text UI | instance | §1; deviations: as fv.views (kklass classes with FV field names, the friend contract); FV's `var Rec` is an array name and an index; the widgets redraw only a changed picture; README "Deviations from FV" |
 | [fv.dlg](fv.dlg/README.md) | whiptail- and dialog-compatible one-shot dialogs on FV's classes (the command `bin/fvdlg` starts from a load image): `fv.dlg.main ARG…` (the command's face: the answer on stderr, `--stdout`, `--output-fd N`, stderr / stdout buffered while the UI runs when they are the terminal) and `fv.dlg.run ARG…` (the bash face: `RESULT`, `FV_DLG_TAGS`, `FV_DLG_CMD`), sessions `fv.dlg.begin` / `fv.dlg.end` (one screen for several dialogs) and the host-application mode (inside a running fv application: its desktop); `--msgbox`, `--yesno`, `--infobox` (drawn once, no loop), `--inputbox`, `--passwordbox`, `--gauge` (stdin protocol), `--textbox` (text files up to 1 MiB, binary refused), `--menu`, `--checklist`, `--radiolist` (whiptail's quoted answer, `--separate-output`, dialog's `--single-quoted`, `--fv-output`); sizes 0 / -1 / clamped with each widget's minimum, resize, scrolling text; both tools' flag spellings, exit codes 0 / 1 / 255 (readonly `FV_DLG_OK` / `_CANCEL` / `_ESC`), `NO_COLOR`, the fv extras `--fv-palette` / `--fv-mouse` / `--fv-echo` / `--fv-headless` / `--fv-times`; on top of the `fv.*` text UI | functions | §1; deviations: classes `TDlgApp` / `TDlgTitle` / `TDlgList` / `TDlgText` built at load, their bodies in fv.views' elision table; friend uses of fv.views, fv.app, fv.video, fv.mouse (README "Contract and deviations"); the command's face returns its status; unknown options 255 (whiptail: 1), extra or in-between positionals refused, INIT selected; README "What differs from whiptail / dialog" |
 | [fv.drivers](fv.drivers/README.md) | FV `Drivers` in spirit (`TEvent`, `GetMouseEvent`'s double/triple clicks) + `TProgram.GetEvent` / `PutEvent`: keys, mouse, resize and idle as one event in `FV_EV_*` (FV names as values, commands by name: `cmResizeApp`); idle timeout `FV_IDLE_TIMEOUT` (0.05 s), `FV_DOUBLE_DELAY` (0.44 s); `evMouseAuto` while a button is held (`FV_REPEAT_DELAY` 0.44 s, then one per idle timeout), a bracketed paste as one `evCommand cmPasteText`, the base-layout key `FV_EV_BASE`; the terminal layer of the `fv.*` text UI | functions | §1; deviations: plain functions; the answer is the `FV_EV_*` globals (`RESULT` = `FV_EV_WHAT`); `getEvent` never prints, also under `$( )`; its rc 1 is end of input (`evNothing` is rc 0); a bad `FV_IDLE_TIMEOUT` / `FV_DOUBLE_DELAY` falls back to the default. From FV: the resize flag is checked before keys; `evMouseAuto` ends on any key, press or buttonless report (a 0.01 s floor); the paste text is a string capped at `FV_PASTE_MAX` |
@@ -573,7 +574,7 @@ FreeBSD and Windows, bash 5.1 to 5.3 — is [the CI in the kbool repo](https://g
 bash kcl/tests/tests.sh                           # 208 tests, ~75 s threaded
 ```
 
-One kcl-level suite checks section 1.10 for all 43 units, so the unit suites
+One kcl-level suite checks section 1.10 for all 44 units, so the unit suites
 keep their own concerns and totals:
 
 * `kcl_units.sh` — the table `KCL_UNITS`, one row per unit
@@ -594,7 +595,7 @@ keep their own concerns and totals:
   first, assign after. It also passes a value with a CR through the public calls
   that once lost it.
 * `NNN_<UNIT>.sh` — one runtime stub per row (101–107, 201–204, 301–305,
-  401–408, 501–505: the migration groups; 601–614 the dotted `fv.*` units,
+  401–408, 501–505: the migration groups; 601–615 the dotted `fv.*` units,
   whose `UNIT.*` functions the censuses count as the unit's own — kk.unit
   declares no namespace for a dotted name; 001 accepts a dotted name in
   `kk.uses` lines and reads `fv.keyboard.getKeyEvent` as a reference to the unit
