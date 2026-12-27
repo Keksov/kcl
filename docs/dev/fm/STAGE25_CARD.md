@@ -1,6 +1,6 @@
 # kfm stages 25a and 25b: the settings box, first group "Viewer and editor"
 
-**Do not start before kfm is in main** (FM-D22). Two parts, one worker task and one commit each: **25a** the table, the file and the
+kfm is in main since 2026-12-27, so 25a may start (FM-D22). Two parts, one worker task and one commit each: **25a** the table, the file and the
 programs; then a critic's round; then **25b** the menu and the box. Do only the part you were given. Test numbers and names below are of
 2026-12-26: check them first.
 
@@ -13,6 +13,14 @@ kcl/fv.fm/fv.fm.sh. Today F3 and F4 run `$PAGER` / `$VISUAL` / `$EDITOR`, and no
   `_mlist`, `_mpanel`, `_mcmd`, `_klist`, `_cpDlg` (a box with an input line), `_scr`, `_msg`, `_ask`.
 - 25b: kcl/fv.dialogs/README.md: TDialog (`Valid`), TInputLine, TCheckBoxes, TRadioButtons, TLabel.
 - kcl/fv.fm/README.md: "View and edit", "Settings", "Menu", "Safety", "Limits". Tests 018, 028, 030, 031, fm_testlib.sh, fm_navlib.sh.
+
+## Changed since the plan was written (kcl d429362, 2026-12-27)
+- `_open`, F3 on a name longer than the Windows runtime's (`_lgView`): the program gets a temporary copy, removed as soon as it returns.
+  Check the set program before that copy is made: with one that is not found, or an open quote, no copy and no job. A viewer that
+  returns at once (`code`) finds the copy gone: README, Limits, with `code --wait` as the way round. F4 on such a name keeps its message.
+- `_exec` runs commands with the user's own PATH (`__FV_FM_UPT`), `_tool` looks them up with kfm's (`_toolPath`): the same folders in another
+  order. So give `_exec` the word as it was set, never the path that `type -P` found.
+- The settings code (`_cfg*`) is as it was. Tests 038 to 040 are new; 040 covers F3 and F4 on long names (Windows runtimes): run it too.
 
 ## 25a, in this order
 1. The settings table; the panels' keys read and written from it. The file is the same as before, byte for byte: 030 green, unchanged.
