@@ -8340,7 +8340,7 @@ kind() {
     KA="\"$1\"" KB="\"$1\\*\"" k= h=
     run "if not exist !KA! (exit 3) else if exist !KB! (exit 4) else exit 5"
     case $? in 4) k=d ;; 5) k=f ;; *) return ;; esac
-    y=$("$w/cmd.exe" /d /v:on /c "attrib /d !KA!" 2>/dev/null </dev/null)
+    y=$("$w/attrib.exe" /d "$1" 2>/dev/null </dev/null)
     case ${y%%"\\\\"*} in *[HS]*) h=1 ;; esac
     if "$w/fsutil.exe" reparsepoint query "$1" </dev/null >/dev/null 2>&1; then k=l; fi
 }
