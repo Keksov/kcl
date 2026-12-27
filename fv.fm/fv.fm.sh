@@ -8436,10 +8436,10 @@ fv.fm._lgWhy() {
         12) REPLY='a link, and its name is too long' ;;
         13) REPLY='a hidden or system file, and its name is too long' ;;
         14) REPLY="not $2: Windows could not do it (open in a program, no right to it, or no room?)" ;;
-        15) REPLY='copied; source kept: it changed after that' ;;
+        15) REPLY='copied;'' source kept: it changed after that' ;;
         16) REPLY="not $2: the copy was not whole" ;;
         17) fv.fm._delWhy itself ;;
-        18) REPLY='copied without the links in it'; if [ "$2" = moved ]; then REPLY+='; source kept'; fi ;;
+        18) REPLY='copied without the links in it'; if [ "$2" = moved ]; then REPLY+=';'' source kept'; fi ;;
         20) fv.fm._delWhy kind ;;
         21) REPLY='its name is too long, and it ends in a dot or a space (or that of a folder it is in does)' ;;
         22) REPLY='not deleted, or only in part: something in it is open in a program, or there is no right to it' ;;
@@ -8464,7 +8464,7 @@ fv.fm._lgLeft() {
     elif fv.fm._lgAt "${__fvmc_t%/}/${__fvmc_nm[$1]}"; then
         # (T did not have the name, and only what is whole gets it)
         REPLY=''
-        if [ "$2" = moved ] && fv.fm._lgAt "${__fvml_p[$1]}"; then REPLY='copied; source kept (cancelled)'; fi
+        if [ "$2" = moved ] && fv.fm._lgAt "${__fvml_p[$1]}"; then REPLY='copied;'' source kept (cancelled)'; fi
     fi
 }
 
@@ -8480,7 +8480,7 @@ fv.fm._lgRun() {
         __fvm_s=${__FV_FM_JRC[${__fvml_b[__fvm_k]}]-}
         if [ "$__fvm_s" = 0 ]; then __fvml_ok[__fvm_k]=1; continue; fi
         if [ "$__fvm_s" = 30 ] && (( ! __fvm_cx )); then __fvm_q+=("$__fvm_k"); continue; fi
-        if [ "$__fvm_s" = 30 ]; then REPLY='copied; source kept (cancelled)'
+        if [ "$__fvm_s" = 30 ]; then REPLY='copied;'' source kept (cancelled)'
         elif (( __fvm_cx )) && ! [[ $__fvm_s == [12][0123456789] ]]; then
             if [[ -z $__fvm_s ]]; then REPLY="not $1 (cancelled)"; else fv.fm._lgLeft "$__fvm_k" "$1"; fi
             if [[ -z $REPLY ]]; then __fvml_ok[__fvm_k]=1; continue; fi
@@ -8501,7 +8501,7 @@ fv.fm._lgRun() {
         __fvm_s=${__FV_FM_JRC[${__fvml_b[__fvm_k]}]-}
         if [ "$__fvm_s" = 0 ]; then __fvml_ok[__fvm_k]=1; continue; fi
         if (( __fvm_cx )) && ! [[ $__fvm_s == [12][0123456789] ]]; then
-            REPLY='copied; source kept (cancelled)'
+            REPLY='copied;'' source kept (cancelled)'
             if [[ -n $__fvm_s ]]; then
                 if ! fv.fm._lgAt "${__fvml_p[__fvm_k]}"; then __fvml_ok[__fvm_k]=1; continue; fi
                 REPLY='copied; deleting the source was cancelled: a part of it may be gone'
