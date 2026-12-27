@@ -8,10 +8,23 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### A literal `~` in menus and the status line (2026-12-27)
+
+* **fv.menus**: in the text of a menu item, a Param or a status line item `~~` is now one
+  literal `~`, so a name such as `PROGRA~1` can be shown (write `PROGRA~~1`). Before, `~~`
+  drew nothing and every `~` switched the highlight. fv.dialogs is unchanged.
+
 ### Ctrl+U in kfm: the sizes of the right folder (2026-12-27)
 
 * **kfm** on Windows: after Ctrl+U a panel whose folder has 64 entries or more could show the
   sizes and dates of files with the same names in the other panel's folder.
+
+### Names cut in the middle of a letter; whole names (2026-12-27)
+
+* **tdirectory** on Windows: Cygwin leaves 253 to 255 bytes of a longer name, by the letter at the
+  edge, not always 255. `getStatistics`, `entriesSizes` and **kfm**'s panel took a name of 253 or 254 bytes for a
+  short one: files counted twice or without a size (Chinese letters and emoji; not Cyrillic).
+* New `entriesFull`: the whole names of such entries, for Windows' own programs.
 
 ### Names of more than 255 bytes are in the panel (2026-12-27)
 

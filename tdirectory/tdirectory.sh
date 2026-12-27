@@ -85,6 +85,7 @@ class tdirectory
         static proc entriesBegin
         static proc entriesKinds
         static proc entriesSizes
+        static proc entriesFull
         static proc entriesStat
         static proc entriesEnd
         static proc getStatistics
@@ -479,8 +480,8 @@ tdirectory._statGone() {
 }
 
 # The Windows runtimes cut a name of more than 255 bytes in UTF-8 (Windows
-# allows 255 characters) to 255 bytes, and nothing can be opened by what is
-# left. readdir still tells what such an entry is, and `ls --file-type` prints
+# allows 255 characters) to 253 to 255 bytes (__TD_CUT_AWK), and nothing can be
+# opened by what is left. readdir still tells what such an entry is, and `ls --file-type` prints
 # that without a look at any entry.
 # -> the caller's __td_lk[NAME] = the kinds of the entries `ls` calls NAME, a
 # letter each (several long names may be cut to the same one), __td_lr = 1.
@@ -1293,8 +1294,8 @@ tdirectory._kindsOf() {
 # (nothing is copied) into a file of UTF-16, on a pipe its names would come
 # in the console's code page, with `?` for what that lacks. The shell is in
 # C.UTF-8: in the C locale cygpath spoils a path that is not ASCII. -> `SIZE MTIME/NAME/`
-# for each file, `.` at the end. A NAME of more than 255 bytes is cut to them, as
-# these runtimes do; `SIZE MTIME;SIZE MTIME/NAME/` for several that are then the same
+# for each file, `.` at the end. A NAME of more than 255 bytes is cut as
+# these runtimes do it; `SIZE MTIME;SIZE MTIME/NAME/` for several that are then the same
 __TD_SZ_SH='
 b=$1 a=$2 k=$3 d=$4
 shift 4
@@ -1310,7 +1311,18 @@ env LC_ALL=C "$b/gawk" "$a" "$f" && echo .
 # A name of plain ASCII loses its zero bytes at once, another goes through dec
 # (UTF-16 -> UTF-8; U+F001..U+F07F are Cygwin'\''s stand-ins for the characters
 # Windows does not allow in a name)
-__TD_SZ_AWK='
+# cut: a name as these runtimes give it (O the bytes' numbers). More than 255
+# bytes: 255 of them, but a character that lacks more than one byte then goes
+# whole, so 253 to 255 are left (measured, Git-bash and Cygwin)
+__TD_CUT_AWK='
+function cut(x,   n) {
+    if (length(x) < 256) return x
+    n = 257
+    while (O[substr(x, n, 1)] > 127 && O[substr(x, n, 1)] < 192) n--
+    return substr(x, 1, n < 257 ? n - 1 : 255)
+}
+'
+__TD_SZ_AWK="$__TD_CUT_AWK"'
 function dec(x,   n, i, u, v, r) {
     n = length(x); r = ""
     for (i = 1; i < n; i += 2) {
@@ -1341,7 +1353,7 @@ match($0, /^([ -~\t]\0)*\t\0/) {
     if (!match(h, /[0-9]+ +[0-9]+\/[0-9]+\/[0-9]+ +[0-9]+:[0-9]+:[0-9]+/)) next
     h = substr(h, RSTART, RLENGTH); s = h; sub(/ .*/, "", s); sub(/^[0-9]+ +/, "", h); gsub(/[\/:]/, " ", h)
     if (x ~ /^([ -~]\0)+$/) gsub(/\0/, "", x); else x = dec(x)
-    if (length(x) > 254) { x = substr(x, 1, 255); V[x] = (x in V ? V[x] ";" : "") s " " mktime(h, 1) }
+    if (length(x) > 252) { x = cut(x); V[x] = (x in V ? V[x] ";" : "") s " " mktime(h, 1) }
     else if (x != "") printf "%s %d/%s/", s, mktime(h, 1), x
 }
 END { for (x in V) printf "%s/%s/", V[x], x }
@@ -1390,7 +1402,7 @@ tdirectory.entriesSizes() {
     tpath._ret "$__td_c"
 }
 
-# -> __td_l = a mask for each name when every one has 255 bytes (only then: a
+# -> __td_l = a mask for each name when every one has 253 bytes or more (only then: a
 # virus scanner judges the names on a command line), else empty: the first 200
 # bytes, down to the last whole character, and `*`; `?` for what no Windows name
 # holds (Cygwin has its own characters for it there) and for a leading `-`
@@ -1398,7 +1410,7 @@ tdirectory._sizesMasks() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
     local __td_v
     for __td_v in "${__td_xn[@]}"; do
-        if (( ${#__td_v} < 255 )); then __td_l=(); return 0; fi
+        if (( ${#__td_v} < 253 )); then __td_l=(); return 0; fi
         __td_v=${__td_v:0:200}
         while [[ "$__td_v" == *[$'\x80'-$'\xbf'] ]]; do __td_v=${__td_v%?}; done
         __td_v=${__td_v%?} __td_v=${__td_v//[\"*:<>|\\[:cntrl:]]/?}
@@ -1427,6 +1439,120 @@ tdirectory._sizesOf() {
             __td_c=$(( __td_c + 1 ))
         fi
     done
+}
+
+# The sh text of entriesFull: TOOLS AWK CMD DIR. cmd's own `dir` in UTF-16 (/u), DIR
+# as \\?\..., so that its length does not matter: folders, files, links, a
+# line `/` after each (no name is that). DIR goes in a variable, put in after cmd has read
+# its line (/v:on): a %, & or ! in it means nothing there
+__TD_FN_SH='
+b=$1 a=$2 c=$3
+unset DIRCMD
+d=$("$b/cygpath" -w -- "$4") || exit 1
+case $d in
+    "\\\\?\\"*) ;;
+    "\\\\"*) d="\\\\?\\UNC\\${d#??}" ;;
+    *) d="\\\\?\\$d" ;;
+esac
+KCL_D="\"$d\"" MSYS2_ARG_CONV_EXCL="*" MSYS2_ENV_CONV_EXCL="*" "$c" /u /d /v:on /c \
+    "dir /b /a:d-l !KCL_D!&echo /&dir /b /a:-d-l !KCL_D!&echo /&dir /b /a:l !KCL_D!&echo /" </dev/null 2>/dev/null \
+    | env LC_ALL=C "$b/gawk" "$a" && echo .
+'
+# -> KIND/CUT/NAME/ for each name of 253 bytes or more: CUT what the
+# runtime gives of it, NAME all of it as Windows has it (U+F001..U+F07F stay)
+__TD_FN_AWK="$__TD_CUT_AWK"'
+function dec(x, w,   n, i, u, v, r) {
+    n = length(x); r = ""
+    for (i = 1; i < n; i += 2) {
+        u = O[substr(x, i, 1)] + 256 * O[substr(x, i + 1, 1)]
+        if (w && u > 61440 && u < 61568) u -= 61440
+        if (u < 128) r = r C[u]
+        else if (u < 2048) r = r C[192 + int(u / 64)] C[128 + u % 64]
+        else if (u < 55296 || u > 57343) r = r C[224 + int(u / 4096)] C[128 + int(u / 64) % 64] C[128 + u % 64]
+        else {
+            i += 2
+            v = O[substr(x, i, 1)] + 256 * O[substr(x, i + 1, 1)]
+            if (u > 56319 || v < 56320 || v > 57343) return ""
+            u = 65536 + (u - 55296) * 1024 + v - 56320
+            r = r C[240 + int(u / 262144)] C[128 + int(u / 4096) % 64] C[128 + int(u / 64) % 64] C[128 + u % 64]
+        }
+    }
+    return r
+}
+BEGIN {
+    RS = "\r\0\n\0"; k = "d"
+    for (i = 0; i < 256; i++) { C[i] = sprintf("%c", i); O[C[i]] = i }
+}
+$0 == "/\0" { k = (k == "d" ? "f" : k == "f" ? "l" : "."); next }
+length($0) < 170 { next }
+{
+    x = dec($0, 1)
+    if (length(x) > 252) printf "%s/%s/%s/", k, cut(x), dec($0, 0)
+}
+END { if (k != ".") exit 1 }
+'
+
+# entriesFull PREFIX: the whole names of the entries whose name has 253 to 255
+# bytes, which these runtimes may have cut (after entriesBegin and a call that tells the kinds):
+# PREFIX_full, at the same indices; no element for the others. Nothing here can
+# open an entry by such a name, Windows' own programs can. Several entries that are
+# the same when cut get theirs in the order of the directory, as entriesSizes gives their
+# sizes, and only when the directory has as many of that kind as the listing: a
+# folder that changed since tells none of them. RESULT = the names told. rc 1,
+# PREFIX_full empty: no entriesBegin for PREFIX, another system, no gawk; rc 2 a
+# bad PREFIX.
+tdirectory.entriesFull() {
+    local __td_o='' __td_i __td_cd __td_pfx __td_v __td_c=0 __td_w="${SYSTEMROOT:-${WINDIR:-C:/Windows}}" __td_b __td_k
+    tdirectory._entriesPrefix "${1:-}" || return
+    local -n __td_xd="${1}_dir" __td_xn="${1}_name" __td_xk="${1}_kind" __td_xf="${1}_full"
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local - IFS=/
+    local -a __td_l=() __td_y=()
+    local -A __td_g=() __td_h=()
+    __td_xf=()
+    if [[ -z "${__td_xd:-}" ]] || (( ! __TPATH_IS_WINDOWS )); then
+        tdirectory._debug "Error: no entriesBegin for '$1', or not Windows"
+        tpath._ret "" 1
+        return 1
+    fi
+    for __td_i in "${!__td_xn[@]}"; do
+        if (( ${#__td_xn[__td_i]} < 253 )); then continue; fi
+        __td_y+=("$__td_i")
+        __td_k="${__td_xk[__td_i]-}/${__td_xn[__td_i]}"
+        __td_h["$__td_k"]=$(( ${__td_h["$__td_k"]:-0} + 1 ))
+    done
+    if (( ! ${#__td_y[@]} )); then
+        tpath._ret 0
+        return 0
+    fi
+    tdirectory._statsFind
+    tdirectory._dirForms "$__td_xd"
+    __td_w="${__td_w//\\//}/System32/cmd.exe" __td_b="${__TD_ST_FIND%/*}"
+    if [[ -x "$__td_w" && -x "$__td_b/gawk" ]]; then
+        __td_o=$(env LC_ALL=C.UTF-8 sh -c "$__TD_FN_SH" tdirectory "$__td_b" "$__TD_FN_AWK" "$__td_w" "$__td_pfx" 2>/dev/null) || __td_o=''
+    fi
+    if [[ "$__td_o" != *. ]]; then
+        tdirectory._debug "Error: the names cannot be read for '$__td_xd'"
+        tpath._ret "" 1
+        return 1
+    fi
+    set -f
+    __td_l=( ${__td_o%.} )
+    # (per kind and cut name: NAME/NAME/...; __td_h counts down to 0)
+    for (( __td_i = 0; __td_i + 2 < ${#__td_l[@]}; __td_i += 3 )); do
+        __td_k="${__td_l[__td_i]}/${__td_l[__td_i + 1]}"
+        __td_g["$__td_k"]+="${__td_l[__td_i + 2]}/"
+        __td_h["$__td_k"]=$(( ${__td_h["$__td_k"]:-0} - 1 ))
+    done
+    for __td_i in "${__td_y[@]}"; do
+        __td_k="${__td_xk[__td_i]-}/${__td_xn[__td_i]}"
+        __td_v="${__td_g["$__td_k"]-}"
+        if [[ "${__td_h["$__td_k"]}" != 0 || -z "${__td_v%%/*}" ]]; then continue; fi
+        __td_xf[__td_i]=${__td_v%%/*}
+        __td_g["$__td_k"]=${__td_v#*/}
+        __td_c=$(( __td_c + 1 ))
+    done
+    tpath._ret "$__td_c"
 }
 
 # entriesStat PREFIX FROM COUNT: stat entries FROM..FROM+COUNT-1 of
@@ -1551,7 +1677,7 @@ tdirectory.entriesEnd() {
 # or below a folder with such a name comes from robocopy's log, in UTF-16: on a
 # pipe its names have `?` for most letters. A PATH that is such a name itself
 # (cut, as readdir gives it) is looked up in its folder; when several names
-# there begin with these 255 bytes and not all of them are among the PATHs, it
+# there begin with these bytes and not all of them are among the PATHs, it
 # is not known which is meant: PREFIX_partial. Links below such a folder are
 # not counted (robocopy passes them over).
 
@@ -1565,8 +1691,8 @@ __TD_ST_FORM=0 __TD_ST_FIND='' __TD_ST_PATH=''
 # GNU stat, the block's size: 512, but 1024 on the Windows runtimes) summed;
 # `N n` every p entries; `S files dirs others size disk partial` at the end.
 # After `R` (find took too long, or missed a name) from 0 again: a line per
-# entry with its type alone (`F`: a file whose name is 255 bytes long, or was
-# cut there), `B size` for a PATH that is a file, robocopy's lines (a tab, the
+# entry with its type alone (`F`: a file whose name has 253 to 255 bytes, so
+# perhaps a cut one), `B size` for a PATH that is a file, robocopy's lines (a tab, the
 # size, the name) and whatever else it says, which is passed over; `L files
 # dirs size` from its log, the F files among them; the disk is `-`.
 __TD_ST_AWK='
@@ -1610,13 +1736,13 @@ match($0, / [0-9]+ +[A-Z][a-z][a-z] +[0-9]+ +[0-9:]+ +\.?\/\//) && $1 ~ /^[0-9]+
 # lines of its files, `tab blanks tab tab size tab NAME`), LC_ALL=C.
 # m = "t", a tree -> `L files dirs size`: the bytes of all files, but only those
 # files and directories that find does not tell: at or below a directory whose
-# name Cygwin cannot hold, and files whose names have 255 bytes or more (`F`).
+# name Cygwin cannot hold, and files whose names have 253 bytes or more (`F`).
 # m = "p", the files, then (after the log is made again) the directories of the
 # folder P, ARGV the PATHs to look up there -> `D PATH` for a directory,
 # `L 1 0 size` for a file, `E 1` for a PATH not found or not certain.
 # u8: UTF-16 -> UTF-8, Z = its bytes as Cygwin counts them (U+F001..U+F07F are
 # one byte each), Y = 1 with half a surrogate pair, which find cannot open.
-__TD_ST_LOG='
+__TD_ST_LOG="$__TD_CUT_AWK"'
 function u8(x, w,   n, i, u, v, r) {
     n = length(x); r = ""; Z = Y = 0
     for (i = 1; i < n; i += 2) {
@@ -1650,7 +1776,7 @@ function hid(x,   n, i, j) {
     return 0
 }
 function hit(b, l) {
-    b = (b in W) ? b : substr(b, 1, 255)
+    b = (b in W) ? b : cut(b)
     if (b in W) { H[b]++; T[b] = T[b] l "\n" }
 }
 BEGIN {
@@ -1660,7 +1786,7 @@ BEGIN {
         P = ENVIRON["TD_P"]
         for (i = 1; i < ARGC - 2; i++) {
             x = ARGV[i]; ARGV[i] = ""; sub(/\/+$/, "", x); b = x; sub(/.*\//, "", b)
-            if (length(b) < 255) continue
+            if (length(b) < 253) continue
             if (substr(x, 1, length(x) - length(b)) == P) W[b]++
         }
     }
@@ -1680,7 +1806,7 @@ match($0, /^\t\0( \0)*\t\0\t\0( \0)*([0-9]\0)+\t\0/) {
     if (m == "t") {
         s += z
         if (h) f++
-        else if (length(x) > 168) { u8(x, 1); if (Z > 254) f++ }
+        else if (length(x) > 168) { u8(x, 1); if (Z > 252) f++ }
     }
     else if (length(x) > 168) { b = u8(x, 1); if (Z > 255) hit(b, "L 1 0 " z) }
 }
@@ -1773,11 +1899,11 @@ gone() {
         if [ -e "$i" ] || [ -L "$i" ]; then continue; fi
         while [ "$i" != "${i%/}" ]; do i=${i%/}; done
         i=${i##*/}
-        if [ ${#i} -lt 255 ]; then g=$((g + 1)); fi
+        if [ ${#i} -lt 253 ]; then g=$((g + 1)); fi
     done
 }
 c="????????????????????????????????"
-c=$c$c$c$c$c$c$c${c#?}
+c=$c$c$c$c$c$c$c${c#???}"*"
 fast() {
     echo R
     look "$x" -P "$@" \( -name "$c" -type f -printf "F\n" \) -o -printf "%y\n"
@@ -1799,7 +1925,7 @@ fast() {
             set -- "$@" "$i"
         fi
     done
-    # (a file of 255 bytes of name: its F does not count beside the log`s)
+    # (a file of 253 bytes of name or more: its F does not count beside the log`s)
     if [ -n "$k" ]; then c=; fi
     if [ $# -gt 0 ]; then "$x" -P "$@" -maxdepth 0 -type f \( -name "$c" -printf "L 1 0 %s\n" -o -printf "B %s\n" \); fi
 }

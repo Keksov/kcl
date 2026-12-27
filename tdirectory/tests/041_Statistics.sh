@@ -207,6 +207,17 @@ if ln_tree "$L"; then
         lt "$L"
         eq "a file with such a name, system and read-only" "0 44 | 6 4 0 44 0" "$GOT$DIFF"
         ( cd "$L" && ln_cmd attrib -s -r "a$LN_90" )
+        # (cut at every place in a letter: 253 to 255 bytes are left)
+        mkdir "$W/edge"; em=''; for i in {1..70}; do em+=$'\xf0\x9f\x98\x80'; done
+        ( cd "$W/edge" && for i in x xx xxx xxxx; do
+            printf "%0${#i}d" 0 > t; ln_cmd copy t "f$i$LN_90"; ln_cmd copy t "f$i$em"
+            ln_cmd mkdir "d$i$LN_90"; ln_cmd mkdir "d$i$em"; ln_cmd copy t "d$i$LN_90\\in"; ln_cmd copy t "d$i$em\\in"
+          done; rm -f t )
+        lt "$W/edge"
+        eq "names cut at every place in a letter, files and folders" "0 40 | 16 9 0 40 0" "$GOT$DIFF"
+        lt "$W/edge"/*
+        eq "... path by path" "0 40 | 16 8 0 40 0" "$GOT$DIFF"
+        ln_remove "$W/edge"
     fi
 else
     lt "$L"

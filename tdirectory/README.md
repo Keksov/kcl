@@ -163,7 +163,7 @@ done
   bytes of UTF-8 (127 Cyrillic letters). An entry with a longer name is listed under the first 255
   bytes, with its kind (from `ls`, which opens nothing) and empty details, a folder too. Nothing can
   be opened by that name, and two entries may have the same one. `entriesSizes` tells the size and
-  the time of such files.
+  the time of such files, `entriesFull` the whole names, for Windows' own programs.
 * On Windows (Git-bash, MSYS2, Cygwin) the names go to `find -files0-from -`
   (GNU find 4.9 or later), not on a command line: Microsoft Defender took a
   `stat` with some hundred names of `C:/Windows/System32` for an attack, ended it
@@ -245,6 +245,7 @@ not one of the command's. kfm's Space and Ctrl+L are made of these three.
 entriesBegin DIR PREFIX [PATTERN]   # the glob only; RESULT = the count
 entriesKinds PREFIX                 # optional: every kind at once, no entry read
 entriesSizes PREFIX                 # optional, Windows: every file's size and time, no file read
+entriesFull PREFIX                  # optional, Windows: whole names of more than 255 bytes
 entriesStat PREFIX FROM COUNT       # the details of entries FROM … FROM+COUNT-1
 entriesEnd PREFIX                   # the arrays as getEntriesInfo leaves them
 ```
@@ -283,6 +284,11 @@ tdirectory.entriesEnd P
   so do folders, links and all modes: `entriesStat` has them. A directory may tell an old size of a
   file that is open for writing or has several hard links. The list goes through a temporary file. rc
   1, and nothing changed, on another system and without `robocopy` or `gawk`.
+* `entriesFull`, once the kinds are known, on the Windows runtimes: `PREFIX_full[i]` is the whole
+  name of an entry whose name was cut to 255 bytes, for a Windows program (`cmd`, `robocopy`); the
+  other indices have no element. Entries that are the same when cut are told apart by their order in the
+  directory, and only when it holds as many of that kind as the listing: call it again on a new listing if
+  one is missing. `RESULT` = the names told. rc 1, `PREFIX_full` empty, on another system.
 * `entriesStat` puts the details at the **same indices** as the names. The
   range is cut at the end of the list (a `FROM` past it does nothing,
   `RESULT` 0); slices may come in any order, and an overlap reads again.
@@ -321,6 +327,7 @@ tdirectory.entriesEnd P
 | `getFiles` / `getDirectories` / `getFileSystemEntries` | see **Listings** | |
 | `getEntriesInfo d PREFIX [pattern]` | the count | a kcl extension: five arrays of name, kind, size, mtime, mode; see **Listings** |
 | `entriesBegin d PREFIX [pattern]` / `entriesStat PREFIX from count` / `entriesEnd PREFIX` | the count / the entries with details / the count | a kcl extension: `getEntriesInfo` in slices; see **Listings** |
+| `entriesFull PREFIX` | the names told | a kcl extension: whole names that the Windows runtimes cut; see **Listings** |
 | `entriesKinds PREFIX` / `entriesSizes PREFIX` | the count / the files told | a kcl extension: all kinds, all files' sizes and times at once from the directory itself; see **Listings** |
 | `getStatistics PREFIX p...` | the bytes | a kcl extension: whole trees counted; see **Listings** |
 | `statisticsBegin PREFIX` / `statisticsCommand OUTARRAY p...` / `statisticsRead PREFIX line` | — / the words / — | a kcl extension: the parts of `getStatistics`, for a caller that runs the command itself |

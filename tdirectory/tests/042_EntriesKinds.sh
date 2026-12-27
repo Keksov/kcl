@@ -19,7 +19,8 @@
 #   * names of more than 255 bytes in UTF-8, which the Windows runtimes cut and
 #     cannot open: getEntriesInfo, the slices and entriesKinds keep them with
 #     their kind, entriesSizes tells their sizes, names that are the same when
-#     cut included; one that is really gone is dropped;
+#     cut included, entriesFull their whole names (not those of a kind the
+#     folder has more or fewer of by now); one that is really gone is dropped;
 #   * tdirectory._compactFew against _compact's loop: 0 to 200 dropped entries.
 # Where find has no -printf (macOS, the BSDs, busybox) entriesKinds is rc 1:
 # the first group is that one test there.
@@ -282,6 +283,25 @@ if ln_tree "$L"; then
         eq "entriesKinds beside a folder with such a name: rc 0, all kinds" "0:D:d: a:f: a:f: e:d: short:f: x:f: " "$rc:$GOT"
         tdirectory.entriesSizes P; rc=$?; n=$RESULT; long +
         eq "entriesSizes: each of the two that are the same when cut has a size of its own" "0:4:$w" "$rc:$n:$GOT"
+        # the whole names, of a full listing and a quick one
+        long_f() { GOT="$?:$RESULT"; local i; for i in "${!P_full[@]}"; do GOT+=" ${P_name[i]:0:1}${P_kind[i]}${P_size[i]}:${P_full[i]}"; done; }
+        w="0:4 Dd:D$LN_90 af5:a$LN_90 af7:a${LN_90}2 ${LN_85:0:1}f3:$LN_85"
+        tdirectory.entriesFull P; long_f
+        eq "entriesFull: the whole names, of the two that are the same when cut each its own" "$w" "$GOT"
+        ln_cmd 2>/dev/null; ( cd "$L" && printf 1 > t && ln_cmd copy t "a${LN_90}0" && rm -f t )
+        tdirectory.entriesFull P; long_f
+        eq "... one more of them came: those are not told, the others are" "0:2 Dd:D$LN_90 ${LN_85:0:1}f3:$LN_85" "$GOT"
+        ( cd "$L" && ln_cmd del "a${LN_90}0" )
+        tdirectory.entriesFull P; long_f
+        eq "... it is gone again: told" "$w" "$GOT"
+        # (a folder whose name cmd would read as more than a name; DIRCMD of the user's)
+        mkdir "$W/o %PATH% ^&! (x)"
+        ( cd "$W/o %PATH% ^&! (x)" && printf 12 > t && ln_cmd copy t "b %OS% !x! ^& $LN_90" && rm -f t )
+        tdirectory.entriesBegin "$W/o %PATH% ^&! (x)" S; tdirectory.entriesStat S 0 9; DIRCMD=/w tdirectory.entriesFull S
+        eq "%, &, ! and ^ in the folder's name and in the entry's" "1:$(cd "$W/o %PATH% ^&! (x)" && LC_ALL=C.UTF-8 MSYS2_ARG_CONV_EXCL='*' cmd /u /d /c dir /b | tr -d '\r\n' | iconv -f UTF-16LE -t UTF-8 | tr -d '\r\n')" "$RESULT:${S_full[0]-}"
+        ln_remove "$W/o %PATH% ^&! (x)"
+        tdirectory.entriesBegin "$W/three" S; tdirectory.entriesStat S 0 9; tdirectory.entriesFull S
+        eq "no such name in the listing: 0, no program run" "0:0:0" "$?:$RESULT:${#S_full[@]}"
         # (only long names in the list: asked for by name; robocopy's words are noted)
         S_dir=$L S_name=("$n1" "$n2" "$LN_85") S_kind=(f f f) S_size=('' '' '') S_mtime=('' '' '') S_mode=(1 2 3)
         eval "sm_$(declare -f tdirectory._sizesMasks)"
@@ -301,6 +321,19 @@ if ln_tree "$L"; then
         tdirectory.entriesSizes S; e="$RESULT:${S_kind[*]}:${S_size[*]}"
         eq "a long name with a leading -" "1:f:8" "$e"
         ln_remove "$W/odd"
+        # (what is left has 253 to 255 bytes, by the letter at the edge: folders and files)
+        mkdir "$W/edge"; em=''; for i in {1..70}; do em+=$'\xf0\x9f\x98\x80'; done
+        ( cd "$W/edge" && for i in x xx xxx xxxx; do
+            printf "%0${#i}d" 0 > t; ln_cmd copy t "f$i$LN_90"; ln_cmd copy t "f$i$em"; ln_cmd mkdir "d$i$LN_90"; ln_cmd mkdir "d$i$em"
+          done; rm -f t )
+        tdirectory.entriesBegin "$W/edge" S; tdirectory.entriesKinds S; e=" ${S_kind[*]}"; tdirectory.entriesSizes S; e+=" ${S_size[*]}"
+        k=''; for i in "${S_name[@]}"; do k+=" ${#i}"; done
+        tdirectory.entriesFull S; r=$RESULT; n=0; for i in "${!S_full[@]}"; do if [[ "${S_full[i]}" == "${S_name[i]:0:240}"* && ${#S_full[i]} -gt 270 ]]; then n=$(( n + 1 )); fi; done
+        eq "names cut at every place in a letter: kinds, sizes, whole names" \
+            " d d d d d d d d f f f f f f f f         4 4 3 3 2 2 1 1:16:16" "$e:$r:$n"
+        case " $k " in *' 253 '*) e=253 ;; *) e= ;; esac; case " $k " in *' 254 '*) e+=' 254' ;; esac; case " $k " in *' 255 '*) e+=' 255' ;; esac
+        eq "... of 253, 254 and 255 bytes" '253 254 255' "$e"
+        ln_remove "$W/edge"
     fi
     # one that is gone: a name of 255 bytes that nothing in the folder has
     g=${LN_85//漢/字}
@@ -315,6 +348,12 @@ else
     kt_test_start "names of more than 255 bytes"; kt_test_pass "SKIP: ENV no such names on this file system"
 fi
 ln_remove "$L"
+if (( ! __TPATH_IS_WINDOWS )); then
+    tdirectory.getEntriesInfo "$W" P; P_full=(x); tdirectory.entriesFull P
+    eq "entriesFull on another system: rc 1, no names" "1::0" "$?:$RESULT:${#P_full[@]}"
+fi
+P_dir=''; tdirectory.entriesFull P; e=$?; tdirectory.entriesFull 'a b' 2>/dev/null; e+=:$?
+eq "entriesFull without entriesBegin: rc 1; a bad PREFIX: rc 2" 1:2 "$e"
 
 # ---- _compactFew against the loop -------------------------------------------------
 eval "few_$(declare -f tdirectory._compactFew)"

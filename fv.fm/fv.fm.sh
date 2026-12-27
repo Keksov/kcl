@@ -828,8 +828,8 @@ fv.fm._rdshow() {
 # name is too long for the runtime (more than 255 bytes in UTF-8, cut to them in
 # the listing) gets them from the folder: fv.fm._long, short listings too.
 
-# fv.fm._long N — the sizes and times of panel N's files with a name of 255
-# bytes that stat gave none for, all at once, from tdirectory.entriesSizes; once
+# fv.fm._long N — the sizes and times of panel N's files with a name of 253 to 255
+# bytes (what is left of a longer one) that stat gave none for, all at once, from tdirectory.entriesSizes; once
 # a listing (LNG[N] 1). RESULT kept
 fv.fm._long() {
     if [ "${__FV_FM_LNG[$1]-}" = 1 ] || ! [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then return 0; fi
@@ -839,7 +839,7 @@ fv.fm._long() {
     local __fvm_e __fvm_k RESULT fmlg_dir=$__fvm_dr
     local -a __fvm_y=() fmlg_name=() fmlg_kind=() fmlg_size=() fmlg_mtime=() fmlg_mode=()
     for __fvm_e in "${!__fvm_nm[@]}"; do
-        if (( ${#__fvm_nm[__fvm_e]} < 255 )); then continue; fi
+        if (( ${#__fvm_nm[__fvm_e]} < 253 )); then continue; fi
         if [ "${__fvm_kd[__fvm_e]-}" = f ] && [[ -z ${__fvm_sz[__fvm_e]-} ]]; then
             # (a quick listing: the ones stat can read are asked by their row)
             fv.fm._join "$__fvm_dr" "${__fvm_nm[__fvm_e]}"
@@ -915,7 +915,7 @@ fv.fm._det() {
         if [[ -n ${__fvm_sz[__fvm_e]-} ]]; then continue; fi
         __fvm_sz[__fvm_e]=${fmlz_size[__fvm_k]-} __fvm_tm[__fvm_e]=${fmlz_mtime[__fvm_k]-}
         unset '__fvm_fs[__fvm_e]' '__fvm_fd[__fvm_e]'
-        if [[ -z ${__fvm_sz[__fvm_e]} ]] && (( ${#fmlz_name[__fvm_k]} >= 255 )); then __fvm_l=1; fi
+        if [[ -z ${__fvm_sz[__fvm_e]} ]] && (( ${#fmlz_name[__fvm_k]} >= 253 )); then __fvm_l=1; fi
     done
     if (( __fvm_l )); then fv.fm._long "$1"; fi
 }
@@ -2364,14 +2364,14 @@ fv.fm._cannot() {
 }
 
 # fv.fm._tooLong PATH — rc 0: PATH is an entry its folder lists, but its name is
-# one the Windows runtimes have cut to 255 bytes, so nothing can be opened by
+# one the Windows runtimes have cut (to 253 to 255 bytes), so nothing can be opened by
 # it. No fork
 __FV_FM_LONGNM='its name is too long'
 fv.fm._tooLong() {
     [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]] || return 1
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
     local __fvm_c=${1##*/} __fvm_g __fvm_f='' __fvm_r=1
-    if (( ${#__fvm_c} != 255 )) || [[ -e $1 || -L $1 ]]; then return 1; fi
+    if (( ${#__fvm_c} < 253 || ${#__fvm_c} > 255 )) || [[ -e $1 || -L $1 ]]; then return 1; fi
     if shopt -q failglob; then __fvm_f=1; shopt -u failglob; fi
     for __fvm_g in "${1%?}"*; do if [ "$__fvm_g" = "$1" ]; then __fvm_r=0; break; fi; done
     if [[ -n $__fvm_f ]]; then shopt -s failglob; fi
