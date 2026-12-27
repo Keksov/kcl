@@ -51,9 +51,9 @@ a=$({ m.Insert 7 line; m.Remove 0; m.Load; } 2>&1)
 b=$(VERBOSE_KKLASS=debug; { m.Insert 7 line; m.Load; } 2>&1)
 if [[ -z $a && $b == *"Insert: no position '7'"*missing* ]]; then kt_test_pass ok; else kt_test_fail "[$a] [$b]"; fi
 
-kt_test_start "only fv.bookmarks.*, TBookmarks and __FV_BK_* stay after the use; nothing of the instance"
+kt_test_start "only fv.bookmarks.*, TBookmarks, TBkBox and __FV_BK_* stay after the use; nothing of the instance"
 out="$(cd "$TMP" && "$BASH" -c "
-source '$KBOOL'; kk.uses kklass_pascal fv.menus
+source '$KBOOL'; kk.uses kklass_pascal fv.menus fv.dialogs
 class TZz
     public
         var a
@@ -68,8 +68,8 @@ source '$UNIT'
 TBookmarks.new inst own/list; inst.Load; inst.Add a b c; inst.Insert 0 sub S; inst.Move 1 1; inst.Move 0 1
 inst.Save; inst.List arr; inst.Remove 0; inst.Load; inst.delete; unset arr
 compgen -v | LC_ALL=C sort > v1; compgen -A function | LC_ALL=C sort > f1" 2>&1)"
-v="$(cd "$TMP" && comm -13 v0 v1 | grep -vE '^(__FV_BK_[A-Z]+|TBookmarks_.*|__kk_.*|__KK_.*|RESULT|KK_UNIT_DIR)$' | tr '\n' ' ')"
-f="$(cd "$TMP" && comm -13 f0 f1 | grep -vE '^(fv\.bookmarks\.|TBookmarks\.|__kk[mc]\.TBookmarks)' | tr '\n' ' ')"
+v="$(cd "$TMP" && comm -13 v0 v1 | grep -vE '^(__FV_BK_[A-Z]+|(TBookmarks|TBkBox)_.*|__kk_.*|__KK_.*|RESULT|KK_UNIT_DIR)$' | tr '\n' ' ')"
+f="$(cd "$TMP" && comm -13 f0 f1 | grep -vE '^(fv\.bookmarks\.|(TBookmarks|TBkBox)\.|__kk[mc]\.(TBookmarks|TBkBox))' | tr '\n' ' ')"
 if [[ -z $out && -z $v && -z $f ]]; then kt_test_pass ok; else kt_test_fail "vars [$v] functions [$f] output [$out]"; fi
 
 kt_test_section "001: List and the names of arrays"

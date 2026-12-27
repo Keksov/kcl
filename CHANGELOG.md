@@ -15,8 +15,10 @@ Commit hashes in parentheses point at the change for readers who want the diff.
   another session, a failed write or a file that cannot be read loses nothing; symlinks, comments
   and lines it does not know are kept.
 * `Execute OWNER X Y [VALUE TITLE]` shows the list as a menu and answers the chosen value: submenus beside
-  each other, pages for long lists, letters in any keyboard layout. The boxes that add a bookmark and
-  change the list, and Ctrl+D in kfm, come later.
+  each other, pages for long lists, letters in any keyboard layout.
+* `Add this place...` in the menu opens a box with title, letter, submenu and value. A change by another session, or
+  a file that cannot be written, is asked about or said there. The box that changes the list, and
+  Ctrl+D in kfm, come later.
 
 ### kfm: your own programs for F3 and F4, set in a box (2026-12-27)
 

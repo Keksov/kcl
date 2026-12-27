@@ -24,6 +24,12 @@
 #   box N [CAP]           REPLY = the text rows inside the frame of a capture that
 #                         shows one popup: titles without blanks at the ends, `-` for a
 #                         separator, `;` after each
+#   dlg N [CAP]           REPLY = the topmost box (a double frame) of a capture:
+#                         `X,Y,WIDTHxHEIGHT|title|` and its rows as `box` has them, `;` after
+#                         each that is not empty, without the buttons' shadows
+#   text STRING           an event more: STRING as a paste (blanks and all)
+#   other FILE CODE       a second session: a child bash with the unit and an
+#                         instance o on FILE that runs CODE
 #   click TEXT            (in a function for `run`) a click on the first place of TEXT
 #                         on the screen is put before the waiting events
 #   dclick TEXT [t]       the same as a double click (t: a triple one). 'ddown X Y' and
@@ -58,6 +64,12 @@ fva_src() {
     local k r
     if (( ! ${#__FV_DR_PEND[@]} )); then
         while [[ ${FVA_Q[0]-} == 'run '* ]]; do k=${FVA_Q[0]#run }; FVA_Q=("${FVA_Q[@]:1}"); "$k"; done
+        if [[ ${FVA_Q[0]-} == 'text '* ]]; then
+            k=${FVA_Q[0]#text } FVA_Q=("${FVA_Q[@]:1}")
+            fv.drivers.clearEvent
+            FV_EV_WHAT=evCommand FV_EV_COMMAND=cmPasteText FV_EV_INFO=$k RESULT=evCommand
+            return 0
+        fi
         if [[ ${FVA_Q[0]-} == [dt]down* ]]; then
             k=${FVA_Q[0]:0:1} FVA_Q[0]=${FVA_Q[0]:1}
             __fvbmfva_src "$@"; r=$?
@@ -129,6 +141,30 @@ box() {
     set +f
     REPLY=$o
 }
+dlg() {
+    local s=${CAP[$1]-} r x a b IFS='|' o='' h=0 y=0
+    set -f
+    for r in $s; do
+        if (( ! h )); then
+            if [[ $r == *╔*╗* ]]; then
+                a=${r%%╔*} b=${r#*╔} b=${b%%╗*} h=1
+                o="${#a},$y,$(( ${#b} + 2 ))x"
+                x=${b//═} x=${x#"[■]"}
+                trim "$x"
+                a=$x b=''
+            fi
+            y=$(( y + 1 ))
+            continue
+        fi
+        h=$(( h + 1 ))
+        if [[ $r == *╚* ]]; then break; fi
+        r=${r#*║} r=${r%║*} r=${r//[▄▀]/ }
+        trim "$r"
+        if [[ -n $x ]]; then b+="$x;"; fi
+    done
+    set +f
+    REPLY="$o$h|$a|$b"
+}
 names() { compgen -v | grep -E 'fvbk|^__fvb|^__bkc'; compgen -A function | grep -F fvbk; }
 run_menu() {
     local r src=$__FV_VW_GETEVENT e='' v
@@ -175,5 +211,10 @@ ck() {
     local got=$REPLY
     kt_test_start "$1"
     if [ "$got" = "$2" ]; then kt_test_pass ok; else kt_test_fail "[$got] want [$2]"; fi
+}
+other() {
+    FVB_F=$1 "$BASH" -c "source '$UNIT' || exit 9
+TBookmarks.new o \"\$FVB_F\"
+$2" </dev/null
 }
 skip() { kt_test_start "SKIP: ENV ($1): $2"; kt_test_pass skip; }

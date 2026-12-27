@@ -6,9 +6,9 @@ programs that want a list of places, servers or queries: a bookmark's **value** 
 any text, and the class never looks into it, runs it or expands it.
 
 **Status: in progress** ([plan](../docs/dev/fm/bookmarks/PLAN.md)). The list,
-the file and the menu (`Execute`) work. The two boxes behind the menu's items
-`Add this place...` and `Edit the list...` are not made yet: the items are there, but
-they only close the menu (rc 1). kfm does not use the class yet.
+the file, the menu (`Execute`) and the box of its item `Add this place...` work. The box behind
+`Edit the list...` is not made yet: the item is there, but it only closes the menu (rc 1). kfm does
+not use the class yet.
 
 ## Quick start
 
@@ -65,7 +65,7 @@ A **letter** is one character or nothing: not a blank, a control character or `~
 | `Remove INDEX` | a sub goes with all it holds |
 | `Move INDEX -1\|1` | one step: over an item or a line; over a `sub` or an `end` line, and so into or out of that submenu. A sub moves with all it holds. The record is then at INDEX - 1 or INDEX + 1 |
 | `List ARRAY` | four elements a record: kind, title, letter, value; `RESULT` = the number of records |
-| `Execute OWNER X Y [VALUE TITLE]` | shows the menu, see below. rc 0 and `RESULT` = the value of the bookmark that was chosen; rc 1 and `RESULT` empty: nothing chosen |
+| `Execute OWNER X Y [VALUE TITLE]` | shows the menu, see below. rc 0 and `RESULT` = the value of the bookmark that was chosen; rc 1 and `RESULT` empty: nothing chosen, also after `Add this place...`, whatever was done there (`reason` and `dirty` say it) |
 | `delete` | frees all; an unsaved change is lost |
 
 `Insert`, `Change`, `Remove` and `Move` change memory only: end with `Save`.
@@ -110,6 +110,36 @@ the place the program is at now, for `Add this place...`; without them, or with 
   posts, and the end of input, close the menu with rc 1; the command is still there afterwards.
 * rc 2, and nothing is read or shown: a wrong count, an OWNER that is no live group, X or Y that is no integer, a call in a subshell.
 
+## The box: Add this place...
+
+It has the title, the letter, the submenu and the value, and opens when the menu is closed.
+
+* **Submenu...** shows all submenus as a list, each under the one it is in; the first row is the top level. The bookmark
+  goes to the end of the level that is chosen.
+* **The letter** that is proposed is the first letter or digit of the title that nothing on that level has. It is found again when
+  another submenu is chosen, but not after you have typed or deleted a letter.
+* OK refuses an empty value and a letter that is not allowed, and asks when something on that level has the letter
+  already. A line in the box says when the value is in the list already, on any level; it may be added again.
+* A field you do not change is stored byte for byte, also with bytes that an input line cannot hold (a TAB, broken UTF-8).
+  A field you change is what the line shows.
+* Enter is OK, or the button that has the focus. Esc, Ctrl+C, `[Cancel]`, the button on the frame, the end of input and a
+  command of the program end a box; the command is still there afterwards. A resize keeps the boxes and what was typed.
+* The boxes stand in the middle of the desktop (without one, of OWNER), and the program's own event source is in place.
+
+**When the list has changed** (another session, or the program itself) and a submenu was chosen, nothing is added:
+the box comes again with the new list and your texts, and you choose the submenu again. Without a submenu the bookmark goes
+to the end of the new list, and nothing is asked.
+
+**When the file is not written**, the bookmark is in memory (`dirty` 1), and a box says why and that the change holds for this session
+only; so it does at each change until a write works, which writes all of them. Two cases are questions:
+
+| | |
+|---|---|
+| another session has changed the list | `[Write mine]` (`Save force`), `[Take the other one]` (`Load`: your changes are gone), `[Cancel]` (as it is) |
+| the file with the list is gone | `[Write mine]`, `[Cancel]` |
+
+`[Cancel]` has the focus. The first question comes only while there is a change of yours that is not in the file: else `Add` reads the file first.
+
 **Answers**: rc 0 done; rc 1 refused or failed, and `reason` says why; rc 2 a malformed
 call (no such INDEX, a wrong kind, letter or count). Nothing is printed
 (`VERBOSE_KKLASS=debug` shows a line). A refused `Insert`, `Change`, `Remove` or `Move`
@@ -119,7 +149,7 @@ changes nothing.
 |---|---|
 | `reason` | one word, set by every member; see below |
 | `dirty` | 1: memory holds a change that is not in the file. A `Save` that works clears it |
-| `noun` | what a bookmark is called in the menu (`place`); `marks.noun = 'server'` |
+| `noun` | what a bookmark is called in the menu and the boxes (`place`); `marks.noun = 'server'` |
 
 | `reason` | |
 |---|---|
@@ -177,7 +207,10 @@ behind it is replaced. A missing folder is made with mode 700 and a new file wit
 
 ## Limits
 
-* The menu needs an OWNER of 40 columns and 10 rows (a screen of 40x12). In a smaller one it opens too, but parts can be outside.
+* The menu needs an OWNER of 40 columns and 10 rows (a screen of 40x12), the boxes such a desktop. In a smaller one they open too, but parts can be outside.
+* When the desktop gets smaller while a box is open, a long noun or name in it can lose its end.
+* When the program's own code frees a box while that box waits for an event, fv.views writes a line to stderr at the next event; the
+  box counts as cancelled.
 * The menu has the colours of a menu in the desktop only; in a window it takes the window's.
 * Under a readonly `LC_ALL=C` letters that are not ASCII are compared as they are, small and capital apart.
 * No lock: of two writes in the same instant one can be lost.
@@ -197,16 +230,17 @@ Locals `__fvb_*` and `__bkc_*`, globals `__FV_BK_*`; `set -eu` clean; the caller
 compared in the C locale; under a readonly `LC_ALL` in that one, with the same result. Forks:
 only in `Save` and `Add`, when something is written. An instance `B` keeps its records in the
 arrays `B_bk_*`; `List` refuses such a name of any instance, `LC_ALL`, and a variable that cannot take texts (associative,
-integer, readonly, `-u`, `-l`), with rc 2. `Execute` does not fork.
+integer, readonly, `-u`, `-l`), with rc 2. `Execute` forks only when its box writes the file.
 
-The unit belongs to the `fv.*` framework: it loads fv.menus and uses private parts of its
+The unit belongs to the `fv.*` framework: it loads fv.menus and fv.dialogs and uses private parts of its
 neighbours (friend uses). Of fv.views: `__FV_VW_GETEVENT` (replaced while a popup of the menu runs, and put back after
 it; while the program's own source runs it is in its place) and `__FV_VW_PUTEVENT`, reads of `__FV_VW_LIVE`,
-`__FV_VW_GRP`, `__FV_VW_OWNER`, `__FV_VW_RESIZES`, `__FV_VW_C2A`, and `_newReserved` (the popups are called
-`OWNER__fvbkN`). Of fv.menus: a popup's `_mdef` (its Default) and `_mcmd`, and its field `Current`.
+`__FV_VW_GRP`, `__FV_VW_OWNER`, `__FV_VW_RESIZES`, `__FV_VW_C2A`, `__FV_VW_IMPL` (the entries of its own class `TBkBox`), `_virt`, `_setCurrent`, `_lvFocusNum` and `_newReserved` (the popups are called
+`OWNER__fvbkN`, the boxes `OWNER__fvbkbN`). Of fv.dialogs: `_dlgEvent`. Of fv.video: `_g`. Of fv.menus: a popup's `_mdef` (its Default) and `_mcmd`, and its field `Current`.
 
 500 records on a Windows laptop: `Load` 0.09 s, `List` 0.01 s, `Save` 0.37 s, `Add` 0.42 s; `Execute` until the
-menu is on the screen 0.12 s (60 records: 0.04 s), a page 0.06 s.
+menu is on the screen 0.12 s (60 records: 0.04 s), a page 0.06 s. From `Execute`
+through the menu to the box 0.14 s, a key in it takes 0.01 s, the list of the submenus 0.08 s.
 
 ## Tests
 
@@ -222,6 +256,9 @@ menu is on the screen 0.12 s (60 records: 0.04 s), a page 0.06 s.
 | 006_Menu | what the menu shows, choosing, levels and each way to close them, letters, the fixed items, the program's code meanwhile, states of the file, malformed calls; after each run the screen is a full repaint's and nothing is left |
 | 007_MenuPages | 0, 1, 60 and 500 bookmarks on 80x24 and 40x12, page by page; lists made at random; letters on other pages; titles too wide, wide, broken |
 | 008_MenuCaller | the menu under 16 states of the caller's shell and locale; no fork |
+| 009_AddBox | the box of `Add this place...` on 80x24 and 40x12, the list of the submenus, the proposed letter, what OK refuses or asks, bytes an input line cannot hold, texts with `~`, every way out, resizes, boxes and owners that are freed |
+| 010_AddSave | another session between the box and OK, a submenu of an old list, both questions with every answer, every write that fails and the good one after it, a full list, texts too long; the box for a record that is there |
+| 011_BoxCaller | the boxes under 16 states of the caller's shell and locale; no fork before OK |
 
 Hooks for tests, empty by default and never taken from the environment: `__FV_BK_FAILW` (the write
 fails; `short`: half of it is written), `__FV_BK_FAILMV` (the rename fails), `__FV_BK_ROOT` (`own` /

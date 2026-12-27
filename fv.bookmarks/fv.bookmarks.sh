@@ -4,9 +4,9 @@ kk.unit fv.bookmarks || return $__kk_unit_rc
 
 # fv.bookmarks — TBookmarks: a list of bookmarks with submenus and separators,
 # the file it is kept in, and the menu that shows it (plan
-# kcl/docs/dev/fm/bookmarks/PLAN.md). The boxes that add a bookmark and change
-# the list come later: their items are in the menu and do nothing yet. API, keys,
-# file format, limits: README.md.
+# kcl/docs/dev/fm/bookmarks/PLAN.md) with the box that adds a bookmark. The box that
+# changes the list comes later: its item is in the menu and does nothing yet. API,
+# keys, file format, limits: README.md.
 #
 #   TBookmarks.new B FILE [readonly]     FILE '' = this session only
 #   B.Load                               the file into memory
@@ -30,7 +30,7 @@ kk.unit fv.bookmarks || return $__kk_unit_rc
 # shell options; the helpers read the fields and each other's `__fvb_*` through
 # bash's dynamic scope.
 
-kk.uses kklass_pascal fv.views fv.menus || return
+kk.uses kklass_pascal fv.views fv.menus fv.dialogs || return
 
 # the file's first line; the limits: records (for changes), lines and bytes
 # a line (of the file), levels of submenus
@@ -674,12 +674,6 @@ fv.bookmarks._execute() {
     esac
     return 1
 }
-# The boxes behind the two fixed items, not made yet: they do nothing, and
-# Execute ends with rc 1 (the menu is closed and the old event source in place)
-# _boxAdd VALUE TITLE (stage B2b)
-fv.bookmarks._boxAdd() { :; }
-# _boxEdit (stage B3)
-fv.bookmarks._boxEdit() { :; }
 
 # _menu X Y — the levels, until something is chosen (__fvb_act = its command) or
 # all is closed (__fvb_act = all); no popup is left
@@ -971,3 +965,412 @@ fv.bookmarks._hot() {
     done
     FV_EV_WHAT=evNothing
 }
+
+# ---- the boxes --------------------------------------------------------------
+# They run after the menu is closed, one over the other, each a TBkBox in the
+# desktop (without a live one: in OWNER), with the program's own event source.
+# In a label or on a button fv.dialogs takes a `~` for the mark of a hot key and
+# never draws it, so the user's texts stand in static texts, list rows and titles.
+#
+# Locals of _boxAdd that the helpers share, beside those of _execute:
+#   __fvb_xt xl xv        the fields, as bytes to store: title letter value
+#   __fvb_xs              the chosen submenu, an index of __fvb_mk; '' = the top level
+#   __fvb_lp              the letter that was proposed
+# of _box:
+#   __fvb_bd              the box;  __fvb_it il iv is in  its input lines, the name
+#                         of the submenu, the note
+#   __fvb_bt bl bv        what an input line made of xt xl xv
+#   __fvb_nv              the value that the note is right for;  __fvb_me the record itself
+# of all who open one:    __fvb_d the box, __fvb_bw its width, __fvb_cu the view that
+#                         was current before
+
+# TBkBox: a dialog that ends with any command of ours too, on Ctrl+C, and when the
+# program sends a command, which is put back. It keeps to its owner's size:
+# BkW x BkH cells, less where there is no room, in the middle
+class TBkBox : TDialog
+    public
+        var BkW
+        var BkH
+        nofields override proc HandleEvent
+        nofields override proc CalcBounds
+end
+TBkBox.HandleEvent() { fv.bookmarks._bxEvent "$this" "$@" || return; }
+TBkBox.CalcBounds() { fv.bookmarks._bxBounds "$this" "$@" || return; }
+build TBkBox || return
+__FV_VW_IMPL[TBkBox.HandleEvent]=fv.bookmarks._bxEvent
+__FV_VW_IMPL[TBkBox.CalcBounds]=fv.bookmarks._bxBounds
+
+fv.bookmarks._bxEvent() {
+    local __fvb_c=''
+    if [ "$FV_EV_WHAT" = evKeyDown ] && [ "$FV_EV_KEY" = kbCtrlC ]; then __fvb_c=cmCancel
+    elif [ "$FV_EV_WHAT" = evCommand ] && [[ $FV_EV_COMMAND == cmBk* ]]; then __fvb_c=$FV_EV_COMMAND
+    elif [ "$FV_EV_WHAT" = evBroadcast ] && [ "$FV_EV_COMMAND" = cmListItemSelected ]; then __fvb_c=cmOK
+    else
+        fv.dialogs._dlgEvent "$@" || :
+        if [[ -z ${__FV_VW_LIVE[$1]-} ]]; then return 0; fi
+        if [ "$FV_EV_WHAT" = evCommand ]; then
+            # (a paste that no input line wanted is nobody's)
+            case $FV_EV_COMMAND in
+                cmPaste|cmPasteText|cmMenu|cmResizeApp) ;;
+                *) "$__FV_VW_PUTEVENT" || :; __fvb_c=cmCancel ;;
+            esac
+        fi
+        if [ "$1" = "${__fvb_bd-}" ]; then fv.bookmarks._note; fi
+    fi
+    if [[ -z $__fvb_c ]]; then return 0; fi
+    fv.views._virt "$1" EndModal "$__fvb_c" || :
+    fv.views.clearEvent "$1"
+}
+# _bxFit W H OWNER — FV_RECT_* = a box of W x H cells in OWNER
+fv.bookmarks._bxFit() {
+    local -n __fvb_od=${3}_data
+    local __fvb_w=$1 __fvb_h=$2
+    if (( __fvb_w > __fvb_od[SizeX] )); then __fvb_w=${__fvb_od[SizeX]}; fi
+    if (( __fvb_h > __fvb_od[SizeY] )); then __fvb_h=${__fvb_od[SizeY]}; fi
+    FV_RECT_AX=$(( (__fvb_od[SizeX] - __fvb_w) / 2 )) FV_RECT_AY=$(( (__fvb_od[SizeY] - __fvb_h) / 2 ))
+    FV_RECT_BX=$(( FV_RECT_AX + __fvb_w )) FV_RECT_BY=$(( FV_RECT_AY + __fvb_h ))
+}
+fv.bookmarks._bxBounds() {
+    local -n __fvb_vd=${1}_data
+    fv.bookmarks._bxFit "${__fvb_vd[BkW]}" "${__fvb_vd[BkH]}" "${__fvb_vd[Owner]}"
+}
+# _bxOpen TITLE W H — the caller's __fvb_d = a new box, __fvb_bw, __fvb_cu; the
+# screen is held until _bxShow
+fv.bookmarks._bxOpen() {
+    local __fvb_p=$__fvb_o __fvb_q=0 IFS=$' \t\n'
+    if [[ -n ${FV_DESKTOP-} && -n ${__FV_VW_LIVE[$FV_DESKTOP]-} ]]; then __fvb_p=$FV_DESKTOP; fi
+    __fvb_d=''
+    if [[ -z ${__FV_VW_LIVE[$__fvb_p]-} ]]; then return 1; fi
+    __fvb_cu="${__fvb_p}_data[Current]" __fvb_cu=${!__fvb_cu-}
+    # (a free name, as for the popups)
+    while [[ -n ${__FV_VW_LIVE[${__fvb_p}__fvbkb$__fvb_q]-} ]]; do __fvb_q=$(( __fvb_q + 1 )); done
+    fv.bookmarks._bxFit "$2" "$3" "$__fvb_p"
+    __fvb_bw=$(( FV_RECT_BX - FV_RECT_AX ))
+    fv.bookmarks._line "$1" "$(( __fvb_bw - 12 ))"
+    fv.views._newReserved "$__fvb_p" "bkb$__fvb_q" TBkBox "$FV_RECT_AX" "$FV_RECT_AY" "$FV_RECT_BX" "$FV_RECT_BY" "$REPLY" || return 1
+    __fvb_d=$RESULT
+    local -n __fvb_vd=${__fvb_d}_data
+    __fvb_vd[BkW]=$2 __fvb_vd[BkH]=$3
+    fv.views.lockScreenUpdate
+}
+# _bxPut GROW ROLE CLASS AX AY BX BY ARG... — RESULT = a new view in the box
+fv.bookmarks._bxPut() {
+    local IFS=$' \t\n'
+    fv.views._newReserved "$__fvb_d" "${@:2}" || return 0
+    local __fvb_v=$RESULT
+    local -n __fvb_vd=${__fvb_v}_data
+    __fvb_vd[GrowMode]=$1
+    fv.views.insert "$__fvb_d" "$__fvb_v" || :
+    RESULT=$__fvb_v
+}
+# _bxShow — the box is put in its owner
+fv.bookmarks._bxShow() {
+    fv.views.insert "${__fvb_d%__fvbkb*}" "$__fvb_d" || :
+    fv.views.unlockScreenUpdate
+}
+# _bxRun — RESULT = the command that has ended it, cmCancel also for a box that is gone
+fv.bookmarks._bxRun() {
+    fv.views.execView "${__fvb_d%__fvbkb*}" "$__fvb_d" || RESULT=cmCancel
+}
+# _bxShut — the box is freed; RESULT is kept
+fv.bookmarks._bxShut() {
+    local __fvb_p=${__fvb_d%__fvbkb*} __fvb_r=$RESULT
+    fv.views.lockScreenUpdate
+    fv.bookmarks._drop "$__fvb_d"
+    if [[ -n $__fvb_cu && -n ${__FV_VW_LIVE[$__fvb_cu]-} && -n ${__FV_VW_LIVE[$__fvb_p]-} ]]; then fv.views._setCurrent "$__fvb_p" "$__fvb_cu"; fi
+    fv.views.unlockScreenUpdate
+    RESULT=$__fvb_r
+}
+# _line TEXT W — _cells for one line of a static text (which would break it at a LF or CR,
+# and move it at ^B or ^C)
+fv.bookmarks._line() {
+    local __fvb_w
+    fv.bookmarks._cells "$@"
+    REPLY=${REPLY//[$'\r\n\x02\x03']/'?'}
+}
+
+# _ask TEXT [BUTTON COMMAND]... — a question; without buttons a message with [OK].
+# RESULT = the command, cmCancel for Esc and all that ends a box. The last button has the
+# focus: Enter too loses nothing. TEXT has 4 rows of 35 cells;
+# its own LFs, for fv.dialogs begins a row that it breaks with a blank
+fv.bookmarks._ask() {
+    local __fvb_d __fvb_bw __fvb_cu __fvb_x=2 __fvb_y=5 __fvb_w=0 __fvb_t=$1 REPLY
+    shift
+    if (( ! $# )); then set -- 'O~K~' cmOK; fi
+    # (the buttons side by side, in a second row what has no room)
+    local -a __fvb_bx=() __fvb_by=()
+    local __fvb_i
+    for (( __fvb_i = 1; __fvb_i < $#; __fvb_i += 2 )); do
+        __fvb_w=${!__fvb_i} __fvb_w=${__fvb_w//'~'} __fvb_w=$(( ${#__fvb_w} + 3 ))
+        if (( __fvb_w < 9 )); then __fvb_w=9; fi
+        if (( __fvb_x + __fvb_w > 39 )); then __fvb_x=2 __fvb_y=$(( __fvb_y + 2 )); fi
+        __fvb_bx[__fvb_i]=$__fvb_x __fvb_by[__fvb_i]=$__fvb_y __fvb_x=$(( __fvb_x + __fvb_w + 1 )) __fvb_bx[__fvb_i + 1]=$(( __fvb_x - 1 ))
+    done
+    fv.bookmarks._bxOpen Bookmarks 40 "$(( __fvb_y + 3 ))" || { RESULT=cmCancel; return 0; }
+    fv.bookmarks._bxPut 0 text TStaticText 2 1 38 5 "$__fvb_t"
+    for (( __fvb_i = 1; __fvb_i < $#; __fvb_i += 2 )); do
+        __fvb_w=$FV_BF_NORMAL
+        if (( __fvb_i == $# - 1 )); then __fvb_w=$FV_BF_DEFAULT; fi
+        __fvb_t=$(( __fvb_i + 1 ))
+        fv.bookmarks._bxPut 0 "b$__fvb_i" TButton "${__fvb_bx[__fvb_i]}" "${__fvb_by[__fvb_i]}" "${__fvb_bx[__fvb_i + 1]}" "$(( __fvb_by[__fvb_i] + 2 ))" "${!__fvb_i}" "${!__fvb_t}" "$__fvb_w"
+    done
+    fv.bookmarks._bxShow
+    fv.bookmarks._bxRun
+    fv.bookmarks._bxShut
+}
+# _alive — rc 1: the program has freed the instance meanwhile
+fv.bookmarks._alive() { declare -F "$__inst__.Save" >/dev/null; }
+# _tell — after a Save that has failed (`reason` says why): asks what may be asked,
+# says the rest, until the file is written, or taken, or the user leaves it
+fv.bookmarks._tell() {
+    local __fvb_t
+    while fv.bookmarks._alive; do
+        case ${__fvb_dt[reason]} in
+            none) return 0 ;;
+            changed) fv.bookmarks._ask $'Another session has changed the\nlist.\nAfter Cancel your change holds for\nthis session only.' \
+                '~W~rite mine' cmBkMine '~T~ake the other one' cmBkTake Cancel cmCancel ;;
+            missing) fv.bookmarks._ask $'The file with the list is gone.\nAfter Cancel your change holds for\nthis session only.' \
+                '~W~rite mine' cmBkMine Cancel cmCancel ;;
+            *)
+                case ${__fvb_dt[reason]} in
+                    foreign) __fvb_t=$'The file holds something else, no\nlist of bookmarks.' ;;
+                    toolong) __fvb_t='The list or its file is too long.' ;;
+                    readonly) __fvb_t='The file is read-only.' ;;
+                    unreadable) __fvb_t='The file cannot be read.' ;;
+                    folder) __fvb_t=$'The folder of the file cannot be\nwritten.' ;;
+                    notfile) __fvb_t=$'What stands in the place of the\nfile is no file.'
+                        if [[ -z ${__fvb_dt[_file]} ]]; then __fvb_t='There is no file for the list.'; fi ;;
+                    *) __fvb_t='The file could not be written.' ;;
+                esac
+                # (not after `Take the other one`: nothing of one's own is left)
+                if [[ ${__fvb_dt[dirty]} == 1 ]]; then __fvb_t+=$'\nYour change holds for this session\nonly.'; fi
+                fv.bookmarks._ask "$__fvb_t"
+                return 0 ;;
+        esac
+        fv.bookmarks._alive || return 0
+        case $RESULT in
+            cmBkMine) "$__inst__.Save" force || : ;;
+            cmBkTake) "$__inst__.Load" || : ;;
+            *) return 0 ;;
+        esac
+    done
+}
+
+# _boxAdd VALUE TITLE — `Add this ...`: the box until something is added or it is
+# cancelled. A SUB is an index: when the list is another one meanwhile nothing is
+# added, and the box comes again with the new list and all that was typed
+fv.bookmarks._boxAdd() {
+    local __fvb_xv=$1 __fvb_xt=$2 __fvb_xl='' __fvb_xs='' __fvb_lp='' __fvb_q __fvb_c __fvb_t REPLY
+    while :; do
+        fv.bookmarks._box || return 0
+        fv.bookmarks._alive || return 0
+        __fvb_t=''
+        if [[ -n $__fvb_xs ]] && ! fv.bookmarks._do _same; then __fvb_t=changed
+        else
+            local -n __fvb_rk=${__inst__}_bk_k
+            __fvb_q=${__fvb_dt[dirty]} __fvb_c=${#__fvb_rk[@]}
+            if "$__inst__.Add" "$__fvb_xv" "$__fvb_xt" "$__fvb_xl" ${__fvb_xs:+"$__fvb_xs"}; then return 0; fi
+            # added, but not written?
+            if [[ ${__fvb_dt[dirty]} == 1 ]] && (( __fvb_q != 1 || ${#__fvb_rk[@]} > __fvb_c )); then fv.bookmarks._tell; return 0; fi
+            __fvb_t=${__fvb_dt[reason]}
+        fi
+        case $__fvb_t in
+            changed) __fvb_xs='' __fvb_t=$'The list is another one meanwhile.\nNothing is added yet: choose the\nsubmenu again.' ;;
+            full) __fvb_t="The list is full: $__FV_BK_MAX records." ;;
+            *) __fvb_t=$'The title or the text below it is\ntoo long.' ;;
+        esac
+        fv.bookmarks._do _snap
+        fv.bookmarks._ask "$__fvb_t"
+        fv.bookmarks._alive || return 0
+    done
+}
+# _same — rc 0: the records are still those of _snap, as far as an index says
+fv.bookmarks._same() {
+    local __fvb_i
+    if (( ${#__fvb_mk[@]} != ${#__fvb_K[@]} )); then return 1; fi
+    for (( __fvb_i = 0; __fvb_i < ${#__fvb_K[@]}; __fvb_i++ )); do
+        if ! [ "${__fvb_mk[__fvb_i]}" = "${__fvb_K[__fvb_i]}" ] || ! [ "${__fvb_mt[__fvb_i]}" = "${__fvb_T[__fvb_i]}" ]; then return 1; fi
+    done
+}
+
+# _box [I] — the box with the fields xt xl xv: for a new bookmark, or (stage B3)
+# for record I, without the row of the submenu, xs = the one it is in. rc 0: OK,
+# the fields are what is to be stored; rc 1: cancelled, or gone
+fv.bookmarks._box() {
+    local __fvb_d __fvb_bw __fvb_cu __fvb_bd='' __fvb_it __fvb_il __fvb_iv __fvb_is='' __fvb_in __fvb_nv='' __fvb_y=3 __fvb_r=1
+    local __fvb_bt __fvb_bl __fvb_bv __fvb_me=${1-} __fvb_t="Add this $__fvb_noun" REPLY
+    if (( $# )); then __fvb_t="Change this $__fvb_noun"; fi
+    fv.bookmarks._bxOpen "$__fvb_t" 64 "$(( $# ? 9 : 10 ))" || return 1
+    fv.bookmarks._bxPut "$FV_GF_GROWHIX" title TInputLine 9 1 "$(( __fvb_bw - 2 ))" 2 "$__FV_BK_LEN"; __fvb_it=$RESULT
+    fv.bookmarks._bxPut 0 titlel TLabel 1 1 9 2 '~T~itle' "$__fvb_it"
+    fv.bookmarks._bxPut 0 letter TInputLine 9 2 13 3 1; __fvb_il=$RESULT
+    fv.bookmarks._bxPut 0 letterl TLabel 1 2 9 3 '~L~etter' "$__fvb_il"
+    if (( ! $# )); then
+        fv.bookmarks._bxPut 0 sub TButton 1 3 15 4 '~S~ubmenu...' cmBkSub "$FV_BF_NORMAL"
+        fv.bookmarks._bxPut "$FV_GF_GROWHIX" subn TStaticText 16 3 "$(( __fvb_bw - 2 ))" 4 ''; __fvb_is=$RESULT
+        __fvb_y=4
+    fi
+    fv.bookmarks._line "$__fvb_noun" "$(( __fvb_bw - 10 ))"
+    fv.bookmarks._bxPut "$FV_GF_GROWHIX" valuel TStaticText 2 "$__fvb_y" "$(( __fvb_bw - 2 ))" "$(( __fvb_y + 1 ))" "The $REPLY:"
+    fv.bookmarks._bxPut "$FV_GF_GROWHIX" value TInputLine 1 "$(( __fvb_y + 1 ))" "$(( __fvb_bw - 2 ))" "$(( __fvb_y + 2 ))" "$__FV_BK_LEN"; __fvb_iv=$RESULT
+    fv.bookmarks._bxPut "$FV_GF_GROWHIX" note TStaticText 2 "$(( __fvb_y + 2 ))" "$(( __fvb_bw - 2 ))" "$(( __fvb_y + 3 ))" ''; __fvb_in=$RESULT
+    fv.bookmarks._bxPut "$(( FV_GF_GROWLOX + FV_GF_GROWHIX ))" ok TButton "$(( __fvb_bw - 23 ))" "$(( __fvb_y + 3 ))" "$(( __fvb_bw - 13 ))" "$(( __fvb_y + 5 ))" 'O~K~' cmOK "$FV_BF_DEFAULT"
+    fv.bookmarks._bxPut "$(( FV_GF_GROWLOX + FV_GF_GROWHIX ))" cancel TButton "$(( __fvb_bw - 12 ))" "$(( __fvb_y + 3 ))" "$(( __fvb_bw - 2 ))" "$(( __fvb_y + 5 ))" Cancel cmCancel "$FV_BF_NORMAL"
+    # what an input line makes of the text: as long as it says that, the stored bytes stay
+    fv.dialogs.setText "$__fvb_it" "$__fvb_xt" || :; fv.dialogs.getText "$__fvb_it"; __fvb_bt=$RESULT
+    fv.dialogs.setText "$__fvb_iv" "$__fvb_xv" || :; fv.dialogs.getText "$__fvb_iv"; __fvb_bv=$RESULT
+    fv.dialogs.setText "$__fvb_il" "$__fvb_xl" || :; fv.dialogs.getText "$__fvb_il"; __fvb_bl=$RESULT
+    if (( ! $# )); then fv.bookmarks._chosen; fi
+    __fvb_bd=$__fvb_d
+    fv.bookmarks._note
+    fv.views.selectNext "$__fvb_d" 0 || :
+    fv.bookmarks._bxShow
+    while :; do
+        fv.bookmarks._bxRun
+        # (gone, or gone while a question was open: cmCancel)
+        case $RESULT in
+            cmBkSub) if fv.bookmarks._pick; then fv.bookmarks._chosen; fi ;;
+            cmOK) if fv.bookmarks._fields; then __fvb_r=0; break; fi ;;
+            *) break ;;
+        esac
+    done
+    __fvb_bd=''
+    fv.bookmarks._bxShut
+    return "$__fvb_r"
+}
+# _fields — OK in the box: rc 0, and xt xl xv are what is to be stored; rc 1: the
+# box stays, the wrong field has the focus
+fv.bookmarks._fields() {
+    local __fvb_t __fvb_l __fvb_v __fvb_f=$__fvb_iv
+    fv.bookmarks._field "$__fvb_it" "$__fvb_bt" "$__fvb_xt"; __fvb_t=$REPLY
+    fv.bookmarks._field "$__fvb_il" "$__fvb_bl" "$__fvb_xl"; __fvb_l=$REPLY
+    fv.bookmarks._field "$__fvb_iv" "$__fvb_bv" "$__fvb_xv"; __fvb_v=$REPLY
+    if [[ -z $__fvb_v ]]; then
+        fv.bookmarks._line "$__fvb_noun" 26
+        fv.bookmarks._ask "The $REPLY is empty."
+    elif __fvb_f=$__fvb_il; ! fv.bookmarks._do _letter "$__fvb_l"; then
+        fv.bookmarks._ask $'The letter must be one character\nthat can be seen, and not "~".'
+    else
+        if [[ -n $__fvb_l ]] && fv.video._g fv.bookmarks._used "$__fvb_l"; then
+            fv.bookmarks._line "$__fvb_l" 2
+            fv.bookmarks._ask "The letter $REPLY is used here already,"$'\nand the key finds only the first\none. Use it all the same?' '~Y~es' cmYes '~N~o' cmNo
+        else RESULT=cmYes; fi
+        if [ "$RESULT" = cmYes ]; then __fvb_xt=$__fvb_t __fvb_xl=$__fvb_l __fvb_xv=$__fvb_v; return 0; fi
+    fi
+    fv.views.focus "$__fvb_f" || :
+    return 1
+}
+# _field INPUT SHOWN BYTES — REPLY = the text of the input line; while it is still
+# SHOWN, the BYTES that it stands for
+fv.bookmarks._field() {
+    fv.dialogs.getText "$1" || RESULT=$2
+    REPLY=$RESULT
+    if [ "$REPLY" = "$2" ]; then REPLY=$3; fi
+}
+# _note — says so when the value is in the list already
+fv.bookmarks._note() {
+    local __fvb_r=${RESULT-} __fvb_i __fvb_t=''
+    fv.bookmarks._field "$__fvb_iv" "$__fvb_bv" "$__fvb_xv"
+    RESULT=$__fvb_r
+    if [ "$REPLY" = "$__fvb_nv" ]; then return 0; fi
+    __fvb_nv=$REPLY
+    if [[ -n $REPLY ]]; then
+        for __fvb_i in "${!__fvb_mv[@]}"; do
+            if [ "$REPLY" = "${__fvb_mv[__fvb_i]}" ] && [ "$__fvb_i" != "$__fvb_me" ]; then __fvb_t=1; break; fi
+        done
+    fi
+    if [[ -n $__fvb_t ]]; then
+        # (34: the words, the frame and a blank at each end)
+        fv.bookmarks._line "$__fvb_noun" "$(( __fvb_bw - 34 ))"
+        __fvb_t="This $REPLY is in the list already."
+    fi
+    fv.dialogs.setLabel "$__fvb_in" "$__fvb_t" || :
+}
+# _chosen — another submenu (or the first look at the box): its name beside the
+# button, and a letter for it, unless the user has typed one
+fv.bookmarks._chosen() {
+    local __fvb_t='(top level)'
+    if [[ -n $__fvb_xs ]]; then __fvb_t=${__fvb_mt[__fvb_xs]:-(no name)}; fi
+    fv.bookmarks._line "$__fvb_t" "$(( __fvb_bw - 19 ))"
+    fv.dialogs.setLabel "$__fvb_is" "$REPLY" || :
+    fv.bookmarks._field "$__fvb_il" "$__fvb_bl" "$__fvb_xl"
+    if ! [ "$REPLY" = "$__fvb_lp" ]; then return 0; fi
+    fv.bookmarks._field "$__fvb_it" "$__fvb_bt" "$__fvb_xt"
+    fv.video._g fv.bookmarks._propose "$REPLY"
+    __fvb_xl=$__fvb_lp
+    fv.dialogs.setText "$__fvb_il" "$__fvb_xl" || :; fv.dialogs.getText "$__fvb_il"; __fvb_bl=$RESULT
+}
+# These three by fv.video._g, for small and capital letters in UTF-8:
+# _letters — the caller's __fvb_z = the letters of the level xs, small ones, a blank
+# around each; without that of record __fvb_me
+fv.bookmarks._letters() {
+    local __fvb_i=0 __fvb_d=0
+    __fvb_z=' '
+    if [[ -n $__fvb_xs ]]; then __fvb_i=$(( __fvb_xs + 1 )); fi
+    for (( ; __fvb_i < ${#__fvb_mk[@]}; __fvb_i++ )); do
+        case ${__fvb_mk[__fvb_i]} in
+            end) if (( __fvb_d == 0 )); then break; fi
+                __fvb_d=$(( __fvb_d - 1 )); continue ;;
+            sub) __fvb_d=$(( __fvb_d + 1 ))
+                if (( __fvb_d > 1 )); then continue; fi ;;
+            *) if (( __fvb_d )); then continue; fi ;;
+        esac
+        if ! [ "$__fvb_i" = "$__fvb_me" ]; then __fvb_z+="${__fvb_ml[__fvb_i],,} "; fi
+    done
+}
+# _used LETTER — rc 0: something of that level has it
+fv.bookmarks._used() {
+    local __fvb_z
+    fv.bookmarks._letters
+    [[ $__fvb_z == *" ${1,,} "* ]]
+}
+# _propose TITLE — __fvb_lp = its first letter or digit that is free there ('' = none)
+fv.bookmarks._propose() {
+    local __fvb_z __fvb_i __fvb_c
+    fv.bookmarks._letters
+    __fvb_lp=''
+    # (a long text: its beginning. `${t:i:1}` counts from the start each time)
+    for (( __fvb_i = 0; __fvb_i < ${#1} && __fvb_i < 200; __fvb_i++ )); do
+        __fvb_c=${1:__fvb_i:1}
+        if [[ $__fvb_c != [[:alnum:]] ]]; then continue; fi
+        __fvb_c=${__fvb_c,,}
+        if [[ $__fvb_z != *" $__fvb_c "* ]] && fv.bookmarks._do _letter "$__fvb_c"; then __fvb_lp=$__fvb_c; return 0; fi
+    done
+}
+# _pick — the list of the submenus; rc 0: xs is the chosen one
+fv.bookmarks._pick() {
+    local __fvb_d __fvb_bw __fvb_cu __fvb_i __fvb_j=0 __fvb_b __fvb_l __fvb_h=0 __fvb_p='                    ' __fvb_r=1 REPLY
+    # (fv.dialogs takes no list named __fv*)
+    local -a __bkc_r=('(top level)') __fvb_ix=('')
+    for __fvb_i in "${!__fvb_mk[@]}"; do
+        if [[ ${__fvb_mk[__fvb_i]} == sub ]]; then __fvb_ix+=("$__fvb_i"); fi
+    done
+    fv.bookmarks._bxOpen 'Submenu' 50 "$(( ${#__fvb_ix[@]} > 16 ? 20 : ${#__fvb_ix[@]} + 4 ))" || return 1
+    for __fvb_i in "${!__fvb_mk[@]}"; do
+        case ${__fvb_mk[__fvb_i]} in
+            end) __fvb_j=$(( __fvb_j - 1 )) ;;
+            sub) __fvb_j=$(( __fvb_j + 1 ))
+                if [ "$__fvb_i" = "$__fvb_xs" ]; then __fvb_h=${#__bkc_r[@]}; fi
+                fv.bookmarks._line "${__fvb_mt[__fvb_i]:-(no name)}" "$(( __fvb_bw - 7 - 2 * __fvb_j ))"
+                __bkc_r+=("${__fvb_p:0:2 * __fvb_j}$REPLY") ;;
+        esac
+    done
+    __fvb_i="${__fvb_d}_data[SizeY]" __fvb_i=${!__fvb_i}
+    fv.bookmarks._bxPut "$(( FV_GF_GROWLOX + FV_GF_GROWHIX + FV_GF_GROWHIY ))" bar TScrollBar "$(( __fvb_bw - 3 ))" 1 "$(( __fvb_bw - 2 ))" "$(( __fvb_i - 3 ))"; __fvb_b=$RESULT
+    fv.bookmarks._bxPut "$(( FV_GF_GROWHIX + FV_GF_GROWHIY ))" list TListBox 2 1 "$(( __fvb_bw - 3 ))" "$(( __fvb_i - 3 ))" 1 "$__fvb_b"; __fvb_l=$RESULT
+    fv.bookmarks._bxPut "$FV_GF_GROWALL" ok TButton "$(( __fvb_bw - 23 ))" "$(( __fvb_i - 3 ))" "$(( __fvb_bw - 13 ))" "$(( __fvb_i - 1 ))" 'O~K~' cmOK "$FV_BF_DEFAULT"
+    fv.bookmarks._bxPut "$FV_GF_GROWALL" cancel TButton "$(( __fvb_bw - 12 ))" "$(( __fvb_i - 3 ))" "$(( __fvb_bw - 2 ))" "$(( __fvb_i - 1 ))" Cancel cmCancel "$FV_BF_NORMAL"
+    fv.dialogs.newList "$__fvb_l" __bkc_r || :
+    fv.views._lvFocusNum "$__fvb_l" "$__fvb_h" || :
+    fv.views.selectNext "$__fvb_d" 0 || :
+    fv.bookmarks._bxShow
+    fv.bookmarks._bxRun
+    if [ "$RESULT" = cmOK ] && [[ -n ${__FV_VW_LIVE[$__fvb_l]-} ]]; then
+        __fvb_i="${__fvb_l}_data[Focused]"
+        __fvb_xs=${__fvb_ix[${!__fvb_i}]} __fvb_r=0
+    fi
+    fv.bookmarks._bxShut
+    return "$__fvb_r"
+}
+# The box behind `Edit the list...`, not made yet (stage B3): it does nothing
+fv.bookmarks._boxEdit() { :; }

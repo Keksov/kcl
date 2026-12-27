@@ -224,7 +224,7 @@ everything it needs, so a script names only the top units it calls.
 | [fv.app](../fv.app/README.md) | `TApplication`, `TDesktop` (tile, cascade, next window), `Run`, resize, the app palette | `App` |
 | [fv.histlist](../fv.histlist/README.md) | the input history store | `HistList` |
 | [fv.dialogs](../fv.dialogs/README.md) | `TDialog`, `TButton`, `TStaticText`, `TParamText`, `TLabel`, `TCheckBoxes`, `TRadioButtons`, `TInputLine`, `TListBox`, `THistory`; `getData` / `setData` | `Dialogs` |
-| [fv.bookmarks](../fv.bookmarks/README.md) | `TBookmarks`: a list of bookmarks with submenus, its file and its menu (in progress: the boxes that add and edit come later) | — |
+| [fv.bookmarks](../fv.bookmarks/README.md) | `TBookmarks`: a list of bookmarks with submenus, its file, its menu and the box that adds one (in progress: the box that edits the list comes later) | — |
 | [fv.msgbox](../fv.msgbox/README.md) | `messageBox`, `inputBox` and their `…Rect` forms | `MsgBox` |
 | [fv.dlg](../fv.dlg/README.md) | whiptail- and dialog-compatible dialogs: `fv.dlg.run`, sessions, the command `bin/fvdlg` | — |
 | [fv.serve](../fv.serve/README.md) | the dialog server `bin/fvserve` and its line protocol | — |

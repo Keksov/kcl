@@ -124,7 +124,7 @@ KCL_UNITS=(
     # plan docs/dev/fm/PLAN.md; on fv.app and tdirectory; no readonly globals)
     "fv.fm|||"
     # (fv.bookmarks: TBookmarks, lists of bookmarks, their file and menu, in
-    # progress, plan docs/dev/fm/bookmarks/PLAN.md; on fv.menus; no readonly globals)
+    # progress, plan docs/dev/fm/bookmarks/PLAN.md; on fv.menus and fv.dialogs; no readonly globals)
     "fv.bookmarks|||"
 )
 
