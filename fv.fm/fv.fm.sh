@@ -2475,6 +2475,8 @@ fv.fm._swap() {
         if ! [ "${!__fvm_a-}" = "${!__fvm_b-}" ]; then __fvm_c=1; fi
     done
     for __fvm_s in name kind size mtime mode ld ord dn mk fsz fdt fnm dsz marks; do fv.fm._xchg "__FMFV_0_$__fvm_s" "__FMFV_1_$__fvm_s"; done
+    # (_dir: the folder the names are stat-ed in, on demand)
+    __fvm_t=$__FMFV_0_dir __FMFV_0_dir=$__FMFV_1_dir __FMFV_1_dir=$__fvm_t
     for __fvm_s in SORT REV DF HID INC UP D FOC TOP MODE FOLD MCN MSZ OLD LZ LZK LZS LNG; do
         __fvm_a="__FV_FM_$__fvm_s[0]" __fvm_b="__FV_FM_$__fvm_s[1]" __fvm_t=${!__fvm_a-}
         printf -v "$__fvm_a" '%s' "${!__fvm_b-}"

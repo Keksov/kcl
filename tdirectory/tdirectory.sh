@@ -1708,11 +1708,12 @@ list() {
 }
 tree() {
     list "$1" "$f" /E
-    LC_ALL=C gawk -v m=t "$a" "$f" || echo "E 1"
+    env LC_ALL=C gawk -v m=t "$a" "$f" || echo "E 1"
 }
 n="
 "
-s=$n
+s=$n IFS=$n
+set -f
 for i; do
     shift
     if [ -d "$i" ] && [ ! -L "$i" ]; then tree "$(cygpath -w -- "$i")"
@@ -1726,8 +1727,8 @@ for i; do
     w=$(cygpath -w -- "$p")
     list "$w" "$f" /LEV:1
     list "$w" "$g" /E /LEV:2 /XF "*"
-    r=$(TD_P=$p LC_ALL=C gawk -v m=p "$a" "$@" "$f" "$g") || r="E 1"
-    printf "%s\n" "$r" | while IFS= read -r l; do
+    r=$(env TD_P="$p" LC_ALL=C gawk -v m=p "$a" "$@" "$f" "$g") || r="E 1"
+    for l in $r; do
         case $l in "D "*) tree "${l#D }" ;; *) printf "%s\n" "$l" ;; esac
     done
 done

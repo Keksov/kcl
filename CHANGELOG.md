@@ -8,6 +8,11 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### Ctrl+U in kfm: the sizes of the right folder (2026-12-27)
+
+* **kfm** on Windows: after Ctrl+U a panel whose folder has 64 entries or more could show the
+  sizes and dates of files with the same names in the other panel's folder.
+
 ### Names of more than 255 bytes are in the panel (2026-12-27)
 
 * **kfm** on Windows: a folder with a name of more than 255 bytes in UTF-8 (127 Cyrillic

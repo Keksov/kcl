@@ -9,7 +9,8 @@
 #     reads do not wait meanwhile; a page further down gets them when shown;
 #   * a mark, a run, a group, a sort by size or time read what they need: totals
 #     and orders are those of a full read; Esc in it: nothing changed;
-#   * Ctrl+R keeps the marks and their totals; Ctrl+U; an entry without a stat
+#   * Ctrl+R keeps the marks and their totals; Ctrl+U (each panel
+#     goes on reading in its own folder); an entry without a stat
 #     answer stays, without a size;
 #   * where the folder tells the sizes itself (fv.fm._quick; the cases above are
 #     without it): a sort, a group, a read with marks or sorted by size stat no
@@ -170,6 +171,36 @@ ok "read again with marks: a full read, the same totals; without: a quick one" "
 fv.fm._load 1 "$FIX/m"; fv.fm._swap; e="${__FV_FM_LZ[*]}"; fv.fm._det 1 1
 if [[ $e == '0 1' && ${__FMFV_1_mode[1]} != '?' ]]; then e=''; fi
 ok "Ctrl+U: the other panel's listing is the quick one now" "$e"
+
+# (the same names in another folder, 100 bytes more each)
+fm_mk "$TMP/fix2" "${N[@]}"
+for (( i = 0; i < 90; i++ )); do printf '%*s' "$(( (i * 37 + 5) % 91 + 100 ))" '' > "$TMP/fix2/${N[i]}"; done
+szs() {   # PANEL: rc 0 when it holds the sizes of its own folder's files
+    local -n t_n=__FMFV_${1}_name t_s=__FMFV_${1}_size t_k=__FMFV_${1}_kind
+    local i a=0
+    if [[ ${__FV_FM_D[$1]} == */fix2 ]]; then a=100; fi
+    for i in "${!t_n[@]}"; do
+        if [[ ${t_k[i]} == f && ${t_n[i]} != f03 && ${t_s[i]} != "$(( ((10#${t_n[i]#f} - 1) * 37 + 5) % 91 + a ))" ]]; then REPLY="$1:${t_n[i]}:${t_s[i]}"; return 1; fi
+    done
+}
+e=''
+for q in det need tick; do
+    fv.fm._load 0 "$FIX"; fv.fm._load 1 "$TMP/fix2"; fv.fm._swap
+    if [[ ${__FV_FM_D[0]} != "$TMP/fix2" || ${__FV_FM_LZ[*]} != '1 1' || $__FMFV_0_dir != "$TMP/fix2"* || $__FMFV_1_dir == *fix2* ]]; then e+=" $q: state [${__FV_FM_D[0]}] [$__FMFV_0_dir] ${__FV_FM_LZ[*]}"; fi
+    case $q in
+        det) fv.fm._det 0 "${!__FMFV_0_name[@]}"; fv.fm._det 1 "${!__FMFV_1_name[@]}" ;;
+        need) fv.fm._need 0; fv.fm._need 1 ;;
+        tick) fv.fm._swap; fv.fm._det 0 "${!__FMFV_0_name[@]}"; fv.fm._swap; fv.fm._det 0 "${!__FMFV_0_name[@]}" ;;
+    esac
+    szs 0 && szs 1 || e+=" $q $REPLY"
+done
+ok "Ctrl+U with two quick listings: each gets the sizes of its own files, not of those with the same names in the other folder" "$e"
+DL=$FIX DR=$TMP/fix2 e=''
+script 'key kbCtrlU' 'idle 30' 'run fv.fm._det 0 "${!__FMFV_0_name[@]}"; fv.fm._det 1 "${!__FMFV_1_name[@]}"; REPLY=""; szs 0 && szs 1; OUTV="$? $REPLY ${__FV_FM_D[0]##*/}"' quit
+if [[ $OUTV != '0  fix2' ]]; then e="[$OUTV]"; fi
+DL='' DR=''
+ok "the key itself, then idle ticks: the same" "$e"
+fv.fm._load 0 "$FIX"; fv.fm._load 1 "$FIX/m"
 
 stat() {   # (f20 is there, but stat cannot read it)
     local -a a=()

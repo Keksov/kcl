@@ -23,9 +23,7 @@ yes() { kt_test_start "$1"; if [[ $2 == 0 ]]; then kt_test_pass ok; else kt_test
 mkdir -p "$TMP/ln" "$T"
 if ! ln_tree "$S"; then
     kt_test_start "names of more than 255 bytes"; kt_test_pass "SKIP: ENV no such names on this file system"
-    kt_test_log "039_LongNames.sh completed"
-    exit 0
-fi
+else   # (all the rest)
 GLOBSORT=
 # the listing of panel 0 in display order: MARK SIZE, a time as +
 rows() {
@@ -133,4 +131,5 @@ fv.fm._delWhy gone "$S/${LN_85//漢/字}"; if [[ $REPLY != 'it is no longer ther
 yes "a name of 255 bytes that can be opened, or is gone, is not one" "$([[ -z $e ]]; echo $?)" "$e"
 
 ln_remove "$S"
+fi
 kt_test_log "039_LongNames.sh completed"
