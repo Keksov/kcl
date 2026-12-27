@@ -133,21 +133,20 @@ do_ down f8 raw:y raw:n
 yes "F8 on a folder: asked once more, No: nothing" "D#90/ e/ a#90:5 short:10 #85:3|Delete the folder D$LN_90 with everything in it?|" "$R|${ASK#*|}"
 do_ down f8 raw:y raw:y
 yes "... Yes: gone with all it holds" "e/ a#90:5 short:10 #85:3|" "$R|$ERR_$MSG"
-( cd "$S" && ln_cmd attrib +r "a$LN_90" )
+( cd "$S" && ln_cmd "$SYSTEMROOT\\System32\\attrib.exe" +r "a$LN_90" )
 do_ down down f8 raw:y
 yes "a read-only file: gone too" "e/ short:10 #85:3|" "$R|$ERR_$MSG"
 fresh; do_ down down down ins ins ins f8 raw:y raw:n raw:y
 yes "three files marked, two look alike: each of these is asked about, No to the first" "D#90/ e/ a#90:5 #85:3||Delete 3 files?|Delete a$LN_90?|Delete a${LN_90}2?|" "$R|$ERR_$MSG|$ASK"
 fresh
-( cd "$S" && exec env LC_ALL=C.UTF-8 MSYS2_ARG_CONV_EXCL='*' "$(cygpath "${SYSTEMROOT:-C:/Windows}")/System32/cmd.exe" /d /c "ping -n 30 127.0.0.1 >> a$LN_90" </dev/null >/dev/null 2>&1 ) & hp=$!
-for (( i = 0; i < 50; i++ )); do ls_ "$S"; if [[ $REPLY != "$all" ]]; then break; fi; sleep 0.1; done
-# (its size grows: the names alone)
+# (cmd holds it until its stdin ends; no ping: System32 may not be on PATH. A rename tells when)
+exec {hf}> >( cd "$S" && exec env LC_ALL=C.UTF-8 MSYS2_ARG_CONV_EXCL='*' "${SYSTEMROOT//\\//}/System32/cmd.exe" /d /c "(set /p x=) >> a$LN_90" >/dev/null 2>&1 )
+hp=$!
+for (( i = 0; i < 100; i++ )); do if ! ( cd "$S" && ln_cmd ren "a$LN_90" "a$LN_90" ); then break; fi; sleep 0.1; done
+yes "(a program has the file open)" 1 "$(( i < 100 ))"
 do_ down down down f8 raw:y
-yes "a file open in a program: it stays, and that is told" "1|not deleted: Windows could not do it (open in a program, no right to it, or no room?)" "$([[ $R == 'D#90/ e/ a#90:'* ]] && echo 1)|$ERR_"
-# (cmd and its ping: found by cmd's Windows pid)
-w=$(cat "/proc/$hp/winpid" 2>/dev/null) || w=''
-if [[ -z $w ]]; then for i in /proc/[0-9]*/ppid; do if [[ $(<"$i") == "$hp" ]]; then w=$(<"${i%/ppid}/winpid"); fi; done; fi 2>/dev/null
-if [[ -n $w ]]; then MSYS2_ARG_CONV_EXCL='*' "${SYSTEMROOT//\\//}/System32/taskkill.exe" /f /t /pid "$w" >/dev/null 2>&1; fi
+yes "a file open in a program: it stays, and that is told" "$all|not deleted: Windows could not do it (open in a program, no right to it, or no room?)" "$R|$ERR_"
+exec {hf}>&-
 wait "$hp" 2>/dev/null
 
 kt_test_section "040: rows that look alike"
@@ -197,7 +196,7 @@ else
     lg() { local i; it=(); for i in "$@"; do it+=("$S/$i"); done; }
     em() { local IFS='|'; REPLY="${__FV_FM_EM[*]}"; }
 fi
-fresh; ( cd "$S" && ln_cmd attrib +h "a$LN_90" )
+fresh; ( cd "$S" && ln_cmd "$SYSTEMROOT\\System32\\attrib.exe" +h "a$LN_90" )
 lg "a$LN_90"; fv.fm.copyItems it "$T"; em; a=$REPLY; ls_ "$T"; a+="|$REPLY"
 kd=(f); fv.fm.delItems it "$S" kd; em; a+="|$REPLY"; ls_ "$S"
 yes "a hidden file: not copied, told; deleted" "a hidden or system file, and its name is too long|||D#90/ e/ a2#90:7 short:10 #85:3" "$a|$REPLY"
@@ -270,9 +269,11 @@ lg "D$LN_90."; kd=(d); fv.fm.copyItems it "$T"; em; a=$REPLY; fv.fm.moveItems it
 w='its name is too long, and it ends in a dot or a space (or that of a folder it is in does)'
 tree "$S"
 yes "a folder whose name ends in a dot, beside one without: refused, both stay" "$w|$w|$w|7 5 51 0|" "$a|$REPLY|$(ls -A "$T")"
+# (Windows Server's rd /s leaves it when it is told only the folder above)
+( MSYS2_ARG_CONV_EXCL='*' MSYS2_ENV_CONV_EXCL='*' LC_ALL=C.UTF-8 KA="\"\\\\?\\$O\\D$LN_90.\"" "${SYSTEMROOT//\\//}/System32/cmd.exe" /d /v:on /c 'rd !KA!' </dev/null >/dev/null )
 fresh; lg "a$LN_90"; fv.fm.moveItems it "$S" "A$LN_90"; em; a=$REPLY; ls_ "$S"
 yes "a rename to the same name in other letters" "|D#90/ e/ A#90:5 a2#90:7 short:10 #85:3" "$a|$REPLY"
-fresh; ( cd "$S" && ln_cmd attrib +h "D$LN_90" ); lg "D$LN_90"; kd=(d)
+fresh; ( cd "$S" && ln_cmd "$SYSTEMROOT\\System32\\attrib.exe" +h "D$LN_90" ); lg "D$LN_90"; kd=(d)
 fv.fm.copyItems it "$T"; em; a=$REPLY; fv.fm.delItems it "$S" kd; em; a+="|$REPLY"; ls_ "$S"
 yes "a hidden folder: not copied, told; deleted" "a hidden or system file, and its name is too long||e/ a#90:5 a2#90:7 short:10 #85:3" "$a|$REPLY"
 fresh; fv.fm._load 0 "$S"; tg=()

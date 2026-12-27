@@ -294,11 +294,11 @@ if ln_tree "$L"; then
         ( cd "$L" && ln_cmd del "a${LN_90}0" )
         tdirectory.entriesFull P; long_f
         eq "... it is gone again: told" "$w" "$GOT"
-        # (a folder whose name cmd would read as more than a name; DIRCMD of the user's)
+        # (a folder whose name cmd would read as more than a name; DIRCMD of the user's. cmd puts in %OS% itself, in the copy's name)
         mkdir "$W/o %PATH% ^&! (x)"
         ( cd "$W/o %PATH% ^&! (x)" && printf 12 > t && ln_cmd copy t "b %OS% !x! ^& $LN_90" && rm -f t )
         tdirectory.entriesBegin "$W/o %PATH% ^&! (x)" S; tdirectory.entriesStat S 0 9; DIRCMD=/w tdirectory.entriesFull S
-        eq "%, &, ! and ^ in the folder's name and in the entry's" "1:$(cd "$W/o %PATH% ^&! (x)" && LC_ALL=C.UTF-8 MSYS2_ARG_CONV_EXCL='*' cmd /u /d /c dir /b | tr -d '\r\n' | iconv -f UTF-16LE -t UTF-8 | tr -d '\r\n')" "$RESULT:${S_full[0]-}"
+        eq "%, &, ! and ^ in the folder's name and in the entry's" "1:b Windows_NT !x! ^& $LN_90" "$RESULT:${S_full[0]-}"
         ln_remove "$W/o %PATH% ^&! (x)"
         tdirectory.entriesBegin "$W/three" S; tdirectory.entriesStat S 0 9; tdirectory.entriesFull S
         eq "no such name in the listing: 0, no program run" "0:0:0" "$?:$RESULT:${#S_full[@]}"
