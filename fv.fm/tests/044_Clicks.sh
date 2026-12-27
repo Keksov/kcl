@@ -75,8 +75,10 @@ load 2
 ok 'two messages one after the other: the second one stays open' '[[ $b == *Ok* && $FLAT != *Ok* && -z $LOG ]]'
 run 'key kbF9' 'type c' 'at Swap panels' "${dbl[@]}" 'down 3' 'up'
 ok 'an item of the menu: done once, nothing is run' '[[ ${ST[0]} == "$B" && ${ST[1]} == "$E" && -z $LOG ]]'
-# (a run is in a subshell here, where tpath would print its answers)
-PRE='tpath._ret() { RESULT=$1; return "${2:-0}"; }'
+# (a run is in a subshell here, where tpath would print its answers. The count's
+# own box is due after 60 s, not 0.5: on a slow machine it would take the Esc,
+# which cancels the count, and no message would come)
+PRE='tpath._ret() { RESULT=$1; return "${2:-0}"; }; __FV_FM_SZL=60000000'
 # (a press read while the count runs waits in the slot for the next window, a
 # box's button maybe: the second one must not be put there)
 eval "t_o_$(declare -f fv.drivers.putEvent)"
