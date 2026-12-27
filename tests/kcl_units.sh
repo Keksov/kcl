@@ -123,8 +123,8 @@ KCL_UNITS=(
     # (fv.fm: the file manager kfm (the command `bin/kfm`), in progress,
     # plan docs/dev/fm/PLAN.md; on fv.app and tdirectory; no readonly globals)
     "fv.fm|||"
-    # (fv.bookmarks: TBookmarks, lists of bookmarks and their file, in progress,
-    # plan docs/dev/fm/bookmarks/PLAN.md; no fv unit yet, no readonly globals)
+    # (fv.bookmarks: TBookmarks, lists of bookmarks, their file and menu, in
+    # progress, plan docs/dev/fm/bookmarks/PLAN.md; on fv.menus; no readonly globals)
     "fv.bookmarks|||"
 )
 

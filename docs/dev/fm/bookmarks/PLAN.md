@@ -1,6 +1,6 @@
 # Bookmarks in kfm (Ctrl+D), and `TBookmarks`, the class under them
 
-Status: **revision 3, 2026-12-27, after critic's round 1 (§10); answered by the owner (§8); stages B0 and B1 done 2026-12-27 (B1's critic: §11); next: CI, then B2a.**
+Status: **revision 3, 2026-12-27, after critic's round 1 (§10); answered by the owner (§8); stages B0, B1 and B2a done 2026-12-27 (critics: §11, §12); next: B2b.**
 The owner's request (2026-12-27): bookmarks as in Total Commander by Ctrl+D, made as a service class that plugins can use later: a plugin
 saves its own set and shows a menu with it. A place is written as in [../plugins/PLAN.md §4](../plugins/PLAN.md) (the owner, the same day:
 the same in the bookmarks and in the history by Alt+Down).
@@ -99,7 +99,8 @@ a folder is its path as the panel has it (`/work`, `C:/work`, `//host/share`), a
 
 * **Levels**: each is a `TMenuPopup` made from its records and inserted by the class; the one it was opened from stays on the screen beside it (F9). A
   submenu opens by Enter, its letter, a click or Right; Left and Esc close one level; F10, a click outside all levels and a resize close
-  everything, nothing chosen. Ctrl+C is Esc here, as in kfm's boxes.
+  everything, nothing chosen. Ctrl+C is Esc here, as in kfm's boxes. Ctrl+D does nothing: held down it must not walk into submenus. The second press of a double click
+  is dropped when the first one has opened a submenu or turned a page.
 * **How**: for the run of a popup, and only for that, the class puts its own function before the event source (`__FV_VW_GETEVENT`) and puts the old one back
   after it, on every way out. It turns the keys above into Enter or Esc and remembers "close all". While one of the class's boxes is open the old source is in place.
 * **An item's text** is a column of the letter, then the title: `~k~  kbool`. So a letter need not be in the title, and a cut title loses none.
@@ -209,13 +210,13 @@ As [../PLAN.md §11](../PLAN.md): one concern each, own tests, CI, a critic afte
 
 | stage | content | lines | core |
 |---|---|---|---|
-| **B0** | fv.menus: `~~` in a text is a literal `~`, pairs taken from the left (`~P~~~1` draws `P~1`, the `~` hot with the P), in `_pat1` (items, Params, the status line) and `_mmaps` (hot letters). Only texts that hold `~~` change; none in fv.* does. fv.dialogs reads `~` with its own code and stays. README, CHANGELOG. **Done 2026-12-27**; CI not run yet | 30 | — |
-| **B1** | `fv.bookmarks`: the records, all members but `Execute`, the file (§3, §6); the unit's README, its row in kcl/tests' list of units. **Done 2026-12-27**; CI not run yet | 280 | yes |
-| **B2a** | `Execute`: levels, pages, letters, closing (§5); an own cut by cells (kfm's is in fv.fm) | 220 | yes |
+| **B0** | fv.menus: `~~` in a text is a literal `~`, pairs taken from the left (`~P~~~1` draws `P~1`, the `~` hot with the P), in `_pat1` (items, Params, the status line) and `_mmaps` (hot letters). Only texts that hold `~~` change; none in fv.* does. fv.dialogs reads `~` with its own code and stays. README, CHANGELOG. **Done 2026-12-27**, green on CI | 30 | — |
+| **B1** | `fv.bookmarks`: the records, all members but `Execute`, the file (§3, §6); the unit's README, its row in kcl/tests' list of units. **Done 2026-12-27**, green on CI | 280 | yes |
+| **B2a** | `Execute`: levels, pages, letters, closing (§5); an own cut by cells (kfm's is in fv.fm). **Done 2026-12-27**; the two boxes are stubs | 220 | yes |
 | **B2b** | the box for one bookmark, `Add`, the messages and questions of §6 | 180 | — |
 | **B3** | the box of the list (§7) | 250 | — |
 | **B5** | a small second client in `fv.bookmarks/examples`, values that are not places: the test that the class does not depend on kfm | 60 | — |
-| **B4** | **after stage 25b.** kfm: `_place` and `_goPlace` for folders, Ctrl+D, the menu item (F7: the four `Insert ...` items into a submenu on low screens), `fv.fm.bookmarkFile`, F1, README, `--help`, termcheck and live items. The unit is loaded at the first Ctrl+D, its stderr off the screen, a failure is a message | 120 | — |
+| **B4** | **after stage 25b.** kfm: `_place` and `_goPlace` for folders, Ctrl+D, the menu item (F7: the four `Insert ...` items into a submenu on low screens), `fv.fm.bookmarkFile`, F1, README, `--help`, termcheck and live items. The unit is loaded at the first Ctrl+D, its stderr off the screen, a failure is a message. A double click on a bookmark: its second press comes to the panel as a double one, which is Enter there (and runs a program); B4 drops it | 120 | — |
 
 Order: B0 → B1 → B2a → B2b → B3 → B5; B4 after 25b (BM-D4). Only B4 touches fv.fm: `_pAct`, `_mlist`, `_mcmd` and `_klist`, which stage 25b and the archives' K stages change
 too. The history (H1–H3) needs the same encoder, a file written beside and renamed, and the submenu of F7: whichever is built second takes them from the first.
@@ -255,4 +256,13 @@ Verdict: fix first. All findings are taken over, each with a test:
 * S3: `List` into another instance's arrays or `LC_ALL`; other letters under a readonly UTF-8 `LC_ALL`; allexport; file names over about 230 bytes; more than one CR at a line's end;
   limits missing in the README (ACL and Hidden on Git-bash, no fsync, a loop of links).
 
-Not checked by anyone yet: Linux, macOS, FreeBSD, MSYS2, bash 5.1, real root. Two tests can fail only on Linux: `read` on a real read error, allexport with a long list.
+CI then found one more on macOS and FreeBSD: a link's target that ends in LF. Not checked: real root.
+
+## 12. Critic's round on B2a (2026-12-27, Git-bash and Cygwin, headless)
+
+No S1. 164 walks over random lists and 160 runs of random events found no wrong value and nothing left behind.
+
+* S2, both closed: a double click on a submenu or on `More...` chose what came up under the pointer; a click where a submenu lies over its parent had no test.
+* S3, closed: Ctrl+D as Right, more format characters shown as `?`, the README on clicks on lower levels, on Down at the last row, on a window as OWNER.
+* Left as it is: two slow clicks in the place of `More...` take the bookmark that is there now; the wheel does nothing; a page may be narrower than the one before.
+* Not checked: a real terminal, mouse and keyboard layouts (with B4, in kfm).

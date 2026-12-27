@@ -53,7 +53,7 @@ if [[ -z $a && $b == *"Insert: no position '7'"*missing* ]]; then kt_test_pass o
 
 kt_test_start "only fv.bookmarks.*, TBookmarks and __FV_BK_* stay after the use; nothing of the instance"
 out="$(cd "$TMP" && "$BASH" -c "
-source '$KBOOL'; kk.uses kklass_pascal
+source '$KBOOL'; kk.uses kklass_pascal fv.menus
 class TZz
     public
         var a

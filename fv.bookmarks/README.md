@@ -1,13 +1,14 @@
-# kcl/fv.bookmarks — a list of bookmarks and its file
+# kcl/fv.bookmarks — a list of bookmarks, its file and its menu
 
 `TBookmarks` keeps a list of bookmarks with submenus and separators, and the file
-it lives in. It is made for the file manager [kfm](../fv.fm/README.md) and for other
+it lives in, and shows it as a menu in an `fv.*` program. It is made for the file manager [kfm](../fv.fm/README.md) and for other
 programs that want a list of places, servers or queries: a bookmark's **value** is
 any text, and the class never looks into it, runs it or expands it.
 
-**Status: in progress** ([plan](../docs/dev/fm/bookmarks/PLAN.md)). This stage has the
-list and the file. The menu that shows it (`Execute`) comes with a later stage, and
-kfm does not use the class yet.
+**Status: in progress** ([plan](../docs/dev/fm/bookmarks/PLAN.md)). The list,
+the file and the menu (`Execute`) work. The two boxes behind the menu's items
+`Add this place...` and `Edit the list...` are not made yet: the items are there, but
+they only close the menu (rc 1). kfm does not use the class yet.
 
 ## Quick start
 
@@ -28,6 +29,14 @@ for (( i = 0; i < ${#a[@]}; i += 4 )); do
     printf '%s: title=%s letter=%s value=%s\n' "${a[@]:i:4}"
 done
 marks.delete
+```
+
+In a program with a screen ([fv.app](../fv.app/README.md)), in a handler of its own:
+
+```bash
+if marks.Execute "$FV_DESKTOP" 10 3 'me@host:/srv' 'host'; then
+    connect "$RESULT"                                    # the value that was chosen
+fi
 ```
 
 ## The records
@@ -56,6 +65,7 @@ A **letter** is one character or nothing: not a blank, a control character or `~
 | `Remove INDEX` | a sub goes with all it holds |
 | `Move INDEX -1\|1` | one step: over an item or a line; over a `sub` or an `end` line, and so into or out of that submenu. A sub moves with all it holds. The record is then at INDEX - 1 or INDEX + 1 |
 | `List ARRAY` | four elements a record: kind, title, letter, value; `RESULT` = the number of records |
+| `Execute OWNER X Y [VALUE TITLE]` | shows the menu, see below. rc 0 and `RESULT` = the value of the bookmark that was chosen; rc 1 and `RESULT` empty: nothing chosen |
 | `delete` | frees all; an unsaved change is lost |
 
 `Insert`, `Change`, `Remove` and `Move` change memory only: end with `Save`.
@@ -63,6 +73,42 @@ A **letter** is one character or nothing: not a blank, a control character or `~
 **`Add` with a SUB**: INDEX is that of the list you have seen. When the file has changed
 since, `Add` refuses with `changed`, `dirty` is 0 and memory holds the new list: call
 `List` and choose the submenu again.
+
+## The menu
+
+`Execute` first reads the file as `Load` does, but not while `dirty` is 1. When there is no list to
+be had, or the file may not be written, the menu opens all the same with what is in memory;
+`reason` then has `Load`'s word. OWNER is a live group of the program's views, as a rule
+`$FV_DESKTOP`; X Y is the wished corner in it, and the menu moves so that it fits. VALUE and TITLE are
+the place the program is at now, for `Add this place...`; without them, or with an empty VALUE, that item is not there.
+
+| key | does |
+|---|---|
+| a letter; Alt+letter | the bookmark or submenu with that letter on this level, on any page of it. First the character as it was typed, then the key's place in the Latin layout. Two with one letter: the first |
+| Up, Down, Home, End, Enter, a click | choose |
+| Right | opens the submenu that is highlighted; on a bookmark nothing |
+| Left, Esc, Ctrl+C, a click on the frame or a separator | close one level; the first one: the menu |
+| F10, a click outside all levels, a resize | close all |
+| PgDn, PgUp | the next, the previous page (`More...`, `Back...`) |
+| Ins | `Add this place...`, on every level and page |
+| F4 | `Edit the list...`, on every level and page |
+
+* A submenu opens beside its item; the levels below stay on the screen, and a click on one of them
+  goes back to it and counts there: on its frame it closes that level too.
+* The second press of a double click does nothing in the menu: a double click opens a submenu or turns a page, and chooses
+  nothing in what comes up. After a click that chooses a bookmark the second press of a double click
+  comes to the program.
+* Down on the last row goes to the first one of the same page. The WordStar keys of all fv menus work (Ctrl+E, Ctrl+X, Ctrl+S), but
+  Ctrl+D does nothing: it opens the menu in kfm.
+* A level that is higher than OWNER has pages. The two fixed items stand on the first page of the first level only.
+* A bookmark without a value is not shown, nor a separator at the edge of a page or beside another one. An empty submenu says `(empty)`.
+* A bookmark without a title shows its value, a submenu without one `(no name)`. A title that is too wide is
+  cut in the middle; shown as `?` are control characters, broken UTF-8, and the format characters U+061C, 200B-200F, 2028-202E, 2060-2069, FEFF, F000-F0FF.
+* `noun` stands in `Add this place...`: `marks.noun = 'server'`.
+* The program's own code (its event source, its `Idle`) runs while the menu is open. It may change or free the
+  list, or run another menu: this one goes on with the list it was opened with. A command it
+  posts, and the end of input, close the menu with rc 1; the command is still there afterwards.
+* rc 2, and nothing is read or shown: a wrong count, an OWNER that is no live group, X or Y that is no integer, a call in a subshell.
 
 **Answers**: rc 0 done; rc 1 refused or failed, and `reason` says why; rc 2 a malformed
 call (no such INDEX, a wrong kind, letter or count). Nothing is printed
@@ -73,7 +119,7 @@ changes nothing.
 |---|---|
 | `reason` | one word, set by every member; see below |
 | `dirty` | 1: memory holds a change that is not in the file. A `Save` that works clears it |
-| `noun` | what a bookmark is called in the menu to come (`place`); `marks.noun = 'server'` |
+| `noun` | what a bookmark is called in the menu (`place`); `marks.noun = 'server'` |
 
 | `reason` | |
 |---|---|
@@ -131,6 +177,9 @@ behind it is replaced. A missing folder is made with mode 700 and a new file wit
 
 ## Limits
 
+* The menu needs an OWNER of 40 columns and 10 rows (a screen of 40x12). In a smaller one it opens too, but parts can be outside.
+* The menu has the colours of a menu in the desktop only; in a window it takes the window's.
+* Under a readonly `LC_ALL=C` letters that are not ASCII are compared as they are, small and capital apart.
 * No lock: of two writes in the same instant one can be lost.
 * A hard link is cut: the other name keeps the old list.
 * A file that you can write but do not own is yours after a write, when the system does not let
@@ -143,14 +192,21 @@ behind it is replaced. A missing folder is made with mode 700 and a new file wit
 
 ## Contract (kcl README §1)
 
-Locals `__fvb_*`, globals `__FV_BK_*`; `set -eu` clean; the caller's IFS, `nocasematch`,
+Locals `__fvb_*` and `__bkc_*`, globals `__FV_BK_*`; `set -eu` clean; the caller's IFS, `nocasematch`,
 `failglob`, `noglob`, `noclobber` and locale neither change the result nor are changed. Bytes are
 compared in the C locale; under a readonly `LC_ALL` in that one, with the same result. Forks:
 only in `Save` and `Add`, when something is written. An instance `B` keeps its records in the
 arrays `B_bk_*`; `List` refuses such a name of any instance, `LC_ALL`, and a variable that cannot take texts (associative,
-integer, readonly, `-u`, `-l`), with rc 2.
+integer, readonly, `-u`, `-l`), with rc 2. `Execute` does not fork.
 
-500 records on a Windows laptop: `Load` 0.13 s, `List` 0.01 s, `Save` 0.37 s, `Add` 0.42 s.
+The unit belongs to the `fv.*` framework: it loads fv.menus and uses private parts of its
+neighbours (friend uses). Of fv.views: `__FV_VW_GETEVENT` (replaced while a popup of the menu runs, and put back after
+it; while the program's own source runs it is in its place) and `__FV_VW_PUTEVENT`, reads of `__FV_VW_LIVE`,
+`__FV_VW_GRP`, `__FV_VW_OWNER`, `__FV_VW_RESIZES`, `__FV_VW_C2A`, and `_newReserved` (the popups are called
+`OWNER__fvbkN`). Of fv.menus: a popup's `_mdef` (its Default) and `_mcmd`, and its field `Current`.
+
+500 records on a Windows laptop: `Load` 0.09 s, `List` 0.01 s, `Save` 0.37 s, `Add` 0.42 s; `Execute` until the
+menu is on the screen 0.12 s (60 records: 0.04 s), a page 0.06 s.
 
 ## Tests
 
@@ -162,7 +218,10 @@ integer, readonly, `-u`, `-l`), with rc 2.
 | 002_Records | every member, every refusal, `Move` through two levels and back, the limits, letters, any bytes |
 | 003_File | every state of the file, with nothing loaded before and with a good list; reads that break off; round trips; unknown lines; lists made at random |
 | 004_Writing | two sessions, also in the middle of a write; writes that fail at each step; folder, mode, readonly, root, links, names |
-| 005_CallerState | all of it under 20 states of the caller's shell and locale; the same letters in every locale |
+| 005_CallerState | all of it but the menu under 20 states of the caller's shell and locale; the same letters in every locale |
+| 006_Menu | what the menu shows, choosing, levels and each way to close them, letters, the fixed items, the program's code meanwhile, states of the file, malformed calls; after each run the screen is a full repaint's and nothing is left |
+| 007_MenuPages | 0, 1, 60 and 500 bookmarks on 80x24 and 40x12, page by page; lists made at random; letters on other pages; titles too wide, wide, broken |
+| 008_MenuCaller | the menu under 16 states of the caller's shell and locale; no fork |
 
 Hooks for tests, empty by default and never taken from the environment: `__FV_BK_FAILW` (the write
 fails; `short`: half of it is written), `__FV_BK_FAILMV` (the rename fails), `__FV_BK_ROOT` (`own` /

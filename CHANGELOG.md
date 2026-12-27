@@ -8,12 +8,15 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
-### New unit fv.bookmarks: a list of bookmarks and its file (2026-12-27)
+### New unit fv.bookmarks: a list of bookmarks, its file and its menu (2026-12-27)
 
 * **fv.bookmarks** (in progress): the class `TBookmarks` keeps bookmarks, submenus and separators in
   a file of their own: `Load`, `Save`, `Add`, `Insert`, `Change`, `Remove`, `Move`, `List`. A change by
   another session, a failed write or a file that cannot be read loses nothing; symlinks, comments
-  and lines it does not know are kept. The menu, and Ctrl+D in kfm, come later.
+  and lines it does not know are kept.
+* `Execute OWNER X Y [VALUE TITLE]` shows the list as a menu and answers the chosen value: submenus beside
+  each other, pages for long lists, letters in any keyboard layout. The boxes that add a bookmark and
+  change the list, and Ctrl+D in kfm, come later.
 
 ### kfm: your own programs for F3 and F4, set in a box (2026-12-27)
 

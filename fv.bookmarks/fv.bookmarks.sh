@@ -3,9 +3,10 @@
 kk.unit fv.bookmarks || return $__kk_unit_rc
 
 # fv.bookmarks — TBookmarks: a list of bookmarks with submenus and separators,
-# and the file it is kept in (plan kcl/docs/dev/fm/bookmarks/PLAN.md). This
-# stage (B1) holds the records, their members and the file; the menu
-# (`Execute`) comes later. API, file format, limits: README.md.
+# the file it is kept in, and the menu that shows it (plan
+# kcl/docs/dev/fm/bookmarks/PLAN.md). The boxes that add a bookmark and change
+# the list come later: their items are in the menu and do nothing yet. API, keys,
+# file format, limits: README.md.
 #
 #   TBookmarks.new B FILE [readonly]     FILE '' = this session only
 #   B.Load                               the file into memory
@@ -14,6 +15,7 @@ kk.unit fv.bookmarks || return $__kk_unit_rc
 #   B.Insert INDEX KIND [TITLE [LETTER [VALUE]]]   KIND: item sub line
 #   B.Change INDEX TITLE LETTER VALUE    B.Remove INDEX    B.Move INDEX -1|1
 #   B.List ARRAY                         kind title letter value of each record
+#   B.Execute OWNER X Y [VALUE TITLE]    the menu; RESULT = the chosen value
 #   B.reason  B.dirty  B.noun            fields
 #
 # rc 0 done; 1 refused or failed, `reason` says why; 2 a malformed call.
@@ -23,11 +25,12 @@ kk.unit fv.bookmarks || return $__kk_unit_rc
 #   I_bk_k kind   I_bk_t title   I_bk_l letter   I_bk_v value
 #   I_bk_b the unknown lines before it, I_bk_a the unknown KEY= lines after its
 #          own (whole lines, each with its LF)
-# Every member runs its work through fv.bookmarks._do, which gives the helpers
-# these arrays, the C locale and calm shell options; the helpers read the
-# fields and each other's `__fvb_*` through bash's dynamic scope.
+# Every member but Execute (see "the menu" below) runs its work through
+# fv.bookmarks._do, which gives the helpers these arrays, the C locale and calm
+# shell options; the helpers read the fields and each other's `__fvb_*` through
+# bash's dynamic scope.
 
-kk.uses kklass_pascal || return
+kk.uses kklass_pascal fv.views fv.menus || return
 
 # the file's first line; the limits: records (for changes), lines and bytes
 # a line (of the file), levels of submenus
@@ -53,6 +56,7 @@ class TBookmarks
         proc Remove
         proc Move
         nofields func List
+        nofields func Execute
     private
         var _file
         var _ro
@@ -90,6 +94,8 @@ TBookmarks.Remove() { fv.bookmarks._do _remove "$@"; }
 TBookmarks.Move() { fv.bookmarks._do _move "$@"; }
 # (nofields: a caller's array may be called `dirty` or `reason`)
 TBookmarks.List() { fv.bookmarks._do _list "$@" || { kk._return ''; return 2; }; }
+# (nofields: the program's code runs inside, its own `dirty` is not ours)
+TBookmarks.Execute() { fv.bookmarks._execute "$@" || { set -- "$?"; kk._return ''; return "$1"; }; }
 
 build TBookmarks || return
 
@@ -615,4 +621,353 @@ fv.bookmarks._list() {
         __fvb_out[__fvb_j + 2]=${__fvb_L[__fvb_i]} __fvb_out[__fvb_j + 3]=${__fvb_V[__fvb_i]}
     done
     __fvb_why=none RESULT=${#__fvb_K[@]}
+}
+
+# ---- the menu ---------------------------------------------------------------
+# Execute shows a level (the top one, or a submenu) as a TMenuPopup of its own,
+# inserted into OWNER; the levels it was opened from stay on the screen. The
+# records are copied before the first popup: the program's code runs while the
+# menu is open (its event source, Idle) and may change or free the instance.
+# That code runs in the caller's locale and options, so nothing here runs in
+# fv.bookmarks._do but the copy.
+#
+# Locals of _execute / _menu that the helpers and the event source below share:
+#   __fvb_mk mt ml mv     the records: kind title letter value
+#   __fvb_o ow oh         OWNER, its width and height
+#   __fvb_new             1: there is an `Add this ...`;  __fvb_noun its noun
+#   __fvb_n               the level that is open, from 1
+#   __fvb_la lp ln lx ly  per level: its first record, its page, its popup, the
+#                         corner it was asked for
+#   __fvb_e               the records level n shows (_level); page p of it is
+#   __fvb_pa __fvb_pz     e[pa[p]] .. e[pz[p] - 1]
+#   __fvb_act             what the event source has decided: '' nothing (the
+#                         popup's own answer counts), all (close everything),
+#                         to2 (back to level 2), or a command of an item
+#   __fvb_dr              1: a press was dropped, and all of the mouse goes until the next one
+# An item's command: cmBk7 = record 7; cmBkNext cmBkPrev cmBkAdd cmBkEdit cmBkNone
+
+# _snap — the caller's __fvb_mk mt ml mv = the records
+fv.bookmarks._snap() {
+    __fvb_mk=("${__fvb_K[@]}") __fvb_mt=("${__fvb_T[@]}") __fvb_ml=("${__fvb_L[@]}") __fvb_mv=("${__fvb_V[@]}")
+}
+fv.bookmarks._execute() {
+    local -n __fvb_dt=${__inst__}_data
+    local __fvb_o=${1-} __fvb_x __fvb_act='' __fvb_new=0 __fvb_noun __fvb_ow __fvb_oh
+    local -a __fvb_mk=() __fvb_mt=() __fvb_ml=() __fvb_mv=()
+    if (( $# != 3 && $# != 5 )); then fv.bookmarks._do _bad Execute 'OWNER X Y [VALUE TITLE]'; return; fi
+    for __fvb_x in "${2#-}" "${3#-}"; do
+        if [[ -z $__fvb_x || $__fvb_x == *[!0123456789]* || ${#__fvb_x} -gt 8 ]]; then fv.bookmarks._do _bad Execute 'X Y must be integers'; return; fi
+    done
+    if [[ -z $__fvb_o || -z ${__FV_VW_LIVE[$__fvb_o]-} || -z ${__FV_VW_GRP[$__fvb_o]-} ]]; then fv.bookmarks._do _bad Execute "'$__fvb_o' is not a group"; return; fi
+    if ! [ "$BASHPID" = "$__FV_VW_OWNER" ]; then fv.bookmarks._do _bad Execute 'refused in a subshell: the screen is not its own'; return; fi
+    __fvb_dt[reason]=none
+    # (a list that cannot be read, or not be written, is shown as it is in memory)
+    if [[ ${__fvb_dt[dirty]} != 1 ]]; then "$__inst__.Load" || :; fi
+    fv.bookmarks._do _snap
+    if [[ -n ${4-} ]]; then __fvb_new=1; fi
+    __fvb_noun=${__fvb_dt[noun]} __fvb_x="${__fvb_o}_data[SizeX]" __fvb_ow=${!__fvb_x} __fvb_x="${__fvb_o}_data[SizeY]" __fvb_oh=${!__fvb_x}
+    fv.bookmarks._menu "$2" "$3"
+    case $__fvb_act in
+        cmBkAdd) fv.bookmarks._boxAdd "$4" "$5" || : ;;
+        cmBkEdit) fv.bookmarks._boxEdit || : ;;
+        cmBk[0-9]*) RESULT=${__fvb_mv[${__fvb_act#cmBk}]}; return 0 ;;
+    esac
+    return 1
+}
+# The boxes behind the two fixed items, not made yet: they do nothing, and
+# Execute ends with rc 1 (the menu is closed and the old event source in place)
+# _boxAdd VALUE TITLE (stage B2b)
+fv.bookmarks._boxAdd() { :; }
+# _boxEdit (stage B3)
+fv.bookmarks._boxEdit() { :; }
+
+# _menu X Y — the levels, until something is chosen (__fvb_act = its command) or
+# all is closed (__fvb_act = all); no popup is left
+fv.bookmarks._menu() {
+    local __fvb_n=1 __fvb_rz=${__FV_VW_RESIZES:-0} __fvb_src __fvb_i __fvb_p __fvb_v __fvb_dr=0
+    local -a __fvb_la=(0 0) __fvb_lp=(0 0) __fvb_ln=() __fvb_lx=(0) __fvb_ly=(0) __fvb_e=() __fvb_pa=() __fvb_pz=()
+    __fvb_lx[1]=$((10#${1#-})) __fvb_ly[1]=$((10#${2#-}))
+    if [[ $1 == -* ]]; then __fvb_lx[1]=0; fi
+    if [[ $2 == -* ]]; then __fvb_ly[1]=0; fi
+    fv.bookmarks._level
+    fv.bookmarks._page first
+    while :; do
+        # the event source is ours for the run of a popup only
+        __fvb_act='' __fvb_src=$__FV_VW_GETEVENT RESULT=cmCancel
+        __FV_VW_GETEVENT=fv.bookmarks._getEvent
+        fv.views.execView "$__fvb_o" "${__fvb_ln[__fvb_n]}" || __fvb_act=all
+        if [ "$__FV_VW_GETEVENT" = fv.bookmarks._getEvent ]; then __FV_VW_GETEVENT=$__fvb_src; fi
+        if [[ -z $__fvb_act ]]; then __fvb_act=$RESULT; fi
+        # (the program has freed the popup, maybe with its owner. At the end of input execView
+        # answers cmCancel for each level at once)
+        if [[ -z ${__FV_VW_LIVE[${__fvb_ln[__fvb_n]:-.}]-} ]]; then __fvb_act=all; fi
+        case $__fvb_act in
+            cmCancel|cmBkNone)
+                if (( __fvb_n == 1 )); then __fvb_act=all; break; fi
+                fv.bookmarks._close "$(( __fvb_n - 1 ))" ;;
+            to*) fv.bookmarks._close "${__fvb_act#to}" ;;
+            cmBkNext) __fvb_lp[__fvb_n]=$(( __fvb_lp[__fvb_n] + 1 )); fv.bookmarks._page first ;;
+            cmBkPrev) __fvb_lp[__fvb_n]=$(( __fvb_lp[__fvb_n] - 1 )); fv.bookmarks._page last ;;
+            cmBk[0-9]*)
+                __fvb_i=${__fvb_act#cmBk}
+                if [[ ${__fvb_mk[__fvb_i]} == item ]]; then break; fi
+                # a submenu: beside its item, which stays highlighted; the frames meet
+                fv.views.lockScreenUpdate
+                fv.bookmarks._goto "$__fvb_i"
+                __fvb_v=${__fvb_ln[__fvb_n]}
+                local -n __fvb_vd=${__fvb_v}_data
+                __fvb_p=$(( __fvb_vd[OriginX] + __fvb_vd[SizeX] - 1 )) __fvb_v=$(( __fvb_vd[OriginY] + __fvb_vd[Current] ))
+                __fvb_n=$(( __fvb_n + 1 ))
+                __fvb_la[__fvb_n]=$(( __fvb_i + 1 )) __fvb_lp[__fvb_n]=0 __fvb_ln[__fvb_n]=''
+                __fvb_lx[__fvb_n]=$__fvb_p __fvb_ly[__fvb_n]=$__fvb_v
+                fv.bookmarks._level
+                fv.bookmarks._page first
+                fv.views.unlockScreenUpdate ;;
+            *) break ;;
+        esac
+    done
+    fv.bookmarks._close 0
+}
+# _close N — the levels above N are closed, N is the one that is open
+fv.bookmarks._close() {
+    fv.views.lockScreenUpdate
+    while (( __fvb_n > $1 )); do
+        fv.bookmarks._drop "${__fvb_ln[__fvb_n]}"
+        __fvb_ln[__fvb_n]='' __fvb_n=$(( __fvb_n - 1 ))
+    done
+    if (( __fvb_n )); then
+        fv.bookmarks._level
+        fv.bookmarks._light "${__fvb_ln[__fvb_n]}"
+    fi
+    fv.views.unlockScreenUpdate
+}
+# (kklass's .new and .delete with a default IFS)
+fv.bookmarks._drop() {
+    local IFS=$' \t\n'
+    if [[ -n $1 && -n ${__FV_VW_LIVE[$1]-} ]]; then "$1.delete" || :; fi
+}
+# _light POPUP [ROW] — the highlight of a popup that does not run on ROW, or
+# where it was (fv.menus takes it off after each run, and begins the next one
+# at the menu's Default)
+fv.bookmarks._light() {
+    if [[ -z ${__FV_VW_LIVE[$1]-} ]]; then return 0; fi
+    local -n __fvb_df=${1}_mdef __fvb_vd=${1}_data
+    if (( $# > 1 )); then __fvb_df[0]=$2; fi
+    __fvb_vd[Current]=${__fvb_df[0]}
+    fv.views.drawView "$1" || :
+}
+# _goto I — level n shows the page with record I, which is highlighted
+fv.bookmarks._goto() {
+    local __fvb_p __fvb_j
+    for (( __fvb_p = 0; __fvb_p < ${#__fvb_pa[@]}; __fvb_p++ )); do
+        for (( __fvb_j = __fvb_pa[__fvb_p]; __fvb_j < __fvb_pz[__fvb_p]; __fvb_j++ )); do
+            if (( __fvb_e[__fvb_j] == $1 )); then break 2; fi
+        done
+    done
+    if (( __fvb_p != __fvb_lp[__fvb_n] )); then __fvb_lp[__fvb_n]=$__fvb_p; fv.bookmarks._page "$1"; return; fi
+    # (on page 1 and later `Back...` is the first row)
+    fv.bookmarks._light "${__fvb_ln[__fvb_n]}" "$(( __fvb_j - __fvb_pa[__fvb_p] + (__fvb_p > 0) ))"
+}
+
+# _level — __fvb_e, __fvb_pa, __fvb_pz of level n: its records without the items
+# that have no value and the separators that part nothing; cut into pages
+fv.bookmarks._level() {
+    local __fvb_i=${__fvb_la[__fvb_n]} __fvb_c=${#__fvb_mk[@]} __fvb_d=0 __fvb_s='' __fvb_r __fvb_f=0 __fvb_z __fvb_p=0
+    __fvb_e=() __fvb_pa=() __fvb_pz=()
+    for (( ; __fvb_i < __fvb_c; __fvb_i++ )); do
+        case ${__fvb_mk[__fvb_i]} in
+            end) if (( __fvb_d == 0 )); then break; fi
+                __fvb_d=$(( __fvb_d - 1 )); continue ;;
+            sub) __fvb_d=$(( __fvb_d + 1 ))
+                if (( __fvb_d > 1 )); then continue; fi ;;
+            item) if (( __fvb_d )) || [[ -z ${__fvb_mv[__fvb_i]} ]]; then continue; fi ;;
+            line) if (( __fvb_d == 0 && ${#__fvb_e[@]} )); then __fvb_s=$__fvb_i; fi
+                continue ;;
+        esac
+        # (a separator is taken only before something, and after something)
+        if [[ -n $__fvb_s ]]; then __fvb_e+=("$__fvb_s") __fvb_s=''; fi
+        __fvb_e+=("$__fvb_i")
+    done
+    # r: the rows inside the frame; f: the fixed items and the line above them
+    __fvb_c=${#__fvb_e[@]} __fvb_r=$(( __fvb_oh - 2 )) __fvb_i=0
+    if (( __fvb_n == 1 )); then __fvb_f=$(( 1 + __fvb_new + (__fvb_c > 0) )); fi
+    if (( __fvb_c + __fvb_f <= __fvb_r )); then __fvb_pa=(0) __fvb_pz=("$__fvb_c"); return 0; fi
+    while :; do
+        # the room without `Back...`, or without the fixed items; then without `More...`
+        if (( __fvb_p )); then __fvb_z=$(( __fvb_r - 1 )); else __fvb_z=$(( __fvb_r - __fvb_f )); fi
+        __fvb_pa[__fvb_p]=$__fvb_i __fvb_pz[__fvb_p]=$__fvb_c
+        if (( __fvb_c - __fvb_i <= __fvb_z )); then return 0; fi
+        __fvb_z=$(( __fvb_z > 1 ? __fvb_i + __fvb_z - 1 : __fvb_i + 1 ))
+        if (( __fvb_z >= __fvb_c )); then return 0; fi
+        # (a separator at the end of a page, or at the top of the next one, is left out)
+        __fvb_pz[__fvb_p]=$__fvb_z __fvb_i=$__fvb_z
+        if [[ ${__fvb_mk[__fvb_e[__fvb_z - 1]]} == line ]]; then __fvb_pz[__fvb_p]=$(( __fvb_z - 1 )); fi
+        if [[ ${__fvb_mk[__fvb_e[__fvb_z]]} == line ]]; then __fvb_i=$(( __fvb_z + 1 )); fi
+        __fvb_p=$(( __fvb_p + 1 ))
+    done
+}
+# _page first|last|I — level n's popup, anew, with page lp[n]; the highlight on its
+# first or last bookmark or on record I
+fv.bookmarks._page() {
+    local __fvb_p=${__fvb_lp[__fvb_n]} __fvb_j __fvb_i __fvb_m __fvb_h=0 __fvb_r=0 __fvb_q=$__fvb_n __fvb_w IFS=$' \t\n' REPLY
+    local -a __fvb_it=()
+    fv.views.lockScreenUpdate
+    if (( __fvb_p )); then __fvb_it=(item '   Back...' PgUp kbPgUp cmBkPrev 0) __fvb_r=1; fi
+    if [[ $1 != last ]]; then __fvb_h=$__fvb_r; fi
+    for (( __fvb_j = __fvb_pa[__fvb_p]; __fvb_j < __fvb_pz[__fvb_p]; __fvb_j++, __fvb_r++ )); do
+        __fvb_i=${__fvb_e[__fvb_j]} __fvb_m=''
+        if [[ ${__fvb_mk[__fvb_i]} == line ]]; then __fvb_it+=(line); continue; fi
+        if [[ ${__fvb_mk[__fvb_i]} == sub ]]; then __fvb_m='>'; fi
+        if [[ $1 == last || $1 == "$__fvb_i" ]]; then __fvb_h=$__fvb_r; fi
+        fv.bookmarks._label "$__fvb_i"
+        __fvb_it+=(item "$REPLY" "$__fvb_m" '' "cmBk$__fvb_i" 0)
+    done
+    if (( __fvb_p + 1 < ${#__fvb_pa[@]} )); then __fvb_it+=(item '   More...' PgDn kbPgDn cmBkNext 0); fi
+    if (( __fvb_n == 1 && __fvb_p == 0 )); then
+        if (( __fvb_r )); then __fvb_it+=(line); fi
+        if (( __fvb_new )); then
+            # (28: the frame, the words, `Ins`)
+            fv.bookmarks._cells "$__fvb_noun" "$(( __fvb_ow - 28 ))"
+            __fvb_it+=(item "   Add this ${REPLY//'~'/'~~'}..." Ins kbIns cmBkAdd 0)
+        fi
+        __fvb_it+=(item '   Edit the list...' F4 kbF4 cmBkEdit 0)
+    fi
+    # (a submenu with nothing to show)
+    if (( ${#__fvb_it[@]} == 0 )); then __fvb_it=(item '   (empty)' '' '' cmBkNone 0); fi
+    fv.bookmarks._drop "${__fvb_ln[__fvb_n]-}"
+    # (a free name: the program may run another menu while this one is open)
+    while [[ -n ${__FV_VW_LIVE[${__fvb_o}__fvbk$__fvb_q]-} ]]; do __fvb_q=$(( __fvb_q + 1 )); done
+    __fvb_ln[__fvb_n]=''
+    # (TMenuBox makes itself as large as its items, and moves left and up to fit)
+    if fv.views._newReserved "$__fvb_o" "bk$__fvb_q" TMenuPopup "${__fvb_lx[__fvb_n]}" "${__fvb_ly[__fvb_n]}" "$__fvb_ow" "$__fvb_oh" "${__fvb_it[@]}"; then
+        __fvb_ln[__fvb_n]=$RESULT
+        fv.bookmarks._light "$RESULT" "$__fvb_h"
+        fv.views.insert "$__fvb_o" "${__fvb_ln[__fvb_n]}" || :
+    fi
+    fv.views.unlockScreenUpdate
+}
+# _label I — REPLY = the text of record I's item: a column for the letter, then the
+# title (without one the value), cut so that the widest one fills the owner
+fv.bookmarks._label() {
+    local __fvb_t=${__fvb_mt[$1]} __fvb_m=$(( __fvb_ow - 10 )) __fvb_w=0 __fvb_l='' __fvb_b='   '
+    if [[ ${__fvb_mk[$1]} == sub ]]; then
+        # (4: the column of the `>`)
+        __fvb_m=$(( __fvb_m - 4 ))
+        if [[ -z $__fvb_t ]]; then __fvb_t='(no name)'; fi
+    elif [[ -z $__fvb_t ]]; then __fvb_t=${__fvb_mv[$1]}; fi
+    if [[ -n ${__fvb_ml[$1]} ]]; then fv.bookmarks._cells "${__fvb_ml[$1]}" 2; __fvb_l="~$REPLY~"; fi
+    __fvb_b=${__fvb_b:__fvb_w}
+    fv.bookmarks._cells "$__fvb_t" "$__fvb_m"
+    REPLY=$__fvb_l$__fvb_b${REPLY//'~'/'~~'}
+}
+# _cells TEXT W — REPLY = TEXT safe to show, in W cells at most (at least 1): one
+# too wide has `…` in the middle; the caller's __fvb_w = its cells. (fv.video.clusters
+# takes no array named __fv*)
+fv.bookmarks._cells() {
+    local __fvb_m=$(( $2 < 1 ? 1 : $2 )) __fvb_c __fvb_i __fvb_j IFS=''
+    local -a __bkc_l=() __bkc_c=() __bkc_y=() __bkc_z=()
+    fv.bookmarks._plain "$1"
+    if [[ $REPLY != *[![:ascii:]]* ]]; then
+        __fvb_w=${#REPLY}
+        if (( __fvb_w > __fvb_m )); then
+            __fvb_c=$(( __fvb_m / 2 )) __fvb_j=$(( __fvb_w - (__fvb_m - 1 - __fvb_m / 2) )) __fvb_w=$__fvb_m
+            REPLY=${REPLY:0:__fvb_c}…${REPLY:__fvb_j}
+        fi
+        return 0
+    fi
+    fv.video.clusters "$REPLY" __bkc_l __bkc_c || return 0
+    # (a first character that has no cell of its own would join the blank before it)
+    if fv.video.clusters " ${__bkc_l[0]}" __bkc_y __bkc_z && (( ${#__bkc_y[@]} == 1 )); then __bkc_l[0]='?' __bkc_c[0]=1; fi
+    __fvb_w=0
+    for __fvb_c in "${__bkc_c[@]}"; do __fvb_w=$(( __fvb_w + __fvb_c )); done
+    if (( __fvb_w <= __fvb_m )); then REPLY="${__bkc_l[*]}"; return 0; fi
+    __fvb_c=0 __fvb_i=0 __fvb_j=${#__bkc_l[@]} __fvb_w=1
+    while (( __fvb_c + __bkc_c[__fvb_i] <= __fvb_m / 2 )); do __fvb_c=$(( __fvb_c + __bkc_c[__fvb_i] )) __fvb_i=$(( __fvb_i + 1 )); done
+    __fvb_w=$(( __fvb_c + 1 ))
+    while (( __fvb_w + __bkc_c[__fvb_j - 1] <= __fvb_m )); do __fvb_j=$(( __fvb_j - 1 )) __fvb_w=$(( __fvb_w + __bkc_c[__fvb_j] )); done
+    REPLY="${__bkc_l[*]:0:__fvb_i}…${__bkc_l[*]:__fvb_j}"
+}
+# _plain TEXT — REPLY = TEXT with `?` for the format characters a terminal gives no
+# cell or lets turn the line round (as kfm shows names): U+061C, 200B-200F, 2028-202E,
+# 2060-2069, FEFF, and F000-F0FF, Cygwin's stand-ins. By bytes, which bash does in a
+# readonly UTF-8 LC_ALL too: the patterns are no whole characters. (A control
+# character is a `?` in all that fv.video draws.) A very long text loses its
+# middle first, which no screen shows
+fv.bookmarks._plain() {
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    REPLY=$1
+    if (( ${#REPLY} > 8000 )); then REPLY=${REPLY:0:4000}${REPLY: -4000}; fi
+    REPLY=${REPLY//$'\xd8\x9c'/'?'}
+    if [[ $REPLY == *[$'\xe2\xef']* ]]; then
+        REPLY=${REPLY//$'\xe2\x80'[$'\x8b'-$'\x8f'$'\xa8'-$'\xae']/'?'}
+        REPLY=${REPLY//$'\xe2\x81'[$'\xa0'-$'\xa9']/'?'}
+        REPLY=${REPLY//$'\xef'[$'\x80'-$'\x83'][$'\x80'-$'\xbf']/'?'}
+        REPLY=${REPLY//$'\xef\xbb\xbf'/'?'}
+    fi
+}
+
+# _getEvent [TIMEOUT] — the event source while a popup runs: the old one's event;
+# one that this menu takes in its own way becomes an Esc, which ends the popup, and
+# __fvb_act says what is meant. While the old source runs it is in its place: a box
+# that the program opens there gets its keys as they are
+fv.bookmarks._getEvent() {
+    local __fvb_q=0 __fvb_k __fvb_j
+    __FV_VW_GETEVENT=$__fvb_src
+    "$__fvb_src" "$@" || __fvb_q=$?
+    if [ "$__FV_VW_GETEVENT" = "$__fvb_src" ]; then __FV_VW_GETEVENT=fv.bookmarks._getEvent; fi
+    if (( __fvb_q )); then return "$__fvb_q"; fi
+    __fvb_k=${FV_EV_KEY:-kbNoKey}
+    if [ "$FV_EV_WHAT" = evCommand ]; then
+        # (a command ends the popup, which puts it back: it is the program's)
+        if ! [ "$FV_EV_COMMAND" = cmMenu ]; then __fvb_act=all; fi
+        return 0
+    elif (( ${__FV_VW_RESIZES:-0} != __fvb_rz )); then __fvb_act=all
+    elif (( __fvb_dr )) && [[ $FV_EV_WHAT == evMouse* && $FV_EV_WHAT != evMouseDown ]]; then
+        FV_EV_WHAT=evNothing
+    elif [ "$FV_EV_WHAT" = evMouseDown ] && (( FV_EV_MOUSE_DOUBLE || FV_EV_MOUSE_TRIPLE )); then
+        # (the second half of a double click: the first one has opened a submenu,
+        # closed a level or turned a page, so nobody meant what is under the pointer)
+        __fvb_dr=1 FV_EV_WHAT=evNothing
+    elif [ "$FV_EV_WHAT" = evMouseDown ]; then
+        __fvb_dr=0
+        for (( __fvb_j = __fvb_n; __fvb_j > 0; __fvb_j-- )); do
+            if fv.views.mouseInView "${__fvb_ln[__fvb_j]}" "$FV_EV_MOUSE_X" "$FV_EV_MOUSE_Y"; then break; fi
+        done
+        if (( __fvb_j == __fvb_n )); then return 0; fi
+        # (on a level below: that one gets the click)
+        if (( __fvb_j )); then "$__FV_VW_PUTEVENT" || :; __fvb_act=to$__fvb_j; else __fvb_act=all; fi
+    elif ! [ "$FV_EV_WHAT" = evKeyDown ]; then return 0
+    elif [ "$__fvb_k" = kbF10 ]; then __fvb_act=all
+    elif [ "$__fvb_k" = kbIns ] && (( __fvb_new )); then __fvb_act=cmBkAdd
+    elif [ "$__fvb_k" = kbF4 ]; then __fvb_act=cmBkEdit
+    elif [ "$__fvb_k" = kbCtrlD ]; then
+        # (the key that opens the menu in kfm: held down it is no `Right`)
+        FV_EV_WHAT=evNothing
+    elif [ "$__fvb_k" = kbChar ] || [[ $__fvb_k == kbAlt* ]]; then
+        fv.bookmarks._hot
+    elif ! [ "$__fvb_k" = kbEsc ] && ! [ "$__fvb_k" = kbCtrlC ]; then
+        __fvb_k=${__FV_VW_C2A[$__fvb_k]-$__fvb_k}
+        if [ "$__fvb_k" = kbRight ]; then
+            # (the highlighted item, when it is a submenu)
+            __fvb_k="${__fvb_ln[__fvb_n]}_data[Current]"
+            __fvb_k="${__fvb_ln[__fvb_n]}_mcmd[${!__fvb_k}]" __fvb_k=${!__fvb_k-}
+            if [[ $__fvb_k == cmBk[0-9]* && ${__fvb_mk[${__fvb_k#cmBk}]-} == sub ]]; then __fvb_act=$__fvb_k; else FV_EV_WHAT=evNothing; fi
+        elif ! [ "$__fvb_k" = kbLeft ]; then return 0; fi
+    fi
+    if ! [ "$FV_EV_WHAT" = evNothing ] || [[ -n $__fvb_act ]]; then
+        FV_EV_WHAT=evKeyDown FV_EV_KEY=kbEsc FV_EV_CHAR='' FV_EV_BASE=''
+    fi
+    RESULT=$FV_EV_WHAT
+}
+# _hot — a typed character: __fvb_act = the command of the first record of level n
+# with that letter, on any page; first as typed, then by the key's place in the
+# base layout, as in all fv menus. None: the event is dropped
+fv.bookmarks._hot() {
+    local __fvb_p __fvb_i
+    for __fvb_p in typed base; do
+        for __fvb_i in "${__fvb_e[@]}"; do
+            if [[ -n ${__fvb_ml[__fvb_i]} ]] && fv.views.hotKeyIs "${__fvb_ml[__fvb_i]}" plain "$__fvb_p"; then __fvb_act=cmBk$__fvb_i; return 0; fi
+        done
+    done
+    FV_EV_WHAT=evNothing
 }
