@@ -361,6 +361,12 @@ declare -g __FV_FM_VER=0.1 __FV_FM_KM='' __FV_FM_CFG='' __FV_FM_CFGRO='' __FV_FM
 declare -ga __FMFV_keys __FV_FM_KF=('' '')
 declare -g __FV_FM_KA=''
 __FMFV_keys+=()
+# (the settings table's programs: PGV F3's, PGE F4's; CFGU the file's unknown
+# lines, CFGF[KEY] a line left as it is for root, CFGP[KEY] a value pending,
+# CFGW why the last write failed)
+declare -g __FV_FM_PGV='' __FV_FM_PGE='' __FV_FM_CFGW=''
+declare -ga __FV_FM_CFGU=()
+declare -gA __FV_FM_CFGF=() __FV_FM_CFGP=()
 
 # The screen ("the screen" below): MINW x MINH the smallest screen kfm works
 # on (both 0, a test's hook: no cover, boxes at the desktop's own size); COVER
@@ -1466,7 +1472,7 @@ fv.fm._set() {
     printf -v "__FV_FM_${__fvm_k}[$1]" '%s' "$3"
     fv.fm._view "$1"
     fv.fm._push "$1"
-    if ! [ "$__fvm_v" = "$3" ]; then fv.fm._cfgSave; fi
+    if ! [ "$__fvm_v" = "$3" ]; then fv.fm._cfgSave || :; fi
 }
 
 # fv.fm._pull N / fv.fm._push N — FOC[N] / TOP[N] from / to panel N's view
@@ -2496,7 +2502,7 @@ fv.fm._swap() {
     done
     fv.fm._push 0
     fv.fm._push 1
-    if [[ -n $__fvm_c ]]; then fv.fm._cfgSave; fi
+    if [[ -n $__fvm_c ]]; then fv.fm._cfgSave || :; fi
 }
 
 # fv.fm._drive N — the drive dialog of the Windows runtimes (fv.fm._pAct calls it
@@ -3306,6 +3312,68 @@ fv.fm._tool() {
     else type -P -- "${__fvm_tw[0]}" >/dev/null; fi
 }
 
+# fv.fm._pgSplit TEXT — the caller's __fvm_tw = TEXT split at blanks, `"`
+# switching quoting anywhere in a word and dropped (`""` alone: an empty word),
+# everything else as it is: nothing is expanded or eval'd. rc 2: a `"` is not
+# closed
+fv.fm._pgSplit() {
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local __fvm_r=$1 __fvm_c __fvm_w='' __fvm_q=0 __fvm_s=0
+    __fvm_tw=()
+    while [[ -n $__fvm_r ]]; do
+        if (( __fvm_q )); then __fvm_c=${__fvm_r%%'"'*}
+        else __fvm_c=${__fvm_r%%[$' \t\n"']*}; fi
+        if [[ -n $__fvm_c ]]; then
+            __fvm_w+=$__fvm_c __fvm_s=1 __fvm_r=${__fvm_r:${#__fvm_c}}
+            continue
+        fi
+        __fvm_c=${__fvm_r:0:1} __fvm_r=${__fvm_r:1}
+        if [ "$__fvm_c" = '"' ]; then __fvm_q=$(( ! __fvm_q )) __fvm_s=1
+        elif (( __fvm_s )); then __fvm_tw+=("$__fvm_w"); __fvm_w='' __fvm_s=0; fi
+    done
+    if (( __fvm_q )); then return 2; fi
+    if (( __fvm_s )); then __fvm_tw+=("$__fvm_w"); fi
+}
+
+# fv.fm._pgm TEXT — the caller's __fvm_tw = the words of a program set in kfm
+# (programs.*, PLAN §8.7). TEXT that is itself an executable file is one word,
+# else fv.fm._pgSplit's. The first word is a command on PATH or an absolute
+# path to an executable file: `/…`, on the Windows runtimes also `X:/…`,
+# `X:\…` and `\\…`, and there its `\` become `/` (also in what is run). A
+# relative path: not found, kfm and the panel may be in different folders.
+# rc 0 it can run, 1 not found, 2 a `"` is not closed
+fv.fm._pgm() {
+    local __fvm_w __fvm_p __fvm_win='' __fvm_b='\'
+    if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __fvm_win=1; fi
+    __fvm_w=$1
+    if [[ -n $__fvm_win ]]; then __fvm_w=${__fvm_w//"$__fvm_b"/'/'}; fi
+    if [[ -f $__fvm_w && -x $__fvm_w ]]; then __fvm_tw=("$1")
+    else fv.fm._pgSplit "$1" || return; fi
+    if (( ! ${#__fvm_tw[@]} )); then return 1; fi
+    __fvm_w=${__fvm_tw[0]} __fvm_p=${__fvm_tw[0]}
+    if [[ -n $__fvm_win ]]; then __fvm_w=${__fvm_w//"$__fvm_b"/'/'}; fi
+    if [[ $__fvm_w != */* ]]; then
+        [[ -n $__fvm_w ]] && type -P -- "$__fvm_w" >/dev/null || return 1
+        return 0
+    fi
+    if [[ $__fvm_p != /* ]] && ! [[ -n $__fvm_win && ( $__fvm_p == [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]:[/\\]* || $__fvm_p == "$__fvm_b$__fvm_b"* ) ]]; then return 1; fi
+    [[ -f $__fvm_w && -x $__fvm_w ]] || return 1
+    __fvm_tw[0]=$__fvm_w
+}
+
+# fv.fm._pgBad view|edit TEXT RC — the box for a program set in kfm that
+# cannot run (RC: fv.fm._pgm's)
+fv.fm._pgBad() {
+    local __fvm_k=programs.viewer __fvm_f='Cannot %s: %s was not found' __fvm_t REPLY
+    if [ "$1" = edit ]; then __fvm_k=programs.editor; fi
+    if (( $3 == 2 )); then __fvm_f='Cannot %s: a " is not closed in %s'; fi
+    fv.fm._nm "$2" 200
+    __fvm_t=$REPLY
+    if [[ -z $__FV_FM_CFG ]]; then fv.fm._msg "$__fvm_f ($__fvm_k)" "$1" "$__fvm_t"; return 0; fi
+    fv.fm._nm "$__FV_FM_CFG" 200
+    fv.fm._msg "$__fvm_f ($__fvm_k in %s)" "$1" "$__fvm_t" "$REPLY"
+}
+
 # fv.fm._open MODE — F3 (view), F4 (edit) or Shift+F4 (new) in the active
 # panel; the command is in the panel's folder (fv.fm._exec: dosShell, both
 # panels read again, the focus and the marks kept; no status shown when the
@@ -3318,15 +3386,22 @@ fv.fm._tool() {
 # socket: nothing; a link to nothing: a message box. edit:
 # `${VISUAL:-${EDITOR:-vi}}`, a folder: nothing, none found: a message box.
 # new: an input box for the name (empty, Cancel, `.`, `..` or a folder
-# name with a trailing `/`: nothing), then the editor on it (it makes the file)
+# name with a trailing `/`: nothing), then the editor on it (it makes the file).
+# A program set in kfm (PGV, PGE: not blanks only) goes before all of these,
+# split by fv.fm._pgm; one that cannot run: a box, and never another program
+# (edit and new: at once; view: for a file only, before any copy of it)
 fv.fm._open() {
-    local __fvm_an __fvm_e __fvm_a __fvm_c __fvm_t __fvm_ok=0 fmnew_name='' __fvm_vw=''
+    local __fvm_an __fvm_e __fvm_a __fvm_c __fvm_t __fvm_ok=0 fmnew_name='' __fvm_vw='' __fvm_pg __fvm_pr=0
     local -a __fvm_tw=() __fvml_fn=() __fvml_du=() __fvm_tg=()
     fv.fm._act
     if [[ -z $__fvm_an ]]; then return 0; fi
     local -n __fvm_or=__FMFV_${__fvm_an}_ord __fvm_nm=__FMFV_${__fvm_an}_name __fvm_kd=__FMFV_${__fvm_an}_kind __fvm_ld=__FMFV_${__fvm_an}_ld
-    if [ "$1" = view ]; then __fvm_t=${PAGER:-less}; else __fvm_t=${VISUAL:-${EDITOR:-vi}}; fi
-    if fv.fm._tool "$__fvm_t"; then __fvm_ok=1
+    if [ "$1" = view ]; then __fvm_pg=$__FV_FM_PGV __fvm_t=${PAGER:-less}; else __fvm_pg=$__FV_FM_PGE __fvm_t=${VISUAL:-${EDITOR:-vi}}; fi
+    if [[ $__fvm_pg == *[!$' \t\n']* ]]; then
+        fv.fm._pgm "$__fvm_pg" || __fvm_pr=$?
+        if (( ! __fvm_pr )); then __fvm_ok=1
+        elif ! [ "$1" = view ]; then fv.fm._pgBad edit "$__fvm_pg" "$__fvm_pr"; return 0; fi
+    elif fv.fm._tool "$__fvm_t"; then __fvm_ok=1
     elif ! [ "$1" = view ]; then
         fv.fm._msg 'Cannot edit: %s was not found (set $VISUAL or $EDITOR)' "${__fvm_tw[0]:-$__fvm_t}"
         return 0
@@ -3346,6 +3421,7 @@ fv.fm._open() {
             fv.fm._msg 'Cannot open %s: the link points to nothing' "${__fvm_nm[__fvm_e]}"
             return 0
         elif ! [ "${__fvm_kd[__fvm_e]-}" = f ] && ! [ "${__fvm_kd[__fvm_e]-}" = l ]; then return 0; fi
+        if (( __fvm_pr )); then fv.fm._pgBad view "$__fvm_pg" "$__fvm_pr"; return 0; fi
         __fvm_a=${__fvm_nm[__fvm_e]} __fvm_tg=("$__fvm_e")
         # (a name longer than the runtime's: a copy is shown, "names longer than the runtime's" below)
         fv.fm._lgNames "$__fvm_an" __fvm_tg
@@ -10753,8 +10829,89 @@ fv.fm._kfit() {
 # hold a password). The file is data: never sourced, only known keys with known
 # values count. A changed setting goes through fv.fm._set / _swap, which write
 # the whole file; the folders and the side are written with it and at the
-# session's end (fv.fm._cfgEnd), not on each change of folder. In a folder's
-# name `%`, LF and CR are %25, %0A and %0D, every other byte itself.
+# session's end (fv.fm._cfgEnd), not on each change of folder. In a value
+# (a folder's name, a program) `%`, LF and CR are %25, %0A and %0D, every
+# other byte itself.
+# The settings box's values (PLAN §8.7): fv.fm._cfgSet changes one and marks it
+# pending, one fv.fm._cfgSave follows. They, and the lines this kfm does not
+# know, are read again right before each write (another kfm's stay); a pending
+# one is not, until a write has taken it. Root leaves the programs.* of a file
+# that is not root's as they are: whoever writes them chooses what runs.
+
+# The settings table, one row a setting, read at each use:
+# KEY|TYPE|DEFAULT|VALUES|VARIABLE|GROUP|LABEL|SHORT. TYPE text, bool or list;
+# VALUES `VALUE[=TEXT];…` (a text row: none). A row without a GROUP is a
+# panel's: the file has `left.KEY` and `right.KEY`, VARIABLE is an array (panel
+# 0, 1), no box. A row with one is one key and a scalar; LABEL, and SHORT for a
+# narrow screen, are its box's. `folder` and `active` are not rows
+declare -ga __FV_FM_CFGT=(
+    'list|list|full|full;brief|__FV_FM_MODE'
+    'sort|list|name|name;ext;size;mtime;unsorted|__FV_FM_SORT'
+    'reverse|bool|0|0;1|__FV_FM_REV'
+    'foldersfirst|bool|1|0;1|__FV_FM_DF'
+    'dotfiles|bool|1|0;1|__FV_FM_HID'
+    'programs.viewer|text|||__FV_FM_PGV|programs|Viewer (F3), empty: $PAGER or less|Viewer; empty: $PAGER or less'
+    'programs.editor|text|||__FV_FM_PGE|programs|Editor (F4), empty: $VISUAL, $EDITOR or vi|Editor; empty: $VISUAL, $EDITOR, vi'
+)
+
+# fv.fm._cfgRow ROW — the caller's __fvm_rf = the row's fields (split with no
+# glob and no `read`: a row's texts are ASCII)
+fv.fm._cfgRow() {
+    local -
+    local IFS='|'
+    set -f
+    __fvm_rf=($1)
+}
+
+# fv.fm._cfgInit — every setting at its default; no unknown line, nothing pending
+fv.fm._cfgInit() {
+    local __fvm_r __fvm_v
+    local -a __fvm_rf=()
+    __FV_FM_CFGU=() __FV_FM_CFGF=() __FV_FM_CFGP=() __FV_FM_CFGW=''
+    for __fvm_r in "${__FV_FM_CFGT[@]}"; do
+        fv.fm._cfgRow "$__fvm_r"
+        __fvm_v=${__fvm_rf[4]}
+        if [[ -n ${__fvm_rf[5]-} ]]; then printf -v "$__fvm_v" '%s' "${__fvm_rf[2]}"
+        else
+            printf -v "${__fvm_v}[0]" '%s' "${__fvm_rf[2]}"
+            printf -v "${__fvm_v}[1]" '%s' "${__fvm_rf[2]}"
+        fi
+    done
+}
+
+# fv.fm._cfgOk TYPE VALUES VALUE — rc 0: a value the setting takes (text: any)
+fv.fm._cfgOk() {
+    if [ "$1" = text ]; then return 0; fi
+    [[ $3 != *[\;=]* && ( ";$2;" == *";$3;"* || ";$2" == *";$3="* ) ]]
+}
+
+# fv.fm._cfgOwn FILE — rc 0: the user's own (a test's seam)
+fv.fm._cfgOwn() { [[ -O $1 ]]; }
+# fv.fm._cfgForeign — rc 0: root, and the settings file is there and not root's
+# (one that is not there yet: root makes it)
+fv.fm._cfgForeign() {
+    (( ${__FV_FM_UID:-$EUID} == 0 )) && [[ -e $__FV_FM_CFG ]] && ! fv.fm._cfgOwn "$__FV_FM_CFG"
+}
+
+# fv.fm._cfgSet KEY VALUE — a setting of a group (the box's, not a panel's)
+# changed and pending; nothing written. rc 2: no such key, a value it does not
+# take, or one whose line the file cannot hold (16384 bytes)
+fv.fm._cfgSet() {
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local __fvm_r REPLY
+    local -a __fvm_rf=()
+    for __fvm_r in "${__FV_FM_CFGT[@]}"; do
+        fv.fm._cfgRow "$__fvm_r"
+        if [[ -z ${__fvm_rf[5]-} || ${__fvm_rf[0]} != "$1" ]]; then continue; fi
+        fv.fm._cfgOk "${__fvm_rf[1]}" "${__fvm_rf[3]}" "$2" || return 2
+        fv.fm._cfgEnc "$2"
+        if (( ${#1} + 1 + ${#REPLY} > 16384 )); then return 2; fi
+        printf -v "${__fvm_rf[4]}" '%s' "$2"
+        __FV_FM_CFGP[$1]=1
+        return 0
+    done
+    return 2
+}
 
 # fv.fm._cfgPath HEADLESS — CFG / CFGRO for a session. KFM_SETTINGS names the
 # file, set empty it turns the settings off. Unset: off headless (no test or
@@ -10781,46 +10938,77 @@ fv.fm._cfgPath() {
     __FV_FM_CFG=$__fvm_f
 }
 
-# fv.fm._cfgRead — the file's settings into the panels', its folders into KF and
-# its side into KA (only a regular file this user may read; its first 64 lines;
-# mapfile, so no byte of it can join two lines)
+# fv.fm._cfgRead [end | again] — what the file says (only a regular file this
+# user may read; its first 256 lines; mapfile, so no byte of it can join two
+# lines). At the start: every valid line. `end` (the session's end): the
+# panels' settings, folders (KF) and side (KA) the same way; the rest, and all
+# `again` reads: the values of the groups' keys and the unknown lines, only
+# from a file that has its `active=` line, the last one kfm writes (else it is
+# cut: written in place, another kfm's write may be half done). A pending value
+# is never taken; a key that is not there keeps its value
 fv.fm._cfgRead() {
-    __FV_FM_KF=('' '') __FV_FM_KA=''
+    local __fvm_m=${1-}
+    if [ "$__fvm_m" != again ]; then __FV_FM_KF=('' '') __FV_FM_KA=''; fi
     [[ -n $__FV_FM_CFG && -f $__FV_FM_CFG && -r $__FV_FM_CFG ]] || return 0
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
-    local __fvm_l __fvm_k __fvm_v __fvm_n __fvm_a __fvm_w
-    local -a __fvm_t=()
-    { mapfile -t -n 64 __fvm_t < "$__FV_FM_CFG"; } 2>/dev/null || return 0
-    for __fvm_l in ${__fvm_t[@]+"${__fvm_t[@]}"}; do
-        __fvm_l=${__fvm_l%$'\r'}
+    local __fvm_l __fvm_r __fvm_k __fvm_v __fvm_n __fvm_z=0 __fvm_o=0 REPLY
+    local -a __fvm_t=() __fvm_rf=() __fvm_u=()
+    # (the table by key: a panel's rows, the groups'; then what the file gives)
+    local -A __fvm_pr=() __fvm_gr=() __fvm_gv=() __fvm_gl=()
+    for __fvm_r in "${__FV_FM_CFGT[@]}"; do
+        fv.fm._cfgRow "$__fvm_r"
+        if [[ -z ${__fvm_rf[5]-} ]]; then __fvm_pr[${__fvm_rf[0]}]=$__fvm_r
+        else __fvm_gr[${__fvm_rf[0]}]=$__fvm_r; fi
+    done
+    { mapfile -t -n 256 __fvm_t < "$__FV_FM_CFG"; } 2>/dev/null || return 0
+    if fv.fm._cfgForeign; then __fvm_o=1; fi
+    for __fvm_r in ${__fvm_t[@]+"${__fvm_t[@]}"}; do
+        __fvm_l=${__fvm_r%$'\r'}
         # (no line of kfm's is longer: a path's bytes, three for one at most)
         if (( ${#__fvm_l} > 16384 )) || [[ $__fvm_l != *=* ]]; then continue; fi
         __fvm_k=${__fvm_l%%=*} __fvm_v=${__fvm_l#*=}
+        # (the charset first, also before a key indexes an array: `@`, nothing.
+        # A comment, kfm's header too, has no key: not kept)
+        if [[ $__fvm_k != [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_]* \
+            || $__fvm_k == *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-]* ]]; then continue; fi
         if [ "$__fvm_k" = active ]; then
-            if [ "$__fvm_v" = left ] || [ "$__fvm_v" = right ]; then __FV_FM_KA=$__fvm_v; fi
+            if [ "$__fvm_v" = left ] || [ "$__fvm_v" = right ]; then
+                __fvm_z=1
+                if [ "$__fvm_m" != again ]; then __FV_FM_KA=$__fvm_v; fi
+            fi
+            continue
+        fi
+        if [[ -n ${__fvm_gr[$__fvm_k]+x} ]]; then
+            __fvm_gl[$__fvm_k]=$__fvm_r
+            fv.fm._cfgRow "${__fvm_gr[$__fvm_k]}"
+            fv.fm._cfgDec "$__fvm_v"
+            if fv.fm._cfgOk "${__fvm_rf[1]}" "${__fvm_rf[3]}" "$REPLY"; then __fvm_gv[$__fvm_k]=$REPLY; fi
             continue
         fi
         if [ "${__fvm_k%%.*}" = left ]; then __fvm_n=0
         elif [ "${__fvm_k%%.*}" = right ]; then __fvm_n=1
-        else continue; fi
+        else __fvm_u+=("$__fvm_l"); continue; fi
+        if [ "${__fvm_k#*.}" = folder ]; then
+            if [ "$__fvm_m" != again ]; then fv.fm._cfgDec "$__fvm_v"; __FV_FM_KF[__fvm_n]=$REPLY; fi
+            continue
+        fi
         __fvm_k=${__fvm_k#*.}
-        if [ "$__fvm_k" = folder ]; then
-            # (%25 last: `%250A` is a `%0A` of the name's own)
-            __fvm_a=$'\n' __fvm_w=$'\r'
-            __fvm_v=${__fvm_v//'%0A'/"$__fvm_a"} __fvm_v=${__fvm_v//'%0D'/"$__fvm_w"} __fvm_v=${__fvm_v//'%25'/'%'}
-            __FV_FM_KF[__fvm_n]=$__fvm_v
+        if [[ -z $__fvm_k || -z ${__fvm_pr[$__fvm_k]+x} ]]; then __fvm_u+=("$__fvm_l"); continue; fi
+        if [ "$__fvm_m" = again ]; then continue; fi
+        fv.fm._cfgRow "${__fvm_pr[$__fvm_k]}"
+        if fv.fm._cfgOk "${__fvm_rf[1]}" "${__fvm_rf[3]}" "$__fvm_v"; then printf -v "${__fvm_rf[4]}[$__fvm_n]" '%s' "$__fvm_v"; fi
+    done
+    if [[ -n $__fvm_m ]] && (( ! __fvm_z )); then return 0; fi
+    __FV_FM_CFGU=() __FV_FM_CFGF=()
+    for __fvm_r in ${__fvm_u[@]+"${__fvm_u[@]}"}; do __FV_FM_CFGU+=("$__fvm_r"); done
+    for __fvm_k in "${!__fvm_gr[@]}"; do
+        if (( __fvm_o )) && [[ $__fvm_k == programs.* ]]; then
+            if [[ -n ${__fvm_gl[$__fvm_k]+x} ]]; then __FV_FM_CFGF[$__fvm_k]=${__fvm_gl[$__fvm_k]}; fi
             continue
-        elif [ "$__fvm_k" = list ]; then __fvm_a=MODE
-            for __fvm_w in full brief; do if [ "$__fvm_v" = "$__fvm_w" ]; then printf -v "__FV_FM_${__fvm_a}[$__fvm_n]" '%s' "$__fvm_w"; fi; done
-            continue
-        elif [ "$__fvm_k" = sort ]; then __fvm_a=SORT
-            for __fvm_w in name ext size mtime unsorted; do if [ "$__fvm_v" = "$__fvm_w" ]; then printf -v "__FV_FM_${__fvm_a}[$__fvm_n]" '%s' "$__fvm_w"; fi; done
-            continue
-        elif [ "$__fvm_k" = reverse ]; then __fvm_a=REV
-        elif [ "$__fvm_k" = foldersfirst ]; then __fvm_a=DF
-        elif [ "$__fvm_k" = dotfiles ]; then __fvm_a=HID
-        else continue; fi
-        for __fvm_w in 0 1; do if [ "$__fvm_v" = "$__fvm_w" ]; then printf -v "__FV_FM_${__fvm_a}[$__fvm_n]" '%s' "$__fvm_w"; fi; done
+        fi
+        if [[ -z ${__fvm_gv[$__fvm_k]+x} || -n ${__FV_FM_CFGP[$__fvm_k]+x} ]]; then continue; fi
+        fv.fm._cfgRow "${__fvm_gr[$__fvm_k]}"
+        printf -v "${__fvm_rf[4]}" '%s' "${__fvm_gv[$__fvm_k]}"
     done
 }
 
@@ -10854,6 +11042,14 @@ fv.fm._cfgEnc() {
     REPLY=${REPLY//"$__fvm_l"/'%0A'} REPLY=${REPLY//"$__fvm_c"/'%0D'}
 }
 
+# fv.fm._cfgDec TEXT — REPLY = TEXT of a line of the file as it was
+fv.fm._cfgDec() {
+    # (%25 last: `%250A` is a `%0A` of the name's own)
+    local __fvm_l=$'\n' __fvm_c=$'\r'
+    REPLY=${1//'%0A'/"$__fvm_l"}
+    REPLY=${REPLY//'%0D'/"$__fvm_c"} REPLY=${REPLY//'%25'/'%'}
+}
+
 # fv.fm._side — the caller's __fvm_w = the active panel's side; none (no
 # panel is current): the kept one
 fv.fm._side() {
@@ -10863,24 +11059,48 @@ fv.fm._side() {
     if [ "$__fvm_an" = 0 ]; then __fvm_w=left; elif [ "$__fvm_an" = 1 ]; then __fvm_w=right; fi
 }
 
-# fv.fm._cfgSave [quiet] — the panels' settings, folders and the active side
-# into the file, in place (a symlink of the user's stays a link), its folder
-# made (700) when missing: the one fork. A failure is told once a session (not
-# at its end: quiet); the settings still hold in it
+# fv.fm._cfgSave [quiet] — the file written from memory: the groups' keys (read
+# again first), the panels' settings, folders and the active side, the unknown
+# lines, `active=` last; 256 lines at most. In place (a symlink of the user's
+# stays a link), its folder made (700) when missing: the one fork. rc 0
+# written; 1 it failed (CFGW says why; told once a session, not with quiet; the
+# settings still hold in it); 2 not written in this session: off, read only, or
+# a program set here that root does not put into another's file (the rest is
+# written). A write that worked ends the pending of what it took
 fv.fm._cfgSave() {
-    [[ -n $__FV_FM_CFG && -z $__FV_FM_CFGRO ]] || return 0
-    local __fvm_f=$__FV_FM_CFG __fvm_d __fvm_w='' __fvm_n __fvm_s __fvm_t='' REPLY
+    [[ -n $__FV_FM_CFG && -z $__FV_FM_CFGRO ]] || return 2
+    local __fvm_f=$__FV_FM_CFG __fvm_d __fvm_w='' __fvm_n __fvm_k __fvm_v __fvm_t='' __fvm_lt='' __fvm_rt='' __fvm_o=0 __fvm_c=0 REPLY
+    local -a __fvm_rf=()
     local -
     set +o noclobber
     __fvm_d=${__fvm_f%/*}
-    for __fvm_n in 0 1; do
-        __fvm_s=left
-        if (( __fvm_n )); then __fvm_s=right; fi
-        __fvm_t+="$__fvm_s.list=${__FV_FM_MODE[__fvm_n]}"$'\n'"$__fvm_s.sort=${__FV_FM_SORT[__fvm_n]}"$'\n'
-        __fvm_t+="$__fvm_s.reverse=${__FV_FM_REV[__fvm_n]}"$'\n'"$__fvm_s.foldersfirst=${__FV_FM_DF[__fvm_n]}"$'\n'
-        __fvm_t+="$__fvm_s.dotfiles=${__FV_FM_HID[__fvm_n]}"$'\n'
-        fv.fm._cfgEnc "${__FV_FM_D[__fvm_n]-}"
-        __fvm_t+="$__fvm_s.folder=$REPLY"$'\n'
+    fv.fm._cfgRead again
+    if fv.fm._cfgForeign; then __fvm_o=1; fi
+    for __fvm_k in "${__FV_FM_CFGT[@]}"; do
+        fv.fm._cfgRow "$__fvm_k"
+        __fvm_k=${__fvm_rf[0]} __fvm_n=${__fvm_rf[4]}
+        if [[ -z ${__fvm_rf[5]-} ]]; then
+            __fvm_v="${__fvm_n}[0]"
+            __fvm_lt+="left.$__fvm_k=${!__fvm_v}"$'\n'
+            __fvm_v="${__fvm_n}[1]"
+            __fvm_rt+="right.$__fvm_k=${!__fvm_v}"$'\n'
+            __fvm_c=$(( __fvm_c + 2 ))
+        elif (( __fvm_o )) && [[ $__fvm_k == programs.* ]]; then
+            if [[ -n ${__FV_FM_CFGF[$__fvm_k]+x} ]]; then __fvm_t+=${__FV_FM_CFGF[$__fvm_k]}$'\n' __fvm_c=$(( __fvm_c + 1 )); fi
+        else
+            fv.fm._cfgEnc "${!__fvm_n-}"
+            __fvm_t+="$__fvm_k=$REPLY"$'\n' __fvm_c=$(( __fvm_c + 1 ))
+        fi
+    done
+    fv.fm._cfgEnc "${__FV_FM_D[0]-}"
+    __fvm_t+=$__fvm_lt"left.folder=$REPLY"$'\n'
+    fv.fm._cfgEnc "${__FV_FM_D[1]-}"
+    __fvm_t+=$__fvm_rt"right.folder=$REPLY"$'\n'
+    # (the header, the two folders and `active=` are four more lines)
+    __fvm_c=$(( 256 - 4 - __fvm_c ))
+    for __fvm_v in ${__FV_FM_CFGU[@]+"${__FV_FM_CFGU[@]}"}; do
+        if (( __fvm_c <= 0 )); then break; fi
+        __fvm_t+=$__fvm_v$'\n' __fvm_c=$(( __fvm_c - 1 ))
     done
     fv.fm._side
     __fvm_t+="active=$__fvm_w"$'\n'
@@ -10889,22 +11109,36 @@ fv.fm._cfgSave() {
     elif [[ -n $__fvm_d && ! -d $__fvm_d ]] && ! ( umask 077; exec mkdir -p -- "$__fvm_d" ) >/dev/null 2>&1; then __fvm_w='its folder cannot be made'
     elif ! { printf '# kfm settings (written by kfm): one key=value per line\n%s' "$__fvm_t" > "$__fvm_f"; } 2>/dev/null; then __fvm_w='it cannot be written'
     fi
-    if [[ -z $__fvm_w || -n $__FV_FM_CFGE || ${1-} == quiet ]]; then return 0; fi
+    __FV_FM_CFGW=$__fvm_w
+    if [[ -z $__fvm_w ]]; then
+        __fvm_c=0
+        for __fvm_k in ${__FV_FM_CFGP[@]+"${!__FV_FM_CFGP[@]}"}; do
+            if (( __fvm_o )) && [[ $__fvm_k == programs.* ]]; then __fvm_c=2
+            else unset '__FV_FM_CFGP[$__fvm_k]'; fi
+        done
+        return "$__fvm_c"
+    fi
+    if [[ -n $__FV_FM_CFGE || ${1-} == quiet ]]; then return 1; fi
     __FV_FM_CFGE=1
     fv.fm._nm "$__fvm_f" 200
     fv.fm._msg 'The settings are not saved: %s: %s' "$__fvm_w" "$REPLY"
+    return 1
 }
 
-# fv.fm._cfgEnd — the session's end: the file written when it does not hold
-# these folders and this side. It is read again first, so that what another kfm
-# wrote meanwhile stays
+# fv.fm._cfgEnd — the session's end: the file written when a value is pending or
+# it does not hold these folders and this side. It is read first, so that what
+# another kfm wrote meanwhile stays
 fv.fm._cfgEnd() {
     [[ -n $__FV_FM_CFG && -z $__FV_FM_CFGRO ]] || return 0
-    local __fvm_w
-    fv.fm._cfgRead
+    local __fvm_w __fvm_k __fvm_p='' __fvm_o=0
+    fv.fm._cfgRead end
     fv.fm._side
-    if [ "${__FV_FM_KF[0]}" = "${__FV_FM_D[0]}" ] && [ "${__FV_FM_KF[1]}" = "${__FV_FM_D[1]}" ] && [ "$__FV_FM_KA" = "$__fvm_w" ]; then return 0; fi
-    fv.fm._cfgSave quiet
+    if fv.fm._cfgForeign; then __fvm_o=1; fi
+    for __fvm_k in ${__FV_FM_CFGP[@]+"${!__FV_FM_CFGP[@]}"}; do
+        if (( ! __fvm_o )) || [[ $__fvm_k != programs.* ]]; then __fvm_p=1; fi
+    done
+    if [[ -z $__fvm_p ]] && [ "${__FV_FM_KF[0]}" = "${__FV_FM_D[0]}" ] && [ "${__FV_FM_KF[1]}" = "${__FV_FM_D[1]}" ] && [ "$__FV_FM_KA" = "$__fvm_w" ]; then return 0; fi
+    fv.fm._cfgSave quiet || :
 }
 
 # ---- the face -----------------------------------------------------------------------------
@@ -10969,7 +11203,7 @@ fv.fm._toolPath() {
 fv.fm.main() {
     local __fvm_s=0
     [[ ${GLOBSORT[@]@a} == *r* ]] || GLOBSORT=
-    __FV_FM_SORT=(name name) __FV_FM_REV=(0 0) __FV_FM_DF=(1 1) __FV_FM_HID=(1 1) __FV_FM_INC=(0 0) __FV_FM_MODE=(full full)
+    __FV_FM_INC=(0 0)
     __FV_FM_D=('' '') __FV_FM_OLD=('' '') __FV_FM_UPT='' __FV_FM_LZ=(0 0) __FV_FM_LZK=('' '') __FV_FM_LZS=(0 0) __FV_FM_LNG=(0 0) __FV_FM_LZP=0 __FV_FM_RDT=''
     fv.fm._toolPath
     if [[ $REPLY != "${PATH-}" && ${PATH@a} != *r* ]]; then
@@ -11034,6 +11268,7 @@ fv.fm._main() {
     __fvm_t=$__fvm_hl
     if [ "${FV_APP_HEADLESS-}" = 1 ]; then __fvm_t=1; fi
     fv.fm._cfgPath "$__fvm_t"
+    fv.fm._cfgInit
     fv.fm._cfgRead
     if (( ! ${#__fvm_d[@]} )); then
         __fvm_d=("$PWD" "$PWD")

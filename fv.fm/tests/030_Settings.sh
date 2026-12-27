@@ -41,13 +41,13 @@ run() {
 }
 # sets: the two panels' list/sort/reverse/dirs first/dot names (from DUMP)
 sets() { REPLY="${DUMP[16]}/${DUMP[10]}/${DUMP[12]}/${DUMP[20]}/${DUMP[14]} ${DUMP[17]}/${DUMP[11]}/${DUMP[13]}/${DUMP[21]}/${DUMP[15]}"; }
-# body FILE: its setting lines (no comment, folder or side), joined
+# body FILE: its setting lines (no comment, folder, side or program), joined
 body() {
     local -a a=() b=()
     local l
     mapfile -t a < "$1" 2>/dev/null || :
     for l in ${a[@]+"${a[@]}"}; do
-        case $l in '#'*|*.folder=*|active=*) ;; *) b+=("$l") ;; esac
+        case $l in '#'*|*.folder=*|active=*|programs.*) ;; *) b+=("$l") ;; esac
     done
     REPLY=${b[*]-}
 }
@@ -144,9 +144,9 @@ cd "$TMP" || exit 1
 rd "$TMP/junk"
 kt_test_start "unknown keys and values, shell text, a very long line, bytes that are not UTF-8, NUL: skipped, the good line read, nothing run"
 if [[ $REPLY == 'full full/name name/0 0/1 1/1 0' && ! -e $TMP/evil ]]; then kt_test_pass ok; else kt_test_fail "[$REPLY]"; fi
-{ for (( i = 0; i < 63; i++ )); do echo x; done; echo left.sort=size; echo right.sort=size; } > "$TMP/many"
+{ for (( i = 0; i < 255; i++ )); do echo x; done; echo left.sort=size; echo right.sort=size; } > "$TMP/many"
 rd "$TMP/many"
-kt_test_start "the first 64 lines only"
+kt_test_start "the first 256 lines only"
 if [[ $REPLY == 'full full/size name/0 0/1 1/1 1' ]]; then kt_test_pass ok; else kt_test_fail "[$REPLY]"; fi
 mkdir -p -- "$TMP/adir"
 p=''

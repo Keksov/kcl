@@ -45,7 +45,8 @@ delete, copy, move, path checks, the job runner, verify and errors, tests.
 * **The usual file tools**, GNU, BSD or busybox: `stat` (every folder read), `find`, `sort` (large
   folders), `cp`, `mv`, `rm`, `rmdir`, `mkdir`, `ln`, `env`, `stty`; `sh`, `awk` and `df` (to count);
   `ps` on macOS and FreeBSD (to cancel a job). `stdbuf` is used when it is there.
-* **A pager and an editor** for F3 and F4: `$PAGER` or `less`, `$VISUAL`, `$EDITOR` or `vi`.
+* **A pager and an editor** for F3 and F4: the ones set in the [settings file](#settings), else
+  `$PAGER` or `less`, `$VISUAL`, `$EDITOR` or `vi`.
 * **A terminal.** A terminal on Linux, macOS or FreeBSD, or Windows Terminal, the classic console
   window or mintty (the window of Git-bash, MSYS2 and Cygwin). Some terminals keep a few keys for
   themselves; the menu does the same things ([Windows notes](#windows-notes)).
@@ -388,13 +389,41 @@ must be an executable file). The file's name is the last word, one argument
 or `+` (an option, vi's `+cmd`): a name with blanks, a newline, quotes,
 `$(...)`, a glob or non-ASCII bytes reaches the program unchanged.
 
-No pager found (`$PAGER` or `less` is not a command): `bin/fvdlg --textbox
+No pager found (no viewer set, and `$PAGER` or `less` is not a command): `bin/fvdlg --textbox
 NAME 0 0` in a separate process, from
 `$KBOOL_HOME/bin` if it is there, else from `PATH`, else a message box. Its
 status is not shown. fvdlg's text box takes files up to 1 MiB;
 a file it refuses (larger, or not text) ends it with its message on the main
 screen and status 255, which kfm does not tell from Esc: Ctrl+O shows the
 message.
+
+### Programs set in kfm
+
+`programs.viewer` (F3) and `programs.editor` (F4, Shift+F4) of the
+[settings file](#settings) go before `$PAGER`, `$VISUAL` and `$EDITOR`; empty,
+or blanks only, they leave those as above. kfm has no menu or box for them yet:
+write the lines into the file.
+
+    programs.viewer=less -R
+    programs.editor="/opt/My Editor/bin/edit" --wait
+
+Such a text is read like this:
+
+1. A text that is itself an executable file is one word (a path with blanks).
+2. Else it is split at blanks. `"` switches quoting on and off anywhere in a
+   word and is dropped; `""` alone is an empty word; a `"` itself cannot be
+   written. `'`, `$`, `~`, `*` and `\` are themselves: nothing is expanded or
+   `eval`ed.
+3. The first word is a command on `PATH` or an absolute path. A relative path
+   counts as not found: kfm and the panel may be in different folders. On
+   Git-bash, MSYS2 and Cygwin `X:/…`, `X:\…` and `\\…` are absolute too, and a
+   `\` in the first word reads as `/`
+   (`programs.editor="C:\Program Files\Some Editor\edit.exe" -w`).
+
+In the file, `%25`, `%0A` and `%0D` in such a line stand for `%`, a line feed
+and a carriage return. A program that is not found, or an open quote: a message
+box names the text, the key and the file, and nothing is run, neither `less`,
+fvdlg nor `vi` in its place. F3 on a folder still goes in.
 
 ## Copy: F5
 
@@ -460,8 +489,9 @@ folder that holds a mount point (another file system).
 ## Settings
 
 kfm keeps, for each panel, the list (full / brief), the order, reverse,
-folders first, dot files and the folder, and which panel was active. Nothing
-else: no mark, no command.
+folders first, dot files and the folder, and which panel was active; and the
+[programs of F3 and F4](#programs-set-in-kfm) that the file names. No mark, no
+command typed.
 
 * The file: `$XDG_CONFIG_HOME/kfm/settings` when that variable is an absolute
   path, else `$HOME/.config/kfm/settings`, on every system.
@@ -470,16 +500,26 @@ else: no mark, no command.
   (`--fv-headless`, `FV_APP_HEADLESS=1`) they are off unless `KFM_SETTINGS`
   names a file. As root with another user's `HOME` (`sudo kfm`) the default
   file is read, never written.
-* Text, one `key=value` per line (`left.sort=size`, `right.dotfiles=0`; keys
-  `list`, `sort`, `reverse`, `foldersfirst`, `dotfiles`, `folder`, and
-  `active=left` / `right`). It is read as data: only known keys with known
-  values count, the first 64 lines. In a folder's name `%`, a line feed and a
-  carriage return are written `%25`, `%0A`, `%0D`; only an absolute path
-  counts.
+* Text, one `key=value` per line (`left.sort=size`, `right.dotfiles=0`; per
+  side the keys `list`, `sort`, `reverse`, `foldersfirst`, `dotfiles`,
+  `folder`; then `programs.viewer`, `programs.editor` and `active=left` /
+  `right`). It is read as data, never as a script: known keys with known
+  values count, in the first 256 lines; of a key given twice the last. In a
+  folder's name and in a program's text `%`, a line feed and a carriage return
+  are written `%25`, `%0A`, `%0D`. Only an absolute folder counts.
+* Lines kfm does not know are kept as they are, after its own, so that an older
+  kfm does not drop a newer one's settings: `name=value`, the name made of
+  letters, digits, `_`, `.` and `-` (not first `.` or `-`), 16384 bytes at
+  most. Comments and other lines are dropped, as are unknown lines that would
+  not fit in the 256.
 * Read at the start; written at once when a setting changes (the menu,
   Alt+., Ctrl+U), in place, so a symlink of yours stays one; its folder is
-  made when missing. Two kfm at once: the last change wins. A write that
-  fails is told once a session.
+  made when missing. A write that fails is told once a session.
+* Right before each write the programs and the unknown lines are read again,
+  so that another kfm's stay. `active=` is the last line kfm writes and marks
+  the end: from a file without it (cut short, or another kfm is just writing
+  it) nothing is taken then. The panels' settings are not read again: two kfm
+  at once, the last change wins.
 * The folders and the active side are written with every such write and when
   the session ends (F10, Alt+X, the end of the keys), if the file does not say
   so already; a failure then is silent. They are not written on each change of
@@ -525,7 +565,7 @@ the marks and the command line's cursor.
 | `KFM_JAIL=DIR` | kfm's changes (F5 to F8; not your commands or your editor) stay inside DIR, checked on the real folders; a value that is not an absolute path of a folder refuses every change |
 | `KFM_SETTINGS=FILE` | the settings file; empty: no settings |
 | `XDG_CONFIG_HOME`, `HOME` | where the default settings file is ([Settings](#settings)); `HOME` also serves `~` in the prompt and `cd` |
-| `PAGER`, `VISUAL`, `EDITOR` | the programs of F3 and F4 |
+| `PAGER`, `VISUAL`, `EDITOR` | the programs of F3 and F4 when the [settings file](#settings) names none |
 | `CDPATH` | searched by `cd` on the command line, as bash does |
 | `TMPDIR` | where F8 makes a scratch folder once, to try what `rm` can do (else `/tmp`) |
 | `TERM` | empty or `dumb` counts as no terminal |
@@ -566,6 +606,12 @@ What kfm does with your files when something goes wrong.
   short before you delete either.
 * **The jail.** With `KFM_JAIL=DIR` kfm's own changes (F5 to F8) stay inside DIR. It does not hold
   back a command you type, or your editor.
+* **Whoever can write the settings file chooses what F3 and F4 run**
+  (`programs.viewer`, `programs.editor`). A folder kfm makes for it is yours
+  alone (mode 700); a file you name with `KFM_SETTINGS` or `XDG_CONFIG_HOME` belongs where others
+  cannot write. As root, kfm takes no program from a settings file that root
+  does not own, however the file was named, and leaves those lines as they are;
+  the panels' settings are used. A file that is not there yet becomes root's.
 
 A few rare cases stay open (a file written in the split second between the last check and the
 rename, a mount of the same device, Windows folders replaced during a job). They are listed in the
@@ -627,6 +673,19 @@ kfm does not have:
 * a compare of file contents;
 * settings for colours or keys, or a kept command history;
 * your shell's aliases and functions: a command runs in `bash -c`.
+
+The programs of F3 and F4:
+
+* kfm waits for the program. One with a window that stays until the window is
+  closed holds kfm that long.
+* One that returns at once, as `code` does, has a problem with F3 on a name too
+  long for Git-bash, MSYS2 or Cygwin: it is given a temporary copy, which is
+  removed when it returns. Set `code --wait`.
+* F3 and F4 use the programs kfm read last: at the start, and again before each
+  of its writes. A change of the file, by hand or by another kfm, counts from
+  then.
+* The settings file has no lock: of two writes at the same instant one can be
+  lost.
 
 ---
 
