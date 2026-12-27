@@ -161,7 +161,7 @@ v1 = M1 + M2 + M3, then the menu, the screen work, the bench and the docs (stage
 | 7 | **Quick view / info panel** (Ctrl+Q / Ctrl+L) | the viewer in a panel. ~200 |
 | 8 | **Directory tree / hotlist**, FV `TChDirDialog`, `TOutline` | a port of FV outline.inc + stddlg's `TDirListBox` (§4.4). ~600 |
 | 9 | **Internal editor** (F4) | FV editors.inc (`TEditor`, 146 KB) — its own plan |
-| 10 | **Archives as directories** (tar / zip read-only, then write) | `tar -t`, `unzip -l` into panel arrays; a VFS layer. Its own plan |
+| 10 | **Archives as directories** (tar / zip read-only, then write) | `tar -t`, `unzip -l` into panel arrays; a VFS layer. Its own plan: [archives/PLAN.md](archives/PLAN.md) |
 | 11 | **Remote panels** (ssh / sftp) | `ssh host` running a lister; a VFS layer. Its own plan |
 | 12 | Trash, auto-refresh, chmod / chown / link dialogs, case-insensitive sort (Q6 c), checksum verify, a clock, a right-click menu (`TMenuPopup`), `fvdlg --fselect` / `--dselect` on the fm lister | small items, each ≤ 200 |
 
