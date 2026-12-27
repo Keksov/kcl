@@ -92,7 +92,7 @@ a command line under them and a bar `1Help … 10Quit` at the bottom? The left o
 `file001.txt … file300.txt` scrolling? Press `Backspace`: **back in `left`, with `many` highlighted?**
 1.4. Press `Tab`, then `Tab` again. **Does the double frame move** to the right panel and back?
 1.5. Press `F1`. **A list titled Keys?** Press `PgDn`, then `Esc`: **the panels as before?**
-1.6. Press `F9`. **A menu line Left File Command Help Right?** Press `Right`, `Enter`, `Down`, `Down`.
+1.6. Press `F9`. **A menu line Left File Command Options Help Right?** Press `Right`, `Enter`, `Down`, `Down`.
 **Does a menu open and the highlight move?** Press `Esc` until the menu line is gone.
 1.7. Press `F9`, `Enter`, `v` (Left > Drive...). **A box Left drive with `C:` and others?** Press `Esc`.
 
