@@ -840,10 +840,14 @@ fv.fm._long() {
     local -a __fvm_y=() fmlg_name=() fmlg_kind=() fmlg_size=() fmlg_mtime=() fmlg_mode=()
     for __fvm_e in "${!__fvm_nm[@]}"; do
         if (( ${#__fvm_nm[__fvm_e]} < 253 )); then continue; fi
-        if [ "${__fvm_kd[__fvm_e]-}" = f ] && [[ -z ${__fvm_sz[__fvm_e]-} ]]; then
-            # (a quick listing: the ones stat can read are asked by their row)
+        if [ "${__fvm_kd[__fvm_e]-}" = f ]; then
+            # (a quick listing: the ones stat can read are asked by their row; of two
+            # that look alike stat reads the short one, whichever row it is)
+            __fvm_k=0
+            if fv.fm._lgTwin "$1" "$__fvm_e"; then __fvm_k=1; fi
+            if (( ! __fvm_k )) && [[ -n ${__fvm_sz[__fvm_e]-} ]]; then continue; fi
             fv.fm._join "$__fvm_dr" "${__fvm_nm[__fvm_e]}"
-            if ! [[ -e $REPLY ]]; then __fvm_y+=("$__fvm_e") fmlg_name+=("${__fvm_nm[__fvm_e]}") fmlg_kind+=(f) fmlg_size+=('') fmlg_mtime+=(''); fi
+            if (( __fvm_k )) || ! [[ -e $REPLY ]]; then __fvm_y+=("$__fvm_e") fmlg_name+=("${__fvm_nm[__fvm_e]}") fmlg_kind+=(f) fmlg_size+=('') fmlg_mtime+=(''); fi
         fi
     done
     __FV_FM_LNG[$1]=1
@@ -912,6 +916,7 @@ fv.fm._det() {
     for __fvm_k in "${!__fvm_x[@]}"; do
         __fvm_e=${__fvm_x[__fvm_k]}
         __fvm_md[__fvm_e]=${fmlz_mode[__fvm_k]-}
+        if (( ${#fmlz_name[__fvm_k]} >= 253 )) && fv.fm._lgTwin "$1" "$__fvm_e"; then __fvm_l=1; fi
         if [[ -n ${__fvm_sz[__fvm_e]-} ]]; then continue; fi
         __fvm_sz[__fvm_e]=${fmlz_size[__fvm_k]-} __fvm_tm[__fvm_e]=${fmlz_mtime[__fvm_k]-}
         unset '__fvm_fs[__fvm_e]' '__fvm_fd[__fvm_e]'
@@ -1323,6 +1328,13 @@ fv.fm._markAt() {
     if [ "$__fvm_s" = 1 ]; then
         if ! [ "${__fvm_mk[__fvm_k]-}" = 1 ]; then fv.fm._mdelta "$1" "${__fvm_or[__fvm_k]}" 1; fi
         __fvm_mk[__fvm_k]=1 __fvm_ma["${__fvm_dn[__fvm_k]}"]=1
+        # (rows that look alike, FM-N31: the name stands for all of them, so it is kept only when all
+        # are marked: else a listing read again would mark one that was not)
+        if (( ${#__fvm_dn[__fvm_k]} > 62 )) && fv.fm._lgTwin "$1" "${__fvm_or[__fvm_k]}"; then
+            for __fvm_s in "${!__fvm_dn[@]}"; do
+                if [ "${__fvm_dn[__fvm_s]}" = "${__fvm_dn[__fvm_k]}" ] && ! [ "${__fvm_mk[__fvm_s]-}" = 1 ]; then __fvm_ma["${__fvm_dn[__fvm_k]}"]=''; break; fi
+            done
+        fi
     else
         if [ "${__fvm_mk[__fvm_k]-}" = 1 ]; then fv.fm._mdelta "$1" "${__fvm_or[__fvm_k]}" -1; fi
         unset '__fvm_mk[__fvm_k]'
@@ -3308,8 +3320,8 @@ fv.fm._tool() {
 # new: an input box for the name (empty, Cancel, `.`, `..` or a folder
 # name with a trailing `/`: nothing), then the editor on it (it makes the file)
 fv.fm._open() {
-    local __fvm_an __fvm_e __fvm_a __fvm_c __fvm_t __fvm_ok=0 fmnew_name=''
-    local -a __fvm_tw=()
+    local __fvm_an __fvm_e __fvm_a __fvm_c __fvm_t __fvm_ok=0 fmnew_name='' __fvm_vw=''
+    local -a __fvm_tw=() __fvml_fn=() __fvml_du=() __fvm_tg=()
     fv.fm._act
     if [[ -z $__fvm_an ]]; then return 0; fi
     local -n __fvm_or=__FMFV_${__fvm_an}_ord __fvm_nm=__FMFV_${__fvm_an}_name __fvm_kd=__FMFV_${__fvm_an}_kind __fvm_ld=__FMFV_${__fvm_an}_ld
@@ -3334,19 +3346,35 @@ fv.fm._open() {
             fv.fm._msg 'Cannot open %s: the link points to nothing' "${__fvm_nm[__fvm_e]}"
             return 0
         elif ! [ "${__fvm_kd[__fvm_e]-}" = f ] && ! [ "${__fvm_kd[__fvm_e]-}" = l ]; then return 0; fi
-        __fvm_a=${__fvm_nm[__fvm_e]}
+        __fvm_a=${__fvm_nm[__fvm_e]} __fvm_tg=("$__fvm_e")
+        # (a name longer than the runtime's: a copy is shown, "names longer than the runtime's" below)
+        fv.fm._lgNames "$__fvm_an" __fvm_tg
+        if (( ! ${#__fvm_tg[@]} )); then return 0; fi
+        if [[ -n ${__fvml_fn[__fvm_e]-} ]]; then
+            if ! [ "$1" = view ]; then
+                fv.fm._nm "${__fvml_fn[__fvm_e]}" 300
+                fv.fm._msg 'Cannot edit %s: %s' "$REPLY" "$__FV_FM_LONGNM. Shift+F6 gives it a shorter one"
+                return 0
+            fi
+            fv.fm._lgView "${__FV_FM_D[__fvm_an]}" "${__fvml_fn[__fvm_e]}" || return 0
+            __fvm_a=$REPLY __fvm_vw=${REPLY%/*}
+        fi
     fi
     if [[ $__fvm_a == [-+]* ]]; then __fvm_a=./$__fvm_a; fi
     if (( __fvm_ok )); then
         printf -v __fvm_c '%q ' "${__fvm_tw[@]}" "$__fvm_a"
         fv.fm._exec "$__fvm_an" "$__fvm_c" 0
+        if [[ -n $__fvm_vw ]]; then fv.fm._jtool /dev/null rm -rf -- "$__fvm_vw" || :; fi
         return 0
     fi
     if [[ -f ${KBOOL_HOME-}/bin/fvdlg ]]; then __fvm_tw=("${BASH:-bash}" "$KBOOL_HOME/bin/fvdlg")
     elif type -P -- fvdlg > /dev/null; then __fvm_tw=(fvdlg)
-    else fv.fm._msg '%s' 'Cannot view: no pager ($PAGER, less) and no fvdlg found'; return 0; fi
-    printf -v __fvm_c '%q ' "${__fvm_tw[@]}" --textbox "$__fvm_a" 0 0
-    fv.fm._exec "$__fvm_an" "$__fvm_c" a
+    else fv.fm._msg '%s' 'Cannot view: no pager ($PAGER, less) and no fvdlg found'; __fvm_tw=(); fi
+    if (( ${#__fvm_tw[@]} )); then
+        printf -v __fvm_c '%q ' "${__fvm_tw[@]}" --textbox "$__fvm_a" 0 0
+        fv.fm._exec "$__fvm_an" "$__fvm_c" a
+    fi
+    if [[ -n $__fvm_vw ]]; then fv.fm._jtool /dev/null rm -rf -- "$__fvm_vw" || :; fi
 }
 
 # ---- F7 mkdir and F8 delete's questions (stage 14, PLAN §6.1, §6.2, §6.9, X10) ------------
@@ -3642,9 +3670,21 @@ fv.fm._confirm() {
     fv.fm._scr
     __fvm_tw=$(( (__fvm_sw > 64 ? 64 : __fvm_sw) - 5 ))
     fv.fm._many "$1" "$2" "$(( __fvm_tw - 9 ))"
+    # (a name longer than the runtime's, __fvml_fn: whole, however many rows it takes)
+    if (( ${#__fvm_cl[@]} == 1 )) && [[ -n ${__fvml_fn[${__fvm_cl[0]}]-} ]]; then fv.fm._nm "${__fvml_fn[${__fvm_cl[0]}]}" 600; fi
     fv.fm._ask Delete "Delete $REPLY?" "${3-$__FV_FM_DNOTE}" || return 1
     for __fvm_e in "${__fvm_cl[@]}"; do
-        if fv.fm._full "$1" "$__fvm_e"; then
+        if [[ -n ${__fvml_fn[__fvm_e]-}${__fvml_du[__fvm_e]-} ]] && { [ "${__fvm_kd[__fvm_e]-}" = d ] || { [[ -n ${__fvml_du[__fvm_e]-} ]] && (( ${#__fvm_cl[@]} > 1 )); }; }; then
+            # (a folder of such a name: not looked into, so always asked about; one of several files
+            # with a row that looks like another: which one is it?)
+            fv.fm._nm "${__fvml_fn[__fvm_e]:-${__fvm_nm[__fvm_e]}}" 600
+            __fvm_a=0
+            if [ "${__fvm_kd[__fvm_e]-}" = d ]; then fv.fm._ask Delete "Delete the folder $REPLY with everything in it?" || __fvm_a=$?
+            else fv.fm._ask Delete "Delete $REPLY?" || __fvm_a=$?; fi
+            if (( __fvm_a == 2 )); then REPLY=0; return 1; fi
+            if (( __fvm_a )); then __fvm_s=$(( __fvm_s + 1 )); continue; fi
+            if [ "${__fvm_kd[__fvm_e]-}" = d ]; then __fvm_q+=(d); else __fvm_q+=(f); fi
+        elif fv.fm._full "$1" "$__fvm_e"; then
             fv.fm._nm "${__fvm_nm[__fvm_e]}" "$(( __fvm_tw > 48 ? 40 : __fvm_tw - 8 ))"
             __fvm_a=0
             fv.fm._ask Delete "Folder $REPLY is not empty. Delete it with everything in it?" || __fvm_a=$?
@@ -3685,13 +3725,15 @@ fv.fm._confirm() {
 # none other: a message box saying so
 fv.fm._delete() {
     local __fvm_an __fvm_d __fvm_e __fvm_f='' __fvm_ref __fvm_n=$__FV_FM_DNOTE
-    local -a __fvm_tg=() fmdl_kk=() fmdl_it=() fmdl_kd=()
+    local -a __fvm_tg=() fmdl_kk=() fmdl_it=() fmdl_kd=() __fvml_fn=() __fvml_du=()
     fv.fm._act
     if [[ -z $__fvm_an ]]; then return 0; fi
     if ! fv.fm._targets "$__fvm_an" __fvm_tg; then
         if (( REPLY )); then fv.fm._msg '%s' 'Cannot delete: a folder that holds this panel, or a root'; fi
         return 0
     fi
+    fv.fm._lgNames "$__fvm_an" __fvm_tg
+    if (( ! ${#__fvm_tg[@]} )); then return 0; fi
     __fvm_d=${__FV_FM_D[$__fvm_an]} __fvm_ref=${__FV_FM_D[$__fvm_an]}
     fv.fm._hold "$__fvm_d"
     __fvm_f=$REPLY
@@ -3703,7 +3745,7 @@ fv.fm._delete() {
     if (( ! __FV_FM_JPF )) && ! [[ $__FV_FM_JSD == [12] ]]; then __fvm_n+=$'\n'$__FV_FM_DNOX; fi
     if fv.fm._confirm "$__fvm_an" __fvm_tg "$__fvm_n" fmdl_kk; then
         for __fvm_e in "${!__fvm_tg[@]}"; do
-            fv.fm._epath "$__fvm_an" "${__fvm_tg[__fvm_e]}" || continue
+            fv.fm._lgPath "$__fvm_an" "${__fvm_tg[__fvm_e]}" || continue
             fmdl_it+=("$REPLY") fmdl_kd+=("${fmdl_kk[__fvm_e]-}")
         done
         fv.fm.delItems fmdl_it "$__fvm_ref" fmdl_kd || :
@@ -4127,6 +4169,9 @@ fv.fm._jrm() {
         if type -P chflags >/dev/null; then chflags -R -- nouchg,nouappnd,noschg,nosappnd "$__fvm_p" 2>/dev/null || :; fi
         chmod -R -- u+rwx "$__fvm_p" 2>/dev/null || :
         rm -rf -- "$__fvm_p" 2>/dev/null || :
+        # (names in it that are longer than the runtime's: Windows' rd)
+        local -a __fvml_c=()
+        if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]] && fv.fm._jsafe "$__fvm_p" && fv.fm._lgCmd __fvml_c rd "$__fvm_p"; then fv.fm._jtool /dev/null "${__fvml_c[@]}" || :; fi
     fi
     if [[ -e $__fvm_p || -L $__fvm_p ]]; then REPLY=kept; return 1; fi
     __FV_FM_JR[stage]=''
@@ -6263,6 +6308,10 @@ fv.fm.delItems() {
     fi
     __fvmd_ok=(${__fvmd_it[@]+"${!__fvmd_it[@]}"})
     fv.fm._delChk
+    # (names longer than the runtime's: after the others, fv.fm._lgDel)
+    local -a __fvml_k=()
+    for __fvm_k in ${__fvmd_ok[@]+"${__fvmd_ok[@]}"}; do if fv.fm._lgIs "${__fvmd_it[__fvm_k]}"; then __fvml_k+=("$__fvm_k"); else __fvm_o+=("$__fvm_k"); fi; done
+    __fvmd_ok=(${__fvm_o[@]+"${__fvm_o[@]}"}) __fvm_o=()
     if (( ${#__fvmd_ok[@]} )); then
         # (the flags and the device reader, probed once a session: before the job, never in a poll)
         fv.fm._delRx || :
@@ -6377,6 +6426,10 @@ fv.fm.delItems() {
             done
         fi
         if (( ! __fvm_r )); then fv.fm.jobEnd || :; fi
+    fi
+    if (( ${#__fvml_k[@]} )); then
+        if (( __fvm_r || __fvm_cx )); then for __fvm_k in "${__fvml_k[@]}"; do fv.fm.errAdd "${__fvmd_it[__fvm_k]}" 'not deleted (cancelled)'; done
+        else fv.fm._lgDel || __fvm_cx=1; fi
     fi
     # (the hook: per row its kind and Yes, a refusal `x` and its reason)
     for __fvm_k in "${!__fvmd_it[@]}"; do if [[ -z ${__fvm_ix[k${__fvmd_it[__fvm_k]}]+x} ]]; then __fvm_ix[k${__fvmd_it[__fvm_k]}]=$__fvm_k; fi; done
@@ -6508,7 +6561,7 @@ fv.fm._delChk() {
         if ! [[ $__fvm_p == /* ]] && ! { (( __fvm_wr )) && [[ $__fvm_p == ["$__fvm_l"]:/* ]]; }; then __fvm_w=path
         elif [[ $__fvm_p == */ ]]; then __fvm_w=slash
         elif [ "$__fvm_n" = . ] || [ "$__fvm_n" = .. ]; then __fvm_w=dots
-        elif ! [[ -e $__fvm_p || -L $__fvm_p ]]; then __fvm_w=gone
+        elif ! [[ -e $__fvm_p || -L $__fvm_p ]] && ! fv.fm._lgIs "$__fvm_p"; then __fvm_w=gone
         else
             __fvm_f=${__fvm_p%/*}
             if [[ -z $__fvm_f ]]; then __fvm_f=/; elif [[ $__fvm_f == ["$__fvm_l"]: ]]; then __fvm_f+=/; fi
@@ -6539,7 +6592,7 @@ fv.fm._delChk() {
                 fi
             fi
             # (the kind the question saw: d a real folder, e one that was empty, l a link, f anything else)
-            if [[ -z $__fvm_w && -n ${__fvmd_kd[__fvm_k]-} ]]; then
+            if [[ -z $__fvm_w && -n ${__fvmd_kd[__fvm_k]-} ]] && ! fv.fm._lgIs "$__fvm_p"; then
                 if [[ -L $__fvm_p ]]; then __fvm_x=l; elif [[ -d $__fvm_p ]]; then __fvm_x=d; else __fvm_x=f; fi
                 if [ "$__fvm_x" = d ] && [ "${__fvmd_kd[__fvm_k]}" = e ] && fv.fm._mt "$__fvm_p"; then __fvm_x=e; fi
                 if ! [ "$__fvm_x" = "${__fvmd_kd[__fvm_k]}" ]; then __fvm_w=kind; fi
@@ -7020,6 +7073,8 @@ fv.fm.copyItems() {
 
 # fv.fm._cpItems — fv.fm.copyItems and, with _mv 1 (stage 20), fv.fm.moveItems
 fv.fm._cpItems() {
+    local __fvmc_cx=0
+    local -a __fvml_k=() __fvm_lo=()
     local __fvmc_t=${2-} __fvmc_n=${3-} __fvmc_fd='' __fvmc_s='' __fvmc_q='' __fvmc_po=${5-} __fvmc_d='' __fvmc_sn=0 __fvmc_no=0
     local __fvm_own=0 __fvm_r=0 __fvm_k __fvm_p __fvm_w='' __FV_FM_JSD=0
     local -a __fvmc_it=() __fvmc_nm=() __fvmc_ok=() __fvm_hk=() __fvmc_mg=() __fvmc_rt=()
@@ -7062,8 +7117,18 @@ fv.fm._cpItems() {
         for __fvm_p in "${__fvmc_it[@]}"; do fv.fm.errAdd "$__fvm_p" "$__fvm_w"; done
         __fvm_r=1
     else
-        fv.fm._cpChk
+        # (names longer than the runtime's: after the others, fv.fm._lgCp)
+        for __fvm_k in "${__fvmc_ok[@]}"; do if fv.fm._lgIs "${__fvmc_it[__fvm_k]}"; then __fvml_k+=("$__fvm_k"); else __fvm_lo+=("$__fvm_k"); fi; done
+        __fvmc_ok=(${__fvm_lo[@]+"${__fvm_lo[@]}"})
+        if (( ${#__fvmc_ok[@]} )); then fv.fm._cpChk; fi
         if (( ${#__fvmc_ok[@]} )); then fv.fm._cpRun || __fvm_r=$?; fi
+        if (( ${#__fvml_k[@]} )); then
+            if (( __fvmc_cx || __fvm_r == 3 )); then fv.fm._cpTxt '' 'not copied (cancelled)'; for __fvm_k in "${__fvml_k[@]}"; do fv.fm.errAdd "${__fvmc_it[__fvm_k]}" "$REPLY"; done
+            else
+                __fvmc_s=''
+                fv.fm._lgCp || __fvm_r=$?
+            fi
+        fi
     fi
     # (the hook: per row '' to run again, or `x` and its reason)
     for __fvm_p in ${__FV_FM_EP[@]+"${__FV_FM_EP[@]}"}; do
@@ -7457,6 +7522,7 @@ fv.fm._cpRun() {
         { { (( ! __fvmc_mv )) || fv.fm._mvRoute; } && fv.fm._cpNames && fv.fm._cfAll && { (( ! __fvmc_mv )) || fv.fm._mvBase; }; } || __fvm_cx=1
     fi
     if (( __fvm_cx )); then
+        __fvmc_cx=1
         # (something refused is listed already: the box is shown)
         if (( ${#__FV_FM_EP[@]} )); then __fvmc_no=0; fi
         for __fvm_k in ${__fvmc_ok[@]+"${__fvmc_ok[@]}"}; do fv.fm._cpErr "$__fvm_k" 'not copied (cancelled)'; done
@@ -7598,6 +7664,8 @@ fv.fm._cpUnmark() {
     if [[ -z ${__fvmc_pn-} ]]; then return 0; fi
     fv.fm._join "${__FV_FM_D[__fvmc_pn]}" "$__fvm_n"
     if ! [ "$REPLY" = "${__fvmc_it[$1]}" ]; then return 0; fi
+    fv.fm._lgCut "$__fvm_n"
+    __fvm_n=$REPLY
     local -n __fvm_mk=__FMFV_${__fvmc_pn}_marks
     if [[ -n ${__fvm_mk[$__fvm_n]-} ]]; then __fvm_mk["$__fvm_n"]=''; fi
 }
@@ -7917,7 +7985,7 @@ fv.fm._copy() {
 # fv.fm._cpKey copy|mv|ren — fv.fm._copy's body
 fv.fm._cpKey() {
     local __fvm_an __fvm_e __fvm_x __fvmc_pn __fvmc_to='' __fvmc_as='' __fvm_v=move
-    local -a __fvm_tg=() fmcp_it=()
+    local -a __fvm_tg=() fmcp_it=() __fvml_fn=() __fvml_du=()
     fv.fm._act
     if [[ -z $__fvm_an ]]; then return 0; fi
     __fvmc_pn=$__fvm_an
@@ -7938,7 +8006,8 @@ fv.fm._cpKey() {
         fv.fm._hold "${__FV_FM_D[__fvm_an]}"
         if [[ -n $REPLY ]]; then __fvmc_sh[k${__FV_FM_D[__fvm_an]}]=$REPLY; fi
     fi
-    for __fvm_e in "${__fvm_tg[@]}"; do if fv.fm._epath "$__fvm_an" "$__fvm_e"; then fmcp_it+=("$REPLY"); fi; done
+    fv.fm._lgNames "$__fvm_an" __fvm_tg
+    for __fvm_e in ${__fvm_tg[@]+"${__fvm_tg[@]}"}; do if fv.fm._lgPath "$__fvm_an" "$__fvm_e"; then fmcp_it+=("$REPLY"); fi; done
     if (( ! ${#fmcp_it[@]} )); then return 0; fi
     # (`Verb NAME to:` in one row: the name is cut, never the end)
     local __fvm_sw __fvm_sh __fvm_tw
@@ -7966,7 +8035,7 @@ fv.fm._cpKey() {
     if [ "$1" = copy ]; then fv.fm.copyItems fmcp_it "$__fvmc_to" "$__fvmc_as" || :; return 0; fi
     fv.fm.moveItems fmcp_it "$__fvmc_to" "$__fvmc_as" || :
     # (renamed: the focus on the new name)
-    if [[ -n $__fvmc_as && $__fvmc_to -ef ${__FV_FM_D[__fvm_an]} ]] && ! fv.fm._cfEnt "${fmcp_it[0]}"; then fv.fm._focus "$__fvm_an" "$__fvmc_as" || :; fi
+    if [[ -n $__fvmc_as && $__fvmc_to -ef ${__FV_FM_D[__fvm_an]} ]] && ! fv.fm._cfEnt "${fmcp_it[0]}"; then fv.fm._lgCut "$__fvmc_as"; fv.fm._focus "$__fvm_an" "$REPLY" || :; fi
 }
 
 # fv.fm._rnTo N TEXT PATH — Shift+F6's line read: the new name of PATH, an
@@ -8055,6 +8124,496 @@ fv.fm._cpDlg() {
     if [[ -n $__fvm_t ]] && [ "$__fvm_t" = "$__fvm_s" ]; then __fvm_t=$2; fi
     REPLY=$__fvm_t
     [[ -n $__fvm_t ]]
+}
+
+# ---- names longer than the runtime's (Windows; FM-N31) -------------------------------------------
+# Windows allows names of 255 characters, the Windows runtimes 255 bytes in UTF-8:
+# they list what is longer under a cut name and open nothing by it. Windows' own
+# programs can, by the whole name (tdirectory.entriesFull), so F5, F6, Shift+F6, F8 and F3
+# work on such an entry through them:
+#
+# * fv.fm._lgNames puts the whole names beside the targets before any question, so
+#   the question shows them. Of rows that look alike (the same when cut) each has its own; one
+#   whose name is not known for certain is left out, with a box. From there on an item's path
+#   ends in the whole name: more than 255 bytes, which no other path has (fv.fm._lgIs).
+# * fv.fm.delItems and fv.fm._cpItems do the other items first, as ever, then these: a
+#   job of their own (fv.fm._lgDel, fv.fm._lgCp), a batch an item, the sh text LGS with
+#   cmd's del, rd, copy and move and with robocopy. Each batch looks at the entry
+#   before and after: its status is what is there then, not what cmd says (del's status is
+#   0 when it deleted nothing, move writes over a file without a word).
+# * Refused: a name the target has already (no question yet), a link, and for a copy or a move
+#   a hidden or system file, which copy and move do not see. A folder is copied whole
+#   or not at all, into the job's staging folder first; links in it are not copied, which is
+#   told. A move to another drive is a copy, compared, then a delete.
+# * F3 shows a copy with a short name; F4 says why not.
+
+# fv.fm._lgIs PATH — rc 0: PATH ends in such a whole name. No fork
+fv.fm._lgIs() {
+    [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]] || return 1
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local __fvm_n=${1##*/}
+    (( ${#__fvm_n} > 255 ))
+}
+
+# fv.fm._lgCut NAME — REPLY = what the runtime leaves of NAME: 255 bytes, but a
+# character that lacks more than one of its bytes goes whole
+fv.fm._lgCut() {
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local __fvm_i=256
+    REPLY=$1
+    if (( ${#1} < 256 )); then return 0; fi
+    while [[ ${1:__fvm_i:1} == [$'\x80'-$'\xbf'] ]]; do __fvm_i=$(( __fvm_i - 1 )); done
+    if (( __fvm_i == 256 )); then __fvm_i=255; fi
+    REPLY=${1:0:__fvm_i}
+}
+
+# fv.fm._lgTwin N E — rc 0: panel N has another row that looks like E's
+fv.fm._lgTwin() {
+    local -n __fvm_tn=__FMFV_${1}_name
+    local __fvm_e=$2
+    # (the listing is in byte order: they are neighbours)
+    { (( __fvm_e )) && [ "${__fvm_tn[__fvm_e - 1]-}" = "${__fvm_tn[__fvm_e]}" ]; } || [ "${__fvm_tn[__fvm_e + 1]-}" = "${__fvm_tn[__fvm_e]}" ]
+}
+
+# fv.fm._lgNames N ARR — the caller's __fvml_fn[E] = the whole name of each entry E of ARR
+# (indexes, by name) that needs one, __fvml_du[E] = 1 for one with a twin. A twin whose
+# name is not known goes out of ARR (a box says so); any other keeps its cut name, by which
+# the engines say that it is too long
+fv.fm._lgNames() {
+    local -n __fvm_ga=$2
+    local __fvm_x=0
+    [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]] || return 0
+    fv.fm._lgLook "$1"
+    if (( __fvm_x )); then fv.fm._msg '%s' "Two names here are the same for kfm, and which one is meant is not certain: read the folder again (Ctrl+R), or rename one in the Explorer"; fi
+}
+fv.fm._lgLook() {
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local -n __fvm_nm=__FMFV_${1}_name __fvm_kd=__FMFV_${1}_kind
+    local __fvm_e __fvm_f __fvm_k RESULT REPLY fmlf_dir=${__FV_FM_D[$1]}
+    local -a __fvm_y=() __fvm_o=() __fvm_m=() fmlf_name=() fmlf_kind=() fmlf_full=()
+    __fvm_f=$'\xc3\xa4'
+    if (( ${#__fvm_f} == 1 )); then
+        # (LC_ALL readonly and not C: no name's bytes can be counted here)
+        for __fvm_e in ${__fvm_ga[@]+"${__fvm_ga[@]}"}; do if fv.fm._lgTwin "$1" "$__fvm_e"; then __fvm_x=1; else __fvm_o+=("$__fvm_e"); fi; done
+        __fvm_ga=(${__fvm_o[@]+"${__fvm_o[@]}"})
+        return 0
+    fi
+    for __fvm_e in ${__fvm_ga[@]+"${__fvm_ga[@]}"}; do
+        if (( ${#__fvm_nm[__fvm_e]} < 253 )); then continue; fi
+        if fv.fm._lgTwin "$1" "$__fvm_e"; then __fvml_du[__fvm_e]=1; else fv.fm._join "$fmlf_dir" "${__fvm_nm[__fvm_e]}"; if [[ -e $REPLY || -L $REPLY ]]; then continue; fi; fi
+        __fvm_y[__fvm_e]=1
+    done
+    if (( ! ${#__fvm_y[@]} )); then return 0; fi
+    for __fvm_e in "${!__fvm_nm[@]}"; do
+        if (( ${#__fvm_nm[__fvm_e]} < 253 )); then continue; fi
+        __fvm_m[__fvm_e]=${#fmlf_name[@]} fmlf_name+=("${__fvm_nm[__fvm_e]}") fmlf_kind+=("${__fvm_kd[__fvm_e]-}")
+    done
+    tdirectory.entriesFull fmlf >/dev/null 2>&1 || :
+    for __fvm_e in "${__fvm_ga[@]}"; do
+        if [[ -n ${__fvm_y[__fvm_e]-} ]]; then
+            __fvm_f=${fmlf_full[${__fvm_m[__fvm_e]}]-}
+            if (( ${#__fvm_f} > 255 )); then __fvml_fn[__fvm_e]=$__fvm_f
+            elif [[ -z $__fvm_f && -n ${__fvml_du[__fvm_e]-} ]]; then __fvm_x=1; continue; fi
+        fi
+        __fvm_o+=("$__fvm_e")
+    done
+    __fvm_ga=(${__fvm_o[@]+"${__fvm_o[@]}"})
+}
+
+# fv.fm._lgPath N E — fv.fm._epath with the whole name, where __fvml_fn has one
+fv.fm._lgPath() {
+    if [[ -n ${__fvml_fn[$2]-} ]]; then fv.fm._join "${__FV_FM_D[$1]}" "${__fvml_fn[$2]}"; else fv.fm._epath "$1" "$2"; fi
+}
+
+# The sh text, run in C.UTF-8 (the locale the names are given to Windows in): OP BIN SYS32
+# ARGS… — del KIND DIR NAME (KIND the question's: f, d with all in it, e an empty folder);
+# cp|mv DIR NAME T TNAME STAGE K; src with mv's words (its source, once 30 said so); get DIR NAME
+# T TNAME; at DIR NAME (0 there, 10 not); rd PATH (a staging folder). The
+# names go to cmd in variables that it puts in after it has read its line (/v:on: a
+# %, & or ! in one means nothing), as \\?\… (no limit for the path's length). Status: 0 done
+# and seen to be; 10 gone, 11 T has the name, 12 a link, 13 hidden or system, 14 not
+# done, 15 the source changed after its copy (kept), 16 the copy not whole (nothing in T), 17 into
+# itself, 18 done but for the links in it (a move: source kept), 19 no tools, 20 another kind by now,
+# 21 a . or a blank ends the name (robocopy and `if exist` take it for the name without), 22 a
+# folder not deleted, or only in part, 23 the same of a source whose copy is there, 30 a move to
+# another drive: the copy is in its place, now `src`. That is a batch of its own, so a cancel can be
+# told truly; it compares once more, as somebody may have written to the source meanwhile
+__FV_FM_LGS='
+op=$1 b=$2 w=$3
+shift 3
+unset DIRCMD COPYCMD
+nl="
+"
+export KA KB MSYS2_ARG_CONV_EXCL="*" MSYS2_ENV_CONV_EXCL="*"
+[ -x "$w/cmd.exe" ] || exit 19
+run() { "$w/cmd.exe" /d /v:on /c "$@" </dev/null >/dev/null 2>&1; }
+win() {
+    p=$("$b/cygpath" -w -- "$1") || exit 19
+    case $p in
+        "\\\\?\\"*) ;;
+        "\\\\"*) p="\\\\?\\UNC\\${p#??}" ;;
+        *) p="\\\\?\\$p" ;;
+    esac
+    p=${p%"\\"}
+}
+has() { KA="\"$1\""; run "if exist !KA! (exit 7) else exit 8"; [ $? = 7 ]; }
+# k d a folder, f a file, l a link; h 1 hidden or system. (PATH\* and not PATH\, which a
+# network path has for a file too)
+kind() {
+    KA="\"$1\"" KB="\"$1\\*\"" k= h=
+    run "if not exist !KA! (exit 3) else if exist !KB! (exit 4) else exit 5"
+    case $? in 4) k=d ;; 5) k=f ;; *) return ;; esac
+    y=$("$w/cmd.exe" /d /v:on /c "attrib /d !KA!" 2>/dev/null </dev/null)
+    case ${y%%"\\\\"*} in *[HS]*) h=1 ;; esac
+    if "$w/fsutil.exe" reparsepoint query "$1" </dev/null >/dev/null 2>&1; then k=l; fi
+}
+# (the line before the last of `dir`: "1 File(s) 5 bytes" in the system'"'"'s language;
+# `for %I` takes the ? of \\?\ for a wildcard)
+size() {
+    KA="\"$1\""
+    z=$("$w/cmd.exe" /d /v:on /c "dir /a /-c !KA!" 2>/dev/null </dev/null) || { z=; return; }
+    z=${z%"$nl"*}
+    z=${z##*"$nl"}
+    z=${z%"${z##*[0123456789]}"}
+    z=${z##*[!0123456789]}
+}
+same() { size "$1"; y=$z; size "$2"; [ -n "$z" ] && [ "$y" = "$z" ]; }
+# robo FROM TO WORDS…
+robo() {
+    case $1 in "\\\\?\\UNC\\"*) x="\\\\${1#????????}" ;; *) x=${1#????} ;; esac
+    case $2 in "\\\\?\\UNC\\"*) y="\\\\${2#????????}" ;; *) y=${2#????} ;; esac
+    case $x in ?:) x=$x\\ ;; esac
+    case $y in ?:) y=$y\\ ;; esac
+    shift 2
+    "$w/robocopy.exe" "$x" "$y" "$@" /XJ /COPY:DAT /DCOPY:DAT /R:0 /W:0 /NP /NFL /NDL /NJH /NJS </dev/null >/dev/null 2>&1
+}
+# odd PATH: a name in it ends in a . or a blank
+odd() { case $1\\ in *[.\ ]\\*) return 0 ;; esac; return 1; }
+# (its folders by name: robocopy /L does not tell a new empty one; what it tells of one file)
+dirs() { KA="\"$1\""; "$w/cmd.exe" /d /v:on /c "dir /s /b /a:d !KA!" 2>/dev/null </dev/null | "$b/cksum"; }
+snap() { "$w/robocopy.exe" "${x:-.}" "$y" "$1" /L /TS /BYTES /NC /NDL /NJH /NJS 2>/dev/null </dev/null | "$b/cksum"; }
+fid() { "$w/fsutil.exe" file queryfileid "$1" 2>/dev/null </dev/null; }
+# (a scanner may hold what is new for a moment: tried again)
+put() {
+    n=0
+    while :; do
+        KA="\"$1\"" KB="\"$2\""
+        run "if exist !KB! (exit 9) else move /-y !KA! !KB!"
+        if [ $? = 9 ]; then return 11; fi
+        if has "$2" && ! has "$1"; then return 0; fi
+        n=$((n + 1))
+        if [ $n -gt 4 ]; then return 14; fi
+        "$b/sleep" 0.5
+    done
+}
+zap() {
+    n=0
+    while :; do
+        KA="\"$1\""
+        case $2 in d) run "rd /s /q !KA!" ;; e) run "rd !KA!" ;; *) run "del /f /q /a !KA!" ;; esac
+        if ! has "$1"; then return 0; fi
+        n=$((n + 1))
+        if [ $n -gt 2 ]; then return 14; fi
+        "$b/sleep" 0.5
+    done
+}
+if [ "$op" = rd ]; then win "$1"; zap "$p" d; exit; fi
+if [ "$op" = del ]; then q=$1; shift; fi
+win "$1"
+d=$p s=$p\\$2
+if [ "$op" = at ]; then has "$s" || exit 10; exit 0; fi
+case $2 in *[.\ ]) exit 21 ;; esac
+kind "$s"
+case $k in "") exit 10 ;; l) exit 12 ;; esac
+if [ "$op" = del ]; then
+    case $q$k in
+        ff|ed) zap "$s" "$q"; exit ;;
+        dd) zap "$s" d || exit 22; exit 0 ;;
+    esac
+    exit 20
+fi
+if [ -n "$h" ]; then exit 13; fi
+win "$3"
+t=$p\\$4
+if [ "$op" = get ]; then
+    if [ "$k" != f ]; then exit 20; fi
+    KA="\"$s\"" KB="\"$t\""
+    run "copy /b !KA! !KB!" || exit 14
+    same "$s" "$t" || exit 16
+    exit 0
+fi
+if [ "$op" = src ]; then
+    # (6 the stage, c7 what mv noted there: the flag for robocopy, the check sums)
+    m=$("$b/cat" -- "$5/c$6") || exit 15
+    g=${m%%"$nl"*} m=${m#*"$nl"}
+    n=${m%%"$nl"*} m=${m#*"$nl"}
+    if [ "$k" = d ]; then
+        [ "$(dirs "$s")" = "$n" ] && robo "$s" "$t" /E /L $g || exit 15
+    else
+        o=$p
+        if [ "$2" != "$4" ]; then
+            # (robocopy compares files of one name: a second name for the copy, in the stage)
+            win "$5"
+            o=$p\\h$6
+            KA="\"$o\"" KB="\"$o\\$2\"" KC="\"$t\""
+            export KC
+            run "mkdir !KA! && mklink /h !KB! !KC!" || o=
+        fi
+        if [ -n "$o" ]; then robo "$d" "$o" "$2" /L $g || exit 15
+        else
+            # (no such names on that drive: size and time as they were)
+            same "$s" "$t" || exit 15
+            robo "$d" "$p\\n$6" "$2" /L
+            [ "$(snap "$2")$nl." = "$m" ] || exit 15
+        fi
+    fi
+    zap "$s" "$k" || exit 23
+    exit 0
+fi
+if [ "$k" = d ]; then
+    x=$("$b/cygpath" -w -l -- "$3")
+    win "$x"
+    case $p\\ in "$s\\"*) exit 17 ;; esac
+fi
+c=0
+if has "$t"; then
+    # (its own name in other letters: a rename all the same)
+    if [ "$op" = mv ] && [ "$1/." -ef "$3/." ] && shopt -s nocasematch 2>/dev/null; then
+        case $2 in "$4") if [ -n "$(fid "$s")" ] && [ "$(fid "$s")" = "$(fid "$t")" ]; then c=1; fi ;; esac
+        shopt -u nocasematch
+    fi
+    if [ $c = 0 ]; then exit 11; fi
+    KA="\"$s\"" KB="\"$t\""
+    run "move !KA! !KB!" || exit 14
+    exit 0
+fi
+# (a drive and a share of it have one number, but no rename goes from one to the other)
+u=${s#"\\\\?\\UNC\\"} v=${t#"\\\\?\\UNC\\"}
+if [ "$op" = mv ] && [ "$("$b/stat" -c %d -- "$1/.")" = "$("$b/stat" -c %d -- "$3/.")" ] && { { [ "$u" = "$s" ] && [ "$v" = "$t" ]; } || { [ "$u" != "$s" ] && [ "$v" != "$t" ]; }; }; then put "$s" "$t"; exit; fi
+win "$5"
+o=$p\\$6 l=0 g= n= m=
+if odd "$s" || odd "$o"; then exit 21; fi
+if [ "$k" = f ]; then
+    robo "$d" "$o" "$2"
+    if [ $? -ge 8 ]; then exit 14; fi
+    has "$o\\$2" || exit 14
+    # (exact; a drive that keeps times to 2 seconds: so)
+    robo "$d" "$o" "$2" /L || { g=/FFT; robo "$d" "$o" "$2" /L $g || exit 16; }
+    if [ "$op" = mv ] && [ "$2" != "$4" ]; then
+        robo "$d" "$p\\n$6" "$2" /L
+        m=$(snap "$2")
+    fi
+    o=$o\\$2
+else
+    n=$(dirs "$s")
+    KA="\"$s\""
+    if run "dir /s /b /a:l !KA!"; then l=1; fi
+    robo "$s" "$o" /E
+    if [ $? -ge 8 ]; then exit 14; fi
+    robo "$s" "$o" /E /L || { g=/FFT; robo "$s" "$o" /E /L $g || exit 16; }
+fi
+if [ "$op$l" = mv0 ]; then printf "%s\n%s\n%s\n." "$g" "$n" "$m" >"$5/c$6" || exit 14; fi
+put "$o" "$t" || exit
+if [ $l = 1 ]; then exit 18; fi
+if [ "$op" = cp ]; then exit 0; fi
+exit 30
+'
+
+# fv.fm._lgCmd ARR OP ARG… — ARR (by name) = the words that run LGS. rc 1: no cygpath on PATH
+fv.fm._lgCmd() {
+    local -n __fvm_lc=$1
+    local __fvm_b __fvm_s=${SYSTEMROOT:-${WINDIR:-C:/Windows}}
+    __fvm_b=$(type -P cygpath) || return 1
+    __fvm_b=${__fvm_b%/*}
+    __fvm_lc=(env LC_ALL=C.UTF-8 "$__fvm_b/sh" -c "$__FV_FM_LGS" kfm "$2" "$__fvm_b" "${__fvm_s//\\//}/System32" "${@:3}")
+}
+
+# fv.fm._lgWhy STATUS WORD — REPLY = the list's text for a status of LGS; WORD deleted, copied or moved
+fv.fm._lgWhy() {
+    case $1 in
+        10) fv.fm._delWhy gone ;;
+        11) fv.fm._delWhy exists ;;
+        12) REPLY='a link, and its name is too long' ;;
+        13) REPLY='a hidden or system file, and its name is too long' ;;
+        14) REPLY="not $2: Windows could not do it (open in a program, no right to it, or no room?)" ;;
+        15) REPLY='copied; source kept: it changed after that' ;;
+        16) REPLY="not $2: the copy was not whole" ;;
+        17) fv.fm._delWhy itself ;;
+        18) REPLY='copied without the links in it'; if [ "$2" = moved ]; then REPLY+='; source kept'; fi ;;
+        20) fv.fm._delWhy kind ;;
+        21) REPLY='its name is too long, and it ends in a dot or a space (or that of a folder it is in does)' ;;
+        22) REPLY='not deleted, or only in part: something in it is open in a program, or there is no right to it' ;;
+        23) REPLY='copied; the source is not deleted, or only in part (open in a program, no right to it?)' ;;
+        *) REPLY=$__FV_FM_LONGNM ;;
+    esac
+}
+
+# fv.fm._lgAt PATH — rc 0: PATH is there, by its whole name (a fork: only after a cancel)
+fv.fm._lgAt() {
+    local -a __fvml_c=()
+    fv.fm._lgCmd __fvml_c at "${1%/*}/" "${1##*/}" && fv.fm._jtool /dev/null "${__fvml_c[@]}"
+}
+
+# fv.fm._lgLeft K WORD — item K's batch was cancelled while it ran: REPLY = what to tell, by what is
+# there now, '' when it was done all the same
+fv.fm._lgLeft() {
+    REPLY="not $2 (cancelled)"
+    if [ "$2" = deleted ]; then
+        if ! fv.fm._lgAt "${__fvml_p[$1]}"; then REPLY=''
+        elif [ "${__fvmd_kd[$1]:-f}" = d ]; then REPLY='deleting was cancelled: a part of it may be gone'; fi
+    elif fv.fm._lgAt "${__fvmc_t%/}/${__fvmc_nm[$1]}"; then
+        # (T did not have the name, and only what is whole gets it)
+        REPLY=''
+        if [ "$2" = moved ] && fv.fm._lgAt "${__fvml_p[$1]}"; then REPLY='copied; source kept (cancelled)'; fi
+    fi
+}
+
+# fv.fm._lgRun WORD — the job's batches run, one an item of __fvml_k (its number in __fvml_b,
+# its path in __fvml_p); then those of the sources whose copy is on another drive (30). What was
+# not done is listed. __fvml_ok[K] = 1 for each done. rc 1 cancelled
+fv.fm._lgRun() {
+    local __fvm_k __fvm_s __fvm_cx=0
+    local -a __fvm_q=()
+    fv.fm.jobRun || { if (( $? == 1 )); then __fvm_cx=1; fi; }
+    for __fvm_k in "${__fvml_k[@]}"; do
+        if [[ -z ${__fvml_b[__fvm_k]-} ]]; then continue; fi
+        __fvm_s=${__FV_FM_JRC[${__fvml_b[__fvm_k]}]-}
+        if [ "$__fvm_s" = 0 ]; then __fvml_ok[__fvm_k]=1; continue; fi
+        if [ "$__fvm_s" = 30 ] && (( ! __fvm_cx )); then __fvm_q+=("$__fvm_k"); continue; fi
+        if [ "$__fvm_s" = 30 ]; then REPLY='copied; source kept (cancelled)'
+        elif (( __fvm_cx )) && ! [[ $__fvm_s == [12][0123456789] ]]; then
+            if [[ -z $__fvm_s ]]; then REPLY="not $1 (cancelled)"; else fv.fm._lgLeft "$__fvm_k" "$1"; fi
+            if [[ -z $REPLY ]]; then __fvml_ok[__fvm_k]=1; continue; fi
+        else fv.fm._lgWhy "$__fvm_s" "$1"; fi
+        fv.fm.errAdd "${__fvml_p[__fvm_k]}" "$REPLY"
+    done
+    if (( ! ${#__fvm_q[@]} )); then return "$__fvm_cx"; fi
+    for __fvm_k in "${__fvm_q[@]}"; do
+        __fvm_s=${__fvml_p[__fvm_k]}
+        fv.fm._lgCmd __fvml_c src "${__fvm_s%/*}/" "${__fvm_s##*/}" "$__fvmc_t" "${__fvmc_nm[__fvm_k]}" "$__fvmc_s" "l$__fvm_k" || :
+        __fvml_b[__fvm_k]=${#__FV_FM_JO[@]}
+        fv.fm._nm "${__fvm_s##*/}" 44
+        __FV_FM_JSY[${#__FV_FM_JO[@]}]=$REPLY
+        fv.fm.jobAdd "${__fvml_c[@]}" || :
+    done
+    fv.fm.jobRun || { if (( $? == 1 )); then __fvm_cx=1; fi; }
+    for __fvm_k in "${__fvm_q[@]}"; do
+        __fvm_s=${__FV_FM_JRC[${__fvml_b[__fvm_k]}]-}
+        if [ "$__fvm_s" = 0 ]; then __fvml_ok[__fvm_k]=1; continue; fi
+        if (( __fvm_cx )) && ! [[ $__fvm_s == [12][0123456789] ]]; then
+            REPLY='copied; source kept (cancelled)'
+            if [[ -n $__fvm_s ]]; then
+                if ! fv.fm._lgAt "${__fvml_p[__fvm_k]}"; then __fvml_ok[__fvm_k]=1; continue; fi
+                REPLY='copied; deleting the source was cancelled: a part of it may be gone'
+            fi
+        else fv.fm._lgWhy "$__fvm_s" "$1"; fi
+        fv.fm.errAdd "${__fvml_p[__fvm_k]}" "$REPLY"
+    done
+    return "$__fvm_cx"
+}
+
+# fv.fm._lgDel — fv.fm.delItems' items __fvml_k (checked by fv.fm._delChk). rc 1 cancelled
+fv.fm._lgDel() {
+    local __fvm_k __fvm_p __fvm_r=0
+    local -a __fvml_b=() __fvml_p=() __fvml_ok=() __fvml_c=()
+    fv.fm.jobNew Delete || return 0
+    for __fvm_k in "${__fvml_k[@]}"; do
+        __fvm_p=${__fvmd_it[__fvm_k]} __fvml_p[__fvm_k]=${__fvmd_it[__fvm_k]}
+        if [[ -n $__fvmd_ref ]] && ! fv.fm._heldp "${__fvm_p%/*}/" "$__fvmd_ref"; then
+            fv.fm._delWhy moved
+            __fvmd_rf[k$__fvm_p]=$REPLY
+            fv.fm.errAdd "$__fvm_p" "$REPLY"
+            continue
+        fi
+        if ! fv.fm._lgCmd __fvml_c del "${__fvmd_kd[__fvm_k]:-f}" "${__fvm_p%/*}/" "${__fvm_p##*/}"; then fv.fm.errAdd "$__fvm_p" "$__FV_FM_LONGNM"; continue; fi
+        __fvml_b[__fvm_k]=${#__FV_FM_JO[@]}
+        fv.fm._nm "${__fvm_p##*/}" 44
+        __FV_FM_JSY[${#__FV_FM_JO[@]}]=$REPLY
+        fv.fm.jobAdd "${__fvml_c[@]}" || :
+    done
+    fv.fm._lgRun deleted || __fvm_r=1
+    fv.fm.jobEnd || :
+    return "$__fvm_r"
+}
+
+# fv.fm._lgCp — fv.fm._cpItems' items __fvml_k, into T. rc 0; 1 no staging folder; 3 cancelled
+fv.fm._lgCp() {
+    local __fvm_k __fvm_p __fvm_n __fvm_w __fvm_d __fvm_r=0 __fvm_j='' __fvm_o=cp __fvm_v=copied
+    local -A __fvm_jd=()
+    local -a __fvml_b=() __fvml_p=() __fvml_ok=() __fvml_c=()
+    if (( __fvmc_mv )); then __fvm_o=mv __fvm_v=moved; fi
+    if [[ -n ${KFM_JAIL+x} ]] && fv.fm._jailOk; then __fvm_j=$REPLY; fi
+    fv.fm.jobNew "${__fvmc_w^}" || return 0
+    if ! fv.fm.jobStage "$__fvmc_t"; then
+        for __fvm_k in "${__fvml_k[@]}"; do fv.fm.errAdd "${__fvmc_it[__fvm_k]}" "not $__fvm_v: the target folder cannot be written"; done
+        fv.fm.jobEnd || :
+        return 1
+    fi
+    __fvmc_s=$REPLY
+    for __fvm_k in "${__fvml_k[@]}"; do
+        __fvm_p=${__fvmc_it[__fvm_k]} __fvm_n=${__fvmc_nm[__fvm_k]} __fvm_w='' __fvml_p[__fvm_k]=${__fvmc_it[__fvm_k]}
+        __fvm_d=${__fvm_p%/*}/
+        if ! [[ $__fvm_p == /* || $__fvm_p == [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]:/* ]]; then __fvm_w=path
+        elif [[ -n ${KFM_JAIL+x} ]]; then fv.fm._jailc "$__fvm_p"; __fvm_w=$REPLY; fi
+        if [[ -z $__fvm_w && $__fvm_d -ef $__fvmc_t ]] && [ "$__fvm_n" = "${__fvm_p##*/}" ]; then __fvm_w=same; fi
+        if [[ -z $__fvm_w ]] && ! fv.fm._cpHere; then __fvm_w=away; fi
+        if [[ -z $__fvm_w ]] && (( __fvmc_mv )); then
+            fv.fm._mvDir "${__fvm_p%/*}"
+            if [[ -n ${__fvmc_sh[k$REPLY]-} ]] && ! fv.fm._held "$REPLY" "${__fvmc_sh[k$REPLY]}"; then __fvm_w=moved; fi
+        fi
+        if [[ -n $__fvm_w ]]; then fv.fm._delWhy "$__fvm_w"
+        elif [[ -n $__fvmc_n && ( $__fvm_n == *[\"\*:\<\>\?\|\\[:cntrl:]]* || $__fvm_n == *[.\ ] ) ]]; then __fvm_w=name REPLY='refused: Windows allows no such name'
+        elif ! fv.fm._lgCmd __fvml_c "$__fvm_o" "$__fvm_d" "${__fvm_p##*/}" "$__fvmc_t" "$__fvm_n" "$__fvmc_s" "l$__fvm_k"; then __fvm_w=tool REPLY=$__FV_FM_LONGNM; fi
+        if [[ -n $__fvm_w ]]; then
+            __fvmc_rf[k$__fvm_p]=$REPLY
+            fv.fm.errAdd "$__fvm_p" "$REPLY"
+            continue
+        fi
+        __fvml_b[__fvm_k]=${#__FV_FM_JO[@]}
+        fv.fm._nm "${__fvm_p##*/}" 44
+        __FV_FM_JSY[${#__FV_FM_JO[@]}]=$REPLY
+        fv.fm.jobAdd "${__fvml_c[@]}" || :
+    done
+    fv.fm._lgRun "$__fvm_v" || __fvm_r=3
+    for __fvm_k in ${__fvml_ok[@]+"${!__fvml_ok[@]}"}; do fv.fm._cpUnmark "$__fvm_k"; done
+    if ! fv.fm.jobEnd; then
+        fv.fm._nm "$__fvmc_s" 100
+        __FV_FM_CPN+=("The $__fvmc_w's staging folder could not be removed: $REPLY")
+    fi
+    __fvmc_s=''
+    return "$__fvm_r"
+}
+
+# fv.fm._lgView DIR NAME — a copy of the file for F3: REPLY = its path, `long-name` and
+# the file's extension in a new folder of kfm's own (the caller removes that). rc 1: none, a box says why
+fv.fm._lgView() {
+    local __fvm_t=${TMPDIR-} __fvm_x=${2##*.} __fvm_s=''
+    local -a __fvml_c=()
+    if ! [[ $__fvm_t == /* && -d $__fvm_t ]]; then __fvm_t=/tmp; fi
+    if [[ $2 != *.* || -z $__fvm_x || $__fvm_x == *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789]* ]] || (( ${#__fvm_x} > 10 )); then __fvm_x=''; else __fvm_x=.$__fvm_x; fi
+    __FV_FM_JK=$(( __FV_FM_JK + 1 ))
+    __fvm_t=${__fvm_t%/}/.kfm-vw-$BASHPID-$__FV_FM_JK
+    # (mkdir -m fails on Git-bash's mounts without ACLs)
+    if ( umask 077; fv.fm._jtool /dev/null mkdir -- "$__fvm_t" ); then
+        if fv.fm._lgCmd __fvml_c get "$1" "$2" "$__fvm_t" "long-name$__fvm_x" && fv.fm.jobNew View; then
+            fv.fm._nm "$2" 44
+            __FV_FM_JSY[0]=$REPLY __FV_FM_JR[late]=300000
+            fv.fm.jobAdd "${__fvml_c[@]}" || :
+            fv.fm.jobRun || { if (( $? == 1 )); then __fvm_s=cancel; fi; }
+            if [[ -z $__fvm_s ]]; then __fvm_s=${__FV_FM_JRC[0]-}; fi
+            fv.fm.jobEnd || :
+        fi
+        REPLY=$__fvm_t/long-name$__fvm_x
+        if [ "$__fvm_s" = 0 ] && [[ -f $REPLY ]]; then return 0; fi
+        fv.fm._jtool /dev/null rm -rf -- "$__fvm_t" || :
+    else __fvm_s=14; fi
+    if ! [ "$__fvm_s" = cancel ]; then
+        fv.fm._lgWhy "$__fvm_s" copied
+        __fvm_x=$REPLY
+        fv.fm._nm "$2" 300
+        fv.fm._msg 'Cannot view %s: %s' "$REPLY" "$__fvm_x"
+    fi
+    return 1
 }
 
 # ---- conflicts (stage 19, PLAN §6.4, §6.5, FM-D4 D5 D13 D15) -------------------------------------

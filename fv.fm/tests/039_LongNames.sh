@@ -8,8 +8,9 @@
 #   * the totals of the marks, a sort by size and by time;
 #   * one folder with such a name does not make a large listing a full read;
 #   * the rows on the screen, without and with idle ticks;
-#   * Enter, F5, F6, F8 on such rows (Windows): a refusal with the reason, every
-#     file is there afterwards; elsewhere Enter goes in;
+#   * Enter on such a folder (Windows): a box with the reason; elsewhere it goes in;
+#   * the copy engine given a cut path (no whole name: the panel's keys, which have
+#     it, are 040's): refused with the reason, every file is there afterwards;
 #   * a name of 255 bytes that is really gone is told as gone.
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_testlib.sh"
@@ -100,23 +101,11 @@ if (( __TPATH_IS_WINDOWS )); then
     fv.fm._msg() { printf '%s|' "$@" >> "$TMP/msg"; t_ms_fv.fm._msg "$@"; }
     go down enter enter f12; REPLY=$(<"$TMP/msg"); getd "$TMP/d.1"
     yes "Enter on the folder: a box with the reason, the panel stays" "$([[ $FM_RC == 0 && $REPLY == "Cannot read folder %s: %s|$S/D漢"*'|its name is too long|' && ${DUMP[0]} == "$S" ]]; echo $?)" "rc $FM_RC [$REPLY] [${DUMP[0]-}]"
-    # (the last Esc closes the Errors box)
-    E=raw:$'\e[27u'
-    for q in "F8, Yes, on a file/down down down f8 raw:y $E f12" "F8, Yes, Yes, on the folder/down f8 raw:y raw:y $E f12" \
-        "F5 on a file/down down down f5 enter $E f12" "F5 on the folder/down f5 enter $E f12" \
-        "F6 on a file/down down down f6 enter $E f12" "F6 on the folder/down f6 enter $E f12"; do
-        rm -f -- "$TMP"/em.*
-        IFS=' ' read -r -a k <<< "${q#*/}"
-        go "${k[@]}"
-        mapfile -d '' -t m < "$TMP/em.1"
-        count; b=$(ls -A "$T")
-        yes "${q%%/*}: refused with the reason, nothing changed" "$([[ $FM_RC == 0 && ${#m[@]} == 1 && ${m[0]} == 'its name is too long' && $REPLY == "$n0" && -z $b ]]; echo $?)" "rc $FM_RC [${m[*]-}] [$REPLY] to [$b]"
-    done
     # (the two are one path: told once. The engine itself: a copy that runs has a box, which takes keys typed ahead)
     fv.fm._load 0 "$S"; it=()
     for i in "${!__FMFV_0_name[@]}"; do if [[ ${__FMFV_0_name[i]} == a* || ${__FMFV_0_name[i]} == short ]]; then it+=("$S/${__FMFV_0_name[i]}"); fi; done
     fv.fm.copyItems it "$T" >/dev/null; m=("${__FV_FM_EM[@]}"); count; b=$(ls -A "$T")
-    yes "F5's engine on them and a file with a short name: that one is copied, the others told" "$([[ ${#it[@]} == 3 && ${#m[@]} == 1 && ${m[0]} == 'its name is too long' && $REPLY == "$n0" && $b == short ]]; echo $?)" "${#it[@]} [${m[*]-}] [$REPLY] to [$b]"
+    yes "the copy engine on their cut paths and a file with a short name: that one is copied, the others told" "$([[ ${#it[@]} == 3 && ${#m[@]} == 1 && ${m[0]} == 'its name is too long' && $REPLY == "$n0" && $b == short ]]; echo $?)" "${#it[@]} [${m[*]-}] [$REPLY] to [$b]"
 else
     go down enter f12; getd "$TMP/d.1"
     yes "Enter on the folder goes in" "$([[ $FM_RC == 0 && ${DUMP[0]} == "$S/D$LN_90" ]]; echo $?)" "rc $FM_RC [${DUMP[0]-}]"

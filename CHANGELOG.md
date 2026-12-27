@@ -8,6 +8,15 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### kfm renames, moves, copies, deletes and shows files with too long names (2026-12-27)
+
+* **kfm** on Windows: Shift+F6, F6, F5, F8 and F3 work on files and folders whose name has more than
+  255 bytes in UTF-8 (before: `its name is too long`). Windows' own programs do it by the whole
+  name, so of two rows that look alike the right one is taken; F8's question shows the whole name.
+  Nothing is written over: a name the target has is refused. Links and copies of hidden files with such names are refused too.
+* F8 on a file whose name has exactly 255 bytes, beside a longer name that begins with it, deletes the
+  file under the highlight (before: always the one with 255 bytes).
+
 ### A literal `~` in menus and the status line (2026-12-27)
 
 * **fv.menus**: in the text of a menu item, a Param or a status line item `~~` is now one

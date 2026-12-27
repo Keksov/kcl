@@ -185,8 +185,23 @@ in a name appears as `?`.
   look at a file nobody has opened lately takes 2 to 85 ms, minutes for 10 000 files.)
 * Windows allows longer names than Cygwin's tools can open (more than 255 bytes, 127 Cyrillic
   letters). Files and folders with such names are in the panel, files with size and date, and Ctrl+L
-  and the totals of the marks count them. Nothing else can be done with them here: Enter, F5, F6 and
-  F8 say `its name is too long` and change nothing. Rename them in the Explorer first.
+  and the totals of the marks count them. F3, F5, F6, Shift+F6 and F8 work on them by Windows' own
+  programs (`cmd`, `robocopy`), also when two names look the same in the panel:
+  * F8 shows the whole name in its question, and asks about each marked file whose name looks like
+    another's. After it kfm looks whether the file is gone. There is no undo, as everywhere.
+  * F5 and F6 never write over anything: a name the target has is refused (`already exists in the
+    target`); there is no question with Overwrite or Merge. A copy is made in the staging folder,
+    compared by robocopy (size and time of every file) and then put in its place. A move to
+    another drive then compares once more and deletes the source; a source that somebody wrote
+    to meanwhile is kept, and the list says so. After Esc the list tells what is really there.
+  * Links with such names, copies of hidden files and folders with such names, and such names that end
+    in a dot or a space are refused. A folder is copied
+    without the links in it, and the list says so; a move to another drive then keeps the source.
+  * F3 shows a temporary copy, deleted afterwards. F4 and Enter on a folder only say that the name is too
+    long: Shift+F6 gives it a shorter one.
+  * When the names have changed since the listing and kfm cannot tell which file a row stands for, it does
+    nothing and says so. When one of two rows that look the same is marked, the mark goes when the folder
+    is read again: kfm could not tell which of them had it.
 * The drive list (Git-bash, MSYS2, Cygwin): one row per drive (`C:`, `D:`), OK loads the drive's
   root into that panel (the active side does not change); Esc or Cancel do nothing; a drive with no
   media is a message box.
