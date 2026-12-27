@@ -384,8 +384,9 @@ fv.bookmarks._write() {
         while [[ -L $__fvb_f ]]; do
             __fvb_n=$(( __fvb_n + 1 )) __fvb_w=notfile
             if (( __fvb_n > 40 )); then return 1; fi
-            __fvb_t=$(command readlink -- "$__fvb_f" 2>/dev/null; printf x)
-            __fvb_t=${__fvb_t%x} __fvb_t=${__fvb_t%$'\n'}
+            # (-n: without it the BSDs leave out the LF after a target that ends in one)
+            __fvb_t=$(command readlink -n -- "$__fvb_f" 2>/dev/null; printf x)
+            __fvb_t=${__fvb_t%x}
             __fvb_w=write
             if [[ -z $__fvb_t ]]; then return 1; fi
             if ! fv.bookmarks._abs "$__fvb_t"; then __fvb_t=${__fvb_f%/*}/$__fvb_t; fi

@@ -104,24 +104,24 @@ F=/dev/null state "/dev/null: notfile" '1 notfile 0' '' '1 notfile 1/1 notfile 1
 F=$TMP/none/ state "a name that ends in /: notfile" '1 notfile 0' '' '1 notfile 1/1 notfile 1'
 file "$HEAD" item=secret
 cp -- "$F" "$WAS"
-if chmod 000 -- "$F" 2>/dev/null && [[ ! -r $F ]]; then
+if chmod 000 "$F" 2>/dev/null && [[ ! -r $F ]]; then
     fresh "$F"; call Load; a=$REPLY; rows; a+=/$REPLY; m.Insert 0 item new; call Save; a+=/$REPLY; call Save force
     REPLY=$a/$REPLY; is "no permission: unreadable, never an empty list that may be written" '1 unreadable 0//1 unreadable 1/1 unreadable 1'
-    chmod 600 -- "$F"
+    chmod 600 "$F"
     same "... not touched" "$F" "$WAS"
     call Save; is "... readable again: changed, nobody has seen that list" '1 changed 1'
     same "... not touched" "$F" "$WAS"
 else skip 'no file is unreadable here' 'no permission'; fi
-chmod 600 -- "$F"
+chmod 600 "$F"
 mkdir -p -- "$TMP/shut"; cp -- "$F" "$TMP/shut/f"
 # (Windows lets a program through a closed folder to a file it names: Cygwin says
 # no to -x and reads the file all the same, so `ok` is the truth there)
-if chmod 000 -- "$TMP/shut" 2>/dev/null && [[ ! -e $TMP/shut/f ]]; then
+if chmod 000 "$TMP/shut" 2>/dev/null && [[ ! -e $TMP/shut/f ]]; then
     fresh "$TMP/shut/f"; call Load; a=$REPLY; m.Insert 0 item new; call Save; REPLY=$a/$REPLY
-    chmod 700 -- "$TMP/shut"
+    chmod 700 "$TMP/shut"
     is "in a folder that may not be looked into: unreadable, not missing" '1 unreadable 0/1 unreadable 1'
     same "... not touched" "$TMP/shut/f" "$WAS"
-else chmod 700 -- "$TMP/shut"; skip 'the file in a closed folder is seen here' 'a folder without x'; fi
+else chmod 700 "$TMP/shut"; skip 'the file in a closed folder is seen here' 'a folder without x'; fi
 
 kt_test_section "003: a read that fails, with nothing loaded before and with a good list"
 printf '%s\n' "$HEAD" 'columns=2' '# c' 'item=old' 'sub=S' 'end=' '# tail' > "$TMP/good"
@@ -132,10 +132,10 @@ away() {
     case $1 in
         foreign) file 'not a list' ;;
         notfile) mkdir -- "$F" ;;
-        unreadable) file "$HEAD"; chmod 000 -- "$F"; [[ ! -r $F ]] ;;
+        unreadable) file "$HEAD"; chmod 000 "$F"; [[ ! -r $F ]] ;;
     esac
 }
-back() { chmod 600 -- "$F" 2>/dev/null; rm -rf -- "$F"; cp -- "$TMP/good" "$F"; }
+back() { chmod 600 "$F" 2>/dev/null; rm -rf -- "$F"; cp -- "$TMP/good" "$F"; }
 OLD='item(old,,) sub(S,,) end'
 for k in missing foreign notfile unreadable; do
     if ! away "$k"; then back; skip 'every file is readable here' "$k"; continue; fi

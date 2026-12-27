@@ -165,7 +165,7 @@ In a state that may not be written the menu opens all the same, and changing say
 
 1. Refused as `readonly`: `Create`'s flag; a file without `-w`; as root, a file, or for a new one its folder, that root does not own (`-O`; the rule of 25a).
 2. **Compared**: the file is read again; its raw lines differ from those of the last `Load` or `Save`: `changed`, nothing is written. Not times: lines.
-3. **A symlink** is followed step by step by plain `readlink` (no `-f`: not on every system), a relative target from the link's folder, 40 steps at most. The real file is
+3. **A symlink** is followed step by step by `readlink -n` (no `-f`: not on every system; without `-n` the BSDs differ for a target that ends in LF), a relative target from the link's folder, 40 steps at most. The real file is
    replaced, the link stays. A link to nothing: the file is made there when its folder exists, else `folder`.
 4. The folder is made (700) when it is missing, but not a link's target folder. A folder that cannot be written: `folder`, also when the file itself could be.
 5. A new file beside the real one, its name `.bookmarks.tmp.PID.RANDOM` (never a plugin's list; not made of the file's name, which may be as long as a name can be), made with noclobber and umask 077; over an old file `cp -p` comes first and

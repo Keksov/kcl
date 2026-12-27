@@ -151,9 +151,9 @@ fails "the rename" '__FV_BK_FAILMV=1' '__FV_BK_FAILMV=' write
 fails "mv itself" 'shim mv "exit 1"; shims' 'noshims' write
 fails "cp" 'shim cp "real \"\$@\"; exit 1"; shims' 'noshims' write
 start
-if chmod 500 -- "$D" && [[ ! -w $D ]]; then
-    fails "a folder without -w, the file itself could be written" 'chmod 500 -- "$D"' 'chmod 700 -- "$D"' folder
-else chmod 700 -- "$D"; skip 'every folder can be written here' 'a folder without -w'; fi
+if chmod 500 "$D" && [[ ! -w $D ]]; then
+    fails "a folder without -w, the file itself could be written" 'chmod 500 "$D"' 'chmod 700 "$D"' folder
+else chmod 700 "$D"; skip 'every folder can be written here' 'a folder without -w'; fi
 start
 __FV_BK_FAILW=short
 rm -f -- "$F"; fresh "$F"; m.Insert 0 item x; call Save; a=$REPLY; __FV_BK_FAILW=''
@@ -174,11 +174,11 @@ if [[ $OSTYPE != cygwin* && $OSTYPE != msys* ]]; then b=drwx-------rw-------; fi
 mode "$D/x y"; a=$REPLY; mode "$D/x y/kfm"; [[ $REPLY == "$a" ]] || a+="!$REPLY"; mode "$D/x y/kfm/f"; REPLY=$a$REPLY
 is "... for the user only: 700, 600" "$b"
 start
-chmod 600 -- "$F"; mode "$F"; a=$REPLY; chmod 644 -- "$F"; mode "$F"
+chmod 600 "$F"; mode "$F"; a=$REPLY; chmod 644 "$F"; mode "$F"
 if [[ $a == -rw-------* && $REPLY == -rw-r--r--* ]]; then
     b=''
     for x in 640 604 600 755; do
-        chmod "$x" -- "$F"; mode "$F"; a=$REPLY
+        chmod "$x" "$F"; mode "$F"; a=$REPLY
         m.Insert 0 line; m.Save || b+=" rc:$x"
         mode "$F"; [[ $REPLY == "$a" ]] || b+=" $x:$REPLY"
     done
@@ -200,12 +200,12 @@ start
 fresh "$F" ; m.delete; TBookmarks.new m "$F" readonly; call Load; a=$REPLY; m.Insert 0 line; call Save; a+=/$REPLY; call Save force; a+=/$REPLY; call Add x y; REPLY=$a/$REPLY
 is "the constructor's flag: read, never written" '0 none 0/1 readonly 1/1 readonly 1/1 readonly 1'
 same "... not touched" "$F" "$WAS"
-start; chmod 400 -- "$F"
+start; chmod 400 "$F"
 if [[ ! -w $F ]]; then
     m.Insert 0 line; call Save; a=$REPLY; call Save force; REPLY=$a/$REPLY
     is "a file without -w: readonly, though its folder would let it be replaced" '1 readonly 1/1 readonly 1'
     same "... not touched" "$F" "$WAS"
-    chmod 600 -- "$F"; call Save; is "... then with -w" '0 none 0'
+    chmod 600 "$F"; call Save; is "... then with -w" '0 none 0'
 else skip 'every file can be written here' 'a file without -w'; fi
 start
 __FV_BK_ROOT=other; m.Insert 0 line; call Save; a=$REPLY; call Save force; a+=/$REPLY
@@ -246,7 +246,8 @@ if link f "$D/probe"; then
     left "$D"; [[ -L $F ]] || REPLY+=' cut'; is "... the link stays" 'f real'
     same "... and its file is as it was" "$D/real" "$WAS"
     start
-    link ../d/later "$TMP/l/none"
+    # (MSYS2 makes no link to a name that is not there)
+    if link ../d/later "$TMP/l/none"; then
     fresh "$TMP/l/none"; call Load; a=$REPLY; m.Insert 0 line; call Save; REPLY=$a/$REPLY
     is "a link to nothing: missing, the file is made there" '1 missing 0/0 none 0'
     want line=; same "... at its end" "$D/later" "$WANT"
@@ -257,6 +258,7 @@ if link f "$D/probe"; then
     link loop2 "$TMP/l/loop1"; link loop1 "$TMP/l/loop2"
     fresh "$TMP/l/loop1"; call Load; a=$REPLY; m.Insert 0 line; call Save; a+=/$REPLY; call Save force; REPLY=$a/$REPLY
     is "a loop ends: notfile" '1 missing 0/1 notfile 1/1 notfile 1'
+    else skip 'no link to nothing can be made here' 'a link to nothing, a loop'; fi
     link "$D" "$TMP/l/fold"
     fresh "$TMP/l/fold"; call Load; is "a link to a folder: notfile" '1 notfile 0'
     cp -- "$F" "$D/"$'nl\n' 2>/dev/null && link $'../d/nl\n' "$TMP/l/nl" && {
@@ -264,9 +266,9 @@ if link f "$D/probe"; then
         REPLY="$a $(grep -c '' "$D/"$'nl\n')"
         is "a target whose name ends in a line feed" '0 none 0 3'
     }
-    start; link "$F" "$D/ln"; chmod 400 -- "$F"
+    start; link "$F" "$D/ln"; chmod 400 "$F"
     if [[ ! -w $F ]]; then fresh "$D/ln"; m.Load; m.Insert 0 line; call Save; is "a link to a file without -w: readonly" '1 readonly 1'; fi
-    chmod 600 -- "$F"
+    chmod 600 "$F"
 else skip 'no symlinks here' 'every link'; fi
 
 kt_test_section "004: names"
