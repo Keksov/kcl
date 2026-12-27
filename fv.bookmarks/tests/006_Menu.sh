@@ -146,7 +146,7 @@ bx 'key kbIns' 'key kbF4'; ck "an empty VALUE: the same" "$E"
 fv.bookmarks._boxAdd() { orig_add "$@"; }; fv.bookmarks._boxEdit() { orig_edit "$@"; }
 AT=(5 3 /v t)
 bx 'key kbIns' 'run cap' 'key kbEsc'; REPLY+=${#CAP[@]}; ck "the box itself, left by Esc (009): rc 1" '1[]1'
-bx 'key kbF4'; ck "the box of F4 is not made yet: rc 1" '1[]'
+bx 'key kbF4' 'run cap' 'key kbEsc'; REPLY+=${#CAP[@]}; ck "the box of F4 itself, left by Esc (012): rc 1" '1[]1'
 m.noun = place
 
 kt_test_section "006: the program's code while the menu is open"

@@ -3,29 +3,12 @@
 # box and OK, a submenu of an old list, the question [Write mine] [Take the other one]
 # [Cancel] with each answer, a file that is gone, every write that fails and the good
 # one after it, a full list, texts that are too long, the program's own changes
-# meanwhile; and the box for a record that is there (stage B3 will use it).
+# meanwhile; and the box for a record that is there.
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fvb_menulib.sh"
 fvbm_init "$(basename "$0" .sh)" "$@"
 fvbm_app 40 12
 
-# rows — RL = the list in memory; inf — RF = the file: its lines without the first
-# one, `|` after each
-rows() {
-    local i r='' IFS=' '
-    local -a a=()
-    m.List a
-    for (( i = 0; i < ${#a[@]}; i += 4 )); do
-        case ${a[i]} in
-            item) r+="${a[i + 1]},${a[i + 2]},${a[i + 3]} " ;;
-            sub) r+="${a[i + 1]}{ " ;;
-            end) r+='} ' ;;
-            line) r+='- ' ;;
-        esac
-    done
-    RL=${r% }
-}
-inf() { RF=$(tail -n +2 -- "${1:-$TMP/list}" 2>/dev/null | tr '\n' '|'); }
 # add SPEC... — the menu, Ins, these events: REPLY = run_menu's, then `reason dirty`
 add() {
     run_menu 'key kbIns' "$@"
@@ -33,7 +16,6 @@ add() {
     rows; inf
 }
 q='key kbEnter' vl='key kbAltS s'
-said() { dlg "$1"; REPLY=${REPLY#*|}; }
 
 kt_test_section "010: another session, between the box and OK"
 AT=(0 0 /new Test)
@@ -76,7 +58,7 @@ add "$vl" 'key kbEnd' "$q" 'run own' "$q" 'run cap' 'key kbEsc' 'key kbEsc'
 said 0; REPLY="${REPLY%%.*} $RL"; ck "... the chosen one is gone" 'Bookmarks|The list is another one meanwhile A{ }'
 
 kt_test_section "010: changes of one's own that are not in the file"
-QC='Bookmarks|Another session has changed the;list.;After Cancel your change holds for;this session only.;Write mine   Take the other one;Cancel;'
+QC='Bookmarks|Another session has changed the;list. Write mine drops its changes,;taking it drops yours. After Cancel;yours hold for this session only.;Write mine   Take the other one;Cancel;'
 oth() { other "$TMP/list" 'o.Load; o.Add /o Other o'; }
 # (mine: One is in memory only, the other session has written Other)
 mine() {
@@ -89,7 +71,7 @@ mine() {
 }
 mine
 REPLY=$W1; ck "a write that fails: added in memory" '1[] write 1'
-said 0; REPLY+=" $RL $RF"; ck "... said, the file is as it was" "Bookmarks|The file could not be written.;Your change holds for this session;only.;OK; Work{ E,e,/e } One,o,/one $F0"
+said 0; REPLY+=" $RL $RF"; ck "... said, the file is as it was" "Bookmarks|The file could not be written.;Your changes hold for this session;only.;OK; Work{ E,e,/e } One,o,/one $F0"
 ME='item=One|letter=o|value=/one|item=Test|letter=t|value=/new|' OT="${F0}item=Other|letter=o|value=/o|"
 ML='Work{ E,e,/e } One,o,/one Test,t,/new' OL='Work{ E,e,/e } Other,o,/o'
 add "$q" 'run cap' "$q"; REPLY+=" $([[ $RL == "$ML" && $RF == "$OT" ]] && echo ok)"; ck "the next one meets the other session: a question; Enter is Cancel, all stays" '1[] changed 1 ok'
@@ -98,7 +80,7 @@ add "$q" 'run cap' 'key kbEsc'; REPLY+=" $([[ $RL == "$ML Test,e,/new" && $RF ==
 mine; add "$q" 'key kbCtrlC'; REPLY+=" $([[ $RL == "$ML" && $RF == "$OT" ]] && echo ok)"; ck "... Ctrl+C" '1[] changed 1 ok'
 add "$q" 'key kbChar w'; REPLY+=" $RF"; ck "Write mine: all of memory is the file" "1[] none 0 ${F0}${ME}item=Test|letter=e|value=/new|"
 mine; add "$q" 'key kbChar t'; REPLY+=" $([[ $RL == "$OL" && $RF == "$OT" ]] && echo ok)"; ck "Take the other one: memory is the file" '1[] none 0 ok'
-mine; t() { click 'Write mine'; }
+mine; t() { click 'Write mine ▄'; }
 add "$q" 'run t'; REPLY+=" $([[ $RL == "$ML" && $RF == "$F0$ME" ]] && echo ok)"; ck "... by the mouse" '1[] none 0 ok'
 mine; add "$q" 'resize 60 20' 'resize 40 12' 'run cap' 'key kbChar t'; x=$REPLY; said 0; [[ $REPLY == "$QC" ]] || x+=" $REPLY"; REPLY=$x; ck "a new screen size while the question is open" '1[] none 0'
 mine; add "$q"; REPLY+=" $([[ $RL == "$ML" && $RF == "$OT" ]] && echo ok)"; ck "the end of input in the question: as Cancel" '1[] changed 1 ok'
@@ -107,16 +89,16 @@ mine; fr() { m.delete; }
 run_menu 'key kbIns' "$q" 'run fr' 'key kbChar w' "$q"; inf; REPLY+="${#FVA_Q[@]} $([[ $RF == "$OT" ]] && echo ok)"; ck "the instance is freed while the question is open: nothing is written" '1[]1 ok'
 mine; b() { __FV_BK_FAILMV=1; }
 add "$q" 'run b' 'key kbChar w' 'run cap' "$q"; x=$REPLY; __FV_BK_FAILMV=''; said 0; REPLY="$x ${REPLY#*|} $([[ $RL == "$ML" && $RF == "$OT" ]] && echo ok)"
-ck "Write mine fails: that is said, the change stays" '1[] write 1 The file could not be written.;Your change holds for this session;only.;OK; ok'
+ck "Write mine fails: that is said, the change stays" '1[] write 1 The file could not be written.;Your changes hold for this session;only.;OK; ok'
 mine; b() { printf 'text\n' > "$TMP/list"; }
 add "$q" 'run b' 'key kbChar t' 'run cap' "$q"; x=$REPLY; said 0; REPLY="$x ${REPLY#*|} $([[ $RL == "$ML" && $(<"$TMP/list") == text ]] && echo ok)"
-ck "Take the other one, but it is no list any more" '1[] foreign 1 The file holds something else, no;list of bookmarks.;Your change holds for this session;only.;OK; ok'
+ck "Take the other one, but it is no list any more" '1[] foreign 1 The file holds something else, no;list of bookmarks.;Your changes hold for this session;only.;OK; ok'
 mine; b() { { printf '%s\n' "$HEAD" item=Big value=/b; printf '#%.0s\n' {1..4100}; } > "$TMP/list"; }
 add "$q" 'run b' 'key kbChar t' 'run cap' "$q"; x=$REPLY; said 0; REPLY="$x ${REPLY#*|} $RL"; ck "... or too long: what was read of it, and nothing of one's own is left" '1[] toolong 0 The list or its file is too long.;OK; Big,,/b'
 
 mine; rm -- "$TMP/list"
 add "$q" 'run cap' "$q"; REPLY+=" $RL $([[ -e $TMP/list ]] || echo none)"; ck "the file is gone: a question too; Enter is Cancel" "1[] missing 1 $ML none"
-said 0; ck "... the question" 'Bookmarks|The file with the list is gone.;After Cancel your change holds for;this session only.;Write mine   Cancel;'
+said 0; ck "... the question" 'Bookmarks|The file with the list is gone.;After Cancel the list is kept for;this session only.;Write mine   Cancel;'
 add "$q" 'key kbChar w'; REPLY+=" $RF"; ck "... Write mine" "1[] none 0 ${F0}${ME}item=Test|letter=e|value=/new|"
 
 kt_test_section "010: what cannot be written"
@@ -124,7 +106,7 @@ kt_test_section "010: what cannot be written"
 bad() {
     AT=(0 0 /b "B$1"); add "$q" 'run cap' "$q"
     x=$REPLY; said 0; REPLY="$x ${REPLY#*|}"
-    ck "$1: said, and kept in memory" "$2;Your change holds for this session;only.;OK;"
+    ck "$1: said, and kept in memory" "$2;Your changes hold for this session;only.;OK;"
     REPLY=$RL
 }
 file "${L[@]}"; m.delete; TBookmarks.new m "$TMP/list" readonly
@@ -167,7 +149,7 @@ kt_test_section "010: the box for a record that is there"
 eval "orig_edit() $(declare -f fv.bookmarks._boxEdit | tail -n +2)"
 fv.bookmarks._boxEdit() {
     local __fvb_xt=${__fvb_mt[I]} __fvb_xl=${__fvb_ml[I]} __fvb_xv=${__fvb_mv[I]} __fvb_xs=$SUB __fvb_lp=''
-    fv.bookmarks._box "$I"; GOT="$?:$__fvb_xt,$__fvb_xl,$__fvb_xv,$__fvb_xs"
+    fv.bookmarks._box Change item "$I"; GOT="$?:$__fvb_xt,$__fvb_xl,$__fvb_xv,$__fvb_xs"
 }
 chg() { GOT=''; run_menu 'key kbF4' "$@"; REPLY+=" $GOT"; }
 file item=A letter=a value=/a sub=S letter=s item=E letter=e value=/e 'item=F%09' letter=f 'value=/f%0A' end=

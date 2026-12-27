@@ -27,7 +27,12 @@
 #   dlg N [CAP]           REPLY = the topmost box (a double frame) of a capture:
 #                         `X,Y,WIDTHxHEIGHT|title|` and its rows as `box` has them, `;` after
 #                         each that is not empty, without the buttons' shadows
+#   said N                the same without its place and size: `title|rows`
+#   rows                  RL = the list of m in memory: `title,letter,value`, a submenu
+#                         `title{ .. }`, a separator `-`
+#   inf [FILE]            RF = the lines of $TMP/list after the first one, `|` after each
 #   text STRING           an event more: STRING as a paste (blanks and all)
+#   space                 the key Space ('key kbChar ' would lose the blank)
 #   other FILE CODE       a second session: a child bash with the unit and an
 #                         instance o on FILE that runs CODE
 #   click TEXT            (in a function for `run`) a click on the first place of TEXT
@@ -35,6 +40,11 @@
 #   dclick TEXT [t]       the same as a double click (t: a triple one). 'ddown X Y' and
 #                         'tdown X Y' are the events: a press that fv.drivers counts
 #                         as the second or the third
+#   ed SPEC...            the menu, F4, these events: REPLY as run_menu's; RL = the list then,
+#                         WHY = `reason`;
+#                         PO = what `run po` has seen: the title of the highlighted record, `;`
+#   nb                    REPLY without the cells of a list's scroll bar
+#   st                    ST = all of the instance m: records, kept lines, fields
 #   ck WHAT WANT          one test: REPLY is WANT
 
 FVB_MENU_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -68,6 +78,12 @@ fva_src() {
             k=${FVA_Q[0]#text } FVA_Q=("${FVA_Q[@]:1}")
             fv.drivers.clearEvent
             FV_EV_WHAT=evCommand FV_EV_COMMAND=cmPasteText FV_EV_INFO=$k RESULT=evCommand
+            return 0
+        fi
+        if [[ ${FVA_Q[0]-} == space ]]; then
+            FVA_Q=("${FVA_Q[@]:1}")
+            fv.drivers.clearEvent
+            FV_EV_WHAT=evKeyDown FV_EV_KEY=kbChar FV_EV_CHAR=' ' RESULT=evKeyDown
             return 0
         fi
         if [[ ${FVA_Q[0]-} == [dt]down* ]]; then
@@ -165,6 +181,22 @@ dlg() {
     set +f
     REPLY="$o$h|$a|$b"
 }
+said() { dlg "$1"; REPLY=${REPLY#*|}; }
+rows() {
+    local i r='' IFS=' '
+    local -a a=()
+    m.List a
+    for (( i = 0; i < ${#a[@]}; i += 4 )); do
+        case ${a[i]} in
+            item) r+="${a[i + 1]},${a[i + 2]},${a[i + 3]} " ;;
+            sub) r+="${a[i + 1]}{ " ;;
+            end) r+='} ' ;;
+            line) r+='- ' ;;
+        esac
+    done
+    RL=${r% }
+}
+inf() { RF=$(tail -n +2 -- "${1:-$TMP/list}" 2>/dev/null | tr '\n' '|'); }
 names() { compgen -v | grep -E 'fvbk|^__fvb|^__bkc'; compgen -A function | grep -F fvbk; }
 run_menu() {
     local r src=$__FV_VW_GETEVENT e='' v
@@ -217,4 +249,15 @@ other() {
 TBookmarks.new o \"\$FVB_F\"
 $2" </dev/null
 }
+# the box of the list (012 and on)
+ed() { PO=''; run_menu 'key kbF4' "$@"; WHY=${m_data[reason]-}; rows; }
+st() { ST=$(declare -p m_bk_k m_bk_t m_bk_l m_bk_v m_bk_b m_bk_a m_data); }
+po() {
+    local v i
+    for v in "${!__FV_VW_LIVE[@]}"; do if [[ $v == *__fvlist ]]; then break; fi; done
+    i="${v}_data[Focused]" i=${!i}; i="${v}_bkx[$i]" i=${!i-none}
+    if [[ $i == none ]]; then PO+='none;'; else PO+="${m_bk_t[i]:-${m_bk_k[i]}};"; fi
+}
+ok='key kbAltK k' q='key kbEnter' esc='key kbEsc' yes='key kbChar y'
+nb() { REPLY=${REPLY//   [▲■▒▓▼]} REPLY=${REPLY//[▲■▒▓▼];}; }
 skip() { kt_test_start "SKIP: ENV ($1): $2"; kt_test_pass skip; }

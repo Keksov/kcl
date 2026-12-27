@@ -12,20 +12,6 @@ fvbm_app
 
 # add SPEC... — the menu, Ins, these events; REPLY as run_menu's, WHY = `reason dirty`,
 # RL = the list then
-rows() {
-    local i r='' IFS=' '
-    local -a a=()
-    m.List a
-    for (( i = 0; i < ${#a[@]}; i += 4 )); do
-        case ${a[i]} in
-            item) r+="${a[i + 1]},${a[i + 2]},${a[i + 3]} " ;;
-            sub) r+="${a[i + 1]}{ " ;;
-            end) r+='} ' ;;
-            line) r+='- ' ;;
-        esac
-    done
-    RL=${r% }
-}
 add() { run_menu 'key kbIns' "$@"; WHY="${m_data[reason]} ${m_data[dirty]}"; rows; }
 # lt N — REPLY = the letter that box N shows
 lt() { dlg "$1"; REPLY=${REPLY#*;Letter} REPLY=${REPLY%%;*} REPLY=${REPLY// }; }
