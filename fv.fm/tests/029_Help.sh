@@ -51,7 +51,7 @@ shot f1 "$END"; b=$REPLY
 shot f1 "$END" "$HOMEK"; c=$REPLY
 kt_test_start "F1: the dialog 'Keys' with the headings and Tab's row; End shows the facts at the end; Home the start again"
 if [[ $a == *' Keys '*'Panels'*'Tab                     the other panel'* && $a != *'Good to know'* \
-    && $b == *'Good to know'*'hard-linked'*'Delete is permanent.'*'names, kinds and sizes'*'~/.config/kfm/settings'* && $b != *'the other panel'$' '* && $c == "$a" ]]; then kt_test_pass ok
+    && $b == *'Good to know'*'hard-linked'*'Delete is permanent.'*'names, kinds and sizes'*'the menu Options'*'$PAGER or less'*'~/.config/kfm/settings'* && $b != *'the other panel'$' '* && $c == "$a" ]]; then kt_test_pass ok
 else kt_test_fail "a=[${a:0:600}] b=[${b:0:900}] same $([[ $c == "$a" ]]; echo $?)"; fi
 shot f1 "$PGDN" "$PGDN"; b=$REPLY
 shot f1 wheeld:20:8; c=$REPLY

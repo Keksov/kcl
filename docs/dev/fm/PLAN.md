@@ -899,7 +899,7 @@ speed, not function.
 
 ### 8.7 The settings box — design (stages 25a and 25b, FM-D22)
 
-Not built yet; revised after two critic's rounds on 2026-12-26. The aim: a new setting in a group that exists is one row in a table
+Built 2026-12-27 (stages 25a and 25b); revised after two critic's rounds on 2026-12-26. The aim: a new setting in a group that exists is one row in a table
 and the code that uses it.
 
 **Menu, table, box**

@@ -127,7 +127,7 @@ mk
 
 # boxes FILE-PREFIX — the steps that open every box once and snap it
 # (rows: .. sub a-very-long a.txt b.sh)
-BOXNAMES=(mkdir newfile copy copyerr rename delete folder select help f2 about hist conflict each errors)
+BOXNAMES=(mkdir newfile copy copyerr rename delete folder select help f2 about settings hist conflict each errors)
 boxsteps() {
     local -a drive=()
     # (the drive box: the Windows runtimes only)
@@ -142,6 +142,7 @@ boxsteps() {
         'key kbF1' 'snap help' 'key kbEsc'
         'key kbF2' 'snap f2' 'key kbEsc'
         'key kbF9' 'key kbChar h' 'key kbChar a' 'snap about' 'key kbEsc'
+        'key kbF9' 'key kbChar o' 'key kbChar v' 'snap settings' 'key kbEsc'
         'run fv.histlist.historyAdd "$__FV_FM_HLI" "echo a very long command that is wider than the screen" || :' 'key kbAltH' 'snap hist' 'key kbEsc'
         'key kbDown' 'key kbF5' 'key kbEnter' 'until Overwrite' 'snap conflict' 'key kbChar a' 'until Target:' 'snap each' 'key kbEsc'
         'run KFM_JAIL=$FVW_TMP/r; export KFM_JAIL' 'key kbF8' 'key kbChar y' 'until Close' 'snap errors' 'key kbEsc'
@@ -173,6 +174,7 @@ has select 'Mask:' OK Cancel
 has help Keys OK
 has f2 'There is no user menu yet.' 'F9 opens the menu.'
 has about 'kfm 0' Ok
+has settings 'Viewer and editor' 'Viewer; empty:' 'Editor; empty:' OK Cancel
 has hist 'echo a very long'
 has conflict 'exist' 'Cancel'
 has each 'Overwrite' 'Skip' 'Cancel' 'Target:'
@@ -374,7 +376,7 @@ t_model() {
     } > "$FVW_TMP/m.$__FV_VS_H"
 }
 cmds() { local -a l=(); local x; declare -gA SET=(); BAD=''; mapfile -t l < "$FVW_TMP/m.$1"; for x in "${l[@]}"; do if [[ $x == BAD* ]]; then BAD+="$x; "; else SET[$x]=1; fi; done; }
-run 80x24 'key kbF9' 'run t_model' 'key kbEsc' 'rsz 40 12' 'key kbF9' 'run t_model' 'key kbEsc' \
+run 80x24 'key kbF9' 'run t_model' 'key kbEsc' 'rsz 40 12' 'key kbF9' 'snap bar' 'run t_model' 'key kbEsc' \
     'key kbF9' 'key kbChar l' 'key kbChar o' 'snap order' 'key kbEsc' 'key kbEsc' 'key kbEsc' \
     'key kbF9' 'key kbChar l' 'key kbChar p' 'key kbChar d' 'snap z' \
     'key kbF9' 'key kbChar f' 'key kbChar s' 'snap sel' 'key kbChar i' 'snap inv'
@@ -383,6 +385,7 @@ declare -A BIG=(); for x in "${!SET[@]}"; do BIG[$x]=1; done
 cmds 12; bad+=$BAD
 for x in "${!BIG[@]}"; do [[ -n ${SET[$x]+x} ]] || bad+=" lost $x"; done
 (( ${#SET[@]} == n )) || bad+=" $n vs ${#SET[@]}"
+load bar; [[ ${ROW[0]} == ' Left  File  Cmd  Options  Help  Right '* ]] || bad+=" bar [${ROW[0]}]"
 check "at 40x12 every box fits, hot letters distinct, the same commands as at 80x24" "$([[ $FM_RC == 0 && -z $FM_ERR && -z $bad && $n -gt 30 ]]; echo $?)" "$bad"
 bad=''
 has order 'Name order' 'Time order' 'Extension order'

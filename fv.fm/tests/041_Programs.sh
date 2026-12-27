@@ -130,11 +130,11 @@ rl down f3 f11 enter down f3 enter f4 enter "$K_SF4" enter
 SNAP=''
 chklog 'one not found, one with an open quote: nothing run, no other program, no fvdlg'
 box 1
-ok 'F3: a box names the text, the key and the file' '[[ $REPLY == *Cannotview:nosuchviewer9-Rwasnotfound*programs.viewerin*/settings* ]]'
+ok 'F3: a box names the text and the menu item' '[[ $REPLY == *Cannotview:nosuchviewer9-Rwasnotfound\(F9,Options,Viewerandeditor\)* && $REPLY != *programs.* ]]'
 box 2; a=$REPLY
 box 3; b=$REPLY
 ok 'F4, Shift+F4: the open quote, told before a name is asked' \
-    '[[ $a == *Cannotedit:a\"isnotclosedinseteditor\"x*programs.editorin* && $b == *Cannotedit:a\"isnotclosed* && $b != *Newfile* ]]'
+    '[[ $a == *Cannotedit:a\"isnotclosedinseteditor\"x\(F9,Options,Viewerandeditor\)* && $b == *Cannotedit:a\"isnotclosed* && $b != *Newfile* ]]'
 HK[kbF11]='printf "%s" "${__FV_FM_D[0]}" > "$TMP/in"'
 rl down f3 f11
 HK[kbF11]=''

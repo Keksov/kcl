@@ -77,8 +77,8 @@ else kt_test_fail "rc $r err [$FM_ERR] $([[ $G == "$a" ]]; echo $?)$([[ $G == "$
 MSNAP=$TMP/m
 go f11 raw:ab f9
 snap "$MSNAP"
-kt_test_start "the open menu: the bar over row 0 (Left File Command Help Right), the panels not moved"
-if [[ ${FM_ROW[0]} == ' Left  File  Command  Help  Right '* && ${FM_ROW[23]} == *'9PullDn'* && ${FM_ROW[22]} == *'$ ab'* ]]; then kt_test_pass ok; else kt_test_fail "[${FM_ROW[0]}]"; fi
+kt_test_start "the open menu: the bar over row 0 (Left File Command Options Help Right), the panels not moved"
+if [[ ${FM_ROW[0]} == ' Left  File  Command  Options  Help  Right '* && ${FM_ROW[23]} == *'9PullDn'* && ${FM_ROW[22]} == *'$ ab'* ]]; then kt_test_pass ok; else kt_test_fail "[${FM_ROW[0]}]"; fi
 MSNAP=''
 
 RSZ=('100 30' '80 24')
@@ -171,12 +171,13 @@ CSX=$'\e[' TAB_=(
     "ci|$(printf '\x18\x14')|_names 1 t"
     "hk|$(printf '\eOP')|_keys "
     "ha|-|_about "
+    "ov|-|_sbox programs"
     "ld|$(printf '\e.')|_set 0 hid 0"
     "lg|$(printf '\x12')|_reread 0"
     "rg|-|_reread 1"
 )
 if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then TAB_+=("lv|${CSX}1;3P|_drive 0" "rv|-|_drive 1"); fi
-STUBS=(_open _copy _mkdir _delete _sel _stats _swap _hlist _names _keys _about _set _reread _drive _qs)
+STUBS=(_open _copy _mkdir _delete _sel _stats _swap _hlist _names _keys _about _set _reread _drive _qs _sbox)
 for f in "${STUBS[@]}"; do eval "t028_o_$(declare -f "fv.fm.$f")"; eval "fv.fm.$f() { printf '%s %s\n' $f \"\$*\" >> \"\$TMP/log\"; }"; done
 eval "t028_o_$(declare -f fv.app.showMainScreen)"
 fv.app.showMainScreen() { printf 'screen %s\n' "$*" >> "$TMP/log"; }
@@ -258,7 +259,7 @@ kt_test_section "028: the mouse, a dialog"
 # (9PullDn on row 24; `Right` on the bar; `Brief list`, the box's 2nd item)
 go f9 "$K_ESC"
 x=${FM_ROW[23]%%9PullDn*}
-go "click:$(( ${#x} + 3 )):24" click:30:1 click:35:4 f12
+go "click:$(( ${#x} + 3 )):24" click:39:1 click:45:4 f12
 getd "$TMP/d.1"
 kt_test_start "a click on 9PullDn, on Right, on Brief list: the right panel brief"
 if [[ $FM_RC == 0 && ${DUMP[16]} == full && ${DUMP[17]} == brief ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [${DUMP[16]}] [${DUMP[17]}]"; fi
@@ -320,7 +321,7 @@ while (( i < ${#__fvm_l[@]} )); do
     esac
 done
 kt_test_start "distinct hot letters in the bar and in each box; the longest box fits in 24 rows below the bar"
-if [[ -z $dup && $top == lfchr ]] && (( max >= 10 && max <= 23 )); then kt_test_pass "rows $max"; else kt_test_fail "dup [$dup] top $top rows $max"; fi
+if [[ -z $dup && $top == lfcohr ]] && (( max >= 10 && max <= 23 )); then kt_test_pass "rows $max"; else kt_test_fail "dup [$dup] top $top rows $max"; fi
 v=''
 while IFS= read -r l; do
     if [[ $l == *"--version"*"'kfm "* ]]; then v=${l#*\'kfm } v=${v%% *}; fi

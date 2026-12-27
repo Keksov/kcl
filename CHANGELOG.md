@@ -15,6 +15,15 @@ Commit hashes in parentheses point at the change for readers who want the diff.
   another session, a failed write or a file that cannot be read loses nothing; symlinks, comments
   and lines it does not know are kept. The menu, and Ctrl+D in kfm, come later.
 
+### kfm: your own programs for F3 and F4, set in a box (2026-12-27)
+
+* **kfm**: the menu (F9) has a new item `Options`, `Viewer and editor...`: a box for the programs that
+  F3 and F4 run. A program set there goes before `$PAGER`, `$VISUAL` and `$EDITOR`; an empty line leaves
+  those as before. Options and paths with blanks work (`"/opt/My Editor/bin/edit" --wait`). A program
+  that is not found is told, no other one is run in its place.
+* The settings file keeps what another open kfm has set, and lines it does not know (before: dropped at
+  the next write). As root the programs are taken only from a file that root owns.
+
 ### kfm renames, moves, copies, deletes and shows files with too long names (2026-12-27)
 
 * **kfm** on Windows: Shift+F6, F6, F5, F8 and F3 work on files and folders whose name has more than

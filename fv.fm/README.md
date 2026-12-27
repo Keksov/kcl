@@ -45,7 +45,7 @@ delete, copy, move, path checks, the job runner, verify and errors, tests.
 * **The usual file tools**, GNU, BSD or busybox: `stat` (every folder read), `find`, `sort` (large
   folders), `cp`, `mv`, `rm`, `rmdir`, `mkdir`, `ln`, `env`, `stty`; `sh`, `awk` and `df` (to count);
   `ps` on macOS and FreeBSD (to cancel a job). `stdbuf` is used when it is there.
-* **A pager and an editor** for F3 and F4: the ones set in the [settings file](#settings), else
+* **A pager and an editor** for F3 and F4: the ones [set in kfm](#programs-set-in-kfm), else
   `$PAGER` or `less`, `$VISUAL`, `$EDITOR` or `vi`.
 * **A terminal.** A terminal on Linux, macOS or FreeBSD, or Windows Terminal, the classic console
   window or mintty (the window of Git-bash, MSYS2 and Cygwin). Some terminals keep a few keys for
@@ -142,22 +142,24 @@ Esc, Enter, F1, F10, Ctrl+C and OK close it). On a screen under 76 columns its r
 
 ## Menu: F9
 
-The bar (`Left File Command Help Right`) is over the top row only while the menu is open; the panels
-do not move. The first highlighted item is `Left` or `Right`, the side of the active panel. Arrows,
-Enter, Esc and the hot letters choose; an F-key shown in a menu (F1, F3-F8, Shift+F4, Shift+F6)
-chooses its item. Esc, F9, F10 and Ctrl+C close the menu (F10 does not quit from it). While a dialog,
-a question or a progress box is open there is no menu.
+The bar (`Left File Command Options Help Right`, `Cmd` for `Command` below 43 columns) is over the
+top row only while the menu is open; the panels do not move. The first highlighted item is `Left` or
+`Right`, the side of the active panel. Arrows, Enter, Esc and the hot letters choose; an F-key
+shown in a menu (F1, F3-F8, Shift+F4, Shift+F6) chooses its item. Esc, F9, F10 and Ctrl+C
+close the menu (F10 does not quit from it). While a dialog, a question or a progress box is open
+there is no menu.
 
 | Menu | Items |
 |---|---|
 | Left, Right (that panel, whichever is active) | Full list, Brief list; Name, Extension, Size, Time order; Reverse order, Folders first, Show dot files (`* ` marks what is on); Read again; Drive... (Git-bash, MSYS2, Cygwin) |
 | File | View, Edit, New file, Copy, Rename or move, Rename, New folder, Delete; Select group, Unselect group, Invert selection, Statistics (these work with text on the command line too); Quit |
 | Command | Swap panels, Quick search, Main screen, Command history; Insert name, Insert marked names, Insert other panel's name, Insert its marked names |
+| Options | Viewer and editor... (the [programs of F3 and F4](#programs-set-in-kfm), in a box) |
 | Help | Keys, About |
 
 A menu item does what its key does. On few rows a box that would cover the key bar loses its
 separators; still too high, part of it goes into submenus: the four orders into `Order`, reverse /
-folders first / dot files into `Options` (Left, Right), New file, New folder and Rename into `New`,
+folders first / dot files into `Display` (Left, Right), New file, New folder and Rename into `New`,
 the selection commands into `Select` (File). At 40 x 12 every box fits and every command is there.
 Under 50 columns two names of the Command menu are shorter. A resize closes an open menu, nothing
 chosen.
@@ -401,9 +403,26 @@ message.
 
 `programs.viewer` (F3) and `programs.editor` (F4, Shift+F4) of the
 [settings file](#settings) go before `$PAGER`, `$VISUAL` and `$EDITOR`; empty,
-or blanks only, they leave those as above. kfm has no menu or box for them yet:
-write the lines into the file, with no blank before the key or around the `=`.
-If kfm has made the file already, keep its last line, `active=`.
+or blanks only, they leave those as above. Set them in the menu (F9), `Options`,
+`Viewer and editor...`: a box with a line for each, `[OK]` and `[Cancel]`.
+
+* Nothing changes before OK; Cancel, Esc and Ctrl+C leave everything as it was.
+  OK with no change writes nothing, unless a value still waits to be written.
+* A line you leave as it was keeps its value byte for byte, also one the line
+  cannot show whole (a line feed in it, more than 1024 characters).
+* At OK the changed lines are checked from the top. An open quote: a message. A
+  program that is not found: a question whether to keep it all the same (one
+  settings file may serve several systems); it is asked once for a text while
+  the box is open. After the message, No or Esc the box stays open on that line
+  and nothing is stored.
+* The box shows what another kfm has stored before it opened; a line you do not
+  change keeps what another kfm stores while the box is open.
+* When the settings are off or read only, or as root with a file that is not
+  root's, OK says that the values hold for this session only. A write that
+  fails is told at every OK, and the value waits for the next write.
+
+The lines can be written into the file too, with no blank before the key or
+around the `=`. If kfm has made the file already, keep its last line, `active=`.
 
     programs.viewer=less -R
     programs.editor="/opt/My Editor/bin/edit" --wait
@@ -422,9 +441,9 @@ Such a text is read like this:
    (`programs.editor="C:\Program Files\Some Editor\edit.exe" -w`).
 
 In the file, `%25`, `%0A` and `%0D` in such a line stand for `%`, a line feed
-and a carriage return. A program that is not found, or an open quote: a message
-box names the text, the key and the file, and nothing is run, neither `less`,
-fvdlg nor `vi` in its place. F3 on a folder still goes in.
+and a carriage return. F3 or F4 with a program that is not found, or with an
+open quote: a message box names the text and the menu item, and nothing is run,
+neither `less`, fvdlg nor `vi` in its place. F3 on a folder still goes in.
 
 ## Copy: F5
 
@@ -491,8 +510,8 @@ folder that holds a mount point (another file system).
 
 kfm keeps, for each panel, the list (full / brief), the order, reverse,
 folders first, dot files and the folder, and which panel was active; and the
-[programs of F3 and F4](#programs-set-in-kfm) that the file names. No mark, no
-command typed.
+[programs of F3 and F4](#programs-set-in-kfm), set in the menu `Options`. No
+mark, no command typed.
 
 * The file: `$XDG_CONFIG_HOME/kfm/settings` when that variable is an absolute
   path, else `$HOME/.config/kfm/settings`, on every system.
@@ -515,9 +534,14 @@ command typed.
   not fit in the 256.
 * Read at the start; written at once when a setting changes (the menu,
   Alt+., Ctrl+U), in place, so a symlink of yours stays one; its folder is
-  made when missing. A write that fails is told once a session.
-* Right before each write the programs and the unknown lines are read again,
-  so that another kfm's stay. `active=` is the last line kfm writes and marks
+  made when missing. A write that fails is told once a session (at the OK of a
+  box of `Options`: every time).
+* Right before each write, and when a box of `Options` opens, the programs and
+  the unknown lines are read again, so that another kfm's stay. A value set in
+  a box that is still waiting to be written (its write failed, or the session
+  does not write) is not read over: it is written at the next chance, also over
+  a later one that another kfm has stored since.
+  `active=` is the last line kfm writes and marks
   the end: from a file that starts with kfm's first line and does not have it
   (cut short, or another kfm is just writing it) nothing is taken then. A file
   you wrote yourself needs neither line. The panels' settings are not read
@@ -683,9 +707,11 @@ The programs of F3 and F4:
 * One that returns at once, as `code` does, has a problem with F3 on a name too
   long for Git-bash, MSYS2 or Cygwin: it is given a temporary copy, which is
   removed when it returns. Set `code --wait`.
-* F3 and F4 use the programs kfm read last: at the start, and again before each
-  of its writes. A change of the file, by hand or by another kfm, counts from
-  then.
+* F3 and F4 use the programs kfm read last: at the start, when the box opens,
+  and before each of its writes. A change of the file, by hand or by another
+  kfm, counts from then.
+* A value whose write failed is written later over one that another kfm has
+  stored meanwhile.
 * The settings file has no lock: of two writes at the same instant one can be
   lost.
 
@@ -710,7 +736,10 @@ call only), `TFmHist` (THistoryWindow: the history list in a gray dialog's
 colours, Ctrl+C closes it), `TFmProgress` (TDialog: a job's progress box,
 Ctrl+C cancels, Enter does nothing; `TFmApp`'s Idle and GetEvent poll the job behind it: "The
 job runner"), `TFmErrors` (TDialog: the end-of-job error list, Ctrl+C closes
-it: "Verify and errors"), `TFmConflict` (TDialog: a copy's questions, "Conflicts"). `bin/kfm` starts from a load image (`kk.image --background
+it: "Verify and errors"), `TFmConflict` (TDialog: a copy's questions, "Conflicts"),
+`TFmSettings` (TDialog: the box of a group of settings, its `Valid` asks about
+a program; a row of the table `__FV_FM_CFGT` is a field, a row of
+`__FV_FM_CFGG` a group and its menu item). `bin/kfm` starts from a load image (`kk.image --background
 fv.fm`) with the start set eager (`kk.lazy --eager`).
 
 **Idle.** The event loop is fv.app's: `TFmApp.GetEvent` reads a key with a

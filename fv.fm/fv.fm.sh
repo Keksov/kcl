@@ -117,7 +117,9 @@ kk.unit fv.fm || return $__kk_unit_rc
 # Settings (stage 21, "the settings" below): each panel's list, order, reverse,
 # folders first and dot files, read once at the start and written when one
 # changes; the two folders and the active side, written then and when the
-# session ends (KFM_SETTINGS names the file; headless: off without it).
+# session ends (KFM_SETTINGS names the file; headless: off without it). The
+# others have a box, one a group (stage 25b, the menu `Options`, "the settings
+# box" below): the programs of F3 and F4.
 #
 # Copy (stage 18, "copy" below): F5 asks where (an input line with a
 # history, the other panel's folder in it) and runs fv.fm.copyItems: each
@@ -510,6 +512,15 @@ end
 TFmConflict.HandleEvent() { fv.fm._cfEvent "$this" "$@" || return; }
 build TFmConflict
 
+# TFmSettings : TDialog — the box of a group of settings (stage 25b,
+# fv.fm._sbox): Valid also asks about a program's text (fv.fm._sbValid)
+class TFmSettings : TDialog
+    public
+        nofields override func Valid
+end
+TFmSettings.Valid() { fv.fm._sbValid "$this" "$@" || return; }
+build TFmSettings
+
 # fv.fm._register — the bodies (IMPL: CLASS.METHOD -> body) into fv.views'
 # elision table (at load, and again by fv.fm.main when any entry is not
 # there or not ours)
@@ -520,7 +531,7 @@ declare -gA __FV_FM_IMPL=([TFmApp.InitStatusLine]=fv.fm._initStatus [TFmApp.Init
     [TFilePanel.HandleEvent]=fv.fm._pEvent [TFilePanel.SelectItem]=fv.fm._pSel [TFmBar.Draw]=fv.fm._barDraw
     [TFmBar.GetPalette]=fv.fm._pPal [TFmApp.Idle]=fv.fm._appIdle [TFmApp.GetEvent]=fv.fm._appGetEvent
     [TFmProgress.HandleEvent]=fv.fm._jEvent [TFmErrors.HandleEvent]=fv.fm._eEvent
-    [TFmConflict.HandleEvent]=fv.fm._cfEvent)
+    [TFmConflict.HandleEvent]=fv.fm._cfEvent [TFmSettings.Valid]=fv.fm._sbValid)
 fv.fm._register() {
     local __fvm_k
     for __fvm_k in "${!__FV_FM_IMPL[@]}"; do __FV_VW_IMPL[$__fvm_k]=${__FV_FM_IMPL[$__fvm_k]}; done
@@ -3363,16 +3374,12 @@ fv.fm._pgm() {
 }
 
 # fv.fm._pgBad view|edit TEXT RC — the box for a program set in kfm that
-# cannot run (RC: fv.fm._pgm's)
+# cannot run (RC: fv.fm._pgm's): the text, and the menu item where it is set
 fv.fm._pgBad() {
-    local __fvm_k=programs.viewer __fvm_f='Cannot %s: %s was not found' __fvm_t REPLY
-    if [ "$1" = edit ]; then __fvm_k=programs.editor; fi
+    local __fvm_f='Cannot %s: %s was not found' REPLY
     if (( $3 == 2 )); then __fvm_f='Cannot %s: a " is not closed in %s'; fi
     fv.fm._nm "$2" 200
-    __fvm_t=$REPLY
-    if [[ -z $__FV_FM_CFG ]]; then fv.fm._msg "$__fvm_f ($__fvm_k)" "$1" "$__fvm_t"; return 0; fi
-    fv.fm._nm "$__FV_FM_CFG" 200
-    fv.fm._msg "$__fvm_f ($__fvm_k in %s)" "$1" "$__fvm_t" "$REPLY"
+    fv.fm._msg "$__fvm_f (F9, Options, Viewer and editor)" "$1" "$REPLY"
 }
 
 # fv.fm._open MODE — F3 (view), F4 (edit) or Shift+F4 (new) in the active
@@ -10369,6 +10376,10 @@ fv.fm._mlist() {
     if (( ${__fvm_md[SizeX]:-80} < 50 )); then __fvm_on='Insert ~o~ther name' __fvm_im='Insert ~i~ts marked'; fi
     if (( __fvm_av >= 17 )); then __fvm_fl=(line); fi
     if (( __fvm_av >= 11 )); then __fvm_cl=(line); fi
+    # (the bar's six names take 43 columns)
+    local __fvm_cm='~C~ommand' __fvm_g
+    local -a __fvm_rf=()
+    if (( ${__fvm_md[SizeX]:-80} < 43 )); then __fvm_cm='~C~md'; fi
     __fvm_l=(sub '~L~eft')
     fv.fm._mpanel 0
     __fvm_l+=(end
@@ -10406,7 +10417,7 @@ fv.fm._mlist() {
     fi
     __fvm_l+=(item '~Q~uit' F10 '' cmQuit ''
         end
-        sub '~C~ommand'
+        sub "$__fvm_cm"
             item 'S~w~ap panels' Ctrl+U '' cmFmSwap ''
             item '~Q~uick search' Ctrl+S '' cmFmSearch ''
             item '~M~ain screen' Ctrl+O '' cmFmScreen ''
@@ -10417,6 +10428,12 @@ fv.fm._mlist() {
             item "$__fvm_on" 'Ctrl+X Ctrl+P' '' cmFmOtherp ''
             item "$__fvm_im" 'Ctrl+X Ctrl+T' '' cmFmOthert ''
         end
+        sub '~O~ptions')
+    for __fvm_g in ${__FV_FM_CFGG[@]+"${__FV_FM_CFGG[@]}"}; do
+        fv.fm._cfgRow "$__fvm_g"
+        __fvm_l+=(item "${__fvm_rf[1]}" '' '' "cmFmOpt_${__fvm_rf[0]}" '')
+    done
+    __fvm_l+=(end
         sub '~H~elp'
             item '~K~eys' F1 kbF1 cmFmHelp ''
             item '~A~bout' '' '' cmFmAbout ''
@@ -10444,7 +10461,7 @@ fv.fm._mpanel() {
     fv.fm._mi "$__fvm_s" ext 'E~x~tension order' "cmFmSet$1_sort_ext"
     fv.fm._mi "$__fvm_s" size '~S~ize order' "cmFmSet$1_sort_size"
     fv.fm._mi "$__fvm_s" mtime '~T~ime order' "cmFmSet$1_sort_mtime"
-    if (( __fvm_sm )); then __fvm_l+=(end sub '  O~p~tions'); else __fvm_l+=(${__fvm_ln[@]+"${__fvm_ln[@]}"}); fi
+    if (( __fvm_sm )); then __fvm_l+=(end sub '  Dis~p~lay'); else __fvm_l+=(${__fvm_ln[@]+"${__fvm_ln[@]}"}); fi
     fv.fm._mi "${__FV_FM_REV[$1]}" 1 '~R~everse order' "cmFmSet$1_rev_$(( ! __FV_FM_REV[$1] ))"
     fv.fm._mi "${__FV_FM_DF[$1]}" 1 'Folders f~i~rst' "cmFmSet$1_df_$(( ! __FV_FM_DF[$1] ))"
     fv.fm._mi "${__FV_FM_HID[$1]}" 1 'Show ~d~ot files' "cmFmSet$1_hid_$(( ! __FV_FM_HID[$1] ))"
@@ -10486,6 +10503,7 @@ fv.fm._mcmd() {
         cmFmOther[pt]) fv.fm._names "$(( 1 - __fvm_an ))" "${2: -1}" ;;
         cmFmHelp) fv.fm._keys ;;
         cmFmAbout) fv.fm._about ;;
+        cmFmOpt_*) fv.fm._sbox "${2#cmFmOpt_}" ;;
         cmFmUserMenu) fv.msgbox.messageBox $'There is no user menu yet.\nF9 opens the menu.' "$(( FV_MF_INFORMATION | FV_MF_OKBUTTON ))" || : ;;
     esac
 }
@@ -10577,7 +10595,9 @@ fv.fm._klist() {
         '  Delete is permanent.'
         '  A move to another disk compares names, kinds and sizes, not the'
         '  contents, before the originals are deleted.'
-        "  The panels' settings and last folders are kept in"
+        '  F3 and F4 run the programs set in the menu Options, else'
+        '  $PAGER or less, and $VISUAL, $EDITOR or vi.'
+        "  The settings and the last folders are kept in"
         '  ~/.config/kfm/settings ($XDG_CONFIG_HOME/kfm/settings, or the'
         '  file KFM_SETTINGS names).')
 }
@@ -10851,8 +10871,16 @@ declare -ga __FV_FM_CFGT=(
     'reverse|bool|0|0;1|__FV_FM_REV'
     'foldersfirst|bool|1|0;1|__FV_FM_DF'
     'dotfiles|bool|1|0;1|__FV_FM_HID'
-    'programs.viewer|text|||__FV_FM_PGV|programs|Viewer (F3), empty: $PAGER or less|Viewer; empty: $PAGER or less'
-    'programs.editor|text|||__FV_FM_PGE|programs|Editor (F4), empty: $VISUAL, $EDITOR or vi|Editor; empty: $VISUAL, $EDITOR, vi'
+    'programs.viewer|text|||__FV_FM_PGV|programs|~V~iewer (F3), empty: $PAGER or less|~V~iewer; empty: $PAGER or less'
+    'programs.editor|text|||__FV_FM_PGE|programs|~E~ditor (F4), empty: $VISUAL, $EDITOR or vi|~E~ditor; empty: $VISUAL, $EDITOR, vi'
+)
+
+# The groups of settings, each with its box, in the menu's order, one row each,
+# read at each use: NAME|MENU|TITLE. NAME is the GROUP of the settings' rows and
+# part of the menu's command (cmFmOpt_NAME), MENU the item of `Options` with its
+# hot letter, TITLE the box's
+declare -ga __FV_FM_CFGG=(
+    'programs|~V~iewer and editor...|Viewer and editor'
 )
 
 # fv.fm._cfgRow ROW — the caller's __fvm_rf = the row's fields (split with no
@@ -11157,6 +11185,178 @@ fv.fm._cfgEnd() {
     done
     if [[ -z $__fvm_p ]] && [ "${__FV_FM_KF[0]}" = "${__FV_FM_D[0]}" ] && [ "${__FV_FM_KF[1]}" = "${__FV_FM_D[1]}" ] && [ "$__FV_FM_KA" = "$__fvm_w" ]; then return 0; fi
     fv.fm._cfgSave quiet || :
+}
+
+# ---- the settings box (stage 25b, PLAN §8.7) -------------------------------------------
+# fv.fm._sbItems VALUES — a list's VALUES (`VALUE[=TEXT];…`) into the caller's
+# __fvm_vs and __fvm_vt
+fv.fm._sbItems() {
+    local __fvm_s=$1 __fvm_e
+    __fvm_vs=() __fvm_vt=()
+    while [[ -n $__fvm_s ]]; do
+        __fvm_e=${__fvm_s%%;*}
+        __fvm_vs+=("${__fvm_e%%=*}")
+        __fvm_vt+=("${__fvm_e#*=}")
+        if [ "$__fvm_e" = "$__fvm_s" ]; then break; fi
+        __fvm_s=${__fvm_s#*;}
+    done
+}
+
+# fv.fm._sbox GROUP — the box of a group: what another kfm has set is read
+# first; a field a row of the table, by its type (text: a label and an input
+# line; bool: a check box; list: a label and radio buttons); [OK] and [Cancel].
+# The short labels where a long one does not fit; a blank line before each
+# field and before the buttons where there is room (at 40 x 12: three input
+# lines and no blank line; a group that does not fit is split in the table).
+# Nothing changes before OK. At OK a field left as it was stays as it is (byte
+# for byte, also one the line cannot show whole), the others go to
+# fv.fm._cfgSet; then one write when a value changed or still waits for one,
+# and what keeps it from the file is told
+fv.fm._sbox() {
+    local __fvm_sw __fvm_sh __fvm_w __fvm_x __fvm_y __fvm_h __fvm_d __fvm_i __fvm_j __fvm_t __fvm_k __fvm_v __fvm_n __fvm_m
+    local __fvm_title='' __fvm_short='' __fvm_c=0 __fvm_gap __fvm_bot __fvm_save='' __fvm_r=${RESULT-} REPLY
+    # (a field each: its row, key, view, what it showed at first, its rows; FY the texts answered Yes)
+    local -a __fvm_rf=() __fvm_fr=() __fvm_fk=() __fvm_fv=() __fvm_fo=() __fvm_fn=() __fvm_fy=() __fvm_vs=() __fvm_vt=()
+    for __fvm_t in ${__FV_FM_CFGG[@]+"${__FV_FM_CFGG[@]}"}; do
+        fv.fm._cfgRow "$__fvm_t"
+        if [ "${__fvm_rf[0]}" = "$1" ]; then __fvm_title=${__fvm_rf[2]}; fi
+    done
+    [[ -n $__fvm_title ]] || return 0
+    fv.fm._cfgRead again
+    fv.fm._jbox0
+    fv.fm._scr
+    __fvm_w=$(( __fvm_sw > 64 ? 64 : __fvm_sw ))
+    for __fvm_t in "${__FV_FM_CFGT[@]}"; do
+        fv.fm._cfgRow "$__fvm_t"
+        if ! [ "${__fvm_rf[5]-}" = "$1" ]; then continue; fi
+        __fvm_k=${__fvm_rf[6]//'~'/} __fvm_n=1
+        if (( ${#__fvm_k} + 1 > __fvm_w - 4 )) || { [ "${__fvm_rf[1]}" = bool ] && (( ${#__fvm_k} + 5 > __fvm_w - 4 )); }; then __fvm_short=1; fi
+        if [ "${__fvm_rf[1]}" = text ]; then __fvm_n=2
+        elif [ "${__fvm_rf[1]}" = list ]; then
+            # (radio buttons fill columns: the fewest rows whose columns fit)
+            fv.fm._sbItems "${__fvm_rf[3]}"
+            __fvm_m=0
+            for __fvm_k in "${__fvm_vt[@]}"; do __fvm_k=${__fvm_k//'~'/}; if (( ${#__fvm_k} > __fvm_m )); then __fvm_m=${#__fvm_k}; fi; done
+            for (( __fvm_n = 1; __fvm_n < ${#__fvm_vt[@]}; __fvm_n++ )); do
+                if (( (${#__fvm_vt[@]} + __fvm_n - 1) / __fvm_n * (__fvm_m + 6) <= __fvm_w - 4 )); then break; fi
+            done
+            __fvm_n=$(( __fvm_n + 1 ))
+        fi
+        __fvm_fr+=("$__fvm_t")
+        __fvm_fk+=("${__fvm_rf[0]}")
+        __fvm_fn+=("$__fvm_n")
+        __fvm_c=$(( __fvm_c + __fvm_n ))
+    done
+    # (the frame and the buttons are four rows)
+    __fvm_gap=$(( __fvm_c + 4 + ${#__fvm_fr[@]} <= __fvm_sh ))
+    __fvm_c=$(( __fvm_c + __fvm_gap * ${#__fvm_fr[@]} + 4 ))
+    __fvm_bot=$(( __fvm_c + 1 <= __fvm_sh ))
+    __fvm_h=$(( __fvm_c + __fvm_bot ))
+    __fvm_x=$(( (__fvm_sw - __fvm_w) / 2 )) __fvm_y=$(( (__fvm_sh - __fvm_h) / 2 ))
+    if (( __fvm_y < 0 )); then __fvm_y=0; fi
+    fv.views._newReserved "$FV_DESKTOP" fmset TFmSettings "$__fvm_x" "$__fvm_y" "$(( __fvm_x + __fvm_w ))" "$(( __fvm_y + __fvm_h ))" "$__fvm_title" || return 0
+    __fvm_d=$RESULT __fvm_y=1
+    for __fvm_i in "${!__fvm_fr[@]}"; do
+        fv.fm._cfgRow "${__fvm_fr[__fvm_i]}"
+        __fvm_k=${__fvm_rf[6]} __fvm_v=${__fvm_rf[4]} __fvm_n=${__fvm_fn[__fvm_i]}
+        if [[ -n $__fvm_short ]]; then __fvm_k=${__fvm_rf[7]}; fi
+        __fvm_y=$(( __fvm_y + __fvm_gap ))
+        case ${__fvm_rf[1]} in
+            text) fv.views._newReserved "$__fvm_d" "f$__fvm_i" TInputLine 2 "$(( __fvm_y + 1 ))" "$(( __fvm_w - 2 ))" "$(( __fvm_y + 2 ))" 1024 || : ;;
+            bool) fv.views._newReserved "$__fvm_d" "f$__fvm_i" TCheckBoxes 2 "$__fvm_y" "$(( __fvm_w - 2 ))" "$(( __fvm_y + 1 ))" "$__fvm_k" || : ;;
+            list) fv.fm._sbItems "${__fvm_rf[3]}"
+                fv.views._newReserved "$__fvm_d" "f$__fvm_i" TRadioButtons 2 "$(( __fvm_y + 1 ))" "$(( __fvm_w - 2 ))" "$(( __fvm_y + __fvm_n ))" "${__fvm_vt[@]}" || : ;;
+        esac
+        __fvm_t=$RESULT
+        __fvm_fv[__fvm_i]=$__fvm_t
+        if ! [ "${__fvm_rf[1]}" = bool ]; then
+            fv.views._newReserved "$__fvm_d" "l$__fvm_i" TLabel 2 "$__fvm_y" "$(( __fvm_w - 2 ))" "$(( __fvm_y + 1 ))" "$__fvm_k" "$__fvm_t" || :
+            fv.views.insert "$__fvm_d" "$RESULT" || :
+        fi
+        fv.views.insert "$__fvm_d" "$__fvm_t" || :
+        case ${__fvm_rf[1]} in
+            text) fv.dialogs.setText "$__fvm_t" "${!__fvm_v}" || :
+                fv.dialogs.getText "$__fvm_t" || :
+                __fvm_fo[__fvm_i]=$RESULT ;;
+            bool) __fvm_j=0
+                if [ "${!__fvm_v}" = 1 ]; then __fvm_j=1; fi
+                __fvm_fo[__fvm_i]=$__fvm_j
+                printf -v "${__fvm_t}_data[Value]" '%s' "$__fvm_j" ;;
+            list) __fvm_fo[__fvm_i]=${!__fvm_v}
+                for __fvm_j in "${!__fvm_vs[@]}"; do
+                    if [ "${__fvm_vs[__fvm_j]}" = "${!__fvm_v}" ]; then
+                        printf -v "${__fvm_t}_data[Value]" '%s' "$__fvm_j"
+                        printf -v "${__fvm_t}_data[Sel]" '%s' "$__fvm_j"
+                    fi
+                done ;;
+        esac
+        __fvm_y=$(( __fvm_y + __fvm_n ))
+    done
+    __fvm_x=$(( (__fvm_w - 22) / 2 )) __fvm_y=$(( __fvm_y + __fvm_bot ))
+    fv.views._newReserved "$__fvm_d" ok TButton "$__fvm_x" "$__fvm_y" "$(( __fvm_x + 10 ))" "$(( __fvm_y + 2 ))" 'O~K~' cmOK "$FV_BF_DEFAULT" || :
+    fv.views.insert "$__fvm_d" "$RESULT" || :
+    fv.views._newReserved "$__fvm_d" cancel TButton "$(( __fvm_x + 12 ))" "$__fvm_y" "$(( __fvm_x + 22 ))" "$(( __fvm_y + 2 ))" Cancel cmCancel "$FV_BF_NORMAL" || :
+    fv.views.insert "$__fvm_d" "$RESULT" || :
+    fv.views.selectNext "$__fvm_d" 0 || :
+    fv.views.execView "$FV_DESKTOP" "$__fvm_d" || :
+    if [ "${RESULT-}" = cmOK ]; then
+        for __fvm_i in "${!__fvm_fr[@]}"; do
+            fv.fm._cfgRow "${__fvm_fr[__fvm_i]}"
+            __fvm_k=${__fvm_fk[__fvm_i]}
+            if [ "${__fvm_rf[1]}" = text ]; then
+                fv.dialogs.getText "${__fvm_fv[__fvm_i]}" || :
+                __fvm_v=$RESULT
+            else
+                __fvm_v="${__fvm_fv[__fvm_i]}_data[Value]" __fvm_v=${!__fvm_v}
+                if [ "${__fvm_rf[1]}" = bool ]; then __fvm_v=$(( __fvm_v & 1 ))
+                else fv.fm._sbItems "${__fvm_rf[3]}"; __fvm_v=${__fvm_vs[__fvm_v]}; fi
+            fi
+            if ! [ "$__fvm_v" = "${__fvm_fo[__fvm_i]}" ]; then
+                __fvm_save=1
+                fv.fm._cfgSet "$__fvm_k" "$__fvm_v" || fv.fm._msg '%s is too long, it is not kept' "$__fvm_k"
+            elif [[ -n ${__FV_FM_CFGP[$__fvm_k]+x} ]]; then __fvm_save=1; fi
+        done
+    fi
+    if [[ -n ${__FV_VW_LIVE[$__fvm_d]-} ]]; then "$__fvm_d.delete" || :; fi
+    if [[ -n $__fvm_save ]]; then
+        __fvm_c=0
+        fv.fm._cfgSave quiet || __fvm_c=$?
+        if (( __fvm_c == 1 )); then
+            fv.fm._nm "$__FV_FM_CFG" 200
+            fv.fm._msg 'The settings are not saved: %s: %s' "$__FV_FM_CFGW" "$REPLY"
+        elif (( __fvm_c == 2 )); then fv.fm._msg -i 64 'These values hold for this session only: the settings are not written.'; fi
+    fi
+    RESULT=$__fvm_r
+}
+
+# TFmSettings.Valid — TDialog's, then at OK the programs' texts from the top
+# (fv.fm._sbox's fields): not a line left as it was or blank, nor a text answered
+# Yes in this box. An open quote: a message; not found: whether to keep it. Else
+# the box stays, on that line
+fv.fm._sbValid() {
+    fv.dialogs._dlgValid "$@" || return
+    if ! [ "${2-}" = cmOK ]; then RESULT=1; return 0; fi
+    local __fvm_i __fvm_t __fvm_s __fvm_y REPLY
+    local -a __fvm_tw=()
+    for __fvm_i in "${!__fvm_fk[@]}"; do
+        [[ ${__fvm_fk[__fvm_i]} == programs.* ]] || continue
+        fv.dialogs.getText "${__fvm_fv[__fvm_i]}" || :
+        __fvm_t=$RESULT
+        if [ "$__fvm_t" = "${__fvm_fo[__fvm_i]}" ] || [[ $__fvm_t != *[!$' \t\n']* ]]; then continue; fi
+        for __fvm_y in ${__fvm_fy[@]+"${__fvm_fy[@]}"}; do
+            if [ "$__fvm_y" = "$__fvm_t" ]; then continue 2; fi
+        done
+        __fvm_s=0
+        fv.fm._pgm "$__fvm_t" || __fvm_s=$?
+        if (( ! __fvm_s )); then continue; fi
+        fv.fm._nm "$__fvm_t" 100
+        if (( __fvm_s == 2 )); then fv.fm._msg 'A " is not closed in %s' "$REPLY"
+        elif fv.fm._ask "$__fvm_title" "$REPLY was not found. Keep it anyway?"; then __fvm_fy+=("$__fvm_t"); continue
+        fi
+        fv.views.select "${__fvm_fv[__fvm_i]}" || :
+        return 1
+    done
+    RESULT=1
 }
 
 # ---- the face -----------------------------------------------------------------------------
