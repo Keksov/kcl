@@ -168,6 +168,17 @@ if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then
     pg 'bin\nosuch'; a=$REPLY
     pg "${w#?:}"; a+=" $REPLY"
     ok 'a `\` path that is not absolute, with or without a root: not found' '[[ $a == "1 1" ]]'
+    w=$(cygpath -m "$BINSP/fakepager")
+    pg "\"$w\" -x"
+    ok 'X:/... is absolute' '[[ $REPLY == "0[$w][-x]" ]]'
+    # (\\localhost\C$\...: an administrator's share, not on every machine)
+    a=//localhost/${w%%:*}\$${w#?:} b='\'
+    if [[ -f $a && -x $a ]]; then
+        pg "\"${a//\//"$b"}\" -x"
+        ok '\\server\share\... is absolute' '[[ $REPLY == "0[$a][-x]" ]]'
+    else kt_test_start 'SKIP: ENV no \\localhost share to run from'; kt_test_pass skip; fi
+    a=$(KFM_SETTINGS='X:\some dir\set'; fv.fm._cfgPath 1; printf '%s' "$__FV_FM_CFG")
+    ok 'KFM_SETTINGS=X:\...: its folder is told' '[[ $a == "X:/some dir/set" ]]'
 else
     kt_test_start 'SKIP: ENV not a Windows runtime (X:\ paths)'; kt_test_pass skip
 fi
@@ -244,6 +255,44 @@ for how in emptied removed nokey cutsort cuteditor; do
     if [[ $REPLY != "$one" ]]; then bad+=" $how"; fi
 done
 ok 'emptied, removed, without the key, cut short (no active=): the values and unknown lines are written again' '[[ -z $bad ]]'
+bad=''
+for how in header editor; do
+    printf '%s' "$one" > "$S"
+    ses
+    if [[ $how == header ]]; then printf '# kfm set' > "$S"
+    else a=${one%%programs.editor=*}; printf '%s' "${a/v1/v2}programs.editor=e" > "$S"; fi
+    fv.fm._cfgEnd; slurp
+    if [[ $REPLY != "$one" ]]; then bad+=" $how"; fi
+done
+ok '... at the end of the session too, also cut in its first line' '[[ -z $bad ]]'
+# (a file made by hand while kfm is open: neither the first line nor active=)
+bad=''
+for how in save end; do
+    rm -f -- "$S"
+    ses
+    printf '%s\n' '' 'programs.editor=mine -w' 'programs.viewer=less -R' 'u.hand=1' > "$S"
+    if [[ $how == save ]]; then save; else fv.fm._cfgEnd; fi
+    if ! { has 'programs.editor=mine -w' && has 'programs.viewer=less -R' && has u.hand=1 && has active=left; }; then bad+=" $how"; fi
+done
+ok 'a new file written by hand while kfm is open: its programs and lines stay' '[[ -z $bad && $__FV_FM_PGE == "mine -w" ]]'
+cfg 'programs.editor=e1' u.a=1
+ses
+cfg 'programs.editor=e1' u.b=2
+save
+ok 'the unknown lines of another kfm replace those read before' 'has u.b=2 && ! has u.a=1'
+shopt -s nocasematch
+printf '%s\n' left.sort=Size left.list=BRIEF right.sort=ext active=left > "$S"
+ses; save
+r=0; fv.fm._cfgSet PROGRAMS.Editor x || r=$?
+shopt -u nocasematch
+ok 'a caller with nocasematch: values and keys count letter for letter' '[[ $r == 2 ]] && has left.sort=name && has left.list=full && has right.sort=ext'
+cfg 'programs.editor=e1'
+ses
+if chmod 200 "$S" && ! [[ -r $S ]]; then
+    save; a="$REPLY $__FV_FM_CFGW"
+    chmod 600 "$S"
+    ok 'a file that cannot be read is not written over' '[[ $a == "1 it cannot be read" ]] && has programs.editor=e1'
+else chmod 600 "$S"; kt_test_start 'SKIP: ENV every file can be read here'; kt_test_pass skip; fi
 {
     printf '%s\n' 'programs.viewer=v1' 'programs.editor=e1'
     for s in left right; do printf "$s.%s\n" list=brief sort=ext reverse=1 foldersfirst=0 dotfiles=0 folder=/q; done

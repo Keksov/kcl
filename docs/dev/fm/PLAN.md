@@ -948,7 +948,9 @@ and the code that uses it.
   memory.
 * **A cut file**: the file is written in place and in pieces, so another kfm can read a part of it (seen in a probe under stress, once in the
   middle of a program's name), and a full disk can leave one. `active=`, the last line, is the end mark: a re-read of the grouped keys and
-  the unknown lines counts only when the file has a line `active=left` or `active=right`; else it changes none of them in memory. At
+  the unknown lines counts only when the file has a line `active=left` or `active=right`; else it changes none of them in memory. Only a
+  file that starts with kfm's own first line, or holds a part of it and nothing more, can be cut; one that starts otherwise was written by
+  the user and counts without `active=` (the critic of 25a's code: programs typed into a new file from within kfm were lost at its end). At
   the start every valid line counts, and what `_cfgEnd` reads for the panels stays as it is today (030 has a file without `active=`).
 * **Unknown lines** are kept: an older kfm must not drop a newer one's settings (from 25a on; the versions before it do). Kept is a line
   that matches `^[A-Za-z0-9_][A-Za-z0-9_.-]*=`, 16384 bytes at most, byte for byte but for a CR at its end, never through `_cfgEnc`

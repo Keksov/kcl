@@ -364,7 +364,8 @@ __FMFV_keys+=()
 # (the settings table's programs: PGV F3's, PGE F4's; CFGU the file's unknown
 # lines, CFGF[KEY] a line left as it is for root, CFGP[KEY] a value pending,
 # CFGW why the last write failed)
-declare -g __FV_FM_PGV='' __FV_FM_PGE='' __FV_FM_CFGW=''
+# (CFGH the file's first line, by which a file of kfm's that is cut short is told)
+declare -g __FV_FM_PGV='' __FV_FM_PGE='' __FV_FM_CFGW='' __FV_FM_CFGH='# kfm settings (written by kfm): one key=value per line'
 declare -ga __FV_FM_CFGU=()
 declare -gA __FV_FM_CFGF=() __FV_FM_CFGP=()
 
@@ -10879,10 +10880,18 @@ fv.fm._cfgInit() {
     done
 }
 
-# fv.fm._cfgOk TYPE VALUES VALUE — rc 0: a value the setting takes (text: any)
+# fv.fm._cfgOk TYPE VALUES VALUE — rc 0: a value the setting takes (text: any),
+# letter for letter (`[`: a caller's nocasematch does not count)
 fv.fm._cfgOk() {
+    local __fvm_s=$2 __fvm_v
     if [ "$1" = text ]; then return 0; fi
-    [[ $3 != *[\;=]* && ( ";$2;" == *";$3;"* || ";$2" == *";$3="* ) ]]
+    while [[ -n $__fvm_s ]]; do
+        __fvm_v=${__fvm_s%%;*}
+        if [ "$3" = "${__fvm_v%%=*}" ]; then return 0; fi
+        if [ "$__fvm_v" = "$__fvm_s" ]; then break; fi
+        __fvm_s=${__fvm_s#*;}
+    done
+    return 1
 }
 
 # fv.fm._cfgOwn FILE — rc 0: the user's own (a test's seam)
@@ -10902,7 +10911,7 @@ fv.fm._cfgSet() {
     local -a __fvm_rf=()
     for __fvm_r in "${__FV_FM_CFGT[@]}"; do
         fv.fm._cfgRow "$__fvm_r"
-        if [[ -z ${__fvm_rf[5]-} || ${__fvm_rf[0]} != "$1" ]]; then continue; fi
+        if [[ -z ${__fvm_rf[5]-} ]] || ! [ "${__fvm_rf[0]}" = "$1" ]; then continue; fi
         fv.fm._cfgOk "${__fvm_rf[1]}" "${__fvm_rf[3]}" "$2" || return 2
         fv.fm._cfgEnc "$2"
         if (( ${#1} + 1 + ${#REPLY} > 16384 )); then return 2; fi
@@ -10920,10 +10929,12 @@ fv.fm._cfgSet() {
 # with another user's HOME (sudo) that default file is read only, so that it
 # never becomes root's
 fv.fm._cfgPath() {
-    local __fvm_f='' __fvm_h
+    local __fvm_f='' __fvm_h __fvm_b='\'
     __FV_FM_CFG='' __FV_FM_CFGRO='' __FV_FM_CFGE=''
     if [[ -n ${KFM_SETTINGS+x} ]]; then
         __fvm_f=$KFM_SETTINGS
+        # (its folder is told by the last `/`)
+        if [[ ( $OSTYPE == cygwin* || $OSTYPE == msys* ) && ( $__fvm_f == ?:* || $__fvm_f == "$__fvm_b"* ) ]]; then __fvm_f=${__fvm_f//"$__fvm_b"/'/'}; fi
         if [[ -n $__fvm_f && $__fvm_f != /* && $__fvm_f != ?:* ]]; then __fvm_f=$PWD/$__fvm_f; fi
     elif (( $1 )); then return 0
     else
@@ -10943,9 +10954,11 @@ fv.fm._cfgPath() {
 # lines). At the start: every valid line. `end` (the session's end): the
 # panels' settings, folders (KF) and side (KA) the same way; the rest, and all
 # `again` reads: the values of the groups' keys and the unknown lines, only
-# from a file that has its `active=` line, the last one kfm writes (else it is
-# cut: written in place, another kfm's write may be half done). A pending value
-# is never taken; a key that is not there keeps its value
+# from a whole file. One of kfm's (its first line, CFGH, or a part of that
+# alone) without the `active=` line, the last one kfm writes, is cut: written in
+# place, another kfm's write may be half done. A file with another first line is
+# the user's own and counts. A pending value is never taken; a key that is not
+# there keeps its value
 fv.fm._cfgRead() {
     local __fvm_m=${1-}
     if [ "$__fvm_m" != again ]; then __FV_FM_KF=('' '') __FV_FM_KA=''; fi
@@ -10998,7 +11011,10 @@ fv.fm._cfgRead() {
         fv.fm._cfgRow "${__fvm_pr[$__fvm_k]}"
         if fv.fm._cfgOk "${__fvm_rf[1]}" "${__fvm_rf[3]}" "$__fvm_v"; then printf -v "${__fvm_rf[4]}[$__fvm_n]" '%s' "$__fvm_v"; fi
     done
-    if [[ -n $__fvm_m ]] && (( ! __fvm_z )); then return 0; fi
+    if [[ -n $__fvm_m ]] && (( ! __fvm_z )); then
+        __fvm_l=${__fvm_t[0]-}
+        if [ "$__fvm_l" = "$__FV_FM_CFGH" ] || (( ${#__fvm_t[@]} < 2 )) && [[ $__FV_FM_CFGH == "$__fvm_l"* ]]; then return 0; fi
+    fi
     __FV_FM_CFGU=() __FV_FM_CFGF=()
     for __fvm_r in ${__fvm_u[@]+"${__fvm_u[@]}"}; do __FV_FM_CFGU+=("$__fvm_r"); done
     for __fvm_k in "${!__fvm_gr[@]}"; do
@@ -11106,8 +11122,10 @@ fv.fm._cfgSave() {
     __fvm_t+="active=$__fvm_w"$'\n'
     __fvm_w=''
     if [[ -e $__fvm_f && ! -f $__fvm_f ]]; then __fvm_w='it is not a regular file'
+    # (what it holds is not known: a write would drop it)
+    elif [[ -e $__fvm_f && ! -r $__fvm_f ]]; then __fvm_w='it cannot be read'
     elif [[ -n $__fvm_d && ! -d $__fvm_d ]] && ! ( umask 077; exec mkdir -p -- "$__fvm_d" ) >/dev/null 2>&1; then __fvm_w='its folder cannot be made'
-    elif ! { printf '# kfm settings (written by kfm): one key=value per line\n%s' "$__fvm_t" > "$__fvm_f"; } 2>/dev/null; then __fvm_w='it cannot be written'
+    elif ! { printf '%s\n%s' "$__FV_FM_CFGH" "$__fvm_t" > "$__fvm_f"; } 2>/dev/null; then __fvm_w='it cannot be written'
     fi
     __FV_FM_CFGW=$__fvm_w
     if [[ -z $__fvm_w ]]; then

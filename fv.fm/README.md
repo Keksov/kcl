@@ -402,7 +402,8 @@ message.
 `programs.viewer` (F3) and `programs.editor` (F4, Shift+F4) of the
 [settings file](#settings) go before `$PAGER`, `$VISUAL` and `$EDITOR`; empty,
 or blanks only, they leave those as above. kfm has no menu or box for them yet:
-write the lines into the file.
+write the lines into the file, with no blank before the key or around the `=`.
+If kfm has made the file already, keep its last line, `active=`.
 
     programs.viewer=less -R
     programs.editor="/opt/My Editor/bin/edit" --wait
@@ -517,9 +518,10 @@ command typed.
   made when missing. A write that fails is told once a session.
 * Right before each write the programs and the unknown lines are read again,
   so that another kfm's stay. `active=` is the last line kfm writes and marks
-  the end: from a file without it (cut short, or another kfm is just writing
-  it) nothing is taken then. The panels' settings are not read again: two kfm
-  at once, the last change wins.
+  the end: from a file that starts with kfm's first line and does not have it
+  (cut short, or another kfm is just writing it) nothing is taken then. A file
+  you wrote yourself needs neither line. The panels' settings are not read
+  again: two kfm at once, the last change wins.
 * The folders and the active side are written with every such write and when
   the session ends (F10, Alt+X, the end of the keys), if the file does not say
   so already; a failure then is silent. They are not written on each change of
