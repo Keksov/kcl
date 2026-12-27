@@ -3,7 +3,7 @@
   "project": "kcl/fv.fm + bin/kfm - a two-panel file manager (MC / NC style) in bash on the fv.* units",
   "created": "2026-12-15",
   "updated": "2026-12-26",
-  "status": "stage 24 done 2026-12-25; stage L: the driven part done 2026-12-26, the owner's part left; in main since 2026-12-27 (kbool f36f61e, kcl 64ead0c); now stage 25a, then 25b (the settings box, FM-D22); then FM-N24",
+  "status": "stage 24 done 2026-12-25; stage L: the driven part done 2026-12-26, the owner's part left; in main since 2026-12-27 (kbool f36f61e, kcl 64ead0c); stage 25a done 2026-12-27, now 25b (the settings box, FM-D22); then FM-N24",
   "plan": "PLAN.md",
   "origin": "fv PLAN D4: after v1 the file manager gets its own plan (on tdirectory.getEntriesInfo); fv v1 released in kbool 0.2.0 (2026-12-14)",
   "decisions": {
@@ -289,16 +289,16 @@
       "name": "fv.fm x the settings table, the rules of the file, the programs of F3 / F4 from the file (FM-D22, PLAN 8.7)",
       "lines": 200,
       "core": true,
-      "status": "in work since 2026-12-27 (Sonnet worker), on kcl d429362",
+      "status": "done 2026-12-27: kcl 524c98b, 48601eb (after the critic), d981a7a; full CI 52106352544 green on 16 jobs (kbool a05ae7c); not pushed to main",
       "work": "card STAGE25_CARD.md. Also closes gaps of the settings file: an open kfm undoes what another one wrote, unknown keys are dropped at a write, 64 lines at most",
-      "critic": "of the design, 2026-12-26, before the start: fix first, 4 high (a failed write brings old values back; no rule for a missing key or a cut file; kfm's own header would be kept as an unknown line; a C:\\... program does not run on Cygwin), 7 medium, 6 low; all taken into PLAN 8.7 and the card, the stage cut in two. Round 2 on a98ac37: 1 high (a file cut in the middle passes for a whole one), 3 medium (the order of the lines broke 030, root's write, the box's check), 3 low: all taken in, the pending value over a later one as a documented limit; its end-mark rule narrowed to the grouped keys and unknown lines, else a case of 030 fails. Round 3 on d06e786: ready for a worker, 2 low (what the setter and _cfgSave answer; the menu item in the F3 / F4 message was not in 25b's list), both taken into the card. The code gets its own round"
+      "critic": "of the design, 2026-12-26, before the start: fix first, 4 high (a failed write brings old values back; no rule for a missing key or a cut file; kfm's own header would be kept as an unknown line; a C:\\... program does not run on Cygwin), 7 medium, 6 low; all taken into PLAN 8.7 and the card, the stage cut in two. Round 2 on a98ac37: 1 high (a file cut in the middle passes for a whole one), 3 medium (the order of the lines broke 030, root's write, the box's check), 3 low: all taken in, the pending value over a later one as a documented limit; its end-mark rule narrowed to the grouped keys and unknown lines, else a case of 030 fails. Round 3 on d06e786: ready for a worker, 2 low (what the setter and _cfgSave answer; the menu item in the F3 / F4 message was not in 25b's list), both taken into the card. The code's round on 524c98b: fit to stay, no high; 3 medium (programs typed into a new file while kfm is open were lost at its end; nocasematch let wrong-case values in; three rules without a test) and L1, L3, L4 fixed in 48601eb. Left as they are: as root the file changes its owner while kfm is open (the rest of L2), the file swapped between the read and the ownership check (L5)"
     },
     {
       "id": "25b",
       "name": "fv.fm x the Options menu and the box Viewer and editor (FM-D22, PLAN 8.7)",
       "lines": 200,
       "core": false,
-      "status": "planned; after 25a",
+      "status": "in work since 2026-12-27 (Sonnet worker), on kcl d981a7a",
       "work": "card STAGE25_CARD.md"
     },
     {
