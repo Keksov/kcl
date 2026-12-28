@@ -149,6 +149,8 @@ history H1 (`trecentlist`, a new unit) may run beside it, H2 not.
 * **No leftovers**: after N8 no function of the table in §1 is defined in `fv.fm.sh`; a contract test looks for the names.
 * **Speed**: the rows of FM-D20 (Down 7 ms, Tab 32, PgDn 15 / 18 / 27, copy.1k, copy.10k, size sort) and kfm's start, same CI run,
   before and after. More than 5 % and more than the row's noise: the stage is not done.
+  **N2 to N4, measured 2026-12-29** (bench 52397314846, kcl b53d6dd against 92b8d67, 11 rows): `fv` 0.97 to 1.05 but for macOS' noise, kfm's start 0.98 to 1.07
+  (median 1.01), its loading 1.03, opens and sorting 1.0, copies 0.93 to 1.02; Down, Tab, PgDn 1.00 to 1.05 on Windows, not measured elsewhere (ledger FM-N40).
 * **Load**: `tjob` and `ttreecmp` are loaded by kfm at the first job if that is not slower there by more than 50 ms; else at the start.
   A unit that cannot be loaded in the middle of a session must be a message box, not a dead key.
 * **Size of the suites**: kfm's shrinks by the moved parts; it stood at up to 1753 of 2100 s on Git-bash.
