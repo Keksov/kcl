@@ -8,6 +8,12 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### New unit trecentlist (2026-12-28)
+
+* **trecentlist**: `TRecentList`, a list of recent places, commands or queries that keeps itself in a log file.
+  One line is appended per `Add`, so a killed program loses nothing and two programs do not undo each other;
+  a long file is compacted. A file that is not such a list is never written.
+
 ### New unit tlinefile; fv.bookmarks on it (2026-12-28)
 
 * **tlinefile**: `encode` / `decode` put any text into one line of a file and back; `replace FILE TEXT [FUNC]`

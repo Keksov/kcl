@@ -47,6 +47,7 @@ KCL_UNITS=(
     "tpath||readonly|"
     "tformat|||"
     "tlinefile|||"
+    "trecentlist|||"
     "tarray|||"
     "tregex|||"
     "tqueuestack|TQueueStack||"

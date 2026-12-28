@@ -240,10 +240,10 @@ does. A record is a **value** (compared byte for byte, one record per value), a 
 | `Remove VALUE`, `Clear` | gone from memory and from the file | as `Add`; `Remove` of what is not there: 0 |
 | `Load` | reads the file; called by the first `Count`, `Get`, `List`, `Remove`, `Clear` | as `Add` |
 | `Close` | compacts the file when this session has added to it | as `Add` |
-| `Max` | records kept, 50; kfm's commands: 500 | |
-| `reason` | why the file is not used or the last record is not in it: empty, `foreign`, `unreadable`, `readonly`, `notfile`, `notowner`, `toolong`, `write` | |
+| `Max` | records kept, 50; kfm's commands: 500, set before the first call that reads the file, which is cut to it | |
+| `reason` | why the file is not used or the last record is not in it: `none`, `foreign`, `unreadable`, `readonly` (as root also: not root's), `notfile`, `folder`, `write`, `toolong` | |
 
-**Nothing is printed and nobody is asked.** The caller tells the user, once, when `reason` is no longer empty; `toolong` belongs to one
+**Nothing is printed and nobody is asked.** The caller tells the user, once, when `reason` is no longer `none`; `toolong` belongs to one
 record and is not worth a message.
 
 ```bash
@@ -276,13 +276,13 @@ ones, also those that never reached the file.
 long SQL query is not kept between sessions, also when the user has turned that on.
 
 **A file that is not ours** (not empty, another first line) is never written: the list is for the session, `reason` is `foreign`. The same for a file
-that cannot be read or written, and, as root, for one that root does not own (the rule of 25a). The first line is looked at once a session,
-before the first append (F10).
+that cannot be read or written, and, as root, for one that root does not own (the rule of 25a). The first line is looked at before every append:
+another program may put its own file there while the session runs (0.17 ms).
 
 **Compacting** at `Load` and at `Close`, when the file has more than 4 × `Max` records: read again, the newest `Max` written to a new file
 and renamed over the old one, by the function of stage H0. `Remove` and `Clear` do the same at once, so that a deleted line is
-really gone. A symlink stays: the real file behind it is replaced, as bookmarks do. Between the last reading and the rename a record that another
-kfm appends is lost; accepted, and written in the README.
+really gone. A symlink stays: the real file behind it is replaced, as bookmarks do. Has another kfm appended in the meantime, the step begins again,
+five times at most. A record is lost only when it comes in the instant between that last look and the rename; accepted, and written in the README.
 
 The file is made with mode 600, its folder with 700.
 
@@ -384,8 +384,8 @@ As [../PLAN.md §11](../PLAN.md): one concern each, own tests, CI, a critic afte
 | stage | content | lines | core |
 |---|---|---|---|
 | ~~S0~~ | the bug F4: **done**, 8324f69 | | |
-| **H0** | a kcl unit without a screen: the encoder of a line, and "put this text in the place of that file" (behind the links, a new file beside it, mode kept, read back, a last look by the caller's function, `mv`). Both are in fv.bookmarks today, private, and the second is tied to the class's fields; fv.bookmarks goes over to the unit, its tests unchanged | 150 | yes |
-| **H1** | `trecentlist`: the list, the log, compacting, foreign and broken files, two processes | 220 | yes |
+| ~~H0~~ | **done** 2026-12-28 as `tlinefile`, 0a46866, a055b8d. A kcl unit without a screen: the encoder of a line, and "put this text in the place of that file" (behind the links, a new file beside it, mode kept, read back, a last look by the caller's function, `mv`). Both are in fv.bookmarks today, private, and the second is tied to the class's fields; fv.bookmarks goes over to the unit, its tests unchanged | 150 | yes |
+| **H1** | **built** 2026-12-28 ([H1_CARD.md](H1_CARD.md)), its critic is next. `trecentlist`: the list, the log, compacting, foreign and broken files, two processes | 220 | yes |
 | **H2** | fv.fm: recording, the way, done, thinning, the rows; ENTRY and the reasons of `_goPlace`; `left.places`, `fv.fm.recentFile` | 220 | — |
 | **H3** | fv.fm: `TFmRecent`, Alt+Down, Alt+H, Alt+P / N on the new class, the menu (F15), F1, README, `--help`, termcheck and live items | 250 | — |
 | **P1a** | fv.fm: the panel's state of §3.2, `_base` and its closed list of users, the climbs and the comparisons, the re-read rule. No plugin yet: the tests set the variables | 200 | yes |

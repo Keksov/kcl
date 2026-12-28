@@ -74,7 +74,9 @@ tlinefile._do() {
     fi
     local -
     set +aefuCET
-    [[ $1 == _replace || ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    if [[ $1 != _replace ]]; then
+        [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    fi
     "tlinefile.$1" "${@:2}"
 }
 
