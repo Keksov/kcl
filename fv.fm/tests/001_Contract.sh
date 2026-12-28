@@ -214,9 +214,9 @@ $MAIN
 printf done" 2>&1)"
 if [[ $out == done ]]; then kt_test_pass ok; else kt_test_fail "out='$out'"; fi
 
-kt_test_start "the static scan: no forking construct (but the one line of fv.fm._sortz, §5.3, the one of fv.fm._mkd: F7's mkdir, and the job runner's: one in fv.fm._jstart, one in fv.fm._jwdon, one in fv.fm._jfrz, one in fv.fm._jsw (the Windows runtimes, FM-N23), the empty subshell of fv.fm._jreap, fv.fm._jfg's find --version; the one subshell of fv.fm._jtool, the rm probe's tool runner, stage 17, and the one of fv.fm._cfgSave, the settings folder's mkdir, stage 21; the texts of the count's df, sh and awk, from SZL's line to SZ's, and LGS, the sh text for Windows' own programs, are no bash of kfm's; for these names, FM-N31, fv.fm._lgCmd's look for cygpath and the one subshell of fv.fm._lgView, F3's folder), no stty and no trap on a code line of fv.fm.sh (but two in the watchdog process fv.fm._jdog, and the USR1 of a job: set and, without a watchdog, off again in fv.fm._jwdon, off in fv.fm._jwdoff; PIPE for one write in fv.fm._jtell); FV_VIDEO_CTRLC=key set once, in fv.fm._main (FM-D14)"
+kt_test_start "the static scan: no forking construct (but the one line of fv.fm._sortz, §5.3, the one of fv.fm._mkd: F7's mkdir, and the job runner's: one in fv.fm._jstart, one in fv.fm._jwdon, one in fv.fm._jfrz, the empty subshell of fv.fm._jreap, fv.fm._jfg's find --version; the one subshell of fv.fm._jtool, the rm probe's tool runner, stage 17, and the one of fv.fm._cfgSave, the settings folder's mkdir, stage 21; the texts of the count's df, sh and awk, from SZL's line to SZ's, and LGS, the sh text for Windows' own programs, are no bash of kfm's; for these names, FM-N31, fv.fm._lgCmd's look for cygpath and the one subshell of fv.fm._lgView, F3's folder), no stty and no trap on a code line of fv.fm.sh (but two in the watchdog process fv.fm._jdog, and the USR1 of a job: set and, without a watchdog, off again in fv.fm._jwdon, off in fv.fm._jwdoff; PIPE for one write in fv.fm._jtell); FV_VIDEO_CTRLC=key set once, in fv.fm._main (FM-D14)"
 bad='' n=0 fn='' cc='' nz=0 nm=0 tx=0 nt=0 lx=0 nl=0
-declare -A jt=([fv.fm._jdog]=0 [fv.fm._jwdon]=0 [fv.fm._jwdoff]=0 [fv.fm._jtell]=0) jf=([fv.fm._jstart]=0 [fv.fm._jwdon]=0 [fv.fm._jfrz]=0 [fv.fm._jsw]=0 [fv.fm._jtool]=0 [fv.fm._jreap]=0 [fv.fm._cfgSave]=0 [fv.fm._jfg]=0 [fv.fm._lgCmd]=0 [fv.fm._lgView]=0)
+declare -A jt=([fv.fm._jdog]=0 [fv.fm._jwdon]=0 [fv.fm._jwdoff]=0 [fv.fm._jtell]=0) jf=([fv.fm._jstart]=0 [fv.fm._jwdon]=0 [fv.fm._jfrz]=0 [fv.fm._jtool]=0 [fv.fm._jreap]=0 [fv.fm._cfgSave]=0 [fv.fm._jfg]=0 [fv.fm._lgCmd]=0 [fv.fm._lgView]=0)
 while IFS= read -r l || [[ -n $l ]]; do
     n=$(( n + 1 ))
     if [[ $l == "__FV_FM_LGS='" ]]; then lx=1; elif (( lx )) && [[ $l == "'" ]]; then lx=0; continue; fi
@@ -233,8 +233,8 @@ while IFS= read -r l || [[ -n $l ]]; do
     if [[ $l == *FV_VIDEO_CTRLC* ]]; then cc+="$fn:${l#"${l%%[![:space:]]*}"}|"; fi
 done < "$UNIT"
 want="fv.fm._main:[[ \${FV_VIDEO_CTRLC[@]@a} == *r* ]] || local FV_VIDEO_CTRLC=key|"
-jw="${jf[fv.fm._cfgSave]} ${jf[fv.fm._jstart]} ${jf[fv.fm._jwdon]} ${jf[fv.fm._jfrz]} ${jf[fv.fm._jsw]} ${jf[fv.fm._jtool]} ${jf[fv.fm._jreap]} ${jf[fv.fm._jfg]} ${jf[fv.fm._lgCmd]} ${jf[fv.fm._lgView]} trap ${jt[fv.fm._jdog]} ${jt[fv.fm._jwdon]} ${jt[fv.fm._jwdoff]} ${jt[fv.fm._jtell]}"
-if [[ -z $bad && $cc == "$want" && $nz == 1 && $nm == 1 && $jw == '1 1 1 1 1 1 1 1 1 1 trap 2 2 1 2' ]] && (( n > 200 && nt > 5 && nt < 12 && lx == 0 && nl > 100 && nl < 300 )); then kt_test_pass "$n lines clean"; else kt_test_fail "${bad:-only $n lines} ctrlc [$cc] sortz forks $nz mkdir forks $nm job [$jw] LGS $nl lines, open $lx"; fi
+jw="${jf[fv.fm._cfgSave]} ${jf[fv.fm._jstart]} ${jf[fv.fm._jwdon]} ${jf[fv.fm._jfrz]} ${jf[fv.fm._jtool]} ${jf[fv.fm._jreap]} ${jf[fv.fm._jfg]} ${jf[fv.fm._lgCmd]} ${jf[fv.fm._lgView]} trap ${jt[fv.fm._jdog]} ${jt[fv.fm._jwdon]} ${jt[fv.fm._jwdoff]} ${jt[fv.fm._jtell]}"
+if [[ -z $bad && $cc == "$want" && $nz == 1 && $nm == 1 && $jw == '1 1 1 1 1 1 1 1 1 trap 2 2 1 2' ]] && (( n > 200 && nt > 5 && nt < 12 && lx == 0 && nl > 100 && nl < 300 )); then kt_test_pass "$n lines clean"; else kt_test_fail "${bad:-only $n lines} ctrlc [$cc] sortz forks $nz mkdir forks $nm job [$jw] LGS $nl lines, open $lx"; fi
 
 # (bash 5.3 of Git-bash and MSYS2 drops a CR from the words of a compound assignment
 # that is an argument of local / declare: a file's name would become another's)
@@ -268,6 +268,11 @@ bad=''
 for f in fv.fm.jobFolds fv.fm._mvCase fv.fm._cfEnt; do if declare -F "$f" >/dev/null; then bad+=" $f"; fi; done
 kt_test_start "names and their case are tdirectory's: none of kfm's own functions for them is left"
 if [[ -z $bad ]]; then kt_test_pass ok; else kt_test_fail "defined:$bad"; fi
+
+bad=''
+for f in fv.fm._jsw fv.fm._jsm fv.fm._jswr fv.fm._jst fv.video._fdclose fv.video._alive fv.video._runs fv.video._ppid fv.video._mine; do if declare -F "$f" >/dev/null; then bad+=" $f"; fi; done
+kt_test_start "processes by pid are kkore's kproc: none of kfm's own functions for them, nor fv.video's, is left"
+if [[ -z $bad ]] && declare -F kproc.alive >/dev/null; then kt_test_pass ok; else kt_test_fail "defined:$bad"; fi
 
 kt_test_start "the start's initVideo sees FV_VIDEO_CTRLC=key; the caller's FV_VIDEO_CTRLC is its own after (also a readonly one: left alone)"
 out="$(bash -c "

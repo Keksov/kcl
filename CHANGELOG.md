@@ -8,6 +8,14 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### TPipe.stop on Windows; fv.video, kfm and tpipe on kproc (2026-12-29)
+
+* **tpipe**: on Git-bash, MSYS2 and Cygwin `TPipe.stop` could last as long as the producer: a signal sent to a process
+  in the middle of an `exec` is lost there (1 to 4 stops of 50 when the producer execs just then). `TERM` is now sent
+  again for up to 1 s, so a producer's own `TERM` handler can run several times. Still no `KILL`.
+* **fv.video**: when the terminal reader does not start, ending it can no longer hang on a lost signal.
+* **fv.video, kfm, tpipe** use kkore's new unit `kproc` in place of their own copies.
+
 ### fv.keyboard: a key is no longer cut in two on a loaded Windows machine, in VS Code (2026-12-29)
 
 * **fv.keyboard**: when the terminal speaks the kitty keyboard protocol, the byte after an ESC and those that follow

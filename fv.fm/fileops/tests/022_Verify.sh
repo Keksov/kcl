@@ -168,7 +168,7 @@ export PATH="$BIN:$PATH"
 # ---- helpers ----------------------------------------------------------------------
 ok() { kt_test_start "$1"; if eval "$2"; then kt_test_pass ok; else kt_test_fail "$2 [${3-}]"; fi; }
 t_pid() { REPLY=''; if [[ -s $1 ]]; then { IFS= read -r -d '' REPLY || :; } < "$1"; fi; }
-t_alive() { [[ -n $1 ]] && fv.video._alive "$1"; }
+t_alive() { kproc.alive "$1"; }
 # t_gone FILE — wait up to 5 s (wall clock) for the pid in FILE to end
 t_gone() {
     local e=$(( ${EPOCHREALTIME//[!0123456789]/} + 5000000 ))

@@ -292,7 +292,7 @@ check "a bad __FV_VI_POLL: one debug line, 0.5 s" "n gone" "$REPLY"
 
 child '
 M=$BASHPID
-kill() { if [[ $1 == -0 && $BASHPID == "$M" ]]; then return 1; fi; builtin kill "$@"; }
+kill() { if [[ $1 == -0 && $BASHPID == "$M" && ! -e lied ]]; then : > lied; return 1; fi; builtin kill "$@"; }
 FV_KEY_FD=$a __FV_VI_FD=$a
 VERBOSE_KKLASS=debug FV_TTY_READER=1 fv.video._rstart; r="$? "
 rp=$!; pids "$rp"
@@ -302,11 +302,11 @@ unset -f kill
 gone "$rp" 20 && r+="gone"
 echo "$r"'
 [[ $CHILD_ERR == "Error: fv.video.initVideo: the terminal reader did not start; reading the terminal directly" ]] || REPLY+=" stderr:[$CHILD_ERR]"
-check "a reader that does not start (kill -0 fails in the owner only; the reader itself would live on): rc 0, no watchdog, the terminal read directly, one debug line, the started process killed (SIGKILL, no TERM needed) and gone within 1 s" "0 [] direct gone" "$REPLY"
+check "a reader that does not start (the first kill -0 fails in the owner only; the reader itself would live on): rc 0, no watchdog, the terminal read directly, one debug line, the started process killed (SIGKILL, no TERM needed) and gone within 1 s" "0 [] direct gone" "$REPLY"
 
 child '
 M=$BASHPID
-kill() { if [[ $1 == -0 && $BASHPID == "$M" && -n $__FV_VI_RPID && $2 != "$__FV_VI_RPID" ]]; then printf "%s" "$__FV_VI_RPID" > rp; return 1; fi; builtin kill "$@"; }
+kill() { if [[ $1 == -0 && $BASHPID == "$M" && -n $__FV_VI_RPID && $2 != "$__FV_VI_RPID" && ! -e rp ]]; then printf "%s" "$__FV_VI_RPID" > rp; return 1; fi; builtin kill "$@"; }
 FV_KEY_FD=$a __FV_VI_FD=$a
 VERBOSE_KKLASS=debug FV_TTY_READER=1 fv.video._rstart; r="$? "
 wp=$!; pids "$wp"
@@ -317,7 +317,46 @@ unset -f kill
 gone "$wp" 30 && gone "$rp" 30 && r+="gone"
 echo "$r"'
 [[ $CHILD_ERR == "Error: fv.video.initVideo: the terminal reader's watchdog did not start; reading the terminal directly" ]] || REPLY+=" stderr:[$CHILD_ERR]"
-check "a watchdog that does not start (kill -0 fails for it): the reader is stopped too (never a reader without a watchdog), the terminal read directly, one debug line, both gone" "0 [] direct gone" "$REPLY"
+check "a watchdog that does not start (the first kill -0 fails for it): the reader is stopped too (never a reader without a watchdog), the terminal read directly, one debug line, both gone" "0 [] direct gone" "$REPLY"
+
+# a signal that the runtime loses (the Windows ones do, into an exec): the
+# owner's first KILL to V goes nowhere; `kills` counts them. A child of the
+# owner holds the watchdog's pipe: its end does not come
+LOSE='M=$BASHPID; : > kills
+kill() { if [[ $1 == -KILL && $BASHPID == "$M" && $2 == "$V" ]]; then echo x >> kills; if [[ ! -e lost ]]; then : > lost; return 0; fi; fi; builtin kill "$@"; }
+FV_KEY_FD=$a __FV_VI_FD=$a
+FV_TTY_READER=1 fv.video._rstart
+rp=$__FV_VI_RPID wp=$__FV_VI_WPID; pids "$rp" "$wp"
+sleep 8 >/dev/null 2>&1 & h=$!; pids "$h"
+'
+for w in rp wp; do
+    child "$LOSE"'
+V=$'"$w"'; t0=$EPOCHREALTIME; fv.video._rabort; r="$? "; t1=$EPOCHREALTIME
+(( (${t1//[.,]/} - ${t0//[.,]/}) / 1000 < 3000 )) && r+="fast "
+gone "$rp" 20 && gone "$wp" 20 && r+="gone "
+[[ -z $__FV_VI_RPID$__FV_VI_RFD$__FV_VI_WPID$__FV_VI_WFD ]] && r+="clear "
+builtin kill -KILL "$h"; wait "$h" 2>/dev/null
+mapfile -t k < kills; echo "$r${#k[@]}"'
+    check "_rabort, the first KILL to the $w lost: a second one, both gone at once, no wait for one that lives" "0 fast gone clear 2" "$REPLY"
+done
+child "$LOSE"'
+V=$rp; : > lost; kproc.isChild() { return 1; }; fv.video._ckill "$rp"; r="$? "; mapfile -t k < kills; r+="${#k[@]} "
+kproc.isChild() { return 3; }; kill() { if [[ $1 == -KILL ]]; then echo x >> kills; return 0; fi; builtin kill "$@"; }
+t0=$EPOCHREALTIME; fv.video._ckill "$rp"; r+="$? "; t1=$EPOCHREALTIME
+(( (${t1//[.,]/} - ${t0//[.,]/}) / 1000 < 4000 )) && r+="bounded "
+mapfile -t k < kills; (( ${#k[@]} > 2 && ${#k[@]} <= 21 )) && r+="repeated "
+unset -f kill; kill -0 "$rp" && r+="alive"
+kill -KILL "$rp" "$wp" "$h"; wait "$rp" "$wp" "$h" 2>/dev/null'"
+echo \"\$r\""
+check "_ckill: no signal to a pid that is no child of ours; every KILL lost: given up after 1 s, rc 1, no wait (parent not known: a child)" "0 0 1 bounded repeated alive" "$REPLY"
+child "__FV_VI_POLL=9
+$LOSE"'
+builtin kill -KILL "$h"; wait "$h" 2>/dev/null       # (nobody else holds the pipe)
+V=$wp; t0=$EPOCHREALTIME; fv.video._rstop; r="$? "; t1=$EPOCHREALTIME
+(( (${t1//[.,]/} - ${t0//[.,]/}) / 1000 < 3000 )) && r+="fast "
+gone "$rp" 20 && gone "$wp" 20 && r+="gone "
+mapfile -t k < kills; echo "$r${#k[@]}"'
+check "_rstop, the one KILL to the watchdog lost, its interval 9 s: it ends at the end of its pipe, closed before the KILL" "0 fast gone 1" "$REPLY"
 
 child '
 cat > inner.sh <<"IN"
@@ -400,6 +439,17 @@ kill "$v" "$w" 2>/dev/null
 echo "$r"'
 if [[ $REPLY == n/a ]]; then kt_test_start "_rstop never signals a pid that is not its child (/proc/PID/ppid)"; kt_test_pass "SKIP: no /proc/PID/ppid"; SURV=''
 else check "_rstop never signals a reader or watchdog pid whose /proc/PID/ppid is not this shell (a reused pid): no signal, both pipes still closed" "0 alive closed" "$REPLY"; fi
+
+child '
+FV_KEY_FD=$a __FV_VI_FD=$a
+FV_TTY_READER=1 fv.video._rstart
+rp=$__FV_VI_RPID wp=$__FV_VI_WPID; pids "$rp" "$wp"
+kproc.parent() { RESULT=""; return 1; }
+fv.video._rstop; r="$? "
+gone "$rp" 20 && r+="reader-gone "
+gone "$wp" 20 && r+="wd-gone"
+echo "$r"'
+check "the parent of a pid not known (no /proc: macOS, FreeBSD; kproc.isChild 3): _rstop stops both all the same" "0 reader-gone wd-gone" "$REPLY"
 
 child '
 FV_KEY_FD=$a __FV_VI_FD=$a
@@ -502,19 +552,19 @@ sh -c "sh -c \"exit 0\" & echo \$! > z; exec sleep 30" & h=$!; pids "$h"
 z=""
 for (( i = 0; i < 100; i++ )); do
     [[ -s z ]] && z=$(<z)
-    [[ -n $z ]] && ! fv.video._alive "$z" && break
+    [[ -n $z ]] && ! kproc.alive "$z" && break
     sleep 0.1
 done
 r=""
 if [[ -z $z ]]; then r="no pid"
 elif [[ ! -r /proc/$BASHPID/stat ]]; then r="dead alive dead alive none"
 else
-    for f in _alive _runs; do "fv.video.$f" "$z" && r+="alive " || r+="dead "; "fv.video.$f" "$h" && r+="alive "; done
-    fv.video._runs "" || r+=none
+    for f in 1 2; do kproc.alive "$z" && r+="alive " || r+="dead "; kproc.alive "$h" && r+="alive "; done
+    kproc.alive "" || r+=none
 fi
 kill -KILL "$h"; wait "$h" 2>/dev/null
 echo "$r"'
-check "_alive and _runs: an exited process nobody has reaped is not alive, a running one is; no pid: not" "dead alive dead alive none" "$REPLY"
+check "kproc.alive, two looks: an exited process nobody has reaped is not alive, a running one is; no pid: not" "dead alive dead alive none" "$REPLY"
 
 # (the Cygwin family's stat says Z in the middle of an exec: a tool that kfm's
 # watchdog took for dead ran on after kfm)
@@ -523,13 +573,13 @@ printf "%s\n" "if [[ -e x.stop ]]; then exit 0; fi" "exec \"\$BASH\" ./x.sh" > x
 "$BASH" ./x.sh & h=$!; pids "$h"
 n=0 bad=0 e=$(( ${EPOCHREALTIME//[!0123456789]/} + 3000000 ))
 while (( n < 6 || (n < 300 && ${EPOCHREALTIME//[!0123456789]/} < e) )); do
-    fv.video._alive "$h" || bad=$(( bad + 1 ))
+    kproc.alive "$h" || bad=$(( bad + 1 ))
     n=$(( n + 1 ))
 done
 : > x.stop
 wait "$h"
 echo "rc $? bad $bad"'
-check "_alive: a process that execs again and again is alive at every look" "rc 0 bad 0" "$REPLY"
+check "kproc.alive: a process that execs again and again is alive at every look" "rc 0 bad 0" "$REPLY"
 
 fi
 

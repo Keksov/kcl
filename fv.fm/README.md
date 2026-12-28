@@ -1167,7 +1167,7 @@ random numbers, one per job), which everything it starts inherits. Where
 every process with that exact entry to the tree: an orphan whose parent
 died before it was seen (now a child of 1), or a child that showed up late.
 The sweep runs once the parent rounds are quiet, and again 3 times, 0.1 s
-apart, after the whole tree is gone. It reads `/proc` without forking (on
+apart, after the whole tree is gone. It (kkore's `kproc.findEnv`) reads `/proc` without forking (on
 Cygwin and MSYS2 programs from outside the runtime's own `/usr/bin` are read in a
 child: there the `environ` of a native Windows program
 with more than 1.5 MB of memory at its environment, a php after some `putenv`

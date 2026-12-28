@@ -197,8 +197,8 @@ F=(ft "nonce:$NONCE")
 
 # ---- helpers ---------------------------------------------------------------------
 ok() { kt_test_start "$1"; if eval "$2"; then kt_test_pass ok; else kt_test_fail "$2 [${3-}]"; fi; }
-# t_alive PID — rc 0 while PID runs (fv.video's check: a zombie is gone)
-t_alive() { [[ -n $1 ]] && fv.video._alive "$1"; }
+# t_alive PID — rc 0 while PID runs (kproc's check: a zombie is gone, '' none)
+t_alive() { kproc.alive "$1"; }
 # t_pid FILE — REPLY = the pid in FILE ('' none)
 t_pid() { REPLY=''; if [[ -s $1 ]]; then { IFS= read -r -d '' REPLY || :; } < "$1"; fi; }
 # t_gone FILE... — wait up to 15 s (wall clock: the forks of a slow runner do
@@ -1255,9 +1255,9 @@ else
     env "__KFM_JOB=${__FV_FM_JR[mark]}" sleep 30 </dev/null >/dev/null 2>&1 & sp=$!
     sleep 0.5
     a=$(
-        fv.fm._jswr() { printf ' %s' "${@:2}" > "$R/jswr"; printf 'end\n'; }
+        kproc._envChild() { printf ' %s' "$@" > "$R/jswr"; printf 'end\n'; }
         declare -A __fvm_s=() __fvm_x=(); declare -a __fvm_t=()
-        fv.fm._jsw; printf '%s|%s' "$?" "${__fvm_t[*]}"
+        fv.fm._jsweep; printf '%s|%s' "$?" "${__fvm_t[*]}"
     )
     v="$(<"$R/jswr") "
     kill -KILL "$sp" 2>/dev/null; wait "$sp" 2>/dev/null
@@ -1292,13 +1292,13 @@ if [[ -n $RP ]]; then
     { printf '#!%s\n' "$BASH"; printf 'printf x >> %q; exec %q "$@"\n' "$R/ps.n" "$RP"; } > "$TMP/cpsbin/ps" && chmod +x "$TMP/cpsbin/ps"
     : > "$R/ps.n"
     sleep 30 & sp=$!
-    __fvm_t=("$sp"); declare -A __fvm_s=(["$sp"]=1)
+    __fvm_t=("$sp"); declare -A __fvm_s=(["$sp"]=1) __fvm_x=()
     __FV_FM_JPS=1
     PATH="$TMP/cpsbin:$PATH" fv.fm._jfrz "$(( ${EPOCHREALTIME//[!0123456789]/} + 10000000 ))"
     __FV_FM_JPS=''
     kill "$sp" 2>/dev/null; wait "$sp" 2>/dev/null
     t_pid "$R/ps.n"; pn=$REPLY
-    unset __fvm_t __fvm_s
+    unset __fvm_t __fvm_s __fvm_x
     ok "the tree frozen once no new process shows in two rounds in a row (a tree of one: two reads)" '[[ $pn == xx ]]' "[$pn]"
 else
     kt_test_start "the tree frozen after two quiet rounds"; kt_test_pass "SKIP: ENV no ps here"
@@ -1429,7 +1429,7 @@ t_pid "$R/g.pid"; gp=$REPLY
 if (( PROC )) && [[ -n $gp ]]; then
     fv.fm._jkill "$gp" "$BASHPID"
     a=$(t_alive "$gp" && echo alive)
-    fv.fm._jst "$gp"; st0=$REPLY
+    kproc.startTime "$gp"; st0=$RESULT
     fv.fm._jkill "$gp" "$BASHPID" 1
     b=$(t_alive "$gp" && echo alive)
     fv.fm._jkill "$gp" "$BASHPID" "$st0"
@@ -1448,9 +1448,9 @@ t_clean
 ( "$BIN/ft" "nonce:$NONCE" "pid:$R/o.pid" "sleep:$LONG" </dev/null >/dev/null 2>&1 & )
 for (( i = 0; i < 200; i++ )); do [[ -s $R/o.pid ]] && break; sleep 0.05; done
 t_pid "$R/o.pid"; op=$REPLY
-fv.fm._jst "$op"; ost=$REPLY
+kproc.startTime "$op"; ost=$RESULT
 if (( PROC )) && [[ -n $op && -n $ost ]]; then
-    fv.video._ppid "$op"; opp=$__fvv_pp
+    kproc.parent "$op"; opp=$RESULT
     fv.fm._jkill "$op" "$BASHPID" 1
     a=$(t_alive "$op" && echo alive)
     fv.fm._jkill "$op" "$BASHPID"
@@ -1629,8 +1629,8 @@ ok "a tool that closes its output and runs on 3 s: the polls go on meanwhile (no
     '[[ ${TR[0]-} == 0 && ${TR[2]-} == "0 0" && ${TR[6]:-0} -gt $pm && ! -e $R/bound ]] && chained' "res [${TR[*]-}] polls ${TR[6]-}"
 if (( ! PROC )); then
     # (no /proc/PID/stat, macOS and FreeBSD: a tool that has ended answers `kill -0` until bash has reaped it; here it does until fv.fm._jreap's subshell)
-    eval "t_al0_$(declare -f fv.video._alive)"; eval "t_rp0_$(declare -f fv.fm._jreap)"
-    fv.video._alive() { if [[ -n ${__FV_FM_JR[pid]-} && $1 == "${__FV_FM_JR[pid]}" && -z ${__FV_FM_JR[fd]-} && ! -e $R/reaped ]]; then return 0; fi; t_al0_fv.video._alive "$@"; }
+    eval "t_al0_$(declare -f kproc.alive)"; eval "t_rp0_$(declare -f fv.fm._jreap)"
+    kproc.alive() { if [[ -n ${__FV_FM_JR[pid]-} && $1 == "${__FV_FM_JR[pid]}" && -z ${__FV_FM_JR[fd]-} && ! -e $R/reaped ]]; then return 0; fi; t_al0_kproc.alive "$@"; }
     fv.fm._jreap() { local a=${__FV_FM_JR[rp]-}; t_rp0_fv.fm._jreap; if [[ -n $a && ${__FV_FM_JR[rp]} != "$a" ]]; then : > "$R/reaped"; fi; }
     t_clean
     TJOB='fv.fm.jobAdd -- "${F[@]}" p:"${q}c1${q} -> ${q}S/c1${q}\\n"
@@ -1638,8 +1638,8 @@ fv.fm.jobAdd -- "${F[@]}" p:"${q}c2${q} -> ${q}S/c2${q}\\n"'
     TI=0
     tui 'run tidle'
     ok "a tool that ended but was not reaped (the box): the polls have bash look for it, both batches end" '[[ ${TR[0]-} == 0 && ${TR[2]-} == "0 0" && -e $R/reaped && ! -e $R/bound ]]' "res [${TR[*]-}] reaped $([[ -e $R/reaped ]] && echo yes)"
-    unset -f fv.video._alive fv.fm._jreap
-    eval "$(declare -f t_al0_fv.video._alive | sed '1s/t_al0_//')"; eval "$(declare -f t_rp0_fv.fm._jreap | sed '1s/t_rp0_//')"
+    unset -f kproc.alive fv.fm._jreap
+    eval "$(declare -f t_al0_kproc.alive | sed '1s/t_al0_//')"; eval "$(declare -f t_rp0_fv.fm._jreap | sed '1s/t_rp0_//')"
 fi
 t_clean
 TJOB='fv.fm.jobAdd -- "${F[@]}" "pid:$R/t.pid" "gc:$R/g.pid" p:"${q}a${q} -> ${q}b${q}\\n" "sleep:$LONG"

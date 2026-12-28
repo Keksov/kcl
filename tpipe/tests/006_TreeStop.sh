@@ -35,6 +35,8 @@
 #      backend where `ps -A -o pid= -o ppid=` works (N/A elsewhere, e.g.
 #      cygwin's ps has no -o), and `none`, which falls back to TERMing the
 #      producer alone (the pre-DL13 behaviour)
+#   H  cygwin: the producer's TERM lost in an exec: sent again, only to a child
+#      of ours, for 1 s, never a KILL (tpipe._ptReterm)
 #
 # Every case runs in a CHILD bash under `timeout`, so a stop path that hangs
 # fails the case instead of the suite.
@@ -539,6 +541,75 @@ else
     kill -KILL "$op" "$NP" 2>/dev/null
     wait "$op" "$NP" 2>/dev/null
 fi
+
+# ===========================================================================
+kt_test_section "H. the producer's TERM lost (cygwin)"
+# ===========================================================================
+
+# reterm_child MODE -> CH_RC, CH_OUT. A `kill` of the child's notes every
+# signal to the producer ("NAME us", us since the first) and, where the mode
+# says so, sends the first TERM nowhere, as the runtime does into an exec.
+#   lost    the first TERM lost; the producer would live 8 s
+#   notours the same, and the pid is no longer a child of ours; it lives 2 s
+#   ignore  no signal lost; the producer ignores TERM and lives 3 s
+RETERM="$TMP/reterm_child.sh"
+cat > "$RETERM" <<'CHILD_EOF'
+#!/usr/bin/env bash
+source "$1/tpipe.sh"
+cd "$2" || exit 9
+MODE=$3 LOST=0 SIGS=() T1=''
+kill() {
+    if [[ $1 == -0 || $1 == -s || $2 != "$(<prod)" ]]; then builtin kill "$@"; return; fi
+    local t="${EPOCHREALTIME/[.,]/}"
+    T1="${T1:-$t}"
+    SIGS+=( "$1 $(( t - T1 ))" )
+    if [[ $MODE != ignore && $LOST == 0 ]]; then LOST=1; shift 2; (( ! $# )) || builtin kill -TERM "$@"; return 0; fi
+    builtin kill "$@"
+}
+p_sleep()  { echo "$BASHPID" > prod; printf 'a\n'; exec sleep "$S"; }
+p_ignore() { trap '' TERM; echo "$BASHPID" > prod; printf 'a\n'; exec sleep "$S"; }
+P=p_sleep
+case $MODE in
+    lost)    S=8 ;;
+    notours) S=2; kproc.isChild() { return 1; } ;;
+    ignore)  S=3 P=p_ignore ;;
+esac
+t0="${EPOCHREALTIME/[.,]/}"
+rc=0; TPipe.first -- "$P" || rc=$?
+ms=$(( (${EPOCHREALTIME/[.,]/} - t0) / 1000 ))
+TPipe.lastRc
+other=0 last=0
+for s in "${SIGS[@]}"; do if [[ $s != "-TERM "* ]]; then other=1; fi; last=$(( ${s#* } / 1000 )); done
+echo "rc=$rc lastrc=$RESULT ms=$ms terms=${#SIGS[@]} other=$other last=$last"
+CHILD_EOF
+reterm_child() {
+    mkdir -p "$TMP/reterm.$1"
+    CH_OUT="$("$KT_TIMEOUT" -k 10 60 "$BASH" "$RETERM" "$TP_DIR" "$TMP/reterm.$1" "$1" </dev/null 2>"$TMP/err.reterm")"
+    CH_RC=$?
+    CH_OUT+=" err=[$(<"$TMP/err.reterm")]"
+    CH_MS="${CH_OUT#*ms=}"; CH_MS="${CH_MS%% *}"
+    CH_TERMS="${CH_OUT#*terms=}"; CH_TERMS="${CH_TERMS%% *}"
+    CH_LAST="${CH_OUT#*last=}"; CH_LAST="${CH_LAST%% *}"
+    return 0
+}
+
+for mode in lost notours ignore; do
+    case $mode in
+        lost)    kt_test_start "the producer's TERM lost: the second one ends it, the stop does not last as long as the producer" ;;
+        notours) kt_test_start "the TERM lost and the pid no child of ours any more: no second TERM" ;;
+        ignore)  kt_test_start "a producer that ignores TERM: TERMs for 1 s, no KILL, the stop waits for it (its own rc)" ;;
+    esac
+    if [[ "$OSTYPE" != cygwin* && "$OSTYPE" != msys* ]]; then kt_test_pass "N/A: no signal is lost here"; continue; fi
+    if ! kt_need_timeout; then kt_test_pass "SKIP: $KT_TIMEOUT_WHY"; continue; fi
+    reterm_child "$mode"
+    ok=0
+    case $mode in
+        lost)    if [[ "$CH_OUT" == "rc=0 lastrc=143 "*" other=0 "*"err=[]" ]] && (( CH_MS < 5000 && CH_TERMS >= 2 )); then ok=1; fi ;;
+        notours) if [[ "$CH_OUT" == "rc=0 lastrc=0 "*" terms=1 other=0 "*"err=[]" ]] && (( CH_MS >= 1500 )); then ok=1; fi ;;
+        ignore)  if [[ "$CH_OUT" == "rc=0 lastrc=0 "*" other=0 "*"err=[]" ]] && (( CH_MS >= 2500 && CH_TERMS >= 2 && CH_TERMS <= 11 && CH_LAST < 2000 )); then ok=1; fi ;;
+    esac
+    if (( CH_RC == 0 && ok )); then kt_test_pass "$CH_OUT"; else kt_test_fail "timeout rc=$CH_RC $CH_OUT"; fi
+done
 
 # With no process table the stop path is exactly the pre-DL13 one: the
 # producer is TERMed (lastRc 143, the call returns), its descendants are not.

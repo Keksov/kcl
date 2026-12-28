@@ -7,7 +7,8 @@
 # the caller from `if` / `||`; nothing is printed to stdout, also inside
 # $( ); using it (the screen buffer and the reader too) leaves only FV_SCREEN_W/H,
 # FV_VIDEO_*, FV_TTY_FD, __FV_VI_*, __FV_VS_*, RESULT, REPLY and fv.video.* behind
-# (plus what the unit it loads leaves: __FV_UC_* and fv.unicode.*).
+# (plus what the units it loads leave: __FV_UC_* and fv.unicode.*, kkore's
+# kproc.*); the functions that went to kproc are not defined here any more.
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fvv_testlib.sh"
 fvv_init "$(basename "$0" .sh)" "$@"
@@ -120,7 +121,7 @@ x=\$(FV_TTY='$TMP/missing-tty' fv.video.initVideo; fv.video.initVideo bad; fv.vi
 printf '[%s]' \"\$x\"" 2>&1)"
 if [[ $out == '[]' ]]; then kt_test_pass "ok"; else kt_test_fail "out='$out'"; fi
 
-kt_test_start "loading and using the unit leaves only FV_SCREEN_W/H, FV_VIDEO_ON/RESIZED/ASCII/COLORS/OUT_FD, FV_TTY_FD, __FV_VI_*, __FV_VS_*, RESULT, REPLY (getRow) and fv.video.* behind (+ fv.unicode's __FV_UC_*, fv.unicode.*)"
+kt_test_start "loading and using the unit leaves only FV_SCREEN_W/H, FV_VIDEO_ON/RESIZED/ASCII/COLORS/OUT_FD, FV_TTY_FD, __FV_VI_*, __FV_VS_*, RESULT, REPLY (getRow) and fv.video.* behind (+ fv.unicode's __FV_UC_*, fv.unicode.*, kkore's kproc.*)"
 out="$(bash -c "
 export LC_ALL=C.UTF-8
 source '$KBOOL'
@@ -148,7 +149,13 @@ compgen -v | LC_ALL=C sort > '$TMP/v1'
 compgen -A function | LC_ALL=C sort > '$TMP/f1'
 " 2>&1)"
 newv="$(comm -13 "$TMP/v0" "$TMP/v1" | grep -vE '^(FV_SCREEN_[WH]|FV_VIDEO_(ON|RESIZED|ASCII|COLORS|OUT_FD)|FV_TTY_FD|__FV_VI_[A-Z]+|__FV_VS_[A-Z0-9]+|__FV_UC_[A-Z]+|RESULT|REPLY|KK_UNIT_DIR)$' | tr '\n' ' ')"
-newf="$(comm -13 "$TMP/f0" "$TMP/f1" | grep -vE '^fv\.(video|unicode)\.' | tr '\n' ' ')"
+newf="$(comm -13 "$TMP/f0" "$TMP/f1" | grep -vE '^(fv\.(video|unicode)|kproc)\.' | tr '\n' ' ')"
 if [[ -z $out && -z $newv && -z $newf ]]; then kt_test_pass "ok"; else kt_test_fail "stray vars: [$newv] functions: [$newf] output: [$out]"; fi
+
+kt_test_start "processes by pid are kkore's kproc: none of the unit's own functions for them is left"
+bad="$(bash -c "source '$UNIT'
+for f in _fdclose _alive _runs _ppid _mine; do if declare -F \"fv.video.\$f\"; then echo; fi; done
+declare -F kproc.alive >/dev/null || echo 'no kproc.alive'" 2>&1)"
+if [[ -z $bad ]]; then kt_test_pass "ok"; else kt_test_fail "${bad//$'\n'/ }"; fi
 
 kt_test_log "007_Contract.sh completed"

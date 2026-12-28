@@ -67,8 +67,9 @@ kk.unit fv.video || return $__kk_unit_rc
 # when one was sent; fv.video.setClipboard TEXT sends OSC 52 (the system
 # clipboard, D24) with a pure-bash base64.
 
-# the width and cluster class of every code point (the screen buffer's walk)
-kk.uses fv.unicode || return
+# the width and cluster class of every code point (the screen buffer's walk);
+# kproc: the reader's and the watchdog's processes, by pid
+kk.uses fv.unicode kproc || return
 
 # kcl-wide (README §1.6): no locale variable set -> LC_CTYPE=C.UTF-8 (silent
 # where that name does not exist; the buffer then finds its own, below) —
@@ -181,78 +182,6 @@ fv.video._drain1() {
     done
 }
 
-# fv.video._fdclose [KEEP] — close every fd but 0, 1, 2, KEEP and bash's own
-# 255 when it is not a terminal (an interactive shell keeps the terminal
-# there) — the reader and the watchdog, first thing: a caller's pipe or
-# coproc fd held there would never see its end of file while the TUI is on.
-# The list from /proc/self/fd, else /dev/fd; fork-free; failures ignored
-# (the glob's own directory fd is gone by then).
-fv.video._fdclose() {
-    local __fvv_n __fvv_d=/proc/self/fd
-    if [[ ! -d $__fvv_d ]]; then __fvv_d=/dev/fd; fi
-    for __fvv_n in "$__fvv_d"/*; do
-        __fvv_n=${__fvv_n##*/}
-        if [[ $__fvv_n == *[!0-9]* || $__fvv_n == [012] || $__fvv_n == "${1-}" ]]; then continue; fi
-        if [[ $__fvv_n == 255 && ! -t 255 ]]; then continue; fi
-        { exec {__fvv_n}<&-; } 2>/dev/null || :
-    done
-}
-
-# fv.video._alive PID — rc 0 when PID runs: kill -0 and, where
-# /proc/PID/stat exists, not a zombie (inside a trap handler bash reaps no
-# child, so kill -0 alone still finds one that has exited). Fork-free. The
-# Cygwin family's stat also says Z of a live process while it execs (its
-# Windows process is being replaced; every second look at one that execs all
-# the time): there _runs decides, whose exename does not.
-fv.video._alive() {
-    local __fvv_s=''
-    if [[ -z $1 ]] || ! kill -0 "$1" 2>/dev/null; then return 1; fi
-    if [[ -r /proc/$1/stat ]] && IFS= read -r __fvv_s 2>/dev/null < "/proc/$1/stat"; then
-        __fvv_s=${__fvv_s##*) }
-        if [[ $__fvv_s == Z* ]]; then
-            if [[ ! -r /proc/$1/exename ]]; then return 1; fi
-            fv.video._runs "$1"
-            return
-        fi
-    fi
-    return 0
-}
-
-# fv.video._runs PID — _alive for the watchdog, which asks twice every poll:
-# on the Cygwin family by /proc/PID/exename (0.1 ms, `<defunct>` for a
-# zombie; stat there costs 25 ms, a query of the whole system, 10 to 13 % of
-# a core at every poll). Fork-free.
-fv.video._runs() {
-    local __fvv_s=''
-    if [[ ! -r /proc/${1:-0}/exename ]]; then fv.video._alive "$1"; return; fi
-    if ! kill -0 "$1" 2>/dev/null; then return 1; fi
-    # (no newline at its end: read's rc is 1)
-    IFS= read -r __fvv_s 2>/dev/null < "/proc/$1/exename" || :
-    [[ $__fvv_s != '<defunct>' ]]
-}
-
-# fv.video._ppid PID — __fvv_pp = PID's parent from /proc/PID/ppid (Cygwin
-# family), else field 4 of /proc/PID/stat (Linux); '' when unknown
-fv.video._ppid() {
-    local __fvv_s=''
-    __fvv_pp=''
-    if [[ -z $1 ]]; then return 0; fi
-    if [[ -r /proc/$1/ppid ]] && IFS= read -r __fvv_s 2>/dev/null < "/proc/$1/ppid"; then __fvv_pp=$__fvv_s
-    elif [[ -r /proc/$1/stat ]] && IFS= read -r __fvv_s 2>/dev/null < "/proc/$1/stat"; then
-        __fvv_s=${__fvv_s##*) } __fvv_s=${__fvv_s#* }
-        __fvv_pp=${__fvv_s%% *}
-    fi
-    if [[ $__fvv_pp == *[!0-9]* ]]; then __fvv_pp=''; fi
-}
-
-# fv.video._mine PID — rc 1 when PID's parent is known (_ppid) and is not
-# this shell: the pid is no longer the child it was (never signal it)
-fv.video._mine() {
-    local __fvv_pp
-    fv.video._ppid "$1"
-    [[ -z $__fvv_pp || $__fvv_pp == "$BASHPID" ]]
-}
-
 # fv.video._tholder — __FV_VI_TPID = the process that holds the other side of
 # this process's pty: the parent of the session's leader. Cygwin family only,
 # and only while it runs; once per process (a later initVideo finds the
@@ -261,7 +190,7 @@ fv.video._mine() {
 # gets SIGHUP, a blocked read of the pty never returns and the pty still
 # opens; only a write fails (EIO). Fork-free.
 fv.video._tholder() {
-    local __fvv_s='' __fvv_pp=''
+    local __fvv_s='' RESULT=''
     if [[ $OSTYPE != msys* && $OSTYPE != cygwin* ]]; then return 0; fi
     # a path that means another file in the watchdog (its own fds): its write
     # would say nothing about the terminal
@@ -270,8 +199,8 @@ fv.video._tholder() {
     IFS= read -r __fvv_s 2>/dev/null < "/proc/$BASHPID/ctty" || return 0
     if [[ $__fvv_s != /dev/pty* ]]; then return 0; fi
     IFS= read -r __fvv_s 2>/dev/null < "/proc/$BASHPID/sid" || return 0
-    fv.video._ppid "$__fvv_s"
-    if [[ -n $__fvv_pp && $__fvv_pp != 1 && -e /proc/$__fvv_pp ]]; then __FV_VI_TPID=$__fvv_pp; fi
+    kproc.parent "$__fvv_s" || :
+    if [[ -n $RESULT && $RESULT != 1 && -e /proc/$RESULT ]]; then __FV_VI_TPID=$RESULT; fi
 }
 
 # fv.video._reader TTYFD OWNER US — the reader process (D13; _rstart runs it
@@ -289,7 +218,7 @@ fv.video._tholder() {
 # process substitution inherits: set -e / -u / -x / -v / -f and pipefail, ERR
 # / DEBUG / RETURN traps (with set -E / -T), the caller's stderr (xtrace
 # would hit the screen) and locale (in UTF-8, read -n1 takes a whole
-# character), and the owner's other fds (_fdclose).
+# character), and the owner's other fds (kproc.closeFds).
 fv.video._reader() {
     set +efuvx +o pipefail; trap - ERR DEBUG RETURN
     shopt -u failglob nullglob 2>/dev/null
@@ -298,7 +227,7 @@ fv.video._reader() {
     exec 2>/dev/null </dev/null
     trap '' INT QUIT TSTP WINCH
     trap - HUP TERM PIPE
-    fv.video._fdclose "$1"
+    kproc.closeFds "$1"
     while :; do
         __fvv_r=0 __fvv_c=''
         IFS= read -r -n1 -d '' -u "$1" __fvv_c || __fvv_r=$?
@@ -315,8 +244,8 @@ fv.video._reader() {
 }
 
 # fv.video._hgone PID — rc 0 when the terminal's holder has ended: no such
-# process, or a zombie its parent has not reaped (not `! _alive`: that is rc
-# 0 for another user's running process too). Fork-free.
+# process, or a zombie its parent has not reaped (not `! kproc.alive`: that is
+# rc 0 for another user's running process too). Fork-free.
 fv.video._hgone() {
     local __fvv_s=''
     if ! kill -0 "$1" 2>/dev/null && [[ ! -e /proc/$1 ]]; then return 0; fi
@@ -347,12 +276,12 @@ fv.video._watchdog() {
     exec 1>/dev/null 2>/dev/null
     trap '' INT QUIT TSTP WINCH
     trap - HUP TERM PIPE
-    fv.video._fdclose
+    kproc.closeFds
     while :; do
         __fvv_r=0 __fvv_c=''
         IFS= read -r -n1 -d '' -t "$3" -u 0 __fvv_c || __fvv_r=$?
-        if ! fv.video._runs "$2"; then exit 0; fi
-        if (( __fvv_r > 128 )) && [[ -z $__fvv_c ]] && fv.video._runs "$1"; then
+        if ! kproc.alive "$2"; then exit 0; fi
+        if (( __fvv_r > 128 )) && [[ -z $__fvv_c ]] && kproc.alive "$1"; then
             if (( __fvv_n )); then
                 __fvv_n=$(( __fvv_n + 1 ))
                 if (( __fvv_n > 4 )); then break; fi
@@ -376,15 +305,15 @@ fv.video._watchdog() {
 # (a fork-free spin: the watchdog has nothing to wait on), then taskkill by
 # the Windows pid read before the kill.
 fv.video._wdstop() {
-    local __fvv_pp __fvv_w='' __fvv_e
-    if ! fv.video._alive "$2"; then return 0; fi
-    fv.video._ppid "$2"
-    if [[ -n $__fvv_pp && $__fvv_pp != "$1" && $__fvv_pp != 1 ]]; then return 0; fi
+    local RESULT='' __fvv_w='' __fvv_e
+    if ! kproc.alive "$2"; then return 0; fi
+    kproc.parent "$2" || :
+    if [[ -n $RESULT && $RESULT != "$1" && $RESULT != 1 ]]; then return 0; fi
     if [[ -r /proc/$2/winpid ]]; then IFS= read -r __fvv_w 2>/dev/null < "/proc/$2/winpid" || __fvv_w=''; fi
     kill -KILL "$2" 2>/dev/null || :
     __fvv_e=$(( ${EPOCHREALTIME//[!0123456789]/} + 100000 ))
-    while fv.video._alive "$2" && (( ${EPOCHREALTIME//[!0123456789]/} < __fvv_e )); do :; done
-    if fv.video._alive "$2" && [[ -n $__fvv_w && $__fvv_w != *[!0-9]* ]]; then
+    while kproc.alive "$2" && (( ${EPOCHREALTIME//[!0123456789]/} < __fvv_e )); do :; done
+    if kproc.alive "$2" && [[ -n $__fvv_w && $__fvv_w != *[!0-9]* ]]; then
         MSYS2_ARG_CONV_EXCL='*' taskkill /F /PID "$__fvv_w" >/dev/null 2>&1 || :
     fi
 }
@@ -439,27 +368,49 @@ fv.video._rstart() {
 }
 
 # fv.video._rabort — a start that failed: the fresh children killed outright
-# (SIGKILL: no TERM to rely on; just forked, so the pids are still theirs)
-# and reaped, the fds closed, the globals cleared
+# (_ckill: no TERM to rely on) and reaped, the fds closed, the globals
+# cleared. The watchdog's pipe is closed before its KILL: at the end of it, or
+# with the reader gone, the watchdog ends by itself.
 fv.video._rabort() {
-    local __fvv_x
-    for __fvv_x in "$__FV_VI_RPID" "$__FV_VI_WPID"; do
-        if [[ -n $__fvv_x ]]; then kill -KILL "$__fvv_x" 2>/dev/null || :; wait "$__fvv_x" 2>/dev/null || :; fi
+    local __fvv_x=$__FV_VI_WFD
+    fv.video._ckill "$__FV_VI_RPID" || :
+    __FV_VI_WFD=''
+    if [[ -n $__fvv_x ]]; then { exec {__fvv_x}>&-; } 2>/dev/null || :; fi
+    fv.video._ckill "$__FV_VI_WPID" || :
+    __fvv_x=$__FV_VI_RFD
+    if [[ -n $__fvv_x ]]; then { exec {__fvv_x}<&-; } 2>/dev/null || :; fi
+    __FV_VI_RFD='' __FV_VI_RPID='' __FV_VI_WPID=''
+}
+
+# fv.video._ckill PID — SIGKILL to a child that has only just started, and its
+# reaping. The Windows runtimes can lose a signal in a process's first
+# moments: sent again every 50 ms while it runs, for 1 s, each time only while
+# it is our child (kproc.isChild; 3, not known: it is). Alive after that: rc
+# 1 and no `wait`, which would last as long as it does; so too for a child
+# that has ended where alive is `kill -0` alone, inside a trap handler (macOS,
+# FreeBSD: bash reaps it after the handler). Fork-free.
+fv.video._ckill() {
+    local __fvv_n=${EPOCHREALTIME//[!0123456789]/} __fvv_e
+    if [[ -z $1 ]]; then return 0; fi
+    __fvv_e=$(( __fvv_n + 1000000 ))
+    while kproc.alive "$1"; do
+        if (( ${EPOCHREALTIME//[!0123456789]/} >= __fvv_e )); then return 1; fi
+        if (( ${EPOCHREALTIME//[!0123456789]/} < __fvv_n )); then continue; fi
+        if ! { kproc.isChild "$1" || (( $? == 3 )); }; then return 0; fi
+        kill -KILL "$1" 2>/dev/null || :
+        __fvv_n=$(( ${EPOCHREALTIME//[!0123456789]/} + 50000 ))
     done
-    for __fvv_x in "$__FV_VI_RFD" "$__FV_VI_WFD"; do
-        if [[ -n $__fvv_x ]]; then { exec {__fvv_x}<&-; } 2>/dev/null || :; fi
-    done
-    __FV_VI_RFD='' __FV_VI_RPID='' __FV_VI_WFD='' __FV_VI_WPID=''
+    wait "$1" 2>/dev/null || :
 }
 
 # fv.video._rwait PID FD US — wait up to US us for PID to go, a 0.02 s read
 # of FD (the reader's pipe; what it brings is dropped) as the delay: __fvv_g
-# = 1 when it no longer runs (_alive), 2 at end of file on FD (the reader has
-# exited)
+# = 1 when it no longer runs (kproc.alive), 2 at end of file on FD (the reader
+# has exited)
 fv.video._rwait() {
     local __fvv_c='' __fvv_r __fvv_e=$(( ${EPOCHREALTIME//[!0123456789]/} + $3 ))
     while (( ${EPOCHREALTIME//[!0123456789]/} < __fvv_e )); do
-        if ! fv.video._alive "$1"; then __fvv_g=1; return 0; fi
+        if ! kproc.alive "$1"; then __fvv_g=1; return 0; fi
         __fvv_r=0
         IFS= read -r -d '' -n 4096 -t 0.02 -u "$2" __fvv_c 2>/dev/null || __fvv_r=$?
         if (( __fvv_r == 1 )) && [[ -z $__fvv_c ]]; then
@@ -467,7 +418,7 @@ fv.video._rwait() {
             break                                           # no such fd: no delay to wait on
         fi
     done
-    if ! fv.video._alive "$1"; then __fvv_g=1; fi
+    if ! kproc.alive "$1"; then __fvv_g=1; fi
 }
 
 # fv.video._rkill PID FD SENT — the owner stops the reader: SIGTERM (unless
@@ -475,18 +426,19 @@ fv.video._rwait() {
 # stays ignored) and up to 1 s, then, where /proc/PID/winpid exists,
 # taskkill on the Windows side and up to 0.5 s more (_rwait, FD = the
 # reader's pipe as the delay); no signal once PID is no longer its child
-# (_mine). The exited reader is reaped with wait (immediate: a zombie, or not
-# our child). __fvv_g (the caller's): 0 = still alive, rc 1.
+# (kproc.isChild 1; 3, not known: taken for the child it was). The exited
+# reader is reaped with wait (immediate: a zombie, or not our child). __fvv_g
+# (the caller's): 0 = still alive, rc 1.
 fv.video._rkill() {
     local __fvv_w=''
     __fvv_g=0
-    if (( ! ${3:-0} )) && fv.video._mine "$1"; then kill "$1" 2>/dev/null || :; fi
+    if (( ! ${3:-0} )) && { kproc.isChild "$1" || (( $? == 3 )); }; then kill "$1" 2>/dev/null || :; fi
     fv.video._rwait "$1" "$2" 100000
-    if (( ! __fvv_g )) && fv.video._mine "$1"; then
+    if (( ! __fvv_g )) && { kproc.isChild "$1" || (( $? == 3 )); }; then
         kill -KILL "$1" 2>/dev/null || :
         fv.video._rwait "$1" "$2" 1000000
     fi
-    if (( ! __fvv_g )) && fv.video._mine "$1" && [[ -r /proc/$1/winpid ]]; then
+    if (( ! __fvv_g )) && { kproc.isChild "$1" || (( $? == 3 )); } && [[ -r /proc/$1/winpid ]]; then
         IFS= read -r __fvv_w 2>/dev/null < "/proc/$1/winpid" || __fvv_w=''
         if [[ -n $__fvv_w && $__fvv_w != *[!0-9]* ]]; then
             MSYS2_ARG_CONV_EXCL='*' taskkill /F /PID "$__fvv_w" >/dev/null 2>&1 || :
@@ -499,10 +451,12 @@ fv.video._rkill() {
 
 # fv.video._rstop — stop the reader and its watchdog (at the restore): a pid
 # that no longer runs is only reaped, one that is no longer our child
-# (_mine) is left alone. SIGTERM to the reader and _rkill (its pipe as the
-# delay), then the watchdog killed outright and reaped (SIGKILL + wait: it
-# only ever reads a pipe, so KILL works; no spin, no /proc needed, fine
-# inside a trap handler). The globals stay set until both are stopped: a
+# (kproc.isChild, as in _rkill) is left alone. SIGTERM to the reader and
+# _rkill (its pipe as the delay), then the watchdog's pipe closed, and it
+# killed outright and reaped (SIGKILL + wait; no spin, no /proc needed, fine
+# inside a trap handler: a KILL that the runtime loses costs no more than its
+# interval, for at the end of its pipe, or with the reader gone, it ends by
+# itself). The other globals stay set until both are stopped: a
 # signal re-entering the restore meanwhile runs the whole stop itself
 # (kills of the same pids: harmless) before its stty; the pipes are closed
 # only while the globals still name them (not twice, never a reused fd
@@ -510,18 +464,19 @@ fv.video._rkill() {
 # then stays open).
 fv.video._rstop() {
     local IFS= __fvv_p=$__FV_VI_RPID __fvv_k=$__FV_VI_RFD __fvv_q=$__FV_VI_WPID __fvv_j=$__FV_VI_WFD __fvv_g=0 __fvv_rc=0
-    if [[ -n $__fvv_p ]] && ! fv.video._alive "$__fvv_p"; then wait "$__fvv_p" 2>/dev/null || :; __fvv_p=''; fi
-    if [[ -n $__fvv_p ]] && ! fv.video._mine "$__fvv_p"; then __fvv_p=''; fi
+    if [[ -n $__fvv_p ]] && ! kproc.alive "$__fvv_p"; then wait "$__fvv_p" 2>/dev/null || :; __fvv_p=''; fi
+    if [[ -n $__fvv_p ]] && ! { kproc.isChild "$__fvv_p" || (( $? == 3 )); }; then __fvv_p=''; fi
     if [[ -n $__fvv_p ]] && ! fv.video._rkill "$__fvv_p" "$__fvv_k" 0; then
         kk.debug "Error: fv.video: the terminal reader (pid $__fvv_p) did not stop"
         __fvv_rc=1
     fi
-    if [[ -n $__fvv_q ]] && ! fv.video._alive "$__fvv_q"; then wait "$__fvv_q" 2>/dev/null || :; __fvv_q=''; fi
-    if [[ -n $__fvv_q ]] && fv.video._mine "$__fvv_q"; then
+    if [[ -n $__fvv_q ]] && ! kproc.alive "$__fvv_q"; then wait "$__fvv_q" 2>/dev/null || :; __fvv_q=''; fi
+    # (the name first: a stop that re-enters does not close the number again)
+    if [[ -n $__fvv_j && $__FV_VI_WFD == "$__fvv_j" ]]; then __FV_VI_WFD=''; { exec {__fvv_j}>&-; } 2>/dev/null || :; fi
+    if [[ -n $__fvv_q ]] && { kproc.isChild "$__fvv_q" || (( $? == 3 )); }; then
         kill -KILL "$__fvv_q" 2>/dev/null || :
         wait "$__fvv_q" 2>/dev/null || :
     fi
-    if [[ -n $__fvv_j && $__FV_VI_WFD == "$__fvv_j" ]]; then { exec {__fvv_j}>&-; } 2>/dev/null || :; fi
     if [[ -n $__fvv_k && $__FV_VI_RFD == "$__fvv_k" ]]; then { exec {__fvv_k}<&-; } 2>/dev/null || :; fi
     __FV_VI_RPID='' __FV_VI_RFD='' __FV_VI_WPID='' __FV_VI_WFD=''
     return "$__fvv_rc"

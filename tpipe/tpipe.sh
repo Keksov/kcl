@@ -18,8 +18,9 @@ kk.settings tpipe._settings LC_CTYPE || return
 # A unit (kklass/USES_PLAN.md §7.4, phase U4): the two header lines at the
 # top load kbool.sh when needed and make a repeated `source` a no-op, also
 # under `set -eu` (they replaced the D7 re-source guard). Dependencies come
-# through kk.uses.
-kk.uses kklass_pascal || return
+# through kk.uses (kproc: the tree stop's look for a token in the environment and
+# at the producer).
+kk.uses kklass_pascal kproc || return
 
 # ---------------------------------------------------------------------------
 # Process-wide slots.
@@ -861,7 +862,8 @@ tpipe._open() {
 #   4. close the read end, then ONE `kill -TERM producer descendant...`, and on
 #      linux/ps ONE `kill -CONT` of the same list (a stopped process keeps a
 #      trapped TERM pending until it runs);
-#   5. `wait` for the producer (the one child of ours);
+#   5. `wait` for the producer (the one child of ours); on cygwin its TERM is
+#      sent again while it runs, for 1 s, before that (tpipe._ptReterm);
 #   6. tpipe._ptReap: the descendants are not our children and cannot be
 #      waited for, so they are polled (tpipe._ptAlive: `kill -0`, and on Linux
 #      not a zombie; fork-free naps between rounds), every
@@ -917,7 +919,8 @@ tpipe._open() {
 # ---- What is NOT done, and why --------------------------------------------
 #   * the producer itself gets no KILL: it is our child, `wait` is the only
 #     honest way to learn its rc, and a producer that ignores TERM blocks the
-#     stop exactly as it did before (README §5). On __TPIPE_ST an EXTERNAL
+#     stop exactly as it did before (README §5; the repeats of
+#     tpipe._ptReterm on cygwin change nothing for it). On __TPIPE_ST an EXTERNAL
 #     producer runs under a reporting subshell that defers the TERM until the
 #     external has ended (rule S, see __TPIPE_ST), so `wait` still waits for
 #     the external itself and the same holds for it.
@@ -1102,86 +1105,23 @@ tpipe._ptDesc() {
 # mark it seen. The token is unique to one producer, so a hit is that producer's
 # descendant whatever its ppid says now. Only ppid-1 processes are read: on
 # cygwin that is where an orphan lands. Always rc 0.
-# A process whose program lies outside the folder of this bash (where the
-# runtime's own programs are) is read by a child (tpipe._ptEnv): the read of
-# environ can end the
-# process that reads (Cygwin 3.6: more than 1.5 MB of memory at the environment
-# of a native Windows program, a php after some putenv, is the runtime's fatal
-# error: status 129, "Hangup", no trap runs). The one it ended at is passed
-# over from then on (the caller's `__tpi_bad`), a new child reads the rest.
+# The reading is kproc.findEnv's: a native Windows program is read by a child,
+# for a read of its environ can end the process that reads; the one it ended at
+# is passed over from then on (the caller's `__tpi_bad`).
 tpipe._ptOrphans() {
-    local __tpi_p='' __tpi_v='' __tpi_u='' __tpi_i=0
-    local -a __tpi_c=() __tpi_env=()
+    local __tpi_p=''
+    local -a __tpi_c=()
     __tpi_new=()
-    # exename has no newline at its end: read's rc is 1
-    { IFS= read -r __tpi_u < "/proc/$BASHPID/exename"; } 2>/dev/null || :
-    __tpi_u="${__tpi_u%/*}/"
     for __tpi_p in "${!__tpi_pp[@]}"; do
-        if [[ "${__tpi_pp[$__tpi_p]}" != 1 || -n "${__tpi_seen[$__tpi_p]+x}" || -n "${__tpi_bad[$__tpi_p]+x}" ]]; then
-            continue
-        fi
-        __tpi_v=''
-        { IFS= read -r __tpi_v < "/proc/$__tpi_p/exename"; } 2>/dev/null || :
-        # gone, or `<defunct>`
-        if [[ "$__tpi_v" != /* ]]; then
-            continue
-        fi
-        if [[ "${__tpi_v%/*}/" != "$__tpi_u" ]]; then
+        if [[ "${__tpi_pp[$__tpi_p]}" == 1 && -z "${__tpi_seen[$__tpi_p]+x}" ]]; then
             __tpi_c+=( "$__tpi_p" )
-        elif tpipe._ptHas "$1" "$__tpi_p"; then
-            __tpi_seen[$__tpi_p]=1
-            __tpi_new+=( "$__tpi_p" )
         fi
     done
-    while (( ${#__tpi_c[@]} > 0 )); do
-        __tpi_env=()
-        mapfile -t __tpi_env < <(tpipe._ptEnv "$1" "${__tpi_c[@]}" 2>/dev/null)
-        __tpi_i=0; __tpi_p=''
-        for __tpi_v in "${__tpi_env[@]}"; do
-            if [[ "$__tpi_v" == +* ]]; then
-                __tpi_seen[${__tpi_v#+}]=1
-                __tpi_new+=( "${__tpi_v#+}" )
-            else
-                __tpi_p="$__tpi_v"
-                __tpi_i=$(( __tpi_i + 1 ))
-            fi
-        done
-        # nothing at all: no child could be made
-        if [[ -z "$__tpi_p" || "$__tpi_p" == end ]]; then
-            break
-        fi
-        __tpi_bad[$__tpi_p]=1
-        __tpi_c=( "${__tpi_c[@]:__tpi_i}" )
+    kproc.findEnv -l "__TPIPE_TREE=$1" __tpi_new __tpi_bad "${__tpi_c[@]}" || return 0
+    for __tpi_p in "${__tpi_new[@]}"; do
+        __tpi_seen[$__tpi_p]=1
     done
     return 0
-}
-
-# tpipe._ptEnv TOKEN PID... — the child of tpipe._ptOrphans: a line `PID` before
-# each read, `+PID` for one that carries TOKEN, `end` at the end; without that,
-# the last PID is the one whose environ ended this process.
-tpipe._ptEnv() {
-    local __tpi_t="$1" __tpi_p=''
-    shift
-    for __tpi_p in "$@"; do
-        printf '%s\n' "$__tpi_p"
-        if tpipe._ptHas "$__tpi_t" "$__tpi_p"; then
-            printf '+%s\n' "$__tpi_p"
-        fi
-    done
-    printf 'end\n'
-}
-
-# tpipe._ptHas TOKEN PID — rc 0: PID's environment carries TOKEN.
-tpipe._ptHas() {
-    local __tpi_v=''
-    local -a __tpi_env=()
-    { mapfile -d '' -t __tpi_env < "/proc/$2/environ"; } 2>/dev/null || return 1
-    for __tpi_v in "${__tpi_env[@]}"; do
-        if [[ "$__tpi_v" == __TPIPE_TREE=* && ":${__tpi_v#__TPIPE_TREE=}:" == *":$1:"* ]]; then
-            return 0
-        fi
-    done
-    return 1
 }
 
 # tpipe._nap — about 10 ms without a fork: `read -t` on a pty master that never
@@ -1398,6 +1338,39 @@ tpipe._ptReap() {
     done
 }
 
+# tpipe._ptReterm PID — cygwin only, between the producer's TERM and its `wait`:
+# a TERM that falls into an exec is lost there (a producer `printf ...; exec
+# sleep 60` stopped at its record: 1 of 50 stops on Git-bash 5.3, 4 of 50 on
+# Cygwin 5.2 lasted as long as the producer). So while it runs the TERM is sent
+# again every __TPIPE_RETERM_US, each time only to a child of ours
+# (kproc.isChild; 3, not known: it is). The bound, __TPIPE_GRACE_US after the
+# first TERM, says who is still there: a producer that ignores TERM, or whose
+# handler takes longer. It gets no KILL and no more TERMs, and the `wait` lasts
+# as long as it does, as it always did. (A handler may see up to ten TERMs.)
+# The first looks without a nap: most producers are gone by then. Always rc 0.
+tpipe._ptReterm() {
+    local __tpi_t0="${EPOCHREALTIME/[.,]/}" __tpi_now=0 __tpi_i=0
+    local __tpi_last="$__tpi_t0"
+    while kproc.alive "$1"; do
+        __tpi_now="${EPOCHREALTIME/[.,]/}"
+        if (( __tpi_now - __tpi_t0 >= __TPIPE_GRACE_US )); then
+            return 0
+        fi
+        if (( __tpi_now - __tpi_last >= __TPIPE_RETERM_US )); then
+            if ! { kproc.isChild "$1" || (( $? == 3 )); }; then
+                return 0
+            fi
+            kill -TERM "$1" 2>/dev/null || :
+            __tpi_last="$__tpi_now"
+        fi
+        __tpi_i=$(( __tpi_i + 1 ))
+        if (( __tpi_i > 3 )); then
+            tpipe._nap
+        fi
+    done
+    return 0
+}
+
 # ---------------------------------------------------------------------------
 # tpipe._close [STOPPED]
 #
@@ -1485,6 +1458,9 @@ tpipe._close() {
     fi
     if (( __tpi_frz )); then
         kill -CONT "$__tpi_pid" "${__tpi_tree[@]}" 2>/dev/null || :
+    fi
+    if (( __tpi_kill )) && [[ "$__TPIPE_PT" == cygwin ]]; then
+        tpipe._ptReterm "$__tpi_pid"
     fi
     __TPIPE_RC=0
     if [[ -n "$__tpi_sf" ]]; then           # the status pipe (__TPIPE_ST)

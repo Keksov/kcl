@@ -530,7 +530,11 @@ launch triage C7). Now the stop path:
    kill;
 4. closes the read end and sends **one `TERM`** to the producer and every
    descendant (plus one `CONT` where they were frozen);
-5. `wait`s for the producer, as before;
+5. `wait`s for the producer, as before; on Windows, where a `TERM` that falls
+   into an `exec` is lost, it is sent again every 0.1 s while the producer runs,
+   for 1 s, before the `wait`. That bound is not a deadline for the producer: who
+   is still there after it ignores `TERM` or handles it slowly, gets no more of
+   them and no `KILL`, and the stop lasts as long as it does;
 6. polls the descendants until they are gone, `TERM`ing new children of any of
    them on the way; a survivor gets its `TERM` once more 0.1 s after its first
    and `SIGKILL` from 1 s on, re-sent until it is gone (the Git runtime loses a
@@ -554,7 +558,7 @@ Costs and scope:
   `/proc/PID/task/*/children` files where the kernel has them, else every
   `/proc/PID/stat`; cygwin: `/proc`; a child of 1 whose program is not one of the
   runtime's own `/usr/bin` is read in a child process, for a native program can
-  end whoever reads its `environ`; no other fork; FreeBSD/macOS: one
+  end whoever reads its `environ` (kkore's `kproc.findEnv`); no other fork; FreeBSD/macOS: one
   `ps` per scan). 1000 `TPipe.count -- printf` calls before/after on Windows:
   8968 → 8999 µs/call (5.2.37), 8251 → 8304 µs/call (5.3.9); 500 on kb-ubuntu:
   ~1110 → ~1150 µs/call — noise. The producer's process group and session are
@@ -572,7 +576,8 @@ Costs and scope:
   measurement, before the tree stop;
 * a producer that **ignores `TERM`** still blocks the stop, as before — it is
   our child, and `wait` is the only honest way to learn its rc; a
-  *descendant* that ignores it is `SIGKILL`ed after the grace. An external
+  *descendant* that ignores it is `SIGKILL`ed after the grace. On Windows a
+  handler of the producer's can see up to ten `TERM`s (step 5). An external
   producer on Linux blocks the stop the same way, although it runs under the
   reporting subshell of §4: that subshell defers the `TERM` and waits for it;
 * the **EOF path stops nothing**: a producer that ends on its own and leaves a
@@ -784,7 +789,7 @@ and under `--mode single`. Every case is indexed in
 | `003_Sinks.sh` | 68 | `toArray`/`toList`/`first`/`count` against their bare-bash oracles (`mapfile`, a `while read` loop, `head -n1`, `wc -l`), the exotic matrix byte-exact through `toArray`, a kklass class and a real `TStringList` (64 KiB record included), the `-0` NUL path over `find -print0` on names with a space and a newline (F7), `-c` stripping exactly one CR through every sink, the delimiter surviving `IFS=':'` (F11), the assoc/integer/readonly refusal (F15), rc 2 paths running nothing (F14), stdin pass-through (F16), the rc 1 + non-empty RESULT deviation, a rejecting `.Add`, nesting, and the zero-fork probes |
 | `004_Contract.sh` | 59 | `bash -n` + the open-quote grep, every sink in both forms under `set -eu` (including the stop path, a rejecting `.Add`, a predicate callback and a producer exiting 4 — the child must die of the member's rc 1, not the producer's 4), exactly one `kk.debug` line per rc 2 path with the switch on and none with it off, §3 the whole D6-final matrix (both templates × `each`/`toArray`/`toList` byte-exact, `first`/`count` silent, a plain-function and a static-member callback silent, `-s` / a `KK_SUBSHELL_OK=1` prefix / `local KK_SUBSHELL_OK=1` / `VERBOSE_KKLASS=quiet` each silent, the line printed with the debug switch off, an rc 2 path in a subshell printing its `Error:` line and never a `Warning:`, and nothing at all at `BASH_SUBSHELL` 0), §4 the Q7 pins (`$( )` and a pipe carry only the callback's bytes, a direct call sets `RESULT`, rc 2 leaves it empty), and §6 `__TPIPE_QUIET`: the flag silences `tpipe._ret` only (a callback's and a `.Add`'s stdout still flow), the default is unchanged, a direct call is unaffected either way, and the load-time global is readable under `set -u` |
 | `005_Bench.sh` | 6 | the `PLAN.md` §2.6 gates as assertions with ceilings 3× looser than the measured values (the runner is threaded ×8), the `first`-on-`yes` latency in a child under `timeout`, and zero forks per record for every sink |
-| `006_TreeStop.sh` | 15 | DL13, the tree stop (§5): a depth-3 tree with background jobs through `first`, `each` + `stop` and a `toList` whose `.Add` stops — every recorded descendant gone, `lastRc` 143, nothing on stderr and the caller's stderr intact after the stop; a TPipe nested in the producer; ten stops racing a fork made right after the record; a `TERM`-ignoring subtree `SIGKILL`ed after the 1 s grace; a job the callback started survives; the EOF path stops nothing; `set -m` off and on (the same answer) and `set -euf`; the full-table `linux` backend (N/A where it is not the alternative), the `ps` backend (N/A where `ps -o` is missing) and the no-table fallback |
+| `006_TreeStop.sh` | 19 | DL13, the tree stop (§5): a depth-3 tree with background jobs through `first`, `each` + `stop` and a `toList` whose `.Add` stops — every recorded descendant gone, `lastRc` 143, nothing on stderr and the caller's stderr intact after the stop; a TPipe nested in the producer; ten stops racing a fork made right after the record; a `TERM`-ignoring subtree `SIGKILL`ed after the 1 s grace; a job the callback started survives; the EOF path stops nothing; `set -m` off and on (the same answer) and `set -euf`; the full-table `linux` backend (N/A where it is not the alternative), the `ps` backend (N/A where `ps -o` is missing) and the no-table fallback; on Windows the producer's `TERM` lost: sent again, not to a pid that is no child, for 1 s, never a `KILL` |
 | `007_StatusPipe.sh` | 32 | launch L3.5-8 and L34-F1, the status pipe (§4): on exactly on Linux with /proc; with a `wait` function standing in for the bash race (127 plus the "not a child" line) a function and a builtin producer get their own rc back through `count`, `toArray`, `each` and `toList` with nothing on stderr, a real status from `wait` (0, 143) is kept, a real 127 and an `exit 4` stay themselves; an external producer gets its rc back the same way through `count`, `toArray`, `each`, `toList` and `first`; the stop path recovers it for a function and for an external producer, an infinite function or external producer ended by the stop keeps 141/143 (the external one is gone afterwards), and an external producer keeps the exec'd form's stop semantics: reaped (gone, not a zombie) right after the stop, a slow `TERM` handler finishes and its own code is `lastRc`, a `TERM`-ignoring one blocks the stop until it ends; only a tagged `__TPST` report line counts (a record flushed in front of it is dropped); 200 calls leave the pipe drained and the queue empty; an inner sink that drains the outer line keeps it for the outer close; a TPipe inside the producer; a `$( )` opens its own pipe; `set -eu` and `IFS=':'`; the claim rule itself (-1, 256, 127 take the report, a real 3 stays); the script's own file on our fd number after or during a call stays intact and a new pipe is opened, a producer redirecting that number gets no line in its log; user functions `printf`/`enable` change nothing; a producer with its own EXIT trap keeps wait's 127 with one `kk.debug` line; an inherited `set -e` exit is reported; a failed open is not retried. N/A off Linux |
 | `008_ReadLocale.sh` | 10 | the read audit: records ending in a lone lead byte (`\xc3`, `\xe2\x82`, a Latin-1 `\xe9`) come back byte-exact, none merged, through `each`, `toList`, `first`, `count`, `toArray` and `-c`; the callback and `.Add` run in the caller's UTF-8 locale and its `LC_ALL` is unchanged; a readonly `LC_ALL` and a rejected one over a UTF-8 `LANG` print nothing on any record and keep the caller's locale |
 
