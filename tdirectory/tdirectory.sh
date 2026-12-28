@@ -1953,11 +1953,12 @@ fast() {
 } 2>/dev/null 4>&1 | awk -v p="$p" "$a"
 '
 
-# -> __TD_ST_FIND = the first `find` on PATH outside a folder named System32
-# or SysWOW64: Windows' find.exe searches text. None: `find`. No fork; kept
-# until PATH changes (another PATH may bring another find: its form unknown)
+# -> __TD_ST_FIND = tpath.findTool's `find`: the first on PATH outside a folder
+# named System32 or SysWOW64 (Windows' find.exe searches text), absolute
+# entries only. None: `find`. No fork; kept until PATH changes (another PATH
+# may bring another find: its form unknown)
 tdirectory._statsFind() {
-    local __td_l="${PATH-}:" __td_d __td_u
+    local RESULT
     if [[ -n "$__TD_ST_FIND" && "$__TD_ST_PATH" == "${PATH-}" ]]; then
         return 0
     fi
@@ -1965,20 +1966,10 @@ tdirectory._statsFind() {
         __TD_ST_FORM=0
     fi
     __TD_ST_PATH="${PATH-}" __TD_ST_FIND=find
-    while [[ -n "$__td_l" ]]; do
-        __td_d="${__td_l%%:*}"
-        __td_l="${__td_l#*:}"
-        __td_u="${__td_d,,}"
-        __td_u="${__td_u%/}"
-        if [[ "$__td_u" == */system32 || "$__td_u" == */syswow64 ]]; then
-            continue
-        fi
-        __td_d="${__td_d:-.}"
-        if [[ -x "$__td_d/find" && ! -d "$__td_d/find" ]]; then
-            __TD_ST_FIND="$__td_d/find"
-            return 0
-        fi
-    done
+    # (redirected: in a subshell the member prints its value)
+    if tpath.findTool find >/dev/null; then
+        __TD_ST_FIND="$RESULT"
+    fi
 }
 
 # PATH... -> the caller's __td_w = the command's words, STEP from its __td_p

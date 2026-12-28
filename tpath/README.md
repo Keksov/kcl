@@ -1,8 +1,9 @@
 # kcl/tpath — TPath for bash
 
 A bash port of Free Pascal's `TPath` / .NET `System.IO.Path` as a kklass
-**static** class: pure path-string arithmetic (plus one filesystem member,
-`getAttributes`), no per-instance state, every member reached as
+**static** class: pure path-string arithmetic (plus the members that ask the
+filesystem: `getAttributes`, `driveExists`, `findTool`, `toolPath`), no
+per-instance state, every member reached as
 `tpath.<member>`.
 
 ```bash
@@ -34,7 +35,8 @@ This unit follows the [kcl contract](../README.md#1-the-kcl-contract):
   `[[ "$(tpath.isPathRooted "$p")" == true ]]` are correct. Under `set -e` call
   a predicate from an `if`, a `&&`/`||` or a `!`.
 - **Errors are `rc 1` + `RESULT=''`** and print nothing. Only `getAttributes`
-  can fail; every parsing member answers for every input, empty included.
+  and `findTool` can miss (`findTool` answers rc 2 for a malformed NAME); every
+  parsing member answers for every input, empty included.
 - **`set -eu` clean**, loadable and re-loadable.
 - **No forks** except `realpath` in `getFullPath`, `stat` in `getAttributes`
   and `mktemp`/`uuidgen` in the temp-name members — external tools, once per
@@ -102,6 +104,34 @@ bash 5.2/5.3 — that is the mechanism behind G6-01. Use `"$__TPATH_BS"`
 | `matchesPattern name pattern [caseSensitive]` | rc + `true`/`false` | bash glob; the caller's `nocasematch` is saved and restored |
 | `getAttributes p [followLink]` | FPC token list | `faDirectory`/`faNormal` + `,faReadOnly` + `,faHidden` + `,faSystem`; `followLink=false` describes the LINK. rc 1 for a missing path |
 
+## Tools on PATH
+
+Two members that are not in FPC or .NET: which program a script gets when its
+`PATH` was made by Windows, whose `find.exe`, `sort.exe` and `timeout.exe` are
+other programs than the GNU / BSD tools of these names.
+
+```bash
+tpath.findTool sort               # RESULT=/usr/bin/sort ; rc 1, RESULT='' when there is none
+tpath.findTool sort "/a:/b/"      # in this list instead of $PATH
+tpath.toolPath                    # RESULT=$PATH, Windows' folders moved to its end when needed
+PATH=$RESULT
+```
+
+| Member | Result | Notes |
+|---|---|---|
+| `findTool name [pathlist]` | `folder/name` | the first searched folder that has the tool and is not one of Windows'; rc 1 for none; rc 2 when `name` is empty or holds a `/`; `pathlist` defaults to `$PATH` |
+| `toolPath [pathlist]` | a list | the list as it is; when the first `find` of the searched entries lies in one of Windows' folders, those folders after all the others, each group in its order; always rc 0 |
+
+The rule of both: an entry is searched only when it starts with `/` (an empty or
+relative one never is: no program out of the current folder; `toolPath` leaves
+it in its place); slashes at its end do not count; a folder whose last part is
+`System32` or `SysWOW64`, in any letter case, is one of Windows'; a tool is a
+file that is executable and not a directory. The list is separated by `:` on
+every system (`getPathSeparator` names Windows' own `;`, which a bash `PATH`
+does not use). No fork, and nothing in an entry is expanded. An internal caller
+that may run in a subshell redirects the call (`tpath.findTool sort >/dev/null`),
+as inside `$( )` a member prints its value.
+
 Per-member upstream reference (and the map of what is *not* ported):
 [docs/TPath.md](docs/TPath.md).
 
@@ -122,7 +152,7 @@ returns 0 and the mode stays `755`), so a directory can never report
 
 ## Tests
 
-`bash kcl/tpath/tests/tests.sh` — 243 cases on bash 5.2.37 and 5.3.9.
+`bash kcl/tpath/tests/tests.sh` (`022_FindTool.sh`: the two members for tools on PATH).
 `016_Contract.sh` holds the kcl contract (`set -eu`, the return contract, the
 locale self-heal, the failing member under `set -e`); `017`–`020` hold the
 2026-09-06 review regressions: separators and UNC roots (G6-01/15/22), the

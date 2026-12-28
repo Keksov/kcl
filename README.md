@@ -4,7 +4,7 @@
 
 kcl is a set of bash ports of Free Pascal RTL/FCL units, built on the
 [kklass](https://github.com/Keksov/kklass/tree/main) OOP framework and the [kkore](https://github.com/Keksov/kkore/tree/main) helpers. Every
-file is a kbool **unit** (section 1.10): 44 units in 41 folders — each folder
+file is a kbool **unit** (section 1.10): 45 units in 42 folders — each folder
 `kcl/<unit>/` holds `<unit>.sh`, except the thttpserver package, whose folder
 holds four (`thttpmessage`, `thttprouter`, `thttpserver`, `thttpapplication`).
 Each folder has its own test suite (`kcl/<unit>/tests/tests.sh`); development
@@ -450,7 +450,7 @@ for every unit by `kcl/tests` (section 3):
 
 ## 2. Units
 
-Forty-four units in forty-one folders are implemented — one row per folder
+Forty-five units in forty-two folders are implemented — one row per folder
 below; the thttpserver row is a package of four units — and `fpjson` is
 planned. **Kind** is how the unit is called: a *static* unit has one class
 whose members are called on the class (`tpath.getFileName x`), an *instance*
@@ -494,6 +494,7 @@ and the rules they share.
 | [thashset](thashset/README.md) | `THashSet` | instance | §1; deviations, all deliberate and FPC-checked: `Add` and `Remove` are FPC Booleans (`:2559`/`:2566`), so the **exit status is the answer** and rc 1 is **silent** — the loud difference from `TDictionary`, whose `Add` treats a duplicate as an error; `Extract` on a miss is `RESULT=''` with **rc 0** (`Default(T)`, `:2582`), indistinguishable from extracting the `''` element — ask `Contains` first; an algebra operand that is not a live `THashSet` is rc 1 **checked by class before any mutation**, so the set is left byte-identical; a malformed **call** — an `AddRangeFromArray`/`ToArray` array name that is not usable, or an `onNotify` argument that is not a function — is rc 2. FPC declares no `TObjectHashSet`, and the sorted family (`TSortedSet`/`TSortedHashSet`) is not ported: ordered iteration is `ToArray` + `TArray.sort` at the boundary |
 | [thead](thead/README.md) | **GNU coreutils 8.32 `head` wrapper over [`TUtil`](tutil/README.md)** — no FPC/Delphi source: `THead : TUtil`, typed options into a pinned argv — the tool is resolved by `ktool` to an absolute path (`ghead` on FreeBSD; uutils >= 0.2.2 is accepted too), and with no usable tool every sink is rc 2 with `ktool`'s reason | instance (+ static `take`) | §1; deviations: the family's **two inherited ones** and three notes of its own: (a) `run` **streams to stdout by definition** — a stream member prints, and the tool's bytes pass through untouched in every position; (b) **a partial failure keeps the records**: `head -n 1 good missing` prints good's line and exits 1, so the sink answers rc 1 with `RESULT` = the **real count** and `lastRc` 1 — check the rc before using the data; and **head's own stderr passes through unconditionally**, gated by nothing and quoted per the locale (`'…'` under C, `‘…’` under the unit's `C.UTF-8` self-heal), because it is the tool's stream and not ours. Also: the `==> NAME <==` **headers are records** — with two or more operands they arrive through the sinks like any other line, and the leading `\n` of a later header is an empty record only when the previous file's last line was terminated (two terminated 3-line files under `-n 5` are 9 records, the same pair with the first unterminated is 8); **`zeroTerminated` with ≥ 2 paths or with `verbose` is rc 2**, because those headers stay newline-terminated under `-z` and the derived `-0` would frame a header and its whole file into one record; the count is validated by regex + a 19-digit guard and passed **verbatim** (never `kk.isInt`: `-0` means *everything* to head and `0` means *nothing*), so a suffix like `1K` is rc 2 and `addArg -n 1K` is the documented hatch — and because extras come last and head is last-flag-wins, an `addArg -n`/`-c` silently replaces `lines`/`bytes` |
 | [thttpserver](thttpserver/README.md) | **kcl addition — no FPC/Delphi source** (fcl-web is a design reference only): `THttpRequest`, `THttpResponse`, `THttpRouteObject`, `THttpRouter`, `THttpTransport`, `TReplayTransport`, `TNetcatTransport`, `TSocatTransport`, `THttpServer`, `THttpApplication : TCustomApplication` — a minimal HTTP/1.0-style server on GNU netcat 0.7.1 or socat >= 1.7.4 (detected: GNU netcat first, socat where the distro's nc is another flavour) whose handlers run **in the server's own shell**, so objects live across requests; a kklass showcase | instance classes | §1; deviations: **five named ones**: (a) `Active = true`, `Serve` and `App.Run` **block** until the server stops; (b) a handler's **stdout goes to the server's console**, not to the client — the handler writes through the response; (c) **one request at a time, no keep-alive** — one further client waits in the pre-spawned listener, a burst gets resets (GNU nc drops its accept backlog; socat's burst behaviour is not measured yet); (d) a **KILLed** server leaves its temp dir and listeners until `ListenerTTL` (the unit installs no EXIT trap; TERM/INT are clean); (e) a write to a read-only property prints kklass's own `Error: Property 'X' is read-only`. Also: `ReadFrom` answers a parser status as **rc 0 + a value**; a failed validation at send becomes a 500 with the default head; handlers declare every variable `local` and register a method of the running instance as `"$this.M"` or `"$__inst__.M"` (both are plain data: kklass never rewrites body text). Text bodies only (a NUL is 400), 64 KiB default limit, ≈ 10 requests/s sequentially |
+| [tformat](tformat/README.md) | numbers for people (a kcl unit, no FPC class): `thousands`, `fileSize`, `fileSizeFull` | static | §1 in full |
 | [tinifile](tinifile/README.md) | `TIniFile`, `TMemIniFile` | instance | §1; deviations: `\` in a path is normalised to `/` for **every** file operation, not only for the directory calculation (cygwin's bash does not translate it); write-side validation is hybrid — the loader stays FPC-verbatim, the writer rejects what an FPC reader would re-interpret |
 | [tlist](tlist/README.md) | `TList` | instance | §1 in full. Known limitation: `BatchInsert`/`BatchDelete` report only an rc; `RESULT` is not set (read `count` instead) |
 | [tobjectlist](tobjectlist/README.md) | `TObjectList` | instance | §1 in full. Known limitation, inherited from tlist: `BatchInsert`/`BatchDelete` report only an rc; `RESULT` is not set |
@@ -574,7 +575,7 @@ FreeBSD and Windows, bash 5.1 to 5.3 — is [the CI in the kbool repo](https://g
 bash kcl/tests/tests.sh                           # 208 tests, ~75 s threaded
 ```
 
-One kcl-level suite checks section 1.10 for all 44 units, so the unit suites
+One kcl-level suite checks section 1.10 for all 45 units, so the unit suites
 keep their own concerns and totals:
 
 * `kcl_units.sh` — the table `KCL_UNITS`, one row per unit

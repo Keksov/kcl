@@ -260,4 +260,16 @@ kt_test_start "sort -z skips a sort in System32 / SysWOW64 and a folder named so
 if [[ $a == '..|d|e|g|b|f|a|c' && $b == '..|d|a|b|c|e|f|g' && $BACK == 1 && $REPLY == 1 && ! -e $TMP/w/System32.ran && ! -e $TMP/w/SysWOW64.ran ]]; then kt_test_pass ok
 else kt_test_fail "[$a] [$b] back [$BACK] shim $REPLY ran $(ls "$TMP/w" | tr '\n' ' ')"; fi
 
+# (fv.fm._sortz itself: its callers' RESULT, and no line of tpath's in a subshell)
+t009() {
+    local -a __fvm_c=(0 1) __fvm_kv=(7 3) __fvm_nm=(b a) __fvm_d=() __fvm_kd=() __fvm_ld=()
+    local __fvm_g=1 __fvm_rv=0 __fvm_df=0
+    RESULT=keep
+    fv.fm._sortz
+    printf '%s|%s' "$RESULT" "${__fvm_c[*]}"
+}
+a=$(t009)
+kt_test_start "_sortz leaves RESULT alone and prints nothing of its own, in a subshell"
+if [[ $a == 'keep|1 0' ]]; then kt_test_pass ok; else kt_test_fail "[$a]"; fi
+
 kt_test_log "009_Sort.sh completed"

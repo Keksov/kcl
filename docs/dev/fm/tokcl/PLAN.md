@@ -1,6 +1,6 @@
 # General functions of kfm into kcl (ledger FM-N24)
 
-**Status:** plan, revision 2 (2026-12-28): a critic's round taken in (§8), the owner's answers open (§7). No code before the split of kfm's test suite is committed
+**Status:** plan, revision 2 (2026-12-28): a critic's round taken in (§8), the owner's answers in §7. Stages N0 and N1 are written. No code before the split of kfm's test suite is committed
 (after bookmarks B4). Then this plan is compared with the `fv.fm.sh` of that day: line numbers here are of the working tree
 of 2026-12-27 (11 662 lines) and will move.
 
@@ -122,7 +122,7 @@ Each: a commit, the targeted tests on the laptop, CI on `perf`. C: a core stage,
 | stage | content | C |
 |---|---|---|
 | **N0** | FM-N23: **cause found and fixed 2026-12-28** (ledger): a read of `/proc/PID/environ` of a native program with more than 1.5 MB at its environment is a fatal error of the Cygwin runtime in the reader (129, "Hangup"). kfm's sweep and `tpipe._ptOrphans` read in a child now | — |
-| **N1** | group 1 `tformat`; group 2 in tpath; `_sortz`, `tdirectory._statsFind` and kfm's start go over | — |
+| **N1** | **done 2026-12-28, CI open** ([N1_CARD.md](N1_CARD.md)): group 1 `tformat`; group 2 in tpath; `_sortz`, `tdirectory._statsFind` and kfm's start go over | — |
 | **N2** | group 3 in tpath, with the mount table; test 019's part moves. The jail and S6 / S7 (into itself, never delete targets) stand on it: a wrong "no" is data loss | yes |
 | **N3** | group 4 in tdirectory | — |
 | **N4** | `kproc`, with the sweep for an entry of the environment (the one reader of `/proc/*/environ`, in a child on the Windows runtimes: `fv.fm._jsw` and `tpipe._ptOrphans` go over to it); fv.video goes over to it; bench of `fv`, `fvserve`, `kfm` before and after | — |

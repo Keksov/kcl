@@ -162,7 +162,7 @@ kk.unit fv.fm || return $__kk_unit_rc
 # __FV_DR_PEND and __FV_DR_DD, and a key FmPr in the data of the view that runs
 # (fv.fm._press).
 
-kk.uses kklass_pascal fv.app fv.msgbox fv.dialogs fv.histlist tdirectory || return
+kk.uses kklass_pascal fv.app fv.msgbox fv.dialogs fv.histlist tdirectory tpath tformat || return
 # lazy image: in kfm's own image (`kk.image fv.fm`) the classes every start
 # loads (kklass LAZY_PLAN §7.9, option (c))
 kk.lazy --eager --own TFmApp TFmWindow TFilePanel TFmBar TFmPrompt TCmdLine TInputLine TApplication TDesktop TBackground TWindow TFrame TListViewer TStatusLine || return
@@ -1221,9 +1221,10 @@ fv.fm._byKey() {
 # control character (a newline ends a line, a TAB a field, a CR may be lost in
 # `$( )` on the Windows runtimes): then by index. Its cost: three forks (the
 # substitution, the pipe's two sides) and env's exec of SORT; `$( )`, not
-# mapfile from a pipe, which reads byte by byte. SORT is the first executable
-# `sort` on PATH outside a folder named System32 or SysWOW64 (Windows'
-# sort.exe has none of these options; a PATH walk per call, no fork). No SORT,
+# mapfile from a pipe, which reads byte by byte. SORT is tpath.findTool's
+# `sort`, the first on PATH outside a folder named System32 or SysWOW64
+# (Windows' sort.exe has none of these options; a PATH walk per call, no fork;
+# only absolute entries of PATH are searched). No SORT,
 # a sort that fails or answers short: __fvm_c as it was, __fvm_d empty (name
 # order; the caller reverses it and puts the folders first). A SORT that ends
 # its lines with CR LF (a Windows build in text mode): no name that goes along
@@ -1234,15 +1235,10 @@ fv.fm._byKey() {
 fv.fm._sortz() {
     local -
     set -f   # (the answer is split unquoted)
-    local __fvm_i __fvm_v __fvm_u __fvm_k __fvm_l='' __fvm_tb=$'\t' __fvm_x='' __fvm_h=1 __fvm_rk='' IFS=/
+    local __fvm_i __fvm_v __fvm_u __fvm_k __fvm_l='' __fvm_tb=$'\t' __fvm_x='' __fvm_h=1 __fvm_rk='' RESULT IFS=/
     local -a __fvm_s=() __fvm_o=() __fvm_a=()
-    __fvm_i=${PATH-}:
-    while [[ -n $__fvm_i && -z $__fvm_x ]]; do
-        __fvm_v=${__fvm_i%%:*} __fvm_i=${__fvm_i#*:}
-        __fvm_u=${__fvm_v,,}
-        if [[ -n $__fvm_v && $__fvm_u != */system32 && $__fvm_u != */syswow64 && -x $__fvm_v/sort && ! -d $__fvm_v/sort ]]; then __fvm_x=$__fvm_v/sort; fi
-    done
-    if [[ -z $__fvm_x ]]; then return 0; fi
+    tpath.findTool sort >/dev/null || return 0
+    __fvm_x=$RESULT
     if [[ "${__fvm_nm[*]}" == *[[:cntrl:]]* ]]; then __fvm_h=0; fi
     if (( __fvm_rv )); then __fvm_rk=r; fi
     if (( __fvm_g && __fvm_h && ! __fvm_df )); then
@@ -2835,41 +2831,21 @@ fv.fm._stats() {
     fv.fm._count Statistics "${__FV_FM_D[$1]}" fmst_it || return 0
     if (( __fvm_u && __FV_FM_SZ[1] )); then __FV_FM_SZ[1]=$(( __FV_FM_SZ[1] - 1 )); fi
     __fvm_t=$__fvm_w$'\n'
-    fv.fm._commas "${__FV_FM_SZ[0]}"; __fvm_t+=$'\n'"Files:   $REPLY"
-    fv.fm._commas "${__FV_FM_SZ[1]}"; __fvm_t+=$'\n'"Folders: $REPLY"
-    if (( __FV_FM_SZ[2] )); then fv.fm._commas "${__FV_FM_SZ[2]}"; __fvm_t+=$'\n'"Others:  $REPLY"; fi
-    fv.fm._bytes "${__FV_FM_SZ[3]}"; __fvm_t+=$'\n'"Size:    $REPLY"
-    if [[ -n ${__FV_FM_SZ[4]} ]]; then fv.fm._bytes "${__FV_FM_SZ[4]}"; __fvm_t+=$'\n'"On disk: $REPLY"; fi
+    # (tformat answers in RESULT, which is the caller's here: put back below.
+    # Redirected: in a subshell a member prints its value)
+    local __fvm_rs=${RESULT-}
+    tformat.thousands "${__FV_FM_SZ[0]}" >/dev/null || :; __fvm_t+=$'\n'"Files:   $RESULT"
+    tformat.thousands "${__FV_FM_SZ[1]}" >/dev/null || :; __fvm_t+=$'\n'"Folders: $RESULT"
+    if (( __FV_FM_SZ[2] )); then tformat.thousands "${__FV_FM_SZ[2]}" >/dev/null || :; __fvm_t+=$'\n'"Others:  $RESULT"; fi
+    tformat.fileSizeFull "${__FV_FM_SZ[3]}" >/dev/null || :; __fvm_t+=$'\n'"Size:    $RESULT"
+    if [[ -n ${__FV_FM_SZ[4]} ]]; then tformat.fileSizeFull "${__FV_FM_SZ[4]}" >/dev/null || :; __fvm_t+=$'\n'"On disk: $RESULT"; fi
     if (( ${#__FV_FM_SZD[@]} == 2 )); then
-        fv.fm._short "$(( __FV_FM_SZD[1] * 1024 ))"; __fvm_t+=$'\n'"Free:    $REPLY"
-        fv.fm._short "$(( __FV_FM_SZD[0] * 1024 ))"; __fvm_t+=" of $REPLY"
+        tformat.fileSize "$(( __FV_FM_SZD[1] * 1024 ))" >/dev/null || :; __fvm_t+=$'\n'"Free:    $RESULT"
+        tformat.fileSize "$(( __FV_FM_SZD[0] * 1024 ))" >/dev/null || :; __fvm_t+=" of $RESULT"
     fi
+    RESULT=$__fvm_rs
     if (( __FV_FM_SZ[5] )); then __fvm_t+=$'\n\nA part could not be read: it is not counted.'; fi
     fv.fm._msg -i 54 '%s' "$__fvm_t"
-}
-
-# fv.fm._short BYTES — REPLY = `12 bytes`, `1.2 KB`, … (1024 a step)
-fv.fm._short() {
-    local __fvm_v=$1 __fvm_b=1 __fvm_i=0
-    local -a __fvm_n=(bytes KB MB GB TB PB EB)
-    while (( __fvm_v / __fvm_b >= 1024 )); do __fvm_b=$(( __fvm_b * 1024 )) __fvm_i=$(( __fvm_i + 1 )); done
-    if (( ! __fvm_i )); then REPLY="$__fvm_v bytes"; if [ "$__fvm_v" = 1 ]; then REPLY='1 byte'; fi; return 0; fi
-    REPLY="$(( __fvm_v / __fvm_b )).$(( __fvm_v % __fvm_b / (__fvm_b / 1024) * 10 / 1024 )) ${__fvm_n[__fvm_i]}"
-}
-# fv.fm._bytes BYTES — REPLY = `1,234,567 bytes (1.1 MB)`, without the short form under 1024
-fv.fm._bytes() {
-    local __fvm_s
-    fv.fm._short "$1"
-    if (( $1 < 1024 )); then return 0; fi
-    __fvm_s=$REPLY
-    fv.fm._commas "$1"
-    REPLY="$REPLY bytes ($__fvm_s)"
-}
-# fv.fm._commas N — REPLY = the digits N with thousands commas
-fv.fm._commas() {
-    local __fvm_u=$1 __fvm_r=''
-    while (( ${#__fvm_u} > 3 )); do __fvm_r=,${__fvm_u: -3}$__fvm_r __fvm_u=${__fvm_u:0:${#__fvm_u}-3}; done
-    REPLY=$__fvm_u$__fvm_r
 }
 
 # fv.fm._tot N W — REPLY = panel N's totals for the divider line, MC's ` 123,456
@@ -2877,13 +2853,13 @@ fv.fm._commas() {
 # or ` 3 files ` when that is wider than W - 2 cells; '' (rc 1) when nothing is
 # marked or even that does not fit
 fv.fm._tot() {
-    local __fvm_c=${__FV_FM_MCN[$1]:-0} __fvm_u=${__FV_FM_MSZ[$1]:-0} __fvm_b=bytes __fvm_f=files
+    local __fvm_c=${__FV_FM_MCN[$1]:-0} __fvm_u=${__FV_FM_MSZ[$1]:-0} __fvm_b=bytes __fvm_f=files RESULT
     REPLY=''
     if (( __fvm_c <= 0 )); then return 1; fi
     if (( __fvm_c == 1 )); then __fvm_f=file; fi
     if (( __fvm_u == 1 )); then __fvm_b=byte; fi
-    fv.fm._commas "$__fvm_u"
-    REPLY=" $REPLY $__fvm_b in $__fvm_c $__fvm_f "
+    tformat.thousands "$__fvm_u" >/dev/null || :
+    REPLY=" $RESULT $__fvm_b in $__fvm_c $__fvm_f "
     if (( ${#REPLY} <= $2 - 2 )); then return 0; fi
     REPLY=" $__fvm_c $__fvm_f "
     if (( ${#REPLY} <= $2 - 2 )); then return 0; fi
@@ -3291,7 +3267,7 @@ fv.fm._run() {
 fv.fm._exec() {
     local __fvm_r=0
     if [[ -d ${__FV_FM_D[$1]} ]]; then
-        # (the user's own PATH for the command: fv.fm._toolPath)
+        # (the user's own PATH for the command: fv.fm.main's tpath.toolPath)
         if [[ -n $__FV_FM_UPT ]]; then PATH=$__FV_FM_UPT fv.fm._shell "$1" "$2" || __fvm_r=$?
         else fv.fm._shell "$1" "$2" || __fvm_r=$?; fi
     else fv.fm._cannot "${__FV_FM_D[$1]}"; __fvm_r=2; fi
@@ -11531,29 +11507,6 @@ fv.fm._appGetEventT() {
     return "$__fvm_r"
 }
 
-# fv.fm._toolPath — REPLY = the PATH a session's own tools are looked up
-# with: PATH as it is, but where its first `find` lies in a folder named
-# System32 or SysWOW64 (a bash started with Windows' PATH: Windows' find.exe
-# searches text, sort.exe and timeout.exe are others too), those folders after
-# all the rest. No fork. The commands the user runs get the PATH as it was
-# (UPT, fv.fm._exec)
-fv.fm._toolPath() {
-    local __fvm_i=${PATH-}: __fvm_v __fvm_u __fvm_a='' __fvm_b='' __fvm_f=''
-    REPLY=${PATH-}
-    while [[ -n $__fvm_i ]]; do
-        __fvm_v=${__fvm_i%%:*} __fvm_i=${__fvm_i#*:}
-        __fvm_u=${__fvm_v,,} __fvm_u=${__fvm_u%/}
-        if [[ $__fvm_u == */system32 || $__fvm_u == */syswow64 ]]; then
-            __fvm_b+=:$__fvm_v
-            if [[ -z $__fvm_f && -x $__fvm_v/find && ! -d $__fvm_v/find ]]; then __fvm_f=w; fi
-        else
-            __fvm_a+=:$__fvm_v
-            if [[ -z $__fvm_f && -x ${__fvm_v:-.}/find && ! -d ${__fvm_v:-.}/find ]]; then return 0; fi
-        fi
-    done
-    if [[ -n $__fvm_f ]]; then __fvm_a+=$__fvm_b REPLY=${__fvm_a:1}; fi
-}
-
 # fv.fm.main [--fv-headless [--fv-keys FILE] [--fv-size WxH] [--fv-out FILE] [--fv-times FILE]] [--cwd-file F]
 #     [--] [DIR1 [DIR2]] — one kfm session (bin/kfm's face): the global
 # GLOBSORT='' (§5.3: a readonly one is left alone), the panels' SORT, REV,
@@ -11574,11 +11527,17 @@ fv.fm.main() {
     [[ ${GLOBSORT[@]@a} == *r* ]] || GLOBSORT=
     __FV_FM_INC=(0 0)
     __FV_FM_D=('' '') __FV_FM_OLD=('' '') __FV_FM_UPT='' __FV_FM_LZ=(0 0) __FV_FM_LZK=('' '') __FV_FM_LZS=(0 0) __FV_FM_LNG=(0 0) __FV_FM_LZP=0 __FV_FM_RDT=''
-    fv.fm._toolPath
-    if [[ $REPLY != "${PATH-}" && ${PATH@a} != *r* ]]; then
+    # (the PATH the session's own tools are looked up with: Windows' folders
+    # last when their `find` came first; the commands the user runs get the
+    # PATH as it was, UPT, fv.fm._exec. RESULT is put back; redirected: main
+    # may run in a subshell, where the member prints)
+    local __fvm_r=${RESULT-}
+    tpath.toolPath >/dev/null
+    if [[ $RESULT != "${PATH-}" && ${PATH@a} != *r* ]]; then
         __FV_FM_UPT=$PATH
-        local -x PATH=$REPLY
+        local -x PATH=$RESULT
     fi
+    RESULT=$__fvm_r
     fv.video._gu fv.fm._main "$@" || __fvm_s=$?
     return "$__fvm_s"
 }

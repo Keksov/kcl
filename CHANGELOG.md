@@ -8,6 +8,15 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### New unit tformat; tpath.findTool, tpath.toolPath (2026-12-28)
+
+* **tformat**: numbers for people: `thousands` (`1,234,567`), `fileSize` (`1.1 MB`), `fileSizeFull`
+  (`1,234,567 bytes (1.1 MB)`). Pure bash, no fork.
+* **tpath**: `findTool NAME` finds a tool on `PATH` and passes over Windows' own programs of the same name
+  (`find.exe`, `sort.exe`); `toolPath` gives the `PATH` with Windows' folders last when their `find` would come first.
+* **kfm, tdirectory** use them. Changed there: `find` and `sort` are looked for only in absolute entries of `PATH`,
+  no longer in the current folder by an empty or relative entry.
+
 ### fv.video on Windows: a killed terminal, and the idle load (2026-12-28)
 
 * **A program no longer stays behind when its mintty is killed** (Task Manager, `taskkill`, a crash). Before,

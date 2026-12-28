@@ -172,6 +172,9 @@ class tpath
         static proc matchesPattern
         # file attributes
         static proc getAttributes
+        # tools on PATH
+        static proc findTool
+        static proc toolPath
 end
 
 # ===========================================================================
@@ -1139,6 +1142,81 @@ tpath.getAttributes() {
     else
         tpath._ret "" 1
     fi
+}
+
+# ===========================================================================
+# Tools on PATH
+#
+# One rule for both members: an entry of the list is searched only when it
+# starts with `/` (an empty or relative one never is: no program out of the
+# current folder); slashes at its end do not count; a folder whose last part is
+# system32 or syswow64, in any letter case, is one of Windows' (its find.exe,
+# sort.exe and timeout.exe are other programs than the tools of that name). The
+# list is separated by `:` on every system. No fork; nothing is expanded.
+# ===========================================================================
+
+# -> __tp_r = the entry $1 as a folder to look into, without the slashes at its
+# end (`/` -> ""); rc 1 for an entry that is not searched.
+tpath._searched() {
+    [[ $1 == /* ]] || return 1
+    __tp_r=${1%"${1##*[!/]}"}
+}
+
+# rc 0: the folder $1 (from tpath._searched) is one of Windows'.
+tpath._windowsDir() {
+    local __tp_u=${1,,}
+    [[ $__tp_u == */system32 || $__tp_u == */syswow64 ]]
+}
+
+# rc 0: $1 is a tool: a file that is executable and not a directory.
+tpath._isTool() {
+    [[ -x $1 && ! -d $1 ]]
+}
+
+# NAME [PATHLIST] -> FOLDER/NAME of the first searched folder that has the tool
+# and is not one of Windows'; rc 1 and "" for none; rc 2 for a NAME that is
+# empty or holds a `/`. PATHLIST: $PATH when it is not given.
+tpath.findTool() {
+    if (( $# < 1 || $# > 2 )) || [[ -z $1 || $1 == */* ]]; then tpath._ret "" 2; return; fi
+    local __tp_r __tp_d __tp_l="${2-${PATH-}}:"
+    while [[ -n $__tp_l ]]; do
+        __tp_d=${__tp_l%%:*}
+        __tp_l=${__tp_l#*:}
+        tpath._searched "$__tp_d" || continue
+        if tpath._windowsDir "$__tp_r"; then continue; fi
+        if tpath._isTool "$__tp_r/$1"; then
+            tpath._ret "$__tp_r/$1"
+            return 0
+        fi
+    done
+    tpath._ret "" 1
+}
+
+# [PATHLIST] -> the list as it is; but when the first `find` of its searched
+# entries lies in one of Windows' folders (a bash started with Windows' PATH),
+# those folders after all the others, each group in its order. rc 0 always.
+tpath.toolPath() {
+    local __tp_r __tp_d __tp_l __tp_a='' __tp_b='' __tp_first=''
+    local __tp_all=${1-${PATH-}}
+    __tp_l=$__tp_all:
+    while [[ -n $__tp_l ]]; do
+        __tp_d=${__tp_l%%:*}
+        __tp_l=${__tp_l#*:}
+        if ! tpath._searched "$__tp_d"; then
+            __tp_a+=:$__tp_d
+        elif tpath._windowsDir "$__tp_r"; then
+            __tp_b+=:$__tp_d
+            if [[ -z $__tp_first ]] && tpath._isTool "$__tp_r/find"; then __tp_first=windows; fi
+        else
+            __tp_a+=:$__tp_d
+            if [[ -z $__tp_first ]] && tpath._isTool "$__tp_r/find"; then __tp_first=other; fi
+        fi
+    done
+    if [[ $__tp_first == windows ]]; then
+        __tp_a+=$__tp_b
+        __tp_all=${__tp_a:1}
+    fi
+    tpath._ret "$__tp_all"
 }
 
 # Finalize: extract the bodies above into the `tpath` class and generate the

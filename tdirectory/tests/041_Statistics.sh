@@ -263,6 +263,10 @@ done
 PATH="$W/win/System32:$W/win/SysWOW64/:$P0"; st "$D"; PATH=$P0
 eq "a find in System32 or SysWOW64 first on PATH is not run" "0 2506 | 5 3 0 2506 0 no" "$GOT $([[ -e $W/ran ]] && echo ran || echo no)"
 
+# (the find's walk is tpath.findTool's, which prints in a subshell: not here)
+got=$(__TD_ST_PATH=''; RESULT=keep; tdirectory._statsFind; printf '%s' "$RESULT")
+eq "the look for find, in a subshell: nothing printed, the caller's RESULT kept" keep "$got"
+
 # --- the parts, for a caller that runs the command itself ---------------------
 tdirectory.statisticsBegin p
 tdirectory.statisticsCommand cmd "$D"

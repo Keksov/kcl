@@ -829,7 +829,8 @@ Cygwin, MSYS2; a SKIP elsewhere).
   everything else on the navigation keys is fork-free.
 * Windows' own `find.exe`: when the first `find` on `PATH` lies in a `System32` or `SysWOW64`
   folder (a bash started with Windows' `PATH`), kfm looks its own tools up with those folders after
-  all the others (`fv.fm._toolPath`). A command typed in kfm keeps the `PATH` kfm was started with.
+  all the others (`tpath.toolPath`; only the absolute entries of `PATH` are searched, for this and for
+  `sort`). A command typed in kfm keeps the `PATH` kfm was started with.
 
 ### Marks
 

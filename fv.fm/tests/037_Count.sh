@@ -108,13 +108,24 @@ for p in '=<DIR>' 0=0 9999999=9999999 10000000=9765.6K 10239999999=9765.6M 0+='>
     [[ ${__FMFV_0_fsz[0]} == "${p#*=}" && ${#__FMFV_0_fsz[0]} -le 7 ]] || bad+=" $p:[${__FMFV_0_fsz[0]}]"
 done
 yes "the size column of a counted folder: a file's formats, \`>\` before a part's, at most 7 cells" "$([[ -z $bad ]]; echo $?)" "$bad"
-bad=''
-for p in '0=0 bytes' '1=1 byte' '1023=1023 bytes' '1024=1,024 bytes (1.0 KB)' '1234567=1,234,567 bytes (1.1 MB)' '1099511627775=1,099,511,627,775 bytes (1023.9 GB)'; do
-    fv.fm._bytes "${p%%=*}"
-    [[ $REPLY == "${p#*=}" ]] || bad+=" [$p]:[$REPLY]"
-done
-yes "the box's sizes: with commas, and short from 1 KB on" "$([[ -z $bad ]]; echo $?)" "$bad"
 __FMFV_0_kind=() __FMFV_0_size=() __FMFV_0_mtime=() __FMFV_0_dsz=() __FMFV_0_fsz=() __FMFV_0_fdt=()
+
+kt_test_section "037: the caller's RESULT, and nothing on stdout (tformat)"
+# (the box's text and the totals made on the real path, the count and the box itself stood in for)
+(
+    fv.fm._count() { __FV_FM_SZ=(1234 2000 0 1234567 4096 0 1); __FV_FM_SZD=(2097152 1048576); RESULT=counted; }
+    fv.fm._msg() { printf '%s' "${@: -1}" > "$TMP/msg"; }
+    fv.fm._targets() { return 1; }
+    __FV_FM_D=("$S" "$S")
+    fv.fm._stats 0
+    printf '%s' "$RESULT" > "$TMP/res"
+    __FV_FM_MCN=(3) __FV_FM_MSZ=(1234567) RESULT=keep2
+    fv.fm._tot 0 80
+    printf '|%s|%s' "$RESULT" "$REPLY" >> "$TMP/res"
+) > "$TMP/sub.out" 2>&1
+a=$(< "$TMP/res") b=$(< "$TMP/msg")
+want=$'\n\nFiles:   1,234\nFolders: 1,999\nSize:    1,234,567 bytes (1.1 MB)\nOn disk: 4,096 bytes (4.0 KB)\nFree:    1.0 GB of 2.0 GB'
+yes "Ctrl+L's text and the totals in a subshell: RESULT kept, nothing printed" "$([[ $a == 'counted|keep2| 1,234,567 bytes in 3 files ' && $b == *"$want" && ! -s $TMP/sub.out ]]; echo $?)" "[$a] [$b] [$(< "$TMP/sub.out")]"
 
 kt_test_section "037: Space"
 DIRS=("$S" "$S")
@@ -174,11 +185,6 @@ P0=$PATH p0=''
 IFS=: read -r -a pp <<< "$PATH"
 for v in ${pp[@]+"${pp[@]}"}; do if [[ ${v,,} != */system32 && ${v,,} != */system32/ && ${v,,} != */syswow64* ]]; then p0+=:$v; fi; done
 p0=${p0#:}
-tp() { PATH=$1; fv.fm._toolPath; PATH=$P0; }
-tp "$TMP/w/System32:$p0"; a=$REPLY
-tp "$p0:$TMP/w/System32"; b=$REPLY
-tp "$TMP/w/plain:$TMP/w/System32/::$p0"; c=$REPLY
-yes "the tools' PATH: System32 to its end when its find is the first, else as it was; an empty entry kept" "$([[ $a == "$p0:$TMP/w/System32" && $b == "$p0:$TMP/w/System32" && $c == "$TMP/w/plain::$p0:$TMP/w/System32/" ]]; echo $?)" "[$a] [$b] [$c]"
 rm -f -- "$TMP"/snap.*
 RUNENV=(PATH="$TMP/w/System32:$p0")
 go down ctrl:l enter down ctrl:l enter f12
@@ -191,6 +197,9 @@ c=''; if [[ -f $P1 ]]; then c=$(< "$P1"); rm -f -- "$P1"; fi
 ( PATH=$TMP/w/System32:$p0; fv.fm.main --fv-headless --fv-keys "$TMP/k.keys" "$S" "$S" >/dev/null 2>&1; printf %s "$PATH" > "$TMP/w/after" )
 d=$(< "$TMP/w/after"); rm -f -- "$P1"
 yes "a command typed in kfm has the PATH kfm was started with, and main leaves its caller's as it was" "$([[ $c == "$TMP/w/System32:$p0" && $d == "$c" ]]; echo $?)" "[$c] [$d]"
+# (kfm run in a subshell: the tools' PATH is asked for without a line on stdout)
+o=$( PATH=$TMP/w/System32:$p0; RESULT=keep; fv.fm.main --fv-headless --fv-keys "$TMP/k.keys" "$S" "$S" 2>/dev/null )
+yes "kfm in a subshell prints nothing on stdout" "$([[ -z $o ]]; echo $?)" "[$o]"
 RUNENV=()
 
 kt_test_section "037: a find too slow for the sizes"

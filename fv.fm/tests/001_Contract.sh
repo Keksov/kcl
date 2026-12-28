@@ -164,7 +164,7 @@ kt_test_start "loading and using the unit leaves only its names behind (__FV_FM_
 out="$(bash -c "
 export LC_ALL=C.UTF-8
 source '$KBOOL'
-kk.uses fv.app fv.msgbox tdirectory
+kk.uses fv.app fv.msgbox tdirectory tformat
 compgen -v | LC_ALL=C sort > '$TMP/v0'
 compgen -A function | LC_ALL=C sort > '$TMP/f0'
 source '$UNIT'
