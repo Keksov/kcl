@@ -497,6 +497,49 @@ else
     fi
 fi
 
+# native_proc — NP: a native Windows program whose environment is over 1.5 MB (a
+# PowerShell that sets 60 variables of 30000 characters for itself): Cygwin
+# 3.6's runtime ends whoever reads its /proc/PID/environ (status 129, FM-N23).
+# NS the status of such a reader (0 or 1: a runtime that reads it, or no
+# answer in 30 s); rc 1: no PowerShell here
+native_proc() {
+    local ps i
+    NP='' NS=''
+    ps=$(type -P powershell.exe) || ps=$(cygpath -u "${SYSTEMROOT:-C:/Windows}/System32/WindowsPowerShell/v1.0/powershell.exe" 2>/dev/null) || return 1
+    [[ -x $ps ]] || return 1
+    "$ps" -NoProfile -NonInteractive -Command '1..60 | % { [Environment]::SetEnvironmentVariable("KT_BIG$_", "x" * 30000) }; Start-Sleep 90' </dev/null >/dev/null 2>&1 &
+    NP=$!
+    for (( i = 0; i < 100; i++ )); do
+        # (the group: bash's own word of the Hangup is not the test's)
+        { ( mapfile -d '' -t v < "/proc/$NP/environ" ); NS=$?; } >/dev/null 2>&1
+        if (( NS > 1 )); then break; fi
+        sleep 0.3
+    done
+}
+kt_test_start "the token's sweep beside a native program whose environ ends its reader: the caller lives, the orphan is found"
+if [[ $OSTYPE != cygwin* && $OSTYPE != msys* ]]; then kt_test_pass "SKIP: ENV not a Windows runtime"
+elif ! native_proc; then kt_test_pass "SKIP: ENV no powershell.exe"
+else
+    env __TPIPE_TREE=kt-one:kt-tok sleep 60 </dev/null >/dev/null 2>&1 & op=$!
+    sleep 0.5
+    # (a subshell: without the cure it is the one that ends)
+    out=$(
+        source "$TP_DIR/tpipe.sh"
+        declare -A __tpi_pp=() __tpi_seen=() __tpi_bad=()
+        declare -a __tpi_new=()
+        __tpi_pp[$NP]=1 __tpi_pp[$op]=1
+        tpipe._ptOrphans kt-tok
+        printf '%s|' "$?" "${__tpi_new[*]}" "${!__tpi_bad[*]}"
+    )
+    rc=$?
+    want="0|$op|"
+    if (( NS > 1 )); then want+="$NP|"; else want+='|'; fi
+    if [[ $rc == 0 && $out == "$want" ]]; then kt_test_pass "a reader of its environ: status $NS"
+    else kt_test_fail "rc $rc out [$out] want [$want] reader $NS"; fi
+    kill -KILL "$op" "$NP" 2>/dev/null
+    wait "$op" "$NP" 2>/dev/null
+fi
+
 # With no process table the stop path is exactly the pre-DL13 one: the
 # producer is TERMed (lastRc 143, the call returns), its descendants are not.
 kt_test_start "no process table: the producer alone is TERMed (the documented fallback)"

@@ -42,7 +42,8 @@
 #     (SIGTERM: 143), SIGTERM ignored -> SIGKILL, a child forked on SIGTERM
 #     killed too, the tree read with ps (a fake ps), two quiet rounds, the staging folder
 #     removed, the later batches never run, nothing outside touched; a tool
-#     the cancel cannot kill left to the watchdog;
+#     the cancel cannot kill left to the watchdog; the sweep for the mark
+#     beside a native program whose environ ends its reader (FM-N23);
 #   * the TUI (fm_run, the scripted terminal fva_events, an F12 hook): polls
 #     from Idle (chained there too), from GetEvent under held keys (D40), a
 #     tool that closed its output and runs on does not stop the polls; Esc,
@@ -1196,6 +1197,47 @@ else
 fi
 t_reap
 fv.fm.jobEnd
+# t_native — NP: a native Windows program whose environment is over 1.5 MB (a
+# PowerShell that sets 60 variables of 30000 characters for itself): Cygwin
+# 3.6's runtime ends whoever reads its /proc/PID/environ (status 129, FM-N23).
+# NS the status of such a reader (0 or 1: a runtime that reads it, or no
+# answer in 30 s); rc 1: no PowerShell here
+t_native() {
+    local ps i
+    NP='' NS=''
+    ps=$(type -P powershell.exe) || ps=$(cygpath -u "${SYSTEMROOT:-C:/Windows}/System32/WindowsPowerShell/v1.0/powershell.exe" 2>/dev/null) || return 1
+    [[ -x $ps ]] || return 1
+    "$ps" -NoProfile -NonInteractive -Command '1..60 | % { [Environment]::SetEnvironmentVariable("KT_BIG$_", "x" * 30000) }; Start-Sleep 90' </dev/null >/dev/null 2>&1 &
+    NP=$!
+    for (( i = 0; i < 100; i++ )); do
+        # (the group: bash's own word of the Hangup is not the test's)
+        { ( mapfile -d '' -t v < "/proc/$NP/environ" ); NS=$?; } >/dev/null 2>&1
+        if (( NS > 1 )); then break; fi
+        sleep 0.3
+    done
+}
+kt_test_start "a sweep for the mark beside a native program whose environment ends its reader (FM-N23): kfm's shell lives, the orphan is killed"
+if (( ! WIN || ! MK )); then kt_test_pass "SKIP: ENV not a Windows runtime"
+elif ! t_native; then kt_test_pass "SKIP: ENV no powershell.exe"
+else
+    t_clean
+    fv.fm.jobNew Native
+    jb "orphan:$R/o.pid" "pid:$R/t.pid"
+    t_go
+    t_pid "$R/t.pid"; tp=$REPLY
+    t_pid "$R/o.pid"; op=$REPLY
+    # (a subshell: without the cure it is the one that ends)
+    ( fv.fm._jkill "$tp" "$BASHPID"; exit $(( $? + 40 )) ) 2>"$R/native.err"
+    rc=$?
+    er=$(<"$R/native.err")
+    t_gone "$R/o.pid"; g=$?
+    a=$(t_alive "$NP" && echo alive)
+    if [[ $rc == 40 && -n $op && $g == 0 && $a == alive && -z $er ]]; then kt_test_pass "a reader of its environ: status $NS"
+    else kt_test_fail "kill rc $rc (40 asked) orphan $op gone $g native [$a] reader $NS stderr [$er]"; fi
+    kill -KILL "$NP" 2>/dev/null; wait "$NP" 2>/dev/null
+    t_reap
+    fv.fm.jobEnd
+fi
 # the tree read with ps (JPS forces it; where /proc is, a fake ps that reads it)
 t_clean
 fv.fm.jobNew Cancel

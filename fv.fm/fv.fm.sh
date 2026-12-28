@@ -4454,7 +4454,7 @@ fv.fm._jst() {
 fv.fm._jkill() {
     local __fvm_d __fvm_e __fvm_w __fvm_a __fvm_g=0 __fvm_k=0 __fvv_pp IFS=' '
     local -a __fvm_t=() __fvm_z=()
-    local -A __fvm_s=()
+    local -A __fvm_s=() __fvm_x=()
     if fv.video._alive "$1"; then
         # (a start time given and known: it alone decides — a pid reused, even
         # by kfm's next tool or an orphan of 1, is spared; else the parent)
@@ -4526,26 +4526,62 @@ fv.fm._jkill() {
 # killed before it was seen: 1's child now) or a child that showed late (a
 # loaded Windows runtime). Only where /proc/PID/environ is readable (Linux,
 # the Windows runtimes; the tree alone elsewhere, and for a tool that clears
-# its environment). Fork-free (mapfile). rc 0: one joined
+# its environment). Fork-free (mapfile) but on the Windows runtimes: there a
+# child does the reading (fv.fm._jswr), for a read of environ can end the
+# process that reads (FM-N23, Cygwin 3.6: more than 1.5 MB of memory at the
+# environment of a native Windows program — a php after some putenv — is the
+# runtime's fatal error: status 129, bash says Hangup, no trap runs). The one
+# it ended at is passed over from then on (__fvm_x), a new child reads the
+# rest. rc 0: one joined
 fv.fm._jsw() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
-    local __fvm_d __fvm_v __fvm_m=__KFM_JOB=${__FV_FM_JR[mark]-} __fvm_r=1
-    local -a __fvm_z=()
+    local __fvm_d __fvm_v __fvm_m=__KFM_JOB=${__FV_FM_JR[mark]-} __fvm_r=1 __fvm_i
+    local -a __fvm_c=() __fvm_z=()
     if [[ -z ${__FV_FM_JR[mark]-} || ! -r /proc/$BASHPID/environ ]]; then return 1; fi
     for __fvm_d in /proc/[0123456789]*; do
         __fvm_d=${__fvm_d#/proc/}
-        if [[ -n ${__fvm_s[$__fvm_d]-} || $__fvm_d == "$BASHPID" ]]; then continue; fi
-        __fvm_z=()
-        { mapfile -d '' -t __fvm_z < "/proc/$__fvm_d/environ"; } 2>/dev/null || continue
+        if [[ -n ${__fvm_s[$__fvm_d]-} || -n ${__fvm_x[$__fvm_d]-} || $__fvm_d == "$BASHPID" ]]; then continue; fi
+        if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __fvm_c+=("$__fvm_d"); continue; fi
+        if fv.fm._jsm "$__fvm_d" "$__fvm_m"; then
+            __fvm_s[$__fvm_d]=1 __fvm_r=0 __fvm_t+=("$__fvm_d")
+            kill -STOP "$__fvm_d" 2>/dev/null || :
+        fi
+    done
+    while (( ${#__fvm_c[@]} )); do
+        mapfile -t __fvm_z < <(fv.fm._jswr "$__fvm_m" "${__fvm_c[@]}" 2>/dev/null)
+        __fvm_i=0 __fvm_d=''
         for __fvm_v in ${__fvm_z[@]+"${__fvm_z[@]}"}; do
-            if [ "$__fvm_v" = "$__fvm_m" ]; then
-                __fvm_s[$__fvm_d]=1 __fvm_r=0 __fvm_t+=("$__fvm_d")
-                kill -STOP "$__fvm_d" 2>/dev/null || :
-                break
-            fi
+            if [[ $__fvm_v == +* ]]; then __fvm_s[${__fvm_v#+}]=1 __fvm_r=0 __fvm_t+=("${__fvm_v#+}")
+            else __fvm_d=$__fvm_v __fvm_i=$(( __fvm_i + 1 )); fi
         done
+        # (nothing at all: no child could be made)
+        if [[ -z $__fvm_d || $__fvm_d == end ]]; then break; fi
+        __fvm_x[$__fvm_d]=1
+        __fvm_c=("${__fvm_c[@]:__fvm_i}")
     done
     return "$__fvm_r"
+}
+
+# fv.fm._jsm PID ENTRY — rc 0: ENTRY is in PID's environment
+fv.fm._jsm() {
+    local __fvm_v
+    local -a __fvm_z=()
+    { mapfile -d '' -t __fvm_z < "/proc/$1/environ"; } 2>/dev/null || return 1
+    for __fvm_v in ${__fvm_z[@]+"${__fvm_z[@]}"}; do if [ "$__fvm_v" = "$2" ]; then return 0; fi; done
+    return 1
+}
+
+# fv.fm._jswr ENTRY PID… — the sweep's child on the Windows runtimes: a line
+# `PID` before each read, `+PID` for one that has ENTRY (stopped at once),
+# `end` at the end; without that, the last PID is the one that ended it
+fv.fm._jswr() {
+    local __fvm_m=$1 __fvm_d
+    shift
+    for __fvm_d; do
+        printf '%s\n' "$__fvm_d"
+        if fv.fm._jsm "$__fvm_d" "$__fvm_m"; then kill -STOP "$__fvm_d" 2>/dev/null || :; printf '+%s\n' "$__fvm_d"; fi
+    done
+    printf 'end\n'
 }
 
 # fv.fm._jfrz DEADLINE — fv.fm._jkill's tree (its arrays: dynamic scope)

@@ -552,7 +552,9 @@ Costs and scope:
 * **nothing on the normal path** — no fork, no scan, no extra process; the
   process table is read only when a stop happens (Linux: the producer's own
   `/proc/PID/task/*/children` files where the kernel has them, else every
-  `/proc/PID/stat`; cygwin: `/proc`; no fork either way; FreeBSD/macOS: one
+  `/proc/PID/stat`; cygwin: `/proc`, the environment of the children of 1 in one
+  child per scan, for a native program can end whoever reads its `environ`;
+  no fork on Linux; FreeBSD/macOS: one
   `ps` per scan). 1000 `TPipe.count -- printf` calls before/after on Windows:
   8968 → 8999 µs/call (5.2.37), 8251 → 8304 µs/call (5.3.9); 500 on kb-ubuntu:
   ~1110 → ~1150 µs/call — noise. The producer's process group and session are

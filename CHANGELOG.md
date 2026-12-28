@@ -16,6 +16,15 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 * **The idle load is gone**: while such a program was open, one of its helper processes took 10 to 13 % of a
   processor core all the time. Now it takes next to nothing.
 
+### kfm, tpipe: a cancel could end the shell itself on Windows (2026-12-28)
+
+* **kfm**: on Git-bash, MSYS2 and Cygwin a cancel could end kfm with `Hangup` (status 129) and leave the job's
+  tools stopped, when a native Windows program started from a bash shell (a php test run, for one) was running
+  at that moment. **tpipe**: the same could end a script in `stop` of a pipe whose producer has children.
+* The cause is in the runtime (Cygwin 3.6): reading `/proc/PID/environ` of a native program that has more than
+  1.5 MB of memory at its environment is a fatal error of the process that reads. Both units now read it in a
+  child, pass over the program it ended at, and go on with the rest.
+
 ### kfm: bookmarks by Ctrl+D (2026-12-27)
 
 * **kfm**: Ctrl+D (or F9, Command, Bookmarks) opens a menu of folders over the active panel; a letter, Enter

@@ -1166,7 +1166,11 @@ random numbers, one per job), which everything it starts inherits. Where
 every process with that exact entry to the tree: an orphan whose parent
 died before it was seen (now a child of 1), or a child that showed up late.
 The sweep runs once the parent rounds are quiet, and again 3 times, 0.1 s
-apart, after the whole tree is gone. It reads `/proc` without forking, and
+apart, after the whole tree is gone. It reads `/proc` without forking (on
+Cygwin and MSYS2 in a child: there the `environ` of a native Windows program
+with more than 1.5 MB of memory at its environment, a php after some `putenv`
+for one, ends the process that reads it with status 129, "Hangup"; that
+program is passed over and a new child reads the rest), and
 only at a cancel and in the watchdog, never in a poll. On macOS and FreeBSD,
 or for a tool that clears its environment, only the tree of parents
 counts. Then SIGTERM and SIGCONT to the tree; 0.5 s later, rounds of: the

@@ -1102,25 +1102,63 @@ tpipe._ptDesc() {
 # mark it seen. The token is unique to one producer, so a hit is that producer's
 # descendant whatever its ppid says now. Only ppid-1 processes are read: on
 # cygwin that is where an orphan lands. Always rc 0.
+# A child does the reading (tpipe._ptEnv): the read of environ can end the
+# process that reads (Cygwin 3.6: more than 1.5 MB of memory at the environment
+# of a native Windows program, a php after some putenv, is the runtime's fatal
+# error: status 129, "Hangup", no trap runs). The one it ended at is passed
+# over from then on (the caller's `__tpi_bad`), a new child reads the rest.
 tpipe._ptOrphans() {
-    local __tpi_p='' __tpi_v=''
-    local -a __tpi_env=()
+    local __tpi_p='' __tpi_v='' __tpi_i=0
+    local -a __tpi_c=() __tpi_env=()
     __tpi_new=()
     for __tpi_p in "${!__tpi_pp[@]}"; do
-        if [[ "${__tpi_pp[$__tpi_p]}" != 1 || -n "${__tpi_seen[$__tpi_p]+x}" ]]; then
+        if [[ "${__tpi_pp[$__tpi_p]}" != 1 || -n "${__tpi_seen[$__tpi_p]+x}" || -n "${__tpi_bad[$__tpi_p]+x}" ]]; then
             continue
         fi
+        __tpi_c+=( "$__tpi_p" )
+    done
+    while (( ${#__tpi_c[@]} > 0 )); do
+        __tpi_env=()
+        mapfile -t __tpi_env < <(tpipe._ptEnv "$1" "${__tpi_c[@]}" 2>/dev/null)
+        __tpi_i=0; __tpi_p=''
+        for __tpi_v in "${__tpi_env[@]}"; do
+            if [[ "$__tpi_v" == +* ]]; then
+                __tpi_seen[${__tpi_v#+}]=1
+                __tpi_new+=( "${__tpi_v#+}" )
+            else
+                __tpi_p="$__tpi_v"
+                __tpi_i=$(( __tpi_i + 1 ))
+            fi
+        done
+        # nothing at all: no child could be made
+        if [[ -z "$__tpi_p" || "$__tpi_p" == end ]]; then
+            break
+        fi
+        __tpi_bad[$__tpi_p]=1
+        __tpi_c=( "${__tpi_c[@]:__tpi_i}" )
+    done
+    return 0
+}
+
+# tpipe._ptEnv TOKEN PID... — the child of tpipe._ptOrphans: a line `PID` before
+# each read, `+PID` for one that carries TOKEN, `end` at the end; without that,
+# the last PID is the one whose environ ended this process.
+tpipe._ptEnv() {
+    local __tpi_t="$1" __tpi_p='' __tpi_v=''
+    local -a __tpi_env=()
+    shift
+    for __tpi_p in "$@"; do
+        printf '%s\n' "$__tpi_p"
         __tpi_env=()
         { mapfile -d '' -t __tpi_env < "/proc/$__tpi_p/environ"; } 2>/dev/null || continue
         for __tpi_v in "${__tpi_env[@]}"; do
-            if [[ "$__tpi_v" == __TPIPE_TREE=* && ":${__tpi_v#__TPIPE_TREE=}:" == *":$1:"* ]]; then
-                __tpi_seen[$__tpi_p]=1
-                __tpi_new+=( "$__tpi_p" )
+            if [[ "$__tpi_v" == __TPIPE_TREE=* && ":${__tpi_v#__TPIPE_TREE=}:" == *":$__tpi_t:"* ]]; then
+                printf '+%s\n' "$__tpi_p"
                 break
             fi
         done
     done
-    return 0
+    printf 'end\n'
 }
 
 # tpipe._nap — about 10 ms without a fork: `read -t` on a pty master that never
@@ -1273,7 +1311,7 @@ tpipe._ptAlive() {
 tpipe._ptReap() {
     local __tpi_t0="${EPOCHREALTIME/[.,]/}" __tpi_now=0 __tpi_p='' __tpi_age=0
     local __tpi_quiet=0 __tpi_need=1
-    local -A __tpi_tt=() __tpi_rt=()
+    local -A __tpi_tt=() __tpi_rt=() __tpi_bad=()
     local -a __tpi_live=() __tpi_re=() __tpi_kl=()
     if [[ -n "$1" && "$__TPIPE_PT" == cygwin ]]; then
         __tpi_need=2

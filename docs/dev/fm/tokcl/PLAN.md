@@ -121,11 +121,11 @@ Each: a commit, the targeted tests on the laptop, CI on `perf`. C: a core stage,
 
 | stage | content | C |
 |---|---|---|
-| **N0** | FM-N23, bounded: on the msys2 and git-bash rows a loop of some hundred cancels beside three other suites, with every process's end written down. A cause found is fixed first. Not found after two CI runs: recorded, and the move goes on | — |
+| **N0** | FM-N23: **cause found and fixed 2026-12-28** (ledger): a read of `/proc/PID/environ` of a native program with more than 1.5 MB at its environment is a fatal error of the Cygwin runtime in the reader (129, "Hangup"). kfm's sweep and `tpipe._ptOrphans` read in a child now | — |
 | **N1** | group 1 `tformat`; group 2 in tpath; `_sortz`, `tdirectory._statsFind` and kfm's start go over | — |
 | **N2** | group 3 in tpath, with the mount table; test 019's part moves. The jail and S6 / S7 (into itself, never delete targets) stand on it: a wrong "no" is data loss | yes |
 | **N3** | group 4 in tdirectory | — |
-| **N4** | `kproc`; fv.video goes over to it; bench of `fv`, `fvserve`, `kfm` before and after | — |
+| **N4** | `kproc`, with the sweep for an entry of the environment (the one reader of `/proc/*/environ`, in a child on the Windows runtimes: `fv.fm._jsw` and `tpipe._ptOrphans` go over to it); fv.video goes over to it; bench of `fv`, `fvserve`, `kfm` before and after | — |
 | **N5a** | **inside** `fv.fm.sh`, runner and compare: what the engines do by writing into the runner's arrays becomes calls (`keep`, `moved`, `hold`, `sink`, `work`, `-o`, `-i`, `-l`, the options of scan and compare) | yes |
 | **N5b** | inside `fv.fm.sh`: the three hooks, `onWait`, `onRemove`; the jail and the box out of the core. After it nothing outside touches a private array: a test looks for it | yes |
 | **N6** | `kcl/tjob`: the cut part moves out as it is; test 021's core part moves | yes |
@@ -166,10 +166,10 @@ history H1 (`trecentlist`, a new unit) may run beside it, H2 not.
 
 1. **One job at a time, or several?** `tjob` as now: one open job in a shell. A script that wants two at once starts two shells.
    Or a class: `TJob.new a; TJob.new b; a.Run`. That is a rewrite of 750 lines that guard the user's files, and
-   every poll gets slower. *Recommended: one, as now.* A class can be put over it later.
+   every poll gets slower. *Recommended: one, as now.* A class can be put over it later. **Owner, 2026-12-28: one, as now.**
 2. **Names of the new units**: `tformat`, `ttreecmp`, `tjob` (and `kproc` in kkore). *Recommended: these.*
 3. **FM-N23** (kfm ended by a Hangup near a cancel, cause not known): two CI runs of search, then the move goes on in any case.
-   Or the move waits until the cause is found. *Recommended: the first.*
+   Or the move waits until the cause is found. *Recommended: the first.* **Owner, 2026-12-28: until it is found.** Found the same day.
 
 ## 8. Critic round 1 (2026-12-28, read only, Git-bash)
 
