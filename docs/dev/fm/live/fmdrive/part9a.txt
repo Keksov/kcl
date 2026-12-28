@@ -1,0 +1,85 @@
+# LIVE_FM part 9: the menu Options, the box Viewer and editor (settings of its own, in the run folder)
+cmd export KFM_SETTINGS="$R/settings"; echo READY > "$R/prep.txt"
+file prep.txt 30
+cmd bin/kfm "$T/left" "$T/right"; echo "rc=$?" > "$R/rc1.txt"
+wait 4000
+key F9 o
+shot 9.1_menu
+key v
+shot 9.1_box
+type less -N
+key Tab
+type nano
+shot 9.2_typed
+key Enter
+shot 9.2_closed
+key Ctrl+S
+type two
+key Esc
+shot 9.3_file
+key F3
+wait 1500
+shot 9.3_less
+type q
+wait 1000
+shot 9.3_back
+key F4
+wait 1500
+shot 9.4_nano
+key Ctrl+X
+wait 1000
+shot 9.4_back
+key F9 o v
+shot 9.5_again
+key Home Shift+End
+type nosuch
+key Enter
+shot 9.5_question
+key n
+shot 9.5_no
+click @ok
+shot 9.5_question2
+key Esc
+shot 9.5_esc
+key Esc
+shot 9.5_closed
+key F9 o v
+click @line2
+key Home Shift+End
+type changed
+shot 9.6_line2
+click @cancel
+shot 9.6_cancel
+key F9 o v
+shot 9.6_kept
+key Home Shift+End
+type less "a
+key Enter
+shot 9.7_quote
+key Enter
+shot 9.7_open
+key Home Shift+End
+type nosuch
+key Enter
+wait 500
+key y
+shot 9.8_yes
+key F3
+shot 9.8_f3
+key Enter F10
+file rc1.txt 15
+cmd grep '^programs' "$KFM_SETTINGS" > "$R/kept.txt"
+file kept.txt 5
+cmd bin/kfm "$T/left" "$T/right"; echo "rc=$?" > "$R/rc2.txt"
+wait 4000
+key F9 o v
+shot 9.9_restart
+key Home Shift+End Del Tab Home Shift+End Del
+click @ok
+shot 9.9_empty
+key F1 End
+shot 9.9_f1
+key Esc F10
+file rc2.txt 15
+cmd grep '^programs' "$KFM_SETTINGS" > "$R/kept2.txt"
+file kept2.txt 5

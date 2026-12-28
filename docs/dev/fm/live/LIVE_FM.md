@@ -352,3 +352,26 @@ its title, letter and folder?** Change the title to `Away`, `Enter`, then click 
 whole menu is there?** `Esc`, `F9`, `c`: **`Bookmarks` and `Insert` in the box?** Press `i`: **four `Insert ...` items?**
 Press `Esc` three times, not too fast (L-8). `Ctrl+D` and resize: **the menu closes?** `F10`.
 8.11. Remove what this part has made: `rm -rf "${T:?}/prog" "${T:?}/gone" "${T:?}/RAN" "${T:?}/settings.bookmarks"`.
+
+## Part 9 — The settings box: F9, Options (WT; 9.1 to 9.9 in conhost and mintty too)
+
+By the script: `fmdrive.ps1 -Script part9a` and `part9b`. By hand, after the session block:
+
+```
+export KFM_SETTINGS="$T/settings.part9"
+bin/kfm "$T/left" "$T/right"
+```
+
+9.1. Press `F9`, `o`, `v`. **A box `Viewer and editor` with two lines, `OK` and `Cancel`?**
+9.2. Type `less -N`, press `Tab`, type `nano`, press `Enter`. **The box closes without a message?**
+9.3. Highlight `two words.txt`, press `F3`. **The text with a line number?** Press `q`. **The panels as before?**
+9.4. Press `F4`. **nano with the file?** Press `Ctrl+X`. **The panels as before?**
+9.5. Press `F9`, `o`, `v`, type `nosuch` over the marked text, press `Enter`. **`nosuch was not found. Keep it anyway?`** Press
+`n`. **The box still open on that line?** Click `OK`: **the question again?** Press `Esc` twice.
+9.6. Press `F9`, `o`, `v`, click the second line, type `x`, click `Cancel`. Open the box again. **`less -N` and `nano`?**
+9.7. Type `less "a`, press `Enter`. **A message about the open quote?** Press `Enter`. **The box still open?**
+9.8. Mark the line (`Home`, `Shift+End`), type `nosuch`, `Enter`, `y`. Press `F3`. **A message that names `F9, Options`?**
+9.9. Press `Enter`, `F10`, start kfm again, press `F9`, `o`, `v`. **`nosuch` and `nano` are there?** Empty both lines, click
+`OK`. Press `F1`, `End`. **The programs are named there?** `Esc`, `F10`.
+9.10. Make the window about 45 columns by 13 rows, start kfm, press `F9`, `o`, `v`. **The whole box is there?** Make the window
+larger. **The box in the middle, its text kept?** `Esc`, `F10`. Then `rm -f "$T/settings.part9"`.

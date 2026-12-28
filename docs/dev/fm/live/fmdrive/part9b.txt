@@ -1,0 +1,28 @@
+# LIVE_FM part 9, 9.10: the box in a small window, a resize while it is open
+cmd export KFM_SETTINGS="$R/settings"; echo READY > "$R/prep.txt"
+file prep.txt 30
+resize -78 -17
+wait 1500
+cmd bin/kfm "$T/left" "$T/right"; echo "rc=$?" > "$R/rc1.txt"
+wait 4000
+key F9
+shot 9.10_bar
+key o v
+shot 9.10_box
+type less -N
+size0
+wait 1500
+shot 9.10_grown
+resize -20 -5
+wait 1500
+shot 9.10_smaller
+size0
+wait 1500
+key Tab
+type nano
+key Enter
+shot 9.10_closed
+key F10
+file rc1.txt 15
+cmd grep '^programs' "$KFM_SETTINGS" > "$R/kept.txt"
+file kept.txt 5

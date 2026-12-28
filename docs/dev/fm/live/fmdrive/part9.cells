@@ -1,0 +1,10 @@
+# the cells of part 9's clicks: COLSxROWS NAME C R (the box Viewer and editor)
+120x30 ok 53 16
+120x30 cancel 66 16
+120x30 line2 40 14
+100x27 ok 43 15
+100x27 cancel 56 15
+100x27 line2 30 13
+80x24 ok 33 13
+80x24 cancel 46 13
+80x24 line2 20 11
