@@ -267,10 +267,18 @@ eq "a find in System32 or SysWOW64 first on PATH is not run" "0 2506 | 5 3 0 250
 tdirectory.statisticsBegin p
 tdirectory.statisticsCommand cmd "$D"
 eq "statisticsCommand: RESULT the number of words" "${#cmd[@]}" "$RESULT"
-other=0
-while IFS= read -r l || [[ -n "$l" ]]; do
-    tdirectory.statisticsRead p "$l" || other=$(( other + 1 ))
-done < <("${cmd[@]}" </dev/null)
+# (the blocks may still change here, as above: counted before and after, not
+# compared with the count made at the start of this file)
+for i in 1 2 3 4 5 6 7 8; do
+    st "$D"; disk=$s_disk other=0
+    tdirectory.statisticsBegin p
+    while IFS= read -r l || [[ -n "$l" ]]; do
+        tdirectory.statisticsRead p "$l" || other=$(( other + 1 ))
+    done < <("${cmd[@]}" </dev/null)
+    st "$D"
+    if [[ "$s_disk" == "$disk" ]]; then break; fi
+    sleep 1
+done
 eq "its output read line by line: the same sums, one answer, every line taken" "5 3 0 2506 0 $disk 8 1 0" \
     "$p_files $p_dirs $p_others $p_size $p_partial $p_disk $p_seen $p_answers $other"
 
