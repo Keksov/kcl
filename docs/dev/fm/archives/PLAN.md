@@ -83,6 +83,35 @@ Rules, each with a test that fails on a mutant:
 * **One call per archive and action**: a solid archive split into batches is decompressed once per batch.
 * An encrypted archive never makes the tool ask on the terminal.
 
+### 3.1 Drivers (AR-D6)
+
+One driver per **program**, not per format: 7-Zip alone serves zip, 7z and rar, and `.tar.gz`,
+`.tar.xz` and `.tar.zst` differ only in the compression, which is a parameter of the tar driver.
+
+```
+tarchive               static class, all that kfm and scripts see
+  └─ picks a driver by format and action
+
+TArchiveDriver         abstract: can, listCommand, listRead, extractCommand, createCommand,
+  │                    updateCommand, deleteCommand, testCommand
+  ├─ TTarDriver        tar and its compressions (GNU tar through ktool)
+  ├─ TSevenZipDriver   zip, 7z, rar (read only) and what else 7-Zip reads
+  └─ TUnzipDriver      a zip where there is no 7-Zip: list, extract, test
+```
+
+* **`tarchive`** holds what is common: `kindOf`, the choice of the driver, unsafe names, folders
+  without an entry, entries stored twice, the one form of the listing.
+* **A driver** holds what is its program's own: finding it, options, the list file's form (F10, F15,
+  F17), the `awk` that parses its output, locale (F2), case (F9).
+* The driver is picked **per action**. No driver can do it: `can` gives the reason and the package.
+  Example: deleting from `a.zip` without 7-Zip names 7-Zip, while listing it goes through `unzip`.
+* One object per driver, made at its first use. Nothing is called on a driver per entry.
+* All in the one unit `tarchive`. Driver names are not public: callers use `tarchive` only.
+* Tests: one set of checks run for every driver, plus each driver's own traps.
+
+Provisional until A1: the names, and whether `listRead` is the driver's own or a common one over a
+common form that each driver's `awk` writes. This section is newer than critic round 1.
+
 ## 4. kfm
 
 ### 4.1 The panel
@@ -143,7 +172,7 @@ after the core ones.
 | stage | content | core |
 |---|---|---|
 | **A0** | probes on all CI rows in the runner's environment: tools, options, F1–F14, links, old zips with non-UTF-8 names; the packages (7-Zip, unzip, zip, GNU tar) added to CI, with a table of the rows where each format must run and may not skip | — |
-| **A1** | `ktool`'s `tar` family; `tarchive`: kind, tools, listing | yes |
+| **A1** | `ktool`'s `tar` family (done, kkore c811ebd); `tarchive`: kind, the abstract driver and the three drivers' `can` and listing (§3.1) | yes |
 | **A2** | `tarchive`: extract, test, the comparison with the listing | yes |
 | **A3** | `tarchive` with tar: create, add, delete | yes |
 | **A4** | `tarchive` with 7-Zip : create, add, delete, rename | yes |
@@ -183,6 +212,7 @@ is to be looked at before K0.
 | AR-D3 | **Zip without 7-Zip**: `unzip` for reading and unpacking; packing and changing need 7-Zip | `zip` for packing too; 7-Zip only |
 | AR-D4 | **Conflicts at unpacking** are asked after unpacking to the staging folder, before anything is placed | asked before, from the listing |
 | AR-D5 | **Order** (2026-12-27, later than AR-D1): 25a → 25b → FM-N24 → the plugin contract together with the Alt+Down history → archives, `tarchive` (A0–A4) included | the CI probes and `tarchive` now, in parallel with the contract |
+| AR-D6 | **Drivers** (2026-12-28): behind the static class `tarchive` one driver class per program, over an abstract `TArchiveDriver` (§3.1) | one flat class; a class per format |
 
 ## 8. Critic round 1 (2026-12-26, read only, Git-bash)
 
