@@ -519,18 +519,17 @@ check "_alive and _runs: an exited process nobody has reaped is not alive, a run
 # (the Cygwin family's stat says Z in the middle of an exec: a tool that kfm's
 # watchdog took for dead ran on after kfm)
 child '
-printf "%s\n" "n=\$1; if (( n > 0 )); then exec \"\$BASH\" ./x.sh \$(( n - 1 )); fi" ": > x.end; exec sleep 30" > x.sh
-"$BASH" ./x.sh 25 & h=$!; pids "$h"
-n=0 bad=0
-while [[ ! -e x.end ]] && (( n < 20000 )); do
+printf "%s\n" "if [[ -e x.stop ]]; then exit 0; fi" "exec \"\$BASH\" ./x.sh" > x.sh
+"$BASH" ./x.sh & h=$!; pids "$h"
+n=0 bad=0 e=$(( ${EPOCHREALTIME//[!0123456789]/} + 3000000 ))
+while (( n < 6 || (n < 300 && ${EPOCHREALTIME//[!0123456789]/} < e) )); do
     fv.video._alive "$h" || bad=$(( bad + 1 ))
     n=$(( n + 1 ))
 done
-r="end "; [[ -e x.end ]] || r="no end "
-(( n > 5 )) || r+="few looks "
-kill -KILL "$h"; wait "$h" 2>/dev/null
-echo "${r}bad $bad"'
-check "_alive: a process that execs again and again is alive at every look" "end bad 0" "$REPLY"
+: > x.stop
+wait "$h"
+echo "rc $? bad $bad"'
+check "_alive: a process that execs again and again is alive at every look" "rc 0 bad 0" "$REPLY"
 
 fi
 
