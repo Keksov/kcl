@@ -1,0 +1,39 @@
+# VS Code: F1 is VS Code's own; the key list through the menu; the mouse (rows from the top, any size)
+cmd export KFM_SETTINGS="$R/settings"; echo READY > "$R/prep.txt"
+file prep.txt 30
+cmd bin/kfm "$T/left" "$T/right"; echo "rc=$?" > "$R/rc1.txt"
+wait 4000
+key F9 h k
+shot v_keys
+wheel 80 15 -5
+shot v_keys_wheel
+key Esc
+click 10 6
+shot v_click
+click 10 6 right
+shot v_mark
+click 10 6 right
+shot v_unmark
+click 10 3 dbl
+wait 600
+shot v_many
+wheel 10 10 -5
+shot v_wheel
+key Backspace
+wait 300
+key F9
+click 60 20
+shot v_menu_closed
+resize -40 -8
+wait 2000
+shot v_smaller
+key F9 o v
+shot v_box
+size0
+wait 2000
+shot v_grown
+key Esc F10
+file rc1.txt 15
+type typed
+shot v_prompt
+key Ctrl+C

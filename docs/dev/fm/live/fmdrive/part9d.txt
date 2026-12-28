@@ -1,0 +1,14 @@
+# LIVE_FM part 9 for a terminal whose size is not in part9.cells yet: the box once, for its place
+cmd export KFM_SETTINGS="$R/settings"; echo READY > "$R/prep.txt"
+file prep.txt 30
+cmd bin/kfm "$T/left" "$T/right"; echo "rc=$?" > "$R/rc1.txt"
+wait 4000
+shot 9d_panels
+key F9 o v
+shot 9d_box
+key Esc
+key F1
+wait 700
+shot 9d_f1
+key Esc F10
+file rc1.txt 15

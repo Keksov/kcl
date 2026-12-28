@@ -1,0 +1,34 @@
+# LIVE_FM part 9, 9.11: the bar under 43 columns (mintty 100x27 becomes 41x13), the box there
+cmd export KFM_SETTINGS="$R/settings"; echo READY > "$R/prep.txt"
+file prep.txt 30
+resize -59 -14
+wait 1500
+cmd stty size > "$R/size.txt"
+file size.txt 5
+cmd bin/kfm "$T/left" "$T/right"; echo "rc=$?" > "$R/rc1.txt"
+wait 4000
+key F9
+shot 9.11_bar
+key c
+shot 9.11_cmd
+key Esc
+wait 500
+key Esc
+wait 500
+key F9 o
+shot 9.11_options
+key v
+shot 9.11_box
+type less -N
+key Enter
+shot 9.11_closed
+key F9 l
+shot 9.11_left
+key Esc
+wait 500
+key Esc
+wait 500
+key F10
+file rc1.txt 15
+cmd grep '^programs' "$KFM_SETTINGS" > "$R/kept.txt"
+file kept.txt 5

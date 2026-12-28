@@ -25,10 +25,14 @@
       toggle K       K, and once more when the window's size changed (Alt+Enter = full screen)
       mkfile / rmfile NAME   in the test folder's left, from outside kfm
       resize DC DR   by cells        px W H   the window's outer size in pixels       size0  as at the start
+
+    -Terminal vscode: a VS Code of its own (a profile and an extensions folder in the run folder, so nobody's
+    window or settings are touched), Git Bash in a terminal in the editor area, VS Code's default keys. The cells for
+    the mouse are measured: the terminal is filled with one colour for a moment.
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('wt', 'conhost', 'mintty', 'msys2', 'cygwin')][string]$Terminal = 'wt',
+    [ValidateSet('wt', 'conhost', 'mintty', 'msys2', 'cygwin', 'vscode')][string]$Terminal = 'wt',
     [Parameter(Mandatory)][string]$Script,
     [Parameter(Mandatory)][string]$OutDir,
     [int]$IdleSeconds = 20,
@@ -47,6 +51,39 @@ namespace FmLive { public static class Idle {
     public static double Seconds() { var i = new LII(); i.cb = 8; GetLastInputInfo(ref i); return unchecked((uint)Environment.TickCount - i.t) / 1000.0; }
 } }
 '@
+}
+
+# Windows lets a program in the background put a window in front only while it shares the input state of the
+# window that is there now: done for the driver's own window, before the first key only
+if (-not ('FmLive.Front' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices; using System.Threading;
+namespace FmLive { public static class Front {
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+    [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool on);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    public static bool To(IntPtr h) {
+        SetForegroundWindow(h); Thread.Sleep(200);
+        if (GetForegroundWindow() == h) return true;
+        uint p, me = GetCurrentThreadId(), fg = GetWindowThreadProcessId(GetForegroundWindow(), out p);
+        bool on = fg != 0 && fg != me && AttachThreadInput(me, fg, true);
+        try { BringWindowToTop(h); SetForegroundWindow(h); } finally { if (on) AttachThreadInput(me, fg, false); }
+        Thread.Sleep(200);
+        return GetForegroundWindow() == h;
+    }
+} }
+'@
+}
+# (the window takes the other one's keyboard layout then: US asked for again)
+[TcAuto.Inj]::BringToFront = [Func[IntPtr, bool]] {
+    param($h)
+    if (-not [FmLive.Front]::To($h)) { return $false }
+    [void](Set-TargetLayout $h (Get-UsHkl))
+    Start-Sleep -Milliseconds 300
+    $true
 }
 
 # ---- keys -----------------------------------------------------------------------------------------
@@ -82,8 +119,8 @@ function Send-LdBatch($batch) {
 }
 
 # ---- the window -----------------------------------------------------------------------------------
-$script:GridTerm['cygwin'] = 'cygwin'
-$cls = @{ wt = 'CASCADIA_HOSTING_WINDOW_CLASS'; conhost = 'ConsoleWindowClass'; mintty = 'mintty'; msys2 = 'mintty'; cygwin = 'mintty' }
+$script:GridTerm['cygwin'] = 'cygwin'; $script:GridTerm['vscode'] = 'wt'
+$cls = @{ wt = 'CASCADIA_HOSTING_WINDOW_CLASS'; conhost = 'ConsoleWindowClass'; mintty = 'mintty'; msys2 = 'mintty'; cygwin = 'mintty'; vscode = 'Chrome_WidgetWin_1' }
 $script:SessionSpecs = @{ fm = @{ Terminal = $Terminal; Shell = 'bash'; Dir = $script:TcRepo; Class = $cls[$Terminal]; Inner = $null; What = "$Terminal, bash"; Remote = $false } }
 function Get-SessionLaunch([string]$name, [string]$nonce) {
     $title = "LD-$nonce"; $sh = "-h never -t $title -e /usr/bin/bash --login -i"
@@ -93,7 +130,52 @@ function Get-SessionLaunch([string]$name, [string]$nonce) {
         'mintty' { return @{ Exe = 'C:\bin\Git\usr\bin\mintty.exe'; Args = $sh; Msystem = 'UCRT64' } }
         'msys2' { return @{ Exe = 'C:\bin\msys64\usr\bin\mintty.exe'; Args = $sh; Msystem = 'MSYS' } }
         'cygwin' { return @{ Exe = 'C:\bin\cygwin64\bin\mintty.exe'; Args = $sh; Msystem = $null } }
+        'vscode' {
+            $u = Join-Path $script:RunDir 'vscode'
+            if ($script:FM.Live) {
+                New-Item -ItemType Directory -Force -Path "$u\user\User", "$u\ext", "$u\empty" | Out-Null
+                Write-LfFile "$u\user\User\settings.json" (@{
+                    'window.title' = $title; 'window.restoreWindows' = 'none'; 'window.newWindowDimensions' = 'default'; 'workbench.startupEditor' = 'terminal'
+                    'workbench.activityBar.location' = 'hidden'; 'workbench.secondarySideBar.defaultVisibility' = 'hidden'; 'chat.disableAIFeatures' = $true
+                    'workbench.tips.enabled' = $false; 'security.workspace.trust.enabled' = $false; 'telemetry.telemetryLevel' = 'off'; 'update.mode' = 'none'
+                    'extensions.autoUpdate' = $false; 'extensions.ignoreRecommendations' = $true; 'terminal.integrated.defaultProfile.windows' = 'gb'
+                    'terminal.integrated.profiles.windows' = @{ gb = @{ path = 'C:\bin\Git\bin\bash.exe'; args = @('--login', '-i') } }
+                } | ConvertTo-Json -Depth 5)
+            }
+            return @{ Exe = Join-Path $env:LOCALAPPDATA 'Programs\Microsoft VS Code\Code.exe'
+                Args = "--new-window --skip-release-notes --disable-updates --user-data-dir `"$u\user`" --extensions-dir `"$u\ext`""; Msystem = $null }
+        }
     }
+}
+if ($Terminal -eq 'vscode') {
+    # its window: by the title only (other programs have windows of this class); then the time its terminal needs
+    function Find-NewWindow([string]$cls, $before, [string]$title, [int]$timeoutSec) {
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        while ($sw.Elapsed.TotalSeconds -lt $timeoutSec) {
+            $t = @([TcLive.Wins]::OfClass($cls) | Where-Object { [TcAuto.W]::Text($_) -eq $title })
+            if ($t.Count -eq 1) { Start-Sleep -Seconds 9; [void](Get-ClientShot $t[0] (Join-Path $script:RunDir 'opened.png')); return $t[0] }
+            Start-Sleep -Milliseconds 200
+        }
+        [IntPtr]::Zero
+    }
+    function Get-CellPoint($client, [int]$cols, [int]$rows, [string]$terminal, [double]$scale, [int]$col, [int]$row) {
+        $g = $script:FM.Grid ?? @(0, 0, ($cols * 9), ($rows * 18))
+        $cw = $g[2] / $cols; $ch = $g[3] / $rows
+        @{ X = [int]($client.Left + $g[0] + ($col + 0.5) * $cw); Y = [int]($client.Top + $g[1] + ($row + 0.5) * $ch); Cw = $cw; Ch = $ch }
+    }
+}
+# the terminal's cells in the window's picture: x, y, width, height of what one colour fills
+function Measure-Grid($ctx) {
+    Invoke-Type $ctx "printf '\e[48;2;255;0;254m'; for ((i = 1; i <= LINES; i++)); do printf '\e[%d;1H\e[K' `$i; done; sleep 3; printf '\e[0m'; clear" $true $false $true
+    Wait-Ms $ctx 1500
+    $s = Get-ClientShot $ctx.Session.Win.Hwnd (Join-Path $ctx.RunDir 'grid.png')
+    $x0 = $s.W; $y0 = $s.H; $x1 = -1; $y1 = -1; $st = $s.W * 4; $a = $s.Bytes
+    for ($y = 0; $y -lt $s.H; $y += 1) { for ($x = 0; $x -lt $s.W; $x += 3) { $i = $y * $st + $x * 4
+        if ($a[$i] -ge 250 -and $a[$i + 1] -le 5 -and $a[$i + 2] -ge 250) { if ($x -lt $x0) { $x0 = $x }; if ($x -gt $x1) { $x1 = $x }; if ($y -lt $y0) { $y0 = $y }; if ($y -gt $y1) { $y1 = $y } } } }
+    if ($x1 -lt 0) { throw 'the terminal was not found in the window' }
+    $script:FM.Grid = @($x0, $y0, ($x1 - $x0 + 1), ($y1 - $y0 + 1))
+    Write-DLog "grid: x $x0 y $y0 $($x1 - $x0 + 1)x$($y1 - $y0 + 1) px of $($s.W)x$($s.H)"
+    Wait-Ms $ctx 2500
 }
 # a new console may miss the first request: ask again; a conhost that never reports the change goes on
 # (the ready file proves the typing: with another layout the setup line cannot write it)
@@ -113,6 +195,13 @@ function Get-SetupLines([string]$name, [string]$runDir, [string]$term = '') {
         "echo `"TERM=[`$TERM] `$BASH_VERSION `$OSTYPE size=`$(stty size) ED=[`${EDITOR-}] jail=`$KFM_JAIL`" > `"`$R/env.txt`"; echo READY > `"`$R/ready_$name.txt`"") -join "`n"
     if ($script:FM.Live) { Write-LfFile (Join-Path $runDir 'env.sh') "$env`n" }
     , @(". `"`$(cygpath -u '$runDir')/env.sh`"")
+}
+
+# what the window shows at the end, or when the unit fails: last.png
+$script:LdCloseSession = ${function:Close-Session}
+function Close-Session($ctx, [bool]$typeExit = $true) {
+    if ($ctx.Live -and $ctx.Session -and $ctx.Session.Win -and [TcAuto.W]::IsWindow($ctx.Session.Win.Hwnd)) { try { [void](Get-ClientShot $ctx.Session.Win.Hwnd (Join-Path $ctx.RunDir 'last.png')) } catch { } }
+    & $script:LdCloseSession $ctx $typeExit
 }
 
 # ---- the actions ----------------------------------------------------------------------------------
@@ -171,6 +260,7 @@ function Invoke-LdAction($ctx, $line) {
             $t = Get-RunText $ctx 'env.txt'; Write-DLog $t
             if ($t -match 'size=(\d+) (\d+)') { $ctx.Rows = [int]$Matches[1]; $ctx.Cols = [int]$Matches[2] }
             $script:FM.Outer = Get-Outer $ctx
+            if ($script:FM.Terminal -eq 'vscode') { Measure-Grid $ctx }
             $g = Get-ClickGeometry $ctx; $p = Get-CellPoint $g.Client $ctx.Cols $ctx.Rows $g.Terminal $g.Scale 0 0
             $script:FM.Cell = @($p.Cw, $p.Ch)
         }
