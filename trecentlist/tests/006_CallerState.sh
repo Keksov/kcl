@@ -151,11 +151,16 @@ TRecentList.new b long; b.Add \"\$x\" '' \$'\xff'; printf '%s ' \$?; b.Add \$'a\
 TRecentList.new c long; c.Get 1 >/dev/null; [ \"\$RESULT\" = \"\$x\" ] && printf same; c.Get 0 >/dev/null; [ \"\$RESULT\" = \$'a\xc3' ] && printf ' same'" _ "$x" 2>&1)
 REPLY=$r; is "another session reads them as they were" '0 0 same same'
 
+# (bash 5.1 and 5.2 on musl, in a UTF-8 locale: `%%` on a broken character before a
+# `\` gives what lies in the memory. README, Limits)
+musl=''
+if [[ $MACHTYPE == *musl* ]] && (( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 503 )); then musl=1; fi
 for l in 'readonly LC_ALL=C.UTF-8;' 'LC_ALL=C.UTF-8;' 'LC_ALL=C;' ':; readonly IFS'; do
-    d=$TMP/bytes.${l//[!A-Za-z]/}
+    d=$TMP/bytes.${l//[!A-Za-z]/} b=$'\xe2\\b'
+    if [[ -n $musl && $l == readonly* ]]; then skip "bash $BASH_VERSION on musl" 'a broken character before a backslash'; b=b; fi
     REPLY=$("$BASH" -c "${l%%;*}; source '$KBOOL'; source '$UNIT'; ${l#*;}
 i=0 b=''
-v=(\$'\\xe2\\\\b' \$'\\xf0\\x9f\\x01' \$'\\xe2\\x82\\x01x' \$'\\xc3' \$'\\xd0\\xb6\\\\' \$'\\x01\\x7f\\xff')
+v=(\"\$1\" \$'\\xf0\\x9f\\x01' \$'\\xe2\\x82\\x01x' \$'\\xc3' \$'\\xd0\\xb6\\\\' \$'\\x01\\x7f\\xff')
 TRecentList.new a '$d'; for x in \"\${v[@]}\"; do a.Add \"\$x\" '' \"\$x\"; done
 TRecentList.new c '$d'
 for x in \"\${v[@]}\"; do
@@ -163,7 +168,7 @@ for x in \"\${v[@]}\"; do
     c.Get \$((6-i)) extra >/dev/null; [ \"\$RESULT\" = \"\$x\" ] || b+=\" e\$i\"
 done
 for x in \"\${v[@]}\"; do c.Remove \"\$x\" || b+=' rc'; done
-TRecentList.new e '$d'; e.Count >/dev/null; printf '%s left%s' \"\$RESULT\" \"\$b\"" 2>&1 </dev/null)
+TRecentList.new e '$d'; e.Count >/dev/null; printf '%s left%s' \"\$RESULT\" \"\$b\"" _ "$b" 2>&1 </dev/null)
     is "bytes that are no characters, $l: read as they were, and removed" '0 left'
 done
 

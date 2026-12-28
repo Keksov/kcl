@@ -150,9 +150,8 @@ fails "half of the text written (read back)" '__TLF_FAILW=short' '__TLF_FAILW=' 
 fails "the rename" '__TLF_FAILMV=1' '__TLF_FAILMV=' write
 fails "mv itself" 'shim mv "exit 1"; shims' 'noshims' write
 fails "cp" 'shim cp "real \"\$@\"; exit 1"; shims' 'noshims' write
-trap 'REPLY=check' CHLD
-fails "the rename, with a trap for CHLD of the program's that sets REPLY" '__TLF_FAILMV=1' '__TLF_FAILMV=' write
-trap - CHLD
+# (gone before the test looks at the folder: its own REPLY would be hit)
+fails "the rename, with a trap for CHLD of the program's that sets REPLY" '__TLF_FAILMV=1; trap "REPLY=check" CHLD' 'trap - CHLD; __TLF_FAILMV=' write
 # (a name in another charset, only LANG set: an old list is never lost. On the
 # Windows runtimes another file may be written, for C and CP1251 read the name in two ways)
 mkdir -- "$TMP/cp"

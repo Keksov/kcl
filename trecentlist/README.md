@@ -131,6 +131,9 @@ nothing; `Load` does not report it.
 * The unit works in the C locale. On the Windows runtimes with a `LANG` that is
   not UTF-8, a FILE with characters outside ASCII names, for the unit, another
   file than for the script that calls it.
+* Bash 5.1 and 5.2 on musl (Alpine) under a readonly UTF-8 `LC_ALL`: a value, label
+  or extra with a broken character right before a backslash is read wrong (a fault
+  of `${x%%...}` in that bash).
 * A trap of the caller's that assigns `REPLY` (on `CHLD`, `DEBUG`) and fires in
   the instant between an encoding and its use can change what is stored.
 * A hard link is cut by a compaction; a symlink stays, the real file behind it is

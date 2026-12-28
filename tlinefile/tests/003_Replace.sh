@@ -257,7 +257,8 @@ sees() { [[ -e $n ]] && s=yes; return 0; }
 s=no; tlinefile.replace "$n" new sees; r=$?
 f=(*)
 printf "%s %s %s %s %s" "$r" "${REPLY:-none}" "$s" "$(<"$n")" "${#f[@]}"' _ "$UNIT" "$D" > "$TMP/u" 2>&1
-REPLY=$(<"$TMP/u")
+# (a system without that locale: bash says so and stays in the C locale)
+REPLY=$(LC_ALL=C grep -v 'warning: setlocale: ' "$TMP/u")
 if [[ $OSTYPE == darwin* ]]; then skip 'names are UTF-8 on this disk' 'a name in CP1251'
 else is "a name in CP1251 with only LANG set: that file is written, FUNC sees it" '0 none yes new 1'; fi
 

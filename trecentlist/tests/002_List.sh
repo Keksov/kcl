@@ -132,8 +132,9 @@ chk m
 REPLY="$bad$(cat "$TMP/v.err" 2>/dev/null)"; is "${#vals[@]} values of every kind, in memory" ''
 TRecentList.new o "$TMP/list"; o.Max = 200; bad=''; chk o
 REPLY=$bad; is "... and after the way through the file" ''
-a=$(grep -c . "$TMP/list")
-REPLY="$a $(tr -cd '\r' < "$TMP/list" | wc -c | tr -d ' ')"
+# (LC_ALL=C: bytes that are no characters are no text to the BSDs' tools)
+a=$(LC_ALL=C grep -c . "$TMP/list")
+REPLY="$a $(LC_ALL=C tr -cd '\r' < "$TMP/list" | wc -c | tr -d ' ')"
 is "... one line a record there, no CR" "$(( n + 1 )) 0"
 bad=''
 for v in "${vals[@]}"; do o.Remove "$v" || bad+=" rm"; done
