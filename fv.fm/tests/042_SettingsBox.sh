@@ -275,7 +275,8 @@ ok 'the bar: Command from 43 columns, Cmd below; Right in sight; Options has the
 run 80x24 "${OPEN[@]}" 'key kbAltE e' 'type bedit' 'key kbAltV v' 'type setviewer' "$OK"
 ok 'hot letters: Alt+E and Alt+V go to their lines' 'has programs.viewer=setviewer && has programs.editor=bedit'
 cfg 'programs.viewer=' 'programs.editor='
-run 80x24 "${OPEN[@]}" 'type setviewer' 'rsz 100 30' 'snap big' 'rsz 40 12' 'snap cover' 'rsz 80 24' 'snap back' "$NEXT" 'type bedit' "$OK"
+run 80x24 'snap p80' "${OPEN[@]}" 'type setviewer' 'rsz 100 30' 'snap big' 'rsz 40 12' 'snap cover' 'rsz 80 24' 'snap back' "$NEXT" 'type bedit' "$OK" \
+    'rsz 100 30' 'snap p100' 'key kbTab' "${OPEN[@]}" 'rsz 80 24' 'snap t80' "$ESC" 'snap u80'
 x=0 y=0 w=0 h=0
 load big
 read -r x y w h <<< "${BOXES[0]-0 0 0 0}"
@@ -283,5 +284,13 @@ a="$W $x $y $FLAT"
 load cover; b=$FLAT
 a2=$(whole back 80 24; echo $?)
 ok 'a resize while the box is open: centred; larger than the window: the cover; back: whole, the text kept, OK stores it' '[[ $a == "100 $(( (100 - w) / 2 )) $(( (28 - h) / 2 )) "*setviewer* && $b == *Thewindowistoosmall* && $a2 == 0 ]] && has programs.viewer=setviewer && has programs.editor=bedit'
+# (the prompt's row, `DIR$`, is the last but one)
+load p80; a=${ROW[H-2]}
+load p100; b=${ROW[H-2]}
+load big; c=${ROW[H-2]}
+load back; d=${ROW[H-2]}
+load t80; e=${ROW[H-2]}
+load u80
+ok 'the prompt too is cut for the new width while a box is open (L-11), for either panel' '[[ $a == *"$"* && $b == *"$"* && ${a%%\$*} != "${b%%\$*}" && $c == "$b" && $d == "$a" && $e == "${ROW[H-2]}" && $e == "$a" ]]'
 
 kt_test_log "042_SettingsBox.sh completed"

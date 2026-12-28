@@ -661,13 +661,14 @@ fv.fm._prompt() {
 # fv.fm._clShow — the command line's row after an event or a panel push:
 # the --cwd-file written when the active panel's folder changed
 # (fv.fm._cwdw); when the prompt's makings (PK) changed, PR / PW anew, the
-# prompt view and the input line located to them, the prompt drawn. Nothing
-# while no panel is the desktop's current window (a dialog runs). RESULT and
-# REPLY kept
+# prompt view and the input line located to them, the prompt drawn. While no
+# panel is the desktop's current window (a dialog runs) only after a resize,
+# for the panel PK names (fv.fm._layout). RESULT and REPLY kept
 fv.fm._clShow() {
     [[ -n $__FV_FM_PRM && -n ${__FV_VW_LIVE[$__FV_FM_PRM]-} && -n ${__FV_VW_LIVE[${__FV_FM_APP:-x}]-} ]] || return 0
     local __fvm_an __fvm_w __fvm_y __fvm_r=${RESULT-}
     fv.fm._act
+    if [[ -z $__fvm_an && $__FV_FM_PK == [01] ]]; then __fvm_an=$__FV_FM_PK; fi
     [[ -n $__fvm_an ]] || return 0
     local -n __fvm_ad=${__FV_FM_APP}_data __fvm_pd=${__FV_FM_PRM}_data
     __fvm_w=${__fvm_ad[SizeX]:-0} __fvm_y=${__fvm_pd[OriginY]:-0}
@@ -10644,7 +10645,8 @@ fv.fm._layout() {
     if [[ -n $__FV_FM_PRM && -n $__FV_FM_CMD && -n ${__FV_VW_LIVE[$__FV_FM_CMD]-} ]]; then
         fv.views.changeBounds "$__FV_FM_PRM" 0 "$__fvm_dh" "$__FV_FM_PW" "$(( __fvm_dh + 1 ))" || :
         fv.views.changeBounds "$__FV_FM_CMD" "$__FV_FM_PW" "$__fvm_dh" "$__fvm_w" "$(( __fvm_dh + 1 ))" || :
-        __FV_FM_PK=''
+        # (made anew; the panel's number stays, for a dialog that is open)
+        __FV_FM_PK=${__FV_FM_PK%%'|'*}
         fv.fm._clShow
         fv.fm._clFit
     fi

@@ -688,6 +688,12 @@ Git-bash, MSYS2 and Cygwin.
   Terminal, the classic console and mintty with Git-bash. **In MSYS2 with runtime 3.6.9** (`uname -r`)
   a Ctrl+C never reaches kfm: use Esc for boxes and jobs, Ctrl+Y to empty the line. Git-bash and
   Cygwin with runtime 3.6.10 are not affected.
+* **The VS Code terminal** keeps some keys for itself: F1, F3, Shift+F6, Ctrl+PgUp, Ctrl+PgDn (F5 and F6 are on
+  its list too: `terminal.integrated.commandsToSkipShell`). The F9 menu has the same actions; Enter and Backspace
+  go into a folder and up. A right click there also pastes the clipboard into the command line
+  (`terminal.integrated.rightClickBehavior`). With a Russian keyboard layout Ctrl+D writes `[1074;5u` instead of
+  opening the bookmarks: use F9, Command. In its default colours the frame of a box cannot be seen, and marked
+  names are white, not red.
 * **A key right after a resize.** In Windows Terminal and the classic console a function key pressed
   while the window is being resized may arrive in pieces (`OP` on the command line). The console loses
   the bytes before kfm reads them. Press the key again.

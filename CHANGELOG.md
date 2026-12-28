@@ -8,6 +8,12 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### kfm: the prompt after a resize; notes on VS Code (2026-12-28)
+
+* **A window made larger while a box is open**: the command line's prompt is made for the new width at once. It
+  stayed cut until the box closed.
+* **README**: what is different in the VS Code terminal (keys it keeps for itself, the right button, colours).
+
 ### tpath: physical paths; kfm's checks on them (2026-12-28)
 
 * **tpath**: `getPhysicalPath`, `getRuntimePath`, `isInside`, `physicalAncestors`, `driveRoots`, `isRoot`: which folder
