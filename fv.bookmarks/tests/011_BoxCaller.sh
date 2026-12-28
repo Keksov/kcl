@@ -16,11 +16,11 @@ k cap "$E";                                                                     
 k cap kbAltS cap kbDown kbDown "$E" cap "$E";                                          ex $'/\xff\t\n\xd0' $'b~\t\xd0\xb6 \xe4\xb8\xad'
 k kbAltL "paste $CH" "$E" cap y;                                                     ex /twice t
 k kbTab kbTab kbTab kbDel "$E" cap "$E" 'paste /late *' cap "$E";                        ex /v $' \xd0\x97 v '
-__FV_BK_FAILMV=1; k "$E" cap "$E";                                                     ex /x X; __FV_BK_FAILMV=''
+__TLF_FAILMV=1; k "$E" cap "$E";                                                     ex /x X; __TLF_FAILMV=''
 k filelist2 "$E" cap "$E";                                                             ex /y Y
 k "$E" w;                                                                            ex /z Z
 k kbAltS kbDown "$E" filelist2 "$E" cap "$E" cap kbEsc;                                  ex /z Z
-__FV_BK_FAILMV=1; k "$E" "$E"; ex /x X; __FV_BK_FAILMV=''; k file"$PWD"/list3 "$E" t;    ex /y Y
+__TLF_FAILMV=1; k "$E" "$E"; ex /x X; __TLF_FAILMV=''; k file"$PWD"/list3 "$E" t;    ex /y Y
 k kbAltS;                                                                          ex /eof eof; __FV_VW_EOF=0
 BODY
 L=("$HEAD" item=One letter=$'\xd0\x96' value=/1 'sub=S * [' letter=s $'item=\xd0\xb1' letter=b value=/b sub= end= end= '# kept')

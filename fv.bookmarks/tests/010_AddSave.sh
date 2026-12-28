@@ -63,9 +63,9 @@ oth() { other "$TMP/list" 'o.Load; o.Add /o Other o'; }
 # (mine: One is in memory only, the other session has written Other)
 mine() {
     file "${L[@]}"
-    __FV_BK_FAILMV=1
+    __TLF_FAILMV=1
     AT=(0 0 /one One); add "$q" 'run cap' "$q"; W1=$REPLY
-    __FV_BK_FAILMV=''
+    __TLF_FAILMV=''
     oth
     AT=(0 0 /new Test)
 }
@@ -87,8 +87,8 @@ mine; add "$q"; REPLY+=" $([[ $RL == "$ML" && $RF == "$OT" ]] && echo ok)"; ck "
 mine; add "$q" 'cmd cmFoo 7' "$q"; fv.drivers.getEvent 0; REPLY+="${#FVA_Q[@]} $FV_EV_COMMAND$FV_EV_INFO"; ck "the program's command: as Cancel, and it goes on" '1[] changed 11 cmFoo7'
 mine; fr() { m.delete; }
 run_menu 'key kbIns' "$q" 'run fr' 'key kbChar w' "$q"; inf; REPLY+="${#FVA_Q[@]} $([[ $RF == "$OT" ]] && echo ok)"; ck "the instance is freed while the question is open: nothing is written" '1[]1 ok'
-mine; b() { __FV_BK_FAILMV=1; }
-add "$q" 'run b' 'key kbChar w' 'run cap' "$q"; x=$REPLY; __FV_BK_FAILMV=''; said 0; REPLY="$x ${REPLY#*|} $([[ $RL == "$ML" && $RF == "$OT" ]] && echo ok)"
+mine; b() { __TLF_FAILMV=1; }
+add "$q" 'run b' 'key kbChar w' 'run cap' "$q"; x=$REPLY; __TLF_FAILMV=''; said 0; REPLY="$x ${REPLY#*|} $([[ $RL == "$ML" && $RF == "$OT" ]] && echo ok)"
 ck "Write mine fails: that is said, the change stays" '1[] write 1 The file could not be written.;Your changes hold for this session;only.;OK; ok'
 mine; b() { printf 'text\n' > "$TMP/list"; }
 add "$q" 'run b' 'key kbChar t' 'run cap' "$q"; x=$REPLY; said 0; REPLY="$x ${REPLY#*|} $([[ $RL == "$ML" && $(<"$TMP/list") == text ]] && echo ok)"
@@ -126,12 +126,12 @@ bad foreign '1[] foreign 1 The file holds something else, no;list of bookmarks.'
 bad toolong '1[] toolong 1 The list or its file is too long.'
 # (unreadable: root and Windows read all; the word alone)
 word() { m_data[reason]=unreadable m_data[dirty]=1; }
-file "${L[@]}"; __FV_BK_FAILMV=1
+file "${L[@]}"; __TLF_FAILMV=1
 eval "orig_tell() $(declare -f fv.bookmarks._tell | tail -n +2)"
 fv.bookmarks._tell() { word; orig_tell; }
 bad unreadable '1[] unreadable 1 The file cannot be read.'
 eval "fv.bookmarks._tell() $(declare -f orig_tell | tail -n +2)"
-__FV_BK_FAILMV=''
+__TLF_FAILMV=''
 
 kt_test_section "010: what cannot be added"
 numbered 500; AT=(0 0 /new Test)

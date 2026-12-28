@@ -29,16 +29,11 @@ kk.unit fv.bookmarks || return $__kk_unit_rc
 # shell options; the helpers read the fields and each other's `__fvb_*` through
 # bash's dynamic scope.
 
-kk.uses kklass_pascal fv.views fv.menus fv.dialogs || return
+kk.uses kklass_pascal fv.views fv.menus fv.dialogs tlinefile || return
 
 # the file's first line; the limits: records (for changes), lines and bytes
 # a line (of the file), levels of submenus
 declare -g __FV_BK_HEAD='# kbool bookmarks 1' __FV_BK_MAX=500 __FV_BK_LINES=4000 __FV_BK_LEN=16384 __FV_BK_LEVELS=8
-# hooks of the tests, empty in real use:
-#   __FV_BK_FAILW   the write of the new file fails (`short`: half of it is written)
-#   __FV_BK_FAILMV  the rename fails
-#   __FV_BK_ROOT    `own` / `other`: as root, with every file root's / not root's
-declare -g __FV_BK_FAILW='' __FV_BK_FAILMV='' __FV_BK_ROOT=''
 
 class TBookmarks
     public
@@ -131,21 +126,6 @@ fv.bookmarks._no() {
 }
 
 # ---- one line of the file ---------------------------------------------------
-# _enc TEXT / _dec TEXT — REPLY = TEXT as the file has it / as it was
-fv.bookmarks._enc() {
-    local __fvb_t=$'\t' __fvb_n=$'\n' __fvb_c=$'\r'
-    REPLY=${1//'%'/'%25'}
-    REPLY=${REPLY//"$__fvb_t"/'%09'} REPLY=${REPLY//"$__fvb_n"/'%0A'} REPLY=${REPLY//"$__fvb_c"/'%0D'}
-    if [[ $REPLY == '#'* ]]; then REPLY=%23${REPLY#?}; fi
-}
-fv.bookmarks._dec() {
-    REPLY=$1
-    [[ $1 == *%* ]] || return 0
-    local __fvb_t=$'\t' __fvb_n=$'\n' __fvb_c=$'\r'
-    # (%25 last: `%2509` is a `%09` of the text's own)
-    REPLY=${REPLY//'%09'/"$__fvb_t"} REPLY=${REPLY//'%0A'/"$__fvb_n"} REPLY=${REPLY//'%0D'/"$__fvb_c"}
-    REPLY=${REPLY//'%23'/'#'} REPLY=${REPLY//'%25'/'%'}
-}
 # _long LINE — rc 0: more bytes than a line may have. printf's width counts
 # bytes in every locale (a readonly LC_ALL may be a UTF-8 one)
 fv.bookmarks._long() {
@@ -257,7 +237,7 @@ fv.bookmarks._parse() {
                     end) if (( __fvb_d == 0 )); then continue; fi
                         __fvb_d=$(( __fvb_d - 1 )) ;;
                 esac
-                fv.bookmarks._dec "${__fvb_l#*=}"
+                tlinefile._dec "${__fvb_l#*=}"
                 __fvb_n=$(( __fvb_n + 1 )) __fvb_o=1
                 __fvb_K[__fvb_n]=$__fvb_k __fvb_T[__fvb_n]=$REPLY __fvb_L[__fvb_n]='' __fvb_V[__fvb_n]=''
                 __fvb_B[__fvb_n]=$__fvb_p __fvb_A[__fvb_n]='' __fvb_p=''
@@ -265,13 +245,13 @@ fv.bookmarks._parse() {
             letter)
                 if (( ! __fvb_sl )); then
                     __fvb_sl=1 __fvb_o=1
-                    fv.bookmarks._dec "${__fvb_l#*=}"
+                    tlinefile._dec "${__fvb_l#*=}"
                     if fv.bookmarks._letter "$REPLY"; then __fvb_L[__fvb_n]=$REPLY; continue; fi
                 fi ;;
             value)
                 if (( ! __fvb_sv )); then
                     __fvb_sv=1 __fvb_o=1
-                    fv.bookmarks._dec "${__fvb_l#*=}"
+                    tlinefile._dec "${__fvb_l#*=}"
                     __fvb_V[__fvb_n]=$REPLY
                     continue
                 fi ;;
@@ -317,7 +297,7 @@ fv.bookmarks._text() {
         __fvb_b=${__fvb_B[__fvb_i]-$_tail}
         __fvb_o+=$__fvb_b __fvb_u+=$__fvb_b
         if (( __fvb_i == __fvb_n )); then break; fi
-        fv.bookmarks._enc "${__fvb_T[__fvb_i]}"
+        tlinefile._enc "${__fvb_T[__fvb_i]}"
         __fvb_l=${__fvb_K[__fvb_i]}=$REPLY
         __fvb_o+=$__fvb_l$'\n' __fvb_c=$(( __fvb_c + 1 ))
         if (( ${#__fvb_l} * 4 > __FV_BK_LEN )) && fv.bookmarks._long "$__fvb_l"; then return 1; fi
@@ -325,11 +305,11 @@ fv.bookmarks._text() {
             # (written empty too where a kept line would be taken for it)
             __fvb_b=${__fvb_A[__fvb_i]}${__fvb_B[__fvb_i + 1]-$_tail}
             if [[ -n ${__fvb_L[__fvb_i]} || $__fvb_b == *letter=* ]]; then
-                fv.bookmarks._enc "${__fvb_L[__fvb_i]}"
+                tlinefile._enc "${__fvb_L[__fvb_i]}"
                 __fvb_o+=letter=$REPLY$'\n' __fvb_c=$(( __fvb_c + 1 ))
             fi
             if [[ ${__fvb_K[__fvb_i]} == item && ( -n ${__fvb_V[__fvb_i]} || $__fvb_b == *value=* ) ]]; then
-                fv.bookmarks._enc "${__fvb_V[__fvb_i]}"
+                tlinefile._enc "${__fvb_V[__fvb_i]}"
                 __fvb_l=value=$REPLY
                 __fvb_o+=$__fvb_l$'\n' __fvb_c=$(( __fvb_c + 1 ))
                 if (( ${#__fvb_l} * 4 > __FV_BK_LEN )) && fv.bookmarks._long "$__fvb_l"; then return 1; fi
@@ -363,15 +343,10 @@ fv.bookmarks._check() {
     __fvb_w=changed
     [ "$__fvb_y" = "$_raw" ]
 }
-# _own PATH — rc 1: this is root, and PATH is not root's
-fv.bookmarks._own() {
-    if [[ -n $__FV_BK_ROOT ]]; then [[ $__FV_BK_ROOT == own ]]; return; fi
-    (( EUID != 0 )) || [[ -O $1 ]]
-}
 # _write [force] — memory into the file; rc 1: __fvb_w says why not, and the
 # file is as it was
 fv.bookmarks._write() {
-    local __fvb_s __fvb_y __fvb_x __fvb_f=$_file __fvb_d __fvb_p __fvb_t __fvb_n=0
+    local __fvb_s __fvb_y __fvb_x __fvb_g=${1-}
     local -a __fvb_r=()
     __fvb_w=notfile
     if [[ -z $_file ]]; then return 1; fi
@@ -385,65 +360,18 @@ fv.bookmarks._write() {
     fv.bookmarks._check "$@" || return 1
     # (the file says all of it already)
     if ! [ "$__fvb_x" = "$__fvb_y" ]; then
-        # the real file behind the links
-        while [[ -L $__fvb_f ]]; do
-            __fvb_n=$(( __fvb_n + 1 )) __fvb_w=notfile
-            if (( __fvb_n > 40 )); then return 1; fi
-            # (-n: without it the BSDs leave out the LF after a target that ends in one)
-            __fvb_t=$(command readlink -n -- "$__fvb_f" 2>/dev/null; printf x)
-            __fvb_t=${__fvb_t%x}
-            __fvb_w=write
-            if [[ -z $__fvb_t ]]; then return 1; fi
-            if ! fv.bookmarks._abs "$__fvb_t"; then __fvb_t=${__fvb_f%/*}/$__fvb_t; fi
-            __fvb_f=$__fvb_t
-        done
-        __fvb_d=${__fvb_f%/*}/ __fvb_p=${__fvb_f%/*}/
-        __fvb_w=readonly
-        if [[ -e $__fvb_f ]]; then
-            if ! [[ -w $__fvb_f ]] || ! fv.bookmarks._own "$__fvb_f"; then return 1; fi
-        else
-            # its folder, or the nearest one above that is there
-            while ! [[ -d $__fvb_p ]]; do
-                __fvb_t=$__fvb_p __fvb_p=${__fvb_p%/} __fvb_p=${__fvb_p%/*}/
-                if [[ $__fvb_p == "$__fvb_t" ]]; then __fvb_w=folder; return 1; fi
-            done
-            if ! fv.bookmarks._own "$__fvb_p"; then return 1; fi
-        fi
-        __fvb_w=folder
-        if ! [[ -d $__fvb_d ]]; then
-            if ! [ "$__fvb_f" = "$_file" ] || ! ( umask 077; exec mkdir -p -- "$__fvb_d" ) >/dev/null 2>&1; then return 1; fi
-        fi
-        if ! [[ -w $__fvb_d && -x $__fvb_d ]]; then return 1; fi
-        # (not made of the file's name: that may be as long as a name can be)
-        __fvb_w=write __fvb_t=$__fvb_d.bookmarks.tmp.$BASHPID.$RANDOM
-        if ! ( umask 077; set -C; : > "$__fvb_t" ) 2>/dev/null; then return 1; fi
-        if ! fv.bookmarks._replace "$@"; then
-            command rm -f -- "$__fvb_t" 2>/dev/null
+        if ! tlinefile._replace "$_file" "$__fvb_x" fv.bookmarks._last; then
+            # (`check`: fv.bookmarks._last has put its word into __fvb_w)
+            if [[ $REPLY != check ]]; then __fvb_w=$REPLY; fi
             return 1
         fi
     fi
     _state=ok
     fv.bookmarks._seen "$__fvb_x"
 }
-# _replace [force] — the text __fvb_x into the new file __fvb_t, then that one in
-# the place of __fvb_f
-fv.bookmarks._replace() {
-    if [[ -e $__fvb_f ]]; then command cp -p -- "$__fvb_f" "$__fvb_t" 2>/dev/null || return 1; fi
-    if [[ $__FV_BK_FAILW == short ]]; then printf '%s' "${__fvb_x:0:${#__fvb_x} / 2}" >| "$__fvb_t"
-    elif [[ -n $__FV_BK_FAILW ]] || ! { printf '%s' "$__fvb_x" >| "$__fvb_t"; } 2>/dev/null; then return 1; fi
-    { mapfile __fvb_r < "$__fvb_t"; } 2>/dev/null || return 1
-    printf -v __fvb_y '%s' "${__fvb_r[@]}"
-    [ "$__fvb_x" = "$__fvb_y" ] || return 1
-    # (cp and the write took their time: the file once more, just before the rename)
-    fv.bookmarks._check "$@" || return 1
-    __fvb_w=write
-    if [[ -n $__FV_BK_FAILMV || -L $__fvb_f || -e $__fvb_f && ! -f $__fvb_f ]]; then return 1; fi
-    command mv -f -- "$__fvb_t" "$__fvb_f" 2>/dev/null || return 1
-    if [[ -f $__fvb_f ]]; then return 0; fi
-    # (a folder came in between, and mv has put the file into it)
-    command rm -f -- "$__fvb_f/${__fvb_t##*/}" 2>/dev/null
-    return 1
-}
+# _last — the look at the file that tlinefile._replace takes just before its
+# rename: _write's _check once more, with _write's own argument
+fv.bookmarks._last() { fv.bookmarks._check "$__fvb_g"; }
 fv.bookmarks._save() {
     if (( $# > 1 )) || [[ ${1-force} != force ]]; then fv.bookmarks._bad Save "only 'force' may follow"; return; fi
     local __fvb_w
@@ -452,16 +380,13 @@ fv.bookmarks._save() {
 }
 
 # ---- the records ------------------------------------------------------------
-# _abs PATH — rc 0: an absolute path (`C:/x` on the Windows runtimes only)
-fv.bookmarks._abs() { [[ $1 == /* || ( $OSTYPE == cygwin* || $OSTYPE == msys* ) && $1 == [A-Za-z]:[/\\]* ]]; }
-
 fv.bookmarks._create() {
     if (( $# < 1 || $# > 2 )) || [[ ${2-readonly} != readonly ]]; then fv.bookmarks._bad Create "FILE [readonly]"; return; fi
     local __fvb_f=$1
     if [[ -n $__fvb_f ]]; then
         if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __fvb_f=${__fvb_f//\\//}; fi
         # (absolute: a later cd does not lead to another file)
-        if ! fv.bookmarks._abs "$__fvb_f"; then __fvb_f=${PWD%/}/$__fvb_f; fi
+        if ! tlinefile._abs "$__fvb_f"; then __fvb_f=${PWD%/}/$__fvb_f; fi
     fi
     _file=$__fvb_f _ro=${2-}
 }
@@ -498,9 +423,9 @@ fv.bookmarks._depth() {
 }
 # _fits TITLE VALUE — rc 0: both make lines that _read takes
 fv.bookmarks._fits() {
-    fv.bookmarks._enc "$1"
+    tlinefile._enc "$1"
     if fv.bookmarks._long "item=$REPLY"; then return 1; fi
-    fv.bookmarks._enc "$2"
+    tlinefile._enc "$2"
     ! fv.bookmarks._long "value=$REPLY"
 }
 # _turn A B C — the records A..B-1 and B..C-1 change places

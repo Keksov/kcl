@@ -234,7 +234,8 @@ What the class does not know is kept byte for byte:
 An `end=` without a `sub=` is dropped, a missing one is added at the end. A file with more
 than 500 records is read and written; only `Insert` and `Add` refuse.
 
-**How it is written**: a new file `.bookmarks.tmp.PID.RANDOM` beside the old one, with its mode and
+**How it is written** (by [tlinefile](../tlinefile/README.md), which also has the encoding of a
+line): a new file `.tlinefile.tmp.PID.RANDOM` beside the old one, with its mode and
 owner; written, read back and compared; the old file is compared once more; then a rename. On
 a failure the new file is removed and the old one is as it was. A symlink stays, the real file
 behind it is replaced. A missing folder is made with mode 700 and a new file with 600.
@@ -254,7 +255,7 @@ behind it is replaced. A missing folder is made with mode 700 and a new file wit
 * A file that you can write but do not own is yours after a write, when the system does not let
   you give it back.
 * A file with a NUL byte is `foreign`: bash cannot hold that byte.
-* A process that is killed in the middle of a write can leave the `.bookmarks.tmp.` file behind.
+* A process that is killed in the middle of a write can leave the `.tlinefile.tmp.` file behind.
 * The disk is not told to flush (no fsync): after a power cut the last write can be missing.
 * On Windows the rights of the folder show through: a new file is not always 600. With Git-bash a
   write loses rights given to the file itself (its ACL) and the Hidden attribute.
@@ -305,6 +306,6 @@ The box of the list: 0.13 s until it is there, a move 0.045 s, a delete 0.05 s, 
 
 `fvb_testlib.sh`, `fvb_menulib.sh` and `fvb_statelib.sh` are shared by them.
 
-Hooks for tests, empty by default and never taken from the environment: `__FV_BK_FAILW` (the write
-fails; `short`: half of it is written), `__FV_BK_FAILMV` (the rename fails), `__FV_BK_ROOT` (`own` /
-`other`: as root, every file is root's / is not).
+Hooks for tests, empty by default and never taken from the environment, those of tlinefile:
+`__TLF_FAILW` (the write fails; `short`: half of it is written), `__TLF_FAILMV` (the rename fails),
+`__TLF_ROOT` (`own` / `other`: as root, every file is root's / is not).

@@ -102,10 +102,10 @@ eds "$q" "${N[@]}" "$ok" 'run cap' "$q"; cmp -s -- "$TMP/list" "$TMP/list0" || R
 said 0; ck "... said" 'Bookmarks|The list or its file is too long.;Your changes hold for this session;only.;OK;'
 
 kt_test_section "014: what cannot be written"
-file "${L[@]}"; __FV_BK_FAILMV=1
+file "${L[@]}"; __TLF_FAILMV=1
 eds "$dn" "$ok" 'run cap' "$q"; REPLY+=" $RL $RF"; ck "a write that fails: the changes are kept in memory" "1[] write 1 $MR $F0"
 said 0; ck "... said" 'Bookmarks|The file could not be written.;Your changes hold for this session;only.;OK;'
-__FV_BK_FAILMV=''
+__TLF_FAILMV=''
 st; a=$ST; eds "$dn" 'key kbDel' "$esc" "$yes"; st; REPLY=$([[ $ST == "$a" ]] && echo same); ck "... Cancel leaves them, and that they are not in the file" same
 eds "$dn" "$up" "$ok"; REPLY+=" $RF"; ck "... OK writes them, also without a new change" "1[] none 0 $MF"
 file "${L[@]}"; m.delete; TBookmarks.new m "$TMP/list" readonly

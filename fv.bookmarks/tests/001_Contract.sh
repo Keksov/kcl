@@ -42,7 +42,7 @@ b.Remove x || :
 b.delete"
 
 kt_test_start "the hooks for tests are empty after the load, whatever the environment says"
-out="$(__FV_BK_FAILW=1 __FV_BK_FAILMV=1 __FV_BK_ROOT=other "$BASH" -c "source '$UNIT'; printf '%s' \"[\$__FV_BK_FAILW\$__FV_BK_FAILMV\$__FV_BK_ROOT]\"" 2>&1)"
+out="$(__TLF_FAILW=1 __TLF_FAILMV=1 __TLF_ROOT=other "$BASH" -c "source '$UNIT'; printf '%s' \"[\$__TLF_FAILW\$__TLF_FAILMV\$__TLF_ROOT]\"" 2>&1)"
 if [[ $out == '[]' ]]; then kt_test_pass ok; else kt_test_fail "$out"; fi
 
 kt_test_start "a debug line under VERBOSE_KKLASS=debug, else silence"
@@ -53,7 +53,7 @@ if [[ -z $a && $b == *"Insert: no position '7'"*missing* ]]; then kt_test_pass o
 
 kt_test_start "only fv.bookmarks.*, TBookmarks, TBkBox and __FV_BK_* stay after the use; nothing of the instance"
 out="$(cd "$TMP" && "$BASH" -c "
-source '$KBOOL'; kk.uses kklass_pascal fv.menus fv.dialogs
+source '$KBOOL'; kk.uses kklass_pascal fv.menus fv.dialogs tlinefile
 class TZz
     public
         var a
@@ -118,15 +118,15 @@ PATH=''
 PATH=$saved
 rows
 if [[ $r == 0000000 && ! -s $TMP/p.err && $REPLY == 'sub(S,s,) end item(%,,/x)' ]]; then kt_test_pass ok; else kt_test_fail "$r [$REPLY] [$(<"$TMP/p.err")]"; fi
-kt_test_start "only _write and _replace have a \$( ), <( ), ( ) subshell, pipe, & or an external command"
+kt_test_start "only tlinefile._replace and _fill have a \$( ), <( ), ( ) subshell, pipe, & or an external command"
 bad='' fn='' n=0 k=0
 FORK='(\$\([^(]|`|[<>]\(|(^|[;!&|]|then|do|else)[[:space:]]*\([[:space:]][a-z{]|[[:space:]]\|[[:space:]]|[^&]&[[:space:]]*$|command[[:space:]])'
 while IFS= read -r l || [[ -n $l ]]; do
     n=$(( n + 1 ))
     if [[ $l =~ ^([A-Za-z_.]+)\(\) ]]; then fn=${BASH_REMATCH[1]}; fi
     if [[ $l =~ ^[[:space:]]*# ]] || ! [[ $l =~ $FORK ]]; then continue; fi
-    case $fn in fv.bookmarks._write|fv.bookmarks._replace) k=$(( k + 1 )) ;; *) bad+=" $n:$fn" ;; esac
-done < "$UNIT"
+    case $fn in tlinefile._replace|tlinefile._fill) k=$(( k + 1 )) ;; *) bad+=" $n:$fn" ;; esac
+done < <(cat -- "$UNIT" "$FVB_TESTS_DIR/../../tlinefile/tlinefile.sh")
 if [[ -z $bad && $k -ge 6 ]]; then kt_test_pass "$n lines"; else kt_test_fail "$k $bad"; fi
 
 kt_test_log "001_Contract.sh completed"

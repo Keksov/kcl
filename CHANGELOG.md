@@ -8,6 +8,13 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### New unit tlinefile; fv.bookmarks on it (2026-12-28)
+
+* **tlinefile**: `encode` / `decode` put any text into one line of a file and back; `replace FILE TEXT [FUNC]`
+  replaces a file as a whole or leaves it as it was (behind links, mode kept, read back, a last look by FUNC, rename).
+* **fv.bookmarks** uses it and behaves as before. The temporary file of a write is now
+  `.tlinefile.tmp.PID.RANDOM`; the test hooks are `__TLF_FAILW`, `__TLF_FAILMV`, `__TLF_ROOT`.
+
 ### New unit tformat; tpath.findTool, tpath.toolPath (2026-12-28)
 
 * **tformat**: numbers for people: `thousands` (`1,234,567`), `fileSize` (`1.1 MB`), `fileSizeFull`

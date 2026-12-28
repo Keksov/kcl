@@ -16,7 +16,7 @@ k cap "$E" $'paste \xd0\x96* ?[a]~' kbAltL "paste $CH" cap "$E" cap kbAltK;     
 k kbDown kbIns "$E" 'paste a b*' kbTab kbTab 'paste /x ~ $y' "$E" kbIns s 'paste [n]' "$E" kbIns p kbCtrlDown kbCtrlUp kbCtrlDown cap kbAltK; ex /v V
 k kbDown kbDel cap y cap kbEsc cap y;                                                 ex /v V
 k kbIns "$E" 'paste t' kbAltL 'paste S' kbTab "$E" cap "$E" 'paste /t' "$E" cap y kbCtrlUp kbCtrlUp kbAltK; ex /v V
-__FV_BK_FAILMV=1; k kbDel kbAltK cap "$E";                                              ex /v V; __FV_BK_FAILMV=''
+__TLF_FAILMV=1; k kbDel kbAltK cap "$E";                                              ex /v V; __TLF_FAILMV=''
 k filelist2 kbAltK cap kbEsc;                                                         ex /v V
 k kbEnd kbCtrlUp kbEsc y;                                                             ex /v V
 k kbAltK w;                                                                          ex /v V

@@ -3,7 +3,7 @@
 # bash), also one that writes while this one does; writes that fail at each
 # step, each followed by a good one: the file as it was, nothing lost, no new
 # file left behind; the folder; links; mode; readonly in its three ways and
-# root (hook __FV_BK_ROOT).
+# root (hook __TLF_ROOT).
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fvb_testlib.sh"
 fvb_init "$(basename "$0" .sh)" "$@"
@@ -114,9 +114,9 @@ shim cp 'printf "%s\n" "${@: -1}" > "$TMP/new"
 real "$@"'
 m.Insert 0 line; shims; call Save; noshims
 a=$(<"$TMP/new"); REPLY+=" ${a%.*}"
-is "a dot name beside the file" "0 none 0 $D/.bookmarks.tmp.$BASHPID"
+is "a dot name beside the file" "0 none 0 $D/.tlinefile.tmp.$BASHPID"
 start
-RANDOM=7; x=$D/.bookmarks.tmp.$BASHPID.$RANDOM; echo mine > "$x"; cp -- "$x" "$TMP/mine"
+RANDOM=7; x=$D/.tlinefile.tmp.$BASHPID.$RANDOM; echo mine > "$x"; cp -- "$x" "$TMP/mine"
 m.Insert 0 line; RANDOM=7; call Save; a=$REPLY; call Save; REPLY=$a/$REPLY
 is "somebody has that name already: write; the next try takes another one" '1 write 1/0 none 0'
 same "... that file is not touched" "$x" "$TMP/mine"
@@ -145,9 +145,9 @@ fails() {
     want item=new item=b value=/b
     same "... nothing lost" "$F" "$WANT"
 }
-fails "the write" '__FV_BK_FAILW=1' '__FV_BK_FAILW=' write
-fails "half of the text written (read back)" '__FV_BK_FAILW=short' '__FV_BK_FAILW=' write
-fails "the rename" '__FV_BK_FAILMV=1' '__FV_BK_FAILMV=' write
+fails "the write" '__TLF_FAILW=1' '__TLF_FAILW=' write
+fails "half of the text written (read back)" '__TLF_FAILW=short' '__TLF_FAILW=' write
+fails "the rename" '__TLF_FAILMV=1' '__TLF_FAILMV=' write
 fails "mv itself" 'shim mv "exit 1"; shims' 'noshims' write
 fails "cp" 'shim cp "real \"\$@\"; exit 1"; shims' 'noshims' write
 start
@@ -155,8 +155,8 @@ if chmod 500 "$D" && [[ ! -w $D ]]; then
     fails "a folder without -w, the file itself could be written" 'chmod 500 "$D"' 'chmod 700 "$D"' folder
 else chmod 700 "$D"; skip 'every folder can be written here' 'a folder without -w'; fi
 start
-__FV_BK_FAILW=short
-rm -f -- "$F"; fresh "$F"; m.Insert 0 item x; call Save; a=$REPLY; __FV_BK_FAILW=''
+__TLF_FAILW=short
+rm -f -- "$F"; fresh "$F"; m.Insert 0 item x; call Save; a=$REPLY; __TLF_FAILW=''
 left "$D"; REPLY="$a:$REPLY"
 is "a new file: nothing is left of a write that fails" '1 write 1:'
 
@@ -208,12 +208,12 @@ if [[ ! -w $F ]]; then
     chmod 600 "$F"; call Save; is "... then with -w" '0 none 0'
 else skip 'every file can be written here' 'a file without -w'; fi
 start
-__FV_BK_ROOT=other; m.Insert 0 line; call Save; a=$REPLY; call Save force; a+=/$REPLY
+__TLF_ROOT=other; m.Insert 0 line; call Save; a=$REPLY; call Save force; a+=/$REPLY
 fresh "$D/new"; m.Insert 0 line; call Save; a+=/$REPLY; fresh "$D/no/folder/new"; m.Insert 0 line; call Save; REPLY=$a/$REPLY
 is "as root, with a file, a folder, a folder's parent that is not root's: readonly" '1 readonly 1/1 readonly 1/1 readonly 1/1 readonly 1'
 same "... not touched" "$F" "$WAS"
 left "$D"; is "... nothing made" f
-__FV_BK_ROOT=own; fresh "$F"; m.Load; m.Insert 0 line; call Save; a=$REPLY; fresh "$D/no/folder/new"; m.Insert 0 line; call Save; __FV_BK_ROOT=''; REPLY=$a/$REPLY
+__TLF_ROOT=own; fresh "$F"; m.Load; m.Insert 0 line; call Save; a=$REPLY; fresh "$D/no/folder/new"; m.Insert 0 line; call Save; __TLF_ROOT=''; REPLY=$a/$REPLY
 is "as root, with root's own: written" '0 none 0/0 none 0'
 if (( EUID == 0 )) && start && chown 65534 "$F" 2>/dev/null; then
     m.Insert 0 line; call Save; is "real root, another user's file: readonly" '1 readonly 1'
@@ -240,7 +240,7 @@ if link f "$D/probe"; then
     links "in a folder that is a link" "$TMP/l/dir/two" "$TMP/l/in/two" "$TMP/l/dir"
     left "$TMP/l"; a=$REPLY; left "$D"; REPLY="$a|$REPLY"
     is "... no new file left, neither here nor there" 'abs dir in rel three|f'
-    fresh "$TMP/l/rel"; m.Load; m.Insert 0 line; __FV_BK_FAILMV=1; call Save; __FV_BK_FAILMV=''; a=$REPLY; left "$D"; REPLY="$a|$REPLY"
+    fresh "$TMP/l/rel"; m.Load; m.Insert 0 line; __TLF_FAILMV=1; call Save; __TLF_FAILMV=''; a=$REPLY; left "$D"; REPLY="$a|$REPLY"
     is "... nor by a write that fails" '1 write 1|f'
     race "... nor when the file turns into a link just before the rename: a failure" 'real "$@"; mv -- "$F" "$D/real"; MSYS=winsymlinks:nativestrict ln -s real "$F"; exit 0' '1 write 1'
     left "$D"; [[ -L $F ]] || REPLY+=' cut'; is "... the link stays" 'f real'

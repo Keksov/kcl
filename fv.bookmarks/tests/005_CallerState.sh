@@ -32,9 +32,9 @@ b.Move 0 -1 && r=0 || r=$?; say edge
 b.Change 4 "$zh" z ' x ' && r=0 || r=$?; say change
 b.Change 4 "$zh" Z ' x ' && r=0 || r=$?; say changecase
 b.Remove 5 && r=0 || r=$?; say remove
-__FV_BK_FAILMV=1
+__TLF_FAILMV=1
 b.Save && r=0 || r=$?; say fail
-__FV_BK_FAILMV=''
+__TLF_FAILMV=''
 b.Save && r=0 || r=$?; say save
 b.Save FORCE && r=0 || r=$?; say FORCE
 b.Load && r=0 || r=$?; say again
