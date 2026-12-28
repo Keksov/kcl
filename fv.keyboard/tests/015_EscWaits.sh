@@ -13,6 +13,9 @@
 #     test fv.keyboard._tty (stood in for: no terminal here) and the name file
 #     __FV_KB_CTTY (/proc/self/ctty) — the key fd, else FV_TTY_FD, checked
 #     once per FV_KEY_FD / FV_TTY_FD pair, fork-free (PATH='').
+#   * with the kitty protocol's flags on (__FV_VI_KPUSH 1 and a reply seen,
+#     __FV_KB_KITTY >= 0) both waits are 1 s unless FV_ESC_TIMEOUT is set
+#     (L-14): the Esc key is CSI 27 u there.
 # Which wait was used is read from the globals; the ms bounds are loose
 # (runners are loaded; Windows read -t waits in 15.6 ms steps). Writers are
 # process substitutions that wait by busy-looping on EPOCHREALTIME, recorded,
@@ -238,6 +241,37 @@ r=''
 for v in 0.05 0.5; do FV_ESC_TIMEOUT=$v; fv.keyboard.getKeyEvent 0; r+="[$v]=$__FV_KB_CONS,$__FV_KB_T,$__FV_KB_TS "; done
 unset FV_ESC_TIMEOUT
 if [[ $r == '[0.05]=0,0.05,0.1 [0.5]=0,0.5,0.5 ' ]]; then kt_test_pass ok; else kt_test_fail "$r"; fi
+
+# --- the kitty protocol's flags on: an ESC always begins a sequence (L-14) ----------------
+
+# fvk_kitty KPUSH KITTY [TIMEOUT] — ESC, then [1074;5u a byte per 200 ms; R1 = the first key : its char, MS = its time
+fvk_kitty() {
+    __FV_VI_KPUSH=$1 __FV_KB_KITTY=$2
+    if [[ -n ${3-} ]]; then FV_ESC_TIMEOUT=$3; else unset FV_ESC_TIMEOUT; fi
+    fvk_drip $'\e' 200000 '[1074;5u' x
+    fvk_get; R1="$R:$FV_KEY_CHAR"
+}
+kt_test_start "the protocol on: ESC [1074;5u a byte per 200 ms is one kbCtrlD, then x; the waits outside are kept"
+for (( try = 1; try <= 4; try++ )); do      # (a writer late by more than 1 s: not the reader's fault)
+    fvk_kitty 1 1
+    fvk_get; r2="$R:$FV_KEY_CHAR"
+    fvk_gap
+    if [[ $R1 == 0:kbCtrlD:в ]] || (( GAP < 900 )); then break; fi
+done
+fvk_done
+if [[ $R1 == 0:kbCtrlD:в && $r2 == 0:kbChar:x && $__FV_KB_T == 0.02 && $__FV_KB_TS == 0.1 ]]; then kt_test_pass "longest gap $GAP ms"
+else kt_test_fail "$R1 / $r2 (longest gap $GAP ms) T $__FV_KB_T TS $__FV_KB_TS"; fi
+
+kt_test_start "not pushed, no reply seen, or FV_ESC_TIMEOUT set: the ESC is a lone kbEsc after the short wait, as before"
+r=''
+for a in '0 1' '1 -1' '1 1 0.05'; do
+    fvk_kitty $a; r+="$R1 "
+    if (( MS >= 900 )); then r+="($MS ms) "; fi
+    fvk_done
+done
+unset FV_ESC_TIMEOUT __FV_VI_KPUSH; __FV_KB_KITTY=-1 FV_KEY_FD=$FVK_NUL
+fv.keyboard.getKeyEvent 0
+if [[ $r == '0:kbEsc: 0:kbEsc: 0:kbEsc: ' ]]; then kt_test_pass ok; else kt_test_fail "$r"; fi
 
 # --- the console check -------------------------------------------------------------------
 

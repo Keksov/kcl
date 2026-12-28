@@ -294,8 +294,13 @@ fv.keyboard._parse() {
 # The byte after the ESC, and the one after ESC ESC (Alt+Esc, or two Esc keys:
 # no sequence has started yet), wait __FV_KB_T; from ESC [ / ESC O / a UTF-8
 # lead byte on a sequence has started and every byte waits __FV_KB_TS
-# (fv.keyboard._waits)
+# (fv.keyboard._waits). With the kitty protocol's flags on (pushed by
+# fv.video, on a terminal that answered its query) the Esc key is CSI 27 u:
+# an ESC byte always begins a sequence, so both waits are 1 s unless
+# FV_ESC_TIMEOUT is set. A loaded Windows console hands the bytes over more
+# than 0.1 s apart (kfm in VS Code, L-14: Ctrl+D typed as [1074;5u)
 fv.keyboard._esc() {
+    if (( ${__FV_VI_KPUSH:-0} && __FV_KB_KITTY >= 0 )) && [[ -z $__FV_KB_TRAW ]]; then local __FV_KB_T=1 __FV_KB_TS=1; fi
     if ! fv.keyboard._getc "$__FV_KB_T"; then FV_KEY=kbEsc; return 0; fi
     case $__fvk_c in
         '[')

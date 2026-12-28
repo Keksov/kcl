@@ -8,6 +8,13 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### fv.keyboard: a key is no longer cut in two on a loaded Windows machine, in VS Code (2026-12-29)
+
+* **fv.keyboard**: when the terminal speaks the kitty keyboard protocol, the byte after an ESC and those that follow
+  are awaited 1 s instead of 0.1 s (0.02 s off Windows). The Esc key has a code of its own there, so no key gets
+  slower. In kfm, in the VS Code terminal, `Ctrl+D` on a Russian layout could end as `[1074;5u` on the command line.
+  A set `FV_ESC_TIMEOUT` still decides.
+
 ### kfm: the prompt after a resize; notes on VS Code (2026-12-28)
 
 * **A window made larger while a box is open**: the command line's prompt is made for the new width at once. It

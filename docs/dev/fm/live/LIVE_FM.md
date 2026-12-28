@@ -6,7 +6,7 @@ was seen (a screenshot helps for anything odd), and send the list back.
 
 **Done on 2026-12-28** by the same script: Part 8, the bookmarks (`Ctrl+D`), in WT, conhost and mintty
 (results in `RESULTS_2026-12-28.md`). The same day: Part 9; `Ctrl+D` in MSYS2 and Cygwin; Parts 4, 8 and 9 in VS Code,
-where some keys do not arrive (L-13, L-14 there).
+where some keys do not arrive (L-13 there).
 
 **Already done on 2026-12-26** by a script (`fmdrive.ps1`; results in `RESULTS_2026-12-26.md`): Parts 1, 3
 and 4, Part 5 in WT, and Part 2 with the window resized by a program. **Left for a person:** Part 2 by
