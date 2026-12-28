@@ -54,7 +54,11 @@ b="over a program (cell $XY)"
 run 'key kbF2' "$a" "${dbl[@]}" 'down 3' 'up' 'snap 1'
 load 1
 ok "Ok of F2's message, $b: closed, nothing is run, the focus stays" '[[ -z $LOG && ${ST[4]} == 0 && $FLAT != *Ok* && ${XY%:*} -lt 39 && ${XY#*:} -lt 19 ]]'
+# (LONG: a double click's time of a minute, so that a slow machine changes nothing)
+LONG='__FV_DR_DD=60000000'
+PRE=$LONG
 run 'key kbF2' "$a" 'down 1' 'up' 'down 1' 'up' 'down 2' 'up'
+PRE=''
 ok '... the second press read late, as a single one: the same' '[[ -z $LOG && ${ST[4]} == 0 ]]'
 run 'key kbF2' "$a" 'down 1' 'up' 'run sleep 0.6' 'down 1' 'up' 'st 1' 'down 2' 'up'
 state 1
@@ -64,7 +68,11 @@ state 1
 ok '... another cell at once: the same' '[[ ${ST[4]} -gt 0 && $LOG == p*"|" ]]'
 run 'key kbF2' "$a" 'down 1' 'up' 'down right' 'up'
 ok '... the other button at once: a click of its own' '[[ ${ST[4]} -gt 0 && -z $LOG ]]'
-run 'run MX=5 MY=5' 'down 1' 'up' 'run sleep 0.3' 'key kbF2' "$a" 'down 1' 'up' 'run sleep 0.3' 'st 1' 'down 1' 'up'
+# (40 s of waiting, twice, written into the count instead of slept)
+w='run __FV_FM_PRW=$(( ${__FV_FM_PRW:-0} + 40000000 ))'
+PRE=$LONG
+run 'run MX=5 MY=5' 'down 1' 'up' "$w" 'key kbF2' "$a" 'down 1' 'up' "$w" 'st 1' 'down 1' 'up'
+PRE=''
 state 1; b=${ST[4]}; state end
 ok '... the time is counted from the last press, not from an earlier one' '[[ ${ST[4]} == "$b" && -z $LOG ]]'
 TWICE=1
@@ -110,7 +118,9 @@ raw() {
 c=click:$(( ${XY%:*} + 1 )):$(( ${XY#*:} + 1 ))
 raw f2 "$c" "$c"
 ok 'the real driver: a double click on Ok' '[[ $RAW == "$E;0" && -z $LOG ]]'
+PRE='FV_DOUBLE_DELAY=60'
 raw click:5:8 click:5:8
+PRE=''
 ok '... in the panel it still runs the program' '[[ $LOG == p*"|" ]]'
 L=$B/sub SLOW=0.6
 for (( i = 2; i < 5; i++ )); do
