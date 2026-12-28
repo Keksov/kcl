@@ -4502,22 +4502,34 @@ fv.fm._jkill() {
 # killed before it was seen: 1's child now) or a child that showed late (a
 # loaded Windows runtime). Only where /proc/PID/environ is readable (Linux,
 # the Windows runtimes; the tree alone elsewhere, and for a tool that clears
-# its environment). Fork-free (mapfile) but on the Windows runtimes: there a
-# child does the reading (fv.fm._jswr), for a read of environ can end the
+# its environment). Fork-free (mapfile), but for native programs on the
+# Windows runtimes: there a read of environ can end the
 # process that reads (FM-N23, Cygwin 3.6: more than 1.5 MB of memory at the
 # environment of a native Windows program — a php after some putenv — is the
-# runtime's fatal error: status 129, bash says Hangup, no trap runs). The one
+# runtime's fatal error: status 129, bash says Hangup, no trap runs). So a
+# process whose program lies outside the folder of this bash (the runtime's
+# own programs are there) is read by a child (fv.fm._jswr). The one
 # it ended at is passed over from then on (__fvm_x), a new child reads the
-# rest. rc 0: one joined
+# rest. No child without such a process: each one's end is a signal, and a
+# signal is what can end a bash of a loaded Cygwin (the watchdog, above all).
+# rc 0: one joined
 fv.fm._jsw() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
-    local __fvm_d __fvm_v __fvm_m=__KFM_JOB=${__FV_FM_JR[mark]-} __fvm_r=1 __fvm_i
+    local __fvm_d __fvm_v __fvm_m=__KFM_JOB=${__FV_FM_JR[mark]-} __fvm_r=1 __fvm_i __fvm_u=''
     local -a __fvm_c=() __fvm_z=()
     if [[ -z ${__FV_FM_JR[mark]-} || ! -r /proc/$BASHPID/environ ]]; then return 1; fi
+    # (exename has no newline at its end: read's rc is 1)
+    if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then { IFS= read -r __fvm_u < "/proc/$BASHPID/exename"; } 2>/dev/null || :; __fvm_u=${__fvm_u%/*}/; fi
     for __fvm_d in /proc/[0123456789]*; do
         __fvm_d=${__fvm_d#/proc/}
         if [[ -n ${__fvm_s[$__fvm_d]-} || -n ${__fvm_x[$__fvm_d]-} || $__fvm_d == "$BASHPID" ]]; then continue; fi
-        if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __fvm_c+=("$__fvm_d"); continue; fi
+        if [[ -n $__fvm_u ]]; then
+            __fvm_v=''
+            { IFS= read -r __fvm_v < "/proc/$__fvm_d/exename"; } 2>/dev/null || :
+            # (gone, or `<defunct>`)
+            if [[ $__fvm_v != /* ]]; then continue; fi
+            if [[ ${__fvm_v%/*}/ != "$__fvm_u" ]]; then __fvm_c+=("$__fvm_d"); continue; fi
+        fi
         if fv.fm._jsm "$__fvm_d" "$__fvm_m"; then
             __fvm_s[$__fvm_d]=1 __fvm_r=0 __fvm_t+=("$__fvm_d")
             kill -STOP "$__fvm_d" 2>/dev/null || :
@@ -4547,7 +4559,7 @@ fv.fm._jsm() {
     return 1
 }
 
-# fv.fm._jswr ENTRY PID… — the sweep's child on the Windows runtimes: a line
+# fv.fm._jswr ENTRY PID… — the sweep's child (native programs): a line
 # `PID` before each read, `+PID` for one that has ENTRY (stopped at once),
 # `end` at the end; without that, the last PID is the one that ended it
 fv.fm._jswr() {

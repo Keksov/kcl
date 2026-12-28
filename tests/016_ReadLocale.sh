@@ -111,6 +111,7 @@ declare -A ALLOW=(
     ['tpipe/tpipe.sh tpipe._ptAlive']="/proc/PID/stat (numbers after the comm field)"
     ['tpipe/tpipe.sh tpipe._ptDesc']="/proc files of the process table (numbers; comm sits mid-line, never before the LF)"
     ['tpipe/tpipe.sh tpipe._ptFrozen']="ps output: PID and state columns"
+    ['tpipe/tpipe.sh tpipe._ptOrphans']="/proc/PID/exename (no newline in it): a program's path, only its folder is compared with this bash's own"
     ['tpipe/tpipe.sh tpipe._ptParent']="/proc/PID/stat (numbers after the comm field)"
     ['tpipe/tpipe.sh tpipe._ptScan']="/proc files of the process table (numbers; comm sits mid-line, never before the LF)"
     ['tpipe/tpipe.sh tpipe._stClaim']="tpipe's own status lines (__TPST PID RC)"
@@ -156,6 +157,7 @@ declare -A GALLOW=(
 # rule L: "FILE FUNCTION" -> why its guarded `local LC_ALL=C` is fine for the
 # reads after it (a readonly LC_ALL skips the local)
 declare -A PINOK=(
+    ['fv.fm/fv.fm.sh fv.fm._jsw']="/proc/PID/exename: a program's path, only its folder is compared with this bash's own"
     ['fv.serve/fv.serve.sh fv.serve._readb']="RA-1: a readonly LC_ALL reads in its own locale (C: bytes; UTF-8: the bash limits, fv.serve README 'A readonly LC_ALL')"
     ['fv.video/fv.video.sh fv.video._drain1']="the bytes read are dropped (only rc and time count)"
     ['fv.video/fv.video.sh fv.video._watchdog']="one byte is read only to see that input came (its value is dropped)"

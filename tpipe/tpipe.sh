@@ -1102,20 +1102,36 @@ tpipe._ptDesc() {
 # mark it seen. The token is unique to one producer, so a hit is that producer's
 # descendant whatever its ppid says now. Only ppid-1 processes are read: on
 # cygwin that is where an orphan lands. Always rc 0.
-# A child does the reading (tpipe._ptEnv): the read of environ can end the
+# A process whose program lies outside the folder of this bash (where the
+# runtime's own programs are) is read by a child (tpipe._ptEnv): the read of
+# environ can end the
 # process that reads (Cygwin 3.6: more than 1.5 MB of memory at the environment
 # of a native Windows program, a php after some putenv, is the runtime's fatal
 # error: status 129, "Hangup", no trap runs). The one it ended at is passed
 # over from then on (the caller's `__tpi_bad`), a new child reads the rest.
 tpipe._ptOrphans() {
-    local __tpi_p='' __tpi_v='' __tpi_i=0
+    local __tpi_p='' __tpi_v='' __tpi_u='' __tpi_i=0
     local -a __tpi_c=() __tpi_env=()
     __tpi_new=()
+    # exename has no newline at its end: read's rc is 1
+    { IFS= read -r __tpi_u < "/proc/$BASHPID/exename"; } 2>/dev/null || :
+    __tpi_u="${__tpi_u%/*}/"
     for __tpi_p in "${!__tpi_pp[@]}"; do
         if [[ "${__tpi_pp[$__tpi_p]}" != 1 || -n "${__tpi_seen[$__tpi_p]+x}" || -n "${__tpi_bad[$__tpi_p]+x}" ]]; then
             continue
         fi
-        __tpi_c+=( "$__tpi_p" )
+        __tpi_v=''
+        { IFS= read -r __tpi_v < "/proc/$__tpi_p/exename"; } 2>/dev/null || :
+        # gone, or `<defunct>`
+        if [[ "$__tpi_v" != /* ]]; then
+            continue
+        fi
+        if [[ "${__tpi_v%/*}/" != "$__tpi_u" ]]; then
+            __tpi_c+=( "$__tpi_p" )
+        elif tpipe._ptHas "$1" "$__tpi_p"; then
+            __tpi_seen[$__tpi_p]=1
+            __tpi_new+=( "$__tpi_p" )
+        fi
     done
     while (( ${#__tpi_c[@]} > 0 )); do
         __tpi_env=()
@@ -1144,21 +1160,28 @@ tpipe._ptOrphans() {
 # each read, `+PID` for one that carries TOKEN, `end` at the end; without that,
 # the last PID is the one whose environ ended this process.
 tpipe._ptEnv() {
-    local __tpi_t="$1" __tpi_p='' __tpi_v=''
-    local -a __tpi_env=()
+    local __tpi_t="$1" __tpi_p=''
     shift
     for __tpi_p in "$@"; do
         printf '%s\n' "$__tpi_p"
-        __tpi_env=()
-        { mapfile -d '' -t __tpi_env < "/proc/$__tpi_p/environ"; } 2>/dev/null || continue
-        for __tpi_v in "${__tpi_env[@]}"; do
-            if [[ "$__tpi_v" == __TPIPE_TREE=* && ":${__tpi_v#__TPIPE_TREE=}:" == *":$__tpi_t:"* ]]; then
-                printf '+%s\n' "$__tpi_p"
-                break
-            fi
-        done
+        if tpipe._ptHas "$__tpi_t" "$__tpi_p"; then
+            printf '+%s\n' "$__tpi_p"
+        fi
     done
     printf 'end\n'
+}
+
+# tpipe._ptHas TOKEN PID — rc 0: PID's environment carries TOKEN.
+tpipe._ptHas() {
+    local __tpi_v=''
+    local -a __tpi_env=()
+    { mapfile -d '' -t __tpi_env < "/proc/$2/environ"; } 2>/dev/null || return 1
+    for __tpi_v in "${__tpi_env[@]}"; do
+        if [[ "$__tpi_v" == __TPIPE_TREE=* && ":${__tpi_v#__TPIPE_TREE=}:" == *":$1:"* ]]; then
+            return 0
+        fi
+    done
+    return 1
 }
 
 # tpipe._nap — about 10 ms without a fork: `read -t` on a pty master that never

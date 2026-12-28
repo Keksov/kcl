@@ -1234,6 +1234,19 @@ else
     a=$(t_alive "$NP" && echo alive)
     if [[ $rc == 40 && -n $op && $g == 0 && $a == alive && -z $er ]]; then kt_test_pass "a reader of its environ: status $NS"
     else kt_test_fail "kill rc $rc (40 asked) orphan $op gone $g native [$a] reader $NS stderr [$er]"; fi
+    # (the child is for programs from elsewhere: its end is a signal to the watchdog)
+    kt_test_start "the sweep's child reads the native program, not the runtime's own ones (sleep: read by the shell, found)"
+    env "__KFM_JOB=${__FV_FM_JR[mark]}" sleep 30 </dev/null >/dev/null 2>&1 & sp=$!
+    sleep 0.5
+    a=$(
+        fv.fm._jswr() { printf ' %s' "${@:2}" > "$R/jswr"; printf 'end\n'; }
+        declare -A __fvm_s=() __fvm_x=(); declare -a __fvm_t=()
+        fv.fm._jsw; printf '%s|%s' "$?" "${__fvm_t[*]}"
+    )
+    v="$(<"$R/jswr") "
+    kill -KILL "$sp" 2>/dev/null; wait "$sp" 2>/dev/null
+    if [[ $a == "0|$sp" && $v == *" $NP "* && $v != *" $sp "* && $v != *" $$ "* ]]; then kt_test_pass ok
+    else kt_test_fail "[$a] sleep $sp native $NP child's [$v]"; fi
     kill -KILL "$NP" 2>/dev/null; wait "$NP" 2>/dev/null
     t_reap
     fv.fm.jobEnd
