@@ -132,6 +132,8 @@ Each: a commit, the targeted tests on the laptop, CI on `perf`. C: a core stage,
 | **N7** | `kcl/ttreecmp` in the same way; test 022's part moves | yes |
 | **N8** | READMEs, CHANGELOG, kfm's Internals, the bench rows; full CI; report to the owner | — |
 
+Before N5a: ledger FM-N33 (021 hung once on MSYS2, a batch without its process, cause not known).
+
 N5a and N5b before N6 on purpose: a change of the design and a change of the place are never in one diff. N6 can then be checked by a machine: the
 moved bodies are equal but for the names.
 
