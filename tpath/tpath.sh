@@ -175,6 +175,13 @@ class tpath
         # tools on PATH
         static proc findTool
         static proc toolPath
+        # physical paths
+        static proc getPhysicalPath
+        static proc getRuntimePath
+        static proc isInside
+        static proc physicalAncestors
+        static proc driveRoots
+        static proc isRoot
 end
 
 # ===========================================================================
@@ -388,7 +395,7 @@ tpath._badPathChars() {
 tpath._badOutName() {
     case "${1:-}" in
         ""|RESULT|REPLY|IFS|this|__inst__|__class__) return 0 ;;
-        __kk_*|__KK_*|__tp_*|__tf_*|__td_*) return 0 ;;
+        __kk_*|__KK_*|__tp_*|__TPATH_*|__tf_*|__td_*) return 0 ;;
     esac
     if [[ ! "$1" =~ ^[A-Za-z_][A-Za-z_0-9]*$ ]]; then
         return 0
@@ -1217,6 +1224,457 @@ tpath.toolPath() {
         __tp_all=${__tp_a:1}
     fi
     tpath._ret "$__tp_all"
+}
+
+# ===========================================================================
+# Physical paths
+#
+# Which folder a path really names, and what lies above it: what a program asks
+# before it writes or deletes below a folder. A wrong "no" of isInside may cost
+# the user's files, so "not known" is an answer of its own (rc 3), never "no".
+#
+# The checks are PHYSICAL and builtin: `[[ A -ef B ]]` (one device and inode:
+# links followed, a `..` after a link taken physically, case folded and 8.3
+# aliases resolved on NTFS), `-d`: stats, no fork. A walk upward goes X, X/..,
+# X/../.. - never by dirname: the textual parents of J/link/x are J/link and J,
+# a link in the middle fools them - until X -ef X/.. (the root), a drive's root
+# on the Windows runtimes, or __TPATH_WALK_MAX steps (a loop, a path the system
+# finds too long: `deep`).
+#
+# On the Windows runtimes (OSTYPE cygwin* / msys*) `..` is physical only in the
+# form /proc/cygdrive/x/... (probed after a junction and after a Cygwin link on
+# Git-bash and Cygwin): a drive path's (C:/...) is textual, and a mount point's
+# `..` is the runtime's namespace parent (/tmp/.. and /c/.. are the runtime's
+# `/`). So every path is put into that form first (tpath._runtimePath).
+#
+# Limits (README.md, "Physical paths"): a Linux bind mount is not seen through
+# (its `..` is the mount point's parent: the answer is for the place the path
+# names); a Cygwin link whose target is a POSIX path through a mount point
+# (`l -> /tmp`) walks up the namespace there; synthetic inode numbers (Cygwin
+# hashes the path on FAT, exFAT and some SMB shares) make `-ef` false for two
+# spellings of one folder, and a hash collision makes it true the other way.
+#
+# State, read once per shell by tpath._mounts and declared here as unread, so
+# that a load image holds it so: MOK '' unread, 1 the table was read, 0 it was
+# not or has no mount; MP[] / MS[] the mount points and their sources, MF[] a
+# mount point that folds case in lower case ('' one that does not); CYP the
+# cygdrive prefix. DRV[] the drives' roots as last looked for (tpath._drives:
+# a drive may come later). Knobs for tests: MTAB the table's
+# path, WALK_MAX the steps of a walk (a value that is no number: 256).
+# ===========================================================================
+__TPATH_MTAB=/proc/mounts __TPATH_WALK_MAX=256
+__TPATH_MOK='' __TPATH_CYP=''
+__TPATH_MP=() __TPATH_MS=() __TPATH_MF=() __TPATH_DRV=()
+
+# rc 0 on the Windows runtimes. OSTYPE at the call, not the constant of the load.
+tpath._winRuntime() {
+    [[ ${OSTYPE-} == cygwin* || ${OSTYPE-} == msys* ]]
+}
+
+# rc 0 when $1 is NOT usable as the caller's output array: a name that
+# tpath._badOutName refuses, a readonly variable (an assignment would end the
+# caller's function) or an associative array. No pattern match that the
+# caller's nocasematch reaches.
+tpath._badOutArray() {
+    local -
+    if tpath._badOutName "$1"; then return 0; fi
+    set +u   # (the attributes of an array without elements)
+    local -n __tp_o=$1
+    local __tp_c=${__tp_o@a}
+    if [ "${__tp_c#*r}" != "$__tp_c" ] || [ "${__tp_c#*A}" != "$__tp_c" ]; then return 0; fi
+    return 1
+}
+
+# -> __tp_c = the letter $1 (A-Z, a-z) in lower case. By a table: `${x,}` goes
+# by the locale, and a Turkish one makes another letter of `I`.
+tpath._lower() {
+    local __tp_i=ABCDEFGHIJKLMNOPQRSTUVWXYZ
+    __tp_c=$1
+    __tp_i=${__tp_i%%"$1"*}
+    if (( ${#__tp_i} < 26 )); then
+        __tp_c=abcdefghijklmnopqrstuvwxyz
+        __tp_c=${__tp_c:${#__tp_i}:1}
+    fi
+}
+
+# -> __tp_r = $1 with A-Z in lower case, the other characters as they are. No
+# locale takes part: not `${1,,}` (tpath._lower).
+tpath._fold() {
+    local __tp_c __tp_i
+    __tp_r=$1
+    if [[ $1 != *[ABCDEFGHIJKLMNOPQRSTUVWXYZ]* ]]; then return 0; fi
+    for __tp_i in A B C D E F G H I J K L M N O P Q R S T U V W X Y Z; do
+        tpath._lower "$__tp_i"
+        __tp_r=${__tp_r//"$__tp_i"/"$__tp_c"}
+    done
+}
+
+# __tp_p (the caller's) with each run of slashes and each `.` between slashes
+# made one slash: neither takes part in the match of a mount point. A `/` or a
+# `/.` at the end stays.
+tpath._oneSlash() {
+    while [[ $__tp_p == *//* || $__tp_p == */./* ]]; do
+        __tp_p=${__tp_p//\/\///}
+        __tp_p=${__tp_p//\/.\///}
+    done
+}
+
+# The mount table of a Windows runtime, read once (MOK): __TPATH_MTAB
+# (/proc/mounts, `SOURCE POINT TYPE ...`, a blank in a field as \040) through
+# mapfile, no fork. MP[] / MS[]: drive paths C:/... and UNC //host/share/...
+# only; the drive rows `C: /c` give CYP, the cygdrive prefix (`/` on Git-bash
+# and MSYS2, /cygdrive on Cygwin), other rows are left out. MF[]: a mount with
+# `posix=0` among its options (Git-bash's /tmp) is found in any letter case, the
+# others (/bin, /usr/bin) and the prefix in their own only.
+tpath._mounts() {
+    if [[ -n $__TPATH_MOK ]]; then return 0; fi
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local __tp_l __tp_s __tp_m __tp_r __tp_b=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
+    local -a __tp_t=()
+    __TPATH_MOK=0 __TPATH_MP=() __TPATH_MS=() __TPATH_MF=() __TPATH_CYP=''
+    { mapfile -t __tp_t < "${__TPATH_MTAB-}"; } 2>/dev/null || return 0
+    for __tp_l in ${__tp_t[@]+"${__tp_t[@]}"}; do
+        __tp_s=${__tp_l%% *} __tp_m=${__tp_l#* } __tp_m=${__tp_m%% *}
+        __tp_s=${__tp_s//\\040/ } __tp_s=${__tp_s//\\011/$'\t'} __tp_s=${__tp_s//\\012/$'\n'} __tp_s=${__tp_s//\\134/\\}
+        __tp_m=${__tp_m//\\040/ } __tp_m=${__tp_m//\\011/$'\t'} __tp_m=${__tp_m//\\012/$'\n'} __tp_m=${__tp_m//\\134/\\}
+        if ! [[ $__tp_m == /* ]]; then continue; fi
+        if [[ $__tp_s == ["$__tp_b"]: ]]; then
+            __TPATH_CYP=${__tp_m%/*}
+            __TPATH_CYP=${__TPATH_CYP:-/}
+        elif [[ $__tp_s == ["$__tp_b"]:/* || $__tp_s == //[!/]* ]]; then
+            __TPATH_MP+=("$__tp_m") __TPATH_MS+=("$__tp_s")
+            __tp_l=${__tp_l#* } __tp_l=${__tp_l#* } __tp_l=${__tp_l#* } __tp_l=,${__tp_l%% *}, __tp_r=''
+            if [ "${__tp_l#*,posix=0,}" != "$__tp_l" ]; then tpath._fold "$__tp_m"; fi
+            __TPATH_MF+=("$__tp_r")
+        fi
+    done
+    if (( ${#__TPATH_MP[@]} )); then __TPATH_MOK=1; fi
+}
+
+# DRV[] = the roots /proc/cygdrive/x that exist now (26 stats).
+tpath._drives() {
+    local __tp_c
+    __TPATH_DRV=()
+    for __tp_c in a b c d e f g h i j k l m n o p q r s t u v w x y z; do
+        if [[ -d /proc/cygdrive/$__tp_c ]]; then __TPATH_DRV+=("/proc/cygdrive/$__tp_c"); fi
+    done
+}
+
+# Is the path $1 the mount point $2 (in lower case, MF) or below it, in any
+# letter case: rc 0 yes, 1 no, 2 not sure. Sure only for A-Z: the runtime folds
+# other letters by Windows' own table. Not sure: all the rest is the same, and
+# the mount point has a letter that is not ASCII; or $1 has one where the mount
+# point has an i, k or s (the only ASCII letters that are the other case of one:
+# U+0130, U+0131, U+017F, U+212A).
+tpath._mountFold() {
+    local __tp_r=${1#/}/ __tp_t=${2#/}/ __tp_q='' __tp_u __tp_v
+    while [[ -n $__tp_t ]]; do
+        __tp_u=${__tp_r%%/*} __tp_r=${__tp_r#*/} __tp_t=${__tp_t#*/}
+        if [[ -z $__tp_u ]]; then return 1; fi
+        __tp_q+=/$__tp_u
+    done
+    tpath._fold "$__tp_q"
+    if [ "$__tp_r" = "$2" ]; then return 0; fi
+    __tp_q=$__tp_r __tp_u=${__tp_q//[![:ascii:]]/} __tp_v=${2//[![:ascii:]]/}
+    if [ "$__tp_u" = "$__tp_q" ] && [ "$__tp_v" = "$2" ]; then return 1; fi
+    if [ "${__tp_u//[iks]/}" != "${__tp_v//[iks]/}" ]; then return 1; fi
+    if [ "$__tp_v" = "$2" ] && (( ${#__tp_u} >= ${#__tp_v} )); then return 1; fi
+    return 2
+}
+
+# -> __tp_k = where the POSIX path $1 lies: the index of the longest mount
+# point that is $1 or a prefix of it by whole components (its letter case kept,
+# or folded where the mount folds: MF); -2 a drive of /proc/cygdrive below the
+# cygdrive prefix; -3 the prefix itself; -1 nowhere, or it is not sure in which
+# mount (tpath._mountFold; two of one length). `[ ]` and substrings: the
+# caller's nocasematch does not reach them.
+tpath._mountOf() {
+    local __tp_y=${__TPATH_CYP%/} __tp_i __tp_c __tp_n=0 __tp_z=0 __tp_s
+    local __tp_l=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
+    __tp_k=-1
+    if [[ -n $__tp_y ]] && { [ "$1" = "$__tp_y" ] || [ "$1" = "$__tp_y/" ]; }; then __tp_k=-3; return 0; fi
+    if [[ -n $__TPATH_CYP ]] && [ "${1:0:${#__tp_y}+1}" = "$__tp_y/" ]; then
+        __tp_c=${1:${#__tp_y}+1}
+        if [[ $__tp_c == ["$__tp_l"] || $__tp_c == ["$__tp_l"]/* ]]; then
+            tpath._lower "${__tp_c:0:1}"
+            if [[ -d /proc/cygdrive/$__tp_c ]]; then __tp_k=-2; return 0; fi
+        fi
+    fi
+    for __tp_i in "${!__TPATH_MP[@]}"; do
+        __tp_c=${__TPATH_MP[__tp_i]} __tp_s=1
+        if [ "$__tp_c" = / ] || [ "$1" = "$__tp_c" ] || [ "${1:0:${#__tp_c}+1}" = "$__tp_c/" ]; then __tp_s=0
+        elif [[ -n ${__TPATH_MF[__tp_i]} ]]; then
+            __tp_s=0
+            tpath._mountFold "$1" "${__TPATH_MF[__tp_i]}" || __tp_s=$?
+        fi
+        if (( __tp_s == 1 )); then continue; fi
+        if (( __tp_s == 2 || ${#__tp_c} == __tp_n )); then
+            if (( ${#__tp_c} > __tp_z )); then __tp_z=${#__tp_c}; fi
+        elif (( ${#__tp_c} > __tp_n )); then __tp_k=$__tp_i __tp_n=${#__tp_c}; fi
+    done
+    if (( __tp_z && __tp_z >= __tp_n )); then __tp_k=-1; fi
+}
+
+# PATH -> __tp_r = PATH as the walk upward needs it. Elsewhere than on the
+# Windows runtimes: PATH as it is. On them `\` is read as `/`; a relative PATH is
+# taken from $PWD; then a drive path (C:, C:/...), a path below the cygdrive
+# prefix (/c/..., /cygdrive/c/...: a drive /proc/cygdrive/c has) and a path below
+# a mount of the table (its Windows source) become /proc/cygdrive/x/..., a UNC
+# path stays //host/share/...; the rest is kept as written (a `..`, a `/` or `/.`
+# at the end) but for repeated slashes and a `.` in the middle. Kept as they
+# are: the cygdrive prefix itself, /proc and /dev paths, //host, and `//`: the
+# root of the network, another folder than `/`.
+#
+# rc 1 and '': PATH cannot be placed, that is: a `..` that climbs above the mount
+# point, drive or share the path starts at (the runtime's namespace and the
+# physical walk part there), or that leads from one mount to another (the
+# runtime goes there, the source's own folders do not), or in a /proc or /dev
+# path; a drive-relative C:x; a relative PATH while $PWD is not the working
+# folder; a POSIX path with the mount table unreadable or whose mount is not
+# sure (tpath._mountOf); one `\` at the start, or three slashes and more with a
+# `\` among them (the runtime takes the current drive's root there: `\bin` is
+# C:/bin); the Windows forms //?/... and //./... .
+tpath._runtimePath() {
+    local __tp_p=${1//\\//} __tp_t __tp_c __tp_i __tp_k __tp_o __tp_d=0 __tp_up=0
+    local __tp_l=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
+    __tp_r=$1
+    if ! tpath._winRuntime; then return 0; fi
+    __tp_r=''
+    if ! [[ $__tp_p == /* || $__tp_p == ["$__tp_l"]:* ]]; then
+        [[ ${PWD-} == /* && $PWD -ef . ]] || return 1
+        __tp_p=${PWD%/}/$__tp_p
+    fi
+    __tp_t=${1%%[!/\\]*}
+    if (( ${#__tp_t} != 2 )) && [[ $__tp_t == *\\* ]]; then return 1; fi
+    # (three slashes and more are one; two are the network's)
+    if [[ $__tp_p == ///* ]]; then __tp_p=/${__tp_p#"${__tp_p%%[!/]*}"}; fi
+    if [[ $__tp_p == //* ]]; then
+        __tp_o=${__tp_p:2}
+        __tp_o=//${__tp_o%%/*}
+        case $__tp_o in '//?'|//.|//..) return 1 ;; esac
+        __tp_p=${__tp_p:${#__tp_o}}
+        if [[ -z $__tp_p || $__tp_p == / ]]; then __tp_r=$__tp_o$__tp_p; return 0; fi
+        tpath._oneSlash
+        __tp_c=${__tp_p:1}
+        __tp_c=${__tp_c%%/*}
+        if [ "$__tp_c" = .. ]; then return 1; fi
+        __tp_o+=/$__tp_c __tp_t=${__tp_p:${#__tp_c}+1}
+    else
+        tpath._oneSlash
+        if [[ $__tp_p == */../* || $__tp_p == */.. ]]; then __tp_up=1; fi
+        if [[ $__tp_p == ["$__tp_l"]:* ]]; then
+            __tp_t=${__tp_p:2}
+            [[ -z $__tp_t || $__tp_t == /* ]] || return 1
+            tpath._lower "${__tp_p:0:1}"
+            __tp_o=/proc/cygdrive/$__tp_c
+        elif [ "${__tp_p:0:15}" = /proc/cygdrive/ ] && [[ ${__tp_p:15} == ["$__tp_l"] || ${__tp_p:15} == ["$__tp_l"]/* ]]; then
+            tpath._lower "${__tp_p:15:1}"
+            __tp_o=/proc/cygdrive/$__tp_c __tp_t=${__tp_p:16}
+        elif [ "$__tp_p" = /proc ] || [ "${__tp_p:0:6}" = /proc/ ] || [ "$__tp_p" = /dev ] || [ "${__tp_p:0:5}" = /dev/ ]; then
+            (( ! __tp_up )) || return 1
+            __tp_r=$__tp_p
+            return 0
+        else
+            tpath._mounts
+            [ "$__TPATH_MOK" = 1 ] || return 1
+            tpath._mountOf "$__tp_p"
+            if (( __tp_up )); then
+                __tp_i=$__tp_k
+                tpath._normPath "$__tp_p"
+                tpath._mountOf "$__tp_r"
+                __tp_r=''
+                (( __tp_k == __tp_i )) || return 1
+            fi
+            case $__tp_k in
+                -1) return 1 ;;
+                -3) __tp_r=$__tp_p; return 0 ;;
+                -2)
+                    __tp_c=${__TPATH_CYP%/}
+                    __tp_t=${__tp_p:${#__tp_c}+2}
+                    tpath._lower "${__tp_p:${#__tp_c}+1:1}"
+                    __tp_o=/proc/cygdrive/$__tp_c ;;
+                *)
+                    __tp_c=${__TPATH_MP[__tp_k]} __tp_o=${__TPATH_MS[__tp_k]%/}
+                    __tp_t=${__tp_p:${#__tp_c}}
+                    if [ "$__tp_c" = / ]; then __tp_t=/$__tp_t; fi
+                    if [[ $__tp_o == ["$__tp_l"]:* ]]; then
+                        tpath._lower "${__tp_o:0:1}"
+                        __tp_o=/proc/cygdrive/$__tp_c${__tp_o:2}
+                    fi ;;
+            esac
+        fi
+    fi
+    # (`..` never above the start: the runtime takes the namespace's parent there)
+    __tp_c=$__tp_t/
+    while [[ -n $__tp_c ]]; do
+        __tp_i=${__tp_c%%/*} __tp_c=${__tp_c#*/}
+        if [ "$__tp_i" = .. ]; then
+            __tp_d=$(( __tp_d - 1 ))
+            (( __tp_d >= 0 )) || return 1
+        elif [[ -n $__tp_i ]] && ! [ "$__tp_i" = . ]; then __tp_d=$(( __tp_d + 1 )); fi
+    done
+    __tp_t=${__tp_t#/}
+    __tp_r=$__tp_o${__tp_t:+/$__tp_t}
+    if [[ $__tp_p == */ && $__tp_r != */ ]]; then __tp_r+=/; fi
+}
+
+# The walk upward from the folder __tp_x (the caller's, from tpath._runtimePath)
+# through its physical ancestors. BASE $1: rc 0 when one of them is it (`-ef`,
+# tested before the stops: `/` lies in `/`). BASE '': each one goes into the
+# caller's array __tp_a. rc 1: the root was reached (X -ef X/..; on the Windows
+# runtimes also a drive's root, whose `..` is the runtime's /proc/cygdrive). On
+# Git-bash and MSYS2 that is the runtime's `/`, the `..` of /usr too: only the
+# list of drives tells them apart, so it is made anew before the walk goes on.
+# rc 3 and __tp_why: `notdir` __tp_x is no folder, `deep` WALK_MAX steps
+# without an answer.
+tpath._walkUp() {
+    local __tp_i=0 __tp_m=${__TPATH_WALK_MAX-} __tp_w=0 __tp_u __tp_v
+    if [[ -z $__tp_m || $__tp_m == *[!0123456789]* || ${#__tp_m} -gt 6 ]]; then __tp_m=256; fi
+    if tpath._winRuntime; then __tp_w=1; tpath._mounts; fi
+    if ! [[ -d $__tp_x ]]; then __tp_why=notdir; return 3; fi
+    while (( __tp_i++ < 10#$__tp_m )); do
+        if [[ -z $1 ]]; then __tp_a+=("$__tp_x"); elif [[ $__tp_x -ef $1 ]]; then return 0; fi
+        # (`/` + `..` is `/..`, never `//..`: a share's path on the Windows runtimes)
+        if [[ $__tp_x == */ ]]; then __tp_u=$__tp_x..; else __tp_u=$__tp_x/..; fi
+        if [[ $__tp_x -ef $__tp_u ]]; then return 1; fi
+        if (( __tp_w )) && [[ $__tp_u -ef /proc/cygdrive ]]; then
+            for __tp_v in ${__TPATH_DRV[@]+"${__TPATH_DRV[@]}"}; do
+                if [[ $__tp_x -ef $__tp_v ]]; then return 1; fi
+            done
+            # (a drive that came after the last look)
+            tpath._drives
+            for __tp_v in ${__TPATH_DRV[@]+"${__TPATH_DRV[@]}"}; do
+                if [[ $__tp_x -ef $__tp_v ]]; then return 1; fi
+            done
+        fi
+        __tp_x=$__tp_u
+    done
+    __tp_why=deep
+    return 3
+}
+
+# DIR -> the physical path of the folder DIR, absolute; rc 1 and "" when it
+# cannot be entered. `cd -P` to it and back, without a fork; in a subshell when
+# the way back is not sure: $PWD is not the working folder (deleted, renamed)
+# or cannot be entered, or PWD / OLDPWD is readonly.
+tpath.getPhysicalPath() {
+    if (( $# != 1 )) || [[ -z $1 ]]; then tpath._ret "" 2; return; fi
+    local __tp_d=$1 __tp_r='' __tp_o=${PWD-} __tp_q=${OLDPWD-} __tp_u=${OLDPWD+x}
+    local __tp_e=${OLDPWD[@]@a} __tp_x=${PWD[@]@a} __tp_l=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
+    [[ ${CDPATH[@]@a} == *r* ]] || local CDPATH=''
+    # (a relative DIR from ./ : `-` is a name, and no CDPATH, a readonly one either)
+    if [[ $__tp_d != /* ]] && ! { tpath._winRuntime && [[ $__tp_d == ["$__tp_l"]:* || ${__tp_d:0:1} == "$__TPATH_BS" ]]; }; then
+        __tp_d=./$__tp_d
+    fi
+    # (tested first: an interactive shell's cdspell would correct the name)
+    if ! [[ -d $__tp_d ]]; then tpath._ret "" 1; return; fi
+    if [[ $__tp_o == /* && $__tp_o -ef . && -x . && $__tp_e$__tp_x != *r* ]]; then
+        if { builtin cd -P -- "$__tp_d"; } 2>/dev/null; then
+            if [[ $PWD == /* && $PWD -ef . ]]; then __tp_r=$PWD; fi
+            # (-L: under the caller's `set -P` PWD would lose a link it goes through)
+            if { builtin cd -L -- "$__tp_o"; } 2>/dev/null && [ "$PWD" != "$__tp_o" ]; then PWD=$__tp_o; fi
+            if [[ -n $__tp_u ]]; then OLDPWD=$__tp_q
+            else
+                unset OLDPWD
+                if [[ $__tp_e == *x* ]]; then export OLDPWD; fi
+            fi
+        fi
+    else
+        # (posix mode: only there `pwd -P` looks whether the shell's own idea of
+        # its folder still holds, and `cd -P` builds a relative DIR's path on it.
+        # The dot keeps newlines at the end)
+        __tp_r=$({
+            set -o posix
+            builtin pwd -P >/dev/null || :
+            set +o posix
+            if builtin cd -P -- "$__tp_d" >/dev/null && [[ $PWD == /* && $PWD -ef . ]]; then builtin printf '%s.' "$PWD"; fi
+        } 2>/dev/null) || __tp_r=''
+        __tp_r=${__tp_r%.}
+        if ! [[ -n $__tp_r && $__tp_r -ef $__tp_d ]]; then __tp_r=''; fi
+    fi
+    # (`cd //x` keeps both slashes also where they mean nothing)
+    if [[ $__tp_r == //* ]] && ! tpath._winRuntime; then __tp_r=/${__tp_r#"${__tp_r%%[!/]*}"}; fi
+    if [[ -z $__tp_r ]]; then tpath._ret "" 1; return; fi
+    tpath._ret "$__tp_r"
+}
+
+# PATH -> PATH in the form whose `..` is physical (tpath._runtimePath); rc 1
+# and "" when it cannot be placed.
+tpath.getRuntimePath() {
+    if (( $# != 1 )) || [[ -z $1 ]]; then tpath._ret "" 2; return; fi
+    local __tp_r
+    if tpath._runtimePath "$1"; then tpath._ret "$__tp_r"; else tpath._ret "" 1; fi
+}
+
+# The four below print nothing, in a subshell either: their callers run in one
+# whose stdout is somebody else's.
+
+# DIR BASE -> rc 0: the folder DIR is the folder BASE or lies physically below
+# it, RESULT=""; rc 1: it does not, RESULT=""; rc 3: not known, RESULT = `path`
+# (DIR or BASE cannot be placed), `notdir` (one of them is no folder), `deep`.
+tpath.isInside() {
+    RESULT=''
+    if (( $# != 2 )) || [[ -z $1 || -z $2 ]]; then return 2; fi
+    local __tp_r __tp_x __tp_b __tp_why='' __tp_s=0
+    tpath._runtimePath "$1" || { RESULT=path; return 3; }
+    __tp_x=$__tp_r
+    tpath._runtimePath "$2" || { RESULT=path; return 3; }
+    __tp_b=$__tp_r
+    if ! [[ -d $__tp_b ]]; then RESULT=notdir; return 3; fi
+    tpath._walkUp "$__tp_b" || __tp_s=$?
+    RESULT=$__tp_why
+    return "$__tp_s"
+}
+
+# DIR ARR -> ARR = DIR and its physical ancestors up to the root, RESULT = their
+# number, rc 0; rc 3: the root was not reached, ARR = what was walked, RESULT as
+# in isInside.
+tpath.physicalAncestors() {
+    RESULT=''
+    if (( $# != 2 )) || [[ -z $1 ]] || tpath._badOutArray "$2"; then return 2; fi
+    local __tp_r __tp_x __tp_why='' __tp_s=0
+    local -a __tp_a=()
+    local -n __tp_out=$2
+    __tp_out=()
+    tpath._runtimePath "$1" || { RESULT=path; return 3; }
+    __tp_x=$__tp_r
+    tpath._walkUp '' || __tp_s=$?
+    __tp_out=(${__tp_a[@]+"${__tp_a[@]}"})
+    if (( __tp_s != 1 )); then RESULT=$__tp_why; return 3; fi
+    RESULT=${#__tp_a[@]}
+}
+
+# ARR -> ARR = /proc/cygdrive/x of each drive there is at this call (none
+# elsewhere than on the Windows runtimes), RESULT = their number.
+tpath.driveRoots() {
+    RESULT=''
+    if (( $# != 1 )) || tpath._badOutArray "$1"; then return 2; fi
+    local -n __tp_out=$1
+    __tp_out=()
+    if ! tpath._winRuntime; then RESULT=0; return 0; fi
+    tpath._drives
+    __tp_out=(${__TPATH_DRV[@]+"${__TPATH_DRV[@]}"})
+    RESULT=${#__TPATH_DRV[@]}
+}
+
+# DIR -> rc 0 when DIR is written as a root: `/` (any number of slashes); on the
+# Windows runtimes, where `\` counts as `/`, also C:, C:/, //host, //host/share.
+# Slashes at the end do not count. rc 1: it is not. The spelling alone: no file
+# system. RESULT stays as it was, but for rc 2.
+tpath.isRoot() {
+    if (( $# != 1 )) || [[ -z $1 ]]; then RESULT=''; return 2; fi
+    local __tp_p=$1 __tp_w=0 __tp_l=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
+    if tpath._winRuntime; then __tp_w=1 __tp_p=${__tp_p//\\//}; fi
+    __tp_p=${__tp_p%"${__tp_p##*[!/]}"}
+    if [[ -z $__tp_p ]]; then return 0; fi
+    if (( ! __tp_w )); then return 1; fi
+    if [[ $__tp_p == ["$__tp_l"]: ]]; then return 0; fi
+    [[ $__tp_p == //[!/]* ]] || return 1
+    __tp_p=${__tp_p#//}
+    if ! [[ $__tp_p == */* ]]; then return 0; fi
+    __tp_p=${__tp_p#*/}
+    __tp_p=${__tp_p#"${__tp_p%%[!/]*}"}
+    ! [[ $__tp_p == */* ]]
 }
 
 # Finalize: extract the bodies above into the `tpath` class and generate the

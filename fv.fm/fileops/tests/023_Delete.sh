@@ -563,12 +563,12 @@ else kt_test_start "an item swapped for a link"; kt_test_pass "$NOLINK"; fi
 
 fx d:dd f:dd/a f:ff
 unset KFM_JAIL
-__FV_FM_WMAX=0
+__TPATH_WALK_MAX=0
 IT=("$J/dd" "$J/ff")
 del IT "$J"
-__FV_FM_WMAX=256
+__TPATH_WALK_MAX=256
 export KFM_JAIL=$JAILV
-ok "S7: a walk up from the items' folder that does not finish (WMAX 0) keeps every real folder (refused), a file still goes" \
+ok "S7: a walk up from the items' folder that does not finish (the step limit 0) keeps every real folder (refused), a file still goes" \
     '[[ $RC == 0 && "${EP[*]-}" == "$J/dd" && ${EM[0]} == "refused: a folder that holds this panel, or a root" ]] && after ff' "EP [${EP[*]-}] EM [${EM[*]-}] $FMT_DIFF"
 fx d:dd f:dd/a
 unset KFM_JAIL
@@ -576,16 +576,16 @@ IT=("$J/dd")
 del IT "$J"
 export KFM_JAIL=$JAILV
 ok "… with the walk whole (no jail): the folder deleted" '[[ $RC == 0 && ${#EP[@]} == 0 ]] && gone "$J/dd"'
-# a seam on fv.fm._walk: WKADD joins the ancestors it lists (as a bind mount
-# or a folder hard link could make a folder its own ancestor); WKFAKE
-# non-empty: a walk that reached the root and listed nothing
+# a seam on tpath.physicalAncestors: WKADD joins the ancestors it lists (as a
+# bind mount or a folder hard link could make a folder its own ancestor);
+# WKFAKE non-empty: a walk that reached the root and listed nothing
 WKADD='' WKFAKE=''
-eval "t_wk_$(declare -f fv.fm._walk)"
-fv.fm._walk() {
+eval "t_wk_$(declare -f tpath.physicalAncestors)"
+tpath.physicalAncestors() {
     local t_r=0
-    t_wk_fv.fm._walk "$@" || t_r=$?
-    if [[ -n $WKFAKE ]]; then if [[ -n ${3-} ]]; then local -n t_wb=$3; t_wb=(); fi; return 1; fi
-    if [[ -n $WKADD && -n ${3-} ]]; then local -n t_wa=$3; t_wa+=("$WKADD"); fi
+    t_wk_tpath.physicalAncestors "$@" || t_r=$?
+    if [[ -n $WKFAKE ]]; then local -n t_wb=$2; t_wb=(); return 0; fi
+    if [[ -n $WKADD ]]; then local -n t_wa=$2; t_wa+=("$WKADD"); fi
     return "$t_r"
 }
 fx d:dd f:dd/a d:ee
@@ -721,7 +721,7 @@ r4=1; if fv.fm._held "$J/p-old" "$h2"; then r4=0; fi
 __FV_FM_FDP=/dev/fd __FV_FM_JFD=''
 r5=1; if fv.fm._held "$J/p-old" "$h1"; then r5=0; fi
 exec {h1}<&- {h2}<&-
-fv.fm._phys "$J"; pj=$REPLY
+tpath.getPhysicalPath "$J"; pj=$RESULT
 w5=0; if [[ -n $h1p ]]; then w5=1; fi
 ok "JFD 0: fv.fm._hold keeps the folder's physical path (HP), fv.fm._held compares it — the folder yes, its parent no, a path whose physical path is another no; JFD 1: -ef the fd (the folder renamed: still it; where this host's /dev/fd cannot, h1 is kept by path too: renamed, not it)" \
     '[[ -n $h2 && $hp == "$pj/p" && "$r1 $r2 $r4" == "0 1 1" && $r5 == "$w5" ]]' "fd [$h2] HP [$hp] phys [$pj] h1 [$h1p] held $r1 $r2 $r3 $r4 $r5"
@@ -1150,13 +1150,14 @@ if mkls "$J/stubborn-dl" "$J/soon"; then
     rml "$J/stubborn-dl"
 else kt_test_start "a dangling link rm cannot remove"; kt_test_pass "$NOLINK"; fi
 
-# (roots: a share's root reaches only fv.fm._root — the walk a seam that lists nothing; the re-check alone, nothing run)
+# (roots: a share's root reaches only tpath.isRoot — the walk a seam that lists nothing; the re-check alone, nothing run)
 kt_test_start "S7: a share's root (//localhost/C\$) refused as a root, the walk finding no ancestor (a seam); fv.fm._delChk only"
 if (( ! WIN )) || ! [[ -d //localhost/C\$ ]]; then kt_test_pass "SKIP: ENV no share root here (the Windows runtimes' //HOST/SHARE)"
 else
     (
         unset KFM_JAIL
-        WKFAKE=1 __FV_FM_DRV=()
+        WKFAKE=1
+        tpath.driveRoots() { local -n t_dr=$1; t_dr=(); RESULT=0; }
         __fvmd_it=('//localhost/C$') __fvmd_kd=('') __fvmd_ok=(0) __fvmd_ref=''
         declare -A __fvmd_rf=()
         PATH=''

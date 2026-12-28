@@ -112,13 +112,14 @@ IT=("$S/d"); snap; cpy IT "$S/d/in"; r1=${EM[0]-}; cpy IT "$S/d"
 ok "a folder into itself, or a folder in it" '[[ $r1 == *"moved into itself" ]] && em "$S/d" "moved into itself" && wass && safe' "$WHY $r1"
 IT=("$S/.." "$S/a/" "$S/nothing" a); mov; n=${#EP[@]}; IT=("$J"); mov
 ok "the jail, .., a path with a / at its end, nothing there, a relative path" '[[ $RC == 0 && $n == 4 && ${#EP[@]} == 1 ]] && wass && safe' "$WHY $n"
-r=''; declare -A __fvmc_sh=(); __fvmc_fd=9
+# (__fvm_dr, __fvm_ds: fv.fm._cpChk's look for the drives)
+r=''; declare -A __fvmc_sh=(); __fvmc_fd=9 __fvm_ds=0 __fvm_dr=()
 for x in / /usr; do fv.fm._mvChk "$x"; r+="$REPLY "; done
 for x in "${__fvmc_sh[@]}"; do exec {x}<&-; done
-mkdir -p "$J/h"; D0=("${__FV_FM_DRV[@]}"); __FV_FM_DRV=("$J/h/."); declare -A __fvmc_sh=(); __fvmc_fd=9; fv.fm._mvChk "$J/h"; r+=$REPLY; __FV_FM_DRV=("${D0[@]}")
+mkdir -p "$J/h"; __fvm_dr=("$J/h/."); declare -A __fvmc_sh=(); __fvmc_fd=9; fv.fm._mvChk "$J/h"; r+=$REPLY; __fvm_dr=()
 ok "a root is never moved, whatever the jail, by another name of it neither" '[[ $r == "keep "*" keep" ]]' "$r"
 mkdir "$J"/h/{0..64}; for (( i = 0; i < 65; i++ )); do fv.fm._mvChk "$J/h/$i/x"; r1=$REPLY; done
-IT=("$J/h/64/x" "$J/h/3/y"); __fvmc_so=1; fv.fm.moveItems IT "$T" '' '' bad; unset __fvmc_so; r1+=" ${#__fvmc_sh[@]}"; fv.fm._mvChk "$J/h/64/x"; r1+=" $REPLY"; fv.fm._mvDrop; unset __fvmc_fd __fvmc_sh
+IT=("$J/h/64/x" "$J/h/3/y"); __fvmc_so=1; fv.fm.moveItems IT "$T" '' '' bad; unset __fvmc_so; r1+=" ${#__fvmc_sh[@]}"; fv.fm._mvChk "$J/h/64/x"; r1+=" $REPLY"; fv.fm._mvDrop; unset __fvmc_fd __fvmc_sh __fvm_ds __fvm_dr
 ok "64 source folders held at most; a Retry lets go those it does not need" '[[ $r1 == "nohold 1 " ]]' "$r1"
 if [[ -e $S/hl && $S/hl -ef $S/a ]]; then
     IT=("$S/a"); snap; cpy IT "$S" hl; r1=${EM[0]-}; cpy IT "$S" hl '' all

@@ -8,6 +8,15 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### tpath: physical paths; kfm's checks on them (2026-12-28)
+
+* **tpath**: `getPhysicalPath`, `getRuntimePath`, `isInside`, `physicalAncestors`, `driveRoots`, `isRoot`: which folder
+  a path really names, and what lies above it. Links, and a `..` after a link, are taken as the system takes them,
+  on Git-bash, MSYS2 and Cygwin too. "Not known" (rc 3) is an answer apart from "no" (rc 1).
+* **kfm** uses them for its checks before a copy, move or delete. Fixed there, all on Windows and all rare:
+  `/TMP` typed for `/tmp` in Git-bash got past "a folder into itself"; the root of a drive that was plugged in while
+  kfm ran could be deleted (Cygwin); `//?/C:/...` was not known as a path on drive C. What cannot be told is refused.
+
 ### kfm on Windows: killed while a copy was starting (2026-12-28)
 
 * **The copy, move or delete no longer runs on by itself** when kfm is killed at the very moment its tool starts.

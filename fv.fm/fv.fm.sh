@@ -176,7 +176,7 @@ kk.lazy --eager --own TFmApp TFmWindow TFilePanel TFmBar TFmPrompt TCmdLine TInp
 # __FMFV_<N>_name/_kind/_size/_mtime/_mode  the listing (tdirectory's chunk
 #           API; getEntriesInfo's five arrays), in the glob's byte order, and
 #           `..` appended LAST (kind d, empty details) unless the folder is a
-#           root (fv.fm._root): UP[N] = its index ('' none; fv.fm._isUp is
+#           root (tpath.isRoot): UP[N] = its index ('' none; fv.fm._isUp is
 #           the test). _dir is entriesBegin's state
 # __FMFV_<N>_ld     entry index -> 1 for a link (kind l) to a folder (`-d`,
 #           once per read), 2 for a link to nothing (`-e` fails): kind stays
@@ -235,22 +235,18 @@ kk.lazy --eager --own TFmApp TFmWindow TFilePanel TFmBar TFmPrompt TCmdLine TInp
 # change it); POLL
 # the function called between two slices with N (rc 0 = stop; '' none). POLL
 # must not dispatch events or draw: the read is half done then (_ord, _dn,
-# _mk empty, the view's Range stale until fv.fm._push). WMAX the steps a
-# physical walk upward takes before it gives up (fv.fm._walk: 256). The path
-# checks ("physical path checks" below): MTAB the mount table the Windows
-# runtimes' fv.fm._canon reads once (MOK, MP[], MS[], CYP, DRV[]: fv.fm._mnt);
-# KK[N] / KR[N] the key and status of panel N's S7 list __FMFV_<N>_kc
-# (fv.fm._kc; a read empties KK[N])
+# _mk empty, the view's Range stale until fv.fm._push). The path checks
+# ("physical path checks" below): KK[N] / KR[N] the key and status of panel
+# N's S7 list __FMFV_<N>_kc (fv.fm._kc; a read empties KK[N])
 # IDL the reads without an event in a row (fv.fm._appRead), TQN how many
 # make kfm quiet, TQ the wait of a quiet read
 declare -g __FV_FM_IDL=0 __FV_FM_TQN=20 __FV_FM_TQ=0.25
 declare -g __FV_FM_NCC=0 __FV_FM_APP='' __FV_FM_CMD='' __FV_FM_SLICE='' __FV_FM_SZT=4000 \
-    __FV_FM_POLL=fv.fm._pollEsc __FMFV_0_dir='' __FMFV_1_dir='' __FV_FM_WMAX=256 \
-    __FV_FM_MTAB=/proc/mounts __FV_FM_MOK='' __FV_FM_CYP=''
-declare -ga __FV_FM_MP __FV_FM_MS __FV_FM_DRV __FMFV_0_kc __FMFV_1_kc
+    __FV_FM_POLL=fv.fm._pollEsc __FMFV_0_dir='' __FMFV_1_dir=''
+declare -ga __FMFV_0_kc __FMFV_1_kc
 declare -ga __FV_FM_KK=('' '') __FV_FM_KR=('' '') __FV_FM_LZ=(0 0) __FV_FM_LZK=('' '') __FV_FM_LZS=(0 0) __FV_FM_LNG=(0 0)
 declare -g __FV_FM_LAZ='' __FV_FM_LZP=0 __FV_FM_LZB=32 __FV_FM_SLT=200000 __FV_FM_RDW=150000 __FV_FM_RDT='' __FV_FM_RDN=''
-__FV_FM_MP+=() __FV_FM_MS+=() __FV_FM_DRV+=() __FMFV_0_kc+=() __FMFV_1_kc+=()
+__FMFV_0_kc+=() __FMFV_1_kc+=()
 declare -ga __FV_FM_W __FV_FM_P __FMFV_0_name __FMFV_0_kind __FMFV_0_size __FMFV_0_mtime __FMFV_0_mode \
     __FMFV_1_name __FMFV_1_kind __FMFV_1_size __FMFV_1_mtime __FMFV_1_mode __FMFV_0_ord __FMFV_0_dn __FMFV_0_mk \
     __FMFV_0_fsz __FMFV_0_fdt __FMFV_1_ord __FMFV_1_dn __FMFV_1_mk __FMFV_1_fsz __FMFV_1_fdt __FMFV_0_ld __FMFV_1_ld \
@@ -782,10 +778,10 @@ fv.fm._read() {
             done
         fi
     fi
-    if ! fv.fm._root "$2"; then
+    tpath.isRoot "$2" || {
         __FV_FM_UP[$1]=$__fvm_n
         __fvm_nm+=(..) __fvm_kd+=(d) __fvm_sz+=('') __fvm_tm+=('') __fvm_md+=('')
-    fi
+    }
     RESULT=$__fvm_n
 }
 
@@ -1029,19 +1025,6 @@ fv.fm._lzTick() {
 # refuse `..` (stages 13-20: copy, move, delete, mark) asks
 fv.fm._isUp() {
     [[ -n ${__FV_FM_UP[$1]-} ]] && [ "$2" = "${__FV_FM_UP[$1]}" ]
-}
-
-# fv.fm._root DIR — rc 0 when DIR (fv.fm._abs's form) has no `..` row: `/`;
-# on the Windows runtimes (OSTYPE cygwin* / msys*) also a drive's root (C:,
-# C:/) and a UNC root (//host, //host/share)
-fv.fm._root() {
-    local __fvm_l=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz __fvm_r
-    if [ "$1" = / ]; then return 0; fi
-    [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]] || return 1
-    if [[ $1 == ["$__fvm_l"]: || $1 == ["$__fvm_l"]:/ ]]; then return 0; fi
-    [[ $1 == //[!/]* ]] || return 1
-    __fvm_r=${1#//} __fvm_r=${__fvm_r%/}
-    [[ ${__fvm_r#*/} != */* ]]
 }
 
 # fv.fm._pollEsc N — POLL's default: rc 0 (stop) when the next key of the
@@ -2012,38 +1995,36 @@ fv.fm._bars() {
 # before it touches a path. Paths come from the panel arrays only (S1:
 # fv.fm._join, fv.fm._epath). The checks are PHYSICAL — a panel enters a
 # link to a folder logically (§5.5), so its folder's path may run through
-# links — and builtin: `[[ A -ef B ]]` (one device and inode: links followed,
-# a `..` after a link taken physically, case folded and 8.3 aliases resolved
-# on NTFS), `-d`, `-L`: stats, no fork. A walk upward goes X, X/.., X/../..
-# … — never by dirname: the textual parents of J/link/x are J/link and J, a
-# link in the middle fools them — until X -ef X/.. (the root), a drive's root
-# on the Windows runtimes, or WMAX steps (refused: a loop, a path the system
-# finds too long). Every path a check takes (and KFM_JAIL) goes through
-# fv.fm._canon first: on the Windows runtimes `..` is physical only in the
-# form /proc/cygdrive/x/… (stage 13's probes: after a junction or a Cygwin
-# link on Git-bash and Cygwin; native links need a right the laptop lacks:
-# CI's rows) — a drive path's (C:/…) is textual, and a mount point's `..` is
-# the runtime's namespace parent (/tmp/.. and /c/.. are the runtime's `/`).
-# Limits: a Linux bind mount is not seen through (its `..` is the mount
-# point's parent: a check answers for the place the path names); a Cygwin
-# link whose target is a POSIX path through a mount point (`l -> /tmp`) walks
-# up the namespace there (the jail then refuses; into itself may miss);
-# synthetic inode numbers (Cygwin hashes the path on FAT, exFAT and some SMB
-# shares) make `-ef` false for two spellings of one folder — the jail then
-# refuses (fails closed), into itself, the same file and S7 miss (fail open)
-# — and a hash collision makes it true the other way. The answer: the rc,
+# links. What a path really names and what lies above it is tpath's: isInside
+# and physicalAncestors walk X, X/.., X/../.. (never by dirname: a link in the
+# middle fools it), getRuntimePath gives the form in which the Windows
+# runtimes take `..` physically, driveRoots and isRoot the roots, all by stats,
+# no fork (why so, and the limits: tpath.sh, "Physical paths"). Here are the
+# questions and their words.
+#
+# FAIL CLOSED: tpath answers "not known" (rc 3: `path`, `notdir`, `deep`) apart
+# from "no" (rc 1). Each check goes on only on the one answer that allows it: the
+# jail on isInside's 0, "into itself" and S7 on 1, a list of ancestors on
+# physicalAncestors' 0, a delete or a move on isRoot's 1. tpath answers in
+# RESULT, these functions in REPLY: they keep the caller's RESULT (`local
+# RESULT`). getRuntimePath and getPhysicalPath print their value in a subshell
+# (a batch's process: among the tool's messages): always `>/dev/null`. An empty
+# path is a malformed call to tpath: it is `dots` for a source, `notdir` for a
+# folder here. Where inode numbers are made up (FAT, exFAT, some SMB shares) two
+# spellings of one folder are two for `-ef`: the jail then refuses (fails
+# closed), into itself, the same file and S7 miss (fail open). The answer: the rc,
 # and REPLY = a reason word ('' with rc 0) for a dialog (a caller that keeps
 # its REPLY says `local REPLY`):
 #   outside   not physically inside the jail (S8)
 #   jail      KFM_JAIL set but not an absolute path (`/…`; C:/…, C:\… on the
-#             Windows runtimes) of a folder, or one fv.fm._canon cannot
-#             place: every path refused (fail closed). KFM_JAIL unset: no
+#             Windows runtimes) of a folder, or one that cannot be
+#             placed: every path refused (fail closed). KFM_JAIL unset: no
 #             jail, every path allowed
 #   jailroot  the jail itself as a source (S8)
 #   dots      a source whose last component is empty, `.` or `..`
 #   notdir    a folder to walk (a target, a source's folder) is no folder
-#   deep      WMAX steps walked without an answer
-#   path      a path fv.fm._canon cannot place (refused)
+#   deep      the step limit of a walk reached without an answer
+#   path      a path tpath.getRuntimePath cannot place (refused)
 #   itself    a folder into itself or below itself (S6)
 #   same      the source already in the target folder: the item onto
 #             itself (stage 19's policy)
@@ -2069,145 +2050,16 @@ fv.fm._epath() {
     fv.fm._join "${__FV_FM_D[$1]}" "${__fvm_nm[10#$2]}"
 }
 
-# fv.fm._mnt — the Windows runtimes' mount table, read once (MOK '' unread):
-# MTAB (/proc/mounts, `SOURCE POINT TYPE …`, a blank in a field as \040)
-# through mapfile, no fork. MP[] / MS[] the mount points and their sources
-# (drive paths C:/… and UNC //host/share/… only: the drive rows `C: /c`
-# give CYP, the cygdrive prefix — `/` on Git-bash and MSYS2, /cygdrive on
-# Cygwin —, other rows are left out); DRV[] the drive roots /proc/cygdrive/x
-# that exist (a..z: 26 stats). MOK 1 read, 0 unreadable or empty (DRV still
-# filled)
-fv.fm._mnt() {
-    if [[ -n $__FV_FM_MOK ]]; then return 0; fi
-    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
-    local __fvm_l __fvm_s __fvm_m __fvm_c __fvm_b=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
-    local -a __fvm_a=()
-    __FV_FM_MOK=0 __FV_FM_MP=() __FV_FM_MS=() __FV_FM_CYP='' __FV_FM_DRV=()
-    for __fvm_c in {a..z}; do if [[ -d /proc/cygdrive/$__fvm_c ]]; then __FV_FM_DRV+=("/proc/cygdrive/$__fvm_c"); fi; done
-    { mapfile -t __fvm_a < "$__FV_FM_MTAB"; } 2>/dev/null || return 0
-    for __fvm_l in ${__fvm_a[@]+"${__fvm_a[@]}"}; do
-        __fvm_s=${__fvm_l%% *} __fvm_m=${__fvm_l#* } __fvm_m=${__fvm_m%% *}
-        __fvm_s=${__fvm_s//\\040/ } __fvm_s=${__fvm_s//\\011/$'\t'} __fvm_s=${__fvm_s//\\012/$'\n'} __fvm_s=${__fvm_s//\\134/\\}
-        __fvm_m=${__fvm_m//\\040/ } __fvm_m=${__fvm_m//\\011/$'\t'} __fvm_m=${__fvm_m//\\012/$'\n'} __fvm_m=${__fvm_m//\\134/\\}
-        if ! [[ $__fvm_m == /* ]]; then continue; fi
-        if [[ $__fvm_s == ["$__fvm_b"]: ]]; then __FV_FM_CYP=${__fvm_m%/*} __FV_FM_CYP=${__FV_FM_CYP:-/}
-        elif [[ $__fvm_s == ["$__fvm_b"]:/* || $__fvm_s == //[!/]* ]]; then __FV_FM_MP+=("$__fvm_m") __FV_FM_MS+=("$__fvm_s"); fi
-    done
-    if (( ${#__FV_FM_MP[@]} )); then __FV_FM_MOK=1; fi
-}
-
-# fv.fm._canon PATH — REPLY = PATH as the checks walk it. Elsewhere than the
-# Windows runtimes (and for an empty PATH): PATH as it is. On them (OSTYPE
-# cygwin* / msys*): `\` read as `/`; a relative PATH taken from $PWD; then a
-# drive path (C:, C:/…), a path below the cygdrive prefix (/c/…,
-# /cygdrive/c/…: a drive /proc/cygdrive/c has) and a path below a mount of
-# the table (the longest mount point, matched by whole components, case kept:
-# /, /tmp, /usr/bin …: its Windows source) become /proc/cygdrive/x/… (x the
-# drive's letter, lower case), a UNC path stays //host/share/…; the rest of
-# the path is kept as written (a trailing `/` too). Kept as they are: the
-# cygdrive prefix itself, /proc and /dev paths but /proc/cygdrive/x/…, //host.
-# rc 1, REPLY '': a `..` that climbs above the mount point, drive or share the
-# path starts at (the runtime's namespace and the physical walk part there),
-# a drive-relative C:x, no absolute $PWD, a POSIX path with the mount table
-# unreadable (fail closed)
-fv.fm._canon() {
-    local __fvm_p=${1//\\//} __fvm_o __fvm_r __fvm_c __fvm_i __fvm_k=-1 __fvm_n=0 __fvm_d=0 __fvm_y
-    local __fvm_l=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
-    REPLY=$1
-    if [[ -z $1 ]] || ! [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then return 0; fi
-    REPLY=''
-    if ! [[ $__fvm_p == /* || $__fvm_p == ["$__fvm_l"]:* ]]; then
-        [[ $PWD == /* ]] || return 1
-        __fvm_p=$PWD/$__fvm_p
-    fi
-    if [[ $__fvm_p == ["$__fvm_l"]: || $__fvm_p == ["$__fvm_l"]:/* ]]; then
-        __fvm_c=${__fvm_p:0:1} __fvm_r=${__fvm_p:2}
-        __fvm_o=/proc/cygdrive/${__fvm_c,}
-    elif [[ $__fvm_p == ["$__fvm_l"]:* ]]; then return 1
-    elif [[ $__fvm_p == /proc/cygdrive/["$__fvm_l"] || $__fvm_p == /proc/cygdrive/["$__fvm_l"]/* ]]; then
-        __fvm_c=${__fvm_p:15:1} __fvm_r=${__fvm_p:16}
-        __fvm_o=/proc/cygdrive/${__fvm_c,}
-    elif [[ $__fvm_p == //* ]]; then
-        __fvm_c=${__fvm_p:2}
-        if ! [[ $__fvm_c == ?*/?* ]]; then REPLY=$__fvm_p; return 0; fi
-        __fvm_r=${__fvm_c#*/} __fvm_o=//${__fvm_c%%/*}/${__fvm_r%%/*}
-        __fvm_r=${__fvm_p:${#__fvm_o}}
-    elif [[ $__fvm_p == /proc || $__fvm_p == /proc/* || $__fvm_p == /dev || $__fvm_p == /dev/* ]]; then
-        REPLY=$__fvm_p
-        return 0
-    else
-        fv.fm._mnt
-        [ "$__FV_FM_MOK" = 1 ] || return 1
-        __fvm_y=${__FV_FM_CYP%/}
-        if [[ -n $__fvm_y ]] && { [ "$__fvm_p" = "$__fvm_y" ] || [ "$__fvm_p" = "$__fvm_y/" ]; }; then REPLY=$__fvm_p; return 0; fi
-        __fvm_c=${__fvm_p:${#__fvm_y}+1:1}
-        if [[ -n $__FV_FM_CYP && ( $__fvm_p == "$__fvm_y"/["$__fvm_l"] || $__fvm_p == "$__fvm_y"/["$__fvm_l"]/* ) && -d /proc/cygdrive/${__fvm_c,} ]]; then
-            __fvm_r=${__fvm_p:${#__fvm_y}+2} __fvm_o=/proc/cygdrive/${__fvm_c,}
-        else
-            # (the longest mount point that is the path or a whole-component prefix of it)
-            for __fvm_i in "${!__FV_FM_MP[@]}"; do
-                __fvm_c=${__FV_FM_MP[__fvm_i]}
-                if [ "$__fvm_c" = / ] || [ "$__fvm_p" = "$__fvm_c" ] || [ "${__fvm_p:0:${#__fvm_c}+1}" = "$__fvm_c/" ]; then
-                    if (( ${#__fvm_c} > __fvm_n )); then __fvm_k=$__fvm_i __fvm_n=${#__fvm_c}; fi
-                fi
-            done
-            (( __fvm_k >= 0 )) || return 1
-            __fvm_c=${__FV_FM_MP[__fvm_k]} __fvm_o=${__FV_FM_MS[__fvm_k]%/}
-            __fvm_r=${__fvm_p:${#__fvm_c}}
-            if [ "$__fvm_c" = / ]; then __fvm_r=/$__fvm_r; fi
-            if [[ $__fvm_o == ["$__fvm_l"]:* ]]; then __fvm_c=${__fvm_o:0:1} __fvm_o=/proc/cygdrive/${__fvm_c,}${__fvm_o:2}; fi
-        fi
-    fi
-    # (`..` never above the start: the runtime takes the namespace's parent there)
-    __fvm_c=$__fvm_r/
-    while [[ -n $__fvm_c ]]; do
-        __fvm_i=${__fvm_c%%/*} __fvm_c=${__fvm_c#*/}
-        if [ "$__fvm_i" = .. ]; then
-            __fvm_d=$(( __fvm_d - 1 ))
-            (( __fvm_d >= 0 )) || return 1
-        elif [[ -n $__fvm_i ]] && ! [ "$__fvm_i" = . ]; then __fvm_d=$(( __fvm_d + 1 )); fi
-    done
-    __fvm_r=${__fvm_r#/}
-    REPLY=$__fvm_o${__fvm_r:+/$__fvm_r}
-    if [[ $__fvm_p == */ && $REPLY != */ ]]; then REPLY+=/; fi
-}
-
-# fv.fm._walk DIR B [ARR] — rc 0 when the folder DIR or one of its physical
-# ancestors (DIR/.., DIR/../.., …) is B (`-ef`), tested before the stops:
-# 1 the root reached without it (X -ef X/..; on the Windows runtimes also a
-# drive's root, whose `..` is the runtime's /proc/cygdrive); 2 WMAX steps (a
-# knob, 256) without an answer; 3 DIR is no folder. With ARR every X tested
-# is appended to the array ARR. DIR as fv.fm._canon gives it. REPLY kept
-fv.fm._walk() {
-    local __fvm_x=$1 __fvm_u __fvm_i=0 __fvm_m=${__FV_FM_WMAX-} __fvm_w=0 __fvm_r
-    if [[ -z $__fvm_m || $__fvm_m == *[!0123456789]* || ${#__fvm_m} -gt 6 ]]; then __fvm_m=256; fi
-    if [[ -n ${3-} ]]; then local -n __fvm_a=$3; fi
-    if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __fvm_w=1; fv.fm._mnt; fi
-    [[ -d $__fvm_x ]] || return 3
-    while (( __fvm_i++ < 10#$__fvm_m )); do
-        if [[ -n ${3-} ]]; then __fvm_a+=("$__fvm_x"); fi
-        if [[ $__fvm_x -ef $2 ]]; then return 0; fi
-        # (the join rule: `/` + `..` is `/..`, never `//..`)
-        if [[ $__fvm_x == */ ]]; then __fvm_u=$__fvm_x..; else __fvm_u=$__fvm_x/..; fi
-        if [[ $__fvm_x -ef $__fvm_u ]]; then return 1; fi
-        if (( __fvm_w )) && [[ $__fvm_u -ef /proc/cygdrive ]]; then
-            for __fvm_r in ${__FV_FM_DRV[@]+"${__FV_FM_DRV[@]}"}; do if [[ $__fvm_x -ef $__fvm_r ]]; then return 1; fi; done
-        fi
-        __fvm_x=$__fvm_u
-    done
-    return 2
-}
-
-# fv.fm._jailOk — rc 0, REPLY = the jail (fv.fm._canon's form), when KFM_JAIL
-# is an absolute path of a folder (/…; C:/…, C:\…, \\host\share\… on the
-# Windows runtimes) fv.fm._canon places; else REPLY jail, rc 1
+# fv.fm._jailOk — rc 0, REPLY = the jail (tpath.getRuntimePath's form), when
+# KFM_JAIL is an absolute path of a folder (/…; C:/…, C:\…, \\host\share\…
+# on the Windows runtimes) that can be placed; else REPLY jail, rc 1
 fv.fm._jailOk() {
-    local __fvm_l=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz __fvm_j=$KFM_JAIL
+    local __fvm_l=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz __fvm_j=$KFM_JAIL RESULT
     if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then
         __fvm_j=${__fvm_j//\\//}
         if [[ $__fvm_j == ["$__fvm_l"]:/* ]]; then __fvm_j=/$__fvm_j; fi
     fi
-    if [[ $__fvm_j == /* ]] && fv.fm._canon "$KFM_JAIL" && [[ -d $REPLY ]]; then return 0; fi
+    if [[ $__fvm_j == /* ]] && tpath.getRuntimePath "$KFM_JAIL" >/dev/null && [[ -d $RESULT ]]; then REPLY=$RESULT; return 0; fi
     REPLY=jail
     return 1
 }
@@ -2216,20 +2068,23 @@ fv.fm._jailOk() {
 # deleted): rc 0 when KFM_JAIL is unset, or PATH lies physically inside the
 # jail. Its last component is never followed (a link `out` in the jail
 # pointing out is an entry inside: a copy copies the link, a delete removes
-# it): PATH's folder — fv.fm._canon's PATH less its last component, textually
+# it): PATH's folder — tpath.getRuntimePath's PATH less its last component, textually
 # (`/` for a top-level name, `.` for a bare one) — is walked to the jail.
 # rc 1, REPLY jail, path, dots, jailroot (PATH, not a link, is the jail),
 # outside, notdir (PATH's folder is gone), deep. A selection shares its
 # folder: fv.fm._jailD of the folder once, then the dots test per name, gives
 # the same answers
 fv.fm._jail() {
-    local __fvm_d __fvm_j __fvm_p
+    local __fvm_d __fvm_j __fvm_p='' RESULT
     REPLY=''
     if [[ -z ${KFM_JAIL+x} ]]; then return 0; fi
     fv.fm._jailOk || return 1
     __fvm_j=$REPLY
-    fv.fm._canon "$1" || { REPLY=path; return 1; }
-    __fvm_p=$REPLY __fvm_d=${REPLY##*/} REPLY=''
+    if [[ -n $1 ]]; then
+        tpath.getRuntimePath "$1" >/dev/null || { REPLY=path; return 1; }
+        __fvm_p=$RESULT
+    fi
+    __fvm_d=${__fvm_p##*/} REPLY=''
     if [[ -z $__fvm_d ]] || [ "$__fvm_d" = . ] || [ "$__fvm_d" = .. ]; then REPLY=dots; return 1; fi
     if ! [[ -L $__fvm_p ]] && [[ $__fvm_p -ef $__fvm_j ]]; then REPLY=jailroot; return 1; fi
     __fvm_d=.
@@ -2239,39 +2094,42 @@ fv.fm._jail() {
 
 # fv.fm._jailD DIR — S8 for a folder written into (a target folder, a
 # selection's folder): followed, it is where items land. rc 0 when KFM_JAIL
-# is unset, or DIR (fv.fm._canon's) is the jail or lies physically inside it
-# (the DIR/.. walk). rc 1, REPLY jail, path, outside, notdir, deep
+# is unset, or DIR is the jail or lies physically inside it (tpath.isInside:
+# its 0 only; not known is refused). rc 1, REPLY jail, path, outside, notdir, deep
 fv.fm._jailD() {
-    local __fvm_r=0 __fvm_j
+    local __fvm_r=0 __fvm_j RESULT
     REPLY=''
     if [[ -z ${KFM_JAIL+x} ]]; then return 0; fi
     fv.fm._jailOk || return 1
-    __fvm_j=$REPLY
-    fv.fm._canon "$1" || { REPLY=path; return 1; }
-    fv.fm._walk "$REPLY" "$__fvm_j" || __fvm_r=$?
-    REPLY=''
-    case $__fvm_r in 0) return 0 ;; 1) REPLY=outside ;; 2) REPLY=deep ;; *) REPLY=notdir ;; esac
+    __fvm_j=$REPLY REPLY=''
+    tpath.isInside "$1" "$__fvm_j" || __fvm_r=$?
+    case $__fvm_r in 0) return 0 ;; 1) REPLY=outside ;; 3) REPLY=${RESULT:-notdir} ;; *) REPLY=notdir ;; esac
     return 1
 }
 
 # fv.fm._into SRC DIR — S6 for a copy or move of the entry SRC into the
-# folder DIR (the jail is fv.fm._jail's; both through fv.fm._canon): rc 1,
+# folder DIR (the jail is fv.fm._jail's; both by tpath.getRuntimePath): rc 1,
 # REPLY itself, when SRC is a real folder (a link is copied as a link, never
-# followed) and DIR is SRC or lies physically inside it (the DIR/.. walk
-# meets SRC); rc 2, REPLY same, when SRC's folder (as fv.fm._jail takes it)
+# followed) and DIR is SRC or lies physically inside it (tpath.isInside:
+# only its 1 goes on); rc 2, REPLY same, when SRC's folder (as fv.fm._jail takes it)
 # is DIR: the item onto itself. rc 1 also with REPLY path (either cannot be
 # placed: refused), dots, notdir (DIR is no folder), deep. rc 0, REPLY ''
 fv.fm._into() {
-    local __fvm_s __fvm_t __fvm_d __fvm_r=0
-    fv.fm._canon "$1" || { REPLY=path; return 1; }
-    __fvm_s=$REPLY
-    fv.fm._canon "$2" || { REPLY=path; return 1; }
-    __fvm_t=$REPLY __fvm_d=${__fvm_s##*/} REPLY=''
+    local __fvm_s='' __fvm_t='' __fvm_d __fvm_r=0 RESULT
+    if [[ -n $1 ]]; then
+        tpath.getRuntimePath "$1" >/dev/null || { REPLY=path; return 1; }
+        __fvm_s=$RESULT
+    fi
+    if [[ -n $2 ]]; then
+        tpath.getRuntimePath "$2" >/dev/null || { REPLY=path; return 1; }
+        __fvm_t=$RESULT
+    fi
+    __fvm_d=${__fvm_s##*/} REPLY=''
     if [[ -z $__fvm_d ]] || [ "$__fvm_d" = . ] || [ "$__fvm_d" = .. ]; then REPLY=dots; return 1; fi
     if ! [[ -d $__fvm_t ]]; then REPLY=notdir; return 1; fi
     if [[ -d $__fvm_s && ! -L $__fvm_s ]]; then
-        fv.fm._walk "$__fvm_t" "$__fvm_s" || __fvm_r=$?
-        case $__fvm_r in 0) REPLY=itself ;; 1) ;; 2) REPLY=deep ;; *) REPLY=notdir ;; esac
+        tpath.isInside "$__fvm_t" "$__fvm_s" || __fvm_r=$?
+        case $__fvm_r in 0) REPLY=itself ;; 1) ;; 3) REPLY=${RESULT:-notdir} ;; *) REPLY=notdir ;; esac
         if [[ -n $REPLY ]]; then return 1; fi
     fi
     __fvm_d=.
@@ -2281,38 +2139,42 @@ fv.fm._into() {
 }
 
 # fv.fm._kc N — panel N's S7 list __FMFV_<N>_kc: its folder D[N] and the
-# folder's physical ancestors (the X of fv.fm._walk, walked once), the
-# drive roots (DRV) and `/`; kept while KK[N] (WMAX|D[N]) holds (a read
-# empties it). rc 1 (KR[N]): the walk did not reach a root (D[N] gone or
-# unplaceable, WMAX): every folder entry is kept
+# folder's physical ancestors (tpath.physicalAncestors, walked once), the
+# drive roots (tpath.driveRoots) and `/`; kept while KK[N] (k + D[N]) holds (a
+# read empties it). rc 1 (KR[N]): the walk did not reach a root (D[N] gone or
+# unplaceable, the step limit): every folder entry is kept
 fv.fm._kc() {
-    local __fvm_k="${__FV_FM_WMAX-}|${__FV_FM_D[$1]-}" __fvm_r=9
+    local __fvm_k="k${__FV_FM_D[$1]-}" __fvm_r=0 RESULT
+    local -a __fvm_dr=()
     local -n __fvm_kc=__FMFV_${1}_kc
     if [ "${__FV_FM_KK[$1]-}" = "$__fvm_k" ]; then return "${__FV_FM_KR[$1]:-1}"; fi
     __fvm_kc=()
-    if fv.fm._canon "${__FV_FM_D[$1]-}"; then __fvm_r=0; fv.fm._walk "$REPLY" '' "__FMFV_${1}_kc" || __fvm_r=$?; fi
-    __fvm_kc+=(${__FV_FM_DRV[@]+"${__FV_FM_DRV[@]}"} /)
     __FV_FM_KK[$1]=$__fvm_k __FV_FM_KR[$1]=1
-    if (( __fvm_r == 1 )); then __FV_FM_KR[$1]=0; fi
+    tpath.physicalAncestors "${__FV_FM_D[$1]-}" "__FMFV_${1}_kc" || __fvm_r=$?
+    tpath.driveRoots __fvm_dr || __fvm_r=$?
+    __fvm_kc+=(${__fvm_dr[@]+"${__fvm_dr[@]}"} /)
+    if (( __fvm_r == 0 )); then __FV_FM_KR[$1]=0; fi
     return "${__FV_FM_KR[$1]}"
 }
 
 # fv.fm._keep N E — S7: rc 0, REPLY keep, when entry E of panel N may never
 # be a delete target: no such entry, `..` (fv.fm._isUp), a name `.` or `..`,
-# a root by fv.fm._root's forms (a UNC share: //host + share), a path
-# fv.fm._canon cannot place, or a real folder (a link is removed as a link:
+# a root by its spelling (tpath.isRoot; a UNC share: //host + share), a path
+# that cannot be placed, or a real folder (a link is removed as a link:
 # S2) that is -ef one of fv.fm._kc's list — the panel's folder or one of its
 # ancestors, a drive's root (/proc/cygdrive/a … z on the Windows runtimes),
 # `/` (the runtime's own folder there) — or whose panel walk did not finish.
 # Per entry: about 2 stats per list item (the walk and the drive scan are
 # the panel's, once). rc 1, REPLY '': S7 has nothing against it
 fv.fm._keep() {
-    local __fvm_p __fvm_a
+    local __fvm_p __fvm_a __fvm_r=0 RESULT
     fv.fm._epath "$1" "$2" || { REPLY=keep; return 0; }
     __fvm_p=$REPLY REPLY=keep
-    if fv.fm._isUp "$1" "$2" || [ "${__fvm_p##*/}" = . ] || [ "${__fvm_p##*/}" = .. ] || fv.fm._root "$__fvm_p"; then return 0; fi
-    fv.fm._canon "$__fvm_p" || { REPLY=keep; return 0; }
-    __fvm_p=$REPLY REPLY=keep
+    if fv.fm._isUp "$1" "$2" || [ "${__fvm_p##*/}" = . ] || [ "${__fvm_p##*/}" = .. ]; then return 0; fi
+    tpath.isRoot "$__fvm_p" || __fvm_r=$?
+    if (( __fvm_r != 1 )); then return 0; fi
+    tpath.getRuntimePath "$__fvm_p" >/dev/null || return 0
+    __fvm_p=$RESULT
     if [[ -L $__fvm_p || ! -d $__fvm_p ]]; then REPLY=''; return 1; fi
     fv.fm._kc "$1" || { REPLY=keep; return 0; }
     local -n __fvm_kc=__FMFV_${1}_kc
@@ -2459,7 +2321,7 @@ fv.fm._enter() {
 # in a root
 fv.fm._up() {
     local __fvm_d=${__FV_FM_D[$1]} __fvm_n
-    if fv.fm._root "$__fvm_d"; then return 0; fi
+    if tpath.isRoot "$__fvm_d"; then return 0; fi
     __fvm_n=${__fvm_d##*/}
     __fvm_d=${__fvm_d%/*}
     fv.fm._abs "${__fvm_d:-/}"
@@ -2473,7 +2335,7 @@ fv.fm._up() {
 fv.fm._reread() {
     local __fvm_d=${__FV_FM_D[$1]} __fvm_n
     if fv.fm._refresh "$1"; then return 0; fi
-    while ! fv.fm._root "$__fvm_d"; do
+    until tpath.isRoot "$__fvm_d"; do
         __fvm_n=${__fvm_d##*/}
         __fvm_d=${__fvm_d%/*}
         fv.fm._abs "${__fvm_d:-/}"
@@ -6356,7 +6218,7 @@ fv.fm._eEvent() {
 #    component, textually) -ef REF — a folder renamed and replaced, or a link
 #    on the path retargeted, is not; inside the jail (S8: fv.fm._jail's
 #    answers, the folder walked once per folder, FM-N2); not a root
-#    (fv.fm._root) and, a real folder, not REF's folder nor one of its
+#    (tpath.isRoot) and, a real folder, not REF's folder nor one of its
 #    physical ancestors (S7, fv.fm._kc's list); the kind KINDS says (an item
 #    swapped for a link, a link or a file for a folder, an empty folder
 #    filled, after the question). Refused: never run, errAdd with the reason,
@@ -6620,18 +6482,18 @@ fv.fm._delYdrop() {
 # FreeBSD with fdescfs) `-ef` FDP/FD tells, now and later (fv.fm._held).
 # Where it does not (JFD 0: macOS' /dev/fd for a folder, FreeBSD without
 # fdescfs) a folder's physical path at this moment is kept instead (HP[FD],
-# fv.fm._phys), and fv.fm._held compares a later path's with it: a path
+# tpath.getPhysicalPath), and fv.fm._held compares a later path's with it: a path
 # swapped for a link to elsewhere — or with a link on it — is refused; a
 # folder replaced by another real one at the same physical path is not (a
 # known limit there). No fork
 fv.fm._hold() {
-    local __fvm_f=''
+    local __fvm_f='' RESULT
     REPLY=''
     { exec {__fvm_f}<"$1"; } 2>/dev/null || return 0
     unset "__FV_FM_HP[$__fvm_f]"
     if [[ $__FV_FM_FDP/$__fvm_f -ef $1 ]]; then REPLY=$__fvm_f; return 0; fi
     fv.fm._jfd
-    if (( ! __FV_FM_JFD )) && [[ -d $1 ]] && fv.fm._phys "$1"; then __FV_FM_HP[$__fvm_f]=$REPLY REPLY=$__fvm_f; return 0; fi
+    if (( ! __FV_FM_JFD )) && [[ -d $1 ]] && tpath.getPhysicalPath "$1" >/dev/null; then __FV_FM_HP[$__fvm_f]=$RESULT REPLY=$__fvm_f; return 0; fi
     REPLY=''
     exec {__fvm_f}<&-
 }
@@ -6640,10 +6502,9 @@ fv.fm._hold() {
 # (fv.fm._hold's): `-ef` FDP/FD, or where HP[FD] is kept, PATH a folder whose
 # physical path is HP[FD]. REPLY kept
 fv.fm._held() {
-    local __fvm_r=$REPLY __fvm_k=1
+    local __fvm_k=1 RESULT
     if [[ -z ${__FV_FM_HP[$2]+x} ]]; then [[ $1 -ef $__FV_FM_FDP/$2 ]]; return; fi
-    if [[ -d $1 ]] && fv.fm._phys "$1" && [ "$REPLY" = "${__FV_FM_HP[$2]}" ]; then __fvm_k=0; fi
-    REPLY=$__fvm_r
+    if [[ -d $1 ]] && tpath.getPhysicalPath "$1" >/dev/null && [ "$RESULT" = "${__FV_FM_HP[$2]}" ]; then __fvm_k=0; fi
     return "$__fvm_k"
 }
 
@@ -6666,20 +6527,6 @@ fv.fm._jfd() {
     exec {__fvm_f}<&-
 }
 
-# fv.fm._phys DIR — REPLY = the physical path of the folder DIR (absolute:
-# `cd -P` to it and back, the shell's working folder, PWD and OLDPWD as they
-# were; CDPATH off), rc 1 '' when it cannot be entered. No fork
-fv.fm._phys() {
-    local __fvm_o=$PWD __fvm_q=${OLDPWD-} __fvm_u=${OLDPWD+x} __fvm_r=1 CDPATH=''
-    REPLY=''
-    if { builtin cd -P -- "$1"; } 2>/dev/null; then
-        REPLY=$PWD __fvm_r=0
-        { builtin cd -- "$__fvm_o"; } 2>/dev/null || :
-    fi
-    if [[ -n $__fvm_u ]]; then OLDPWD=$__fvm_q; else unset OLDPWD; fi
-    return "$__fvm_r"
-}
-
 # fv.fm._delEt PATH — the row of PATH without a tool's message: the message
 # that names `./NAME` (a pinned batch's operand) taken (fv.fm.errAdd's rule)
 fv.fm._delEt() {
@@ -6697,13 +6544,13 @@ fv.fm._delEt() {
 # errAdd-ed with its reason (fv.fm._delWhy) and noted in __fvmd_rf (`k` +
 # its path). Once per folder (an item's path less its last component): the
 # -ef REF, the jail's walk (FM-N2), the S7 list (the folder's physical
-# ancestors, the drive roots, `/`: fv.fm._walk, as fv.fm._kc; a walk that
+# ancestors, the drive roots, `/`: as fv.fm._kc; a walk that
 # does not reach a root keeps every real folder). Per item a few stats (a
 # glob for an `e` kind). No fork
 fv.fm._delChk() {
     local __fvm_k __fvm_p __fvm_n __fvm_f __fvm_w __fvm_x __fvm_e __fvm_j='' __fvm_cf='' __fvm_cr=0
-    local __fvm_l=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz __fvm_wr=0
-    local -a __fvm_o=() __fvm_an=()
+    local __fvm_l=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz __fvm_wr=0 __fvm_r __fvm_ds='' RESULT
+    local -a __fvm_o=() __fvm_an=() __fvm_dr=()
     local -A __fvm_fe=() __fvm_jd=()
     if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __fvm_wr=1; fi
     if [[ -n ${KFM_JAIL+x} ]] && fv.fm._jailOk; then __fvm_j=$REPLY; fi
@@ -6731,14 +6578,22 @@ fv.fm._delChk() {
                 __fvm_w=$REPLY
             fi
             # (S7: a root; a real folder that holds the folder the items are in)
-            if [[ -z $__fvm_w ]] && fv.fm._root "$__fvm_p"; then __fvm_w=keep; fi
+            if [[ -z $__fvm_w ]]; then
+                __fvm_r=0
+                tpath.isRoot "$__fvm_p" || __fvm_r=$?
+                if (( __fvm_r != 1 )); then __fvm_w=keep; fi
+            fi
             if [[ -z $__fvm_w && -d $__fvm_p && ! -L $__fvm_p ]]; then
-                if ! [ "$__fvm_cf" = "k$__fvm_f" ]; then
-                    __fvm_cf=k$__fvm_f __fvm_an=() __fvm_cr=9
-                    if fv.fm._canon "$__fvm_f"; then __fvm_cr=0; fv.fm._walk "$REPLY" '' __fvm_an || __fvm_cr=$?; fi
-                    __fvm_an+=(${__FV_FM_DRV[@]+"${__FV_FM_DRV[@]}"} /)
+                if [[ -z $__fvm_ds ]]; then
+                    __fvm_ds=0
+                    tpath.driveRoots __fvm_dr || __fvm_ds=$?
                 fi
-                if (( __fvm_cr != 1 )); then __fvm_w=keep
+                if ! [ "$__fvm_cf" = "k$__fvm_f" ]; then
+                    __fvm_cf=k$__fvm_f __fvm_an=() __fvm_cr=$__fvm_ds
+                    tpath.physicalAncestors "$__fvm_f" __fvm_an || __fvm_cr=$?
+                    __fvm_an+=(${__fvm_dr[@]+"${__fvm_dr[@]}"} /)
+                fi
+                if (( __fvm_cr != 0 )); then __fvm_w=keep
                 else
                     for __fvm_e in "${__fvm_an[@]}"; do if [[ $__fvm_p -ef $__fvm_e ]]; then __fvm_w=keep; break; fi; done
                 fi
@@ -6763,9 +6618,12 @@ fv.fm._delChk() {
 # jail (fv.fm._jailOk's REPLY; '' a bad one: fv.fm._jailD says so) and its
 # assoc __fvm_jd the folders walked. KFM_JAIL is set
 fv.fm._jailc() {
-    local __fvm_c __fvm_x
-    fv.fm._canon "$1" || { REPLY=path; return 0; }
-    __fvm_c=$REPLY __fvm_x=${REPLY##*/}
+    local __fvm_c='' __fvm_x RESULT
+    if [[ -n $1 ]]; then
+        tpath.getRuntimePath "$1" >/dev/null || { REPLY=path; return 0; }
+        __fvm_c=$RESULT
+    fi
+    __fvm_x=${__fvm_c##*/}
     if [[ -z $__fvm_x ]] || [ "$__fvm_x" = . ] || [ "$__fvm_x" = .. ]; then REPLY=dots; return 0; fi
     if [[ -n $__fvm_j ]] && ! [[ -L $__fvm_c ]] && [[ $__fvm_c -ef $__fvm_j ]]; then REPLY=jailroot; return 0; fi
     __fvm_x=.
@@ -7348,13 +7206,16 @@ fv.fm._cpRetry() {
 # (fv.fm._mvChk), and a new name that is another spelling of the old one
 # (fv.fm._mvCase: _rt r)
 fv.fm._cpChk() {
-    local __fvm_k __fvm_p __fvm_n __fvm_f __fvm_w __fvm_e __fvm_j='' __fvm_cr=9 __fvm_wr=0 __fvm_r __fvm_d
-    local __fvm_l=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
-    local -a __fvm_o=() __fvm_an=()
+    local __fvm_k __fvm_p __fvm_n __fvm_f __fvm_w __fvm_e __fvm_j='' __fvm_cr=0 __fvm_wr=0 __fvm_r __fvm_d
+    local __fvm_l=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz __fvm_ds=0 RESULT
+    local -a __fvm_o=() __fvm_an=() __fvm_dr=()
     local -A __fvm_fs=() __fvm_jd=() __fvm_sn=()
     if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __fvm_wr=1; fi
     if [[ -n ${KFM_JAIL+x} ]] && fv.fm._jailOk; then __fvm_j=$REPLY; fi
-    if fv.fm._canon "$__fvmc_t"; then __fvm_cr=0; fv.fm._walk "$REPLY" '' __fvm_an || __fvm_cr=$?; fi
+    # (not 0, the root not reached: a folder is refused; what was walked still tells `itself`)
+    tpath.physicalAncestors "$__fvmc_t" __fvm_an || __fvm_cr=$?
+    # (a move's: the drives, for fv.fm._mvChk)
+    if (( __fvmc_mv )); then tpath.driveRoots __fvm_dr || __fvm_ds=$?; fi
     for __fvm_k in "${__fvmc_ok[@]}"; do
         __fvm_p=${__fvmc_it[__fvm_k]} __fvm_n=${__fvmc_nm[__fvm_k]} __fvm_w='' __fvmc_mg[__fvm_k]=''
         __fvm_e=${__fvm_p##*/}
@@ -7366,7 +7227,7 @@ fv.fm._cpChk() {
         else
             if [[ -n ${KFM_JAIL+x} ]]; then fv.fm._jailc "$__fvm_p"; __fvm_w=$REPLY; fi
             if [[ -z $__fvm_w && -d $__fvm_p && ! -L $__fvm_p ]]; then
-                if (( __fvm_cr != 1 )); then __fvm_w=deep; fi
+                if (( __fvm_cr != 0 )); then __fvm_w=deep; fi
                 for __fvm_f in ${__fvm_an[@]+"${__fvm_an[@]}"}; do if [[ $__fvm_p -ef $__fvm_f ]]; then __fvm_w=itself; break; fi; done
             fi
             if [[ -z $__fvm_w ]] && (( __fvmc_mv )); then fv.fm._mvChk "$__fvm_p"; __fvm_w=$REPLY; fi
@@ -7392,7 +7253,7 @@ fv.fm._cpChk() {
                             # (T/m/m into T: its own folder is what it would be merged into)
                             if (( __fvmc_mv )); then
                                 __fvm_r=0
-                                { fv.fm._canon "${__fvm_p%/*}/" && fv.fm._walk "$REPLY" "$__fvm_d"; } || __fvm_r=$?
+                                tpath.isInside "${__fvm_p%/*}/" "$__fvm_d" || __fvm_r=$?
                                 if (( __fvm_r != 1 )); then __fvm_w=holds; fi
                             fi ;;
                         conflict)
@@ -7787,10 +7648,10 @@ fv.fm._cpHere() {
 # rc 1: not found (T moved to another folder), or outside the jail: S stays
 fv.fm._cpFind() {
     local -
-    local __fvm_f __fvm_s='' __fvm_r='' __fvm_d=${__fvmc_t%/*}/ __fvm_h=$__FV_FM_FDP/${__fvmc_fd:--} __fvm_m=${__fvmc_s##*/}
+    local __fvm_f __fvm_s='' __fvm_r='' __fvm_d=${__fvmc_t%/*}/ __fvm_h=$__FV_FM_FDP/${__fvmc_fd:--} __fvm_m=${__fvmc_s##*/} RESULT
     fv.fm._jfd
     set +f
-    if (( __FV_FM_JFD )) && fv.fm._phys "$__fvm_h" && [[ $REPLY != /dev/* && $REPLY -ef $__fvm_h ]]; then __fvm_r=$REPLY __fvm_d=''; fi
+    if (( __FV_FM_JFD )) && tpath.getPhysicalPath "$__fvm_h" >/dev/null && [[ $RESULT != /dev/* && $RESULT -ef $__fvm_h ]]; then __fvm_r=$RESULT __fvm_d=''; fi
     if [[ -n ${__FV_FM_JR[mfd]} ]]; then __fvm_m+=/${__FV_FM_JR[mfd]##*/}; fi
     if shopt -q dotglob; then __fvm_s+=d; fi
     if shopt -q nullglob; then __fvm_s+=n; fi
@@ -9733,13 +9594,17 @@ fv.fm._mvRoot() {
 }
 
 # fv.fm._mvChk P — for fv.fm._cpChk: REPLY = the word that refuses to move P, ''
-# none; its folder held (at most 64 folders a call)
+# none; its folder held (at most 64 folders a call). The caller's __fvm_dr: the
+# drives' roots, looked for once a call, __fvm_ds the status of that (not 0, or
+# none: every folder is kept)
 fv.fm._mvChk() {
-    local __fvm_f __fvm_d
+    local __fvm_f __fvm_d __fvm_r=0 RESULT
     if [[ -z $__fvmc_fd ]]; then REPLY=nofd; return 0; fi
-    if fv.fm._root "$1"; then REPLY=keep; return 0; fi
+    tpath.isRoot "$1" || __fvm_r=$?
+    if (( __fvm_r != 1 )); then REPLY=keep; return 0; fi
     if [[ -d $1 && ! -L $1 ]]; then
-        for __fvm_f in ${__FV_FM_DRV[@]+"${__FV_FM_DRV[@]}"} /; do if [[ $1 -ef $__fvm_f ]]; then REPLY=keep; return 0; fi; done
+        if ! [ "${__fvm_ds-}" = 0 ]; then REPLY=keep; return 0; fi
+        for __fvm_f in ${__fvm_dr[@]+"${__fvm_dr[@]}"} /; do if [[ $1 -ef $__fvm_f ]]; then REPLY=keep; return 0; fi; done
     fi
     fv.fm._mvDir "${1%/*}"
     __fvm_d=$REPLY
@@ -9881,13 +9746,13 @@ fv.fm._mvRoute() {
 # fv.fm._mvMnt DIR — in fv.fm._mvRoute: rc 0: the mount table (_m, Linux) has
 # a mount point at DIR or below it
 fv.fm._mvMnt() {
-    local __fvm_l __fvm_x
+    local __fvm_l __fvm_x RESULT
     if (( ! ${#__fvm_m[@]} )); then return 1; fi
-    fv.fm._phys "$1" || return 0
+    tpath.getPhysicalPath "$1" >/dev/null || return 0
     for __fvm_l in "${__fvm_m[@]}"; do
         __fvm_x=${__fvm_l#* * * * } __fvm_x=${__fvm_x%% *}
         if [[ $__fvm_x == *\\* ]]; then printf -v __fvm_x '%b' "${__fvm_x//\\/\\0}"; fi
-        if [[ $__fvm_x/ == "$REPLY"/* ]]; then return 0; fi
+        if [[ $__fvm_x/ == "$RESULT"/* ]]; then return 0; fi
     done
     return 1
 }
@@ -11146,7 +11011,7 @@ fv.fm._cfgOpen() {
             __fvm_f=${__fvm_f%/*}
             fv.fm._abs "${__fvm_f:-/}"
             __fvm_f=$REPLY
-            if fv.fm._root "$__fvm_f"; then __fvm_f=''; break; fi
+            if tpath.isRoot "$__fvm_f"; then __fvm_f=''; break; fi
         done
         if [[ -n $__fvm_f ]]; then __fvm_d[__fvm_n]=$__fvm_f; fi
     done
@@ -11319,7 +11184,7 @@ fv.fm._books() {
     fi
     fv.fm._place "$1"
     __fvm_p=$REPLY __fvm_t=${REPLY##*/}
-    if fv.fm._root "$__fvm_p"; then __fvm_t=$__fvm_p; fi
+    if tpath.isRoot "$__fvm_p"; then __fvm_t=$__fvm_p; fi
     local -n __fvm_d=${__fvm_w}_data
     "$__FV_FM_BK.Execute" "$FV_DESKTOP" "$(( __fvm_d[OriginX] + 1 ))" "$(( __fvm_d[OriginY] + 1 ))" "$__fvm_p" "$__fvm_t" || __fvm_s=$?
     if (( __fvm_s )); then return 0; fi

@@ -242,6 +242,28 @@ bad=$(grep -nE '^[^#]*(local|declare)( -[A-Za-z]+)* [^;]*=\([^)]*[$]' "$UNIT" | 
 kt_test_start "no 'local -a x=(\$...)': the array declared first, then assigned (a CR in a name)"
 if [[ -z $bad ]]; then kt_test_pass ok; else kt_test_fail "$bad"; fi
 
+# (tpath.getRuntimePath and tpath.getPhysicalPath print their value in a subshell: in a batch's
+# process that would be a line among the tool's messages)
+bad='' n=0 k=0
+re='tpath\.get(Runtime|Physical)Path(.*)' rq='^ "[^"]*" >/dev/null([ ;]|$)'
+while IFS= read -r l || [[ -n $l ]]; do
+    n=$(( n + 1 ))
+    [[ $l =~ ^[[:space:]]*(#|$) ]] && continue
+    r=$l
+    while [[ $r =~ $re ]]; do
+        r=${BASH_REMATCH[2]} k=$(( k + 1 ))
+        [[ $r =~ $rq ]] || bad+=" $n:[$l]"
+    done
+done < "$UNIT"
+kt_test_start "every call of tpath.getRuntimePath and tpath.getPhysicalPath in the unit has its >/dev/null"
+if [[ -z $bad ]] && (( k > 5 )); then kt_test_pass "$k calls"; else kt_test_fail "$k calls, without it:$bad"; fi
+
+bad=''
+for f in fv.fm._canon fv.fm._mnt fv.fm._walk fv.fm._phys fv.fm._root; do if declare -F "$f" >/dev/null; then bad+=" $f"; fi; done
+for f in __FV_FM_MTAB __FV_FM_MOK __FV_FM_CYP __FV_FM_MP __FV_FM_MS __FV_FM_DRV __FV_FM_WMAX; do if declare -p "$f" >/dev/null 2>&1; then bad+=" $f"; fi; done
+kt_test_start "the physical paths are tpath's: none of kfm's own functions and variables for them is left"
+if [[ -z $bad ]]; then kt_test_pass ok; else kt_test_fail "defined:$bad"; fi
+
 kt_test_start "the start's initVideo sees FV_VIDEO_CTRLC=key; the caller's FV_VIDEO_CTRLC is its own after (also a readonly one: left alone)"
 out="$(bash -c "
 source '$UNIT'

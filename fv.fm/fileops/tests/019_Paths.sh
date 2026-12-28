@@ -14,7 +14,7 @@
 #     as the last component pointing out (an entry inside), a target folder
 #     that is a link to outside (refused), the jail root as a source
 #     (jailroot) and as a target (allowed), a folder gone, a bare name, the
-#     root stop (in one step at '/': '/..', never '//..'), WMAX; KFM_JAIL
+#     root stop (in one step at '/'), the step limit; KFM_JAIL
 #     unset, empty, missing, relative, a file, with
 #     a trailing `/`, through a link, a C:/ form; case-folded and 8.3 spellings
 #     where the file system has them;
@@ -23,20 +23,24 @@
 #     (allowed), d into a sibling, a target reached through a link into d
 #     (refused), the same-file result (rc 2), dots, notdir, deep, case / 8.3;
 #   * never a delete target (fv.fm._keep): `..` (by name, and by its index:
-#     UP forged), no entry, a folder, a file, a walk that cannot finish (WMAX
-#     0: kept), links (even to an ancestor), names forged to be the panel's
+#     UP forged), no entry, a folder, a file, a walk that cannot finish (the
+#     limit 0: kept), links (even to an ancestor), names forged to be the panel's
 #     folder or an ancestor, a UNC share root and a drive's root on the
 #     Windows runtimes (RESULT kept), the panel's list following its folder;
-#   * the Windows runtimes' spellings (fv.fm._canon): the test folder as
-#     /c or /cygdrive/c, /proc/cygdrive/c, C:/, c:/, C:\ is one path; the
+#   * the Windows runtimes' spellings: the test folder as
+#     /c or /cygdrive/c, /proc/cygdrive/c, C:/, c:/, C:\ is one place; the
 #     jail and into itself through a link in each (a drive path's `..` is
 #     textual to the runtime); `\` as a separator; jails at the runtime's
 #     root and at a drive's root against /usr, /usr/bin, /tmp, `/` (the
 #     oracle: cygpath -m); into itself across a mount; the runtime's root
-#     kept from its parent panel; a made-up mount table (longest mount
-#     point, whole components, escapes, UNC, the cygdrive prefix, `..`
-#     above the start) and an unreadable one (fail closed). KFM_JAIL=/ and
-#     the case probe at `/` (fv.fm._fold's join) on every row.
+#     kept from its parent panel; an unreadable mount table (fail closed).
+#     KFM_JAIL=/ and the case probe at `/` (fv.fm._fold's join) on every row;
+#   * tpath's third answer (`not known`: seams) refused by each check;
+#   * RESULT and stdout: each check leaves the caller's RESULT, prints nothing.
+# The walk, the spellings and the mount table themselves are tpath's:
+# tpath/tests/023_PhysicalPath.sh, 024_RuntimePath.sh. __TPATH_WALK_MAX is the
+# step limit of its walk; fv.fm._kc keeps a panel's list whatever the limit, so
+# a test that changes it empties __FV_FM_KK.
 # Links: a native one (nativestrict, fmt_tree's way), else the runtime's own
 # (`ln -s` without MSYS / CYGWIN: Cygwin's), else on the Windows runtimes a
 # junction (`mklink /J` needs no right); none: SKIP: ENV with the reason.
@@ -63,6 +67,33 @@ idx() {
     REPLY=''
     for i in "${!a[@]}"; do if [[ ${a[i]} == "$2" ]]; then REPLY=$i; return 0; fi; done
     return 1
+}
+
+# dchk ITEM — GOT += the word with which fv.fm._delChk refuses ITEM, or `on`, and `|`
+dchk() {
+    GOT+=$(
+        fv.fm._delWhy() { REPLY=$1; }
+        fv.fm.errAdd() { printf '%s' "$2"; }
+        declare -a __fvmd_it=("$1") __fvmd_kd=() __fvmd_ok=(0)
+        declare -A __fvmd_rf=()
+        __fvmd_ref=''
+        fv.fm._delChk
+        if (( ${#__fvmd_ok[@]} )); then printf on; fi
+    )'|'
+}
+# cchk MV T ITEM... — GOT += the words of fv.fm._cpChk for ITEMs copied (MV 0) or moved (1) into T, `on` for those that pass, and `|`
+cchk() {
+    GOT+=$(
+        fv.fm._delWhy() { REPLY=$1; }
+        fv.fm.errAdd() { printf '%s,' "$2"; }
+        declare -a __fvmc_it=("${@:3}") __fvmc_nm=() __fvmc_ok=() __fvmc_mg=() __fvmc_rt=()
+        declare -A __fvmc_sh=() __fvmc_rf=()
+        for x in "${!__fvmc_it[@]}"; do __fvmc_ok+=("$x"); __fvmc_nm+=("${__fvmc_it[x]##*/}"); done
+        __fvmc_mv=$1 __fvmc_t=$2 __fvmc_s='' __fvmc_po=all __fvmc_pf=''
+        fv.fm._hold "$2"; __fvmc_fd=$REPLY
+        fv.fm._cpChk
+        for x in ${__fvmc_ok[@]+"${__fvmc_ok[@]}"}; do printf 'on,'; done
+    )'|'
 }
 
 declare -A LK=()
@@ -233,19 +264,23 @@ if (( WIN )); then want '1:outside;1:outside;1:path;'; else want '1:outside;1:ou
 
 kt_test_start "KFM_JAIL=/ (L1: the jail test before the root stop): '/', /usr, a top-level name inside; the walk of '/' to '/' is 0"
 for v in / /usr; do KFM_JAIL=/ chk fv.fm._jailD "$v"; done
-KFM_JAIL=/ chk fv.fm._jail /zz-no-such; fv.fm._walk / /; GOT+="$?;"
+KFM_JAIL=/ chk fv.fm._jail /zz-no-such; tpath.isInside / /; GOT+="$?;"
 if (( ! WIN )); then KFM_JAIL=/ chk fv.fm._jailD "$J/d"; KFM_JAIL=/ chk fv.fm._jail "$J/f"; GOT+='|'; else GOT+='0:;0:;|'; fi
 want '0:;0:;0:;0;0:;0:;|'
 
-kt_test_start "WMAX: a walk past it is refused (deep: 3 steps for 4 levels, 0); 4 steps reach the jail; a bad WMAX is the default (256)"
-__FV_FM_WMAX=3 chk fv.fm._jailD "$J/d/sub/deeper"; __FV_FM_WMAX=0 chk fv.fm._jailD "$J"; __FV_FM_WMAX=4 chk fv.fm._jailD "$J/d/sub/deeper"
-__FV_FM_WMAX='1+1' chk fv.fm._jailD "$J/d/sub/deeper"; __FV_FM_WMAX='' chk fv.fm._jailD "$J/d/sub/deeper"; __FV_FM_WMAX=3 chk fv.fm._jail "$J/d/sub/deeper/x"
+kt_test_start "'//' is the root of the network on the Windows runtimes, not '/': KFM_JAIL=// holds none of /usr, '/', a file; KFM_JAIL=/ does not hold '//' (elsewhere '//' is '/')"
+KFM_JAIL=// chk fv.fm._jailD /usr; KFM_JAIL=// chk fv.fm._jailD /; KFM_JAIL=/ chk fv.fm._jailD //; KFM_JAIL=// chk fv.fm._jailD //
+KFM_JAIL=// dchk "$S/f"; KFM_JAIL=// dchk "$S/d"; KFM_JAIL='\\' chk fv.fm._jailD /usr; KFM_JAIL='\bin' chk fv.fm._jailD /usr
+if (( WIN )); then want '1:outside;1:outside;1:outside;0:;outside|outside|1:outside;1:jail;'; else want '0:;0:;0:;0:;on|on|1:jail;1:jail;'; fi
+
+kt_test_start "the step limit: a walk past it is refused (deep: 3 steps for 4 levels, 0); 4 steps reach the jail; a bad limit is the default (256)"
+__TPATH_WALK_MAX=3 chk fv.fm._jailD "$J/d/sub/deeper"; __TPATH_WALK_MAX=0 chk fv.fm._jailD "$J"; __TPATH_WALK_MAX=4 chk fv.fm._jailD "$J/d/sub/deeper"
+__TPATH_WALK_MAX='1+1' chk fv.fm._jailD "$J/d/sub/deeper"; __TPATH_WALK_MAX='' chk fv.fm._jailD "$J/d/sub/deeper"; __TPATH_WALK_MAX=3 chk fv.fm._jail "$J/d/sub/deeper/x"
 want '1:deep;1:deep;0:;0:;0:;1:deep;'
 
-kt_test_start "WMAX 1: '/' is the root in one step (fv.fm._walk joins '/..', never '//..': a UNC path on the Windows runtimes)"
-__FV_FM_WMAX=1 fv.fm._walk / ''; GOT+="$?;"; __FV_FM_WMAX=1 fv.fm._walk / /; GOT+="$?;"
-if (( ! WIN )); then __FV_FM_WMAX=1 chk fv.fm._jailD /; __FV_FM_WMAX=2 chk fv.fm._jail /zz-no-such; else GOT+='1:outside;1:outside;'; fi
-want '1;0;1:outside;1:outside;'
+kt_test_start "the limit 1: '/' is the root in one step"
+if (( ! WIN )); then __TPATH_WALK_MAX=1 chk fv.fm._jailD /; __TPATH_WALK_MAX=2 chk fv.fm._jail /zz-no-such; else GOT+='1:outside;1:outside;'; fi
+want '1:outside;1:outside;'
 
 kt_test_start "KFM_JAIL unset: every path allowed, REPLY ''"
 unset KFM_JAIL
@@ -317,9 +352,9 @@ if links; then
     want '1:itself;1:itself;2:same;1:itself;'
 else kt_test_pass "$NOLINK"; fi
 
-kt_test_start "dots (a source ending in '..', '.', '/'), notdir (a target that is a file or gone), deep (WMAX 1)"
+kt_test_start "dots (a source ending in '..', '.', '/'), notdir (a target that is a file or gone), deep (the limit 1)"
 chk fv.fm._into "$S/d/.." "$S/e"; chk fv.fm._into "$S/." "$S/e"; chk fv.fm._into "$S/d/" "$S/e"; chk fv.fm._into "$S/d" "$S/f"; chk fv.fm._into "$S/f" "$S/nope"
-__FV_FM_WMAX=1 chk fv.fm._into "$S/d" "$S/d/sub/deeper"
+__TPATH_WALK_MAX=1 chk fv.fm._into "$S/d" "$S/d/sub/deeper"
 want '1:dots;1:dots;1:dots;1:notdir;1:notdir;1:deep;'
 
 kt_test_start "case: a target (or a source) spelled in another case is still inside the source"
@@ -348,8 +383,10 @@ chk fv.fm._keep 0 "$isub"
 __FV_FM_UP[0]=$sv
 want '0:keep;'
 
-kt_test_start "a folder and a file: S7 has nothing against them (rc 1, REPLY ''); a folder whose check cannot finish (WMAX 0): kept"
-chk fv.fm._keep 0 "$isub"; chk fv.fm._keep 0 "$if_"; __FV_FM_WMAX=0 chk fv.fm._keep 0 "$isub"; __FV_FM_WMAX=0 chk fv.fm._keep 0 "$if_"
+kt_test_start "a folder and a file: S7 has nothing against them (rc 1, REPLY ''); a folder whose check cannot finish (the limit 0): kept"
+chk fv.fm._keep 0 "$isub"; chk fv.fm._keep 0 "$if_"
+__FV_FM_KK=('' ''); __TPATH_WALK_MAX=0 chk fv.fm._keep 0 "$isub"; __TPATH_WALK_MAX=0 chk fv.fm._keep 0 "$if_"
+__FV_FM_KK=('' '')
 want '1:;1:;0:keep;1:;'
 
 kt_test_start "links (to a folder in the panel, to an ancestor): removed as links (S2), not kept"
@@ -389,7 +426,7 @@ else
     kt_test_pass "SKIP: ENV not a Windows runtime ($OSTYPE)"
 fi
 
-kt_test_section "019: the Windows runtimes' spellings (fv.fm._canon: drive paths, '\\', mounts)"
+kt_test_section "019: the Windows runtimes' spellings (drive paths, '\\', mounts)"
 
 WC=0
 if (( WIN )) && type -P cygpath >/dev/null; then WC=1; fi
@@ -407,21 +444,6 @@ if (( WC )); then
     # ou A X — W += the jail's answer for X when A is the jail
     ou() { if under "$1" "$2"; then W+='0:;'; else W+='1:outside;'; fi; }
     kt_test_log "spellings: ${SP[*]:0:6} and the backslash form; runtime root $R; cygdrive prefix ${dps:-/}"
-fi
-
-kt_test_start "fv.fm._canon: the test folder in every spelling is one path /proc/cygdrive/x/… (a trailing '\\' kept as '/', a relative path from \$PWD); elsewhere PATH as it is"
-if (( WC )); then
-    W=/proc/cygdrive/$l${m:2} bad=''
-    for P in "${SP[@]}"; do fv.fm._canon "$P" || bad+=" rc[$P]"; [ "$REPLY" = "$W" ] || bad+=" [$P]=[$REPLY]"; done
-    fv.fm._canon "$w\\"; [ "$REPLY" = "$W/" ] || bad+=" [$w\\]=[$REPLY]"
-    cd -- "$TMP/k" || exit 1
-    fv.fm._canon 'sub\x'; [ "$REPLY" = "$W/k/sub/x" ] || bad+=" [sub\\x]=[$REPLY]"
-    cd -- "$TMP" || exit 1
-    if [[ -z $bad ]]; then kt_test_pass "$W"; else kt_test_fail "wrong:$bad"; fi
-else
-    bad=''
-    for P in 'C:\x' 'C:/x' /usr/../x 'a\b' '' 'C:x' /proc/cygdrive/c; do fv.fm._canon "$P" || bad+=" rc[$P]"; [ "$REPLY" = "$P" ] || bad+=" [$P]=[$REPLY]"; done
-    if [[ -z $bad ]]; then kt_test_pass "as it is ($OSTYPE)"; else kt_test_fail "wrong:$bad"; fi
 fi
 
 kt_test_start "the jail through J/out (-> o) in every spelling of the path and of KFM_JAIL: refused (H1: a drive path's '..' is textual to the runtime)"
@@ -462,7 +484,7 @@ else kt_test_pass "$SKW"; fi
 kt_test_start "a jail at the runtime's root (C:/…, '/', C:\\…) holds /usr, /usr/bin, '/', and /tmp only where it lies there; the test folder only where it lies there (M2)"
 if (( WC )); then
     # (the table unread first: drive paths only, so the walk reads it for the drive roots)
-    W='' GOT='' __FV_FM_MOK='' __FV_FM_DRV=()
+    W='' GOT='' __TPATH_MOK='' __TPATH_DRV=()
     T=("$m/j" "$J" "/proc/cygdrive/$l${m:2}/j" "$w\\j" /usr /usr/bin /tmp / "$R")
     for v in "$R" / "$(cygpath -w "$R")"; do
         for P in "${T[@]}"; do KFM_JAIL=$v chk fv.fm._jailD "$P"; done
@@ -498,6 +520,57 @@ if (( WC )); then
     if (( n )); then want "$W"; kt_test_log "mounts:$ms"; else kt_test_pass "SKIP: ENV no mount here whose source differs from the root's"; fi
 else kt_test_pass "$SKW"; fi
 
+kt_test_start "a mount that folds case (posix=0: /tmp on Git-bash) spelled in capitals is that mount: into itself refused (its source, the parent of that), outside a jail at '/'"
+if (( WC )); then
+    U=''
+    # (from the table itself, not from what tpath made of it)
+    while read -r a b x o _; do
+        if [[ ,$o, == *,posix=0,* && $a != ?: && $b != *\\* && ${b^^} != "$b" && ${b^^} -ef $b ]]; then U=$b; fi
+    done < /proc/mounts
+    if [[ -n $U ]]; then
+        src=$(cygpath -m "$U") src=${src%/} P=${src%/*}
+        unset KFM_JAIL
+        cchk 0 "${U^^}" "$src" "$P"; cchk 1 "${U^^}" "$P"; chk fv.fm._into "$src" "${U^^}"; chk fv.fm._into "$P" "${U^^}"
+        W='itself,itself,|itself,|1:itself;1:itself;'
+        f=$(mktemp "$U/n2.XXXXXX")
+        KFM_JAIL=/ chk fv.fm._jailD "${U^^}"; KFM_JAIL=/ dchk "${U^^}/${f##*/}"; KFM_JAIL=$P dchk "${U^^}/${f##*/}"
+        ou "$R" "$U"; if [[ ${W##*;1:} == 'outside;' ]]; then W+='outside|on|'; else W+='on|on|'; fi
+        rm -f -- "$f"
+        export KFM_JAIL=$J
+        want "$W"
+    else kt_test_pass "SKIP: ENV no mount here that folds case"; fi
+else kt_test_pass "$SKW"; fi
+
+kt_test_start "a drive that came after the drives were looked for: its root is never deleted nor moved, a jail at '/' does not hold it"
+if (( WC )); then
+    unset KFM_JAIL
+    __TPATH_DRV=(/zz); dchk "$dps/$rl"
+    __TPATH_DRV=(/zz); cchk 1 "$TMP/k" "$dps/$rl/."; cchk 1 "$TMP/k" "$dps/$rl"
+    __FV_FM_UP[1]='' __FV_FM_D[1]=${dps:-/} __FMFV_1_name=("$rl") __FV_FM_KK=('' ''); __TPATH_DRV=(/zz); chk fv.fm._keep 1 0
+    __TPATH_DRV=(/zz); KFM_JAIL=/ chk fv.fm._jailD "$dps/$rl/"
+    # (another drive: the runtime's own is found above its `/` too)
+    x=''
+    for a in {a..z}; do if [[ $a != "$rl" && -d /proc/cygdrive/$a && -d $dps/$a ]]; then x=$a; fi; done
+    if [[ -n $x ]]; then
+        __TPATH_DRV=(/zz); dchk "$dps/$x"
+        __TPATH_DRV=(/zz); cchk 1 "$TMP/k" "$dps/$x"
+        __FMFV_1_name=("$x") __FV_FM_KK=('' ''); __TPATH_DRV=(/zz); chk fv.fm._keep 1 0
+    else GOT+='keep|keep,|0:keep;'; fi
+    kt_test_log "another drive: ${x:-none}"
+    W='keep|dots,|itself,|0:keep;'; if [[ / -ef $dps/$rl/ ]]; then W+='0:;'; else W+='1:outside;'; fi
+    W+='keep|keep,|0:keep;'
+    export KFM_JAIL=$J
+    want "$W"
+    fv.fm._load 1 "$TMP/k" >/dev/null
+else kt_test_pass "$SKW"; fi
+
+kt_test_start "a Windows form (//?/C:/…) and '\\x': no source and no target (path); no such panel path comes from fv.fm._abs but the first"
+if (( WC )); then
+    KFM_JAIL=$J chk fv.fm._jail "//?/$m/j/f"; chk fv.fm._into "$S/d" "//?/$m/s/d/sub"; chk fv.fm._into "//./$m/s/d" "$S/e"; chk fv.fm._into "$S/d" "\\${w:3}\\s\\d"
+    fv.fm._abs '\bin'; GOT+="$REPLY;"; fv.fm._abs '\\?\C:\w'; GOT+="$REPLY;"
+    want "1:path;1:path;1:path;1:path;$PWD/\\bin;//?/C:/w;"
+else kt_test_pass "$SKW"; fi
+
 kt_test_start "the runtime's root from its parent panel (/c/… or /cygdrive/c/…, C:/…, C:\\…, /proc/cygdrive/c/…): kept (M2)"
 if (( WC )); then
     Rp=${R%/*} Rb=${R##*/}
@@ -508,52 +581,108 @@ if (( WC )); then
     fv.fm._load 1 "$TMP/k" >/dev/null
 else kt_test_pass "$SKW"; fi
 
-kt_test_start "fv.fm._mnt and the real table: read (MOK 1), the cygdrive prefix (/ or /cygdrive), the drives /proc/cygdrive/x"
-if (( WC )); then
-    __FV_FM_MOK=''; fv.fm._mnt
-    if [[ $__FV_FM_MOK == 1 && $__FV_FM_CYP == "${dps:-/}" && " ${__FV_FM_DRV[*]} " == *" /proc/cygdrive/$l "* ]]; then kt_test_pass "${#__FV_FM_MP[@]} mounts: ${__FV_FM_MP[*]}"
-    else kt_test_fail "MOK [$__FV_FM_MOK] CYP [$__FV_FM_CYP] DRV [${__FV_FM_DRV[*]}]"; fi
-else kt_test_pass "$SKW"; fi
-
-kt_test_start "fv.fm._canon on a made-up table: the longest mount point by whole components, case kept, escaped blanks, UNC sources, the cygdrive prefix, /proc and /dev kept, '..' above the start refused"
-if (( WC )); then
-    printf '%s\n' 'C:/rt / ntfs binary 1 1' 'E:/b /usr/bin ntfs binary 1 1' 'F:/u /usr ntfs binary 1 1' 'D:/x\040y /data\040z ntfs binary 1 1' \
-        'C: /zz/c ntfs binary,posix=0,user,noumount,auto 1 1' '//srv/share/sub /net smbfs binary 1 1' 'none /proc proc binary 1 1' 'G:/q relpt ntfs binary 1 1' > "$TMP/mtab"
-    __FV_FM_MTAB=$TMP/mtab __FV_FM_MOK=''
-    for P in /usr/bin/a /usr/binx/a /usr /usr/ / /etc/x '/data z/f' /net/a /zz /zz/ /zz/c/w /zz/C/w /zz/c /zz/q/w /USR/bin/a /proc/x /dev/null /proc \
-        /proc/cygdrive/C/w 'C:\w\v' c: C:/ 'C:x' /usr/bin/../.. /usr/bin/a/.. C:/.. //h/s/.. /zz/c/a/../.. /usr/bin/./.. //h/s/x //h '\\h\s\x' '/usr\bin\a' relpt; do
-        chk fv.fm._canon "$P"
-    done
-    W='0:/proc/cygdrive/e/b/a;0:/proc/cygdrive/f/u/binx/a;0:/proc/cygdrive/f/u;0:/proc/cygdrive/f/u/;0:/proc/cygdrive/c/rt/;0:/proc/cygdrive/c/rt/etc/x;'
-    W+='0:/proc/cygdrive/d/x y/f;0://srv/share/sub/a;0:/zz;0:/zz/;0:/proc/cygdrive/c/w;0:/proc/cygdrive/c/w;0:/proc/cygdrive/c;0:/proc/cygdrive/c/rt/zz/q/w;'
-    W+='0:/proc/cygdrive/c/rt/USR/bin/a;0:/proc/x;0:/dev/null;0:/proc;0:/proc/cygdrive/c/w;0:/proc/cygdrive/c/w/v;0:/proc/cygdrive/c;0:/proc/cygdrive/c/;'
-    W+='1:;1:;0:/proc/cygdrive/e/b/a/..;1:;1:;1:;1:;0://h/s/x;0://h;0://h/s/x;0:/proc/cygdrive/e/b/a;'
-    # (a relative path: from $PWD, which this table places under / = C:/rt)
-    W+="0:/proc/cygdrive/c/rt${TMP}/relpt;"
-    GOT+="$__FV_FM_MOK|$__FV_FM_CYP|${#__FV_FM_MP[@]}"
-    want "$W"'1|/zz|5'
-    # (a table with drive rows only: no mount to place a POSIX path, the cygdrive prefix unused: fail closed)
-    printf '%s\n' 'C: /zz/c ntfs binary 1 1' > "$TMP/mtab"
-    __FV_FM_MOK=''
-    chk fv.fm._canon /zz/c/w; chk fv.fm._canon /usr; chk fv.fm._canon C:/w
-    GOT+="$__FV_FM_MOK|$__FV_FM_CYP"
-    want '1:;1:;0:/proc/cygdrive/c/w;0|/zz'
-    __FV_FM_MTAB=/proc/mounts __FV_FM_MOK='' __FV_FM_KK=('' '')
-else kt_test_pass "$SKW"; fi
-
 kt_test_start "the table unreadable: a POSIX path cannot be placed (the jail refuses: jail / path; into: path; S7 keeps); drive paths still checked"
 if (( WC )); then
-    __FV_FM_MTAB=$TMP/no-such-mtab __FV_FM_MOK='' __FV_FM_KK=('' '')
-    chk fv.fm._canon /usr; chk fv.fm._canon "$m/j"
+    __TPATH_MTAB=$TMP/no-such-mtab __TPATH_MOK='' __FV_FM_KK=('' '')
     KFM_JAIL=$J chk fv.fm._jailD "$J/d"; KFM_JAIL=$m/j chk fv.fm._jailD "$m/j/d"; KFM_JAIL=$m/j chk fv.fm._jailD "$J/d"; KFM_JAIL=$m/j chk fv.fm._jail "$m/o/f"
     chk fv.fm._into "$S/d" "$S/e"; chk fv.fm._into "$m/s/d" "$m/s/d/sub"
     __FV_FM_UP[1]='' __FV_FM_D[1]=$TMP/k __FMFV_1_name=(sub); chk fv.fm._keep 1 0
     __FV_FM_D[1]=$m/k; chk fv.fm._keep 1 0
-    GOT+="$__FV_FM_MOK|$(( ${#__FV_FM_DRV[@]} > 0 ))"
-    want "1:;0:/proc/cygdrive/$l${m:2}/j;1:jail;0:;1:path;1:outside;1:path;1:itself;0:keep;1:;0|1"
-    __FV_FM_MTAB=/proc/mounts __FV_FM_MOK='' __FV_FM_KK=('' '')
+    GOT+="$__TPATH_MOK|$(( ${#__TPATH_DRV[@]} > 0 ))"
+    want "1:jail;0:;1:path;1:outside;1:path;1:itself;0:keep;1:;0|1"
+    __TPATH_MTAB=/proc/mounts __TPATH_MOK='' __FV_FM_KK=('' '')
     fv.fm._load 1 "$TMP/k" >/dev/null
 else kt_test_pass "$SKW"; fi
+
+kt_test_section "019: what tpath cannot tell is refused; the caller's RESULT"
+
+fv.fm._load 0 "$TMP/k" >/dev/null
+idx 0 sub; isub=$REPLY
+# seam NAME BODY - tpath.NAME replaced by BODY, the real one as real_NAME; unseam NAME - back
+seam() { eval "real_$1() $(declare -f "tpath.$1" | sed 1d)"; eval "tpath.$1() { $2; }"; }
+unseam() { eval "tpath.$1() $(declare -f "real_$1" | sed 1d)"; unset -f "real_$1"; }
+
+kt_test_start "tpath.isInside answering 3 (not known; a seam), with each reason and with none, or 2: the jail refuses, into itself refuses"
+seam isInside 'RESULT=$SR; return "$SC"'
+W=''
+for SC in 3 2; do
+    for SR in path notdir deep ''; do
+        chk fv.fm._jail "$J/d"; chk fv.fm._jailD "$J/d"; chk fv.fm._into "$S/d" "$S/e"
+        w=${SR:-notdir}; if (( SC == 2 )); then w=notdir; fi
+        W+="1:$w;1:$w;1:$w;"
+    done
+done
+unseam isInside
+chk fv.fm._jailD "$J/d"
+want "${W}0:;"
+
+kt_test_start "tpath.physicalAncestors not reaching the root (3), tpath.driveRoots and tpath.isRoot failing (2; seams): every folder is kept"
+seam physicalAncestors 'real_physicalAncestors "$@"; RESULT=deep; return 3'
+__FV_FM_KK=('' ''); chk fv.fm._keep 0 "$isub"; chk fv.fm._keep 0 "$isub"
+unseam physicalAncestors
+seam driveRoots 'RESULT=""; return 2'
+__FV_FM_KK=('' ''); chk fv.fm._keep 0 "$isub"
+unseam driveRoots
+seam isRoot 'RESULT=""; return 2'
+__FV_FM_KK=('' ''); chk fv.fm._keep 0 "$isub"
+unseam isRoot
+__FV_FM_KK=('' ''); chk fv.fm._keep 0 "$isub"
+want '0:keep;0:keep;0:keep;0:keep;1:;'
+
+kt_test_start "the merge check of a move: S/m/m, a folder to merge into T/m, goes on; tpath.isInside not knowing (3) or failing (2; seams): holds; a T/m that holds it: holds"
+unset KFM_JAIL
+mkdir -p "$TMP/mg/s/m" "$TMP/mg/t/m/m"
+cchk 1 "$TMP/mg/t" "$TMP/mg/s/m"; cchk 1 "$TMP/mg/t" "$TMP/mg/t/m/m"
+seam isInside 'RESULT=deep; return "$SC"'
+for SC in 3 2; do cchk 1 "$TMP/mg/t" "$TMP/mg/s/m"; done
+cchk 0 "$TMP/mg/t" "$TMP/mg/s/m"
+unseam isInside
+export KFM_JAIL=$J
+want 'on,|holds,|holds,|holds,|on,|'
+
+kt_test_start "the drives are looked for once per check, however many folders the items are in; a look that failed keeps every folder; none for files or a copy"
+unset KFM_JAIL
+mkdir -p "$TMP"/dr/{a,b,c}/x "$TMP/dr/t"; : > "$TMP/dr/a/f"
+seam driveRoots 'printf "look,"; real_driveRoots "$@"'
+cchk 1 "$TMP/dr/t" "$TMP"/dr/{a,b,c}/x; cchk 0 "$TMP/dr/t" "$TMP"/dr/{a,b,c}/x; dchk "$TMP/dr/a/x"; dchk "$TMP/dr/a/f"
+GOT+=$(
+    fv.fm._delWhy() { REPLY=$1; }
+    fv.fm.errAdd() { printf '%s,' "$2"; }
+    __fvmd_it=("$TMP"/dr/{a,b,c}/x) __fvmd_kd=() __fvmd_ok=(0 1 2) __fvmd_ref=''; declare -A __fvmd_rf=()
+    fv.fm._delChk; printf '%s' "${#__fvmd_ok[@]}"
+)'|'
+unseam driveRoots
+seam driveRoots 'RESULT=""; return 2'
+cchk 1 "$TMP/dr/t" "$TMP/dr/a/x" "$TMP/dr/a/f"; dchk "$TMP/dr/a/x"; dchk "$TMP/dr/a/f"
+unseam driveRoots
+export KFM_JAIL=$J
+want 'look,on,on,on,|on,on,on,|look,on|on|look,3|keep,on,|keep|on|'
+
+kt_test_start "an empty path: dots for a source, notdir for a folder; no folder in the panel: kept"
+chk fv.fm._jail ''; chk fv.fm._jailD ''; chk fv.fm._into '' "$S/e"; chk fv.fm._into "$S/d" ''; chk fv.fm._into '' ''
+declare -A __fvm_jd=(); __fvm_j=$J; chk fv.fm._jailc ''; unset __fvm_jd __fvm_j
+sv=${__FV_FM_D[0]}; __FV_FM_D[0]='' __FV_FM_KK=('' '') __FV_FM_KR[0]=0; r=0; fv.fm._kc 0 || r=$?; GOT+="$r"; __FV_FM_D[0]=$sv __FV_FM_KK=('' '')
+want '1:dots;1:notdir;1:dots;1:notdir;1:dots;0:dots;1'
+
+kt_test_start "each check leaves the caller's RESULT, and prints nothing in a subshell (where getRuntimePath and getPhysicalPath print)"
+# seen: every check, with a yes and with a no
+seen() {
+    local -A __fvm_jd=() __fvmc_sh=()
+    local __fvm_j=$J __fvmc_fd=9 __fvm_ds=0 REPLY='' x
+    local -a __fvm_dr=() __fvm_m=('1 2 3 4 /zz/mount x')
+    for x in "$J/d" "$TMP/o"; do fv.fm._jail "$x"; fv.fm._jailD "$x"; fv.fm._jailc "$x"; fv.fm._into "$S/d" "$x"; fv.fm._into "$x" "$S/e"; fv.fm._mvMnt "$x"; done
+    fv.fm._jailOk; fv.fm._into "$S/d" "$S/d/sub"
+    __FV_FM_KK=('' ''); fv.fm._kc 0; fv.fm._kc 0; fv.fm._keep 0 "$isub"; fv.fm._keep 0 "${__FV_FM_UP[0]}"
+    fv.fm._mvChk "$J/d"; for x in "${__fvmc_sh[@]}"; do exec {x}<&-; done
+    fv.fm._hold "$J/d"; x=$REPLY; fv.fm._held "$J/d" "$x"; fv.fm._held "$J" "$x"; fv.fm._heldp "$J/d" "$__FV_FM_FDP/$x"; exec {x}<&-
+    # (the fd that names no folder: the kept physical path)
+    local __FV_FM_FDP=$TMP/nofd __FV_FM_JFD=''
+    fv.fm._hold "$J/d"; x=$REPLY; fv.fm._held "$J/d" "$x"; fv.fm._held "$J" "$x"; exec {x}<&-; unset "__FV_FM_HP[$x]"
+}
+RESULT=mine; seen > "$TMP/seen.out"; r1=$RESULT
+out=$(seen; printf .)
+if [[ $r1 == mine && ! -s $TMP/seen.out && $out == . ]]; then kt_test_pass ok; else kt_test_fail "RESULT [$r1] out [$(< "$TMP/seen.out")] [$out]"; fi
+__FV_FM_KK=('' '')
 
 kt_test_section "019: the fixtures"
 kt_test_start "the links were made (kind: ${LKIND:-none}), nothing outside the jail changed"

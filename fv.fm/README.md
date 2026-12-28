@@ -1032,8 +1032,8 @@ status and a reason word in `REPLY` (`outside`, `jail`, `jailroot`, `dots`,
   Git-bash, MSYS2 and Cygwin).
 * The jail (S8): with `KFM_JAIL=DIR` (an absolute path of a folder; set but
   anything else refuses every path) a source must lie physically inside DIR
-  (`fv.fm._jail`: its folder is walked upward, `X`, `X/..`, `X/../..`, each
-  compared with `-ef`; its last component is never followed, so a link in
+  (`fv.fm._jail`: `tpath.isInside` of its folder; its last component is never
+  followed, so a link in
   the jail that points out is an entry inside, and the jail itself is not a
   source), and a target folder must be DIR or inside it (`fv.fm._jailD`,
   followed). Unset: no jail.
@@ -1045,14 +1045,12 @@ status and a reason word in `REPLY` (`outside`, `jail`, `jailroot`, `dots`,
   drive's root, a UNC share root.
 
 The checks are physical because a panel enters a link to a folder
-logically (its path keeps the link's name). On Git-bash, MSYS2 and Cygwin
-the runtime resolves `..` physically only in the form `/proc/cygdrive/c/…`
-(a drive path's `C:/…/..` is textual, and a mount point's `..` is the
-runtime's namespace parent: `/tmp/..` and `/c/..` are its `/`), so every
-path a check takes, and `KFM_JAIL`, is first rewritten there
-(`fv.fm._canon`): `\` read as `/`, `C:/…` and `/c/…` (`/cygdrive/c/…`) as
-`/proc/cygdrive/c/…`, a path below a mount (`/`, `/tmp`, `/usr/bin` …: the
-longest mount point of `/proc/mounts`, read once) as its Windows source. A
+logically (its path keeps the link's name). What a path really names and what
+lies above it is [tpath](../tpath/README.md#physical-paths)'s: `isInside`,
+`physicalAncestors`, `getRuntimePath` (the form in which Git-bash, MSYS2 and
+Cygwin take `..` physically), `getPhysicalPath`, `driveRoots`, `isRoot`. kfm asks
+the questions and gives the words. tpath tells "not known" apart from "no", and
+each check goes on only on the one answer that allows it. A
 walk stops at a drive's root, so a jail at the runtime's `/` holds what lies
 in that folder, not every drive. A path that cannot be placed (a `..` above
 its mount or drive, `/proc/mounts` unreadable) is refused (`path`; S7
@@ -1426,7 +1424,7 @@ text whole, up to the desktop's height).
    followed: a link inside the jail to outside, or to the jail itself, is
    removed as a link), not the jail itself; not a root (`/`, a drive's root,
    `//HOST/SHARE`) and not a real folder that holds the items' folder (S7:
-   the folder's physical ancestors from `fv.fm._walk`, the drive roots, `/`;
+   the folder's `tpath.physicalAncestors`, the drive roots, `/`;
    a walk that does not reach a root keeps every real folder; a link is
    never followed); still of the kind the question saw (a folder swapped for
    a link, a file for a folder, an empty folder filled meanwhile: refused).

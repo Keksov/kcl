@@ -194,7 +194,7 @@ rm -rf -- "$T"; mkdir "$T"; cpy IT "$T"
 unset -f fv.fm.jobFolds; eval "$(declare -f t_jf_fv.fm.jobFolds | sed '1s/t_jf_//')"
 ok "… whatever the target does with case" '[[ ${#EP[@]} == 1 && ${EP[0]} == "$S/two/n" ]] && cont "$T/n" 1 && clean' "$WHY"
 fx f:d/x=1 f:a=1
-IT=("$S/d" "$S/a"); unset KFM_JAIL; __FV_FM_WMAX=1; cpy IT "$T"; __FV_FM_WMAX=256; KFM_JAIL=$J
+IT=("$S/d" "$S/a"); unset KFM_JAIL; __TPATH_WALK_MAX=1; cpy IT "$T"; __TPATH_WALK_MAX=256; KFM_JAIL=$J
 ok "a target too deep to walk to its root: a folder is refused (not known not to hold it), a file copied" '[[ ${#EP[@]} == 1 && ${EP[0]} == "$S/d" && ${EM[0]} == *deep* ]] && tis a && clean' "$WHY"
 fx f:one/Name=1 f:two/nAME=2 f:one/other=3
 printf x > "$T/Zz"

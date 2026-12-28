@@ -19,6 +19,10 @@
 >   `hasValidFileNameChars`, `hasValidPathChars`, `matchesPattern`
 > * `getAttributes`
 >
+> Members of the port that `TPath` does not have (described in the README):
+> `findTool`, `toolPath`; `getPhysicalPath`, `getRuntimePath`, `isInside`,
+> `physicalAncestors`, `driveRoots`, `isRoot`.
+>
 > NOT ported: `GetSharedDocumentsPath`, `GetLibraryPath`, `GetCachePath`,
 > `GetPublicPath`, `GetPicturesPath` and the rest of the Android/iOS special
 > folders, `GetInvalidFileNameChars`/`GetInvalidPathChars` as ARRAYS,

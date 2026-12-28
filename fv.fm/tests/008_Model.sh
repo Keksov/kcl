@@ -7,8 +7,9 @@
 #     LC_ALL=en_US.UTF-8 exported, and after an imported or an assigned
 #     GLOBSORT=mtime once fv.fm.main ran (bash 5.3; §5.3);
 #   * `..`: the first row, kind d, never marked (fv.fm._isUp; a `..` put in
-#     _marks by hand dropped); none at `/`; fv.fm._root's drive and UNC
-#     roots on the Windows runtimes only; a drive's root (C:/) listed there;
+#     _marks by hand dropped); none at `/`; a drive's root (C:/) listed on the
+#     Windows runtimes, no `..` there either (tpath.isRoot's spellings:
+#     tpath/tests/023_PhysicalPath.sh);
 #   * dirs first (X2, a link to a folder is one, kind l kept: _ld; a link to
 #     a file or nowhere is not; real links, SKIP where none can be made) and
 #     the hidden filter (X1, `..` stays);
@@ -160,15 +161,6 @@ kt_test_start "no '..' at '/' (UP empty)"
 fv.fm._load 1 /
 if [[ -z ${__FV_FM_UP[1]} && " ${__FMFV_1_dn[*]} " != *' .. '* && ${#__FMFV_1_dn[@]} -gt 0 ]]; then kt_test_pass "${#__FMFV_1_dn[@]} rows"; else kt_test_fail "up [${__FV_FM_UP[1]}] rows [${__FMFV_1_dn[*]}]"; fi
 fv.fm._load 1 "$TMP/up"
-
-root() { local OSTYPE=$2; fv.fm._root "$1"; printf '%s' "$?"; }
-kt_test_start "fv.fm._root: '/' everywhere; drive and UNC roots only on the Windows runtimes"
-got=''
-for c in '/ linux-gnu' '/x linux-gnu' 'C: cygwin' 'C:/ msys' 'z:/ cygwin' 'C:/x cygwin' 'C:/ linux-gnu' '1:/ cygwin' \
-    '//host cygwin' '//host/share msys' '//host/share/ cygwin' '//host/share/x cygwin' '//host linux-gnu' '// cygwin'; do
-    got+=$(root ${c% *} ${c#* })
-done
-if [[ $got == 01000111000111 ]]; then kt_test_pass ok; else kt_test_fail "got $got want 01000111000111"; fi
 
 kt_test_start "a drive's root (C:/) on the Windows runtimes: listed (rows, no '..')"
 if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]] && type -P cygpath >/dev/null; then

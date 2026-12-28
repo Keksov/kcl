@@ -2,8 +2,8 @@
 
 A bash port of Free Pascal's `TPath` / .NET `System.IO.Path` as a kklass
 **static** class: pure path-string arithmetic (plus the members that ask the
-filesystem: `getAttributes`, `driveExists`, `findTool`, `toolPath`), no
-per-instance state, every member reached as
+filesystem: `getAttributes`, `driveExists`, `findTool`, `toolPath` and the
+members for physical paths), no per-instance state, every member reached as
 `tpath.<member>`.
 
 ```bash
@@ -33,14 +33,15 @@ This unit follows the [kcl contract](../README.md#1-the-kcl-contract):
 - **Predicates answer with `rc`** (default R8) *and* leave `true`/`false` in
   `RESULT`, so both `if tpath.isPathRooted "$p"` and the older
   `[[ "$(tpath.isPathRooted "$p")" == true ]]` are correct. Under `set -e` call
-  a predicate from an `if`, a `&&`/`||` or a `!`.
-- **Errors are `rc 1` + `RESULT=''`** and print nothing. Only `getAttributes`
-  and `findTool` can miss (`findTool` answers rc 2 for a malformed NAME); every
-  parsing member answers for every input, empty included.
+  a predicate from an `if`, a `&&`/`||` or a `!`. `isInside` and `isRoot`
+  answer with `rc` alone and never print ("Physical paths" below).
+- **Errors are `rc 1` + `RESULT=''`** and print nothing. Only `getAttributes`,
+  `findTool` (rc 2 for a malformed NAME) and the members for physical paths can
+  miss; every parsing member answers for every input, empty included.
 - **`set -eu` clean**, loadable and re-loadable.
 - **No forks** except `realpath` in `getFullPath`, `stat` in `getAttributes`
   and `mktemp`/`uuidgen` in the temp-name members — external tools, once per
-  call. `uname` runs once at load, not per call.
+  call — and a subshell in `getPhysicalPath` when the way back is not sure. `uname` runs once at load, not per call.
 - **UTF-8**: the unit exports `LC_CTYPE=C.UTF-8` when `LC_ALL`, `LC_CTYPE` and
   `LANG` are all empty.
 
@@ -132,6 +133,78 @@ does not use). No fork, and nothing in an entry is expanded. An internal caller
 that may run in a subshell redirects the call (`tpath.findTool sort >/dev/null`),
 as inside `$( )` a member prints its value.
 
+## Physical paths
+
+Which folder a path really names, and what lies above it: what a program asks
+before it writes or deletes below a folder. Not in FPC or .NET. Links are
+followed and a `..` after a link is taken physically, which the text of a path
+cannot tell: the parent of `J/link/x` is not `J/link` when `link` leads
+elsewhere.
+
+```bash
+tpath.getPhysicalPath ./link       # RESULT=/home/me/target ; rc 1, RESULT='' when it cannot be entered
+
+# before a copy of the folder $src into $dst: go on only on "no"
+rc=0; tpath.isInside "$dst" "$src" || rc=$?
+case $rc in
+    1) cp -R -- "$src" "$dst/" ;;
+    0) echo "a folder cannot be copied into itself" ;;
+    *) echo "cannot tell ($RESULT): not copied" ;;
+esac
+
+declare -a up
+tpath.physicalAncestors . up       # RESULT=their number ; on Linux "${up[@]}" = . ./.. ./../.. to the root
+```
+
+| Member | Answer |
+|---|---|
+| `getPhysicalPath dir` | `RESULT` = the folder's physical path, absolute; rc 1 when it cannot be entered. `-` is a folder of that name, `CDPATH` is not searched. The working folder, `PWD` and `OLDPWD` stay as they are, also when the working folder has been deleted or renamed (then in a subshell; no fork otherwise) |
+| `getRuntimePath path` | on Git-bash, MSYS2 and Cygwin `RESULT` = `path` in the form whose `..` is physical, `/proc/cygdrive/x/…` (`//host/share/…` for a share); elsewhere `path` as it is. `path` need not exist. rc 1 when it cannot be placed |
+| `isInside dir base` | rc 0: the folder `dir` is `base` or lies physically below it; rc 1: it does not; rc 3: **not known**, `RESULT` = `path` (one of them cannot be placed), `notdir` (one of them is no folder) or `deep` (256 steps without an answer) |
+| `physicalAncestors dir arr` | `arr` = `dir` and its physical ancestors up to the root, `RESULT` = their number; rc 3 as above, `arr` = what was walked |
+| `driveRoots arr` | `arr` = `/proc/cygdrive/x` of each drive there is, `RESULT` = their number; none elsewhere than on the Windows runtimes |
+| `isRoot dir` | rc 0 when `dir` is written as a root: slashes only; on the Windows runtimes, where `\` counts as `/`, also `C:`, `C:/`, `//host`, `//host/share`. The spelling alone, no filesystem; `RESULT` stays |
+
+- **"Not known" is never "no".** `if ! tpath.isInside …` takes rc 3 for "outside":
+  look at the status, and go on only on the one answer that allows it.
+- rc 2 and `RESULT=''`: an empty argument, a wrong number of them, or an `arr` that
+  is no plain name, a name of the unit's own, readonly or associative.
+- The last four never print, in a subshell either. An internal caller of the first two
+  that may run in a subshell redirects the call (`>/dev/null`).
+- All by stats (`-ef`, `-d`) and `cd -P`, no fork. The mount table (`/proc/mounts`) is read
+  once per shell: a mount made later is not seen. The drives are looked for at each call
+  of `driveRoots` (26 stats): call it once per operation, not once per item.
+
+**The Windows runtimes.** There `..` is physical only below `/proc/cygdrive/x`: a
+drive path's `C:/…/..` is textual, and a mount point's `..` is the runtime's
+namespace parent (`/tmp/..` and `/c/..` are its `/`). So `isInside` and
+`physicalAncestors` put their paths through `getRuntimePath` themselves: `\` is
+read as `/`, `C:/…` and `/c/…` (`/cygdrive/c/…`) become `/proc/cygdrive/c/…`, a path
+below a mount (`/`, `/tmp`, `/usr/bin` …: the longest mount point) its Windows
+source. A mount with `posix=0` among its options (Git-bash's `/tmp`) is found in any
+letter case, as the runtime does; the others in their own. `//`, the root of the
+network, is not `/`. A walk ends at the drive's root, so what lies in the runtime's `/` is what
+lies in that folder, not every drive. Not placed (rc 1, rc 3 `path`): a `..` that
+climbs above the mount, drive or share the path starts at, or leads into another
+mount; a `..` in a `/proc` or `/dev` path; `C:x`; a relative path while `$PWD` is not
+the working folder; a POSIX path when the mount table cannot be read, or when it is not
+sure which mount it is in (two that differ in case only; letters that are not ASCII in
+another case); `\x`, one backslash at the start (the current drive's root to the
+runtime, `/x` to a reader), or one among three slashes and more; the Windows forms
+`//?/…` and `//./…`.
+
+**Limits.**
+
+- A Linux bind mount is not seen through: its `..` is the mount point's parent, so the
+  answer is for the place the path names.
+- Made-up inode numbers (Cygwin hashes the path on FAT, exFAT and some SMB shares)
+  make two spellings of one folder two for `-ef`: `isInside` may then say "no" for a
+  folder that is inside. A hash collision makes it "yes" the other way.
+- A Cygwin link whose target is a POSIX path through a mount point (`l -> /tmp`) walks
+  up the runtime's namespace there.
+- With a digit in `IFS` a static member's status arrives as 2 (kklass's dispatcher): never
+  a wrong "no", but no answer.
+
 Per-member upstream reference (and the map of what is *not* ported):
 [docs/TPath.md](docs/TPath.md).
 
@@ -152,7 +225,9 @@ returns 0 and the mode stays `755`), so a directory can never report
 
 ## Tests
 
-`bash kcl/tpath/tests/tests.sh` (`022_FindTool.sh`: the two members for tools on PATH).
+`bash kcl/tpath/tests/tests.sh` (`022_FindTool.sh`: the two members for tools on PATH;
+`023_PhysicalPath.sh` and `024_RuntimePath.sh`: physical paths, the second one the
+spellings and mounts of the Windows runtimes).
 `016_Contract.sh` holds the kcl contract (`set -eu`, the return contract, the
 locale self-heal, the failing member under `set -e`); `017`–`020` hold the
 2026-09-06 review regressions: separators and UNC roots (G6-01/15/22), the
