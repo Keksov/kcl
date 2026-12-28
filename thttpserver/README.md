@@ -360,11 +360,23 @@ things an unidentified binary is ever run with. The result is cached per
 `"$PATH|$KCL_NC|$KCL_SOCAT|NCBIN|SOCATBIN"` (a hit forks nothing; a miss one to
 three forks per process: `--version`, perhaps `-h`, `-hhh`).
 
-**Where to get one.** GNU netcat 0.7.1: msys64 (`/c/bin/msys64/usr/bin/nc.exe`
-here), Homebrew `netcat`, FreeBSD `pkg install gnetcat` (found as `gnetcat` on PATH), Arch `gnu-netcat`, or from
-source; Debian/Ubuntu/Fedora/Alpine do not package it. socat: `apt install
-socat`, `dnf install socat`, `apk add socat`, `pkg install socat` (measured:
-1.8.0.0 Ubuntu 24.04, 1.8.0.3 Debian 13, 1.8.1.1 Fedora, 1.8.1.3 FreeBSD 15.1).
+**Where to get one.** GNU netcat 0.7.1: an MSYS2 installed before December
+2026 (`/c/bin/msys64/usr/bin/nc.exe` here; MSYS2 dropped the package `gnu-netcat`
+on 2026-12-20, a new one has `socat` only), Homebrew `netcat`, FreeBSD `pkg install gnetcat` (found as `gnetcat` on PATH), Arch `gnu-netcat`, or from
+source; Debian/Ubuntu/Fedora/Alpine do not package it. socat: `pacman -S socat`
+(MSYS2; Git-bash can use that one through `KCL_SOCAT`), `apt install socat`,
+`dnf install socat`, `apk add socat`, `pkg install socat` (measured: 1.8.0.0 Ubuntu 24.04, 1.8.0.3 Debian 13, 1.8.1.1 Fedora, 1.8.1.3 FreeBSD 15.1
+and MSYS2).
+
+**Known problem on Windows: the server's bash can end by itself under load.** Not
+a fault of the server: the Cygwin / MSYS2 runtime, seen here on 3.6.10 and 3.6.12,
+can lose a race while it delivers a signal (here a child's end) to a busy bash on a
+loaded machine. Windows then ends the process with 0x80000004
+(STATUS_SINGLE_STEP): no message, no EXIT trap, and a waiting shell may see status
+0. Measured on CI machines with six servers at once: 1 short-lived server in about
+270 to 1600. Any bash script on Windows can meet it. No released runtime has the fix
+yet (2026-12-28): <https://github.com/git-for-windows/git/issues/6595>. A server that
+must stay up needs a supervisor that starts it again; do not judge by the status.
 
 **The two backends differ** in their events and their linger, nothing else:
 
