@@ -264,6 +264,11 @@ for f in __FV_FM_MTAB __FV_FM_MOK __FV_FM_CYP __FV_FM_MP __FV_FM_MS __FV_FM_DRV 
 kt_test_start "the physical paths are tpath's: none of kfm's own functions and variables for them is left"
 if [[ -z $bad ]]; then kt_test_pass ok; else kt_test_fail "defined:$bad"; fi
 
+bad=''
+for f in fv.fm.jobFolds fv.fm._mvCase fv.fm._cfEnt; do if declare -F "$f" >/dev/null; then bad+=" $f"; fi; done
+kt_test_start "names and their case are tdirectory's: none of kfm's own functions for them is left"
+if [[ -z $bad ]]; then kt_test_pass ok; else kt_test_fail "defined:$bad"; fi
+
 kt_test_start "the start's initVideo sees FV_VIDEO_CTRLC=key; the caller's FV_VIDEO_CTRLC is its own after (also a readonly one: left alone)"
 out="$(bash -c "
 source '$UNIT'

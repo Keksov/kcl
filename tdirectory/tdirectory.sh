@@ -55,6 +55,8 @@ kk.uses tpath || return
 # getEntriesInfo (a kcl extension) lists one directory with the size, write
 # time, kind and mode of every entry, from one `stat` call.
 # getStatistics (a kcl extension) counts whole trees: files, directories, bytes.
+# foldsCase, hasEntry, sameEntry (kcl extensions): does a folder take two
+# spellings of a name for one; see "Names and their case" below.
 #
 # ---- Internal helpers ------------------------------------------------------
 # tdirectory._* are NOT class members: plain functions, so members share logic
@@ -92,6 +94,10 @@ class tdirectory
         static proc statisticsBegin
         static proc statisticsCommand
         static proc statisticsRead
+        # names and their case
+        static proc foldsCase
+        static proc hasEntry
+        static proc sameEntry
         # attributes
         static proc getAttributes
         static proc setAttributes
@@ -2179,6 +2185,224 @@ tdirectory.setLastAccessTime()    { tdirectory._setTime "-a" false "${1:-}" "${2
 tdirectory.setLastAccessTimeUtc() { tdirectory._setTime "-a" true  "${1:-}" "${2:-}"; }
 tdirectory.setLastWriteTime()     { tdirectory._setTime "-m" false "${1:-}" "${2:-}"; }
 tdirectory.setLastWriteTimeUtc()  { tdirectory._setTime "-m" true  "${1:-}" "${2:-}"; }
+
+# ===========================================================================
+# Names and their case
+#
+# What a program asks before it writes a name into a folder: does the folder
+# take `readme` and `README` for one name, is there an entry of exactly this
+# spelling, is this path only another spelling of that entry. A wrong "no" of
+# foldsCase writes one file over another, so "not known" is an answer of its
+# own (rc 3), never rc 1. No member here prints, in a subshell either.
+#
+# Entries are read as their folder lists them (a glob: no fork, the real
+# spelling). The caller's glob options, `set -f` and GLOBIGNORE take no part
+# and are as before. A folder that cannot be listed lists no entry.
+# ===========================================================================
+
+# __td_x (the caller's) = the glob "$1"*, or with $2 "$1"["$2"]: the entry
+# PREFIX + that one character, of that very spelling (the bracket expression
+# makes the glob read the folder, so the file system's own idea of a name's
+# case, or prog.exe for prog, has no say).
+tdirectory._nameGlob() {
+    local - __td_s=''
+    set +f
+    if shopt -q dotglob; then __td_s+=d; fi
+    if shopt -q nullglob; then __td_s+=n; fi
+    if shopt -q failglob; then __td_s+=f; fi
+    if shopt -q nocaseglob; then __td_s+=c; fi
+    shopt -u failglob nocaseglob
+    tdirectory._nameGlobIn "$@"
+    # (only here: the end of _nameGlobIn's local GLOBIGNORE sets dotglob again)
+    if [ "${__td_s#*c}" != "$__td_s" ]; then shopt -s nocaseglob; fi
+    if [ "${__td_s#*f}" != "$__td_s" ]; then shopt -s failglob; fi
+    if [ "${__td_s#*n}" = "$__td_s" ]; then shopt -u nullglob; else shopt -s nullglob; fi
+    if [ "${__td_s#*d}" = "$__td_s" ]; then shopt -u dotglob; else shopt -s dotglob; fi
+}
+
+tdirectory._nameGlobIn() {
+    # A GLOBIGNORE would hide entries. An empty local one hides none.
+    if [[ -n ${GLOBIGNORE-} ]] && ! tdirectory._ignoreFixed; then local GLOBIGNORE=''; fi
+    shopt -s dotglob nullglob
+    if (( $# == 2 )); then __td_x=( "$1"["$2"] ); else __td_x=( "$1"* ); fi
+}
+
+# rc 0: a GLOBIGNORE that hides names and cannot be set aside (readonly)
+tdirectory._ignoreFixed() {
+    [[ -n ${GLOBIGNORE-} ]] || return 1
+    local __td_a=${GLOBIGNORE@a}
+    [ "${__td_a#*r}" != "$__td_a" ]
+}
+
+# rc 0: PATH can name an entry of a folder: not '', no slash at its end, not
+# `.` or `..`; on the Windows runtimes `\` is a slash and `C:` a drive
+tdirectory._namesEntry() {
+    local __td_p=$1 __td_n
+    if tpath._winRuntime; then
+        __td_p=${__td_p//\\//}
+        if [[ $__td_p == ?: ]]; then return 1; fi
+    fi
+    __td_n=${__td_p##*/}
+    ! [[ -z $__td_n || $__td_n == "." || $__td_n == ".." ]]
+}
+
+# The entry PATH (one that _namesEntry takes), looked for under the locale of
+# the moment -> __td_x (the caller's)
+tdirectory._entryGlob() {
+    local __td_p=$1 __td_i
+    if tpath._winRuntime; then __td_p=${__td_p//\\//}; fi
+    __td_i=$(( ${#__td_p} - 1 ))
+    tdirectory._nameGlob "${__td_p:0:__td_i}" "${__td_p:__td_i}"
+}
+
+# ... and in the C locale: the bracket expression then holds one byte,
+# whatever the name is made of
+tdirectory._entryGlobC() {
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    tdirectory._entryGlob "$1"
+}
+
+# The answer of hasEntry for a PATH that _namesEntry takes: rc 0, 1 or 3.
+# Looked for in both locales, either may miss a name that is there: the
+# caller's a name of another charset, the C locale on Cygwin and MSYS2 a name
+# that is no UTF-8 (the runtime gives it other bytes there). A match is that
+# very spelling in both. A readonly LC_ALL leaves the caller's only.
+tdirectory._hasEntry() {
+    local -a __td_x=()
+    tdirectory._entryGlob "$1"
+    if (( ${#__td_x[@]} )); then return 0; fi
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then
+        tdirectory._entryGlobC "$1"
+        if (( ${#__td_x[@]} )); then return 0; fi
+    fi
+    # (a name not found under a GLOBIGNORE that stays may be a hidden one)
+    if tdirectory._ignoreFixed; then RESULT=globignore; return 3; fi
+    return 1
+}
+
+# tdirectory.hasEntry PATH - rc 0: PATH's folder lists an entry of exactly
+# this spelling (a broken link too), rc 1: it does not. rc 2: a PATH that
+# names no entry of a folder; rc 3 (RESULT globignore): not known, a readonly
+# GLOBIGNORE is in the way. RESULT is '' otherwise.
+tdirectory.hasEntry() {
+    RESULT=''
+    if (( $# != 1 )) || ! tdirectory._namesEntry "$1"; then return 2; fi
+    tdirectory._hasEntry "$1"
+}
+
+# rc 0: the two names are one but for the case of their letters. A-Z by a
+# table first (tpath._fold): a Turkish locale makes another letter of `I`.
+tdirectory._sameButCase() {
+    local __td_nc=0 __td_a __td_b __tp_r
+    if shopt -q nocasematch; then __td_nc=1; shopt -u nocasematch; fi
+    tpath._fold "$1"; __td_a=${__tp_r,,}
+    tpath._fold "$2"; __td_b=${__tp_r,,}
+    if (( __td_nc )); then shopt -s nocasematch; fi
+    [ "$__td_a" = "$__td_b" ]
+}
+
+# tdirectory.sameEntry P Q - rc 0: Q is there, but is no entry of its own: it
+# is the entry P under another spelling (case, a Unicode form, a short name,
+# `prog` for prog.exe). rc 1: it is not (two hard links are two entries).
+# rc 2: P or Q names no entry of a folder; rc 3 as hasEntry.
+tdirectory.sameEntry() {
+    RESULT=''
+    if (( $# != 2 )) || ! tdirectory._namesEntry "$1" || ! tdirectory._namesEntry "$2"; then return 2; fi
+    if ! [[ -e $2 || -L $2 ]]; then return 1; fi
+    local __td_rc=0
+    tdirectory._hasEntry "$2" || __td_rc=$?
+    case $__td_rc in
+        0) return 1 ;;
+        3) return 3 ;;
+    esac
+    tdirectory._hasEntry "$1" || return
+    if [[ $2 -ef $1 ]]; then return 0; fi
+    # (two spellings of one link that leads nowhere, or to itself)
+    [[ -L $1 && -L $2 ]] && tdirectory._sameButCase "$1" "$2"
+}
+
+# -> __td_r = $1 in another case, $1 itself when it has no letter with one. A
+# name with an ASCII letter changes in A-Z / a-z only, by a table (no locale:
+# a Turkish one makes another letter of `i`); any other by the caller's locale.
+tdirectory._otherCase() {
+    local __td_u=ABCDEFGHIJKLMNOPQRSTUVWXYZ __td_l=abcdefghijklmnopqrstuvwxyz __td_i
+    __td_r=$1
+    if [[ $1 == *[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]* ]]; then
+        for (( __td_i = 0; __td_i < 26; __td_i++ )); do __td_r=${__td_r//"${__td_l:__td_i:1}"/"${__td_u:__td_i:1}"}; done
+        if [ "$__td_r" = "$1" ]; then
+            for (( __td_i = 0; __td_i < 26; __td_i++ )); do __td_r=${__td_r//"${__td_u:__td_i:1}"/"${__td_l:__td_i:1}"}; done
+        fi
+    else
+        __td_r=${1^^}
+        if [ "$__td_r" = "$1" ]; then __td_r=${1,,}; fi
+    fi
+}
+
+# The body of foldsCase: DIR [NAMES], both checked, nocasematch off
+tdirectory._foldsCase() {
+    local - __td_d=$1 __td_n __td_o __td_j __td_r __td_listed __td_tries=0
+    local -a __td_x=()
+    set +u   # (an array without elements)
+    if tpath._winRuntime; then __td_d=${__td_d//\\//}; fi
+    if [[ ! -d $__td_d ]]; then RESULT=notdir; return 3; fi
+    if [[ $__td_d != */ ]]; then __td_d+=/; fi
+    if (( $# == 2 )); then
+        local -n __td_in=$2
+        __td_x=( "${__td_in[@]}" )
+    else
+        tdirectory._nameGlob "$__td_d"
+        __td_x=( "${__td_x[@]##*/}" )
+    fi
+    for __td_n in "${__td_x[@]}"; do
+        if [[ -z $__td_n || $__td_n == */* ]]; then continue; fi
+        tdirectory._otherCase "$__td_n"
+        __td_o=$__td_r
+        if [ "$__td_o" = "$__td_n" ]; then continue; fi
+        if (( __td_tries++ == 16 )); then break; fi
+        if [[ ! -e $__td_d$__td_n ]]; then continue; fi   # gone, a broken link
+        __td_listed=0
+        for __td_j in "${__td_x[@]}"; do
+            if [ "$__td_j" = "$__td_o" ]; then __td_listed=1; break; fi
+        done
+        if (( __td_listed )); then return 1; fi
+        if [[ -e $__td_d$__td_o ]]; then
+            if [[ $__td_d$__td_o -ef $__td_d$__td_n ]]; then return 0; fi
+        elif [[ ! -L $__td_d$__td_o && -e $__td_d$__td_n ]]; then
+            return 1   # (the name is still there: not a folder that changed)
+        fi
+    done
+    RESULT=noname
+    return 3
+}
+
+# tdirectory.foldsCase DIR [NAMES] - rc 0: DIR takes two spellings of a name
+# that differ by case for one; rc 1: it does not; rc 3: not known, RESULT
+# notdir (DIR is no folder) or noname (no name there to try it with). rc 2: a
+# bad call. NAMES: the name of an array of names of entries of DIR that the
+# caller has already; without it DIR is listed.
+tdirectory.foldsCase() {
+    RESULT=''
+    if (( $# < 1 || $# > 2 )) || [[ -z ${1-} ]]; then return 2; fi
+    local __td_nc=0 __td_rc=0
+    if shopt -q nocasematch; then __td_nc=1; shopt -u nocasematch; fi
+    if (( $# == 2 )) && ! tdirectory._isNames "$2"; then
+        __td_rc=2
+    else
+        tdirectory._foldsCase "$@" || __td_rc=$?
+    fi
+    if (( __td_nc )); then shopt -s nocasematch; fi
+    return "$__td_rc"
+}
+
+# rc 0: $1 names an array the caller has (not one of the unit's own names)
+tdirectory._isNames() {
+    if tpath._badOutName "$1"; then return 1; fi
+    local -
+    set +u   # (the attributes of an array without elements)
+    local -n __td_q=$1
+    local __td_a=${__td_q@a}
+    [ "${__td_a#*a}" != "$__td_a" ] || [ "${__td_a#*A}" != "$__td_a" ]
+}
 
 # Remove helper names leaked by older sourced versions of this module.
 unset -f get_dirs_recursive get_files_recursive get_entries_recursive 2>/dev/null || true

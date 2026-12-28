@@ -14,6 +14,15 @@ Commit hashes in parentheses point at the change for readers who want the diff.
   stayed cut until the box closed.
 * **README**: what is different in the VS Code terminal (keys it keeps for itself, the right button, colours).
 
+### tdirectory: names and their case (2026-12-28)
+
+* **tdirectory**: `foldsCase DIR [NAMES]` tells whether a folder takes `readme` and `README` for one name ("not known" is
+  rc 3, apart from "no"); `hasEntry PATH` whether an entry of exactly this spelling is listed; `sameEntry P Q` whether Q is
+  only another spelling of the entry P.
+* **kfm** uses them. Where it cannot be told whether the target folder folds case, a copy now takes it as folding, so two
+  names that differ only by case are refused instead of one being written over the other. On MSYS2 and Cygwin kfm now
+  finds a name that is not valid UTF-8 where it has to look at the folder's own list.
+
 ### tpath: physical paths; kfm's checks on them (2026-12-28)
 
 * **tpath**: `getPhysicalPath`, `getRuntimePath`, `isInside`, `physicalAncestors`, `driveRoots`, `isRoot`: which folder

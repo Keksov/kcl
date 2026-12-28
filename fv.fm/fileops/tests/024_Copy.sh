@@ -188,10 +188,10 @@ ok "… also as the new name" '[[ ${#EP[@]} == 1 && ${EM[0]} == "already exists 
 fx f:one/n=1 f:two/n=2
 IT=("$S/one/n" "$S/two/n"); cpy IT "$T"
 ok "two items of one name from two folders: the first copied, the second listed" '[[ ${#EP[@]} == 1 && ${EP[0]} == "$S/two/n" && ${EM[0]} == *"same name"* ]] && cont "$T/n" 1 && clean' "$WHY"
-eval "t_jf_$(declare -f fv.fm.jobFolds)"
-fv.fm.jobFolds() { return 1; }
+eval "t_jf_$(declare -f tdirectory.foldsCase)"
+tdirectory.foldsCase() { return 1; }
 rm -rf -- "$T"; mkdir "$T"; cpy IT "$T"
-unset -f fv.fm.jobFolds; eval "$(declare -f t_jf_fv.fm.jobFolds | sed '1s/t_jf_//')"
+unset -f tdirectory.foldsCase; eval "$(declare -f t_jf_tdirectory.foldsCase | sed '1s/t_jf_//')"
 ok "… whatever the target does with case" '[[ ${#EP[@]} == 1 && ${EP[0]} == "$S/two/n" ]] && cont "$T/n" 1 && clean' "$WHY"
 fx f:d/x=1 f:a=1
 IT=("$S/d" "$S/a"); unset KFM_JAIL; __TPATH_WALK_MAX=1; cpy IT "$T"; __TPATH_WALK_MAX=256; KFM_JAIL=$J
@@ -347,9 +347,24 @@ CPG0=''
 bsd() { CPG0=$__FV_FM_CPG; __FV_FM_CPG=''; PATH=$TMP/bsd:$PATH0; hash -r; }
 bsdoff() { __FV_FM_CPG=$CPG0; fboff; }
 # (every system: the source keeps the two apart, T is said to fold)
-eval "t_jf_$(declare -f fv.fm.jobFolds)"
-folds() { fv.fm.jobFolds() { return 0; }; }
-foldsoff() { unset -f fv.fm.jobFolds; eval "$(declare -f t_jf_fv.fm.jobFolds | sed '1s/t_jf_//')"; }
+eval "t_jf_$(declare -f tdirectory.foldsCase)"
+folds() { tdirectory.foldsCase() { return 0; }; }
+foldsoff() { unset -f tdirectory.foldsCase; eval "$(declare -f t_jf_tdirectory.foldsCase | sed '1s/t_jf_//')"; }
+# (does T fold? only rc 1 of foldsCase says no: 2 and 3, not known, are yes.
+# Seen by whether a folder item gets as far as the question whose cp it is)
+eval "t_gn_$(declare -f fv.fm._cpGnu)"
+fv.fm._cpGnu() { asked=1; return 0; }
+r=''
+for x in 0 1 2 3; do
+    eval "tdirectory.foldsCase() { RESULT=''; return $x; }"
+    __fvmc_it=("$S") __fvmc_ok=(0) __fvmc_rt=() asked=0 RESULT=kept
+    fv.fm._cpNames
+    r+="$asked$RESULT "
+done
+unset -f fv.fm._cpGnu; eval "$(declare -f t_gn_fv.fm._cpGnu | sed '1s/t_gn_//')"; foldsoff; unset __fvmc_it __fvmc_ok __fvmc_rt
+want='1kept 0kept 1kept 1kept '
+if [[ $OSTYPE == darwin* ]]; then want='1kept 1kept 1kept 1kept '; fi
+ok "the case question of a copy: folds, not (rc 1), a bad call, not known (rc 3): only rc 1 is 'does not fold'; RESULT kept" '[[ $r == "$want" ]]' "$r"
 fx d:d d:d/sub d:e d:e/x d:e/y; cs "$S/d/sub"
 printf 'the README' > "$S/d/sub/README"; printf rm > "$S/d/sub/Readme"; printf 1 > "$S/e/x/N"; printf 2 > "$S/e/y/n"; printf 3 > "$S/f"
 fmt_manifest "$S" SB
@@ -386,7 +401,7 @@ IT=("$S/one/a" "$S/one/b"); eval "t_pr_$(declare -f fv.fm._cpProbe)"
 fv.fm._cpProbe() { t_pr_fv.fm._cpProbe || return; rm -rf -- "$REPLY"; }
 cpy IT "$T"; r1=${#EP[@]} m1=${EM[0]-}; tis && r1+=.
 fv.fm._cpProbe() { t_pr_fv.fm._cpProbe || return; printf x > "$REPLY/b"; }
-fv.fm.jobFolds() { return 1; }; cpy IT "$T"; foldsoff
+tdirectory.foldsCase() { return 1; }; cpy IT "$T"; foldsoff
 ok "a name that cannot be made where T is asked: refused as not checked; one T has already there: refused as the same name, also where T is said to keep case" \
     '[[ $r1 == 2. && $m1 == *"could not be checked"* && ${#EP[@]} == 1 && ${EP[0]} == "$S/one/b" && ${EM[0]} == *"same name"* ]] && tis a && clean' "$r1 $m1 $WHY"
 fx f:dot/a.=1 f:blank/'b '=1 f:tilde/a~b=1 d:utf f:plain/a=1; printf 1 > "$S/utf/$u1"; fmt_manifest "$S" SB
@@ -443,7 +458,7 @@ if (( WIN )); then
         ok "a long name and the short one ($x) T gives it, two items: the second listed, never over the first" '[[ ${#EP[@]} == 1 && ${EP[0]} == "$S/two/$x" && ${EM[0]} == *"same name"* ]] && cont "$T/longfilename.txt" LONG && clean' "$WHY"
         rm -f -- "$T"/*; cs "$T"
         cpy IT "$T"; m="${EP[*]-} ${EM[*]-}"; rm -f -- "$T"/*
-        fv.fm.jobFolds() { return 1; }; cpy IT "$T"; foldsoff
+        tdirectory.foldsCase() { return 1; }; cpy IT "$T"; foldsoff
         ok "… also into a T that keeps case (NTFS gives it short names all the same)" '[[ $m == "$S/two/$x "*"same name"* && ${#EP[@]} == 1 && ${EP[0]} == "$S/two/$x" ]] && cont "$T/longfilename.txt" LONG && clean' "$m $WHY"
         rm -rf -- "$T"; mkdir "$T"
         IT=("$S/d"); bsd; cpy IT "$T"; bsdoff

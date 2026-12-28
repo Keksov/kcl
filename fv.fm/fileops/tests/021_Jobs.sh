@@ -13,7 +13,7 @@
 #     outside the jail, removed by jobEnd (a read-only folder inside, where
 #     chmod takes), the watchdog (a slow one) ended by then; the guard: a link named
 #     .kfm-job-…, a folder outside T, a name that is not .kfm-job-* — each
-#     refused and left as it is; another job's folder in T; jobFolds;
+#     refused and left as it is; another job's folder in T;
 #   * the pre-scan (scan batches of find): counts with a space, a leading
 #     `-`, a newline in names, an item not there, bytes and the device mark
 #     where -printf works, '' without it (both paths forced); split over
@@ -364,12 +364,6 @@ sleep 0.3
 ok "the watchdog ignores TERM, INT, HUP, PIPE (a signal to kfm's group must not end it first)" 't_alive "$WP"'
 fv.fm.jobStage "$T"; rc=$?
 ok "a second jobStage in the same job: rc 1, busy, nothing made" '[[ $rc == 1 && $REPLY == busy ]] && t_stages && [[ $REPLY == "${S##*/} " ]]' "$rc $REPLY"
-kt_test_start "jobFolds: the answer of an own probe of this file system (case-swapped name, -ef)"
-: > "$T/CaseProbe"
-w=1; if [[ -e $T/cASEpROBE && $T/cASEpROBE -ef $T/CaseProbe ]]; then w=0; fi
-rm -f -- "$T/CaseProbe"
-fv.fm.jobFolds; rc=$?
-if [[ $rc == "$w" ]]; then kt_test_pass "rc $rc"; else kt_test_fail "rc $rc, the probe $w"; fi
 : > "$S/f"
 fv.fm.jobEnd; rc=$?
 kt_test_start "jobEnd: the staging folder removed, the watchdog (one 0.5 s slow to end) ended by the time it returns (no wait for it after), the job idle"
@@ -387,8 +381,6 @@ else
     fv.fm.jobEnd; rc=$?
     if [[ $rc == 0 && ! -e $S ]]; then kt_test_pass ok; else kt_test_fail "rc $rc [$REPLY] exists $([[ -e $S ]] && echo yes)"; chmod -R u+w "$S" 2>/dev/null; rm -rf -- "$S"; fi
 fi
-fv.fm.jobFolds; rc=$?
-ok "jobFolds without a staging folder: rc 2" '[[ $rc == 2 ]]' "$rc"
 fv.fm.jobNew Copy
 fv.fm.jobStage "$T/nonexistent"; rc=$?; a=$REPLY
 fv.fm.jobStage "$O"; rc2=$?; b=$REPLY

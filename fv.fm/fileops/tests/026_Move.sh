@@ -236,14 +236,16 @@ for x in "$S/a b" "$S" "$S/d" "$T"; do if fv.fm._mvMnt "$x"; then r+=1; else r+=
 ok "the mount table: a mount point below a folder, its blanks escaped; none beside it" '[[ $r == 1100 ]]' "$r"
 
 kt_test_section "026: the same name, spelled another way"
+# rc 0: the folder lists no entry of that spelling, for sure (rc 1)
+absent() { local r=0; tdirectory.hasEntry "$1" || r=$?; (( r == 1 )); }
 fx f:readme=R f:d/x=X f:two=T2; ln -- "$S/two" "$S/hl2" 2>/dev/null; fmt_manifest "$S" SB
 if [[ -e $S/README ]]; then
     for x in 'readme README' 'd D' 'two TWO'; do IT=("$S/${x% *}"); snap; cpy IT "$S" "${x#* }"; r1="${#EP[@]}${RTS[*]}"; done
-    ok "only the case, a file, a folder, a file with two names: renamed, the entry's own name" '[[ $r1 == 0r ]] && fv.fm._cfEnt "$S/README" && ! fv.fm._cfEnt "$S/readme" && fv.fm._cfEnt "$S/D" && cont "$S/D/x" X && fv.fm._cfEnt "$S/TWO" && [[ ! -e $S/hl2 || $S/hl2 -ef $S/TWO ]] && safe' "$WHY $r1"
+    ok "only the case, a file, a folder, a file with two names: renamed, the entry's own name" '[[ $r1 == 0r ]] && tdirectory.hasEntry "$S/README" && absent "$S/readme" && tdirectory.hasEntry "$S/D" && cont "$S/D/x" X && tdirectory.hasEntry "$S/TWO" && [[ ! -e $S/hl2 || $S/hl2 -ef $S/TWO ]] && safe' "$WHY $r1"
     IT=("$S/README"); eval "t_ad_$(declare -f fv.fm._mvAdd)"; ADN=0
     fv.fm._mvAdd() { ADN=$(( ADN + 1 )); if (( ADN == 2 )); then printf b > "$FB/mvonce"; PATH=$FB:$PATH0; hash -r; fi; t_ad_fv.fm._mvAdd "$@"; }
     fbon x; rm -f -- "$FB/mvonce"; snap; cpy IT "$S" ReadMe; fboff; rm -f -- "$FB/mvonce"
-    ok "… the second of its two renames refused: the old name back, listed" '[[ $ADN == 2 && ${#EP[@]} == 1 ]] && em "$S/README" "could not be renamed" && fv.fm._cfEnt "$S/README" && ! fv.fm._cfEnt "$S/ReadMe" && safe' "$WHY $ADN"
+    ok "… the second of its two renames refused: the old name back, listed" '[[ $ADN == 2 && ${#EP[@]} == 1 ]] && em "$S/README" "could not be renamed" && tdirectory.hasEntry "$S/README" && absent "$S/ReadMe" && safe' "$WHY $ADN"
     # (the old name taken by a folder at that moment, an mv that goes into it)
     ADN=0 M1=$__FV_FM_MVT; __FV_FM_MVT=none; fbon x
     fv.fm._mvAdd() { ADN=$(( ADN + 1 )); if (( ADN == 2 )); then : > "$FB/mvonce"; printf 'mkdir %q' "$S/README" > "$FB/mvpre"; fi; t_ad_fv.fm._mvAdd "$@"; }
@@ -266,18 +268,49 @@ if [[ -e $S/README ]]; then
     ADN=0; snap; fv.fm._mvAdd() { ADN=$(( ADN + 1 )); t_ad_fv.fm._mvAdd "$@"; if (( ADN == 2 )); then TICK='fv.fm._jcancel'; fi; }
     cpy IT "$S" ReadMe; TICK=''
     unset -f fv.fm._mvAdd; eval "$(declare -f t_ad_fv.fm._mvAdd | sed '1s/t_ad_//')"
-    ok "… cancelled there: one of the two names, the file whole" '{ fv.fm._cfEnt "$S/README" || fv.fm._cfEnt "$S/ReadMe"; } && cont "$S/README" R && safe' "$WHY"
-    if (( LNK )); then lnk d "$S/lnk"; IT=("$S/lnk"); snap; cpy IT "$S" LNK; ok "… a link: itself, not what it names" '[[ ${#EP[@]} == 0 && -L $S/LNK ]] && fv.fm._cfEnt "$S/LNK" && fv.fm._cfEnt "$S/D" && safe' "$WHY"; fi
+    ok "… cancelled there: one of the two names, the file whole" '{ tdirectory.hasEntry "$S/README" || tdirectory.hasEntry "$S/ReadMe"; } && cont "$S/README" R && safe' "$WHY"
+    if (( LNK )); then lnk d "$S/lnk"; IT=("$S/lnk"); snap; cpy IT "$S" LNK; ok "… a link: itself, not what it names" '[[ ${#EP[@]} == 0 && -L $S/LNK ]] && tdirectory.hasEntry "$S/LNK" && tdirectory.hasEntry "$S/D" && safe' "$WHY"; fi
 else
     IT=("$S/readme"); snap; cpy IT "$S" README
     ok "a folder that tells case apart: a plain rename" '[[ ${#EP[@]} == 0 && ${RTS[*]} == s ]] && cont "$S/README" R && no "$S/readme" && safe' "$WHY"
 fi
 if (( WIN )); then
     fx f:prog.exe=EXE; IT=("$S/prog.exe"); snap; cpy IT "$S" prog
-    ok "prog.exe to prog" '[[ ${#EP[@]} == 0 ]] && fv.fm._cfEnt "$S/prog" && ! fv.fm._cfEnt "$S/prog.exe" && safe' "$WHY"
+    ok "prog.exe to prog" '[[ ${#EP[@]} == 0 ]] && tdirectory.hasEntry "$S/prog" && absent "$S/prog.exe" && safe' "$WHY"
     fx f:prog=P; fxt f:q=Q; IT=("$S/prog"); BFIN='rm -f -- "$S/prog"; printf EXE > "$S/prog.exe"'; mov
     ok "mv prog with only prog.exe there by then: that one is not taken" '[[ ${#EP[@]} == 1 ]] && cont "$S/prog.exe" EXE && no "$T/prog.exe" && no "$T/prog"' "$WHY"
 fi
+
+kt_test_section "026: not known whether it is the same name (rc 2, 3): refused, nothing lost"
+eval "t_se_$(declare -f tdirectory.sameEntry)"
+for r1 in 2 3; do
+    fx f:one=1; eval "tdirectory.sameEntry() { RESULT=''; return $r1; }"
+    IT=("$S/one"); snap; cpy IT "$S" other
+    ok "a new name in the same folder, sameEntry rc $r1: refused, nothing renamed" '[[ ${#EP[@]} == 1 && ${EM[0]} == *"onto itself"* ]] && cont "$S/one" 1 && no "$S/other" && wass && safe' "$WHY"
+done
+fx d:d d:e; r=''
+for x in 0 1 2 3; do
+    eval "tdirectory.sameEntry() { RESULT=''; return $x; }"
+    __FV_FM_D[0]=$S RESULT=kept rc=0
+    fv.fm._rnTo 0 e "$S/d" || rc=$?
+    if (( ! rc )); then REPLY=; fi   # (on 0 REPLY is the path: no reason)
+    r+="$rc:$REPLY:$RESULT;"
+done
+unset -f tdirectory.sameEntry; eval "$(declare -f t_se_tdirectory.sameEntry | sed '1s/t_se_//')"
+a='1:a folder of that name is there:kept;'
+ok "Shift+F6 onto a folder: only sameEntry's 0 lets it through; RESULT kept" '[[ $r == "0::kept;$a$a$a" ]]' "$r"
+eval "t_he_$(declare -f tdirectory.hasEntry)"
+eval "t_as_$(declare -f fv.fm._cfAs)"; fv.fm._cfAs() { return 0; }
+fx f:p=P; r=''
+for x in 0 1 2 3; do
+    eval "tdirectory.hasEntry() { RESULT=''; return $x; }"
+    RESULT=kept
+    rc=0; fv.fm._cfIs "$S/p" || rc=$?; r+=$rc
+    rc=0; fv.fm._cfIs "$S/p" 1 || rc=$?; r+="$rc:$RESULT;"
+done
+unset -f tdirectory.hasEntry fv.fm._cfAs
+eval "$(declare -f t_he_tdirectory.hasEntry | sed '1s/t_he_//')"; eval "$(declare -f t_as_fv.fm._cfAs | sed '1s/t_as_//')"
+ok "an entry in doubt: hasEntry's 0 and 1 as they are, 2 and 3 the rc the caller gives (default 0: there); RESULT kept" '[[ $r == "00:kept;11:kept;01:kept;01:kept;" ]]' "$r"
 
 if [[ -n ${FM_NOUI-} ]]; then fmt_assert_untouched "$TMP/canary"; exit; fi
 kt_test_section "026: F6, Shift+F6 in kfm (fm_run, the keys, their end)"

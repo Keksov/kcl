@@ -311,6 +311,50 @@ tdirectory.entriesEnd P
   ACLs Windows lets `stat` through, and they get their details, as
   `getEntriesInfo` gives them).
 
+## Names and their case (a kcl extension)
+
+What to ask before a name is written into a folder. A wrong "does not fold"
+writes one file over another, so "not known" is an answer of its own.
+
+```
+foldsCase DIR [NAMES]   rc 0 two spellings that differ by case are one name in DIR
+                        rc 1 they are two
+                        rc 3 not known: RESULT notdir (DIR is no folder) or
+                             noname (no name there to try it with)
+hasEntry PATH           rc 0 PATH's folder lists an entry of exactly this spelling
+                        (a broken link too), rc 1 it does not
+sameEntry P Q           rc 0 Q is there but is no entry of its own: it is the entry
+                        P under another spelling (case, a Unicode form, a short
+                        name, `prog` for `prog.exe`); rc 1 it is not
+```
+
+```bash
+if tdirectory.foldsCase "$dir"; then folds=1
+elif (( $? == 1 )); then folds=0
+else folds=1; fi                            # not known: the careful side
+```
+
+* Nothing is printed, in `$( )` neither, and there is no `true` / `false`:
+  `RESULT` is `''` but for the reason of an rc 3. A bad call (an empty
+  argument, their number, `NAMES` that is no array) is rc 2.
+* `foldsCase` writes nothing: it takes a name of DIR, changes its case and asks
+  whether that other name is there **and is the same file** (`-e` and `-ef`).
+  `NAMES` is the name of an array with names of entries of DIR that the caller
+  has already (without it DIR is listed, hidden entries too, without a fork).
+  A name that is gone, a broken link, or one whose other spelling is another
+  file that the names do not have is passed over, 16 at most. A name with an
+  ASCII letter changes in ASCII only (a Turkish locale makes another letter of
+  `i`), a name without one by the locale.
+* `hasEntry` and `sameEntry` take a PATH that names an entry: `/`, `.`, `..` and
+  a slash at the end are rc 2; on the Windows runtimes `\` is a slash. The
+  folder must be readable: one that cannot be listed lists no entry.
+* The caller's glob options, `set -f`, `GLOBIGNORE` and `IFS` change no answer
+  and are as before. Under a readonly `GLOBIGNORE` that hides the name,
+  `hasEntry` and `sameEntry` answer rc 3, `RESULT` `globignore`.
+* Inode numbers that are made up (Cygwin on FAT, exFAT and some SMB shares) make
+  `-ef` false for two spellings of one file: `foldsCase` then answers rc 3, and
+  two hard links are not told from one entry where the numbers collide.
+
 ## API
 
 | Member | Result | Notes |
@@ -329,6 +373,7 @@ tdirectory.entriesEnd P
 | `entriesBegin d PREFIX [pattern]` / `entriesStat PREFIX from count` / `entriesEnd PREFIX` | the count / the entries with details / the count | a kcl extension: `getEntriesInfo` in slices; see **Listings** |
 | `entriesFull PREFIX` | the names told | a kcl extension: whole names that the Windows runtimes cut; see **Listings** |
 | `entriesKinds PREFIX` / `entriesSizes PREFIX` | the count / the files told | a kcl extension: all kinds, all files' sizes and times at once from the directory itself; see **Listings** |
+| `foldsCase d [NAMES]` / `hasEntry p` / `sameEntry p q` | rc | a kcl extension, see **Names and their case** |
 | `getStatistics PREFIX p...` | the bytes | a kcl extension: whole trees counted; see **Listings** |
 | `statisticsBegin PREFIX` / `statisticsCommand OUTARRAY p...` / `statisticsRead PREFIX line` | — / the words / — | a kcl extension: the parts of `getStatistics`, for a caller that runs the command itself |
 | `getAttributes p [followLink]` | FPC token list | delegates to `tpath.getAttributes` |
@@ -383,5 +428,8 @@ and unreadable ones, several commands, Windows' `find.exe` first on `PATH`,
 a `find` too slow for the sizes (`TDIRECTORY_STATS_WAIT`), names of more than 255
 bytes (`tests/longname_helper.sh` makes them, through `cmd` on Windows) and
 paths of more than 1024.
+`043_NameCase.sh` holds `foldsCase`, `hasEntry` and `sameEntry`: both kinds of
+folder (the one the system has not through a seam), names that a glob reads in
+its own way, the caller's shell options, a readonly `LC_ALL` and `GLOBIGNORE`.
 `tests/symlink_helper.sh` is the shared probe that asks for a NATIVE
 symlink and verifies it with `[[ -L ]]`.

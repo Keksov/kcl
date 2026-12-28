@@ -2773,26 +2773,15 @@ fv.fm._pEvent() {
 # go through the list's FocusItem: rule 4 (the old and the new row, the
 # page only when the match is off it), then the status row
 
-# fv.fm._fold N — FOLD[N] decided once per read: the first listed name that
-# has letters (its upper case form, or its lower case one) is
-# probed in the folder: that form is listed too -> two names differ only by
-# case, the folder does not fold; else `[[ -e FOLDER/FORM ]]` says (a stat, no
-# fork). An incomplete read, a folder without such a name: 0
+# fv.fm._fold N — FOLD[N] decided once per read: tdirectory.foldsCase with the
+# panel's names (the first one with a letter that has another case decides).
+# Only its rc 0 is 1; not known, and an incomplete read: 0
 fv.fm._fold() {
     if [[ -n ${__FV_FM_FOLD[$1]-} ]]; then return 0; fi
-    local -n __fvm_nm=__FMFV_${1}_name
-    local __fvm_i __fvm_j __fvm_x __fvm_c __fvm_d=${__FV_FM_D[$1]-} REPLY
+    local RESULT
     __FV_FM_FOLD[$1]=0
     if ! [ "${__FV_FM_INC[$1]-}" = 0 ]; then return 0; fi
-    for __fvm_i in "${!__fvm_nm[@]}"; do
-        __fvm_x=${__fvm_nm[__fvm_i]} __fvm_c=${__fvm_nm[__fvm_i]^^}
-        if [ "$__fvm_c" = "$__fvm_x" ]; then __fvm_c=${__fvm_x,,}; fi
-        if [ "$__fvm_c" = "$__fvm_x" ]; then continue; fi
-        for __fvm_j in "${__fvm_nm[@]}"; do if [ "$__fvm_j" = "$__fvm_c" ]; then return 0; fi; done
-        fv.fm._join "$__fvm_d" "$__fvm_c"
-        if [[ -e $REPLY ]]; then __FV_FM_FOLD[$1]=1; fi
-        return 0
-    done
+    if tdirectory.foldsCase "${__FV_FM_D[$1]-}" "__FMFV_${1}_name"; then __FV_FM_FOLD[$1]=1; fi
 }
 
 # fv.fm._qsFind N PREFIX FROM WRAP — RESULT = the first display row of panel
@@ -3741,9 +3730,6 @@ fv.fm._delete() {
 #                there), the watchdog started. rc 0, REPLY = its path (JR[stage]);
 #                rc 1, REPLY: busy (one made, or no open job), notdir, mkdir,
 #                or fv.fm._jailD's word (S8 for T, once per job: FM-N2)
-#   fv.fm.jobFolds            rc 0: T folds case (the staging name with its
-#                case swapped is the staging folder, -e and -ef: §6.3 step 2,
-#                §6.4's fold probe); 1 no; 2 no staging folder
 #   fv.fm.jobScan ITEMS       the pre-scan (§6.3 step 1): scan batches of
 #                `find -P` over the paths in the array ITEMS (by name), run at
 #                once like any batch (the box shows `Scanning…`; cancel works)
@@ -4069,14 +4055,6 @@ fv.fm.jobStage() {
     done
     REPLY=mkdir
     return 1
-}
-
-# fv.fm.jobFolds — see above
-fv.fm.jobFolds() {
-    local __fvm_p=${__FV_FM_JR[stage]-} __fvm_d
-    if [[ -z $__fvm_p ]]; then return 2; fi
-    __fvm_d=${__fvm_p%/*}/ __fvm_p=${__fvm_p##*/}
-    [[ -e $__fvm_d${__fvm_p~~} && $__fvm_d${__fvm_p~~} -ef $__fvm_d$__fvm_p ]]
 }
 
 # fv.fm._jsafe P — rc 0 when P may be removed (S5): it is JR[stage] (set
@@ -7030,7 +7008,7 @@ fv.fm._colors() {
 #    that would be one name in T: the second is refused; T's own file system
 #    is asked about every one (fv.fm._cpFold: one that keeps case still takes
 #    a short name for the long one's). A folder item that holds two such names
-#    is refused whole where T folds names (fv.fm.jobFolds, macOS too), before
+#    is refused whole where T folds names (fv.fm._cpNames, macOS too), before
 #    a cp that is not GNU's (fv.fm._cpNames).
 # 3. jobStage T (S), jobScan (display), batches `cp -R -P -p -v -- ITEMS… S/`
 #    (`… ITEM S/NAME`). On the Windows runtimes -v is dropped above CVM (50)
@@ -7217,9 +7195,9 @@ fv.fm._cpRetry() {
 # T's physical ancestors; once per folder: the jail's walk, -ef T. No fork
 # but fv.fm._cpFold's first. A move's too: S7 and the source folder
 # (fv.fm._mvChk), and a new name that is another spelling of the old one
-# (fv.fm._mvCase: _rt r)
+# (tdirectory.sameEntry: _rt r)
 fv.fm._cpChk() {
-    local __fvm_k __fvm_p __fvm_n __fvm_f __fvm_w __fvm_e __fvm_j='' __fvm_cr=0 __fvm_wr=0 __fvm_r __fvm_d
+    local __fvm_k __fvm_p __fvm_n __fvm_f __fvm_w __fvm_e __fvm_j='' __fvm_cr=0 __fvm_wr=0 __fvm_r __fvm_d __fvm_sm
     local __fvm_l=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz __fvm_ds=0 RESULT
     local -a __fvm_o=() __fvm_an=() __fvm_dr=()
     local -A __fvm_fs=() __fvm_jd=() __fvm_sn=()
@@ -7253,8 +7231,14 @@ fv.fm._cpChk() {
                 __fvm_f=${__fvm_fs[k$__fvm_f]}
                 fv.fm._join "$__fvmc_t" "$__fvm_n"
                 __fvm_d=$REPLY __fvmc_rt[__fvm_k]=''
-                if (( __fvm_f && __fvmc_mv )) && ! [ "$__fvm_n" = "$__fvm_e" ] && fv.fm._mvCase "$__fvm_p" "$__fvm_d"; then __fvmc_rt[__fvm_k]=r
-                elif (( __fvm_f )) && { [ "$__fvm_n" = "$__fvm_e" ] || [[ $__fvm_d -ef $__fvm_p ]]; }; then __fvm_w=same
+                # (only 0 is another spelling of the item itself; 2 and 3, not known: refused)
+                __fvm_sm=1
+                if (( __fvm_f && __fvmc_mv )) && ! [ "$__fvm_n" = "$__fvm_e" ]; then
+                    __fvm_sm=0
+                    tdirectory.sameEntry "$__fvm_p" "$__fvm_d" || __fvm_sm=$?
+                fi
+                if (( __fvm_sm == 0 )); then __fvmc_rt[__fvm_k]=r
+                elif (( __fvm_sm > 1 )) || { (( __fvm_f )) && { [ "$__fvm_n" = "$__fvm_e" ] || [[ $__fvm_d -ef $__fvm_p ]]; }; }; then __fvm_w=same
                 elif [[ -n $__fvmc_s && $__fvm_d -ef $__fvmc_s ]]; then __fvm_w=own
                 else
                     # (stage 19: there already — a folder to merge, or a question where one can be asked)
@@ -7348,7 +7332,13 @@ fv.fm._cpNames() {
     local __fvmw_p=0 __fvmw_d='' __fvm_w='not copied: the names in it could not all be checked'
     local -a __fvm_o=() __fvmw_it=() __fvmw_sk=() __fvmw_e=() __fvmw_y=() __fvmw_q=() __fvmw_l=()
     local -A __fvmw_se=() __fvmw_mb=() __fvmw_mt=() __fvmw_su=()
-    fv.fm.jobFolds || __fvmw_cf=0
+    # (does T fold case? The staging folder's name is the one tried. Only rc 1
+    # says no: not known, 2 and 3, is taken for yes)
+    local RESULT __fvm_r=0 __fvm_s=${__FV_FM_JR[stage]-}
+    local -a __fvm_sg=()
+    __fvm_sg=("${__fvm_s##*/}")
+    tdirectory.foldsCase "${__fvm_s%/*}/" __fvm_sg || __fvm_r=$?
+    if (( __fvm_r == 1 )); then __fvmw_cf=0; fi
     if (( ! __fvmw_cf )) && ! [[ $OSTYPE == darwin* ]]; then return 0; fi
     for __fvm_k in ${__fvmc_ok[@]+"${__fvmc_ok[@]}"}; do
         if [[ ${__fvmc_rt[__fvm_k]-} != [rs] && -d ${__fvmc_it[__fvm_k]} && ! -L ${__fvmc_it[__fvm_k]} ]]; then __fvmw_it+=("$__fvm_k"); __fvmw_y[__fvm_k]=$__fvm_w; fi
@@ -8061,7 +8051,12 @@ fv.fm._cpKey() {
     if [ "$1" = copy ]; then fv.fm.copyItems fmcp_it "$__fvmc_to" "$__fvmc_as" || :; return 0; fi
     fv.fm.moveItems fmcp_it "$__fvmc_to" "$__fvmc_as" || :
     # (renamed: the focus on the new name)
-    if [[ -n $__fvmc_as && $__fvmc_to -ef ${__FV_FM_D[__fvm_an]} ]] && ! fv.fm._cfEnt "${fmcp_it[0]}"; then fv.fm._lgCut "$__fvmc_as"; fv.fm._focus "$__fvm_an" "$REPLY" || :; fi
+    if [[ -n $__fvmc_as && $__fvmc_to -ef ${__FV_FM_D[__fvm_an]} ]]; then
+        # (rc 1, the old name is not listed any more: only then)
+        local RESULT __fvm_r=0
+        tdirectory.hasEntry "${fmcp_it[0]}" || __fvm_r=$?
+        if (( __fvm_r == 1 )); then fv.fm._lgCut "$__fvmc_as"; fv.fm._focus "$__fvm_an" "$REPLY" || :; fi
+    fi
 }
 
 # fv.fm._rnTo N TEXT PATH — Shift+F6's line read: the new name of PATH, an
@@ -8074,7 +8069,9 @@ fv.fm._rnTo() {
     if [ "$2" = . ] || [ "$2" = .. ]; then REPLY='it is a folder itself'; return 1; fi
     __fvmc_to=${__FV_FM_D[$1]} __fvmc_as=$2
     fv.fm._join "$__fvmc_to" "$2"
-    if [[ -d $REPLY && ! -L $REPLY ]] && ! fv.fm._mvCase "$3" "$REPLY"; then REPLY='a folder of that name is there'; return 1; fi
+    local RESULT
+    # (only sameEntry's 0, the folder is PATH under this spelling, lets it through)
+    if [[ -d $REPLY && ! -L $REPLY ]] && ! tdirectory.sameEntry "$3" "$REPLY"; then REPLY='a folder of that name is there'; return 1; fi
 }
 
 # fv.fm._cpTo N TEXT COUNT — the target line read, for COUNT items of panel
@@ -8698,34 +8695,17 @@ fv.fm._cfAs() {
     [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]] && [[ -e $1.exe || -L $1.exe ]] && [[ $1 -ef $1.exe || ( -L $1 && ! -e $1 ) ]]
 }
 
-# fv.fm._cfIs PATH — rc 0: an entry of that very name is there. In doubt
-# (fv.fm._cfAs) the folder's real names tell
+# fv.fm._cfIs PATH [DOUBT] — rc 0: an entry of that very name is there, 1: not.
+# In doubt (fv.fm._cfAs) the folder's real names tell (tdirectory.hasEntry);
+# where that cannot tell either (rc 2, 3), the rc is DOUBT (0): each caller
+# passes the one that keeps the user's file
 fv.fm._cfIs() {
     if ! [[ -e $1 || -L $1 ]]; then return 1; fi
     if ! fv.fm._cfAs "$1"; then return 0; fi
-    fv.fm._cfEnt "$1"
-}
-
-# fv.fm._cfEnt PATH — rc 0: PATH's folder lists an entry of that very name
-# (`readme` is not README, though a file system may take one for the other)
-fv.fm._cfEnt() {
-    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
-    local -
-    local __fvm_s='' __fvm_n=$(( ${#1} - 1 ))
-    local -a __fvm_x=()
-    set +f
-    if shopt -q dotglob; then __fvm_s+=d; fi
-    if shopt -q nullglob; then __fvm_s+=n; fi
-    if shopt -q failglob; then __fvm_s+=f; fi
-    if shopt -q nocaseglob; then __fvm_s+=c; fi
-    shopt -s dotglob nullglob
-    shopt -u failglob nocaseglob
-    __fvm_x=("${1:0:__fvm_n}"["${1:__fvm_n}"])
-    if [[ $__fvm_s == *c* ]]; then shopt -s nocaseglob; fi
-    if ! [[ $__fvm_s == *d* ]]; then shopt -u dotglob; fi
-    if ! [[ $__fvm_s == *n* ]]; then shopt -u nullglob; fi
-    if [[ $__fvm_s == *f* ]]; then shopt -s failglob; fi
-    (( ${#__fvm_x[@]} ))
+    local RESULT __fvm_r=0
+    tdirectory.hasEntry "$1" || __fvm_r=$?
+    if (( __fvm_r > 1 )); then __fvm_r=${2:-0}; fi
+    return "$__fvm_r"
 }
 
 # fv.fm._ui — rc 0: an application is live (a question can be asked)
@@ -8756,7 +8736,7 @@ fv.fm._cfWalk() {
         elif [[ -n ${__fvmc_bad[__fvm_k]-} || ${__fvmc_rt[__fvm_k]-} == r ]]; then continue
         else
             fv.fm._cfSrc "$__fvm_k" "$__fvm_n" ''
-            if ! fv.fm._cfIs "$REPLY"; then __fvmc_bad[__fvm_k]='not copied'
+            if ! fv.fm._cfIs "$REPLY" 1; then __fvmc_bad[__fvm_k]='not copied'
             elif [ "${__fvmc_an[k$__fvm_n]-}" = m ] && [[ -d $REPLY && ! -L $REPLY && -d $__fvmc_d$__fvm_n && ! -L $__fvmc_d$__fvm_n ]]; then
                 fmcf_i+=("$REPLY") __fvm_ky+=("$__fvm_k")
             else __fvmw_ei+=("$__fvm_k") __fvmw_ep+=(''); fi
@@ -8799,7 +8779,7 @@ fv.fm._cfGone() {
         if [[ -n ${__fvmc_ms[k${__fvm_p%/*}]-} ]]; then __fvmc_ms[k$__fvm_p]=1; continue; fi
         # (a file system that spells a name its own way)
         fv.fm._cfSrc "$__fvm_k" "$__fvm_p" "$__fvm_r"
-        if fv.fm._cfIs "$REPLY"; then continue; fi
+        if fv.fm._cfIs "$REPLY" 1; then continue; fi
         fv.fm._delWhy lost
         if [[ $__fvm_a == '!'* ]]; then REPLY=${__fvm_a:1}
         elif ! fv.fm._cfIs "${__fvmc_it[__fvm_k]}/$__fvm_r"; then
@@ -9432,7 +9412,7 @@ fv.fm._cfV() {
         if [[ $__fvm_p == */* ]]; then __fvm_d=${__fvm_p%/*}; fi
         fv.fm._cfSrc "${__fvmc_yk[__fvm_i]}" "$__fvm_p" "${__fvmc_yr[__fvm_i]}"
         if fv.fm._cfIs "$REPLY"; then __fvm_s=1; fi
-        if fv.fm._cfIs "$__fvmc_d$__fvm_p"; then __fvm_h=1; fi
+        if fv.fm._cfIs "$__fvmc_d$__fvm_p" 1; then __fvm_h=1; fi
         if ! fv.fm._cfReal "$__fvm_d"; then fv.fm._cfEnd "$__fvm_i" gonedir
         elif (( __fvm_s && __fvm_h )) && fv.fm._mvBoth "$__fvm_i" "$__fvm_p"; then
             # (a file's source is deleted only after its last byte was copied)
@@ -9630,14 +9610,6 @@ fv.fm._mvChk() {
     REPLY=''
     if ! fv.fm._held "$__fvm_d" "${__fvmc_sh[k$__fvm_d]}"; then REPLY=moved
     elif ! [[ -w $__fvm_d && -x $__fvm_d ]]; then REPLY=rosrc; fi
-}
-
-# fv.fm._mvCase P Q — rc 0: Q, in P's folder, is there but no entry of its own:
-# it is P under another spelling (case, a Unicode form, a short name, `prog`
-# for prog.exe). Two entries of one file (hard links) are not that
-fv.fm._mvCase() {
-    if ! [[ -e $2 || -L $2 ]] || fv.fm._cfEnt "$2" || ! fv.fm._cfEnt "$1"; then return 1; fi
-    [[ $2 -ef $1 ]] || { [[ -L $1 && -L $2 ]] && [ "${1,,}" = "${2,,}" ]; }
 }
 
 # fv.fm._mvFl — by the very calls, once a session: MVN, whether mv takes
@@ -9846,7 +9818,7 @@ fv.fm._jmsrd() {
         for __fvm_x in "${!__fvm_ls[@]}"; do
             __fvm_h=${__fvm_op[__fvm_x]#./}
             __fvm_n=${__fvmc_sd[k$__fvm_c$__fvm_h]-} __fvm_h=${__fvmw_tp[k$__fvm_c$__fvm_h]-${__FV_FM_JCR[__fvm_b]:+${__FV_FM_JCR[__fvm_b]}/$__fvm_h}}
-            if [[ -n $__fvm_n && -n $__fvm_h ]] && fv.fm._cfIs "$__fvm_h" && { [ "$__fvm_n" = "${__fvm_ls[__fvm_x]}" ] || [ "$__fvm_n" = "${__fvm_ls[__fvm_x]%%'|'*}|" ]; } && fv.fm._cfIs "${__fvm_op[__fvm_x]}"; then continue; fi
+            if [[ -n $__fvm_n && -n $__fvm_h ]] && fv.fm._cfIs "$__fvm_h" 1 && { [ "$__fvm_n" = "${__fvm_ls[__fvm_x]}" ] || [ "$__fvm_n" = "${__fvm_ls[__fvm_x]%%'|'*}|" ]; } && fv.fm._cfIs "${__fvm_op[__fvm_x]}" 1; then continue; fi
             unset "__fvm_op[$__fvm_x]"
         done
     fi
@@ -9905,10 +9877,18 @@ fv.fm._mvRen() {
     if [[ -e $__fvmc_d$__fvm_t || -L $__fvmc_d$__fvm_t ]]; then __fvm_x="its name is $__fvm_t now"
     elif [[ -e $__fvmc_d$__fvm_o/$__fvm_t || -L $__fvmc_d$__fvm_o/$__fvm_t ]]; then __fvm_x="a folder of the old name came meanwhile, it is $__fvm_t in that now"
     elif ! fv.fm._cpHere; then __fvm_x="its folder moved meanwhile; look there for it, by its old name, the new one or $__fvm_t"
-    elif [[ -e $__fvmc_d$__fvm_n || -L $__fvmc_d$__fvm_n ]] && ! fv.fm._cfEnt "$__fvmc_d$__fvm_o"; then
-        if fv.fm._mvNew "$1" "$__fvm_t"; then __fvmc_pl[$1]=1 __fvmc_bad[$1]=''; fi
-        return "$__fvm_r"
-    elif ! fv.fm._cfEnt "$__fvmc_d$__fvm_o"; then __fvm_x="it is not there any more; its name may be $__fvm_t"; fi
+    else
+        # (only rc 1 says that the old name is gone)
+        local RESULT __fvm_h=0
+        tdirectory.hasEntry "$__fvmc_d$__fvm_o" || __fvm_h=$?
+        if (( __fvm_h == 1 )); then
+            if [[ -e $__fvmc_d$__fvm_n || -L $__fvmc_d$__fvm_n ]]; then
+                if fv.fm._mvNew "$1" "$__fvm_t"; then __fvmc_pl[$1]=1 __fvmc_bad[$1]=''; fi
+                return "$__fvm_r"
+            fi
+            __fvm_x="it is not there any more; its name may be $__fvm_t"
+        fi
+    fi
     if [[ -n $__fvm_x ]]; then __fvmc_pl[$1]=2 __fvmc_bad[$1]="could not be renamed: $__fvm_x"; fi
     return "$__fvm_r"
 }

@@ -867,12 +867,10 @@ key typed meanwhile waits for the panel (the box, which would swallow it, then c
 ### Case folding and the quick search
 
 Whether a panel's folder folds case (the quick search and the masks use it) is decided once per
-read (`fv.fm._fold`, no fork): the first listed name that has letters (not `..`) is changed to its
-upper-case form (its lower-case form if it was upper already); if that form is itself listed, the
-folder tells two names apart that differ only by case and does not fold; else
-`[[ -e FOLDER/FORM ]]` answers. A folder without such a name, or an incomplete read (Esc while it
-was read), does not fold. A read forgets the answer; Ctrl+U moves it with the folder. The compare
-lower-cases both sides in the locale.
+read (`fv.fm._fold`, no fork) by [`tdirectory.foldsCase`](../tdirectory/README.md) with the panel's
+names: the first listed name with a letter that has another case decides. Not known (no such name),
+or an incomplete read (Esc while it was read): does not fold. A read forgets the answer; Ctrl+U
+moves it with the folder. The compare lower-cases both sides in the locale.
 
 A quick-search move repaints the old and the new focus row and the status row (rule 4), the page
 only when the match is off it; no search key forks. The search is on while `__FV_FM_QN` is set
@@ -1076,7 +1074,6 @@ returns (none exits).
 |---|---|---|
 | `fv.fm.jobNew [-s] TITLE` | a job; TITLE the dialog's title; `-s`: a failing tool's batch stops the job | 1 one is open |
 | `fv.fm.jobStage T` | the staging folder `T/.kfm-job-PID-K` (plain `mkdir`, on T's file system), the watchdog started; `REPLY` its path | 1: `REPLY` busy, notdir, mkdir or the jail's word |
-| `fv.fm.jobFolds` | does T fold case (the staging name case-swapped, `-e` and `-ef`) | 0 yes, 1 no, 2 no staging folder |
 | `fv.fm.jobScan ITEMS [TOP]` | the pre-scan of the absolute paths in the array ITEMS: scan batches of `find -P`, run at once in the box (`Scanning…`, the count; cancel works); per item `JE` entries, `JZ` bytes and `JX` where devices can be read — `find -printf`, else a `stat` per item batch (`find -P ITEM -exec stat -c|-f %d {} +`, `JSD`) — (`''` without, or not trusted: a failed TOP batch, a batch whose item records are not one each): 1 a mount point inside (an entry on another device), 2 the item itself on another device than TOP (an absolute folder, the items' own: one more batch, `find -P TOP -maxdepth 0` or `stat … -- TOP`, first); `JR[ents]` | 0 (`REPLY` find's status), 1 cancelled, 2 a path that is not absolute, 3 no open job or batches waiting |
 | `fv.fm.jobSplit ITEMS [N [B]]` | `JSP` = each batch's first index, then the count: at most N items (200) and B bytes (65536, C-locale bytes + 1 each); an item is never split | 0 |
 | `fv.fm.jobBatches [-s] PRE POST ITEMS` | a batch per split: the words of PRE, the items, the words of POST (arrays by name); weight the item count, `-s` the scan's entries | 2 (jobAdd's) |

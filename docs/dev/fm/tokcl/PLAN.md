@@ -124,7 +124,7 @@ Each: a commit, the targeted tests on the laptop, CI on `perf`. C: a core stage,
 | **N0** | FM-N23: **cause found and fixed 2026-12-28** (ledger): a read of `/proc/PID/environ` of a native program with more than 1.5 MB at its environment is a fatal error of the Cygwin runtime in the reader (129, "Hangup"). kfm's sweep and `tpipe._ptOrphans` read programs from outside the runtime's own folder in a child now | — |
 | **N1** | **done 2026-12-28** (kcl 1eaf30c, full CI 52289679420 green on 16 rows) ([N1_CARD.md](N1_CARD.md)): group 1 `tformat`; group 2 in tpath; `_sortz`, `tdirectory._statsFind` and kfm's start go over | — |
 | **N2** | **done 2026-12-28, full CI open** ([N2_CARD.md](N2_CARD.md); critic: ledger FM-N36): group 3 in tpath, with the mount table; test 019's part moves. The jail and S6 / S7 (into itself, never delete targets) stand on it: a wrong "no" is data loss | yes |
-| **N3** | group 4 in tdirectory | — |
+| **N3** | **done 2026-12-28, CI open** ([N3_CARD.md](N3_CARD.md)): group 4 in tdirectory | — |
 | **N4** | `kproc`, with the sweep for an entry of the environment (the one reader of `/proc/*/environ`, in a child on the Windows runtimes: `fv.fm._jsw` and `tpipe._ptOrphans` go over to it); fv.video goes over to it; bench of `fv`, `fvserve`, `kfm` before and after | — |
 | **N5a** | **inside** `fv.fm.sh`, runner and compare: what the engines do by writing into the runner's arrays becomes calls (`keep`, `moved`, `hold`, `sink`, `work`, `-o`, `-i`, `-l`, the options of scan and compare) | yes |
 | **N5b** | inside `fv.fm.sh`: the three hooks, `onWait`, `onRemove`; the jail and the box out of the core. After it nothing outside touches a private array: a test looks for it | yes |
