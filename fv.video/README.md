@@ -306,9 +306,9 @@ mode is set, in the process that owns the TUI:
   `/proc/PID/winpid` exists, `taskkill` on the Windows side and 0.5 s more —
   and then kills the watchdog outright (`SIGKILL` + `wait`: it only ever reads
   a pipe, so that always works; no spin, no `/proc` needed). An exited reader
-  is recognised by `/proc/PID/exename` (Cygwin family; `/proc/PID/stat` costs
-  25 ms there) or `/proc/PID/stat` (a zombie: inside a trap handler bash
-  reaps no child, so `kill -0` would still find it) or the end of file on its
+  is recognised by `/proc/PID/stat` (a zombie: inside a trap handler bash
+  reaps no child, so `kill -0` would still find it; the watchdog's polls read
+  `/proc/PID/exename` on the Cygwin family, where `stat` costs 25 ms) or the end of file on its
   pipe, and reaped with `wait`. A process that no longer runs is only reaped;
   one whose parent (from `/proc/PID/ppid`, else `/proc/PID/stat`) is not this
   shell is no longer ours: no signal. A signal that re-enters the restore

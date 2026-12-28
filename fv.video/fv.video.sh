@@ -198,23 +198,30 @@ fv.video._fdclose() {
     done
 }
 
-# fv.video._alive PID — rc 0 when PID runs: kill -0 and not a zombie (inside
-# a trap handler bash reaps no child, so kill -0 alone still finds one that
-# has exited): by /proc/PID/exename on the Cygwin family (0.04 ms; stat there
-# costs 25 ms, a query of the whole system), else by /proc/PID/stat where it
-# exists. Fork-free.
+# fv.video._alive PID — rc 0 when PID runs: kill -0 and, where
+# /proc/PID/stat exists, not a zombie (inside a trap handler bash reaps no
+# child, so kill -0 alone still finds one that has exited). Fork-free.
 fv.video._alive() {
     local __fvv_s=''
     if [[ -z $1 ]] || ! kill -0 "$1" 2>/dev/null; then return 1; fi
-    if [[ -r /proc/$1/exename ]]; then
-        # (no newline at its end: read's rc is 1)
-        IFS= read -r __fvv_s 2>/dev/null < "/proc/$1/exename" || :
-        if [[ $__fvv_s == '<defunct>' ]]; then return 1; fi
-    elif [[ -r /proc/$1/stat ]] && IFS= read -r __fvv_s 2>/dev/null < "/proc/$1/stat"; then
+    if [[ -r /proc/$1/stat ]] && IFS= read -r __fvv_s 2>/dev/null < "/proc/$1/stat"; then
         __fvv_s=${__fvv_s##*) }
         if [[ $__fvv_s == Z* ]]; then return 1; fi
     fi
     return 0
+}
+
+# fv.video._runs PID — _alive for the watchdog, which asks twice every poll:
+# on the Cygwin family by /proc/PID/exename (0.1 ms, `<defunct>` for a
+# zombie; stat there costs 25 ms, a query of the whole system, 10 to 13 % of
+# a core at every poll). Fork-free.
+fv.video._runs() {
+    local __fvv_s=''
+    if [[ ! -r /proc/${1:-0}/exename ]]; then fv.video._alive "$1"; return; fi
+    if ! kill -0 "$1" 2>/dev/null; then return 1; fi
+    # (no newline at its end: read's rc is 1)
+    IFS= read -r __fvv_s 2>/dev/null < "/proc/$1/exename" || :
+    [[ $__fvv_s != '<defunct>' ]]
 }
 
 # fv.video._ppid PID — __fvv_pp = PID's parent from /proc/PID/ppid (Cygwin
@@ -337,8 +344,8 @@ fv.video._watchdog() {
     while :; do
         __fvv_r=0 __fvv_c=''
         IFS= read -r -n1 -d '' -t "$3" -u 0 __fvv_c || __fvv_r=$?
-        if ! fv.video._alive "$2"; then exit 0; fi
-        if (( __fvv_r > 128 )) && [[ -z $__fvv_c ]] && fv.video._alive "$1"; then
+        if ! fv.video._runs "$2"; then exit 0; fi
+        if (( __fvv_r > 128 )) && [[ -z $__fvv_c ]] && fv.video._runs "$1"; then
             if (( __fvv_n )); then
                 __fvv_n=$(( __fvv_n + 1 ))
                 if (( __fvv_n > 4 )); then break; fi

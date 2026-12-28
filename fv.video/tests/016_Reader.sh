@@ -507,11 +507,14 @@ for (( i = 0; i < 100; i++ )); do
 done
 r=""
 if [[ -z $z ]]; then r="no pid"
-elif [[ ! -r /proc/$BASHPID/stat ]]; then r="dead alive"
-else fv.video._alive "$z" && r+="alive " || r+="dead "; fv.video._alive "$h" && r+="alive"; fi
+elif [[ ! -r /proc/$BASHPID/stat ]]; then r="dead alive dead alive none"
+else
+    for f in _alive _runs; do "fv.video.$f" "$z" && r+="alive " || r+="dead "; "fv.video.$f" "$h" && r+="alive "; done
+    fv.video._runs "" || r+=none
+fi
 kill -KILL "$h"; wait "$h" 2>/dev/null
 echo "$r"'
-check "_alive: an exited process nobody has reaped is not alive, a running one is" "dead alive" "$REPLY"
+check "_alive and _runs: an exited process nobody has reaped is not alive, a running one is; no pid: not" "dead alive dead alive none" "$REPLY"
 
 fi
 
