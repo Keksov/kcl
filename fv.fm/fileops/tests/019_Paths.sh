@@ -556,9 +556,13 @@ if (( WC )); then
         __TPATH_DRV=(/zz); cchk 1 "$TMP/k" "$dps/$x"
         __FMFV_1_name=("$x") __FV_FM_KK=('' ''); __TPATH_DRV=(/zz); chk fv.fm._keep 1 0
     else GOT+='keep|keep,|0:keep;'; fi
-    kt_test_log "another drive: ${x:-none}"
-    W='keep|dots,|itself,|0:keep;'; if [[ / -ef $dps/$rl/ ]]; then W+='0:;'; else W+='1:outside;'; fi
-    W+='keep|keep,|0:keep;'
+    # (the drive that holds the target, $TMP, is `itself`: the runtime's own or,
+    # as on CI's Git-bash, another one)
+    a=$(cygpath -m "$TMP/k") a=${a:0:1} a=${a,,}
+    kt_test_log "another drive: ${x:-none}, the target on $a"
+    W='keep|dots,|'; if [[ $a == "$rl" ]]; then W+='itself,|0:keep;'; else W+='keep,|0:keep;'; fi
+    if [[ / -ef $dps/$rl/ ]]; then W+='0:;'; else W+='1:outside;'; fi
+    if [[ -n $x && $a == "$x" ]]; then W+='keep|itself,|0:keep;'; else W+='keep|keep,|0:keep;'; fi
     export KFM_JAIL=$J
     want "$W"
     fv.fm._load 1 "$TMP/k" >/dev/null
