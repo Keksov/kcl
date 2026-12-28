@@ -8,6 +8,12 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### kfm on Windows: killed while a copy was starting (2026-12-28)
+
+* **The copy, move or delete no longer runs on by itself** when kfm is killed at the very moment its tool starts.
+  The helper that cleans up after kfm took the starting tool for one that had ended: on Git-bash, MSYS2 and Cygwin
+  `/proc/PID/stat` calls a process a zombie while it replaces itself by another program. `fv.video` now asks twice.
+
 ### New unit trecentlist (2026-12-28)
 
 * **trecentlist**: `TRecentList`, a list of recent places, commands or queries that keeps itself in a log file.

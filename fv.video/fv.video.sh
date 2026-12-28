@@ -200,13 +200,20 @@ fv.video._fdclose() {
 
 # fv.video._alive PID — rc 0 when PID runs: kill -0 and, where
 # /proc/PID/stat exists, not a zombie (inside a trap handler bash reaps no
-# child, so kill -0 alone still finds one that has exited). Fork-free.
+# child, so kill -0 alone still finds one that has exited). Fork-free. The
+# Cygwin family's stat also says Z of a live process while it execs (its
+# Windows process is being replaced; every second look at one that execs all
+# the time): there _runs decides, whose exename does not.
 fv.video._alive() {
     local __fvv_s=''
     if [[ -z $1 ]] || ! kill -0 "$1" 2>/dev/null; then return 1; fi
     if [[ -r /proc/$1/stat ]] && IFS= read -r __fvv_s 2>/dev/null < "/proc/$1/stat"; then
         __fvv_s=${__fvv_s##*) }
-        if [[ $__fvv_s == Z* ]]; then return 1; fi
+        if [[ $__fvv_s == Z* ]]; then
+            if [[ ! -r /proc/$1/exename ]]; then return 1; fi
+            fv.video._runs "$1"
+            return
+        fi
     fi
     return 0
 }
