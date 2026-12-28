@@ -33,20 +33,20 @@ TRecentList.new l seu/a/list
 l.Count >/dev/null; l.Load; l.Add /tmp Temp f; l.Add /usr; l.Get 0 >/dev/null; l.Get 1 label >/dev/null
 declare -a out; l.List out; [[ \$RESULT == 2 && \${out[3]} == /tmp && \${out[4]} == Temp ]]
 l.Max = 1; l.Add /a; l.Add /b; l.Add /c; l.Add /d; l.Add /e; l.Close; l.Load; l.Remove /e; l.Clear; l.delete
-TRecentList.new r seu/a/list readonly; r.Load; r.Add x || [[ \$? == 1 && \$(r.reason) == readonly ]]; r.delete
+TRecentList.new r seu/a/list readonly; r.Load; if r.Add x; then exit 9; else [[ \$? == 1 && \$(r.reason) == readonly ]]; fi; r.delete
 TRecentList.new s ''; s.Add x; s.Close; s.delete"
 expect_clean "a failing member returns to the caller under set -e" "source '$KBOOL'; source '$UNIT'
 TRecentList.new l seu/list
 if l.Get 5 >/dev/null; then exit 9; else [[ \$? == 1 ]]; fi
-l.Get x || [[ \$? == 2 ]]
-l.Add '' || [[ \$? == 2 ]]
-l.List '1x' || [[ \$? == 2 ]]
+if l.Get x; then exit 9; else [[ \$? == 2 ]]; fi
+if l.Add ''; then exit 9; else [[ \$? == 2 ]]; fi
+if l.List '1x'; then exit 9; else [[ \$? == 2 ]]; fi
 echo other > seu/foreign
 TRecentList.new f seu/foreign
-f.Add x || [[ \$? == 1 ]]
-f.Load || [[ \$? == 1 ]]
-f.Remove x || [[ \$? == 1 ]]
-f.Clear || [[ \$? == 1 ]]
+if f.Add x; then exit 9; else [[ \$? == 1 ]]; fi
+if f.Load; then exit 9; else [[ \$? == 1 ]]; fi
+if f.Remove x; then exit 9; else [[ \$? == 1 ]]; fi
+if f.Clear; then exit 9; else [[ \$? == 1 ]]; fi
 f.Close
 [[ \$(<seu/foreign) == other ]]"
 
@@ -185,18 +185,17 @@ PATH=''
 } 2>"$TMP/p.err"
 PATH=$saved
 rows
-if [[ $r == 00000000 && ! -s $TMP/p.err && $REPLY == 'after b(lb,eb) a seed' ]]; then kt_test_pass ok
-elif [[ $r == 000000000 && ! -s $TMP/p.err && $REPLY == 'after b(lb,eb) a seed' ]]; then kt_test_pass ok
+if [[ $r == 000000000 && ! -s $TMP/p.err && $REPLY == 'after b(lb,eb) a seed' ]]; then kt_test_pass ok
 else kt_test_fail "$r [$REPLY] [$(<"$TMP/p.err")]"; fi
 
-kt_test_start "in the unit only trecentlist._make has a subshell, pipe, & or an external command"
+kt_test_start "in the unit only trecentlist._make has a subshell, pipe, & or an external command, and _scan one < <( )"
 bad='' fn='' n=0 mk=0
 FORK='(\$\([^(]|`|[<>]\(|(^|[;!&|]|then|do|else)[[:space:]]*\([[:space:]]*($|[a-z{])|[[:space:]]\|[[:space:]]|[^&]&[[:space:]]*$|command[[:space:]])'
 while IFS= read -r l || [[ -n $l ]]; do
     n=$(( n + 1 ))
     if [[ $l =~ ^([A-Za-z_.]+)\(\) ]]; then fn=${BASH_REMATCH[1]}; fi
     if [[ $l =~ ^[[:space:]]*# ]] || ! [[ $l =~ $FORK ]]; then continue; fi
-    if [[ $fn == trecentlist._make ]]; then mk=$(( mk + 1 )); else bad+=" $n:$fn"; fi
+    if [[ $fn == trecentlist._make || $fn == trecentlist._scan && $l == *"mapfile -t __trl_r < <(printf "* ]]; then mk=$(( mk + 1 )); else bad+=" $n:$fn"; fi
 done < "$UNIT"
 if [[ -z $bad && $mk -ge 2 ]]; then kt_test_pass "$n lines"; else kt_test_fail "$mk $bad"; fi
 

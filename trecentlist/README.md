@@ -115,8 +115,17 @@ nothing; `Load` does not report it.
 ## Limits
 
 * No lock. A record that another process appends between the last look at the
-  file and the rename of a compaction is lost.
-* A record of more than 900 bytes is not kept in the file (see above).
+  file and the rename of a compaction is lost. A value that another process
+  removes in that instant comes back, and a foreign file put in the place of the
+  list is overwritten.
+* All users of a file should set the same `Max`. A compaction (a `Remove`, or a
+  `Load` or `Close` that finds the file long) keeps the `Max` records of the
+  session that does it, whatever the others have.
+* A record of more than 900 bytes is not kept whole in the file (see above).
+* A line that a full disk has cut inside its extra looks whole: the record comes
+  back with a short extra.
+* A line of more than 64 KB in the file is no record: it is passed over, and gone
+  after the next compaction.
 * A NUL byte cannot be in a bash variable: NUL bytes in the file are dropped as
   it is read.
 * The unit works in the C locale. On the Windows runtimes with a `LANG` that is
@@ -139,7 +148,8 @@ This unit follows the [kcl contract](../README.md#1-the-kcl-contract): `Count`,
 `Get` and `List` answer in `RESULT`, a direct call prints nothing; a malformed
 call is rc 2; `set -eu` clean; the caller's options, locale, IFS, traps and umask
 neither change the result nor are changed. Under a readonly `LC_ALL` the unit
-works in that locale; bytes are still counted as bytes.
+works in that locale; bytes are still counted as bytes, but reading takes
+a subshell and longer (400 KB: 2.5 s on Windows, not 0.1 s).
 
 ## Tests
 

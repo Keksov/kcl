@@ -84,6 +84,14 @@ bad=''
 for n in assoc assoc0 ints rarr upper lower; do m.List "$n" 2>/dev/null; r=$?; [[ $r == 2 ]] || bad+=" $n:$r"; done
 REPLY="$bad ${assoc[k]} ${ints[0]}"
 is "an associative, integer, readonly, -u or -l variable: rc 2, unchanged" ' v 1'
+g() {
+    local -a arr=(1 2 3) whole=(1 2)
+    local -n el='arr[1]' all=whole
+    m.List el 2>/dev/null; REPLY="$? ${arr[*]}"
+    m.List all; REPLY+=" $? ${#whole[@]}"
+}
+g
+is "a nameref to one element: rc 2, unchanged; to an array: filled" '2 1 2 3 0 3'
 f() {
     local -a Max=(1 2 3 4 5) reason _file _mine
     local x=scalar

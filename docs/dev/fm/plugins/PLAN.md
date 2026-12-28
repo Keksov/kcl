@@ -385,7 +385,7 @@ As [../PLAN.md §11](../PLAN.md): one concern each, own tests, CI, a critic afte
 |---|---|---|---|
 | ~~S0~~ | the bug F4: **done**, 8324f69 | | |
 | ~~H0~~ | **done** 2026-12-28 as `tlinefile`, 0a46866, a055b8d. A kcl unit without a screen: the encoder of a line, and "put this text in the place of that file" (behind the links, a new file beside it, mode kept, read back, a last look by the caller's function, `mv`). Both are in fv.bookmarks today, private, and the second is tied to the class's fields; fv.bookmarks goes over to the unit, its tests unchanged | 150 | yes |
-| **H1** | **built** 2026-12-28 ([H1_CARD.md](H1_CARD.md)), its critic is next. `trecentlist`: the list, the log, compacting, foreign and broken files, two processes | 220 | yes |
+| **H1** | **done** 2026-12-28 ([H1_CARD.md](H1_CARD.md)), its critic too (no S1, one S2: a long file was read in the square of its length). `trecentlist`: the list, the log, compacting, foreign and broken files, two processes | 220 | yes |
 | **H2** | fv.fm: recording, the way, done, thinning, the rows; ENTRY and the reasons of `_goPlace`; `left.places`, `fv.fm.recentFile` | 220 | — |
 | **H3** | fv.fm: `TFmRecent`, Alt+Down, Alt+H, Alt+P / N on the new class, the menu (F15), F1, README, `--help`, termcheck and live items | 250 | — |
 | **P1a** | fv.fm: the panel's state of §3.2, `_base` and its closed list of users, the climbs and the comparisons, the re-read rule. No plugin yet: the tests set the variables | 200 | yes |

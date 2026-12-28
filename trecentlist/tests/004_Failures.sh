@@ -139,6 +139,7 @@ if ( ulimit -S -f 0 ) 2>/dev/null; then
     REPLY=$("$BASH" -c "trap '' XFSZ; source '$KBOOL'; source '$UNIT'; TRecentList.new l '$F'
 ulimit -S -f 0; l.Add x || :; a=\${l_data[reason]}; ulimit -S -f unlimited; l.Add y; printf '%s,%s' \$a \${l_data[reason]}" 2>&1 </dev/null)
     is "an append that fails, then a good one" 'write,none'
+    want "$WANT" "a$TAB$TAB" "y$TAB$TAB"; same "... the file: the good one only" "$F" "$WANT"
 else skip 'no ulimit -f here' 'an append that fails'; fi
 # fails WHAT SETUP RESTORE WORD: a Remove whose rewriting fails
 fails() {

@@ -197,7 +197,14 @@ trecentlist._read() {
     if [[ $__trl_s != ok ]]; then return; fi
     # (-N: in big pieces, mapfile goes line by line and is 100 times slower here.
     # A failed read leaves the variable alone; NUL bytes are dropped)
-    { IFS= read -r -N 2000000000 __trl_y < "$__trl_F"; } 2>/dev/null
+    if [[ ${LC_ALL[@]@a} == *r* ]]; then
+        # (in a UTF-8 locale `read` drops a $'\x01' after a broken character)
+        local -a __trl_r=()
+        mapfile -d '' -t __trl_r < "$__trl_F"
+        printf -v __trl_y '%s' "${__trl_r[@]}"
+    else
+        IFS= read -r -N 2000000000 __trl_y < "$__trl_F"
+    fi 2>/dev/null
     if [[ -z $__trl_y && -s $__trl_F ]]; then __trl_s=unreadable; fi
 }
 # _scan LIMIT [VALUE] — the records of the text __trl_y, the newest first:
@@ -207,13 +214,24 @@ trecentlist._read() {
 trecentlist._scan() {
     local __trl_i __trl_l __trl_t=$'\t' __trl_got=0
     local -a __trl_r=()
-    local - IFS=$'\n'
+    local -
     set -f
-    # (empty lines go with the splitting)
-    __trl_r=(${__trl_y#$'\xef\xbb\xbf'})
+    if [[ ${LC_ALL[@]@a}${IFS[@]@a} == *r* ]]; then
+        # (no IFS to be had; or a locale in which the splitting changes bytes that
+        # are no characters of it)
+        mapfile -t __trl_r < <(printf '%s' "$__trl_y")
+    else
+        # (empty lines go with the splitting)
+        local IFS=$'\n'
+        __trl_r=($__trl_y)
+    fi
+    # (from the first line only: `#` on a long text takes time by its square)
+    if (( ${#__trl_r[@]} )); then __trl_r[0]=${__trl_r[0]#$'\xef\xbb\xbf'}; fi
     __trl_k=() __trl_n=0 __trl_held=''
     for (( __trl_i = ${#__trl_r[@]} - 1; __trl_i >= 0; __trl_i-- )); do
         __trl_l=${__trl_r[__trl_i]}
+        # (no line of ours: cutting it up takes time by the square of its length)
+        if (( ${#__trl_l} > 65536 )); then continue; fi
         if [[ $__trl_l == *$'\r' ]]; then __trl_l=${__trl_l%"${__trl_l##*[!$'\r']}"}; fi
         # a comment; fewer than two TABs (cut by a full disk); no value
         if [[ $__trl_l != [!#]*"$__trl_t"*"$__trl_t"* || $__trl_l == "$__trl_t"* ]]; then continue; fi
@@ -443,6 +461,8 @@ trecentlist._list() {
     local -n __trl_out=$1
     # (an associative, readonly, integer ... variable cannot take the texts)
     if [[ ${__trl_out@a} == *[!axt]* ]]; then trecentlist._bad List "'$1' cannot take the list"; return; fi
+    # (nor one element of an array, which a nameref of the caller's can stand for)
+    if [[ ${!__trl_out} == *'['* ]]; then trecentlist._bad List "'$1' is no array"; return; fi
     local __trl_i __trl_j=0 __trl_m
     if [[ -z $__trl_loaded ]]; then trecentlist._load || :; fi
     trecentlist._max

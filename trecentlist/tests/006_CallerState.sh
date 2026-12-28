@@ -123,6 +123,7 @@ st "a readonly LC_ALL=C" 'readonly LC_ALL' LC_ALL=C
 st "a readonly LC_ALL=C.UTF-8" 'readonly LC_ALL=C.UTF-8'
 st "... under set -eu" 'readonly LC_ALL=C.UTF-8; set -eu'
 st "a readonly LC_ALL that is unset" 'readonly LC_ALL' -u LC_ALL LANG=C.UTF-8
+st "a readonly IFS" 'readonly IFS'
 st "umask 000" 'umask 000'
 for i in "${!ST_W[@]}"; do
     read -r -a v <<< "${ST_V[i]}"
@@ -149,6 +150,22 @@ r=$(cd "$TMP" && "$BASH" -c "readonly LC_ALL=C.UTF-8; source '$KBOOL'; source '$
 TRecentList.new b long; b.Add \"\$x\" '' \$'\xff'; printf '%s ' \$?; b.Add \$'a\xc3' \"\$x\"; printf '%s ' \$?
 TRecentList.new c long; c.Get 1 >/dev/null; [ \"\$RESULT\" = \"\$x\" ] && printf same; c.Get 0 >/dev/null; [ \"\$RESULT\" = \$'a\xc3' ] && printf ' same'" _ "$x" 2>&1)
 REPLY=$r; is "another session reads them as they were" '0 0 same same'
+
+for l in 'readonly LC_ALL=C.UTF-8;' 'LC_ALL=C.UTF-8;' 'LC_ALL=C;' ':; readonly IFS'; do
+    d=$TMP/bytes.${l//[!A-Za-z]/}
+    REPLY=$("$BASH" -c "${l%%;*}; source '$KBOOL'; source '$UNIT'; ${l#*;}
+i=0 b=''
+v=(\$'\\xe2\\\\b' \$'\\xf0\\x9f\\x01' \$'\\xe2\\x82\\x01x' \$'\\xc3' \$'\\xd0\\xb6\\\\' \$'\\x01\\x7f\\xff')
+TRecentList.new a '$d'; for x in \"\${v[@]}\"; do a.Add \"\$x\" '' \"\$x\"; done
+TRecentList.new c '$d'
+for x in \"\${v[@]}\"; do
+    i=\$((i+1)); c.Get \$((6-i)) >/dev/null; [ \"\$RESULT\" = \"\$x\" ] || b+=\" v\$i\"
+    c.Get \$((6-i)) extra >/dev/null; [ \"\$RESULT\" = \"\$x\" ] || b+=\" e\$i\"
+done
+for x in \"\${v[@]}\"; do c.Remove \"\$x\" || b+=' rc'; done
+TRecentList.new e '$d'; e.Count >/dev/null; printf '%s left%s' \"\$RESULT\" \"\$b\"" 2>&1 </dev/null)
+    is "bytes that are no characters, $l: read as they were, and removed" '0 left'
+done
 
 kt_test_section "006: a LANG that is not UTF-8, a name outside ASCII"
 # (the Windows runtimes: bash, cp and mv have to mean one file by the name, or a

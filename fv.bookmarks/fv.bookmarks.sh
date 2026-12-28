@@ -537,6 +537,8 @@ fv.bookmarks._list() {
     local -n __fvb_out=$1
     # (an associative, readonly, integer ... variable cannot take the texts)
     if [[ ${__fvb_out@a} == *[!axt]* ]]; then fv.bookmarks._bad List "'$1' cannot take the list"; return; fi
+    # (nor one element of an array, which a nameref of the caller's can stand for)
+    if [[ ${!__fvb_out} == *'['* ]]; then fv.bookmarks._bad List "'$1' is no array"; return; fi
     local __fvb_i __fvb_j=0
     __fvb_out=()
     for (( __fvb_i = 0; __fvb_i < ${#__fvb_K[@]}; __fvb_i++, __fvb_j += 4 )); do

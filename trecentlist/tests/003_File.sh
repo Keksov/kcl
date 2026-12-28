@@ -285,4 +285,21 @@ for n in 'näme ж' '-f' 'a b*?[x]' '$(echo x)' "q'q"; do
     left "$D/$n"; is "a file and a folder with the name $n" "$n"
 done
 
+kt_test_section "003: a long file"
+# (2000 records of 400 bytes are not long yet for Max 500: read at once by Load and
+# by Close. A step whose time grows by the square of the text took 30 s here)
+printf -v x '%*s' 390 ''; x=${x// /x}
+{ printf '%s\n' "$HEAD"; for (( i = 0; i < 2000; i++ )); do printf '\n%s%s\t\t\n' "$i" "$x"; done; } > "$TMP/long"
+TRecentList.new u "$TMP/long"; u.Max = 500
+t=$SECONDS
+u.Load; a=$?; u.Add new; a+=$?; u.Close; a+=$?; u.Count >/dev/null; a+=" $RESULT"; u.Get 1 >/dev/null; [ "$RESULT" = "1999$x" ] && a+=' same'
+t=$(( SECONDS - t ))
+REPLY=$a; is "800 KB: read" '000 500 same'
+kt_test_start "... without a delay"
+if (( t <= 10 )); then kt_test_pass "$t s"; else kt_test_fail "$t s"; fi
+u.delete; rm -f -- "$TMP/long"
+printf -v x '%*s' 70000 ''; x=${x// /x}
+{ printf '%s\n\nold\t\t\n' "$HEAD"; printf '\n%s\t\t\n' "$x"; } > "$TMP/wide"
+fresh "$TMP/wide"; m.Add new; rows; is "a line of 70 KB is none of ours" 'new old'
+
 kt_test_log "003_File.sh completed"

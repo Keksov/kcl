@@ -145,6 +145,15 @@ m.Insert 0 item "$v" '' "$v"; m.Insert 0 sub "$v"; m.Change 2 "$v$v" x "$v$v"
 m.List arr
 kt_test_start "a title and a value of any bytes come back as they are"
 if [[ ${#arr[@]} == 12 ]] && [ "${arr[1]}" = "$v" ] && [ "${arr[9]}" = "$v$v" ] && [ "${arr[11]}" = "$v$v" ]; then kt_test_pass ok; else kt_test_fail "$(printf '%q ' "${arr[@]}")"; fi
+fresh ''; m.Insert 0 item v
+g() {
+    local -a arr=(1 2 3) whole=(1 2)
+    local -n el='arr[1]' all=whole
+    m.List el 2>/dev/null; REPLY="$? ${arr[*]}"
+    m.List all; REPLY+=" $? ${#whole[@]}"
+}
+g
+is "a nameref to one element: rc 2, unchanged; to an array: filled" '2 1 2 3 0 4'
 printf -v x '%*s' 16378 ''; x=${x// /x}
 m_data[dirty]=0
 call Insert 0 item t '' "$x"; a=$REPLY; m_data[dirty]=0

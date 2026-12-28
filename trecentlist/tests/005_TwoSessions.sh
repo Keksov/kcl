@@ -61,13 +61,12 @@ for n in 100 900; do
 done
 
 kt_test_section "005: both make the file at once"
-bad='' twice=0
+bad=''
 for (( r = 0; r < 8; r++ )); do
     newdir
     pair 100 3; [[ $REPLY == '0 0' ]] || bad+=" rc:$REPLY"
     whole 100
     [[ $REPLY == '3 3 0 1' || $REPLY == '3 3 0 2' ]] || bad+=" $REPLY"
-    [[ $REPLY != *2 ]] || twice=$(( twice + 1 ))
 done
 REPLY=$bad; is "8 times: every record there, the first line once or twice" ''
 # (the other one gets in between: mkdir is run by the Add that makes the file)
