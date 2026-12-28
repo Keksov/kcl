@@ -16,6 +16,8 @@
 #   §6 a slot's stdin relay (`cat`) that has not seen its EOF — made
 #      deterministic by stopping it — never reads the slot's next FIFO: each
 #      listener gets a fresh one, the next responses are clean (launch L3.5-10).
+#   §7 a listener's start waits for no reader of its FIFO (macOS: a busy port
+#      could hang the server for ever), and no end of the FIFO is kept.
 #
 # The checks that must run INSIDE the server shell (traps, fds, children,
 # instances) are made by the child and written to its result file.
@@ -411,7 +413,21 @@ S.Router = RT
 # slot has a listener) → L6_CAT.
 l6_client() { ( exec 3<>"/dev/tcp/127.0.0.1/$THS_PORT" || exit 7; "$KT_TIMEOUT" -k 5 30 cat <&3 > "$TMP/l6.silent" ) 2>/dev/null; }
 l6_conn() { local f; for f in "$THS_DIR"/tmp/thttpserver.*/err[01]; do if [[ -f "$f" ]] && grep -Eq "$THS_RE_CONN" "$f" 2>/dev/null; then return 0; fi; done; return 1; }
-l6_one() { kt_proc_pids "$THS_DIR/tmp/thttpserver."; L6_FOUND="$REPLY"; [[ "$REPLY" =~ ^[0-9]+$ ]]; }
+# (macOS: the cat reads /dev/fd/N, no name to look for: the one grandchild of
+# the server's shell)
+l6_one() {
+    local p
+    if [[ $OSTYPE == darwin* ]]; then
+        L6_FOUND=""
+        ths_child_of "$THS_PID" && kt_proc_snapshot || return 1
+        for p in "${!KT_PROC_PP[@]}"; do
+            if [[ "${KT_PROC_PP[${KT_PROC_PP[$p]:-0}]:-}" == "$THS_CPID" ]]; then L6_FOUND+="${L6_FOUND:+ }$p"; fi
+        done
+    else
+        kt_proc_pids "$THS_DIR/tmp/thttpserver."; L6_FOUND="$REPLY"
+    fi
+    [[ "$L6_FOUND" =~ ^[0-9]+$ ]]
+}
 l6_gone() { ! kill -0 "$L6_CAT" 2>/dev/null; }
 # l6_release — a relay this test stopped is continued and killed (cleanup and
 # the EXIT hook; a stray otherwise)
@@ -463,4 +479,68 @@ else
         r1="${r1//$'\r'/}"; r2="${r2//$'\r'/}"
         kt_test_fail "${why:+$why; }r1='${r1//$'\n'/|}' r2='${r2//$'\n'/|}' relay $L6_CAT gone-after-CONT=$gone exit=$THS_RC rc=$rc stderr='${e:0:200}'"
     fi
+fi
+
+# ===========================================================================
+kt_test_section "7. a listener's start waits for no reader of its FIFO (__THS_FIFO_HOLD, macOS)"
+# ===========================================================================
+# On macOS a signal that comes while open(2) waits for a FIFO's other end wins
+# over that end's arrival: with the port busy, nc's SIGCHLD made the server
+# open its writer again after the relay had come and gone, and it waited for
+# ever (12 of 7957 starts on CI). The race itself is rare; what it left behind
+# is made here every time: a relay (`cat`) that never opens the FIFO. nc is a
+# script, so the cases run without a netcat; on Linux the macOS way is set.
+L7_TITLES=(
+    "the port busy and a relay that never opens the FIFO: Accept gives rc 2 and nc's line, it does not hang"
+    "what is written to OutFd reaches the listener, and the close is its EOF (no writer of the FIFO left open elsewhere)"
+)
+L7=$TMP/l7
+mkdir -p "$L7/nocat" "$L7/tmp"
+printf '#!%s\nexit 0\n' "$BASH" > "$L7/nocat/cat"
+printf '#!%s\nif [[ $1 == --version ]]; then echo "netcat (The GNU Netcat) 0.7.1"; exit 0; fi\necho "Error: Couldn'"'"'t setup listening socket (err=-3)" >&2\nexit 1\n' "$BASH" > "$L7/ncbusy"
+printf '#!%s\nif [[ $1 == --version ]]; then echo "netcat (The GNU Netcat) 0.7.1"; exit 0; fi\necho "Listening on 127.0.0.1" >&2\necho "Connection from 127.0.0.1:1" >&2\necho "GET / HTTP/1.0"\nd=""; while IFS= read -r l; do d+="$l|"; done\nprintf "%%s" "$d" > "$L7/got.$$"\n' "$BASH" > "$L7/ncone"
+chmod +x "$L7/nocat/cat" "$L7/ncbusy" "$L7/ncone"
+cat > "$L7/busy.sh" <<'EOF'
+source "$UNIT" || exit 9
+__THS_FIFO_HOLD=1
+TNetcatTransport.new T
+T.Port = 8080
+r=0; T.Accept 5000 5 || r=$?
+T.LastError; le=$RESULT
+T.delete
+printf '%s|%s' "$r" "$le" > "$L7/busy"
+EOF
+cat > "$L7/one.sh" <<'EOF'
+source "$UNIT" || exit 9
+__THS_FIFO_HOLD=1
+TNetcatTransport.new T
+T.Port = 8080
+T.CloseTimeout = 15
+r=0; T.Accept 5000 5 || r=$?
+T.FirstLine; fl=$RESULT
+T.OutFd; o=$RESULT
+printf 'one\ntwo\n' >&"$o"
+t=$SECONDS
+T.CloseConnection
+t=$(( SECONDS - t ))
+T.delete
+printf '%s|%s|%s' "$r" "$fl" "$(( t < 10 ))" > "$L7/one"
+EOF
+if [[ $OSTYPE != darwin* && $OSTYPE != linux* ]]; then
+    for t in "${L7_TITLES[@]}"; do kt_test_start "$t"; kt_test_pass "SKIP: this way of opening the FIFO is for macOS (tested there and on Linux)"; done
+elif ! kt_need_timeout; then
+    for t in "${L7_TITLES[@]}"; do kt_test_start "$t"; kt_test_pass "SKIP: $KT_TIMEOUT_WHY"; done
+else
+    kt_test_start "${L7_TITLES[0]}"
+    rc=0; UNIT="$UNIT" L7="$L7" TMPDIR="$L7/tmp" KCL_NC="$L7/ncbusy" PATH="$L7/nocat:$PATH" "$KT_TIMEOUT" 30 "$BASH" "$L7/busy.sh" > "$L7/busy.out" 2>&1 || rc=$?
+    r=""; if [[ -f "$L7/busy" ]]; then r="$(<"$L7/busy")"; fi
+    if [[ $rc -eq 0 && "$r" == "2|Error: Couldn't setup listening socket (err=-3)" && ! -s "$L7/busy.out" ]]; then kt_test_pass "$r"
+    else kt_test_fail "exit=$rc (124: it hung) result='$r' out='$(<"$L7/busy.out")'"; fi
+    kt_test_start "${L7_TITLES[1]}"
+    rc=0; UNIT="$UNIT" L7="$L7" TMPDIR="$L7/tmp" KCL_NC="$L7/ncone" "$KT_TIMEOUT" 60 "$BASH" "$L7/one.sh" > "$L7/one.out" 2>&1 || rc=$?
+    r=""; if [[ -f "$L7/one" ]]; then r="$(<"$L7/one")"; fi
+    g=""; for f in "$L7"/got.*; do if [[ -f "$f" ]]; then g+="[$(<"$f")]"; fi; done
+    l=""; for f in "$L7"/tmp/*; do if [[ -e "$f" ]]; then l+=" ${f##*/}"; fi; done
+    if [[ $rc -eq 0 && "$r" == "0|GET / HTTP/1.0|1" && "$g" == *'[one|two|]'* && -z "$l" && ! -s "$L7/one.out" ]]; then kt_test_pass "$g"
+    else kt_test_fail "exit=$rc result='$r' got='$g' left='$l' out='$(<"$L7/one.out")'"; fi
 fi

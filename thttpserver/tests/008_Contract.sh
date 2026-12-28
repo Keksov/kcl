@@ -206,12 +206,12 @@ for f in "${EXAMPLES[@]}"; do
 done
 if [[ -z "$bad" ]]; then kt_test_pass "both"; else kt_test_fail "$bad"; fi
 
-kt_test_start "the transport's mechanism (PLAN §2.5, C1–C4): the FIFO writer is opened O_WRONLY (never '<>'), nc's stdin through 'exec cat' (a FIFO relay unlinked after its open, L3.5-7), a FRESH FIFO per listener (L3.5-10), the child closes the other slot's fds, nc -vv"
+kt_test_start "the transport's mechanism (PLAN §2.5, C1–C4): the FIFO writer is opened O_WRONLY ('<>' only for the moment of macOS's opens, closed before the listener starts), nc's stdin through 'exec cat' (a FIFO relay unlinked after its open, L3.5-7), a FRESH FIFO per listener (L3.5-10), the child closes the other slot's fds, nc -vv"
 b="$(sed -n '/^TNetcatTransport._spawn()/,/^}/p' "$UNIT")"
 a="$(sed -n '/^TNetcatTransport.BuildArgv()/,/^}/p' "$UNIT")"
 bad=""
 [[ "$b" == *'exec {__ths_wr}>"'* ]] || bad+=" no-O_WRONLY-writer"
-[[ "$b" == *'<>'* ]] && bad+=" O_RDWR"
+[[ "$b" == *'if (( __THS_FIFO_HOLD )); then'*'exec {__ths_hd}<>"$__ths_ff"'*'exec {__ths_hd}>&-'*'< <('* && "${b#*'<>'}" != *'<>'* ]] || bad+=" O_RDWR"
 [[ "$b" == *'ths._relayExec "$__ths_dir/err$__ths_s" <(exec cat "$__ths_ff" '* ]] || bad+=" no-cat-relay"
 # launch L3.5-10: every listener gets a FRESH FIFO (_newFifo: fifo.N, N = _gen counted up, batch mkfifo) before the writer opens it
 nf="$(sed -n '/^TNetcatTransport._newFifo()/,/^}/p' "$UNIT")"
@@ -223,7 +223,7 @@ rx="$(sed -n '/^ths._relayExec()/,/^}/p' "$UNIT")"
 [[ "$rx" == *'exec <"$__ths_p"'*'== sh-np[.-]*'*'rm -f -- "$__ths_p"'*'exec "$@" 2>"$__ths_e"'* ]] || bad+=" relay-fifo-not-unlinked"
 [[ "$b" == *'if [[ -n "$__ths_wo" ]]; then exec {__ths_wo}>&-; fi'*'if [[ -n "$__ths_ro" ]]; then exec {__ths_ro}<&-; fi'*'exec "${ths_argv[@]}"'* ]] || bad+=" child-keeps-other-slot"
 [[ "$a" == *'-l -c -vv -n -w'* ]] || bad+=" argv"
-if grep -n '<>' "$UNIT" | grep -v '^[0-9]*:[[:space:]]*#' | grep -v '/dev/ptmx' >/dev/null; then bad+=" <>-somewhere"; fi
+if grep -n '<>' "$UNIT" | grep -v '^[0-9]*:[[:space:]]*#' | grep -v '/dev/ptmx\|{__ths_hd}<>' >/dev/null; then bad+=" <>-somewhere"; fi
 if [[ -z "$bad" ]]; then kt_test_pass "as measured"; else kt_test_fail "$bad"; fi
 
 kt_test_start "the drained close (C2): wr closed, rd drained to EOF under CloseTimeout, rd closed, kill (ths._stopPid) ONLY past the deadline, every kill/wait silenced"

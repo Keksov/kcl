@@ -597,6 +597,15 @@ pid=$!                       # ths._relayExec: exec <RELAY; unlink RELAY if name
 exec {wr}>"$f"               # O_WRONLY: an O_RDWR writer never lets nc see EOF (C1)
 ```
 
+On macOS (`__THS_FIFO_HOLD` 1) both ends of the FIFO are opened before the
+listener starts, under an `O_RDWR` fd closed again at once, and the relay reads
+`/dev/fd/N` of the read end: no open waits for another there. When a signal
+comes while `open(2)` waits for a FIFO's other end, macOS lets the signal win
+even if that end has just arrived; the open is made again, but the relay has
+read an end of file and is gone. With a busy port (nc ends at once: SIGCHLD)
+`Serve` could so hang for ever, deaf to TERM: 12 of 7957 starts on CI, 0 of
+10030 since. Linux and FreeBSD count the arrivals and do not lose one.
+
 Where `<( )` is a FIFO in `TMPDIR` (FreeBSD's pkg bash, `sh-np.XXXXXX`), bash
 unlinks it only after its writer ended — never in a shell that then `exec`s.
 The relay's substitution is made in exactly such a shell (it becomes the
@@ -844,7 +853,7 @@ the Linux lab VMs they run on socat (L2.7-N2). Case by case:
 | `002_Response.sh` | 42 | the head, byte lengths, HEAD/1xx/204/304, custom headers and refusals, validation → 500, SendRedirect, Date in English/UTC, SIGPIPE | replay |
 | `003_Router.sh` | 137 | the 40-row pattern table, the argument rule, the three handler kinds, D7 DATA, D8, 404/405 + Allow, HEAD → GET, defaults, hooks, the handler contract, fork-free routing, param decoding, nested route-object dispatch (review F1), the router refusing a request whose parse ended in a status | replay |
 | `004_Server.sh` | 55 | the server over replay (codes, 500, HEAD, precedence, Active, MaxRequests, a `gone` connection not counted, a failed HEAD without a body, a consumed empty line, traps, TERM, a descendant server); real sockets: state in the server shell, bytes, 50 kB bodies, 408, D5, 8 parallel clients, busy port, no nc; the request line in pieces (`ths._line` on a pipe: pieces, a NUL, the cap, the end; one deadline per tick; over sockets both ways, `__THS_NSPLIT` 1 / 0) | replay + netcat/socat |
-| `005_Lifecycle.sh` | 17 | what a Serve leaves (fds, traps, children, temp dir, instances), port release, TERM with a held connection, TERM while idle, the listening-only Shutdown | netcat/socat |
+| `005_Lifecycle.sh` | 21 | what a Serve leaves (fds, traps, children, temp dir, instances), port release, TERM with a held connection, TERM while idle, the listening-only Shutdown | netcat/socat |
 | `006_Application.sh` | 40 | options, ServerClass, routes before Initialize, the DoRun mapping, OnAcceptIdle under Run, Stopping, Terminate, TERM and SIGPIPE on the app path, fact 22, Destroy, fork-free DoRun; sockets: `--port=N`, `/quit`, fact 10, TAuthServer 401/200, TERM | replay + netcat/socat |
 | `007_Hostile.sh` | 23 | response splitting at every field, hostile params/headers/queries, every parser status over `/dev/tcp`, slowloris, oversize, two `Host` headers and a leading bare LF on the wire | replay + netcat/socat |
 | `008_Contract.sh` | 149 | source integrity, the scope of every file, the transport's mechanism, C8/C9/C11, `set -eu` children, one debug line per rc 1/2 path, fork-free ServeOne (one named exception: a body under a readonly multibyte `LC_ALL`, one fork); the backend detection (L2.7-N1/N2: every precedence rule and WHY), TSocatTransport's argv and `_state` on recorded socat lines, the mechanism over a fake socat, the server factory | replay + fake nc/socat |

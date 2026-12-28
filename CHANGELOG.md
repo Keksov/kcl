@@ -16,6 +16,11 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 * **fv.video**: when the terminal reader does not start, ending it can no longer hang on a lost signal.
 * **fv.video, kfm, tpipe** use kkore's new unit `kproc` in place of their own copies.
 
+### thttpserver: no hang on macOS when the port is busy (2026-12-29)
+
+* **thttpserver** over GNU netcat on macOS: with the port taken, `Serve` now always returns 1 with nc's message. Rarely
+  (about 1 start in 700 on a loaded machine) it hung instead, without a word, and TERM did not end it.
+
 ### fv.keyboard: a key is no longer cut in two on a loaded Windows machine, in VS Code (2026-12-29)
 
 * **fv.keyboard**: when the terminal speaks the kitty keyboard protocol, the byte after an ESC and those that follow

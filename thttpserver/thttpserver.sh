@@ -163,6 +163,10 @@ ths._relayExec() {
     local __ths_e="$1" __ths_p="$2"
     shift 2
     exec <"$__ths_p" || exit 1
+    # (_spawn's read end of the slot's FIFO: the relay's, not nc's)
+    if [[ -n "${__ths_in:-}" ]]; then
+        exec {__ths_in}<&-
+    fi
     if [[ "${__ths_p##*/}" == sh-np[.-]* ]]; then
         command rm -f -- "$__ths_p" 2>/dev/null || :
     fi
@@ -622,6 +626,16 @@ end
 
 # FIFOs created by one mkfifo (TNetcatTransport._newFifo)
 declare -g __THS_FIFO_BATCH=16
+
+# 1: TNetcatTransport._spawn opens a FIFO's two ends itself, before the listener
+# starts, and hands the read end on. For macOS: there a signal that comes while
+# open(2) waits for the FIFO's other end wins over that end's arrival. The open
+# is made again (SA_RESTART), but the relay has read an end of file meanwhile
+# and is gone: the server waited for ever, deaf to TERM too. The signal is the
+# SIGCHLD of a listener that ends at once (the port is busy).
+declare -g __THS_FIFO_HOLD=0
+if [[ $OSTYPE == darwin* ]]; then __THS_FIFO_HOLD=1; fi
+
 # 1: a timed read does not stop at LF — bash < 5.3, Accept reads the request
 # line a byte at a time (ths._line); a test may set 0 / 1
 declare -g __THS_NSPLIT=$(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 503 ))
@@ -805,10 +819,14 @@ TNetcatTransport._newFifo() {
 # child closes the OTHER slot's fds first, its stdin fed from the slot's FIFO
 # through `cat`, its -vv stderr to the slot's err file; then the O_WRONLY
 # writer (the open pairs with the relay's and returns once it ran — the FIFO
-# is new, so its only reader is this relay). rc 1 (LastError set) if no FIFO,
-# no argv or no child could be started.
+# is new, so its only reader is this relay). With __THS_FIFO_HOLD (macOS) no
+# open waits for another: both ends are opened first, under an O_RDWR fd that
+# is closed again before the start (a writer that stayed would keep nc from its
+# EOF, C1); the child closes the writer, and the relay reads /dev/fd/N of the
+# read end. rc 1 (LastError set) if no FIFO, no argv or no child could be
+# started.
 TNetcatTransport._spawn() {
-    local __ths_s="$1" __ths_dir="$_dir" __ths_rd="" __ths_wr="" __ths_wo __ths_ro __ths_pid __ths_ff
+    local __ths_s="$1" __ths_dir="$_dir" __ths_rd="" __ths_wr="" __ths_wo __ths_ro __ths_pid __ths_ff __ths_in="" __ths_hd="" __ths_ok=1
     local -a ths_argv=()
     if ! "$__inst__.BuildArgv" ths_argv; then
         return 1
@@ -826,16 +844,29 @@ TNetcatTransport._spawn() {
         kk.debug "Error: $_lastError"
         return 1
     fi
+    if (( __THS_FIFO_HOLD )); then
+        { exec {__ths_hd}<>"$__ths_ff" && exec {__ths_wr}>"$__ths_ff" && exec {__ths_in}<"$__ths_ff"; } 2>/dev/null || __ths_ok=0
+        if [[ -n "$__ths_hd" ]]; then exec {__ths_hd}>&-; fi
+        if (( ! __ths_ok )); then
+            if [[ -n "$__ths_wr" ]]; then exec {__ths_wr}>&-; fi
+            _lastError="TNetcatTransport: cannot open the FIFO '$__ths_ff'"
+            kk.debug "Error: $_lastError"
+            return 1
+        fi
+        __ths_ff="/dev/fd/$__ths_in"
+    fi
     if [[ "$StdinRelay" == 0 ]]; then
         if ! exec {__ths_rd}< <(
                 if [[ -n "$__ths_wo" ]]; then exec {__ths_wo}>&-; fi
                 if [[ -n "$__ths_ro" ]]; then exec {__ths_ro}<&-; fi
+                if [[ -n "$__ths_wr" ]]; then exec {__ths_wr}>&-; fi
                 if [[ ${LC_ALL[@]@a} != *r* ]]; then
                     export LC_ALL=C
                     exec "${ths_argv[@]}" <"$__ths_ff" 2>"$__ths_dir/err$__ths_s"
                 fi
                 exec env LC_ALL=C "${ths_argv[@]}" <"$__ths_ff" 2>"$__ths_dir/err$__ths_s"
             ); then
+            if [[ -n "$__ths_in" ]]; then exec {__ths_in}<&- {__ths_wr}>&-; fi
             _lastError="TNetcatTransport: cannot start the listener"
             kk.debug "Error: $_lastError"
             return 1
@@ -844,19 +875,25 @@ TNetcatTransport._spawn() {
         if ! exec {__ths_rd}< <(
                 if [[ -n "$__ths_wo" ]]; then exec {__ths_wo}>&-; fi
                 if [[ -n "$__ths_ro" ]]; then exec {__ths_ro}<&-; fi
+                if [[ -n "$__ths_wr" ]]; then exec {__ths_wr}>&-; fi
                 if [[ ${LC_ALL[@]@a} != *r* ]]; then
                     export LC_ALL=C
                     ths._relayExec "$__ths_dir/err$__ths_s" <(exec cat "$__ths_ff" 2>/dev/null) "${ths_argv[@]}"
                 fi
                 ths._relayExec "$__ths_dir/err$__ths_s" <(exec cat "$__ths_ff" 2>/dev/null) env LC_ALL=C "${ths_argv[@]}"
             ); then
+            if [[ -n "$__ths_in" ]]; then exec {__ths_in}<&- {__ths_wr}>&-; fi
             _lastError="TNetcatTransport: cannot start the listener"
             kk.debug "Error: $_lastError"
             return 1
         fi
     fi
     __ths_pid=$!
-    exec {__ths_wr}>"$__ths_ff"
+    if [[ -n "$__ths_in" ]]; then
+        exec {__ths_in}<&-
+    else
+        exec {__ths_wr}>"$__ths_ff"
+    fi
     __ths_rdS="$__ths_rd"
     __ths_wrS="$__ths_wr"
     __ths_pidS="$__ths_pid"
