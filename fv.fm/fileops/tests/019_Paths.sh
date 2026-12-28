@@ -203,7 +203,8 @@ sv=${__FV_FM_INC[1]}; __FV_FM_INC[1]=0 __FV_FM_FOLD[1]=''
 fv.fm._fold 1; f=${__FV_FM_FOLD[1]} o=0 w=''
 for n in "${__FMFV_1_name[@]}"; do
     c=${n^^}; if [ "$c" = "$n" ]; then c=${n,,}; fi
-    if [ "$c" = "$n" ]; then continue; fi
+    # (a broken link tells nothing: macOS has /.VolumeIcon.icns)
+    if [ "$c" = "$n" ] || [[ ! -e /$n ]]; then continue; fi
     for x in "${__FMFV_1_name[@]}"; do if [ "$x" = "$c" ]; then c=''; break; fi; done
     if [[ -n $c && -e /$c ]]; then o=1; fi
     w=/$c; break
