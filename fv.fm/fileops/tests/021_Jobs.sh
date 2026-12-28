@@ -230,18 +230,27 @@ t_clear() {
     done
 }
 # t_nonce — REPLY = the pids whose command line holds this file's nonce, or
-# whose environment KFMT_NONCE is it ('' none, or no /proc)
+# whose environment KFMT_NONCE is it ('' none, or no /proc). On the Windows
+# runtimes the environment only of programs from this bash's own folder (all
+# a job here starts is): that of a native one can end this very shell, status
+# 129 (FM-N23; seen twice here, somebody's php beside the test)
 t_nonce() {
-    local d e m
+    local d e m x u=''
     local -a c=() v=()
     REPLY=''
     (( PROC )) || return 0
+    if (( WIN )); then IFS= read -r u 2>/dev/null < "/proc/$BASHPID/exename" || :; u=${u%/*}/; fi
     for d in /proc/[0123456789]*; do
         [[ -r $d/cmdline && ${d#/proc/} != "$BASHPID" ]] || continue
         c=() v=() m=0
         mapfile -d '' -t c 2>/dev/null < "$d/cmdline" || continue
         if [[ " ${c[*]-} " == *"$NONCE"* ]]; then m=1
         else
+            if (( WIN )); then
+                x=''
+                IFS= read -r x 2>/dev/null < "$d/exename" || :
+                [[ ${x%/*}/ == "$u" ]] || continue
+            fi
             mapfile -d '' -t v 2>/dev/null < "$d/environ" || :
             for e in ${v[@]+"${v[@]}"}; do if [[ $e == "KFMT_NONCE=$NONCE" ]]; then m=1; break; fi; done
         fi
@@ -1492,8 +1501,42 @@ kt_test_section "021: the dialog (fm_run, the scripted terminal)"
 # tjob — the F12 hook: a job (staged when TSTAGE), the batches TJOB (eval'd
 # lines), jobRun; the results into tui.res; jobEnd
 TSTAGE=1 TJOB=''
+# The look at a hang (ledger FM-N33: a job of this part that never ended, seen
+# twice on CI, the shell's place not to be told from the gate's dump). While
+# HW is set, tjob says in hw.job that it runs and answers USR2 with its stack
+# (t_stack: hw.stack); t_hw, a process of its own beside the test, sends it to
+# a job that is HWT s old and notes the shell's state and CPU time before and
+# after (hw.look). No stack in spite of the signal: bash itself hangs, not
+# kfm's code
+HW='' HWT=240
+t_stack() {
+    local i
+    {
+        printf 'st %s pid %s fd %s polls %s\n' "${__FV_FM_JR[st]-}" "${__FV_FM_JR[pid]-}" "${__FV_FM_JR[fd]-}" "${__FV_FM_JR[polls]-}"
+        for (( i = 1; i < ${#FUNCNAME[@]}; i++ )); do printf '%s:%s\n' "${FUNCNAME[i]}" "${BASH_LINENO[i - 1]}"; done
+    } >> "$TMP/hw.stack" 2>/dev/null
+}
+t_hw() {
+    local j='' o='' t=0 n
+    while [[ -e $TMP/hw.on ]] && kill -0 "$1" 2>/dev/null; do
+        j=''
+        if [[ -s $TMP/hw.job ]]; then j=$(< "$TMP/hw.job"); fi
+        if [[ -z $j || $j != "$o" ]]; then o=$j t=$SECONDS
+        elif (( SECONDS - t >= HWT )); then
+            for n in 1 2 3; do
+                { printf '%s: ' "$n"; cat "/proc/${j%% *}/stat" || ps -o pid=,stat=,time= -p "${j%% *}"; } >> "$TMP/hw.look" 2>&1
+                kill -USR2 "${j%% *}" 2>/dev/null
+                sleep 2
+            done
+            t=$(( SECONDS + 100000 ))
+        fi
+        sleep 1
+    done
+    rm -f -- "$TMP/hw.pid"
+}
 tjob() {
     local r=0
+    if [[ -n $HW ]]; then trap t_stack USR2; printf '%s %s' "$BASHPID" "$EPOCHREALTIME" > "$TMP/hw.job"; fi
     fv.fm.jobNew 'Copy test' || :
     if (( TSTAGE )); then fv.fm.jobStage "$T" || :; printf '%s' "$REPLY" > "$R/stage"; fi
     eval "$TJOB"
@@ -1501,7 +1544,12 @@ tjob() {
     printf '%s\0' "$r" "${__FV_FM_JR[st]}" "${__FV_FM_JRC[*]-}" "${__FV_FM_JST[*]-}" "${__FV_FM_JEN[*]-}" "${__FV_FM_JR[n]}" \
         "${__FV_FM_JR[polls]}" "${__FV_FM_JR[epolls]}" "$__FV_VW_EOF" > "$R/tui.res"
     fv.fm.jobEnd || :
+    if [[ -n $HW ]]; then rm -f -- "$TMP/hw.job"; trap - USR2; fi
 }
+HW=1
+: > "$TMP/hw.on"; : > "$TMP/hw.pid"
+# (not a child of this shell: no `wait` here meets it)
+( t_hw "$$" </dev/null >/dev/null 2>&1 & )
 HK[kbF12]=tjob
 # the watchdog's pid into wd.pid whenever one starts (jobStage or jobRun)
 eval "t_wd_$(declare -f fv.fm._jwdon)"
@@ -1730,6 +1778,12 @@ unset -f fv.views._newReserved fv.fm.jobEnd
 __FV_FM_JPF=''
 eval "$(declare -f t_je_fv.fm.jobEnd | sed '1s/t_je_//')"
 eval "$(declare -f t_nr_fv.views._newReserved | sed '1s/t_nr_//')"
+
+HW=''
+rm -f -- "$TMP/hw.on"
+for (( i = 0; i < 200; i++ )); do [[ -e $TMP/hw.pid ]] || break; sleep 0.05; done
+ok "no job of the dialog part hung for $HWT s (FM-N33)" '[[ ! -e $TMP/hw.look && ! -e $TMP/hw.stack ]]' \
+    "$(cat "$TMP/hw.look" "$TMP/hw.stack" 2>/dev/null | tr '\n' '|')"
 
 kt_test_section "021: kfm leaving in the middle of a job (S9: no process left)"
 # (where the mark works, an orphan of the tool's too: only the watchdog's sweep finds it)
