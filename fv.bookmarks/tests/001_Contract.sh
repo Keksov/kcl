@@ -118,14 +118,14 @@ PATH=''
 PATH=$saved
 rows
 if [[ $r == 0000000 && ! -s $TMP/p.err && $REPLY == 'sub(S,s,) end item(%,,/x)' ]]; then kt_test_pass ok; else kt_test_fail "$r [$REPLY] [$(<"$TMP/p.err")]"; fi
-kt_test_start "only tlinefile._replace and _fill have a \$( ), <( ), ( ) subshell, pipe, & or an external command"
+kt_test_start "only tlinefile._put and _fill have a \$( ), <( ), ( ) subshell, pipe, & or an external command"
 bad='' fn='' n=0 k=0
 FORK='(\$\([^(]|`|[<>]\(|(^|[;!&|]|then|do|else)[[:space:]]*\([[:space:]][a-z{]|[[:space:]]\|[[:space:]]|[^&]&[[:space:]]*$|command[[:space:]])'
 while IFS= read -r l || [[ -n $l ]]; do
     n=$(( n + 1 ))
     if [[ $l =~ ^([A-Za-z_.]+)\(\) ]]; then fn=${BASH_REMATCH[1]}; fi
     if [[ $l =~ ^[[:space:]]*# ]] || ! [[ $l =~ $FORK ]]; then continue; fi
-    case $fn in tlinefile._replace|tlinefile._fill) k=$(( k + 1 )) ;; *) bad+=" $n:$fn" ;; esac
+    case $fn in tlinefile._put|tlinefile._fill) k=$(( k + 1 )) ;; *) bad+=" $n:$fn" ;; esac
 done < <(cat -- "$UNIT" "$FVB_TESTS_DIR/../../tlinefile/tlinefile.sh")
 if [[ -z $bad && $k -ge 6 ]]; then kt_test_pass "$n lines"; else kt_test_fail "$k $bad"; fi
 

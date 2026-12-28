@@ -104,8 +104,9 @@ fv.bookmarks._do() {
         return "$1"
     fi
     local -
-    set +aefuC
-    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    set +aefuCET
+    # (exported: cp and mv read the file's name as bash does)
+    [[ ${LC_ALL[@]@a} == *r* ]] || local -x LC_ALL=C
     local -n __fvb_K=${__inst__}_bk_k __fvb_T=${__inst__}_bk_t __fvb_L=${__inst__}_bk_l
     local -n __fvb_V=${__inst__}_bk_v __fvb_B=${__inst__}_bk_b __fvb_A=${__inst__}_bk_a
     local -n __fvb_why="${__inst__}_data[reason]"

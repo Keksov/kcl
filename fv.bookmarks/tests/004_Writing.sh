@@ -150,6 +150,23 @@ fails "half of the text written (read back)" '__TLF_FAILW=short' '__TLF_FAILW=' 
 fails "the rename" '__TLF_FAILMV=1' '__TLF_FAILMV=' write
 fails "mv itself" 'shim mv "exit 1"; shims' 'noshims' write
 fails "cp" 'shim cp "real \"\$@\"; exit 1"; shims' 'noshims' write
+trap 'REPLY=check' CHLD
+fails "the rename, with a trap for CHLD of the program's that sets REPLY" '__TLF_FAILMV=1' '__TLF_FAILMV=' write
+trap - CHLD
+# (a name in another charset, only LANG set: an old list is never lost. On the
+# Windows runtimes another file may be written, for C and CP1251 read the name in two ways)
+mkdir -- "$TMP/cp"
+env -u LC_ALL -u LC_CTYPE LANG=ru_RU.CP1251 "$BASH" -c '
+source "$1" || exit 9
+unset LC_ALL LC_CTYPE
+cd "$2" || exit 9
+n=$'"'\\xe6'"'
+printf "%s\nitem=precious\n" "$3" > "$n"
+TBookmarks.new o "$n"; o.Add /new New
+grep -q precious "$n" && printf kept' _ "$UNIT" "$TMP/cp" "$HEAD" > "$TMP/u" 2>/dev/null
+REPLY=$(<"$TMP/u")
+if [[ $OSTYPE == darwin* ]]; then skip 'names are UTF-8 on this disk' 'a list whose name is in CP1251'
+else is "a list whose name is in CP1251 is not lost" kept; fi
 start
 if chmod 500 "$D" && [[ ! -w $D ]]; then
     fails "a folder without -w, the file itself could be written" 'chmod 500 "$D"' 'chmod 700 "$D"' folder

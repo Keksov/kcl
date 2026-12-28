@@ -32,8 +32,10 @@ kk.uses kklass_pascal || return
 #
 # Under each member stands a plain function for other kcl units, without the
 # dispatcher: tlinefile._enc, _dec, _replace. They answer in REPLY, leave
-# RESULT alone and expect what tlinefile._do gives: the C locale (or a readonly
-# LC_ALL as it is), no nocasematch, none of -a -e -u -f -C.
+# RESULT alone and expect what tlinefile._do gives: no nocasematch, none of
+# -a -e -u -f -C -E -T; _enc and _dec the C locale (or a readonly LC_ALL as it
+# is). A caller of _replace that sets LC_ALL exports it: `cp` and `mv` have to
+# read a file's name as bash does.
 # ---------------------------------------------------------------------------
 class tlinefile
     public
@@ -58,7 +60,10 @@ tlinefile._ret() {
 }
 
 # tlinefile._do NAME ARG... — helper NAME for a public member: bytes, no
-# nocasematch (put back after it), none of the caller's -a -e -u -f -C
+# nocasematch (put back after it), none of the caller's -a -e -u -f -C, and no DEBUG,
+# RETURN or ERR trap of its (-T, -E: what they print would go into a $( )). Not for
+# _replace: the C locale. On the Windows runtimes a file's name depends on the locale, and
+# bash, the commands and the caller have to mean the same file by it
 tlinefile._do() {
     if [[ a == A ]]; then
         shopt -u nocasematch
@@ -68,8 +73,8 @@ tlinefile._do() {
         return "$1"
     fi
     local -
-    set +aefuC
-    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    set +aefuCET
+    [[ $1 == _replace || ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
     "tlinefile.$1" "${@:2}"
 }
 
@@ -101,11 +106,18 @@ tlinefile._own() {
 # _replace FILE TEXT [FUNC] — TEXT becomes the content of FILE. rc 0, REPLY='';
 # rc 1: FILE is as it was, REPLY = notfile readonly folder write check.
 # FUNC runs without arguments right before the rename (rc 1 of it: check) and
-# sees its caller's locals: every local here has the prefix
+# sees its caller's locals: every local here has the prefix. The word is kept in
+# __tlf_w till the end: FUNC or a trap of the caller's may set REPLY
 tlinefile._replace() {
+    local __tlf_w=notfile
+    if tlinefile._put "$@"; then REPLY=''; return 0; fi
+    REPLY=$__tlf_w
+    return 1
+}
+# _put FILE TEXT [FUNC] — _replace's work; rc 1: __tlf_w says why not
+tlinefile._put() {
     local __tlf_f=$1 __tlf_x=$2 __tlf_c=${3-} __tlf_g __tlf_d __tlf_p __tlf_t __tlf_y __tlf_n=0
     local -a __tlf_r=()
-    REPLY=notfile
     if [[ -z $__tlf_f ]]; then return 1; fi
     if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __tlf_f=${__tlf_f//\\//}; fi
     # (absolute: FUNC may change the folder)
@@ -114,55 +126,60 @@ tlinefile._replace() {
     __tlf_g=$__tlf_f
     # the real file behind the links
     while [[ -L $__tlf_f ]]; do
-        __tlf_n=$(( __tlf_n + 1 )) REPLY=notfile
+        __tlf_n=$(( __tlf_n + 1 )) __tlf_w=notfile
         if (( __tlf_n > 40 )); then return 1; fi
         # (-n: without it the BSDs leave out the LF after a target that ends in one)
         __tlf_t=$(command readlink -n -- "$__tlf_f" 2>/dev/null; printf x)
         __tlf_t=${__tlf_t%x}
-        REPLY=write
+        __tlf_w=write
         if [[ -z $__tlf_t ]]; then return 1; fi
         if ! tlinefile._abs "$__tlf_t"; then __tlf_t=${__tlf_f%/*}/$__tlf_t; fi
         __tlf_f=$__tlf_t
     done
     __tlf_d=${__tlf_f%/*}/ __tlf_p=${__tlf_f%/*}/
-    REPLY=readonly
+    __tlf_w=readonly
     if [[ -e $__tlf_f ]]; then
         if ! [[ -w $__tlf_f ]] || ! tlinefile._own "$__tlf_f"; then return 1; fi
     else
         # its folder, or the nearest one above that is there
         while ! [[ -d $__tlf_p ]]; do
             __tlf_t=$__tlf_p __tlf_p=${__tlf_p%/} __tlf_p=${__tlf_p%/*}/
-            if [[ $__tlf_p == "$__tlf_t" ]]; then REPLY=folder; return 1; fi
+            if [[ $__tlf_p == "$__tlf_t" ]]; then __tlf_w=folder; return 1; fi
         done
         if ! tlinefile._own "$__tlf_p"; then return 1; fi
     fi
-    REPLY=folder
+    __tlf_w=folder
     if ! [[ -d $__tlf_d ]]; then
         if ! [ "$__tlf_f" = "$__tlf_g" ] || ! ( umask 077; exec mkdir -p -- "$__tlf_d" ) >/dev/null 2>&1; then return 1; fi
     fi
     if ! [[ -w $__tlf_d && -x $__tlf_d ]]; then return 1; fi
     # (not made of the file's name: that may be as long as a name can be)
-    REPLY=write __tlf_t=$__tlf_d.tlinefile.tmp.$BASHPID.$RANDOM
+    __tlf_w=write __tlf_t=$__tlf_d.tlinefile.tmp.$BASHPID.$RANDOM
     if ! ( umask 077; set -C; : > "$__tlf_t" ) 2>/dev/null; then return 1; fi
-    if tlinefile._fill; then REPLY=''; return 0; fi
+    if tlinefile._fill; then return 0; fi
     command rm -f -- "$__tlf_t" 2>/dev/null
     return 1
 }
-# _fill — _replace's text __tlf_x into its new file __tlf_t, then that one in
-# the place of __tlf_f; rc 1: REPLY = write or check
+# _fill — _put's text __tlf_x into its new file __tlf_t, then that one in
+# the place of __tlf_f; rc 1: __tlf_w = write or check
 tlinefile._fill() {
-    REPLY=write
-    if [[ -e $__tlf_f ]]; then command cp -p -- "$__tlf_f" "$__tlf_t" 2>/dev/null || return 1; fi
+    __tlf_w=write
+    if [[ -e $__tlf_f ]]; then
+        command cp -p -- "$__tlf_f" "$__tlf_t" 2>/dev/null || return 1
+        # (the Windows runtimes take `foo.exe` for a `foo` that is not there: cp has
+        # made a new file with that ending)
+        if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]] && [[ -e $__tlf_t.exe ]]; then command rm -f -- "$__tlf_t.exe" 2>/dev/null; fi
+    fi
     if [[ $__TLF_FAILW == short ]]; then printf '%s' "${__tlf_x:0:${#__tlf_x} / 2}" >| "$__tlf_t"
     elif [[ -n $__TLF_FAILW ]] || ! { printf '%s' "$__tlf_x" >| "$__tlf_t"; } 2>/dev/null; then return 1; fi
     { mapfile __tlf_r < "$__tlf_t"; } 2>/dev/null || return 1
     printf -v __tlf_y '%s' "${__tlf_r[@]}"
     [ "$__tlf_x" = "$__tlf_y" ] || return 1
     # (cp and the write took their time: the caller's last look, just before the
-    # rename. FUNC may use REPLY)
+    # rename.)
     if [[ -n $__tlf_c ]]; then
-        if ! "$__tlf_c"; then REPLY=check; return 1; fi
-        REPLY=write
+        if ! "$__tlf_c"; then __tlf_w=check; return 1; fi
+        __tlf_w=write
     fi
     if [[ -n $__TLF_FAILMV || -L $__tlf_f || -e $__tlf_f && ! -f $__tlf_f ]]; then return 1; fi
     command mv -f -- "$__tlf_t" "$__tlf_f" 2>/dev/null || return 1

@@ -47,9 +47,9 @@ On every failure the new file is removed and the old one is as it was.
 | `check` | FUNC said no |
 
 **FUNC** sees its caller's variables; every name of the unit's own has the prefix
-`__tlf_` (`REPLY` excepted, which FUNC may use). It runs in the C locale with
-`-a -e -u -f -C` and `nocasematch` off (under a readonly `LC_ALL` in that
-locale), and what it changes of the `set` options does not outlive the call.
+`__tlf_` (`REPLY` excepted, which FUNC may use). It runs in the caller's locale with
+`-a -e -u -f -C -E -T` and `nocasematch` off, and what it changes of the `set`
+options does not outlive the call.
 
 From inside a method of an instance, a static member hides the instance's fields
 from what it calls, as every kklass static call does: a FUNC that reads fields
@@ -58,8 +58,11 @@ needs the plain function `tlinefile._replace` below.
 ## For other kcl units
 
 Plain functions without the dispatcher. They answer in `REPLY`, leave `RESULT`
-alone and expect what the public members set up for themselves: the C locale (or
-a readonly `LC_ALL` as it is), no `nocasematch`, none of `-a -e -u -f -C`.
+alone and expect what the public members set up for themselves: no `nocasematch`,
+none of `-a -e -u -f -C -E -T`; `_enc` and `_dec` the C locale (or a readonly `LC_ALL`
+as it is). A caller of `_replace` that sets `LC_ALL` exports it: on the Windows
+runtimes a file's name depends on the locale, and `cp` and `mv` have to mean the
+same file by it as bash.
 
 | Function | |
 |---|---|
@@ -76,7 +79,8 @@ umask neither change the result nor are changed. `encode` and `decode` start no
 process; `replace` does.
 
 **Known limitation** (of kklass's static call, so of every static unit): with
-digits in `IFS`, a member loses its exit status. The plain functions do not.
+digits in `IFS`, also when FUNC leaves them there, a member that succeeded can answer
+rc 2 and print a line on stderr. The plain functions do not.
 
 ## Limits
 

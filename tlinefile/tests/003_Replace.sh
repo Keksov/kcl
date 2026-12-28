@@ -213,6 +213,54 @@ shims; rep "$F" x; noshims
 a=$REPLY; left "$F"; a+=":$REPLY"; left "$D"; REPLY="$a:$REPLY"
 is "a folder comes in between in the last instant, mv puts the file into it: write, taken out again" '1 write::f'
 
+kt_test_section "003: the caller around it"
+start
+setr_() { REPLY=mine; return 0; }
+__TLF_FAILMV=1; rep "$F" x setr_; __TLF_FAILMV=''; is "a FUNC that sets REPLY, then a rename that fails: write" '1 write'
+start
+trap 'REPLY=zz' CHLD
+__TLF_FAILMV=1; rep "$F" x; __TLF_FAILMV=''; trap - CHLD
+is "a trap for CHLD that sets REPLY: still write" '1 write'
+start
+look_() { SEEN="$- ${LC_ALL-unset}"; [[ a == A ]] && SEEN+=nocase; return 0; }
+( shopt -s nocasematch; set -fuC; LC_ALL=C.UTF-8; tlinefile.replace "$F" x look_; printf '%s' "$SEEN" >| "$TMP/u" )
+SEEN=$(<"$TMP/u"); a=ok; [[ ${SEEN%% *} != *[aefuCET]* ]] || a=options; REPLY="$a ${SEEN#* }"
+is "FUNC runs with calm options, no nocasematch, in the caller's locale" 'ok C.UTF-8'
+nest_() { tlinefile.replace "$D/two" inner; tlinefile.replace "$D/none/" x; umask 000; return 0; }
+( rep "$F" outer nest_; printf '%s' "$REPLY" > "$TMP/u" )
+REPLY="$(<"$TMP/u") $(<"$F") $(<"$D/two")"; is "a FUNC that calls replace itself" '0 none outer inner'
+start
+( cp() { :; }; mv() { :; }; rm() { :; }; mkdir() { :; }; readlink() { :; }; rep "$F" funcs; printf '%s' "$REPLY" > "$TMP/u" )
+REPLY="$(<"$TMP/u") $(<"$F")"; left "$D"; a=$REPLY; REPLY="$(<"$TMP/u") $(<"$F") $a"
+is "functions of the user's named cp, mv, rm, mkdir, readlink are not used" '0 none funcs f'
+# (a readonly LC_ALL; bytes that are no characters in the text and in the name)
+start; n=$D/$'b\xffc'
+if { : > "$n"; } 2>/dev/null; then
+    ( readonly LC_ALL=C.UTF-8; rep "$n" $'\xc3\n\xff\xd0\n'; printf '%s' "$REPLY" > "$TMP/u" ) 2>/dev/null
+    REPLY=$(<"$TMP/u"); is "bytes that are not UTF-8, in a readonly UTF-8 LC_ALL" '0 none'
+    printf '\xc3\n\xff\xd0\n' > "$WANT"; same "... byte for byte" "$n" "$WANT"
+else skip 'no such name here' 'a name that is not UTF-8'; fi
+if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then
+    start; echo exe > "$D/g.exe"; rep "$D/g" new; a=$REPLY; left "$D"; REPLY="$a $REPLY $(<"$D/g.exe")"
+    is "a g.exe beside a g that is not there: nothing is left, it is not touched" '0 none f g g.exe exe'
+fi
+# (the name in the caller's own charset. On the Windows runtimes bash, cp and mv
+# take it for different files when they do not agree on the locale)
+rm -rf -- "$D"; mkdir -- "$D"
+env -u LC_ALL -u LC_CTYPE LANG=ru_RU.CP1251 "$BASH" -c '
+source "$1" || exit 9
+unset LC_ALL LC_CTYPE
+cd "$2" || exit 9
+n=$'"'\\xe6'"'
+echo old > "$n"
+sees() { [[ -e $n ]] && s=yes; return 0; }
+s=no; tlinefile.replace "$n" new sees; r=$?
+f=(*)
+printf "%s %s %s %s %s" "$r" "${REPLY:-none}" "$s" "$(<"$n")" "${#f[@]}"' _ "$UNIT" "$D" > "$TMP/u" 2>&1
+REPLY=$(<"$TMP/u")
+if [[ $OSTYPE == darwin* ]]; then skip 'names are UTF-8 on this disk' 'a name in CP1251'
+else is "a name in CP1251 with only LANG set: that file is written, FUNC sees it" '0 none yes new 1'; fi
+
 kt_test_section "003: writes that fail"
 # fails WHAT SETUP RESTORE REASON
 fails() {
@@ -322,6 +370,10 @@ if link f "$D/probe"; then
         rep "$TMP/l/loop1" x; is "a loop ends: notfile" '1 notfile'
         link self "$TMP/l/self"; rep "$TMP/l/self" x; is "a link to itself: notfile" '1 notfile'
     else skip 'no link to nothing can be made here' 'a dangling link, a loop'; fi
+    start
+    link f "$D/ln"
+    ( set -T; trap 'echo dbg' DEBUG; tlinefile.replace "$D/ln" traced; trap - DEBUG ) >/dev/null
+    left "$D"; REPLY+=" $(<"$F")"; is "a DEBUG trap that prints, with set -T: the link's own file is written" 'f ln traced'
     # a chain of 40 links is followed, one of 41 is not
     start; mkdir -- "$TMP/c"; prev=$F
     for (( i = 1; i <= 41; i++ )); do link "$prev" "$TMP/c/$i"; prev=$TMP/c/$i; done
