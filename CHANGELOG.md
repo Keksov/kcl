@@ -8,6 +8,14 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### fv.video on Windows: a killed terminal, and the idle load (2026-12-28)
+
+* **A program no longer stays behind when its mintty is killed** (Task Manager, `taskkill`, a crash). Before,
+  kfm and every other full-screen program of kcl ran on without a window until it was stopped by hand. Now it
+  ends within about a second, as when the window is closed. Git-bash, MSYS2 and Cygwin.
+* **The idle load is gone**: while such a program was open, one of its helper processes took 10 to 13 % of a
+  processor core all the time. Now it takes next to nothing.
+
 ### kfm: bookmarks by Ctrl+D (2026-12-27)
 
 * **kfm**: Ctrl+D (or F9, Command, Bookmarks) opens a menu of folders over the active panel; a letter, Enter

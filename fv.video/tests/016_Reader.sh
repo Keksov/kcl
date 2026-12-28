@@ -27,7 +27,9 @@
 #     to the reader alone; the reader killed -> end of input; the restore
 #     drains through the pipe, never the terminal; TERM ignored at start; a
 #     restore re-entered mid-stop drains only the pipe; an interactive
-#     shell's fd 255 (the terminal) is held by neither child.
+#     shell's fd 255 (the terminal) is held by neither child;
+#   * a terminal that Windows ends (no SIGHUP, no end of file): the watchdog
+#     sees its holder gone, a write fails, the owner gets SIGHUP.
 # Every reader / watchdog pid is recorded and reaped if it survives (a failure).
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fvv_testlib.sh"
@@ -109,7 +111,8 @@ check() {
 
 PURE_TITLES=("bytes unchanged" "owner killed" "owner killed, a child holds the watchdog pipe" "reader alone: blocking" "signals"
     "_rstart/_rstop" "FV_TTY_READER auto" "a junk FV_TTY_READER" "__FV_VI_POLL empty" "a bad __FV_VI_POLL" "no reader start"
-    "no watchdog start" "TERM ignored" "TERM obeyed" "fds closed" "ppid check" "watchdog killed alone" "data on the watchdog pipe" "reader dies alone" "stop with a pipe holder")
+    "no watchdog start" "TERM ignored" "TERM obeyed" "fds closed" "ppid check" "watchdog killed alone" "data on the watchdog pipe" "reader dies alone" "stop with a pipe holder"
+    "terminal gone" "holder gone, terminal alive" "a zombie is not alive")
 if [[ -z ${KT_TIMEOUT-} ]]; then
     for t in "${PURE_TITLES[@]}"; do
         kt_test_start "$t"; kt_test_pass "SKIP: ENV: ${KT_TIMEOUT_WHY:-no timeout(1)}"
@@ -456,6 +459,40 @@ MS=${REPLY##*|}; REPLY=${REPLY%|*}
 if [[ $MS == *[!0-9]* || -z $MS ]] || (( MS >= 1500 )); then REPLY+=" slow:${MS}"; fi
 check "_rstop while a background child of the owner holds the watchdog pipe: no wait for the watchdog (SIGKILL + wait), under 1.5 s (${MS} ms)" "0 gone" "$REPLY"
 
+# the terminal's holder (mintty) ended by Windows: a sleep stands in for it, a
+# path for the terminal (missing: dead; a file: alive, it takes the NUL)
+holder() {
+    child '
+sleep 30 & h=$!; pids "$h"
+hup=0; trap "hup=\$(( hup + 1 ))" HUP
+FV_KEY_FD=$a __FV_VI_FD=$a FV_TTY=$PWD/tty __FV_VI_TPID=$h __FV_VI_POLL=0.1
+'"$1"'
+FV_TTY_READER=1 fv.video._rstart
+rp=$__FV_VI_RPID wp=$__FV_VI_WPID; pids "$rp" "$wp"
+sleep 0.5
+r="hup=$hup "; kill -0 "$rp" 2>/dev/null && kill -0 "$wp" 2>/dev/null && r+="on "
+kill -KILL "$h"; wait "$h" 2>/dev/null
+'"$2"'
+fv.video._rstop
+[[ -e tty ]] && r+="nuls=$(od -An -tx1 < tty | tr -d " \n")" || r+="no-file"
+echo "$r"'
+}
+holder ':' 'for (( i = 0; i < 100 && ! hup; i++ )); do sleep 0.05; done; r+="hup=$hup "
+gone "$rp" 60 && gone "$wp" 60 && r+="gone "; r+="hup=$hup "'
+check "the terminal's holder gone and the terminal dead: one SIGHUP to the owner; the owner lives on (its own trap): the reader and the watchdog end; a missing path is not created" "hup=0 on hup=1 gone hup=1 no-file" "$REPLY"
+holder ': > tty' 'sleep 1.5; r+="hup=$hup "; kill -0 "$rp" 2>/dev/null && kill -0 "$wp" 2>/dev/null && r+="on "'
+check "the holder gone but the terminal takes a write: no SIGHUP, both go on, one NUL in all" "hup=0 on hup=0 on nuls=00" "$REPLY"
+
+child '
+sh -c "sh -c \"exit 0\" & echo \$! > z; exec sleep 4" & h=$!; pids "$h"
+sleep 1; z=$(<z)
+r=""
+if [[ ! -r /proc/$z/stat ]]; then r="dead alive"
+else fv.video._alive "$z" && r+="alive " || r+="dead "; fv.video._alive "$h" && r+="alive"; fi
+kill -KILL "$h"; wait "$h" 2>/dev/null
+echo "$r"'
+check "_alive: an exited process nobody has reaped is not alive, a running one is" "dead alive" "$REPLY"
+
 fi
 
 # --- on a real pty (script(1)) ---------------------------------------------
@@ -485,7 +522,8 @@ PTY_TITLES=("the reader and its watchdog are alive while on, the only two childr
     "the restore drains through the reader's pipe and never reads the terminal (FV_TTY_READER=1); without a reader it drains the terminal (=0); nothing left over either way"
     "TERM ignored when the TUI's shell started: doneVideo still stops the reader and the watchdog (KILL) and restores, within 3 s"
     "a restore re-entered in the middle of the stop (a signal) drains only the reader's pipe, never the terminal; the terminal is restored"
-    "an interactive shell (bash -i: fd 255 is the terminal): neither the reader nor the watchdog holds fd 255")
+    "an interactive shell (bash -i: fd 255 is the terminal): neither the reader nor the watchdog holds fd 255"
+    "the terminal ended by Windows (taskkill: no SIGHUP, no end of file): SIGHUP from the watchdog, status 129, all gone within 4 s")
 
 # k9watch DIR — after the kill: wait (<= 5 s, nothing typed) until the reader
 # and the watchdog are gone; DIR/k9 = the ms since the kill, or "alive"
@@ -497,6 +535,18 @@ k9watch() {
     if kill -0 "$p" 2>/dev/null || kill -0 "$w" 2>/dev/null; then echo alive > "$d/k9"; else echo "$(( (${t1//[.,]/} - ${t0//[.,]/}) / 1000 ))" > "$d/k9"; fi
     if [[ -s $d/hk ]]; then kill "$(<"$d/hk")" 2>/dev/null; fi
     : > "$d/release"
+}
+
+# termkill DIR — end script(1), the terminal's holder, on the Windows side;
+# DIR/k9 = the ms until the child is gone, or "alive"
+termkill() {
+    local d=$1 w='' p i t0 t1
+    IFS= read -r w 2>/dev/null < "/proc/$(<"$d/holder")/winpid" || :
+    p=$(<"$d/pid") t0=$EPOCHREALTIME
+    MSYS2_ARG_CONV_EXCL='*' taskkill /F /PID "$w" > "$d/taskkill.out" 2>&1
+    for (( i = 0; i < 200; i++ )); do kill -0 "$p" 2>/dev/null || break; sleep 0.05; done
+    t1=$EPOCHREALTIME
+    if kill -0 "$p" 2>/dev/null; then echo alive > "$d/k9"; else echo "$(( (${t1//[.,]/} - ${t0//[.,]/}) / 1000 ))" > "$d/k9"; fi
 }
 
 run_pty() {
@@ -827,6 +877,27 @@ exit $?'
     fi
 }
 
-if fvp_detect; then run_pty; else fvv_skip "${PTY_TITLES[@]}"; fi
+# the child of the last case: the loop of a program that only waits for events
+run_winkill() {
+    local l rc k
+    kt_test_start "${PTY_TITLES[15]}"
+    if [[ $AUTO == off ]]; then kt_test_pass "SKIP: not a runtime on Windows"; return; fi
+    fvp_case winkill "$RPRE"'
+trap "note HUP" HUP
+fv.video.initVideo || exit 91
+rec
+sid=$(</proc/$BASHPID/sid); printf "%s" "$(</proc/$sid/ppid)" > "$D/holder"
+: > "$D/ready"
+while fv.drivers.getEvent; do :; done
+note "loop ended"'
+    fvp_run winkill ready sleep:0.3 call:termkill
+    fvp_file winkill log; l=$REPLY
+    fvp_file winkill rc; rc=$REPLY
+    fvp_file winkill k9; k=$REPLY
+    if [[ $l == HUP && $rc == 129 && $k != *[!0-9]* && -n $k && ! -e $FVP_ROOT/winkill/survivors ]] && (( k <= 4000 )); then kt_test_pass "$k ms"
+    else fvp_file winkill holder; kt_test_fail "log=[${l//$'\n'/|}] rc=$rc k9=$k holder=[$REPLY]"; fi
+}
+
+if fvp_detect; then run_pty; run_winkill; else fvv_skip "${PTY_TITLES[@]}"; fi
 
 kt_test_log "016_Reader.sh completed"

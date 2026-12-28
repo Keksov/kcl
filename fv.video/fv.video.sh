@@ -112,6 +112,9 @@ declare -ga __FV_VI_SIGS=(EXIT INT TERM HUP WINCH)
 # child left changed is never saved) and sets its INT trap only after the
 # raw-mode stty
 declare -g __FV_VI_HOLD=${__FV_VI_HOLD:-0}
+# TPID: the process that holds the other side of the terminal (mintty, ssh's
+# server; Cygwin family, a pty only: fv.video._tholder), '' = not known
+declare -g __FV_VI_TPID=${__FV_VI_TPID:-}
 
 # the caller's handlers see the status they would have seen without us
 fv.video._rc() { return "$1"; }
@@ -195,13 +198,19 @@ fv.video._fdclose() {
     done
 }
 
-# fv.video._alive PID — rc 0 when PID runs: kill -0 and, where
-# /proc/PID/stat exists, not a zombie (inside a trap handler bash reaps no
-# child, so kill -0 alone still finds one that has exited). Fork-free.
+# fv.video._alive PID — rc 0 when PID runs: kill -0 and not a zombie (inside
+# a trap handler bash reaps no child, so kill -0 alone still finds one that
+# has exited): by /proc/PID/exename on the Cygwin family (0.04 ms; stat there
+# costs 25 ms, a query of the whole system), else by /proc/PID/stat where it
+# exists. Fork-free.
 fv.video._alive() {
     local __fvv_s=''
     if [[ -z $1 ]] || ! kill -0 "$1" 2>/dev/null; then return 1; fi
-    if [[ -r /proc/$1/stat ]] && IFS= read -r __fvv_s 2>/dev/null < "/proc/$1/stat"; then
+    if [[ -r /proc/$1/exename ]]; then
+        # (no newline at its end: read's rc is 1)
+        IFS= read -r __fvv_s 2>/dev/null < "/proc/$1/exename" || :
+        if [[ $__fvv_s == '<defunct>' ]]; then return 1; fi
+    elif [[ -r /proc/$1/stat ]] && IFS= read -r __fvv_s 2>/dev/null < "/proc/$1/stat"; then
         __fvv_s=${__fvv_s##*) }
         if [[ $__fvv_s == Z* ]]; then return 1; fi
     fi
@@ -228,6 +237,23 @@ fv.video._mine() {
     local __fvv_pp
     fv.video._ppid "$1"
     [[ -z $__fvv_pp || $__fvv_pp == "$BASHPID" ]]
+}
+
+# fv.video._tholder — __FV_VI_TPID = the process that holds the other side of
+# this process's pty: the parent of the session's leader. Cygwin family only,
+# and only while it runs; once per process (a later initVideo finds the
+# terminal of the first one gone). Why: a terminal that Windows ends (Task
+# Manager, taskkill, a crash) runs none of the runtime's exit code, so nobody
+# gets SIGHUP, a blocked read of the pty never returns and the pty still
+# opens; only a write fails (EIO). Fork-free.
+fv.video._tholder() {
+    local __fvv_s='' __fvv_pp=''
+    if [[ -n $__FV_VI_TPID ]] || [[ $OSTYPE != msys* && $OSTYPE != cygwin* ]]; then return 0; fi
+    IFS= read -r __fvv_s 2>/dev/null < "/proc/$BASHPID/ctty" || return 0
+    if [[ $__fvv_s != /dev/pty* ]]; then return 0; fi
+    IFS= read -r __fvv_s 2>/dev/null < "/proc/$BASHPID/sid" || return 0
+    fv.video._ppid "$__fvv_s"
+    if [[ -n $__fvv_pp && $__fvv_pp != 1 && -e /proc/$__fvv_pp ]]; then __FV_VI_TPID=$__fvv_pp; fi
 }
 
 # fv.video._reader TTYFD OWNER US — the reader process (D13; _rstart runs it
@@ -270,20 +296,25 @@ fv.video._reader() {
     done
 }
 
-# fv.video._watchdog OWNER RPID POLL — the reader's watchdog (D13
+# fv.video._watchdog OWNER RPID POLL [HOLDER TTY] — the reader's watchdog (D13
 # amendment): _rstart runs it in a process substitution after the reader;
 # its stdin is a pipe whose write end only the owner holds (__FV_VI_WFD). It
-# never touches the terminal: timed reads of that pipe every POLL s. The
+# never reads the terminal: timed reads of that pipe every POLL s. The
 # reader gone by itself -> it exits without a signal. End of file (the owner
 # died, or closed its end), any data, or the owner gone -> it stops the
-# reader (_wdstop) and exits. At an orderly restore the owner stops the
+# reader (_wdstop) and exits. HOLDER (__FV_VI_TPID) gone: one NUL, which
+# terminals ignore, written to TTY; it fails -> the terminal is dead: SIGHUP
+# to the owner, as the runtime should have sent, and when the owner still
+# runs four intervals later (HUP ignored) the reader is stopped: the end of
+# its input. It succeeds -> HOLDER did not hold this terminal: not looked at
+# again. At an orderly restore the owner stops the
 # reader itself and then kills the watchdog. Same first lines as the reader;
 # it keeps only fd 0 (stdout and stderr go to /dev/null), never the reader's
 # pipe nor the terminal.
 fv.video._watchdog() {
     set +efuvx +o pipefail; trap - ERR DEBUG RETURN
     shopt -u failglob nullglob 2>/dev/null
-    local IFS= __fvv_c='' __fvv_r=0
+    local IFS= __fvv_c='' __fvv_r=0 __fvv_h=${4-} __fvv_n=0
     if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
     exec 1>/dev/null 2>/dev/null
     trap '' INT QUIT TSTP WINCH
@@ -293,7 +324,17 @@ fv.video._watchdog() {
         __fvv_r=0 __fvv_c=''
         IFS= read -r -n1 -d '' -t "$3" -u 0 __fvv_c || __fvv_r=$?
         if ! fv.video._alive "$2"; then exit 0; fi
-        if (( __fvv_r > 128 )) && [[ -z $__fvv_c ]] && fv.video._alive "$1"; then continue; fi
+        if (( __fvv_r > 128 )) && [[ -z $__fvv_c ]] && fv.video._alive "$1"; then
+            if (( __fvv_n )); then
+                __fvv_n=$(( __fvv_n + 1 ))
+                if (( __fvv_n > 4 )); then break; fi
+            elif [[ -n $__fvv_h ]] && ! kill -0 "$__fvv_h" 2>/dev/null && [[ ! -e /proc/$__fvv_h ]]; then
+                __fvv_h=''
+                # (a missing path: never opened, `<>` would create it)
+                if [[ ! -e $5 ]] || ! { printf '\0' 1<>"$5"; } 2>/dev/null; then __fvv_n=1; kill -HUP "$1" 2>/dev/null || :; fi
+            fi
+            continue
+        fi
         break
     done
     fv.video._wdstop "$1" "$2"
@@ -355,7 +396,8 @@ fv.video._rstart() {
         __FV_VI_RPID=''
     elif kill -0 "$__FV_VI_RPID" 2>/dev/null; then
         __fvv_why="reader's watchdog"
-        { exec {__FV_VI_WFD}> >(fv.video._watchdog "$__fvv_p" "$__FV_VI_RPID" "$__fvv_w"); } 2>/dev/null || __FV_VI_WFD=''
+        fv.video._tholder
+        { exec {__FV_VI_WFD}> >(fv.video._watchdog "$__fvv_p" "$__FV_VI_RPID" "$__fvv_w" "$__FV_VI_TPID" "${FV_TTY:-/dev/tty}"); } 2>/dev/null || __FV_VI_WFD=''
         __FV_VI_WPID=${!:-}
         if [[ -z $__FV_VI_WFD || -z $__FV_VI_WPID || $__FV_VI_WPID == *[!0-9]* || $__FV_VI_WPID == "$__FV_VI_RPID" ]]; then
             __FV_VI_WPID=''
