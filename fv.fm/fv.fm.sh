@@ -4311,10 +4311,20 @@ fv.fm._jkill() {
         # told from another process. Looked at until it has the mark or is gone)
         if [[ $OSTYPE != cygwin* && $OSTYPE != msys* ]]; then return 0; fi
         __fvm_e=$(( ${EPOCHREALTIME//[!0123456789]/} + 3000000 ))
-        while fv.video._alive "$1" && ! fv.fm._jsw; do
+        # (gone: two looks in a row, 50 ms apart, and no marked one left: under load a
+        # process in its exec is missed now and then, FM-N35)
+        while (( __fvm_g < 2 )); do
+            if fv.video._alive "$1"; then
+                __fvm_g=0
+                if fv.fm._jsw; then break; fi
+            else
+                __fvm_g=$(( __fvm_g + 1 )) __fvm_w=$(( ${EPOCHREALTIME//[!0123456789]/} + 50000 ))
+                while (( ${EPOCHREALTIME//[!0123456789]/} < __fvm_w )); do :; done
+            fi
             if (( ${EPOCHREALTIME//[!0123456789]/} >= __fvm_e )); then return 0; fi
         done
-        if (( ! ${#__fvm_t[@]} )); then return 0; fi
+        if (( ! ${#__fvm_t[@]} )) && ! fv.fm._jsw; then return 0; fi
+        __fvm_g=0
     fi
     fv.fm._jfrz "$(( ${EPOCHREALTIME//[!0123456789]/} + 1000000 ))"
     kill -TERM "${__fvm_t[@]}" 2>/dev/null || :
@@ -4818,7 +4828,7 @@ fv.fm._jlive() {
 # BLIND). JR[polls] counts the polls
 fv.fm._jread() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
-    local __fvm_l __fvm_r __fvm_e=0 __fvm_t=0.01 __fvm_0=${EPOCHREALTIME//[!0123456789]/}
+    local __fvm_l __fvm_r __fvm_e=0 __fvm_t=0.01 __fvm_0=${EPOCHREALTIME//[!0123456789]/} __fvm_s=0
     if (( $1 )); then __fvm_t=0.25; fi
     __FV_FM_JR[polls]=$(( __FV_FM_JR[polls] + 1 )) __FV_FM_JR[more]=0
     while [ "${__FV_FM_JR[st]}" = run ]; do
@@ -4859,7 +4869,9 @@ fv.fm._jread() {
             continue
         fi
         if (( ! $1 )); then
-            if fv.fm._jlate "$__fvm_0" 30000; then __FV_FM_JR[more]=1; return 0; fi
+            # (one slice at least: a shell held up before it would take nothing, FM-N34)
+            if (( __fvm_s )) && fv.fm._jlate "$__fvm_0" 30000; then __FV_FM_JR[more]=1; return 0; fi
+            __fvm_s=1
             read -t 0 -u "${__FV_FM_JR[fd]}" 2>/dev/null || return 0
         fi
         __fvm_l='' __fvm_r=0

@@ -837,6 +837,21 @@ ok "one UI poll with $BL lines waiting: it stops on its budget (JR[more] 1; a sl
     '[[ $BT == 1 && $BM == 1 && $BS == run && ${BN:-0} -gt 0 && ${BN:-0} -lt $BU ]]' "more [$BM] st [$BS] lines [$BN] (fewer than $BU)"
 t_reap
 fv.fm.jobEnd
+# (FM-N34: the clock past the budget from the start, as in a shell the system
+# held up: a poll that looks at it first would never take anything. Ten polls,
+# since one short slice may come back empty under load)
+t_clean
+BT='' BN=''
+fv.fm.jobNew Late
+jb "pid:$R/t.pid" sleep:0.5 "rep:$BL:x -> y
+"
+eval "t_jl_$(declare -f fv.fm._jlate)"
+TICK='if [[ -z $BT && -s $R/t.pid ]]; then BT=1; t_inpipe "${__FV_FM_JR[fd]}"; sleep 0.3; fv.fm._jlate() { return 0; }; for BI in 1 2 3 4 5 6 7 8 9 10; do fv.fm._jread 0; done; eval "$(declare -f t_jl_fv.fm._jlate | sed "1s/t_jl_//")"; BN=${__FV_FM_JR[n]}; fv.fm._jcancel; fi'
+t_go
+TICK=''
+ok "polls that are late from the start take lines all the same (one slice each)" '[[ $BT == 1 && ${BN:-0} -gt 0 ]]' "lines [$BN]"
+t_reap
+fv.fm.jobEnd
 
 kt_test_section "021: a live output file (fv.fm._jlive: a scan's records, cp's -v lines)"
 t_clean
