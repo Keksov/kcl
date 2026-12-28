@@ -248,7 +248,11 @@ fv.video._mine() {
 # opens; only a write fails (EIO). Fork-free.
 fv.video._tholder() {
     local __fvv_s='' __fvv_pp=''
-    if [[ -n $__FV_VI_TPID ]] || [[ $OSTYPE != msys* && $OSTYPE != cygwin* ]]; then return 0; fi
+    if [[ $OSTYPE != msys* && $OSTYPE != cygwin* ]]; then return 0; fi
+    # a path that means another file in the watchdog (its own fds): its write
+    # would say nothing about the terminal
+    if [[ ${FV_TTY-} == /dev/fd/* || ${FV_TTY-} == /dev/std* || ${FV_TTY-} == /proc/* ]]; then __FV_VI_TPID=''; return 0; fi
+    if [[ -n $__FV_VI_TPID ]]; then return 0; fi
     IFS= read -r __fvv_s 2>/dev/null < "/proc/$BASHPID/ctty" || return 0
     if [[ $__fvv_s != /dev/pty* ]]; then return 0; fi
     IFS= read -r __fvv_s 2>/dev/null < "/proc/$BASHPID/sid" || return 0
@@ -296,6 +300,16 @@ fv.video._reader() {
     done
 }
 
+# fv.video._hgone PID — rc 0 when the terminal's holder has ended: no such
+# process, or a zombie its parent has not reaped (not `! _alive`: that is rc
+# 0 for another user's running process too). Fork-free.
+fv.video._hgone() {
+    local __fvv_s=''
+    if ! kill -0 "$1" 2>/dev/null && [[ ! -e /proc/$1 ]]; then return 0; fi
+    IFS= read -r __fvv_s 2>/dev/null < "/proc/$1/exename" || :
+    [[ $__fvv_s == '<defunct>' ]]
+}
+
 # fv.video._watchdog OWNER RPID POLL [HOLDER TTY] — the reader's watchdog (D13
 # amendment): _rstart runs it in a process substitution after the reader;
 # its stdin is a pipe whose write end only the owner holds (__FV_VI_WFD). It
@@ -328,7 +342,7 @@ fv.video._watchdog() {
             if (( __fvv_n )); then
                 __fvv_n=$(( __fvv_n + 1 ))
                 if (( __fvv_n > 4 )); then break; fi
-            elif [[ -n $__fvv_h ]] && ! kill -0 "$__fvv_h" 2>/dev/null && [[ ! -e /proc/$__fvv_h ]]; then
+            elif [[ -n $__fvv_h ]] && fv.video._hgone "$__fvv_h"; then
                 __fvv_h=''
                 # (a missing path: never opened, `<>` would create it)
                 if [[ ! -e $5 ]] || ! { printf '\0' 1<>"$5"; } 2>/dev/null; then __fvv_n=1; kill -HUP "$1" 2>/dev/null || :; fi

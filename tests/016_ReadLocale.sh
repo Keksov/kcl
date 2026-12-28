@@ -88,6 +88,7 @@ declare -A ALLOW=(
     ['fv.keyboard/fv.keyboard.sh fv.keyboard._paste']="reached only from _csi <- _parse, under the entry points' local LC_ALL=C"
     ['fv.keyboard/fv.keyboard.sh fv.keyboard._pspl']="reached only from _paste, under the entry points' local LC_ALL=C"
     ['fv.video/fv.video.sh fv.video._alive']="/proc/PID/exename (only compared with <defunct>) and /proc/PID/stat (numbers)"
+    ['fv.video/fv.video.sh fv.video._hgone']="/proc/PID/exename (only compared with <defunct>)"
     ['fv.video/fv.video.sh fv.video._tholder']="/proc/PID/ctty (a device's name, ASCII) and /proc/PID/sid (a number)"
     ['fv.video/fv.video.sh fv.video._ppid']="/proc/PID/ppid and /proc/PID/stat (numbers)"
     ['fv.video/fv.video.sh fv.video._rwait']="a delay: the bytes read are dropped, only rc and emptiness are used"

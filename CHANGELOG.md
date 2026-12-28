@@ -12,7 +12,8 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 * **A program no longer stays behind when its mintty is killed** (Task Manager, `taskkill`, a crash). Before,
   kfm and every other full-screen program of kcl ran on without a window until it was stopped by hand. Now it
-  ends within about a second, as when the window is closed. Git-bash, MSYS2 and Cygwin.
+  ends within about a second, as when the window is closed. Git-bash, MSYS2 and Cygwin. Not yet covered: a
+  terminal killed while the program waits for another one that it started in it (an editor, a shell).
 * **The idle load is gone**: while such a program was open, one of its helper processes took 10 to 13 % of a
   processor core all the time. Now it takes next to nothing.
 

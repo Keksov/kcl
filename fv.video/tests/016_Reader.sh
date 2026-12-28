@@ -112,7 +112,7 @@ check() {
 PURE_TITLES=("bytes unchanged" "owner killed" "owner killed, a child holds the watchdog pipe" "reader alone: blocking" "signals"
     "_rstart/_rstop" "FV_TTY_READER auto" "a junk FV_TTY_READER" "__FV_VI_POLL empty" "a bad __FV_VI_POLL" "no reader start"
     "no watchdog start" "TERM ignored" "TERM obeyed" "fds closed" "ppid check" "watchdog killed alone" "data on the watchdog pipe" "reader dies alone" "stop with a pipe holder"
-    "terminal gone" "holder gone, terminal alive" "a zombie is not alive")
+    "terminal gone" "holder gone, terminal alive" "a zombie holder" "a zombie is not alive")
 if [[ -z ${KT_TIMEOUT-} ]]; then
     for t in "${PURE_TITLES[@]}"; do
         kt_test_start "$t"; kt_test_pass "SKIP: ENV: ${KT_TIMEOUT_WHY:-no timeout(1)}"
@@ -483,11 +483,31 @@ check "the terminal's holder gone and the terminal dead: one SIGHUP to the owner
 holder ': > tty' 'sleep 1.5; r+="hup=$hup "; kill -0 "$rp" 2>/dev/null && kill -0 "$wp" 2>/dev/null && r+="on "'
 check "the holder gone but the terminal takes a write: no SIGHUP, both go on, one NUL in all" "hup=0 on hup=0 on nuls=00" "$REPLY"
 
+# (a holder its parent does not reap: a zombie is a holder that is gone)
 child '
-sh -c "sh -c \"exit 0\" & echo \$! > z; exec sleep 4" & h=$!; pids "$h"
-sleep 1; z=$(<z)
+sh -c "sleep 1 & echo \$! > z; exec sleep 30" & h=$!; pids "$h"
+for (( i = 0; i < 50; i++ )); do [[ -s z ]] && break; sleep 0.05; done
+z=$(<z) r=""
+if [[ ! -r /proc/$z/exename ]]; then r="runs gone"
+else
+    fv.video._hgone "$z" || r="runs "
+    for (( i = 0; i < 100; i++ )); do fv.video._hgone "$z" && { r+=gone; break; }; sleep 0.1; done
+fi
+kill -KILL "$h"; wait "$h" 2>/dev/null
+echo "$r"'
+check "the holder is a zombie nobody has reaped: gone; before it ended: not" "runs gone" "$REPLY"
+
+child '
+sh -c "sh -c \"exit 0\" & echo \$! > z; exec sleep 30" & h=$!; pids "$h"
+z=""
+for (( i = 0; i < 100; i++ )); do
+    [[ -s z ]] && z=$(<z)
+    [[ -n $z ]] && ! fv.video._alive "$z" && break
+    sleep 0.1
+done
 r=""
-if [[ ! -r /proc/$z/stat ]]; then r="dead alive"
+if [[ -z $z ]]; then r="no pid"
+elif [[ ! -r /proc/$BASHPID/stat ]]; then r="dead alive"
 else fv.video._alive "$z" && r+="alive " || r+="dead "; fv.video._alive "$h" && r+="alive"; fi
 kill -KILL "$h"; wait "$h" 2>/dev/null
 echo "$r"'
