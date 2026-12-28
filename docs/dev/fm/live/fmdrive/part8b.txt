@@ -1,0 +1,29 @@
+# LIVE_FM part 8 (bookmarks), 8.10: a small window (from 120x30)
+cmd . kcl/docs/dev/fm/live/fmdrive/part8_prep.sh marks
+file prep.txt 30
+cmd bin/kfm "$T/left" "$T/right"; echo "rc=$?" > "$R/rc1.txt"
+wait 4000
+resize -78 -17
+shot 8.10_small
+key Ctrl+D
+shot 8.10_menu
+key Esc
+wait 500
+key F9 c
+shot 8.10_command
+key i
+shot 8.10_insert
+key Esc
+wait 500
+key Esc
+wait 500
+key Esc
+shot 8.10_closed
+key Ctrl+D
+shot 8.10_menu2
+resize 6 2
+shot 8.10_resized
+key F10
+file rc1.txt 15
+size0
+shot 8.10_prompt

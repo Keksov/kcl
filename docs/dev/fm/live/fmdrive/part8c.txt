@@ -1,0 +1,63 @@
+# LIVE_FM part 8 (bookmarks), 8.4 to 8.7 alone, for the other terminals
+cmd . kcl/docs/dev/fm/live/fmdrive/part8_prep.sh marks
+file prep.txt 30
+cmd bin/kfm "$T/left" "$T/right"; echo "rc=$?" > "$R/rc1.txt"
+wait 4000
+lang ru
+type q
+shot 8.4_letter
+key Ctrl+C
+key Ctrl+D
+shot 8.4_menu
+key p
+shot 8.4_prog
+key Ctrl+D l
+shot 8.4_left
+lang us
+key Ctrl+D
+wait 700
+click @menuprog dbl
+shot 8.5_first
+key Ctrl+D l
+wait 700
+key Ctrl+D
+wait 700
+click @menuprog dbl
+shot 8.5_second
+key Ctrl+D l
+wait 700
+key Ctrl+D
+wait 700
+click @menuprog dbl
+shot 8.5_third
+key Ctrl+D
+wait 700
+click @empty
+shot 8.6_click
+wait 800
+key Ctrl+D
+wait 700
+click @empty dbl
+shot 8.6_double
+key Tab Ctrl+D p
+shot 8.7_right
+key Ctrl+D F4
+shot 8.7_box
+click @boxok dbl
+shot 8.7_box_closed
+key F2
+shot 8.7_f2
+click @f2ok dbl
+shot 8.7_f2_closed
+key Tab Ctrl+D l
+wait 700
+key F9 c
+shot 8.7_f9
+click @swap dbl
+shot 8.7_swapped
+key Ctrl+U
+shot 8.7_back
+key F10
+file rc1.txt 15
+cmd ran ran1.txt
+file ran1.txt 5

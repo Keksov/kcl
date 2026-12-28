@@ -1,6 +1,6 @@
 # Bookmarks in kfm (Ctrl+D), and `TBookmarks`, the class under them
 
-Status: **revision 3, 2026-12-27, after critic's round 1 (§10); answered by the owner (§8); all stages, B0 to B5, done 2026-12-28 (critics: §11 to §14). Left: the owner's live check, [../live/LIVE_FM.md](../live/LIVE_FM.md) Part 8.**
+Status: **revision 3, 2026-12-27, after critic's round 1 (§10); answered by the owner (§8); all stages, B0 to B5, done 2026-12-28 (critics: §11 to §14). Live check, [../live/LIVE_FM.md](../live/LIVE_FM.md) Part 8: done by a script the same day, [../live/RESULTS_2026-12-28.md](../live/RESULTS_2026-12-28.md).**
 The owner's request (2026-12-27): bookmarks as in Total Commander by Ctrl+D, made as a service class that plugins can use later: a plugin
 saves its own set and shows a menu with it. A place is written as in [../plugins/PLAN.md §4](../plugins/PLAN.md) (the owner, the same day:
 the same in the bookmarks and in the history by Alt+Down).
@@ -299,4 +299,4 @@ Verdict: fix first. No S2.
   was busy does not count, but such a press is only dropped, never made a double one: that could run a program by two slow clicks.
 * Found on the way, closed: a press read while a short count runs (`_jquiet`) went round the rule to the next box.
 * Found by the stage in the class, closed: with an application's name that begins with `__fv` the box of the list was empty, and Del deleted a record nobody saw.
-* Not checked: a real terminal, mouse and keyboard (LIVE_FM Part 8); real root.
+* A real terminal, mouse and keyboard: checked on 2026-12-28 in WT, conhost and mintty (RESULTS_2026-12-28). Not checked: real root.

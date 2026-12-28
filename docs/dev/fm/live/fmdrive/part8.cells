@@ -1,0 +1,16 @@
+# the cells of part 8's clicks: COLSxROWS NAME C R (f2ok: the button's left part, over the left panel)
+120x30 menuprog 7 3
+120x30 empty 90 12
+120x30 boxok 77 19
+120x30 f2ok 57 15
+120x30 swap 15 2
+80x24 menuprog 7 3
+80x24 empty 60 12
+80x24 boxok 57 16
+80x24 f2ok 37 12
+80x24 swap 15 2
+100x27 menuprog 7 3
+100x27 empty 75 12
+100x27 boxok 67 17
+100x27 f2ok 47 14
+100x27 swap 15 2

@@ -20,6 +20,8 @@
       now NAME       save NAME.png at once
       file NAME S    wait up to S seconds for $R/NAME (a cmd writes it), log its text; none = the unit fails
       click C R [right|dbl]    wheel C R N    (cells from 0; N notches, + = up); zoom N = Ctrl + wheel
+      click @NAME [right|dbl]  the cell that SCRIPT.cells gives for this window's size
+      lang ru|us     the window's keyboard layout (keys keep their names: the physical ones)
       toggle K       K, and once more when the window's size changed (Alt+Enter = full screen)
       mkfile / rmfile NAME   in the test folder's left, from outside kfm
       resize DC DR   by cells        px W H   the window's outer size in pixels       size0  as at the start
@@ -51,7 +53,7 @@ namespace FmLive { public static class Idle {
 $script:FmKeyName = @{ '.' = 'O_Period'; '0' = 'D_0'; '+' = 'O_Equal'; '=' = 'O_Equal'; '-' = 'O_Minus' }
 $script:FmPlain = @('Enter', 'Tab', 'Esc', 'Space', 'Backspace', 'Up', 'Down', 'Left', 'Right', 'Home', 'End', 'PgUp', 'PgDn', 'Ins', 'Del') + (1..10 | ForEach-Object { "F$_" })
 $script:FmCombos = @{
-    LCtrl  = @('L_C', 'L_S', 'L_O', 'L_U', 'L_R', 'L_X', 'PgUp', 'PgDn', 'D_0', 'O_Equal', 'O_Minus')
+    LCtrl  = @('L_C', 'L_D', 'L_S', 'L_O', 'L_U', 'L_R', 'L_X', 'PgUp', 'PgDn', 'D_0', 'O_Equal', 'O_Minus')
     LAlt   = @('L_X', 'L_P', 'L_N', 'O_Period', 'Enter')
 }
 function Get-NamedKeyBatch([string]$name) {
@@ -137,6 +139,15 @@ function Save-Shot($ctx, [string]$name, [int]$ms) {
     [void](Get-ClientShot $ctx.Session.Win.Hwnd (Join-Path $ctx.RunDir "$name.png"))
     Write-DLog "shot $name ($($sw.ElapsedMilliseconds) ms$($ms -and $same -lt 3 ? ', never still' : ''))"
 }
+# @NAME: a line "COLSxROWS NAME C R" of the scenario's table (part8b.txt: part8b.cells, else part8.cells)
+function Get-NamedCell($ctx, [string]$name) {
+    $b = [System.IO.Path]::GetFileNameWithoutExtension($script:FM.Script)
+    $f = @("$b.cells", "$($b -replace '[a-z]$').cells") | ForEach-Object { Join-Path $script:FM.Dir "fmdrive\$_" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $f) { throw "no table of cells for $b" }
+    $size = $ctx.Live ? "$($ctx.Cols)x$($ctx.Rows)" : '120x30'
+    foreach ($l in Get-Content -LiteralPath $f -Encoding utf8) { $w = @($l -split ' +'); if ($w.Count -eq 4 -and $w[0] -eq $size -and $w[1] -eq $name) { return @($w[2], $w[3]) } }
+    throw "no cell $name for a window of $size in $f"
+}
 function Move-To($ctx, [int]$c, [int]$r) {
     $g = Get-ClickGeometry $ctx
     $pt = Get-CellPoint $g.Client $ctx.Cols $ctx.Rows $g.Terminal $g.Scale $c $r
@@ -153,6 +164,7 @@ function Invoke-LdAction($ctx, $line) {
     $op, $rest = $line.Trim() -split ' ', 2
     $a = @(($rest ?? '') -split ' ' | Where-Object { $_ })
     if ($ctx.Live) { Write-DLog "> $line" }
+    if ($op -eq 'click' -and $a[0] -match '^@(.+)$') { $a = @(Get-NamedCell $ctx $Matches[1]) + @($a | Select-Object -Skip 1) }
     switch ($op) {
         '*size' {
             if (-not $ctx.Live) { break }
@@ -200,6 +212,14 @@ function Invoke-LdAction($ctx, $line) {
         'zoom' {
             Move-To $ctx 5 5; $n = [int]$a[0]
             for ($i = 0; $i -lt [math]::Abs($n); $i++) { Send-One $ctx @((New-KeyEv 'LCtrl' $false), (New-MouseEv wheel (120 * [math]::Sign($n))), (New-KeyEv 'LCtrl' $true)) 'ctrl+wheel'; Wait-Ms $ctx 250 }
+        }
+        'lang' {
+            if ($a[0] -notin 'ru', 'us') { throw "unknown layout: $line" }
+            if (-not $ctx.Live) { Add-Plan $ctx "  $line"; break }
+            $hkl = $a[0] -eq 'ru' ? $ctx.RuHkl : $ctx.UsHkl
+            if ($hkl -eq [IntPtr]::Zero -or -not (Set-TargetLayout $ctx.Session.Win.Hwnd $hkl)) { throw "the layout did not switch to $($a[0])" }
+            Wait-Ms $ctx 300
+            Write-DLog "layout $($a[0]): $(Format-Hkl (Get-TargetHkl $ctx.Session.Win.Hwnd))"
         }
         'toggle' {     # a key a terminal may take for full screen: sent again when the window's size changed
             $o = $ctx.Live ? (Get-Outer $ctx) -join 'x' : ''
