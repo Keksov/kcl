@@ -586,6 +586,46 @@ for sm in gnu-drop:0 gnu-drop:1 gnu-bad:0 gnu-rc:0 none:0; do
     fv.fm.jobEnd
 done
 
+
+# (a batch the job runner refuses, tjob.add rc 2: the manifest is not made —
+# rc 3, M empty, never a manifest of what did not run. refused TOOL N: from
+# now on the Nth batch of TOOL is refused)
+refused() {
+    TA_TOOL=$1 TA_N=$2 TA_C=0
+    eval "t_ta_$(declare -f tjob.add)"
+    tjob.add() {
+        if [[ " $* " == *" -- $TA_TOOL "* ]]; then TA_C=$(( TA_C + 1 )); if (( TA_C == TA_N )); then RESULT=''; return 2; fi; fi
+        t_ta_tjob.add "$@"
+    }
+}
+refused_off() { eval "$(declare -f t_ta_tjob.add | sed '1s/t_ta_//')"; }
+# mf_refused TOOL N — a manifest of IC with that batch refused: RC, N0 (REPLY),
+# ML the sizes of M's arrays (stale before), TA_C the batches of TOOL seen
+mf_refused() {
+    t_job
+    MA_r=(stale) MA_x=(stale) MA_i=(9) MA_p=(stale) MA_k=(f) MA_z=(1)
+    refused "$1" "$2"
+    fv.fm.jobManifest IC MA; RC=$? N0=$REPLY
+    refused_off
+    ML="${#MA_r[@]}${#MA_x[@]}${#MA_i[@]}${#MA_p[@]}${#MA_k[@]}${#MA_z[@]}"
+    fv.fm.jobEnd
+}
+t_clean
+mf_refused find 1
+ok "a find batch the runner refuses: rc 3, M empty — no item reported gone" '[[ $RC == 3 && $N0 == 0 && $ML == 000000 && $TA_C == 1 ]]' "rc $RC n $N0 M $ML x [${MA_x[*]-}] seen $TA_C"
+t_clean
+__TJ_MB=1
+mf_refused find 2
+ok "… the second of the find batches (one per item): rc 3, M empty" '[[ $RC == 3 && $N0 == 0 && $ML == 000000 && $TA_C == 2 ]]' "rc $RC n $N0 M $ML x [${MA_x[*]-}] seen $TA_C"
+t_clean
+__FV_FM_JPV=0 __FV_FM_JSF=1
+mf_refused stat 1
+ok "a stat batch the runner refuses (-print0 + stat): rc 3, M empty — no manifest with sizes missing" '[[ $RC == 3 && $N0 == 0 && $ML == 000000 && $TA_C == 1 ]]' "rc $RC n $N0 M $ML z [${MA_z[*]-}] seen $TA_C"
+t_clean
+__FV_FM_JPV=0 __FV_FM_JSF=1 __TJ_MB=1
+mf_refused stat 2
+ok "… the second of the stat batches (one per file), the others taken: rc 3, M empty" '[[ $RC == 3 && $N0 == 0 && $ML == 000000 && $TA_C -ge 2 ]]' "rc $RC n $N0 M $ML z [${MA_z[*]-}] seen $TA_C"
+t_clean
 # (M3: the records read a part a poll — a cancel between them: the open
 # file closed, rc 1, the staging folder gone)
 if (( JPF0 )); then

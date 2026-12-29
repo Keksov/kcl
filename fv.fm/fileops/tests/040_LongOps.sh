@@ -330,5 +330,57 @@ yes "F4: no editor, a box; no new file" "|1|D#90/ e/ a#90:5 a2.txt#90:7 short:10
 RUNENV=()
 fi
 
+
+# ---- a batch the runner refuses (every platform) ----------------------------------
+# Real engines; which names are long (fv.fm._lgIs: here those that begin with L)
+# and the commands (fv.fm._lgCmd: sh ones that note `OP NAME` in LGLOG; mv ends
+# 30, the source then to delete; del and src delete the file) are the test's own.
+# tjob.add refuses (rc 2) the batch whose command is LGNO (`OP NAME`)
+kt_test_section "040: a batch the job runner refuses"
+LR=$TMP/lr LGLOG=$TMP/lr.log
+mkdir -p "$LR/s" "$LR/t"
+fmt_jail "$LR"
+eval "t_li_$(declare -f fv.fm._lgIs)"
+eval "t_lc_$(declare -f fv.fm._lgCmd)"
+eval "t_ta_$(declare -f tjob.add)"
+fv.fm._lgIs() { [[ ${1##*/} == L* ]]; }
+fv.fm._lgCmd() {
+    local -n t_c=$1
+    local t_d=$3 t_n=$4
+    if [ "$2" = del ]; then t_d=$4 t_n=$5; fi
+    t_c=(sh -c 'echo "$1 $2" >> "$3"; case $1 in mv) exit 30 ;; del | src) rm -f -- "$4" ;; esac' kfm "$2" "$t_n" "$LGLOG" "$t_d$t_n")
+}
+LGNO=''
+tjob.add() { if [[ -n $LGNO && " $* " == *" kfm $LGNO "* ]]; then RESULT=''; return 2; fi; t_ta_tjob.add "$@"; }
+# lr_new NO — three files L0 L1 L2 in s (`it`), nothing logged, LGNO=NO
+lr_new() {
+    rm -f -- "$LR"/s/L? "$LR"/t/L? "$LGLOG"
+    : > "$LGLOG"
+    printf 0 > "$LR/s/L0"; printf 1 > "$LR/s/L1"; printf 2 > "$LR/s/L2"
+    it=("$LR/s/L0" "$LR/s/L1" "$LR/s/L2")
+    fv.fm.errNew
+    LGNO=$1
+}
+# lr_got RC — REPLY = RC | the error list NAME=TEXT; | the commands run | the files left in s
+lr_got() {
+    local i e='' f l=''
+    for i in "${!__FV_FM_EP[@]}"; do e+="${__FV_FM_EP[i]##*/}=${__FV_FM_EM[i]};"; done
+    for f in "$LR"/s/L?; do if [[ -e $f ]]; then l+="${f##*/} "; fi; done
+    REPLY="$1|$e|$(tr '\n' ',' < "$LGLOG")|${l% }"
+}
+n=$__FV_FM_LONGNM
+lr_new 'mv L1'; fv.fm.moveItems it "$LR/t"; lr_got $?
+yes "a move, the second item's batch refused: the source step runs for the first and third only, the second is told and stays" "0|L1=$n;|mv L0,mv L2,src L0,src L2,|L1" "$REPLY"
+lr_new 'src L1'; fv.fm.moveItems it "$LR/t"; lr_got $?
+yes "... the source step of the second refused: its source is kept and told" "0|L1=copied; source kept;|mv L0,mv L1,mv L2,src L0,src L2,|L1" "$REPLY"
+lr_new 'cp L1'; fv.fm.copyItems it "$LR/t"; lr_got $?
+yes "a copy, the second item's batch refused: told, the others copied" "0|L1=$n;|cp L0,cp L2,|L0 L1 L2" "$REPLY"
+lr_new 'del L1'; kd=(f f f); fv.fm.delItems it '' kd; lr_got $?
+yes "a delete, the second item's batch refused: told and not deleted, the others are" "0|L1=$n;|del L0,del L2,|L1" "$REPLY"
+LGNO=''
+fv.fm.errNew
+eval "$(declare -f t_li_fv.fm._lgIs | sed '1s/t_li_//')"
+eval "$(declare -f t_lc_fv.fm._lgCmd | sed '1s/t_lc_//')"
+eval "$(declare -f t_ta_tjob.add | sed '1s/t_ta_//')"
 ln_remove "$TMP/lo"
 kt_test_log "040_LongOps.sh completed"

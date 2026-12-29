@@ -1236,6 +1236,45 @@ fv.fm.jobEnd
 ok "a bad call: ITEMS / KINDS not a name, a __fvm… name, a job open: rc 2, nothing run" '[[ "$r1 $r2 $r3 $r4" == "2 2 2 2" ]] && after' "$r1 $r2 $r3 $r4"
 fv.fm.errNew
 
+# (an rm batch the job runner refuses, tjob.add rc 2: its items are not deleted
+# and are told; the other batches run)
+rm_refused() {
+    TA_N=$1 TA_C=0
+    eval "t_ta_$(declare -f tjob.add)"
+    tjob.add() {
+        if [[ " $* " == *" -- rm "* ]]; then TA_C=$(( TA_C + 1 )); if (( TA_C == TA_N )); then RESULT=''; return 2; fi; fi
+        t_ta_tjob.add "$@"
+    }
+}
+rm_refused_off() { eval "$(declare -f t_ta_tjob.add | sed '1s/t_ta_//')"; }
+fx f:r1 f:r2 f:r3 f:keep
+IT=("$J/r1" "$J/r2" "$J/r3")
+__TJ_MN=1
+rm_refused 2
+del IT "$J"
+rm_refused_off
+ok "the second of three rm batches refused by the runner: its item stays and is listed 'not deleted', the other batches' items deleted, errEnd 'Deleted 3'" \
+    '[[ $RC == 0 && $TA_C == 3 && "${EP[*]-}" == "$J/r2" && ${EM[0]-} == "not deleted" && "${EE[*]-}" == "Deleted 3" && ${__TJ_JOB[st]} == idle ]] && after r1 r3' "rc $RC seen $TA_C EP [${EP[*]-}] EM [${EM[*]-}] $FMT_DIFF"
+fv.fm.errNew
+# (and the folder renamed after the batches ran: the refused one's item is known
+# not deleted, the others are not checked)
+fx d:p f:p/r1 f:p/r2 f:p/r3
+IT=("$J/p/r1" "$J/p/r2" "$J/p/r3")
+eval "t_jr_$(declare -f fv.fm.jobRun)"
+MOVED=0
+fv.fm.jobRun() { local r=0; t_jr_fv.fm.jobRun "$@" || r=$?; if mv -- "$J/p" "$J/p-old" 2>/dev/null; then MOVED=1; fi; return "$r"; }
+rm_refused 2
+del IT "$J/p"
+rm_refused_off
+eval "$(declare -f t_jr_fv.fm.jobRun | sed '1s/t_jr_//')"
+__TJ_MN=200
+w='not checked: its folder moved during the delete'
+kt_test_start "… its folder renamed by the time the results are read: the refused batch's item listed 'not deleted: its folder is no longer the one it was asked in' (it did not run), the others 'not checked'"
+if (( ! MOVED )); then kt_test_pass "SKIP: ENV the OS refused to rename the folder"
+elif [[ "${EP[*]-}" == "$J/p/r1 $J/p/r2 $J/p/r3" && ${EM[0]-} == "$w" && ${EM[1]-} == "not deleted: its folder is no longer the one it was asked in" && ${EM[2]-} == "$w" && -f $J/p-old/r2 && ! -e $J/p-old/r1 && ! -e $J/p-old/r3 ]]; then kt_test_pass ok
+else kt_test_fail "rc $RC EP [${EP[*]-}] EM [${EM[*]-}] old [$(ls "$J/p-old" 2>&1)]"; fi
+fv.fm.errNew
+
 kt_test_section "023: F8 in kfm (fm_run, the keys, their end)"
 ASTUB=0
 # the state after F8 (fv.fm._delete wrapped): the dump (fm_navlib's), the

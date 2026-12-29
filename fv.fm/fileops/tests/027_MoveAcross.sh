@@ -220,6 +220,25 @@ if (( LNK )); then
     else skip "a cp that cannot make links" "no such links here"; fi
 fi
 
+# (an rm batch of the source's end the job runner refuses, tjob.add rc 2: no
+# further rm batch is made, what stays is told. rm_refused N: the Nth)
+rm_refused() {
+    TA_N=$1 TA_C=0
+    eval "t_ta_$(declare -f tjob.add)"
+    tjob.add() {
+        if [[ " $* " == *" -- rm "* ]]; then TA_C=$(( TA_C + 1 )); if (( TA_C == TA_N )); then RESULT=''; return 2; fi; fi
+        t_ta_tjob.add "$@"
+    }
+}
+rm_refused_off() { eval "$(declare -f t_ta_tjob.add | sed '1s/t_ta_//')"; }
+fx f:d/x=X f:d/s/y=Y f:a=A; all; : > "$TMP/rmw/rm.log"; rm_refused 1; mov; rm_refused_off; rms; r=$?
+ok "the first rm batch refused by the runner: no source file deleted, both items listed, T whole" \
+    '[[ $TA_C == 1 && $r == 0 && $RMN == 0 && ${#EP[@]} == 2 ]] && left "$S/d" && kept "$S/a" "" && wass && same && safe' "$WHY seen $TA_C rm $RMN"
+fx f:d/x=X f:d/s/y=Y f:a=A; all; : > "$TMP/rmw/rm.log"; rm_refused 2; mov; rm_refused_off; rms; r=$?
+n=0; for f in a d/x d/s/y; do if [[ -e $S/$f ]]; then n=$(( n + 1 )); fi; done
+ok "… the second: the first batch's file deleted, every other source file stays and its item is listed, T whole" \
+    '[[ $TA_C == 2 && $r == 0 && $RMN == 1 && $RMF == 1 && $n == 2 && ${#EP[@]} -ge 1 ]] && same && safe' "$WHY seen $TA_C rm $RMN $RMF left $n"
+
 kt_test_section "027: a real second device"
 # a folder of the test's own there, removed at the end; both it and J pass as the jail
 XDEV='' D2=''
