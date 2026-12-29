@@ -711,9 +711,9 @@ ok "… __TJ_FDP naming no fd at all (__TJ_FD 0, as macOS' /dev/fd for a folder:
     '[[ $r == 0 && $jfd == 0 && $__FV_FM_JRX == --one-file-system && -z $lf ]]' "rc $r __TJ_FD [$jfd] JRX [$__FV_FM_JRX] left [$lf]"
 rxreset
 fx d:p
-tjob.hold "$J/p"; h1=$REPLY; h1p=${__TJ_HP[$h1]+p}
+tjob.hold "$J/p"; h1=$RESULT; h1p=${__TJ_HP[$h1]+p}
 __TJ_FDP=$TMP/nofd __TJ_FD=''
-tjob.hold "$J/p"; h2=$REPLY
+tjob.hold "$J/p"; h2=$RESULT
 hp=${__TJ_HP[$h2]-}
 r1=1; if tjob.held "$J/p" "$h2"; then r1=0; fi
 r2=1; if tjob.held "$J" "$h2"; then r2=0; fi
@@ -1105,7 +1105,7 @@ fbmode gnu
 # (tjob._cd on the Windows runtimes: an operand that cannot be held is not run in a batch of more than one)
 fx d:p f:p/a d:t
 if mkls "$J/p/l" "$J/t"; then
-    tjob.hold "$J/p"; h=$REPLY
+    tjob.hold "$J/p"; h=$RESULT
     ( A=(rm -rf -- ./a ./l); r=0; tjob._cd "$J/p" "$h" A > "$R/jcd.out" || r=$?; printf '%s|' "$r" "${A[@]}" > "$R/jcd.a" )
     exec {h}<&-
     ja=$(< "$R/jcd.a") jo=$(< "$R/jcd.out")
@@ -1177,13 +1177,13 @@ fi
 nfd() { local f; REPLY=''; if [[ -d /proc/$BASHPID/fd ]]; then REPLY=0; for f in /proc/"$BASHPID"/fd/*; do REPLY=$(( REPLY + 1 )); done; fi; }
 nfd; n1=$REPLY
 __TJ_FDP=$TMP/nofd __TJ_FD=1
-tjob.hold "$J"; h=$REPLY
+tjob.hold "$J"; h=$RESULT
 __TJ_FDP=/dev/fd __TJ_FD=''
 nfd; n2=$REPLY
 kt_test_start "tjob.hold where __TJ_FDP/FD is not the folder it opened (a seam) and __TJ_FDP names fds (__TJ_FD 1): '' and that fd closed"
 if [[ -z $n1 ]]; then kt_test_pass "SKIP: ENV no /proc/PID/fd here"
 elif [[ -z $h && $n1 == "$n2" ]]; then kt_test_pass ok
-else kt_test_fail "REPLY [$h] fds $n1 -> $n2"; fi
+else kt_test_fail "RESULT [$h] fds $n1 -> $n2"; fi
 fx d:mnt1 f:mnt1/x f:plain
 MNT='*mnt*' ANS=(0)
 nfd; n1=$REPLY

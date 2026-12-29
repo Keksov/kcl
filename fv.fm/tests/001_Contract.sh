@@ -220,9 +220,9 @@ $MAIN
 printf done" 2>&1)"
 if [[ $out == done ]]; then kt_test_pass ok; else kt_test_fail "out='$out'"; fi
 
-kt_test_start "the static scan: no forking construct (but the one line of fv.fm._sortz, §5.3, the one of fv.fm._mkd: F7's mkdir, and the job runner's: one in tjob._start, one in tjob._wdon, one in tjob._frz, the empty subshell of tjob._reap, tjob._fg's find --version; the one subshell of tjob.tool, the rm probe's tool runner, stage 17, and the one of fv.fm._cfgSave, the settings folder's mkdir, stage 21; the texts of the count's df, sh and awk, from SZL's line to SZ's, and LGS, the sh text for Windows' own programs, are no bash of kfm's; for these names, FM-N31, fv.fm._lgCmd's look for cygpath and the one subshell of fv.fm._lgView, F3's folder), no stty and no trap on a code line of fv.fm.sh and tjob.sh (but two in the watchdog process tjob._dog, and the USR1 of a job: set and, without a watchdog, off again in tjob._wdon, off in tjob._wdoff; PIPE for one write in tjob._tell); FV_VIDEO_CTRLC=key set once, in fv.fm._main (FM-D14)"
+kt_test_start "the static scan: no forking construct (but the one line of fv.fm._sortz, §5.3, the one of fv.fm._mkd: F7's mkdir, and the job runner's: one in tjob._start, one in tjob._wdon, one in tjob._frz, the empty subshell of tjob._reap, tjob._fg's find --version; the one subshell of tjob.tool, the rm probe's tool runner, stage 17, and the one of fv.fm._cfgSave, the settings folder's mkdir, stage 21; the texts of the count's df, sh and awk, from SZL's line to SZ's, and LGS, the sh text for Windows' own programs, are no bash of kfm's; for these names, FM-N31, fv.fm._lgCmd's look for cygpath and the one subshell of fv.fm._lgView, F3's folder), no stty and no trap on a code line of fv.fm.sh and tjob.sh (but two in the watchdog process tjob._dog, and the USR1 of a job: set and, without a watchdog, off again in tjob._wdon, off in tjob._wdoff; PIPE for one write in tjob._tell; EXIT round a function of tjob.add's in tjob._hook); FV_VIDEO_CTRLC=key set once, in fv.fm._main (FM-D14)"
 bad='' ln=0 cc='' nz=0 nm=0 tx=0 nt=0 lx=0 nl=0
-declare -A jt=([tjob._usr]=0 [tjob._dog]=0 [tjob._wdon]=0 [tjob._wdoff]=0 [tjob._tell]=0) jf=([tjob._usr]=0 [tjob._start]=0 [tjob._wdon]=0 [tjob._frz]=0 [tjob.tool]=0 [tjob._reap]=0 [fv.fm._cfgSave]=0 [tjob._fg]=0 [fv.fm._lgCmd]=0 [fv.fm._lgView]=0)
+declare -A jt=([tjob._usr]=0 [tjob._dog]=0 [tjob._wdon]=0 [tjob._wdoff]=0 [tjob._tell]=0 [tjob._hook]=0) jf=([tjob._usr]=0 [tjob._start]=0 [tjob._wdon]=0 [tjob._frz]=0 [tjob.tool]=0 [tjob._reap]=0 [fv.fm._cfgSave]=0 [tjob._fg]=0 [fv.fm._lgCmd]=0 [fv.fm._lgView]=0)
 for F in "$UNIT" "$TJOB"; do
 n=0 fn=''
 while IFS= read -r l || [[ -n $l ]]; do
@@ -242,8 +242,8 @@ while IFS= read -r l || [[ -n $l ]]; do
 done < "$F"
 done
 want="fv.fm._main:[[ \${FV_VIDEO_CTRLC[@]@a} == *r* ]] || local FV_VIDEO_CTRLC=key|"
-jw="${jf[fv.fm._cfgSave]} ${jf[tjob._start]} ${jf[tjob._wdon]} ${jf[tjob._frz]} ${jf[tjob.tool]} ${jf[tjob._reap]} ${jf[tjob._fg]} ${jf[fv.fm._lgCmd]} ${jf[fv.fm._lgView]} trap ${jt[tjob._dog]} ${jt[tjob._wdon]} ${jt[tjob._wdoff]} ${jt[tjob._tell]}"
-if [[ -z $bad && $cc == "$want" && $nz == 1 && $nm == 1 && $jw == '1 1 1 1 1 1 1 1 1 trap 2 2 1 2' && ${jf[tjob._usr]}${jt[tjob._usr]} == 33 ]] && (( ln > 200 && nt > 5 && nt < 12 && lx == 0 && nl > 100 && nl < 300 )); then kt_test_pass "$ln lines clean"; else kt_test_fail "${bad:-only $ln lines} ctrlc [$cc] sortz forks $nz mkdir forks $nm job [$jw] _usr [${jf[tjob._usr]} ${jt[tjob._usr]}] LGS $nl lines, open $lx"; fi
+jw="${jf[fv.fm._cfgSave]} ${jf[tjob._start]} ${jf[tjob._wdon]} ${jf[tjob._frz]} ${jf[tjob.tool]} ${jf[tjob._reap]} ${jf[tjob._fg]} ${jf[fv.fm._lgCmd]} ${jf[fv.fm._lgView]} trap ${jt[tjob._dog]} ${jt[tjob._wdon]} ${jt[tjob._wdoff]} ${jt[tjob._tell]} ${jt[tjob._hook]}"
+if [[ -z $bad && $cc == "$want" && $nz == 1 && $nm == 1 && $jw == '1 1 1 1 1 1 1 1 1 trap 2 2 1 2 2' && ${jf[tjob._usr]}${jt[tjob._usr]} == 33 ]] && (( ln > 200 && nt > 5 && nt < 12 && lx == 0 && nl > 100 && nl < 300 )); then kt_test_pass "$ln lines clean"; else kt_test_fail "${bad:-only $ln lines} ctrlc [$cc] sortz forks $nz mkdir forks $nm job [$jw] _usr [${jf[tjob._usr]} ${jt[tjob._usr]}] LGS $nl lines, open $lx"; fi
 
 # (bash 5.3 of Git-bash and MSYS2 drops a CR from the words of a compound assignment
 # that is an argument of local / declare: a file's name would become another's)
@@ -289,6 +289,23 @@ while IFS= read -r l || [[ -n $l ]]; do
 done < "$UNIT"
 kt_test_start "fv.fm.sh names no private function or variable of the job runner (tjob._…, __TJ_…), and only reads TJOB_…"
 if [[ -z $bad ]] && (( n > 10000 && k > 100 )); then kt_test_pass "$n lines, $k with a call of tjob's"; else kt_test_fail "$n lines, $k with a call of tjob's:$bad"; fi
+# (the runner answers in RESULT, which kfm keeps alive over its own functions: each one that asks has a RESULT
+# of its own by then; _appRead saves it by hand, _jdlg runs only as tjob.onWait's function, under the runner's)
+bad='' n=0 k=0 fn='' own=0
+re='(^|[^A-Za-z0-9_.])tjob\.(new|stage|add|workAdd|batches|split|scan|run|end|get|count|silent|sink|folder|hold|heldAt|heldRef|heldNum)([^A-Za-z0-9_]|$)'
+while IFS= read -r l || [[ -n $l ]]; do
+    n=$(( n + 1 ))
+    [[ $l =~ ^[[:space:]]*(#|$) ]] && continue
+    if [[ $l =~ ^([A-Za-z_][A-Za-z0-9_.]*)\(\) ]]; then fn=${BASH_REMATCH[1]} own=0; fi
+    if [[ $l =~ (^|[^A-Za-z0-9_])local[[:space:]]([^\;]*[[:space:]])?RESULT([^A-Za-z0-9_]|$) ]]; then own=1; fi
+    if [[ $l =~ $re ]]; then
+        k=$(( k + 1 ))
+        if (( ! own )) && [[ $fn != fv.fm._appRead && $fn != fv.fm._jdlg ]]; then bad+=" $n:$fn:tjob.${BASH_REMATCH[2]}"; fi
+        if [[ ${BASH_REMATCH[2]} == count ]]; then bad+=" $n:tjob.count (a batch's number is tjob.add's answer)"; fi
+    fi
+done < "$UNIT"
+kt_test_start "… each of kfm's functions that asks the runner for a value has a RESULT of its own: its caller's is kept; no batch's number is guessed by tjob.count"
+if [[ -z $bad ]] && (( k > 60 )); then kt_test_pass "$k calls"; else kt_test_fail "$k calls:$bad"; fi
 bad='' n=0 k=0
 re='(^|[^A-Za-z0-9_])(fv\.[a-z]+[A-Za-z0-9_.]*|FV_[A-Z]+[A-Z_]*|__FV_[A-Za-z0-9_]*|__FMFV_[A-Za-z0-9_]*|__fv[A-Za-z0-9_]*|TF[mv][A-Za-z]+|TFilePanel[A-Za-z.]*)'
 while IFS= read -r l || [[ -n $l ]]; do

@@ -2611,7 +2611,7 @@ fv.fm._czl() {
 # message box has said why
 fv.fm._count() {
     local -n __fvm_ci=$3
-    local __fvm_d=$2 __fvm_j __fvm_k __fvm_r=0 __fvm_n=0 __fvm_w='no answer from find and awk' TDIRECTORY_STATS_WAIT=$__FV_FM_SZW
+    local __fvm_d=$2 __fvm_j __fvm_k __fvm_r=0 __fvm_n=0 __fvm_w='no answer from find and awk' TDIRECTORY_STATS_WAIT=$__FV_FM_SZW RESULT=''
     local -a __fvm_a=()
     __FV_FM_SZ=(0 0 0 0 0 0 0) __FV_FM_SZD=()
     tdirectory.statisticsBegin __FMFV_c
@@ -3642,7 +3642,7 @@ fv.fm._confirm() {
 # itself a mount point). No target (`..`): nothing, silently; targets that S7 keeps and
 # none other: a message box saying so
 fv.fm._delete() {
-    local __fvm_an __fvm_d __fvm_e __fvm_f='' __fvm_ref __fvm_n=$__FV_FM_DNOTE
+    local __fvm_an __fvm_d __fvm_e __fvm_f='' __fvm_ref __fvm_n=$__FV_FM_DNOTE RESULT=''
     local -a __fvm_tg=() fmdl_kk=() fmdl_it=() fmdl_kd=() __fvml_fn=() __fvml_du=()
     fv.fm._act
     if [[ -z $__fvm_an ]]; then return 0; fi
@@ -3653,9 +3653,9 @@ fv.fm._delete() {
     fv.fm._lgNames "$__fvm_an" __fvm_tg
     if (( ! ${#__fvm_tg[@]} )); then return 0; fi
     __fvm_d=${__FV_FM_D[$__fvm_an]} __fvm_ref=${__FV_FM_D[$__fvm_an]}
-    tjob.hold "$__fvm_d"
-    __fvm_f=$REPLY
-    if [[ -n $__fvm_f ]]; then tjob.heldRef "$__fvm_f"; __fvm_ref=$REPLY; fi
+    tjob.hold "$__fvm_d" || :
+    __fvm_f=$RESULT
+    if [[ -n $__fvm_f ]]; then tjob.heldRef "$__fvm_f"; __fvm_ref=$RESULT; fi
     # (a probe that ended `?` — unproven — is run again at each F8: critic L5)
     if [ "$__FV_FM_JRX" = "?" ]; then __FV_FM_JRX='' __FV_FM_JRP=''; fi
     fv.fm._delRx || :
@@ -3677,7 +3677,8 @@ fv.fm._delete() {
 
 # ---- kfm's jobs: the runner with a box, a jail and long names ------------------------------
 # What kfm adds to the job runner (kcl/tjob), by its calls alone: the names its engines
-# use (fv.fm.jobNew, jobStage, jobRun, jobEnd), the box that shows a job
+# use (fv.fm.jobNew, jobStage, jobRun, jobEnd: they answer in REPLY, as all of kfm's own do, and keep
+# RESULT, in which the runner answers), the box that shows a job
 # (TFmProgress) and the polls. With an application live those come from TFmApp.Idle
 # and, after an event when one is due (a held key, D40), from TFmApp.GetEvent,
 # behind the modal TFmProgress (fv.fm._jdlg: one box a job, executed again by each
@@ -3695,11 +3696,12 @@ fv.fm._delete() {
 # jobRun); jobEnd; its conflicts (19): fv.fm._cfAll after the scan, and
 # the finish's batches in T's folders (BTF, BLF). Move (20) runs its tools the same way.
 
-# fv.fm.jobNew [-s] TITLE — a job of kfm's (tjob.new: rc 1 one is open, nothing
-# changed), TITLE its box's title. Emptied with it: the box, what kfm notes of a batch by its number, the
+# fv.fm.jobNew [-s] TITLE — a job of kfm's (tjob.new -m kfm: the names `.kfm-job-…` on the disk, `kfm: …` in
+# the messages; rc 1 one is open, nothing changed), TITLE its box's title. Emptied with it: the box, what kfm notes of a batch by its number, the
 # index of the job's messages (fv.fm._eidx)
 fv.fm.jobNew() {
-    if [ "${1-}" = -s ]; then shift; tjob.new -s; else tjob.new; fi || return 1
+    local RESULT=''
+    if [ "${1-}" = -s ]; then shift; tjob.new -s -m kfm; else tjob.new -m kfm; fi || return 1
     tjob.onWait fv.fm._jonw
     tjob.onRemove fv.fm._jonrm
     __FV_FM_JB=([title]=${1-} [dlg]='' [late]=0 [say]='' [lines]=0 [pcur]='' [last]=0 [drawn]=0 [epolls]=0)
@@ -3707,36 +3709,51 @@ fv.fm.jobNew() {
 }
 
 # fv.fm.jobStage T — the staging folder in T (tjob.stage), where the jail allows it:
-# rc 1, REPLY: busy, notdir, then fv.fm._jailD's word (S8 for T, once per job: FM-N2), mkdir
+# rc 0, REPLY its path; rc 1, REPLY: busy, notdir (none there, or no absolute path), then fv.fm._jailD's word (S8 for T, once per job: FM-N2), mkdir
 fv.fm.jobStage() {
+    local RESULT=''
     tjob.get stage
-    if [[ -n $REPLY ]] || ! tjob.isOpen || tjob.isRunning || tjob.isCancelled; then REPLY=busy; return 1; fi
+    if [[ -n $RESULT ]] || ! tjob.isOpen || tjob.isRunning || tjob.isCancelled; then REPLY=busy; return 1; fi
     if ! [[ -d ${1-} ]]; then REPLY=notdir; return 1; fi
     REPLY=busy
     fv.fm._jailD "$1" || return 1
-    tjob.stage "$1"
+    if tjob.stage "$1"; then REPLY=$RESULT; return 0; fi
+    # (rc 2, a T that is no absolute path, has no word)
+    tjob.get why
+    REPLY=${RESULT:-notdir}
+    return 1
 }
 
-# fv.fm.jobRun — the batches not run yet (tjob.run: rc, REPLY); fv.fm._jonw drives
-# the polls
-fv.fm.jobRun() { tjob.run; }
+# fv.fm.jobRun — the batches not run yet (tjob.run: rc; REPLY how many of the job's tools failed, kept
+# with rc 3); fv.fm._jonw drives the polls. (Its own local is no __fvm_ name: a work function under it
+# writes into those of its caller)
+fv.fm.jobRun() {
+    local RESULT='' __fvmj_r=0
+    tjob.run || __fvmj_r=$?
+    if (( __fvmj_r != 3 )); then tjob.get fail; REPLY=$RESULT; fi
+    return "$__fvmj_r"
+}
 
-# fv.fm.jobEnd — the job closed (tjob.end: rc, REPLY): a job that runs cancelled
+# fv.fm.jobEnd — the job closed (tjob.end: rc; REPLY its word, '' with rc 0): a job that runs cancelled
 # first, then its box deleted, then the staging folder
 fv.fm.jobEnd() {
+    local RESULT=''
     tjob.isOpen || return 0
     if tjob.isRunning; then tjob.cancel; fi
     fv.fm._jbox0
-    tjob.end
+    if tjob.end; then REPLY=''; return 0; fi
+    tjob.get why
+    REPLY=$RESULT
+    return 1
 }
 
 # fv.fm._jbsay TEXT — the item row of the job's box, for a tool's batch without a text of
 # its own (BTX): TEXT, until a progress line comes that is newer than this
 # call. REPLY and RESULT kept
 fv.fm._jbsay() {
-    local REPLY
+    local RESULT=''
     tjob.get lines
-    __FV_FM_JB[say]=$1 __FV_FM_JB[pcur]='' __FV_FM_JB[lines]=$REPLY
+    __FV_FM_JB[say]=$1 __FV_FM_JB[pcur]='' __FV_FM_JB[lines]=$RESULT
 }
 # fv.fm._jblate US — the job's box comes only when it runs for longer than US (fv.fm._jquiet)
 fv.fm._jblate() { __FV_FM_JB[late]=$1; }
@@ -3840,7 +3857,7 @@ fv.fm._jdlg() {
         while tjob.isRunning; do tjob.poll 1; fv.fm._jshow; fv.views._showNow; done
     elif tjob.isRunning; then tjob.cancel; fi
     tjob.get state
-    if ! [ "$REPLY" = done ]; then fv.fm._jbox0; fi
+    if ! [ "$RESULT" = done ]; then fv.fm._jbox0; fi
 }
 
 # fv.fm._jfit — the caller's __fvm_w / __fvm_x / __fvm_y = the width and place
@@ -4049,9 +4066,10 @@ fv.fm._appRead() {
         elif [ "$FV_EV_WHAT" = evKeyDown ]; then fv.fm._kmap; fi
         return 0
     fi
-    local __fvm_r=0 __fvm_y __fvm_z=${REPLY-}
-    tjob.silent
-    __fvm_y=$REPLY REPLY=$__fvm_z
+    local __fvm_r=0 __fvm_y __fvm_z=${RESULT-}
+    # (no answer: the last poll stopped on its budget, there may be more at once)
+    tjob.silent || :
+    __fvm_y=$RESULT RESULT=$__fvm_z
     if [[ -z $__fvm_y ]]; then fv.app._progGetEvent "$1" 0 || __fvm_r=$?
     else
         __fvm_y=$(( __fvm_y / 4 ))
@@ -4242,10 +4260,10 @@ fv.fm._jEvent() {
 # stat: every size `?`). A status not 0 or any other output: not that one
 # (fail-safe). rc 1: no file made (tjob.sink; nothing probed)
 fv.fm._jprobe() {
-    local __fvm_f __fvm_v __fvm_w __fvm_j
+    local __fvm_f __fvm_v __fvm_w __fvm_j RESULT=''
     local -a __fvm_a=() __fvm_o=()
     # (F, then the outputs: find's, stat -c's, stat -f's)
-    for __fvm_j in 0 1 2 3; do tjob.sink || return 1; __fvm_o+=("$REPLY"); done
+    for __fvm_j in 0 1 2 3; do tjob.sink || return 1; __fvm_o+=("$RESULT"); done
     __fvm_f=${__fvm_o[0]}
     { printf 'kfmx' 1<> "$__fvm_f"; } 2>/dev/null || :
     if [[ -z $__FV_FM_JPV ]]; then
@@ -4288,11 +4306,11 @@ fv.fm._jpv() {
 # ))` would expand it again)
 fv.fm.jobManifest() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
-    local __fvm_m=${2-} __fvm_k __fvm_j __fvm_p
+    local __fvm_m=${2-} __fvm_k __fvm_j __fvm_p RESULT=''
     local -a __fvm_x=() __fvm_a=(-print0)
-    local __fvmw_ph=1 __fvmw_j=0 __fvmw_i=0 __fvmw_c=-1 __fvmw_ld=0 __fvmw_b0=0 __fvmw_sb=0 __fvmw_fd='' __fvmw_hd='' __fvmw_hv=0 __fvm_r=0
+    local __fvmw_ph=1 __fvmw_j=0 __fvmw_i=0 __fvmw_c=-1 __fvmw_ld=0 __fvmw_fd='' __fvmw_hd='' __fvmw_hv=0 __fvm_r=0
     local -a __fvmw_r=() __fvmw_x=() __fvmw_ei=() __fvmw_ep=() __fvmw_ek=() __fvmw_ez=() __fvmw_pp=() __fvmw_pi=() \
-        __fvmw_fb=() __fvmw_sk=() __fvmw_tr=() __fvmw_rs=() __fvmw_fp=() __fvmw_fj=() __fvmw_bs=() __fvmw_ss=()
+        __fvmw_fb=() __fvmw_fn=() __fvmw_sk=() __fvmw_tr=() __fvmw_rs=() __fvmw_fp=() __fvmw_fj=() __fvmw_bs=() __fvmw_bn=() __fvmw_ss=()
     local -A __fvmw_pos=()
     # (M emptied first: a refusal or a cancel never leaves an older manifest)
     if ! fv.fm._mname "$__fvm_m"; then return 2; fi
@@ -4300,8 +4318,7 @@ fv.fm.jobManifest() {
     __fvm_mr=() __fvm_mx=() __fvm_mi=() __fvm_mp=() __fvm_mk=() __fvm_mz=() REPLY=0
     if ! tjob.isReady; then return 3; fi
     tjob.get stage
-    __fvm_p=$REPLY REPLY=0
-    if [[ -z $__fvm_p ]]; then return 3; fi
+    if [[ -z $RESULT ]]; then return 3; fi
     if ! fv.fm._mname "${1-}"; then return 2; fi
     local -n __fvm_ci=$1
     for (( __fvm_k = 0; __fvm_k < ${#__fvm_ci[@]}; __fvm_k++ )); do
@@ -4326,17 +4343,16 @@ fv.fm.jobManifest() {
         if [[ -z $__FV_FM_JPV ]] || { ! [ "$__FV_FM_JPV" = 1 ] && [[ -z $__FV_FM_JSF ]]; }; then fv.fm._jprobe || return 3; fi
         if [ "$__FV_FM_JPV" = 1 ]; then __fvm_a=(-printf '%y%s %p\0'); fi
         # (the find batches: one file each, all made before the first is
-        # added; the file is each one's last path)
+        # added; the file is each one's last path; __fvmw_fn their numbers)
         tjob.split __fvmw_pp "${#__fvmw_pp[@]}"
         __fvmw_fb=("${TJOB_SPLIT[@]}")
-        for (( __fvm_j = 0; __fvm_j + 1 < ${#__fvmw_fb[@]}; __fvm_j++ )); do tjob.sink || return 3; __fvmw_sk+=("$REPLY"); done
+        for (( __fvm_j = 0; __fvm_j + 1 < ${#__fvmw_fb[@]}; __fvm_j++ )); do tjob.sink || return 3; __fvmw_sk+=("$RESULT"); done
         tjob.progressBase
-        tjob.count
-        __fvmw_b0=$REPLY
         for (( __fvm_j = 0; __fvm_j + 1 < ${#__fvmw_fb[@]}; __fvm_j++ )); do
             __fvm_x=(find -P)
             for (( __fvm_k = __fvmw_fb[__fvm_j]; __fvm_k < __fvmw_fb[__fvm_j + 1]; __fvm_k++ )); do __fvm_x+=("${__fvmw_pp[__fvm_k]}"); done
             tjob.add -i -w "$(( __fvmw_fb[__fvm_j + 1] - __fvmw_fb[__fvm_j] ))" -o "${__fvmw_sk[__fvm_j]}" -- "${__fvm_x[@]}" "${__fvmw_sk[__fvm_j]}" "${__fvm_a[@]}" || { REPLY=0; return 3; }
+            __fvmw_fn+=("$RESULT")
         done
         tjob.workAdd fv.fm._mfw || { REPLY=0; return 3; }
         # (the file a cancel left open closed here; a -s job never stops on a
@@ -4348,7 +4364,7 @@ fv.fm.jobManifest() {
         if (( __fvmw_ph != 5 )); then REPLY=0; return 3; fi
         # (a find whose status bash lost, 254: all of it once more, not an `error` of its items)
         for (( __fvm_j = 0; __fvm_j + 1 < ${#__fvmw_fb[@]}; __fvm_j++ )); do
-            if [ "${TJOB_STATUS[__fvmw_b0 + __fvm_j]-}" = 254 ] && [[ -z ${__fvm_again-} ]]; then local __fvm_again=1; fv.fm.jobManifest "$1" "$2"; return; fi
+            if [ "${TJOB_STATUS[__fvmw_fn[__fvm_j]]-}" = 254 ] && [[ -z ${__fvm_again-} ]]; then local __fvm_again=1; fv.fm.jobManifest "$1" "$2"; return; fi
         done
     fi
     __fvm_mr=(${__fvmw_r[@]+"${__fvmw_r[@]}"}) __fvm_mx=(${__fvmw_x[@]+"${__fvmw_x[@]}"})
@@ -4369,7 +4385,7 @@ fv.fm.jobManifest() {
 # a call; 4 the folders' -r -x, then the failed or cut find batches; done
 fv.fm._mfw() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
-    local __fvm_v __fvm_k __fvm_z __fvm_p __fvm_t __fvm_e __fvm_q=0 __fvm_j __fvm_b __fvm_n=0
+    local __fvm_v __fvm_k __fvm_z __fvm_p __fvm_t __fvm_e __fvm_q=0 __fvm_j __fvm_b __fvm_n=0 RESULT=''
     local -a __fvm_x=() __fvm_rs=()
     case $__fvmw_ph in
         1)
@@ -4443,27 +4459,27 @@ fv.fm._mfw() {
             __fvmw_ph=3
             tjob.progress 0 "${#__fvmw_fp[@]}"
             if (( ! __FV_FM_JSF )); then return 0; fi
-            # (the stat batches, each with its file, then this work again)
+            # (the stat batches, each with its file, __fvmw_bn their numbers, then this work again)
             tjob.split __fvmw_fp "${#__fvmw_fp[@]}"
             __fvm_x=("${TJOB_SPLIT[@]}")
             for (( __fvm_j = 0; __fvm_j + 1 < ${#__fvm_x[@]}; __fvm_j++ )); do
                 if ! tjob.sink; then __fvmw_ss=(); return 0; fi
-                __fvmw_ss+=("$REPLY")
+                __fvmw_ss+=("$RESULT")
             done
-            tjob.count
-            __fvmw_bs=("${__fvm_x[@]}") __fvmw_sb=$REPLY
+            __fvmw_bs=("${__fvm_x[@]}")
             __fvm_x=(stat -c %s --)
             if [ "$__FV_FM_JSF" = 2 ]; then __fvm_x=(stat -f %z --); fi
             for (( __fvm_j = 0; __fvm_j + 1 < ${#__fvmw_bs[@]}; __fvm_j++ )); do
                 __fvm_rs=("${__fvm_x[@]}")
                 for (( __fvm_k = __fvmw_bs[__fvm_j]; __fvm_k < __fvmw_bs[__fvm_j + 1]; __fvm_k++ )); do __fvm_rs+=("${__fvmw_fp[__fvm_k]}"); done
                 tjob.add -i -w "$(( __fvmw_bs[__fvm_j + 1] - __fvmw_bs[__fvm_j] ))" -o "${__fvmw_ss[__fvm_j]}" -- "${__fvm_rs[@]}" || return 3
+                __fvmw_bn+=("$RESULT")
             done
             tjob.workAdd fv.fm._mfw || return 3
             return 1 ;;
         3)
             if (( __fvmw_j + 1 < ${#__fvmw_bs[@]} )); then
-                __fvm_b=$(( __fvmw_sb + __fvmw_j )) __fvm_e=0
+                __fvm_b=${__fvmw_bn[__fvmw_j]} __fvm_e=0
                 mapfile -t __fvm_rs < "${__fvmw_ss[__fvmw_j]}" 2>/dev/null || :
                 if [ "${TJOB_STATUS[__fvm_b]-}" = 0 ] && (( ${#__fvm_rs[@]} == __fvmw_bs[__fvmw_j + 1] - __fvmw_bs[__fvmw_j] )); then __fvm_e=1; fi
                 for (( __fvm_k = __fvmw_bs[__fvmw_j]; __fvm_k < __fvmw_bs[__fvmw_j + 1]; __fvm_k++ )); do
@@ -4492,7 +4508,7 @@ fv.fm._mfw() {
             if (( __fvmw_i < ${#__fvmw_ei[@]} )); then return 0; fi
             # (a find batch that failed or was cut: each of its items with no reason yet `error`)
             for (( __fvm_j = 0; __fvm_j + 1 < ${#__fvmw_fb[@]}; __fvm_j++ )); do
-                if [ "${TJOB_STATUS[__fvmw_b0 + __fvm_j]-}" = 0 ] && [[ -z ${__fvmw_tr[__fvm_j]-} ]]; then continue; fi
+                if [ "${TJOB_STATUS[__fvmw_fn[__fvm_j]]-}" = 0 ] && [[ -z ${__fvmw_tr[__fvm_j]-} ]]; then continue; fi
                 for (( __fvm_k = __fvmw_fb[__fvm_j]; __fvm_k < __fvmw_fb[__fvm_j + 1]; __fvm_k++ )); do
                     if [[ -z ${__fvmw_x[__fvmw_pi[__fvm_k]]} ]]; then __fvmw_x[__fvmw_pi[__fvm_k]]=error; fi
                 done
@@ -5075,7 +5091,7 @@ fv.fm._eEvent() {
 # are fv.fm._delChk's input and output (dynamic scope)
 fv.fm.delItems() {
     local __fvmd_ref=${2-} __fvm_r=0 __fvm_k __fvm_j __fvm_i __fvm_w __fvm_p __fvm_t __fvm_q __fvm_g='' __fvm_cx=0 __fvm_s=0
-    local __fvm_hf='' __fvm_own=0 __fvm_out=0 __fvm_d='' __fvm_top='' __fvm_y __fvm_fs=1 __fvm_n
+    local __fvm_hf='' __fvm_own=0 __fvm_out=0 __fvm_d='' __fvm_top='' __fvm_y __fvm_fs=1 __fvm_n RESULT=''
     local -a __fvmd_it=() __fvmd_kd=() __fvmd_ok=() __fvm_sc=() __fvm_jx=() __fvm_je=() __fvm_yr=() __fvm_pre=() __fvm_a=() __fvm_o=()
     local -a __fvm_bi=() __fvm_hk=() __fvm_gr=() __fvm_sk=() __fvm_ss=()
     local -A __fvmd_rf=() __fvm_ix=()
@@ -5093,8 +5109,8 @@ fv.fm.delItems() {
     fv.fm.errNew
     # (REF held: an fd of the caller's, else one of ours, -ef REF or none)
     if [[ -n $__fvmd_ref ]]; then
-        if tjob.heldNum "$__fvmd_ref"; then __fvm_hf=$REPLY
-        else tjob.hold "$__fvmd_ref"; __fvm_hf=$REPLY; if [[ -n $__fvm_hf ]]; then __fvm_own=1; fi; fi
+        if tjob.heldNum "$__fvmd_ref"; then __fvm_hf=$RESULT
+        elif tjob.hold "$__fvmd_ref"; then __fvm_hf=$RESULT __fvm_own=1; fi
     fi
     __fvmd_ok=(${__fvmd_it[@]+"${!__fvmd_it[@]}"})
     fv.fm._delChk
@@ -5140,8 +5156,7 @@ fv.fm.delItems() {
             fv.fm._ask Delete "$__fvm_w" || __fvm_q=$?
             if (( __fvm_q == 2 )); then fv.fm.jobEnd || :; __fvm_r=1; break; fi
             if (( __fvm_q )); then __fvm_s=$(( __fvm_s + 1 )) __fvm_sk[__fvm_k]=1; continue; fi
-            tjob.hold "$__fvm_p"
-            if [[ -n $REPLY ]]; then __FV_FM_DYF+=("$REPLY"); tjob.heldRef "$REPLY"; __fvm_yr[__fvm_k]=$REPLY; fi
+            if tjob.hold "$__fvm_p"; then __FV_FM_DYF+=("$RESULT"); tjob.heldRef "$RESULT"; __fvm_yr[__fvm_k]=$RESULT; fi
             __fvm_o+=("$__fvm_k")
         done
         # (nothing run — the scan cancelled, Esc —: what passed the re-check and was not skipped by No is listed, for a Retry: critic L2)
@@ -5188,12 +5203,13 @@ fv.fm.delItems() {
                 for (( __fvm_j = 0; __fvm_j + 1 < ${#__fvm_ss[@]}; __fvm_j++ )); do
                     __fvm_a=("${__fvm_pre[@]}") __fvm_w=0
                     if (( __fvm_i % 2 )); then __fvm_a=(rmdir --); fi
-                    tjob.count
                     for (( __fvm_y = __fvm_ss[__fvm_j]; __fvm_y < __fvm_ss[__fvm_j + 1]; __fvm_y++ )); do
-                        __fvm_a+=("${__fvm_sc[__fvm_y]}") __fvm_w=$(( __fvm_w + __fvm_je[__fvm_o[__fvm_y]] )) __fvm_bi[__fvm_o[__fvm_y]]=$REPLY
+                        __fvm_a+=("${__fvm_sc[__fvm_y]}") __fvm_w=$(( __fvm_w + __fvm_je[__fvm_o[__fvm_y]] ))
                     done
-                    if [[ -n $__fvm_hf ]]; then tjob.add -w "$__fvm_w" -c "$__fvm_d" "$__fvm_hf" -- "${__fvm_a[@]}" || :
-                    else tjob.add -w "$__fvm_w" -- "${__fvm_a[@]}" || :; fi
+                    if [[ -n $__fvm_hf ]]; then tjob.add -w "$__fvm_w" -c "$__fvm_d" "$__fvm_hf" -- "${__fvm_a[@]}" || continue
+                    else tjob.add -w "$__fvm_w" -- "${__fvm_a[@]}" || continue; fi
+                    # (its number, for each of its items; one refused, not run, has none)
+                    for (( __fvm_y = __fvm_ss[__fvm_j]; __fvm_y < __fvm_ss[__fvm_j + 1]; __fvm_y++ )); do __fvm_bi[__fvm_o[__fvm_y]]=$RESULT; done
                 done
             done
             __fvm_q=0
@@ -5201,13 +5217,13 @@ fv.fm.delItems() {
             if (( __fvm_q == 1 )); then __fvm_cx=1; fi
             # (the file system says what is left: through the folder's path while it is the held one;
             # once it is not, no status says an item went: each is `not checked` (critic H1), or, its
-            # batch refused (125), `not deleted`)
+            # batch refused (125, or not even taken), `not deleted`)
             if [[ -n $__fvm_hf ]] && ! tjob.held "$__fvm_d" "$__fvm_hf"; then __fvm_fs=0; fi
             for __fvm_k in "${__fvmd_ok[@]}"; do
                 __fvm_p=${__fvmd_it[__fvm_k]}
                 if (( ! __fvm_fs )); then
                     __fvm_w='not checked: its folder moved during the delete'
-                    if [ "${TJOB_STATUS[${__fvm_bi[__fvm_k]}]-}" = 125 ]; then __fvm_w='not deleted: its folder is no longer the one it was asked in'; fi
+                    if [[ -z ${__fvm_bi[__fvm_k]-} ]] || [ "${TJOB_STATUS[${__fvm_bi[__fvm_k]}]-}" = 125 ]; then __fvm_w='not deleted: its folder is no longer the one it was asked in'; fi
                 elif ! [[ -e $__fvm_p || -L $__fvm_p ]]; then continue
                 elif (( __fvm_cx )); then __fvm_w='not deleted (cancelled)'
                 elif [ "${__fvm_jx[__fvm_k]-}" = 2 ]; then __fvm_w='is a mount point'
@@ -5490,7 +5506,7 @@ fv.fm._delRetry() {
 # variable of the caller's in JSD's place ('' to be probed; a move's: fv.fm._cpRun)
 fv.fm._delRx() {
     local -n __fvm_dv=${1:-__FV_FM_JSD}
-    local __fvm_t=${TMPDIR-} __fvm_p='' __fvm_i __fvm_f __fvm_r __fvm_n=0 __fvm_h='' __fvm_x=0 __fvm_v __fvm_w __fvm_m=.kfm-id-$RANDOM$RANDOM$RANDOM __fvm_pf=0
+    local __fvm_t=${TMPDIR-} __fvm_p='' __fvm_i __fvm_f __fvm_r __fvm_n=0 __fvm_h='' __fvm_x=0 __fvm_v __fvm_w __fvm_m=.kfm-id-$RANDOM$RANDOM$RANDOM __fvm_pf=0 RESULT=''
     if tjob.findPrints; then __fvm_pf=1; fi
     if [[ -z $__FV_FM_JRX ]]; then __fvm_x=1; fi
     if (( ! __fvm_x )) && { (( __fvm_pf )) || [[ -n $__fvm_dv ]]; }; then [[ $__FV_FM_JRX != '?' ]]; return; fi
@@ -5502,7 +5518,8 @@ fv.fm._delRx() {
         __fvm_p=$REPLY
         if [[ -e $__fvm_p || -L $__fvm_p ]]; then __fvm_p=''; continue; fi
         if tjob.tool /dev/null mkdir -- "$__fvm_p" && [[ -d $__fvm_p && ! -L $__fvm_p ]]; then
-            tjob.hold "$__fvm_p"; __fvm_h=$REPLY
+            tjob.hold "$__fvm_p" || :
+            __fvm_h=$RESULT
             # (made but not held: removed again — rmdir: an empty folder only, never through a link)
             if [[ -z $__fvm_h ]]; then tjob.tool /dev/null rmdir -- "$__fvm_p" || :; fi
             # (a mark of its own inside: where the hold is by physical path — tjob.heldTells — another folder put at that path has none)
@@ -5805,7 +5822,7 @@ fv.fm._cpItems() {
     local __fvmc_cx=0
     local -a __fvml_k=() __fvm_lo=()
     local __fvmc_t=${2-} __fvmc_n=${3-} __fvmc_fd='' __fvmc_s='' __fvmc_q='' __fvmc_po=${5-} __fvmc_d='' __fvmc_sn=0 __fvmc_no=0
-    local __fvm_own=0 __fvm_r=0 __fvm_k __fvm_p __fvm_w=''
+    local __fvm_own=0 __fvm_r=0 __fvm_k __fvm_p __fvm_w='' RESULT=''
     local -a __fvmc_it=() __fvmc_nm=() __fvmc_ok=() __fvm_hk=() __fvmc_mg=() __fvmc_rt=()
     local __fvm_hf=fv.fm._cpRetry __fvm_v=Copied
     if (( __fvmc_mv )); then __fvm_hf=fv.fm._mvRetry __fvm_v=Moved; fi
@@ -5827,12 +5844,8 @@ fv.fm._cpItems() {
     __FV_FM_CPN=() __fvmc_ok=("${!__fvmc_it[@]}")
     if [[ -n ${4-} ]]; then
         tjob.heldNum "$4" || return 2
-        __fvmc_fd=$REPLY
-    elif [[ -d $__fvmc_t ]]; then
-        tjob.hold "$__fvmc_t"
-        __fvmc_fd=$REPLY
-        if [[ -n $__fvmc_fd ]]; then __fvm_own=1; fi
-    fi
+        __fvmc_fd=$RESULT
+    elif [[ -d $__fvmc_t ]] && tjob.hold "$__fvmc_t"; then __fvmc_fd=$RESULT __fvm_own=1; fi
     if ! [[ $__fvmc_t == /* || ( ( $OSTYPE == cygwin* || $OSTYPE == msys* ) && $__fvmc_t == [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]:/* ) ]]; then __fvm_w='refused: the target is not an absolute path'
     elif ! [[ -d $__fvmc_t ]]; then __fvm_w='the target folder is no longer there'
     elif ! fv.fm._jailD "$__fvmc_t"; then
@@ -5866,7 +5879,7 @@ fv.fm._cpItems() {
     done
     # (a Retry asks again: what is there by then nobody was asked about; only `skip`, which replaces nothing, goes on)
     if ! [ "$__fvmc_po" = skip ]; then __fvmc_po=''; fi
-    if [[ -n $__fvmc_fd ]]; then tjob.heldRef "$__fvmc_fd"; fv.fm.errRetry "$__fvm_hf" "$__fvmc_t" "$REPLY" "$__fvmc_n" "$__fvmc_po" ${__fvm_hk[@]+"${__fvm_hk[@]}"} || :; fi
+    if [[ -n $__fvmc_fd ]]; then tjob.heldRef "$__fvmc_fd"; fv.fm.errRetry "$__fvm_hf" "$__fvmc_t" "$RESULT" "$__fvmc_n" "$__fvmc_po" ${__fvm_hk[@]+"${__fvm_hk[@]}"} || :; fi
     for __fvm_k in 0 1; do if [[ -n ${__FV_FM_D[__fvm_k]-} ]]; then fv.fm._reread "$__fvm_k"; fi; done
     if (( ${#__FV_FM_CPN[@]} )) && fv.fm._ui; then
         __fvm_w=''
@@ -6027,9 +6040,10 @@ fv.fm._cpFold() {
 # fv.fm._cpProbe — REPLY = a new empty folder in the job's own folder in S
 # (tjob.folder), to try names in. rc 1: none
 fv.fm._cpProbe() {
+    local RESULT=''
     tjob.folder || return 1
     __FV_FM_NK=$(( __FV_FM_NK + 1 ))
-    REPLY+=/n-$__FV_FM_NK
+    REPLY=$RESULT/n-$__FV_FM_NK
     mkdir -- "$REPLY" </dev/null 2>/dev/null
 }
 
@@ -6037,11 +6051,12 @@ fv.fm._cpProbe() {
 # session, CPG): it creates every file of a folder it made exclusively, so
 # two names that are one there are an error of the second
 fv.fm._cpGnu() {
+    local RESULT=''
     local -a __fvm_l=()
     if [[ -z $__FV_FM_CPG ]]; then
         tjob.sink || return 1
-        tjob.tool "$REPLY" cp --version || :
-        { mapfile -t -n 1 __fvm_l < "$REPLY"; } 2>/dev/null || :
+        tjob.tool "$RESULT" cp --version || :
+        { mapfile -t -n 1 __fvm_l < "$RESULT"; } 2>/dev/null || :
         __FV_FM_CPG=0
         if [[ ${__fvm_l[0]-} == *'GNU coreutils'* ]]; then __FV_FM_CPG=1; fi
     fi
@@ -6056,16 +6071,16 @@ fv.fm._cpGnu() {
 # checked: refused too. rc 1 cancelled
 fv.fm._cpNames() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
-    local __fvm_k __fvmw_cf=1 __fvmw_ph=0 __fvmw_j=0 __fvmw_i=0 __fvmw_b0=0
+    local __fvm_k __fvmw_cf=1 __fvmw_ph=0 __fvmw_j=0 __fvmw_i=0
     local __fvmw_p=0 __fvmw_d='' __fvm_w='not copied: the names in it could not all be checked'
-    local -a __fvm_o=() __fvmw_it=() __fvmw_sk=() __fvmw_e=() __fvmw_y=() __fvmw_q=() __fvmw_l=()
+    local -a __fvm_o=() __fvmw_it=() __fvmw_sk=() __fvmw_bn=() __fvmw_e=() __fvmw_y=() __fvmw_q=() __fvmw_l=()
     local -A __fvmw_se=() __fvmw_mb=() __fvmw_mt=() __fvmw_su=()
     # (does T fold case? The staging folder's name is the one tried. Only rc 1
     # says no: not known, 2 and 3, is taken for yes)
-    local RESULT __fvm_r=0 __fvm_s
+    local RESULT='' __fvm_r=0 __fvm_s
     local -a __fvm_sg=()
     tjob.get stage
-    __fvm_s=$REPLY
+    __fvm_s=$RESULT
     __fvm_sg=("${__fvm_s##*/}")
     tdirectory.foldsCase "${__fvm_s%/*}/" __fvm_sg || __fvm_r=$?
     if (( __fvm_r == 1 )); then __fvmw_cf=0; fi
@@ -6074,12 +6089,12 @@ fv.fm._cpNames() {
         if [[ ${__fvmc_rt[__fvm_k]-} != [rs] && -d ${__fvmc_it[__fvm_k]} && ! -L ${__fvmc_it[__fvm_k]} ]]; then __fvmw_it+=("$__fvm_k"); __fvmw_y[__fvm_k]=$__fvm_w; fi
     done
     if (( ! ${#__fvmw_it[@]} )) || fv.fm._cpGnu; then return 0; fi
-    tjob.count
-    __fvmw_b0=$REPLY
+    # (each item's file and its batch's number; where one could not be made the rest keeps its reason)
     for __fvm_k in "${__fvmw_it[@]}"; do
         tjob.sink || break
-        __fvmw_sk+=("$REPLY")
-        tjob.add -i -w 0 -o "$REPLY" -- find -P "${__fvmc_it[__fvm_k]}" -print0 || break
+        __fvm_s=$RESULT
+        tjob.add -i -w 0 -o "$__fvm_s" -- find -P "${__fvmc_it[__fvm_k]}" -print0 || break
+        __fvmw_sk+=("$__fvm_s") __fvmw_bn+=("$RESULT")
     done
     if (( ${#__fvmw_sk[@]} )); then
         fv.fm.jobRun || return 1
@@ -6109,7 +6124,7 @@ fv.fm._cpNw() {
     case $__fvmw_ph in
         0)
             __fvmw_e=() __fvmw_se=() __fvmw_mb=() __fvmw_mt=() __fvmw_su=() __fvmw_l=() __fvmw_i=1 __fvmw_ph=1
-            if [ "${TJOB_STATUS[__fvmw_b0 + __fvmw_j]-}" = 0 ]; then { mapfile -t -d '' __fvmw_e < "${__fvmw_sk[__fvmw_j]}"; } 2>/dev/null || :; fi
+            if [ "${TJOB_STATUS[__fvmw_bn[__fvmw_j]]-}" = 0 ]; then { mapfile -t -d '' __fvmw_e < "${__fvmw_sk[__fvmw_j]}"; } 2>/dev/null || :; fi
             if ! [ "${__fvmw_e[0]-}" = "${__fvmc_it[__fvm_k]}" ]; then __fvmw_j=$(( __fvmw_j + 1 )) __fvmw_ph=0; fi
             return 0 ;;
         1)
@@ -6164,16 +6179,19 @@ fv.fm._cpNw() {
 
 # fv.fm._cpAdd W TOOL ARGS… — a batch of the copy: run in T, only while that
 # is the held folder (tjob.add -c), its operands as they are (-k); without an
-# fd as it is
+# fd as it is. REPLY = its number. rc 1, REPLY '': refused, nothing will run
 fv.fm._cpAdd() {
+    local RESULT=''
     if [[ -n $__fvmc_fd ]]; then tjob.add -w "$1" -c "$__fvmc_t" "$__fvmc_fd" -k -- "${@:2}" || :
     else tjob.add -w "$1" -- "${@:2}" || :; fi
+    REPLY=$RESULT
+    [[ -n $REPLY ]]
 }
 
 # fv.fm._cpMode MODE ARR — chmod MODE of the paths of the array ARR (by name)
 fv.fm._cpMode() {
     local -n __fvm_ma=$2
-    local __fvm_j
+    local __fvm_j RESULT=''
     if (( ! ${#__fvm_ma[@]} )); then return 0; fi
     tjob.split "$2"
     for (( __fvm_j = 0; __fvm_j + 1 < ${#TJOB_SPLIT[@]}; __fvm_j++ )); do
@@ -6236,7 +6254,7 @@ fv.fm._cpMiss() {
 
 # fv.fm._cpRun — 3. to 8.: the job. rc as fv.fm.copyItems' (0, 1, 3)
 fv.fm._cpRun() {
-    local __fvm_k __fvm_j __fvm_y __fvm_w __fvm_rs='' __fvm_cx=0 __fvm_mv='' __fvm_n __fvmc_pf='' __fvmc_fin=0 __fvm_sr=0
+    local __fvm_k __fvm_j __fvm_y __fvm_w __fvm_rs='' __fvm_cx=0 __fvm_mv='' __fvm_n __fvmc_pf='' __fvmc_fin=0 __fvm_sr=0 __fvm_tx RESULT=''
     local -A __fvm_ml=() __fvmc_tl=()
     local -
     local -a __fvmc_src=() __fvmc_b=() __fvmc_bad=() __fvmc_xn=() __fvmc_xt=() __fvmc_xu=() __fvmc_pl=() __fvmc_v=()
@@ -6278,9 +6296,9 @@ fv.fm._cpRun() {
     fi
     # (room for a compare's files, should cp fill the disk: 32 KiB and 512 bytes an entry, at most 4 MiB)
     tjob.get ents
-    __fvm_n=${REPLY:-0}
+    __fvm_n=${RESULT:-0}
     if tjob.sink; then
-        __fvm_rs=$REPLY __fvm_y=$(( __fvm_n / 8 + 8 ))
+        __fvm_rs=$RESULT __fvm_y=$(( __fvm_n / 8 + 8 ))
         if (( __fvm_y > 1024 )); then __fvm_y=1024; fi
         printf -v __fvm_w '%*s' 4096 ''
         { for (( __fvm_j = 0; __fvm_j < __fvm_y; __fvm_j++ )); do printf '%s' "$__fvm_w" || break; done; } > "$__fvm_rs" 2>/dev/null || :
@@ -6292,19 +6310,21 @@ fv.fm._cpRun() {
     done
     tjob.split __fvmc_src
     for (( __fvm_j = 0; __fvm_j + 1 < ${#TJOB_SPLIT[@]}; __fvm_j++ )); do
-        tjob.count
-        __fvm_a=() __fvm_w=0 __fvm_n=$REPLY
+        __fvm_a=() __fvm_w=0
         for (( __fvm_y = TJOB_SPLIT[__fvm_j]; __fvm_y < TJOB_SPLIT[__fvm_j + 1]; __fvm_y++ )); do
             __fvm_k=${__fvm_ci[__fvm_y]}
-            __fvm_a+=("${__fvmc_it[__fvm_k]}") __fvm_w=$(( __fvm_w + __fvm_je[__fvm_k] )) __fvmc_b[__fvm_k]=$__fvm_n
+            __fvm_a+=("${__fvmc_it[__fvm_k]}") __fvm_w=$(( __fvm_w + __fvm_je[__fvm_k] ))
         done
         fv.fm._nm "${__fvm_a[0]##*/}" 44
-        __FV_FM_BTX[__fvm_n]=$REPLY
-        if (( ${#__fvm_a[@]} > 1 )); then __FV_FM_BTX[__fvm_n]+=" and $(( ${#__fvm_a[@]} - 1 )) more"; fi
+        __fvm_tx=$REPLY
+        if (( ${#__fvm_a[@]} > 1 )); then __fvm_tx+=" and $(( ${#__fvm_a[@]} - 1 )) more"; fi
         # (S/. where no fd holds T: a cp of one folder would make an `S/` that is not there)
         if [[ -n $__fvmc_n ]]; then __fvm_a+=("$__fvmc_q/$__fvmc_n"); elif [[ -n $__fvmc_fd ]]; then __fvm_a+=("$__fvmc_q/"); else __fvm_a+=("$__fvmc_q/."); fi
-        fv.fm._cpAdd "$__fvm_w" "${__fvm_cp[@]}" -- "${__fvm_a[@]}"
-        if [ "${__fvm_cp[${#__fvm_cp[@]} - 1]}" = -v ]; then tjob.live "$__fvm_n"; fi
+        # (what is noted of the batch, by its number; the items of one that was refused have none in _b: not copied)
+        fv.fm._cpAdd "$__fvm_w" "${__fvm_cp[@]}" -- "${__fvm_a[@]}" || continue
+        __fvm_n=$REPLY __FV_FM_BTX[REPLY]=$__fvm_tx
+        for (( __fvm_y = TJOB_SPLIT[__fvm_j]; __fvm_y < TJOB_SPLIT[__fvm_j + 1]; __fvm_y++ )); do __fvmc_b[__fvm_ci[__fvm_y]]=$__fvm_n; done
+        if [ "${__fvm_cp[${#__fvm_cp[@]} - 1]}" = -v ]; then tjob.live "$__fvm_n" || :; fi
     done
     __fvm_w=0
     fv.fm.jobRun || __fvm_w=$?
@@ -6315,7 +6335,7 @@ fv.fm._cpRun() {
         for __fvm_j in ${TJOB_LINES_BATCH[@]+"${TJOB_LINES_BATCH[@]}"}; do __fvm_ml[k$__fvm_j]=1; done
         tjob.get lost
         for __fvm_k in ${__fvm_ci[@]+"${__fvm_ci[@]}"}; do
-            if ! [ "${TJOB_STATUS[__fvmc_b[__fvm_k]]-}" = 0 ] || [[ -n ${__fvm_ml[k${__fvmc_b[__fvm_k]}]-} ]] || (( REPLY )); then __fvmc_v+=("$__fvm_k"); fi
+            if [[ -z ${__fvmc_b[__fvm_k]-} ]] || ! [ "${TJOB_STATUS[__fvmc_b[__fvm_k]]-}" = 0 ] || [[ -n ${__fvm_ml[k${__fvmc_b[__fvm_k]}]-} ]] || (( RESULT )); then __fvmc_v+=("$__fvm_k"); fi
         done
         # (S replaced by another's: tjob.folder refuses it, so nothing is compared, removed or made there)
         if (( ${#__fvmc_v[@]} )); then
@@ -6369,11 +6389,11 @@ fv.fm._cpRun() {
 # fv.fm._cpEnd — the job of a copy or a move closed (fv.fm.jobEnd): S is removed where T is now
 # (fv.fm._cpFind), if its path is no longer it; one that stays is a note, by the path it has now
 fv.fm._cpEnd() {
-    local __fvm_s
+    local __fvm_s RESULT=''
     if ! fv.fm._cpHere && fv.fm._cpFind; then tjob.moved "$REPLY" || :; fi
     # (the end of the job forgets it)
     tjob.get stage
-    __fvm_s=${REPLY:-$__fvmc_s}
+    __fvm_s=${RESULT:-$__fvmc_s}
     if ! fv.fm.jobEnd; then
         fv.fm._nm "$__fvm_s" 100
         __FV_FM_CPN+=("The $__fvmc_w's staging folder could not be removed: $REPLY")
@@ -6383,12 +6403,12 @@ fv.fm._cpEnd() {
 
 # fv.fm._cpHere — rc 0: T's path is still the held folder, and S (while the
 # job has one) is in it: where no fd tells folders apart (tjob.heldTells), another one
-# put at T's path has none. REPLY kept
+# put at T's path has none. REPLY and RESULT kept
 fv.fm._cpHere() {
-    local REPLY=''
+    local RESULT=''
     if [[ -n $__fvmc_fd ]] && ! tjob.held "$__fvmc_t" "$__fvmc_fd"; then return 1; fi
     tjob.get stage
-    [[ -z $REPLY || -d $__fvmc_s ]]
+    [[ -z $RESULT || -d $__fvmc_s ]]
 }
 
 # fv.fm._cpFind — REPLY = where the held T is now, its path no longer it: the
@@ -6398,14 +6418,14 @@ fv.fm._cpHere() {
 # rc 1: not found (T moved to another folder), or outside the jail: S stays
 fv.fm._cpFind() {
     local -
-    local __fvm_f __fvm_s='' __fvm_r='' __fvm_d=${__fvmc_t%/*}/ __fvm_h __fvm_m=${__fvmc_s##*/} __fvm_n=0 RESULT
-    tjob.heldRef "${__fvmc_fd:--}"
-    __fvm_h=$REPLY
+    local __fvm_f __fvm_s='' __fvm_r='' __fvm_d=${__fvmc_t%/*}/ __fvm_h=/dev/null/none __fvm_m=${__fvmc_s##*/} __fvm_n=0 RESULT=''
+    # (without an fd: a path that no folder has, so nothing is the held one)
+    if [[ -n $__fvmc_fd ]]; then tjob.heldRef "$__fvmc_fd"; __fvm_h=$RESULT; fi
     if tjob.heldTells; then __fvm_n=1; fi
     set +f
     if (( __fvm_n )) && tpath.getPhysicalPath "$__fvm_h" >/dev/null && [[ $RESULT != /dev/* && $RESULT -ef $__fvm_h ]]; then __fvm_r=$RESULT __fvm_d=''; fi
     tjob.get mfd
-    if [[ -n $REPLY ]]; then __fvm_m+=/${REPLY##*/}; fi
+    if [[ -n $RESULT ]]; then __fvm_m+=/${RESULT##*/}; fi
     if shopt -q dotglob; then __fvm_s+=d; fi
     if shopt -q nullglob; then __fvm_s+=n; fi
     if shopt -q failglob; then __fvm_s+=f; fi
@@ -6534,8 +6554,8 @@ fv.fm._cpVerify() {
 # cannot write is written with u+w, taken off again. rc 1 cancelled
 fv.fm._cpFix() {
     local __fvm_k __fvm_j __fvm_p __fvm_r __fvm_c __fvm_y __fvm_f __fvm_i
-    local __fvm_v=0
-    local -a __fvm_rp=() __fvm_ll=() __fvm_lb=() __fvm_un=() __fvm_a=() __fvm_m=() __fvm_g=() __fvm_ps=() __fvm_pd=() __fvm_t=() __fvm_o=() __fvm_sk=() __fvm_ix=()
+    local __fvm_v=0 RESULT=''
+    local -a __fvm_rp=() __fvm_ll=() __fvm_lb=() __fvm_un=() __fvm_a=() __fvm_m=() __fvm_g=() __fvm_ps=() __fvm_pd=() __fvm_t=() __fvm_o=() __fvm_sk=() __fvm_bn=() __fvm_ix=()
     local -A __fvm_se=() __fvm_ms=()
     for __fvm_j in "${!__fvmc_rk[@]}"; do
         __fvm_k=${__fvmc_rk[__fvm_j]} __fvm_r=${__fvmc_rr[__fvm_j]}
@@ -6561,18 +6581,18 @@ fv.fm._cpFix() {
     # (the links' targets: a file of NUL-ended ones per find batch, taken only when they are as many as the links)
     if (( ${#__fvm_g[@]} )) && fv.fm._jpv; then
         tjob.split __fvm_g
-        tjob.count
-        __fvm_ix=("${TJOB_SPLIT[@]}") __fvm_c=$REPLY
+        __fvm_ix=("${TJOB_SPLIT[@]}")
         for (( __fvm_j = 0; __fvm_j + 1 < ${#__fvm_ix[@]}; __fvm_j++ )); do
             tjob.sink || break
-            __fvm_sk+=("$REPLY")
-            tjob.add -i -w 0 -o "$REPLY" -- find -P "${__fvm_g[@]:__fvm_ix[__fvm_j]:__fvm_ix[__fvm_j + 1] - __fvm_ix[__fvm_j]}" -maxdepth 0 -printf '%l\0' || break
+            __fvm_f=$RESULT
+            tjob.add -i -w 0 -o "$__fvm_f" -- find -P "${__fvm_g[@]:__fvm_ix[__fvm_j]:__fvm_ix[__fvm_j + 1] - __fvm_ix[__fvm_j]}" -maxdepth 0 -printf '%l\0' || break
+            __fvm_sk+=("$__fvm_f") __fvm_bn+=("$RESULT")
         done
         fv.fm.jobRun || return 1
         for __fvm_j in "${!__fvm_sk[@]}"; do
             __fvm_a=()
             { mapfile -t -d '' __fvm_a < "${__fvm_sk[__fvm_j]}"; } 2>/dev/null || :
-            if ! [ "${TJOB_STATUS[__fvm_c + __fvm_j]-}" = 0 ] || (( ${#__fvm_a[@]} != __fvm_ix[__fvm_j + 1] - __fvm_ix[__fvm_j] )); then continue; fi
+            if ! [ "${TJOB_STATUS[__fvm_bn[__fvm_j]]-}" = 0 ] || (( ${#__fvm_a[@]} != __fvm_ix[__fvm_j + 1] - __fvm_ix[__fvm_j] )); then continue; fi
             __fvm_i=${__fvm_ix[__fvm_j]}
             for __fvm_y in "${!__fvm_a[@]}"; do __fvm_t[__fvm_i + __fvm_y]=${__fvm_a[__fvm_y]}; done
         done
@@ -6587,9 +6607,7 @@ fv.fm._cpFix() {
         for __fvm_y in "${__fvm_ix[@]}"; do
             __fvm_p=${__fvm_rp[__fvm_y]}
             if [[ -n ${__fvm_t[__fvm_y]-} ]] && ! [[ -e $__fvmc_s/$__fvm_p || -L $__fvmc_s/$__fvm_p ]]; then
-                tjob.count
-                __fvm_lb[__fvm_y]=$REPLY __fvm_ll[__fvm_y]=$REPLY
-                fv.fm._cpAdd 0 ln -s -n -- "${__fvm_t[__fvm_y]}" "$__fvmc_q/$__fvm_p"
+                if fv.fm._cpAdd 0 ln -s -n -- "${__fvm_t[__fvm_y]}" "$__fvmc_q/$__fvm_p"; then __fvm_lb[__fvm_y]=$REPLY __fvm_ll[__fvm_y]=$REPLY; fi
             fi
         done
         fv.fm.jobRun || return 1
@@ -6629,7 +6647,7 @@ fv.fm._cpFix() {
     # (-c, and only a folder still there: never one made)
     for __fvm_j in "${!__fvm_pd[@]}"; do
         __fvm_p=${__fvm_pd[__fvm_j]}
-        if [[ -d $__fvmc_s/$__fvm_p && ! -L $__fvmc_s/$__fvm_p ]]; then fv.fm._cpAdd 0 touch -c -r "${__fvm_ps[__fvm_j]}" -- "$__fvmc_q/$__fvm_p"; fi
+        if [[ -d $__fvmc_s/$__fvm_p && ! -L $__fvmc_s/$__fvm_p ]]; then fv.fm._cpAdd 0 touch -c -r "${__fvm_ps[__fvm_j]}" -- "$__fvmc_q/$__fvm_p" || :; fi
     done
     fv.fm.jobRun || return 1
     fv.fm._cpMode u-w __fvm_un
@@ -6638,11 +6656,12 @@ fv.fm._cpFix() {
 # fv.fm._cpRm — in fv.fm._cpFix: the staged paths of its __fvm_a removed. rc 1
 # cancelled
 fv.fm._cpRm() {
-    local __fvm_j
+    local __fvm_j RESULT=''
     if (( ! ${#__fvm_a[@]} )); then return 0; fi
     tjob.split __fvm_a
     for (( __fvm_j = 0; __fvm_j + 1 < ${#TJOB_SPLIT[@]}; __fvm_j++ )); do
-        fv.fm._cpAdd 0 rm -rf -- "${__fvm_a[@]:TJOB_SPLIT[__fvm_j]:TJOB_SPLIT[__fvm_j + 1] - TJOB_SPLIT[__fvm_j]}"
+        # (one refused: what it would have removed is still there, and the caller looks)
+        fv.fm._cpAdd 0 rm -rf -- "${__fvm_a[@]:TJOB_SPLIT[__fvm_j]:TJOB_SPLIT[__fvm_j + 1] - TJOB_SPLIT[__fvm_j]}" || :
     done
     fv.fm.jobRun || return 1
 }
@@ -6679,7 +6698,7 @@ fv.fm._cpFinish() {
     fv.fm._cpMode u+w __fvm_m
     __fvmw_pe=(${__fvmc_yp[@]+"${!__fvmc_yp[@]}"})
     while (( ${#__fvmw_pe[@]} )); do
-        __fvmw_ph=0 __fvmw_i=0 __fvmw_nc=0 __fvmw_go=() __fvmw_gl=() __fvmw_bf=() __fvmw_bd=() __fvmw_gr=()
+        __fvmw_ph=0 __fvmw_i=0 __fvmw_nc=0 __fvmw_go=() __fvmw_gl=() __fvmw_bf=() __fvmw_bd=() __fvmw_gr=() __fvmw_bb=()
         tjob.work fv.fm._cfB || __fvm_r=1
         if ! fv.fm._cpHere; then __fvmw_pe=(); break; fi
         for __fvm_j in ${__fvmw_bf[@]+"${!__fvmw_bf[@]}"}; do
@@ -6703,7 +6722,7 @@ fv.fm._cpFinish() {
         # only when the file to be replaced is gone)
         if (( __fvm_r || __fvm_t > 4 || ! (__fvm_w || __fvmw_nc) )); then break; fi
         if (( __fvm_w && ${#__fvmw_pe[@]} )); then
-            fv.fm._cpAdd 0 sleep 0.5
+            fv.fm._cpAdd 0 sleep 0.5 || :
             fv.fm.jobRun || { __fvm_r=1; break; }
         fi
     done
@@ -6754,7 +6773,7 @@ fv.fm._copy() {
 
 # fv.fm._cpKey copy|mv|ren — fv.fm._copy's body
 fv.fm._cpKey() {
-    local __fvm_an __fvm_e __fvm_x __fvmc_pn __fvmc_to='' __fvmc_as='' __fvm_v=move
+    local __fvm_an __fvm_e __fvm_x __fvmc_pn __fvmc_to='' __fvmc_as='' __fvm_v=move RESULT=''
     local -a __fvm_tg=() fmcp_it=() __fvml_fn=() __fvml_du=()
     fv.fm._act
     if [[ -z $__fvm_an ]]; then return 0; fi
@@ -6773,8 +6792,7 @@ fv.fm._cpKey() {
             if (( ${REPLY:-0} )); then fv.fm._msg '%s' "Cannot $__fvm_v: a folder that holds this panel, or a root"; fi
             return 0
         fi
-        tjob.hold "${__FV_FM_D[__fvm_an]}"
-        if [[ -n $REPLY ]]; then __fvmc_sh[k${__FV_FM_D[__fvm_an]}]=$REPLY; fi
+        if tjob.hold "${__FV_FM_D[__fvm_an]}"; then __fvmc_sh[k${__FV_FM_D[__fvm_an]}]=$RESULT; fi
     fi
     fv.fm._lgNames "$__fvm_an" __fvm_tg
     for __fvm_e in ${__fvm_tg[@]+"${__fvm_tg[@]}"}; do if fv.fm._lgPath "$__fvm_an" "$__fvm_e"; then fmcp_it+=("$REPLY"); fi; done
@@ -6807,7 +6825,7 @@ fv.fm._cpKey() {
     # (renamed: the focus on the new name)
     if [[ -n $__fvmc_as && $__fvmc_to -ef ${__FV_FM_D[__fvm_an]} ]]; then
         # (rc 1, the old name is not listed any more: only then)
-        local RESULT __fvm_r=0
+        local __fvm_r=0
         tdirectory.hasEntry "${fmcp_it[0]}" || __fvm_r=$?
         if (( __fvm_r == 1 )); then fv.fm._lgCut "$__fvmc_as"; fv.fm._focus "$__fvm_an" "$REPLY" || :; fi
     fi
@@ -7249,7 +7267,7 @@ fv.fm._lgLeft() {
 # its path in __fvml_p); then those of the sources whose copy is on another drive (30). What was
 # not done is listed. __fvml_ok[K] = 1 for each done. rc 1 cancelled
 fv.fm._lgRun() {
-    local __fvm_k __fvm_s __fvm_cx=0
+    local __fvm_k __fvm_s __fvm_cx=0 RESULT=''
     local -a __fvm_q=()
     fv.fm.jobRun || { if (( $? == 1 )); then __fvm_cx=1; fi; }
     for __fvm_k in "${__fvml_k[@]}"; do
@@ -7267,15 +7285,19 @@ fv.fm._lgRun() {
     if (( ! ${#__fvm_q[@]} )); then return "$__fvm_cx"; fi
     for __fvm_k in "${__fvm_q[@]}"; do
         __fvm_s=${__fvml_p[__fvm_k]}
-        fv.fm._lgCmd __fvml_c src "${__fvm_s%/*}/" "${__fvm_s##*/}" "$__fvmc_t" "${__fvmc_nm[__fvm_k]}" "$__fvmc_s" "l$__fvm_k" || :
-        tjob.count
-        __fvml_b[__fvm_k]=$REPLY
+        __fvml_b[__fvm_k]=''
+        # (no command, or a refused one: nothing of the source is deleted)
+        if ! fv.fm._lgCmd __fvml_c src "${__fvm_s%/*}/" "${__fvm_s##*/}" "$__fvmc_t" "${__fvmc_nm[__fvm_k]}" "$__fvmc_s" "l$__fvm_k" || ! tjob.add "${__fvml_c[@]}"; then
+            fv.fm.errAdd "$__fvm_s" 'copied;'' source kept'
+            continue
+        fi
+        __fvml_b[__fvm_k]=$RESULT
         fv.fm._nm "${__fvm_s##*/}" 44
         __FV_FM_BTX[__fvml_b[__fvm_k]]=$REPLY
-        tjob.add "${__fvml_c[@]}" || :
     done
     fv.fm.jobRun || { if (( $? == 1 )); then __fvm_cx=1; fi; }
     for __fvm_k in "${__fvm_q[@]}"; do
+        if [[ -z ${__fvml_b[__fvm_k]} ]]; then continue; fi
         __fvm_s=${TJOB_STATUS[${__fvml_b[__fvm_k]}]-}
         if [ "$__fvm_s" = 0 ]; then __fvml_ok[__fvm_k]=1; continue; fi
         if (( __fvm_cx )) && ! [[ $__fvm_s == [12][0123456789] ]]; then
@@ -7292,7 +7314,7 @@ fv.fm._lgRun() {
 
 # fv.fm._lgDel — fv.fm.delItems' items __fvml_k (checked by fv.fm._delChk). rc 1 cancelled
 fv.fm._lgDel() {
-    local __fvm_k __fvm_p __fvm_r=0
+    local __fvm_k __fvm_p __fvm_r=0 RESULT=''
     local -a __fvml_b=() __fvml_p=() __fvml_ok=() __fvml_c=()
     fv.fm.jobNew Delete || return 0
     for __fvm_k in "${__fvml_k[@]}"; do
@@ -7303,12 +7325,10 @@ fv.fm._lgDel() {
             fv.fm.errAdd "$__fvm_p" "$REPLY"
             continue
         fi
-        if ! fv.fm._lgCmd __fvml_c del "${__fvmd_kd[__fvm_k]:-f}" "${__fvm_p%/*}/" "${__fvm_p##*/}"; then fv.fm.errAdd "$__fvm_p" "$__FV_FM_LONGNM"; continue; fi
-        tjob.count
-        __fvml_b[__fvm_k]=$REPLY
+        if ! fv.fm._lgCmd __fvml_c del "${__fvmd_kd[__fvm_k]:-f}" "${__fvm_p%/*}/" "${__fvm_p##*/}" || ! tjob.add "${__fvml_c[@]}"; then fv.fm.errAdd "$__fvm_p" "$__FV_FM_LONGNM"; continue; fi
+        __fvml_b[__fvm_k]=$RESULT
         fv.fm._nm "${__fvm_p##*/}" 44
         __FV_FM_BTX[__fvml_b[__fvm_k]]=$REPLY
-        tjob.add "${__fvml_c[@]}" || :
     done
     fv.fm._lgRun deleted || __fvm_r=1
     fv.fm.jobEnd || :
@@ -7317,7 +7337,7 @@ fv.fm._lgDel() {
 
 # fv.fm._lgCp — fv.fm._cpItems' items __fvml_k, into T. rc 0; 1 no staging folder; 3 cancelled
 fv.fm._lgCp() {
-    local __fvm_k __fvm_p __fvm_n __fvm_w __fvm_d __fvm_r=0 __fvm_j='' __fvm_o=cp __fvm_v=copied
+    local __fvm_k __fvm_p __fvm_n __fvm_w __fvm_d __fvm_r=0 __fvm_j='' __fvm_o=cp __fvm_v=copied RESULT=''
     local -A __fvm_jd=()
     local -a __fvml_b=() __fvml_p=() __fvml_ok=() __fvml_c=()
     if (( __fvmc_mv )); then __fvm_o=mv __fvm_v=moved; fi
@@ -7342,17 +7362,15 @@ fv.fm._lgCp() {
         fi
         if [[ -n $__fvm_w ]]; then fv.fm._delWhy "$__fvm_w"
         elif [[ -n $__fvmc_n && ( $__fvm_n == *[\"\*:\<\>\?\|\\[:cntrl:]]* || $__fvm_n == *[.\ ] ) ]]; then __fvm_w=name REPLY='refused: Windows allows no such name'
-        elif ! fv.fm._lgCmd __fvml_c "$__fvm_o" "$__fvm_d" "${__fvm_p##*/}" "$__fvmc_t" "$__fvm_n" "$__fvmc_s" "l$__fvm_k"; then __fvm_w=tool REPLY=$__FV_FM_LONGNM; fi
+        elif ! fv.fm._lgCmd __fvml_c "$__fvm_o" "$__fvm_d" "${__fvm_p##*/}" "$__fvmc_t" "$__fvm_n" "$__fvmc_s" "l$__fvm_k" || ! tjob.add "${__fvml_c[@]}"; then __fvm_w=tool REPLY=$__FV_FM_LONGNM; fi
         if [[ -n $__fvm_w ]]; then
             __fvmc_rf[k$__fvm_p]=$REPLY
             fv.fm.errAdd "$__fvm_p" "$REPLY"
             continue
         fi
-        tjob.count
-        __fvml_b[__fvm_k]=$REPLY
+        __fvml_b[__fvm_k]=$RESULT
         fv.fm._nm "${__fvm_p##*/}" 44
         __FV_FM_BTX[__fvml_b[__fvm_k]]=$REPLY
-        tjob.add "${__fvml_c[@]}" || :
     done
     fv.fm._lgRun "$__fvm_v" || __fvm_r=3
     for __fvm_k in ${__fvml_ok[@]+"${!__fvml_ok[@]}"}; do fv.fm._cpUnmark "$__fvm_k"; done
@@ -7364,7 +7382,7 @@ fv.fm._lgCp() {
 # fv.fm._lgView DIR NAME — a copy of the file for F3: REPLY = its path, `long-name` and
 # the file's extension in a new folder of kfm's own (the caller removes that). rc 1: none, a box says why
 fv.fm._lgView() {
-    local __fvm_t=${TMPDIR-} __fvm_x=${2##*.} __fvm_s=''
+    local __fvm_t=${TMPDIR-} __fvm_x=${2##*.} __fvm_s='' __fvm_b RESULT=''
     local -a __fvml_c=()
     if ! [[ $__fvm_t == /* && -d $__fvm_t ]]; then __fvm_t=/tmp; fi
     if [[ $2 != *.* || -z $__fvm_x || $__fvm_x == *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789]* ]] || (( ${#__fvm_x} > 10 )); then __fvm_x=''; else __fvm_x=.$__fvm_x; fi
@@ -7373,12 +7391,12 @@ fv.fm._lgView() {
     # (mkdir -m fails on Git-bash's mounts without ACLs)
     if ( umask 077; tjob.tool /dev/null mkdir -- "$__fvm_t" ); then
         if fv.fm._lgCmd __fvml_c get "$1" "$2" "$__fvm_t" "long-name$__fvm_x" && fv.fm.jobNew View; then
-            fv.fm._nm "$2" 44
-            __FV_FM_BTX[0]=$REPLY
             fv.fm._jblate 300000
             tjob.add "${__fvml_c[@]}" || :
+            __fvm_b=$RESULT
+            if [[ -n $__fvm_b ]]; then fv.fm._nm "$2" 44; __FV_FM_BTX[__fvm_b]=$REPLY; fi
             fv.fm.jobRun || { if (( $? == 1 )); then __fvm_s=cancel; fi; }
-            if [[ -z $__fvm_s ]]; then __fvm_s=${TJOB_STATUS[0]-}; fi
+            if [[ -z $__fvm_s && -n $__fvm_b ]]; then __fvm_s=${TJOB_STATUS[__fvm_b]-}; fi
             fv.fm.jobEnd || :
         fi
         REPLY=$__fvm_t/long-name$__fvm_x
@@ -7691,9 +7709,9 @@ fv.fm._cfCmd() {
 # not seen then) comes last, after both stats. rc 1:
 # no file made, nothing probed
 fv.fm._cfPr() {
-    local __fvm_f __fvm_j __fvm_v __fvm_w __fvm_l=0
+    local __fvm_f __fvm_j __fvm_v __fvm_w __fvm_l=0 RESULT=''
     local -a __fvm_o=() __fvm_cc=()
-    for __fvm_j in 0 1 2 3; do tjob.sink || return 1; __fvm_o+=("$REPLY"); done
+    for __fvm_j in 0 1 2 3; do tjob.sink || return 1; __fvm_o+=("$RESULT"); done
     __fvm_f=${__fvm_o[0]}
     { printf 'kfmx' 1<> "$__fvm_f"; } 2>/dev/null || :
     for __fvm_j in 1 2 3 1; do
@@ -7715,7 +7733,7 @@ fv.fm._cfPr() {
 # without the paths that are gone. rc 1 cancelled
 fv.fm._cfStat() {
     local -n __fvms_a=$1 __fvms_o=$2
-    local __fvm_j __fvm_n __fvm_d=0 __fvmw_i
+    local __fvm_j __fvm_n __fvm_d=0 __fvm_f __fvmw_i RESULT=''
     local -a __fvms_p=() __fvms_x=() __fvms_np=() __fvms_nx=() __fvmw_sk=() __fvmw_sx=() __fvm_cc=()
     __fvms_p=(${__fvms_a[@]+"${__fvms_a[@]}"}) __fvms_x=(${__fvms_a[@]+"${!__fvms_a[@]}"})
     __fvms_o=()
@@ -7727,9 +7745,11 @@ fv.fm._cfStat() {
         __fvmw_sx=("${TJOB_SPLIT[@]}") __fvmw_sk=() __fvmw_i=0 __fvms_np=() __fvms_nx=()
         for (( __fvm_j = 0; __fvm_j + 1 < ${#__fvmw_sx[@]}; __fvm_j++ )); do
             fv.fm._cfCmd "${__fvms_p[@]:__fvmw_sx[__fvm_j]:__fvmw_sx[__fvm_j + 1] - __fvmw_sx[__fvm_j]}" && tjob.sink || break
-            __fvmw_sk+=("$REPLY")
-            if (( __fvm_d )); then env LC_ALL=C "${__fvm_cc[@]}" </dev/null > "$REPLY" 2>/dev/null || :
-            else tjob.add -i -w 0 -o "$REPLY" -- "${__fvm_cc[@]}" || :; fi
+            __fvm_f=$RESULT
+            __fvmw_sk+=("$__fvm_f")
+            # (a batch that was refused leaves its file empty: not known)
+            if (( __fvm_d )); then env LC_ALL=C "${__fvm_cc[@]}" </dev/null > "$__fvm_f" 2>/dev/null || :
+            else tjob.add -i -w 0 -o "$__fvm_f" -- "${__fvm_cc[@]}" || :; fi
         done
         if (( ! __fvm_d )); then fv.fm.jobRun || return 1; fi
         tjob.work fv.fm._cfSt || return 1
@@ -7820,7 +7840,7 @@ fv.fm._cfQ() {
 # `skip` only: fv.fm.copyItems). Without an application POLICY '' and each list them as they are.
 # rc 1: [Cancel] or Esc (_no 1), or cancelled
 fv.fm._cfAsk() {
-    local __fvm_y=$__fvmc_po __fvm_n=${#__fvmw_q[@]} __fvm_j __fvm_k __fvm_p __fvm_a __fvm_i=0 __fvm_t __fvm_w __fvm_c='' __fvm_all=0
+    local __fvm_y=$__fvmc_po __fvm_n=${#__fvmw_q[@]} __fvm_j __fvm_k __fvm_p __fvm_a __fvm_i=0 __fvm_t __fvm_w __fvm_c='' __fvm_all=0 RESULT=''
     local -a __fvm_ro=() __fvm_x=() __fvm_st=()
     local -A __fvm_in=()
     __fvmc_po=''
@@ -7841,11 +7861,11 @@ fv.fm._cfAsk() {
         # (`of N`: where the scan told the folders apart, find's -printf)
         __fvm_t="$__fvm_n files"
         tjob.get sm
-        if [ "$REPLY" = 1 ]; then
+        if [ "$RESULT" = 1 ]; then
             tjob.get ents
-            __fvm_a=${REPLY:-0}
+            __fvm_a=${RESULT:-0}
             tjob.get dirs
-            __fvm_a=$(( __fvm_a - ${REPLY:-0} ))
+            __fvm_a=$(( __fvm_a - ${RESULT:-0} ))
             if (( __fvm_a < __fvm_n )); then __fvm_a=$__fvm_n; fi
             if (( __fvm_a > 1 )); then __fvm_t="$__fvm_n of $__fvm_a files"; fi
         fi
@@ -8004,7 +8024,7 @@ fv.fm._cfEvent() {
 fv.fm._cfB() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
     local -
-    local __fvm_q=0 __fvm_i __fvm_p __fvm_g __fvm_u __fvm_z=0 __fvm_b __fvm_f='' __fvm_d __fvm_s='' __fvm_n=./ __fvm_mv=0 IFS=' '
+    local __fvm_q=0 __fvm_i __fvm_p __fvm_g __fvm_u __fvm_z=0 __fvm_b __fvm_f='' __fvm_d __fvm_s='' __fvm_n=./ __fvm_mv=0 RESULT='' IFS=' '
     local -a __fvm_a=() __fvm_ix=()
     set -f
     if (( ! __fvmw_ph )); then
@@ -8042,16 +8062,22 @@ fv.fm._cfB() {
     if (( __fvmw_g >= ${#__fvmw_gl[@]} )); then __fvmw_i=$(( __fvmw_i + 1 )) __fvmw_gl=(); fi
     if [[ $__fvm_g == f* ]]; then
         tjob.sink || return 0
-        __fvm_f=${__fvmc_s##*/}${REPLY#"$__fvmc_s"}
-        __fvmw_bf+=("$REPLY") __fvmw_bd+=("$__fvm_d")
+        __fvm_f=${__fvmc_s##*/}${RESULT#"$__fvmc_s"}
+        __fvmw_bf+=("$RESULT") __fvmw_bd+=("$__fvm_d")
     fi
-    tjob.count
-    __fvm_b=$REPLY
+    # (what is noted of a batch, by the number it has got; one refused ends this work, and its numbers have none)
+    if (( __fvm_mv )); then
+        fv.fm._mvAdd "${__fvm_g:0:1}" "$__fvm_d" "$__fvm_f" "$__fvm_s" "$__fvm_n" "${__fvm_a[@]}" || return 1
+        __fvm_b=$REPLY
+    elif [[ -z $__fvmc_fd ]]; then
+        tjob.add -w 0 -- mv -n -- "${__fvm_a[@]}" "$__fvmc_d" || return 1
+        __fvm_b=$RESULT
+    else
+        tjob.add -w 0 -c "$__fvmc_t" "$__fvmc_fd" -k -q fv.fm._jcdin -- mv "-${__fvm_g:0:1}" -- "${__fvm_a[@]}" ./ || return 1
+        __fvm_b=$RESULT
+        __FV_FM_BTF[__fvm_b]=${__fvm_g:1} __FV_FM_BLF[__fvm_b]=$__fvm_f
+    fi
     if (( __fvm_mv )) || [[ $__fvm_g == f* ]]; then for __fvm_i in "${__fvm_ix[@]}"; do __fvmw_bb[__fvm_i]=$__fvm_b; done; fi
-    if (( __fvm_mv )); then fv.fm._mvAdd "${__fvm_g:0:1}" "$__fvm_d" "$__fvm_f" "$__fvm_s" "$__fvm_n" "${__fvm_a[@]}" || return 1; return 0; fi
-    if [[ -z $__fvmc_fd ]]; then tjob.add -w 0 -- mv -n -- "${__fvm_a[@]}" "$__fvmc_d" || return 1; return 0; fi
-    tjob.add -w 0 -c "$__fvmc_t" "$__fvmc_fd" -k -q fv.fm._jcdin -- mv "-${__fvm_g:0:1}" -- "${__fvm_a[@]}" ./ || return 1
-    __FV_FM_BTF[__fvm_b]=${__fvm_g:1} __FV_FM_BLF[__fvm_b]=$__fvm_f
 }
 
 # fv.fm._cfUp D — REPLY = S as a batch in the folder D of T names it
@@ -8082,10 +8108,11 @@ fv.fm._jcdin() {
     local __fvm_r=${__FV_FM_BTF[$1]-} __fvm_f=${__FV_FM_BLF[$1]-} __fvm_h
     local __fvm_o=0 __fvm_to=${__fvm_ia[${#__fvm_ia[@]} - 1]}
     local -a __fvm_op=() __fvm_ck=() __fvm_ls=() __fvm_cc=() __fvm_dr=()
+    local RESULT=''
     tjob.get stage
-    __fvm_s=${REPLY##*/}
+    __fvm_s=${RESULT##*/}
     tjob.heldAt "$3"
-    __fvm_h=$REPLY
+    __fvm_h=$RESULT
     # (a batch nothing is written of: refused)
     if [[ -z ${__FV_FM_BTF[$1]+x} ]]; then __fvm_ok=0; fi
     if [[ -n $__fvm_r$__FV_FM_BSP ]] && [[ ! -d ./$__fvm_s || -L ./$__fvm_s ]]; then __fvm_ok=0; fi
@@ -8355,7 +8382,7 @@ fv.fm._mvRoot() {
 # drives' roots, looked for once a call, __fvm_ds the status of that (not 0, or
 # none: every folder is kept)
 fv.fm._mvChk() {
-    local __fvm_f __fvm_d __fvm_r=0 RESULT
+    local __fvm_f __fvm_d __fvm_r=0 RESULT=''
     if [[ -z $__fvmc_fd ]]; then REPLY=nofd; return 0; fi
     tpath.isRoot "$1" || __fvm_r=$?
     if (( __fvm_r != 1 )); then REPLY=keep; return 0; fi
@@ -8366,10 +8393,10 @@ fv.fm._mvChk() {
     fv.fm._mvDir "${1%/*}"
     __fvm_d=$REPLY
     if [[ -z ${__fvmc_sh[k$__fvm_d]-} ]]; then
-        REPLY=''
-        if (( ${#__fvmc_sh[@]} < 64 )); then tjob.hold "$__fvm_d"; fi
-        if [[ -z $REPLY ]]; then REPLY=nohold; return 0; fi
-        __fvmc_sh[k$__fvm_d]=$REPLY
+        RESULT=''
+        if (( ${#__fvmc_sh[@]} < 64 )); then tjob.hold "$__fvm_d" || :; fi
+        if [[ -z $RESULT ]]; then REPLY=nohold; return 0; fi
+        __fvmc_sh[k$__fvm_d]=$RESULT
     fi
     REPLY=''
     if ! tjob.held "$__fvm_d" "${__fvmc_sh[k$__fvm_d]}"; then REPLY=moved
@@ -8382,17 +8409,17 @@ fv.fm._mvChk() {
 # folder to go into. MVL 1: a link to a folder is replaced itself (busybox' -T
 # refuses one, -h goes into a real folder: fv.fm._mvNew)
 fv.fm._mvFl() {
-    local __fvm_f __fvm_p
+    local __fvm_f __fvm_p RESULT=''
     if [[ -z $__FV_FM_MVN ]]; then
         tjob.sink || return 0
-        __FV_FM_MVN=0
-        if tjob.tool /dev/null mv -n --no-copy -- "$REPLY" "$REPLY-x" && [[ -f $REPLY-x && ! -e $REPLY ]]; then __FV_FM_MVN=1; fi
+        __fvm_p=$RESULT __FV_FM_MVN=0
+        if tjob.tool /dev/null mv -n --no-copy -- "$__fvm_p" "$__fvm_p-x" && [[ -f $__fvm_p-x && ! -e $__fvm_p ]]; then __FV_FM_MVN=1; fi
     fi
     if [[ -n $__FV_FM_MVT || -z $__fvmc_n ]]; then return 0; fi
     __FV_FM_MVT=none __FV_FM_MVL=0
     for __fvm_f in -T -h; do
         tjob.sink || { __FV_FM_MVT=''; return 0; }
-        __fvm_p=$REPLY
+        __fvm_p=$RESULT
         if ! { tjob.tool /dev/null mv -n "$__fvm_f" -- "$__fvm_p" "$__fvm_p-x" && [[ -f $__fvm_p-x && ! -e $__fvm_p ]]; }; then continue; fi
         if [ "$__FV_FM_MVT" = none ]; then __FV_FM_MVT=$__fvm_f; fi
         tjob.tool /dev/null mkdir -- "$__fvm_p-d" && tjob.tool /dev/null ln -s -- "${__fvm_p##*/}-d" "$__fvm_p-l" || continue
@@ -8406,11 +8433,11 @@ fv.fm._mvFl() {
 # known. None of it stays
 fv.fm._mvProbe() {
     local -
-    local __fvm_f __fvm_p __fvm_r=1
+    local __fvm_f __fvm_p __fvm_r=1 RESULT=''
     local -a __fvmw_x=() __fvmw_o=() __fvmw_q=()
     tjob.folder || return 1
     __FV_FM_NK=$(( __FV_FM_NK + 1 ))
-    __fvm_p=$REPLY/p-$__FV_FM_NK __fvm_f=${1%/}/.kfm-mv-$BASHPID-$__FV_FM_NK
+    __fvm_p=$RESULT/p-$__FV_FM_NK __fvm_f=${1%/}/.kfm-mv-$BASHPID-$__FV_FM_NK
     set -C
     if [[ -e $__fvm_f || -L $__fvm_f ]] || ! { : > "$__fvm_f"; } 2>/dev/null; then return 1; fi
     __fvmw_x=("$__fvm_f")
@@ -8428,7 +8455,7 @@ fv.fm._mvProbe() {
 # one that is copied will be kept. rc 1 cancelled
 fv.fm._mvRoute() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
-    local __fvm_k __fvm_p __fvm_d __fvm_t __fvm_w __fvm_u __fvm_n=${#__fvmc_it[@]} __fvm_ov=0 __fvm_fo=0
+    local __fvm_k __fvm_p __fvm_d __fvm_t __fvm_w __fvm_u __fvm_n=${#__fvmc_it[@]} __fvm_ov=0 __fvm_fo=0 RESULT=''
     local -a __fvmw_x=() __fvmw_o=() __fvm_m=()
     __fvmw_x=("$__fvmc_d.")
     local -A __fvm_dx=() __fvm_pr=()
@@ -8445,8 +8472,8 @@ fv.fm._mvRoute() {
     # (an overlay renames no folder of its lower layer: EXDEV, one device or not. The mount table: a bind mount of the same device too)
     if (( __fvm_fo )) && [[ $OSTYPE == linux* ]]; then
         if tjob.sink; then
-            tjob.tool "$REPLY" stat -f -c %t -- "$__fvmc_d." || :
-            { mapfile -t -n 1 __fvm_m < "$REPLY"; } 2>/dev/null || :
+            tjob.tool "$RESULT" stat -f -c %t -- "$__fvmc_d." || :
+            { mapfile -t -n 1 __fvm_m < "$RESULT"; } 2>/dev/null || :
             if [[ ${__fvm_m[0]-} == 794c7630 ]]; then __fvm_ov=1; fi
         fi
         __fvm_m=()
@@ -8508,18 +8535,18 @@ fv.fm._mvMnt() {
 
 # fv.fm._mvAdd n|f D FILE SRC DEST ./NAME… — a batch of the finish: the
 # entries NAME of the source folder SRC into the folder D of T by `mv -n|-f`; DEST `./`, or
-# `./NEW` with one NAME. FILE as fv.fm._cfB's BLF
+# `./NEW` with one NAME. FILE as fv.fm._cfB's BLF. REPLY = its number; rc 1, REPLY '': refused
 fv.fm._mvAdd() {
-    local __fvm_rt __fvm_rl __fvm_b
+    local __fvm_rt __fvm_rl RESULT=''
     local -a __fvm_a=()
     __fvm_a=(mv "-$1")
     if [ "$__FV_FM_MVN" = 1 ]; then __fvm_a+=(--no-copy); fi
     if [[ $__FV_FM_MVT == -* ]] && ! [ "$5" = ./ ]; then __fvm_a+=("$__FV_FM_MVT"); fi
     fv.fm._mvRoot "$4"
-    tjob.count
-    __fvm_b=$REPLY
+    REPLY=''
     tjob.add -w 0 -c "$__fvmc_t" "$__fvmc_fd" -k -P fv.fm._jmsrc -p fv.fm._jmsrd -q fv.fm._jcdin -- "${__fvm_a[@]}" -- "${@:6}" "$5" || return 1
-    __FV_FM_BTF[__fvm_b]=$2 __FV_FM_BLF[__fvm_b]=$3 __FV_FM_BSH[__fvm_b]=$__fvm_rt __FV_FM_BSF[__fvm_b]=$__fvm_rl
+    REPLY=$RESULT
+    __FV_FM_BTF[REPLY]=$2 __FV_FM_BLF[REPLY]=$3 __FV_FM_BSH[REPLY]=$__fvm_rt __FV_FM_BSF[REPLY]=$__fvm_rl
 }
 
 # fv.fm._jmsrc B — the -P of a move's batch B (tjob.add), in its process, all fds
@@ -8527,11 +8554,11 @@ fv.fm._mvAdd() {
 # the move's own local: the process has it from the function that runs the job), no link
 # on the way (fv.fm._jup). rc 1 refused, a batch without a source folder too
 fv.fm._jmsrc() {
-    local __fvm_u=. __fvm_h
+    local __fvm_u=. __fvm_h RESULT=''
     local __fvm_l=${__FV_FM_BSF[$1]-} __fvm_d=${__FV_FM_BSH[$1]-}
     __fvm_h=${__fvmc_sh[k$__fvm_d]-}
     if [[ -n $__fvm_h ]] && { cd -P -- "$__fvm_d" && tjob.isHere "$__fvm_h" && { [[ -z $__fvm_l ]] || cd -P -- "./$__fvm_l"; }; } 2>/dev/null \
-        && fv.fm._jup "$__fvm_l" && tjob.heldAt "$__fvm_h" && [[ $__fvm_u -ef $REPLY ]]; then return 0; fi
+        && fv.fm._jup "$__fvm_l" && tjob.heldAt "$__fvm_h" && [[ $__fvm_u -ef $RESULT ]]; then return 0; fi
     printf '%s\n' 'kfm: the source folder is no longer the one it was: nothing run'
     return 1
 }
@@ -8546,13 +8573,13 @@ fv.fm._jmsrc() {
 # open first (as the runner's, tjob.add -c), those that cannot be go first; and its placed copy
 # (_tp, BTF) must still be there. rc 1: nothing left
 fv.fm._jmsrd() {
-    local __fvm_h='' __fvm_o=0 __fvm_x __fvm_c __fvm_n
+    local __fvm_h='' __fvm_o=0 __fvm_x __fvm_c __fvm_n RESULT=''
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
     local -n __fvm_ia=$2
     local -a __fvm_op=() __fvm_hd=() __fvm_ls=() __fvm_cc=()
     if [ "${__fvm_ia[0]}" = mv ]; then
         __FV_FM_BSP=${PWD%/}/
-        if [[ $OSTYPE == linux* ]] && { exec {__fvm_h}<.; } 2>/dev/null && tjob.heldRef "$__fvm_h" && [[ $REPLY/. -ef . ]]; then __FV_FM_BSP=$REPLY/; fi
+        if [[ $OSTYPE == linux* ]] && { exec {__fvm_h}<.; } 2>/dev/null && tjob.heldRef "$__fvm_h" && [[ $RESULT/. -ef . ]]; then __FV_FM_BSP=$RESULT/; fi
         return 0
     fi
     while ! [ "${__fvm_ia[__fvm_o++]}" = -- ]; do :; done
@@ -8799,7 +8826,7 @@ fv.fm._mvDel() {
         elif [[ -n ${__fvmc_xn[__fvm_k]-}${__fvmc_xu[__fvm_k]-} ]]; then __fvm_w='not everything in it was copied'
         elif [[ -n ${__fvmc_sk[__fvm_k]-} ]]; then __fvm_w='something in it was skipped'
         elif [[ -n $__fvm_g ]]; then __fvm_w=$__fvm_g
-        elif [[ -z $__fvm_w ]] && ! fv.fm._mvCpOk "${__fvmc_b[__fvm_k]}"; then __fvm_w='cp reported a problem with it, or with one copied along'; fi
+        elif [[ -z $__fvm_w ]] && ! fv.fm._mvCpOk "${__fvmc_b[__fvm_k]-}"; then __fvm_w='cp reported a problem with it, or with one copied along'; fi
         __fvmw_tp[k${__fvmc_it[__fvm_k]}]=$__fvmc_d${__fvmc_nm[__fvm_k]}
         fmmv_b+=("$__fvmc_d${__fvmc_nm[__fvm_k]}") fmmv_p_i+=("$__fvm_j") fmmv_p_p+=(.)
         if [[ -n $__fvm_w ]]; then __fvmc_kp[__fvm_k]=$__fvm_w fmmv_am_x[__fvm_j]=error
@@ -8837,12 +8864,14 @@ fv.fm._mvDel() {
 }
 
 # fv.fm._mvCpOk B — rc 0: cp's batch B found no fault but links made since
-# (_tl), or bash lost its status and it said nothing (the compare saw both whole)
+# (_tl), or bash lost its status and it said nothing (the compare saw both whole). B '', a
+# batch that was refused: rc 1
 fv.fm._mvCpOk() {
-    local __fvm_j __fvm_n=0 __fvm_s=${TJOB_STATUS[$1]-} REPLY=''
+    if [[ -z $1 ]]; then return 1; fi
+    local __fvm_j __fvm_n=0 __fvm_s=${TJOB_STATUS[$1]-} RESULT=''
     if [ "$__fvm_s" = 0 ]; then return 0; fi
     tjob.get lost
-    if (( REPLY )) || [[ $__fvm_s != 1 && $__fvm_s != 254 ]]; then return 1; fi
+    if (( RESULT )) || [[ $__fvm_s != 1 && $__fvm_s != 254 ]]; then return 1; fi
     for __fvm_j in ${TJOB_LINES_BATCH[@]+"${!TJOB_LINES_BATCH[@]}"}; do
         if ! [ "${TJOB_LINES_BATCH[__fvm_j]}" = "$1" ]; then continue; fi
         if [[ -z ${__fvmc_tl[k$__fvm_j]+x} ]]; then return 1; fi
@@ -8855,7 +8884,7 @@ fv.fm._mvCpOk() {
 # files (VF) by folder, 256 a call, then a batch of `rm` a call
 fv.fm._mvDw() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
-    local __fvm_q=0 __fvm_g __fvm_p __fvm_o __fvm_z=0 __fvm_rt __fvm_rl __fvm_b __fvm_f IFS=' '
+    local __fvm_q=0 __fvm_g __fvm_p __fvm_o __fvm_z=0 __fvm_rt __fvm_rl __fvm_b __fvm_f RESULT='' IFS=' '
     local -a __fvm_a=()
     if (( ! __fvmw_ph )); then
         for (( ; __fvmw_i < ${#__FV_FM_VF[@]} && __fvm_q < 256; __fvmw_i++, __fvm_q++ )); do
@@ -8879,15 +8908,14 @@ fv.fm._mvDw() {
     if (( __fvmw_g >= ${#__fvmw_gl[@]} )); then __fvmw_i=$(( __fvmw_i + 1 )) __fvmw_gl=(); fi
     # (no file for the identities: nothing more is deleted)
     tjob.sink || return 1
-    __fvm_f=$REPLY
+    __fvm_f=$RESULT
     # (where the copies of what is in this folder are)
     __fvm_p=${__fvm_g:1} __fvm_g=''
     while [[ -z ${__fvmw_tp[k$__fvm_p]-} && $__fvm_p == */* ]]; do __fvm_g=/${__fvm_p##*/}$__fvm_g __fvm_p=${__fvm_p%/*}; done
     __fvm_p=${__fvmw_tp[k$__fvm_p]-}
     fv.fm._mvRoot "$__fvm_o"
-    tjob.count
-    __fvm_b=$REPLY
     tjob.add -w 0 -P fv.fm._jmsrc -p fv.fm._jmsrd -- rm -f -- "${__fvm_a[@]}" || return 1
+    __fvm_b=$RESULT
     __FV_FM_BTF[__fvm_b]=${__fvm_p:+$__fvm_p$__fvm_g} __FV_FM_BLF[__fvm_b]=$__fvm_f __FV_FM_BSH[__fvm_b]=$__fvm_rt __FV_FM_BSF[__fvm_b]=$__fvm_rl
 }
 
@@ -8902,7 +8930,7 @@ fv.fm._mvRmd() {
 # fv.fm._mvRw — fv.fm._mvRmd's work (tjob.work's contract): a batch a call
 fv.fm._mvRw() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
-    local __fvm_rt __fvm_rl __fvm_s='' __fvm_z=0 __fvm_p __fvm_b
+    local __fvm_rt __fvm_rl __fvm_s='' __fvm_z=0 __fvm_p __fvm_b RESULT=''
     local -a __fvm_a=()
     for (( ; __fvmw_i < ${#__fvmw_dl[@]} && ${#__fvm_a[@]} < __FV_FM_BMN; __fvmw_i++ )); do
         __fvm_p=${__fvmw_dl[__fvmw_i]}
@@ -8913,9 +8941,8 @@ fv.fm._mvRw() {
         __fvm_s=$__fvm_rt __fvm_a+=("$__fvm_p")
     done
     if (( ! ${#__fvm_a[@]} )); then return 1; fi
-    tjob.count
-    __fvm_b=$REPLY
     tjob.add -w 0 -P fv.fm._jmsrc -p fv.fm._jmsrd -- rmdir -- "${__fvm_a[@]}" || return 1
+    __fvm_b=$RESULT
     __FV_FM_BSH[__fvm_b]=$__fvm_s __FV_FM_BSF[__fvm_b]=''
     (( __fvmw_i < ${#__fvmw_dl[@]} ))
 }

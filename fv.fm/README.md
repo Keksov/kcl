@@ -1073,16 +1073,17 @@ returns (none exits).
 |---|---|---|
 | `fv.fm.jobNew [-s] TITLE` | a job; TITLE the dialog's title; `-s`: a failing tool's batch stops the job | 1 one is open |
 | `fv.fm.jobStage T` | the staging folder `T/.kfm-job-PID-K` (plain `mkdir`, on T's file system), the watchdog started; `REPLY` its path | 1: `REPLY` busy, notdir, mkdir or the jail's word |
-| `fv.fm.jobRun` | the batches not run yet | 0 all ran (`REPLY` the failed ones), 1 cancelled, 2 stopped (`-s`), 3 no open job |
+| `fv.fm.jobRun` | the batches not run yet | 0 all ran, 1 cancelled, 2 stopped (`-s`): `REPLY` how many tools failed; 3 no open job (`REPLY` kept) |
 | `fv.fm.jobEnd` | the staging folder removed, the watchdog stopped | 1 the folder is still there (`REPLY` kept / refused / stuck) |
 
-kfm's four calls stand for `tjob.new`, `tjob.stage`, `tjob.run` and `tjob.end` and add what the runner knows
+kfm's four calls stand for `tjob.new -m kfm`, `tjob.stage`, `tjob.run` and `tjob.end`, answer in `REPLY` as all of kfm's own
+do (the runner answers in `RESULT`, which they keep), and add what the runner knows
 nothing of: the box (`tjob.onWait`), the jail, and names longer than the runtime's (`tjob.onRemove`: Windows' `rd` for
 a staging folder that `rm` could not remove whole). Every other call of the runner is made by its own name; they are in
 [tjob's README](../tjob/README.md). kfm uses only its public calls and reads only its `TJOB_…` variables
 (`tests/001_Contract.sh` looks); `JOB` below is the runner's own record of the job (`__TJ_JOB`).
 
-Each batch is one tool run, `exec env __KFM_JOB=MARK LC_ALL=C
+Each batch is one tool run, `exec env __TJOB=TAG LC_ALL=C
 MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict [stdbuf -oL]
 TOOL ARG… 2>&1 </dev/null` in a process substitution that first closes
 every fd of kfm's but 0–2 (`stdbuf -oL` for a tool's batch where `type -P`
@@ -1163,7 +1164,7 @@ Alt+C or a click on [Cancel] — first freezes the tool's tree: SIGSTOP to the
 tool, then rounds that read every process's parent (`/proc`; macOS and
 FreeBSD: `ps -A -o pid= -o ppid=`) and stop the new children, until two
 rounds find none and every one shows stopped. Each tool also runs with
-`__KFM_JOB=MARK` in its environment (MARK: kfm's pid, the time and three
+`__TJOB=TAG` in its environment (TAG: kfm's pid, the time and three
 random numbers, one per job), which everything it starts inherits. Where
 `/proc/PID/environ` can be read (Linux, Cygwin, MSYS2) a sweep of it adds
 every process with that exact entry to the tree: an orphan whose parent

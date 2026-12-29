@@ -296,11 +296,11 @@ t_job
 # (a staged entry named as the next manifest folder: passed over)
 n=$(( __TJ_K + 1 ))
 : > "$S/.kfm-mf-$BASHPID-$n"
-tjob.sink; rc=$?; K1=$REPLY D=${__TJ_JOB[mfd]}
+tjob.sink; rc=$?; K1=$RESULT D=${__TJ_JOB[mfd]}
 ok "tjob.sink: an empty plain file m-K in the job's one manifest folder, .kfm-mf-PID-K in the staging folder (a staged entry of that name passed over, left a file)" \
     '[[ $rc == 0 && $D == "$S/.kfm-mf-$BASHPID-$(( n + 1 ))" && -d $D && ! -L $D && $K1 == "$D/m-"* && -f $K1 && ! -s $K1 && ! -L $K1 && -f $S/.kfm-mf-$BASHPID-$n ]]' "$rc [$D] [$K1]"
 rm -f -- "$S/.kfm-mf-$BASHPID-$n"
-tjob.sink; K0=$REPLY
+tjob.sink; K0=$RESULT
 ok "… the next file in the same folder" '[[ ${__TJ_JOB[mfd]} == "$D" && $K0 == "$D/m-"* && $K0 != "$K1" && -f $K0 ]]' "[${__TJ_JOB[mfd]}] [$K0]"
 n=$(( __TJ_K + 1 ))
 if (( FIFO )) && mkfifo -- "$D/m-$n" 2>/dev/null && [[ -p $D/m-$n ]]; then
@@ -309,7 +309,7 @@ if (( FIFO )) && mkfifo -- "$D/m-$n" 2>/dev/null && [[ -p $D/m-$n ]]; then
     # leaves the reader blocked in its open, killed after; bounded: 5 s)
     FF=$D/m-$n
     ( exec 3< "$FF"; : > "$R/opened" ) & sp=$!
-    tjob.sink; rc=$?; y=$REPLY
+    tjob.sink; rc=$?; y=$RESULT
     e=$(( SECONDS + 5 ))
     while [[ $y != "$D/m-$(( n + 1 ))" && ! -e $R/opened ]] && t_alive "$sp" && (( SECONDS < e )); do sleep 0.05; done
     if t_alive "$sp"; then kill -KILL "$sp" 2>/dev/null; fi
@@ -319,9 +319,9 @@ if (( FIFO )) && mkfifo -- "$D/m-$n" 2>/dev/null && [[ -p $D/m-$n ]]; then
 else
     : > "$D/m-$n"
     tjob.sink; rc=$?
-    ok "tjob.sink: a file there with the next name is passed over and left as it was (no FIFO here)" '[[ $rc == 0 && $REPLY == "$D/m-$(( n + 1 ))" && -f $D/m-$n ]]' "$rc $REPLY"
+    ok "tjob.sink: a file there with the next name is passed over and left as it was (no FIFO here)" '[[ $rc == 0 && $RESULT == "$D/m-$(( n + 1 ))" && -f $D/m-$n ]]' "$rc $RESULT"
 fi
-tjob.sink; K2=$REPLY
+tjob.sink; K2=$RESULT
 tjob.add -o "$K2" -- fo 'out1\nout2\n' 'err1\n' 0
 set -C
 fv.fm.jobRun; rc=$?
@@ -329,7 +329,7 @@ set +C
 y=$(< "$K2")
 ok "a batch with __TJ_OF: its stdout into the file (the caller's noclobber on), its stderr to TJOB_LINES as messages" '[[ $rc == 0 && ${TJOB_STATUS[0]} == 0 && $y == $'"'"'out1\nout2'"'"' && "${TJOB_LINES[*]}" == err1 ]]' "rc $rc TJOB_STATUS ${TJOB_STATUS[*]} [$y] TJOB_LINES [${TJOB_LINES[*]-}]"
 : > "$O/target"
-tjob.sink; K3=$REPLY
+tjob.sink; K3=$RESULT
 rm -f -- "$K3"
 { MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict ln -s -- "$O/target" "$K3" 2>/dev/null && [[ -L $K3 ]]; } || { rm -f -- "$K3"; env -u MSYS -u CYGWIN ln -s -- "$O/target" "$K3" 2>/dev/null; }
 if [[ -L $K3 ]]; then
@@ -340,13 +340,13 @@ if [[ -L $K3 ]]; then
 else
     kt_test_start "a __TJ_OF swapped for a link"; kt_test_pass "SKIP: ENV no link could be made here"
 fi
-tjob.sink; K4=$REPLY
+tjob.sink; K4=$RESULT
 rm -f -- "$K4"; mkdir -- "$K4"
 b=${#__TJ_O[@]}
 tjob.add -o "$K4" -- fo 'leak\n' '' 0
 fv.fm.jobRun; rc=$?
 ok "a __TJ_OF swapped for a folder: refused (126, 'fo: no output file'), the tool not run" '[[ ${TJOB_STATUS[b]} == 126 && -d $K4 && "${TJOB_LINES[*]}" == *"fo: no output file"* && "${TJOB_LINES[*]}" != *leak* ]]' "TJOB_STATUS ${TJOB_STATUS[*]} TJOB_LINES [${TJOB_LINES[*]-}]"
-tjob.sink; K5=$REPLY
+tjob.sink; K5=$RESULT
 chmod 444 "$K5" 2>/dev/null
 if ! [[ -w $K5 ]]; then
     b=${#__TJ_O[@]}
@@ -358,7 +358,7 @@ else
 fi
 chmod 644 "$K5" 2>/dev/null
 fv.fm.jobEnd
-ok "tjob.sink without a staging folder: rc 1" '! tjob.sink && [[ -z $REPLY ]]'
+ok "tjob.sink without a staging folder: rc 1" '! tjob.sink && [[ -z $RESULT ]]'
 
 kt_test_section "022: the manifest"
 for pf in 1 0; do

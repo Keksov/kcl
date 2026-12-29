@@ -8,14 +8,20 @@ kk.unit tjob || return $__kk_unit_rc
 # that does both when this shell is gone. Plain functions, no class, no screen. The calls
 # and their contracts: "The API" below; README.md.
 #
-# The program whose jobs these are is the file manager kfm (kcl/fv.fm): the comments
-# below say `kfm` for the shell that runs the job, and the names on the disk
-# (`.kfm-job-…`, `.kfm-mf-…`), the messages (`kfm: …`) and the mark in the tools' environment
-# (`__KFM_JOB`) have it. The § and FM-… of the comments: kcl/docs/dev/fm/PLAN.md.
+# The comments below say `kfm` for the shell that runs the job: the file manager kfm
+# (kcl/fv.fm) is the program these jobs were made for. The names on the disk
+# (`.MARK-job-…`, `.MARK-mf-…`) and the messages (`MARK: …`) have the MARK that who runs the
+# job gives to tjob.new; the entry in the tools' environment (`__TJOB`) is the unit's own.
+# The § and FM-… of the comments: kcl/docs/dev/fm/PLAN.md.
 #
-# Answers in REPLY and by the status; RESULT is kept. Locals `__tj_*` (tjob.split's
-# `__tjj_*`): an array a caller gives by name has another name. Globals `__TJ_*` (private) and
-# `TJOB_*` (read by who runs a job, written here only). set -eu clean.
+# Answers in RESULT and by the status (kcl/README.md 1.1): 0 the value; 1 there is none,
+# RESULT ''; 2 a malformed call, RESULT '' and nothing changed. Nothing is ever printed.
+# Every call keeps REPLY, and one that has nothing to answer keeps RESULT too, whatever its
+# status; the private functions (`tjob._…`) answer each other in REPLY. Locals `__tj_*`
+# (tjob._split's `__tjj_*`): an array a caller gives by name has a name that begins with none
+# of `__tj`, `__TJ_`, `TJOB_`, `__kk` and is not RESULT, REPLY or IFS (else rc 2:
+# tjob._arr). Globals `__TJ_*` (private) and `TJOB_*` (read by who runs a job, written here
+# only). set -eu clean.
 
 # Locale self-heal (decision D6, kcl/README.md 1.6), as every kcl unit has it:
 # kk.localeDefault exports LC_CTYPE=C.UTF-8 when none of LC_ALL, LC_CTYPE, LANG
@@ -39,7 +45,7 @@ kk.uses tpath kproc || return
 # lines, TJOB_LINES_BATCH[] their batches; per scanned item k: TJOB_ENTRIES[k] / TJOB_BYTES[k] / TJOB_MOUNTS[k] its
 # entries, bytes, another device inside; __TJ_I / __TJ_IP the scanned items' indexes
 # and paths; TJOB_SPLIT the splitter's starts; __TJ_K the counter of the names the runner makes
-# (`.kfm-job-…`, `.kfm-mf-…`, `m-K`). Knobs: __TJ_SB
+# (`.MARK-job-…`, `.MARK-mf-…`, `m-K`). Knobs: __TJ_SB
 # stdbuf ('' detect once, 0 no, 1 yes), __TJ_PF `find -printf` ('' probe once,
 # 0, 1), __TJ_FG find is GNU's ('' probe once, 0, 1), __TJ_MN / __TJ_MB the splitter's limits (200 items, 65536 bytes), __TJ_LMAX the
 # lines kept (1000), __TJ_PS non-empty: a cancel reads the tree with ps (the tests' seams).
@@ -76,7 +82,7 @@ __TJ_HO+=() __TJ_HC+=() __TJ_HF+=()
 # found on PATH — `type -P` first: not found, 127 and nothing run; never a
 # word with `=` or a leading `-`), run one after the other from this
 # process, each as
-#   exec {fd}< <(kproc.closeFds; exec env __KFM_JOB=MARK LC_ALL=C MSYS=winsymlinks:nativestrict
+#   exec {fd}< <(kproc.closeFds; exec env __TJOB=TAG LC_ALL=C MSYS=winsymlinks:nativestrict
 #       CYGWIN=winsymlinks:nativestrict [stdbuf -oL] TOOL ARGS… 2>&1 </dev/null)
 # — S9 stdin /dev/null and none of kfm's other fds (the terminal, the
 # reader's pipes, the watchdog's), S10 the C locale, S11 links as links;
@@ -108,7 +114,9 @@ __TJ_HO+=() __TJ_HC+=() __TJ_HF+=()
 # exits; a job is open from tjob.new to tjob.end):
 # (kfm calls tjob.new, tjob.stage, tjob.run and tjob.end by its own jobNew, jobStage,
 # jobRun and jobEnd, which add its box and its jail)
-#   tjob.new [-s]          a job. rc 1: a job is open. -s: the job stops after the first tool's batch that
+#   tjob.new [-s] [-m MARK]  a job. rc 1: a job is open; 2: another word, or a MARK that is not 1 to 32
+#                ASCII letters, digits, `_` and `-`, the first no `-`. MARK (`kcl`) is in the names
+#                on the disk and in the messages. -s: the job stops after the first tool's batch that
 #                fails (tjob.run's rc 2); without: a failing batch is recorded
 #                and the next one runs (§5.5 "an entry gone: that item's
 #                error, the job goes on"; §6.8 lists them at the end: stage 16)
@@ -119,36 +127,41 @@ __TJ_HO+=() __TJ_HC+=() __TJ_HF+=()
 #   tjob.onRemove [FUNC]   `FUNC PATH` is called for a staging folder of which
 #                the runner's own ways to remove it have left something
 #                (tjob._rm), by the watchdog too: only before that is started
-#   tjob.stage T           the staging folder T/.kfm-job-PID-K (S4: on T's
+#   tjob.stage T           the staging folder T/.MARK-job-PID-K (S4: on T's
 #                file system; `mkdir` without -p, so never one that was
-#                there), the watchdog started. rc 0, REPLY = its path (JOB[stage]);
-#                rc 1, REPLY: busy (one made, or no open job), notdir, mkdir
+#                there), the watchdog started. rc 0, RESULT = its path (JOB[stage]);
+#                rc 1, tjob.get why: busy (one made, or no open job), notdir, mkdir; 2: T is no
+#                absolute path (`/…`, or `X:/…` on the Windows runtimes): all that holds and removes
+#                the folder has its path, and after a `cd` a relative one would be another's
 #   tjob.scan [-d HOW] ITEMS [TOP]  the pre-scan (§6.3 step 1): scan batches of
 #                `find -P` over the paths in the array ITEMS (by name), run at
 #                once like any batch (the box shows `Scanning…`; cancel works);
-#                HOW the stat that reads a device where find has no -printf
+#                HOW the stat that reads a device where find has no -printf.
+#                RESULT = the first scan batch's status that is not 0, or 0
 #   tjob.split ITEMS [N [B]]  the splitter: TJOB_SPLIT = the batches' first
-#                indexes into ITEMS, then its length
-#   tjob.batches [-s] PRE POST ITEMS  the batches over ITEMS
+#                indexes into ITEMS, then its length; RESULT = how many batches
+#   tjob.batches [-s] PRE POST ITEMS  the batches over ITEMS; RESULT = the first one's number
 #   tjob.add [-w W] [-c DIR FD] [-k] [-o FILE] [-i] [-l FUNC] [-P FUNC] [-p FUNC] [-q FUNC] [--] TOOL ARGS…
-#                one batch (the options: there); of an open job that does not
+#                one batch (the options: there), RESULT = its number; of an open job that does not
 #                run, or by its own work function
-#   tjob.run               the batches not run yet (each below)
+#   tjob.run               the batches not run yet (each below); RESULT = how many tools have failed
 #   tjob.end               the job closed: the staging folder removed
 #                (tjob._rm), the watchdog stopped. rc 0; 1 the folder is
-#                still there (REPLY kept / refused / stuck: left to the
+#                still there (tjob.get why: kept, refused; stuck: left to the
 #                watchdog). The results stay until the next tjob.new
-#   tjob.get KEY           REPLY = state, stage, mfd, lost, ents, dirs, sm or lines
+#   tjob.get KEY           RESULT = state, stage, mfd, lost, ents, dirs, sm, lines, fail or why
 #   tjob.state ARR         what one drawing of the job needs, into an array
-#   tjob.silent            REPLY = how long the batch has been silent
-#   tjob.count             REPLY = the number of batches: the next one's
+#   tjob.silent            RESULT = how long the batch has been silent
+#   tjob.count             RESULT = the number of batches
 #   tjob.isOpen, tjob.isReady, tjob.isRunning, tjob.isCancelled  is there a job; may a run be added and started; does
 #                it run; was it cancelled
 #   tjob.progress N [M]        a work function's `N of M`; tjob.progressBase the inner batches' zero
 #   tjob.work FN, tjob.workAdd FN  work in this process, a part a poll ("verify and errors")
 #   tjob.keep [0|1]        a cancel leaves the staging folder to tjob.end, or not
 #   tjob.moved DIR         T has another path by now
-#   tjob.sink, tjob.folder       a file, the folder for the job's own output
+#   tjob.sink, tjob.folder       a file, the folder for the job's own output (RESULT)
+# Without an open job each of them does nothing: rc 0 of tjob.cancel, tjob.poll, tjob.progress,
+# tjob.progressBase and tjob.end (a clean-up may call them at any time), else the rc each one names
 # Results: TJOB_STATUS[b] the status of batch b (wait's: 128+N killed by signal N,
 # 126 could not start, 127 no TOOL on PATH, 254 lost by bash: tjob._wait; '' a tool a cancel could not
 # kill; JOB[stuck] the pids of the tree a cancel left alive, the tool's first
@@ -168,18 +181,64 @@ __TJ_HO+=() __TJ_HC+=() __TJ_HF+=()
 # its progress (tjob.progress); m0 the weight done before a manifest (tjob.progressBase); mfd
 # the manifests' folder (tjob.folder); stuck; wpid, wfd, own the watchdog
 # and kfm's pid, usr the caller's trap for USR1 (tjob._usr);
-# mark the job's tag, `__KFM_JOB=mark` in its tools' environment (see
-# tjob._sweep);
+# mark the job's tag, `__TJOB=mark` in its tools' environment (see
+# tjob._sweep); nm the MARK of its names and messages (tjob.new -m); why the word of the last
+# tjob.stage or tjob.end that failed ('' it did not);
 # stage, T; keep 1 a cancel leaves the staging folder (tjob.keep).
 
-# tjob.new [-s] — see above
+# tjob._arr NAME A — rc 0: NAME, given by a caller, is the name of an array of the kind A
+# (`a` indexed; `A` associative, and not readonly: ARR of tjob.state is written) and none of
+# the unit's own names nor of its locals (they would hide it, or it them). An array without
+# an element tells its kind too, but not on bash 5.1: any variable that is there passes for an
+# empty list there, and one asked to be associative is tried with a key, which an indexed
+# one takes for the number 0
+tjob._arr() {
+    local -
+    set +u
+    if ! kk._is_ident "${1-}" || [[ $1 == __tj* || $1 == __TJ_* || $1 == TJOB_* || $1 == __kk* || $1 == RESULT || $1 == REPLY || $1 == IFS ]]; then return 1; fi
+    local -n __tj_ar=$1
+    local __tj_at=${__tj_ar@a}${__tj_ar[*]@a} __tj_ax=''
+    # (cut, not matched: a nocasematch of the caller's takes `a` for `A`)
+    if [ "${__tj_at%%"$2"*}" != "$__tj_at" ]; then [[ $2 != A || $__tj_at != *r* ]]; return; fi
+    if (( BASH_VERSINFO[0] > 5 || BASH_VERSINFO[1] > 1 || ${#__tj_ar[@]} )) || [[ -n $__tj_at ]] || ! declare -p "$1" >/dev/null 2>&1; then return 1; fi
+    if [ "$2" = a ]; then return 0; fi
+    __tj_ar[__tj_ax]=1
+    __tj_at=${!__tj_ar[*]}
+    unset '__tj_ar[__tj_ax]'
+    [[ $__tj_at == __tj_ax ]]
+}
+# tjob._list NAME — rc 0: such an indexed array without a hole (0 … n-1), ITEMS of a call
+tjob._list() {
+    tjob._arr "${1-}" a || return 1
+    local -n __tj_ar=$1
+    local -a __tj_ax=()
+    __tj_ax=(${__tj_ar[@]+"${!__tj_ar[@]}"})
+    if (( ${#__tj_ax[@]} )) && (( __tj_ax[${#__tj_ax[@]} - 1] != ${#__tj_ax[@]} - 1 )); then return 1; fi
+}
+# tjob._num V — rc 0: V is a number, digits only and no more than an int64 holds in any case (18)
+tjob._num() { [[ -n ${1-} && $1 != *[!0123456789]* && ${#1} -le 18 ]]; }
+# tjob._abs P — rc 0: P is an absolute path, `/…`, or `X:/…` on the Windows runtimes
+tjob._abs() {
+    [[ ${1-} == /* || ( ( $OSTYPE == cygwin* || $OSTYPE == msys* ) && ${1-} == [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]:/* ) ]]
+}
+# tjob._word W — rc 0: W can be the TOOL of a batch: no word that env takes for its own (an
+# option, NAME=VALUE), not empty
+tjob._word() { [[ -n ${1-} && $1 != -* && $1 != *=* ]]; }
+
+# tjob.new [-s] [-m MARK] — see above. RESULT kept; '' when it fails
 tjob.new() {
-    local __tj_s=0
-    if [ "${1-}" = -s ]; then __tj_s=1; fi
-    if ! [ "${__TJ_JOB[st]:-idle}" = idle ]; then return 1; fi
+    local __tj_s=0 __tj_m=kcl
+    while (( $# )); do
+        if [ "$1" = -s ]; then __tj_s=1; shift
+        elif [ "$1" = -m ] && (( $# > 1 )); then __tj_m=$2; shift 2
+        else RESULT=''; return 2; fi
+    done
+    if [[ -z $__tj_m || ${#__tj_m} -gt 32 || $__tj_m == -* || $__tj_m == *[![:ascii:]]* \
+        || $__tj_m == *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-]* ]]; then RESULT=''; return 2; fi
+    if tjob.isOpen; then RESULT=''; return 1; fi
     __TJ_JOB=([st]=new [ow]='' [or]='' [stop]=$__tj_s [b]=0 [q]=0 [n]=0 [tw]=0 [dw]=0 [ents]='' [sj]=-1 [sd]='' [polls]=0
         [sfd]='' [sbuf]='' [more]=0 [act]=0 [fail]=0 [lost]=0 [buf]='' [cur]='' [pid]='' [fd]='' [tool]='' [stuck]=''
-        [wpid]='' [wfd]='' [own]='' [stage]='' [T]='' [m0]=0 [wk]='' [wn]=0 [wm]=0 [mfd]='' [keep]=0 [usr]='' [iw]='' [lf]='' [td]='' [sm]=0 [sb]='' [dirs]=0
+        [wpid]='' [wfd]='' [own]='' [stage]='' [T]='' [m0]=0 [wk]='' [wn]=0 [wm]=0 [mfd]='' [keep]=0 [usr]='' [iw]='' [lf]='' [td]='' [sm]=0 [sb]='' [dirs]=0 [nm]=$__tj_m [why]=''
         [mark]=$BASHPID-${EPOCHREALTIME//[!0123456789]/}-${SRANDOM:-$RANDOM}$RANDOM$RANDOM)
     __TJ_A=() __TJ_O=() __TJ_N=() __TJ_W=() __TJ_Q=() TJOB_STATUS=() __TJ_ST=() __TJ_EN=()
     TJOB_LINES=() TJOB_LINES_BATCH=() TJOB_ENTRIES=() TJOB_BYTES=() TJOB_MOUNTS=() __TJ_I=() __TJ_IP=() __TJ_OF=()
@@ -198,27 +257,30 @@ tjob.onRemove() {
     __TJ_JOB[or]=${1-}
 }
 
-# tjob.get KEY — REPLY = what the job knows, for who runs it: stage the
+# tjob.get KEY — RESULT = what the job knows, for who runs it: stage the
 # staging folder ('' none, or removed), mfd its own folder in that (tjob.folder;
 # '' none made), state its st (idle, new, run, done, stop, cancel), lines the progress
 # lines so far, lost the lines TJOB_LINES had no room for, the last scan's ents
-# (entries), dirs (folders) and sm (the way it was read: tjob.scan).
-# With no open job the last one's. rc 2, REPLY '': another KEY. RESULT kept. No fork
+# (entries), dirs (folders) and sm (the way it was read: tjob.scan), fail how many tools have
+# failed, why the word of the last tjob.stage (busy, notdir, mkdir) or tjob.end (kept, refused, stuck)
+# that failed, '' when it did not.
+# With no open job the last one's. rc 2: another KEY. No fork
 tjob.get() {
-    REPLY=''
-    if [[ -z ${1-} || $1 == *' '* || ' state stage mfd lost ents dirs sm lines ' != *" $1 "* ]]; then return 2; fi
-    if [ "$1" = state ]; then REPLY=${__TJ_JOB[st]:-idle}; elif [ "$1" = lines ]; then REPLY=${__TJ_JOB[n]-}; else REPLY=${__TJ_JOB[$1]-}; fi
+    RESULT=''
+    if [[ -z ${1-} || $1 == *' '* || ' state stage mfd lost ents dirs sm lines fail why ' != *" $1 "* ]]; then return 2; fi
+    if [ "$1" = state ]; then RESULT=${__TJ_JOB[st]:-idle}; elif [ "$1" = lines ]; then RESULT=${__TJ_JOB[n]-}; else RESULT=${__TJ_JOB[$1]-}; fi
 }
 # tjob.state ARR — what a drawing of the job shows, into the associative array ARR
-# (by name, not `__tj_js`; emptied first). kind: what the running batch is (after the last one:
+# (by name; emptied first). kind: what the running batch is (after the last one:
 # what that was): tool, scan (a pre-scan's), inner (-i), work (a work function), own
 # (-i with a function for its lines). n of of: how far the job is: a tool's the progress lines,
 # at least the weight of the batches done, at most the job's weight; a scan's the
 # items reached; an inner one's the weight done, both since tjob.progressBase; a
 # work batch's what tjob.progress said. b the running batch's number, cur the last
 # progress line, lines how many there were, ents the entries of the last scan so far.
-# REPLY and RESULT kept. No fork
+# REPLY and RESULT kept. rc 2, nothing changed: ARR no associative array that can be written. No fork
 tjob.state() {
+    tjob._arr "${1-}" A || return 2
     local -n __tj_js=$1
     local __tj_n=${__TJ_JOB[n]-0} __tj_m=${__TJ_JOB[tw]-0} __tj_k=tool
     if [ "${__TJ_JOB[q]-}" = 1 ]; then __tj_k=scan __tj_n=$(( __TJ_JOB[sj] + 1 )) __tj_m=${#__TJ_I[@]}
@@ -235,18 +297,19 @@ tjob.state() {
     __tj_js[kind]=$__tj_k __tj_js[n]=$__tj_n __tj_js[of]=$__tj_m __tj_js[b]=${__TJ_JOB[b]-0} __tj_js[cur]=${__TJ_JOB[cur]-}
     __tj_js[lines]=${__TJ_JOB[n]-0} __tj_js[ents]=${__TJ_JOB[ents]-}
 }
-# tjob.silent — REPLY = the microseconds since the running batch's last output, start or
-# end (below 0: the clock was set back); '' when the last poll stopped on its
-# budget (there may be more at once). No fork
+# tjob.silent — RESULT = the microseconds since the running batch's last output, start or
+# end (below 0: the clock was set back). rc 1: the last poll stopped on its
+# budget (there may be more at once), or no job is open. No fork
 tjob.silent() {
-    REPLY=''
-    if (( ! ${__TJ_JOB[more]:-0} )); then REPLY=$(( ${EPOCHREALTIME//[!0123456789]/} - ${__TJ_JOB[act]:-0} )); fi
+    RESULT=''
+    if ! tjob.isOpen || (( ${__TJ_JOB[more]:-0} )); then return 1; fi
+    RESULT=$(( ${EPOCHREALTIME//[!0123456789]/} - ${__TJ_JOB[act]:-0} ))
 }
-# tjob.count — REPLY = the job's number of batches: the one added next has
-# that number (TJOB_STATUS, TJOB_LINES_BATCH, and kfm's own arrays by batch)
-tjob.count() { REPLY=${#__TJ_O[@]}; }
+# tjob.count — RESULT = the job's number of batches (with no open job the last one's). Which
+# number a batch has, tjob.add tells
+tjob.count() { RESULT=${#__TJ_O[@]}; }
 # tjob.isOpen — rc 0: there is a job, from tjob.new to tjob.end (new,
-# running, done, stopped or cancelled). REPLY kept, as by the next four
+# running, done, stopped or cancelled). REPLY and RESULT kept, as by the next three
 tjob.isOpen() { ! [ "${__TJ_JOB[st]:-idle}" = idle ]; }
 # tjob.isRunning — rc 0: a batch of the job runs (one test: asked at every idle tick)
 tjob.isRunning() { [ "${__TJ_JOB[st]-}" = run ]; }
@@ -258,19 +321,19 @@ tjob.isReady() { tjob._open && (( __TJ_JOB[b] >= ${#__TJ_O[@]} )); }
 tjob._open() { [[ ${__TJ_JOB[st]:-idle} == new || ${__TJ_JOB[st]} == done || ${__TJ_JOB[st]} == stop ]]; }
 
 # tjob.add [-w W] [-c DIR FD] [-k] [-o FILE] [-i] [-l FUNC] [-P FUNC] [-p FUNC]
-# [-q FUNC] [--] TOOL ARGS… — one batch appended (its number: tjob.count before the call) to a job that is new,
+# [-q FUNC] [--] TOOL ARGS… — one batch appended, RESULT = its number, to a job that is new,
 # done or stopped, or, by a work function (tjob.work), to the one that runs it:
 # the batches run after that function is done. The options, in any order:
-#   -w W       its weight in `n of N`, a number (default 1)
+#   -w W       its weight in `n of N`, a number of at most 18 digits (default 1)
 #   -c DIR FD  it runs in the folder DIR, which must then be the folder the fd
 #              FD holds (tjob._cd: else not run, status 125), its operands
 #              relative to it (stage 17)
 #   -k         they are the tool's as they are, none held nor taken out (a
 #              copy's: tjob._cd)
-#   -o FILE    its stdout goes to FILE, a plain file that is there
+#   -o FILE    its stdout goes to FILE, a plain file that is there, by its absolute path
 #              (tjob.sink), not into the job's lines; its stderr does
 #   -i         an inner batch, one of the job's own questions (a find, a
-#              stat): a status that is not 0 is no failure of the job (REPLY of
+#              stat): a status that is not 0 is no failure of the job (RESULT of
 #              tjob.run, -s), and no stdbuf; the box says `Verifying…`
 #   -l FUNC    `FUNC LINE` is called with each of its lines (a poll does it: no
 #              fork, no event); rc 1: not one of FUNC's lines, kept in TJOB_LINES as a
@@ -283,24 +346,27 @@ tjob._open() { [[ ${__TJ_JOB[st]:-idle} == new || ${__TJ_JOB[st]} == done || ${_
 #              closed but the one of -c; stderr to the job's lines, stdin /dev/null;
 #              -p (an fd opened by it reaches the tool); the folder of -c entered,
 #              its operands held; -q (with -c only); -o's file opened; the tool.
-#              A status that is not 0, or no word left: the tool is not run, status
-#              125. What FUNC prints is among the batch's lines. FUNC returns, it never exits
-# REPLY and RESULT kept. rc 2, nothing added: a W that is no number, no DIR,
-# FD or FILE, an FD that is no number, no function FUNC, -q without -c, no TOOL, a TOOL with `=` or
+#              A status that is not 0, no word left, or a FUNC that does not return (`exit`,
+#              whatever its status, `set -e`, `${x?}`): the tool is not run, status
+#              125 (tjob._hook). What FUNC prints is among the batch's lines
+# rc 2, nothing added: a W that is no number, no DIR,
+# FD or FILE, an FD that is no number, not open or not on a folder (where that can be told), a FILE that is no
+# absolute path (the tool may run in another folder), no function FUNC, -q without -c, no TOOL, a TOOL with `=` or
 # a leading `-` (env would take it for its own), no open job, one that was
 # cancelled, one that runs (but for its work function)
 tjob.add() {
     local __tj_w=1 __tj_cd='' __tj_ch='' __tj_ck='' __tj_of='' __tj_lf='' __tj_q=0 __tj_b __tj_ho='' __tj_hc='' __tj_hf=''
+    RESULT=''
     while :; do
         if [ "${1-}" = -w ]; then
-            if [[ -z ${2-} || $2 == *[!0123456789]* ]]; then return 2; fi
+            if ! tjob._num "${2-}"; then return 2; fi
             __tj_w=$(( 10#$2 )); shift 2
         elif [ "${1-}" = -c ]; then __tj_cd=${2-} __tj_ch=${3-}; shift 3 || return 2
-            if [[ -z $__tj_cd || -z $__tj_ch || $__tj_ch == *[!0123456789]* ]]; then return 2; fi
+            if [[ -z $__tj_cd ]] || ! tjob._dirfd "$__tj_ch"; then return 2; fi
         elif [ "${1-}" = -k ]; then __tj_ck=1; shift
         elif [ "${1-}" = -i ]; then __tj_q=2; shift
         elif [ "${1-}" = -o ]; then
-            if [[ -z ${2-} ]]; then return 2; fi
+            if ! tjob._abs "${2-}"; then return 2; fi
             __tj_of=$2; shift 2
         elif [ "${1-}" = -l ]; then
             if [[ -z ${2-} ]] || ! declare -F -- "$2" >/dev/null; then return 2; fi
@@ -313,7 +379,7 @@ tjob.add() {
     done
     if [[ -n $__tj_hf && -z $__tj_cd ]]; then return 2; fi
     if [ "${1-}" = -- ]; then shift; fi
-    if [[ -z ${1-} || $1 == -* || $1 == *=* ]] || ! tjob._may; then return 2; fi
+    if ! tjob._word "${1-}" || ! tjob._may || (( __TJ_JOB[tw] > 9223372036854775807 - __tj_w )); then return 2; fi
     if [[ -n $__tj_lf ]] && (( __tj_q )); then __tj_q=4; fi
     tjob._add "$__tj_q" "$__tj_w" "$@"
     __tj_b=$(( ${#__TJ_O[@]} - 1 ))
@@ -323,16 +389,28 @@ tjob.add() {
     if [[ -n $__tj_ho ]]; then __TJ_HO[__tj_b]=$__tj_ho; fi
     if [[ -n $__tj_hc ]]; then __TJ_HC[__tj_b]=$__tj_hc; fi
     if [[ -n $__tj_hf ]]; then __TJ_HF[__tj_b]=$__tj_hf; fi
+    RESULT=$__tj_b
+}
+# tjob._dirfd FD — rc 0: FD is an fd of this shell on a folder. Where its path cannot tell
+# that (tjob._fd; a folder that was moved since has none on the Windows runtimes) it is
+# taken for one: tjob._cd, in the batch, asks whether it is the right one
+tjob._dirfd() {
+    if ! tjob._num "${1-}" || [[ $1 == 0?* ]] || ! { true <&"$1"; } 2>/dev/null; then return 1; fi
+    if [[ -n ${__TJ_HP[$1]+x} ]]; then return 0; fi
+    tjob._fd
+    if (( __TJ_FD )) && [[ -e $__TJ_FDP/$1 && ! -d $__TJ_FDP/$1 ]]; then return 1; fi
 }
 # tjob._may — rc 0: a batch may be added now: a job is open and does not run,
 # or this is its work function (JOB[iw], which only tjob.poll sets, round the call)
 tjob._may() { tjob._open || { [ "${__TJ_JOB[st]-}" = run ] && [[ -n ${__TJ_JOB[iw]-} ]]; }; }
 # tjob.workAdd FN — a work batch appended (tjob.work's contract for FN):
-# FN runs in the polls once the batches before it are done. When, REPLY: as
+# FN runs in the polls once the batches before it are done. When, and RESULT: as
 # tjob.add. rc 2: it may not, no function FN
 tjob.workAdd() {
+    RESULT=''
     if [[ -z ${1-} ]] || ! declare -F -- "$1" >/dev/null || ! tjob._may; then return 2; fi
     tjob._add 3 0 "$1"
+    RESULT=$(( ${#__TJ_O[@]} - 1 ))
 }
 # tjob._add Q W TOOL ARGS… — the batch appended as it is, for the runner's own
 # functions: Q its kind (__TJ_Q: 0 a tool's, 1 a scan's, whose lines are find's
@@ -348,9 +426,17 @@ tjob._add() {
 # tjob.split ITEMS [N [B]] — TJOB_SPLIT = the first index of each batch of the
 # array ITEMS (by name; indexed 0 … n-1), then n: at most N items (__TJ_MN, 200)
 # and B bytes of arguments (__TJ_MB, 65536; an item counts its bytes + 1, in the
-# C locale) per batch. An item is never split; one over B is a batch alone.
-# (Its locals are __tjj_*: a caller's array of any __tj_ name is reached)
+# C locale) per batch. An item is never split; one over B is a batch alone. RESULT = the
+# number of batches. rc 2, TJOB_SPLIT kept: no such array, a hole in it, an N or B that is no number
 tjob.split() {
+    RESULT=''
+    if ! tjob._list "${1-}" || { [[ -n ${2-} ]] && ! tjob._num "$2"; } || { [[ -n ${3-} ]] && ! tjob._num "$3"; }; then return 2; fi
+    tjob._split "$1" "${2:+$(( 10#${2:-0} ))}" "${3:+$(( 10#${3:-0} ))}"
+    RESULT=$(( ${#TJOB_SPLIT[@]} - 1 ))
+}
+# tjob._split — tjob.split, nothing asked. (Its locals are __tjj_*: an array of the unit's
+# own, of any __tj_ name, is reached)
+tjob._split() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
     local -n __tjj_si=$1
     local __tjj_n=${2:-$__TJ_MN} __tjj_m=${3:-$__TJ_MB} __tjj_k __tjj_c=0 __tjj_s=0 __tjj_l
@@ -367,13 +453,24 @@ tjob.split() {
 # (tjob.split's, the default limits): each tjob.add of the words of
 # the array PRE, its items, the words of the array POST (arrays by name).
 # Weight: its item count; -s (tjob.scan ran over these ITEMS): its items'
-# entries. rc tjob.add's (2)
+# entries. RESULT = the first one's number (no item: none is made, and it is the next one's;
+# TJOB_SPLIT has how many). rc 2, nothing added: tjob.add's, one of the three no array, a hole in ITEMS
 tjob.batches() {
     local __tj_s=0 __tj_j __tj_k __tj_w
+    RESULT=''
     if [ "${1-}" = -s ]; then __tj_s=1; shift; fi
+    if (( $# != 3 )) || ! tjob._arr "$1" a || ! tjob._arr "$2" a || ! tjob._list "$3" || ! tjob._may; then return 2; fi
     local -n __tj_bp=$1 __tj_bq=$2 __tj_bi=$3
-    local -a __tj_a=()
-    tjob.split "$3"
+    local -a __tj_a=() __tj_o=()
+    __tj_a=(${__tj_bp[@]+"${__tj_bp[@]}"})
+    if (( ${#__tj_a[@]} )) && ! tjob._word "${__tj_a[0]}"; then return 2; fi
+    __tj_o=("${TJOB_SPLIT[@]}")
+    tjob._split "$3"
+    # (without a word in PRE the first item of each batch is its tool)
+    for (( __tj_j = 0; ! ${#__tj_a[@]} && __tj_j + 1 < ${#TJOB_SPLIT[@]}; __tj_j++ )); do
+        if ! tjob._word "${__tj_bi[TJOB_SPLIT[__tj_j]]}"; then TJOB_SPLIT=(${__tj_o[@]+"${__tj_o[@]}"}); return 2; fi
+    done
+    RESULT=${#__TJ_O[@]}
     for (( __tj_j = 0; __tj_j + 1 < ${#TJOB_SPLIT[@]}; __tj_j++ )); do
         __tj_a=(${__tj_bp[@]+"${__tj_bp[@]}"}) __tj_w=0
         for (( __tj_k = TJOB_SPLIT[__tj_j]; __tj_k < TJOB_SPLIT[__tj_j + 1]; __tj_k++ )); do
@@ -381,7 +478,7 @@ tjob.batches() {
             if (( __tj_s )); then __tj_w=$(( __tj_w - 1 + ${TJOB_ENTRIES[__tj_k]:-0} )); fi
         done
         __tj_a+=(${__tj_bq[@]+"${__tj_bq[@]}"})
-        tjob.add -w "$__tj_w" -- "${__tj_a[@]}" || return
+        tjob._add 0 "$__tj_w" "${__tj_a[@]}"
     done
 }
 
@@ -416,27 +513,36 @@ tjob.batches() {
 # staging folder the records go through a live output file (tjob.live;
 # a find whose status is not 0 then: all of it again through the pipe; a find
 # with -printf that is not GNU's, FreeBSD's, can end with 0 although a write
-# failed: always the pipe). rc 0, REPLY the
+# failed: always the pipe). rc 0, RESULT the
 # first scan batch's status that is not 0 (find's, by pid) or 0; 1
-# cancelled; 2 an item that is not an absolute path, another HOW (nothing run); 3 no
-# open job, or batches not run yet
+# cancelled; 2 no such array, a hole in it, an item that is not an absolute path, another HOW (nothing run or
+# changed); 3 no open job, or batches not run yet
 tjob.scan() {
-    local __tj_how=''
+    local __tj_how='' __tj_v REPLY=0
+    RESULT=''
     if [ "${1-}" = -d ]; then
         if (( $# < 3 )) || [[ -n $2 && $2 != [012] ]]; then return 2; fi
         __tj_how=$2; shift 2
     fi
+    if ! tjob.isReady; then return 3; fi
+    tjob._list "${1-}" || return 2
+    local -n __tj_ar=$1
+    for __tj_v in ${__tj_ar[@]+"${__tj_ar[@]}"}; do tjob._abs "$__tj_v" || return 2; done
+    tjob._scan "$1" "${2-}" || { RESULT=''; return 1; }
+    RESULT=$REPLY
+}
+# tjob._scan ITEMS TOP — tjob.scan, asked already (HOW its __tj_how: dynamic scope); its answer
+# in REPLY. rc 1 cancelled
+tjob._scan() {
     local -n __tj_ci=$1
     local __tj_k __tj_j __tj_n __tj_o __tj_r=0 __tj_b=${__TJ_JOB[b]-0} __tj_m=0 __tj_t=0
     local -a __tj_a=(-print) __tj_c=() __tj_s=()
-    if ! tjob.isReady; then return 3; fi
     if tjob.findPrints; then __tj_m=1 __tj_a=(-printf '%d %D %y%s\n')
     elif [ "$__tj_how" = 1 ]; then __tj_m=2 __tj_s=(stat -c)
     elif [ "$__tj_how" = 2 ]; then __tj_m=2 __tj_s=(stat -f); fi
     TJOB_ENTRIES=() TJOB_BYTES=() TJOB_MOUNTS=() __TJ_I=() __TJ_IP=() __TJ_SI=() __TJ_SN=() __TJ_ZC=()
     __TJ_JOB[sj]=-1 __TJ_JOB[sd]='' __TJ_JOB[td]='' __TJ_JOB[sb]='' __TJ_JOB[sm]=$__tj_m __TJ_JOB[dirs]=0 REPLY=0
     for (( __tj_k = 0; __tj_k < ${#__tj_ci[@]}; __tj_k++ )); do
-        if ! [[ ${__tj_ci[__tj_k]} == /* || ( ( $OSTYPE == cygwin* || $OSTYPE == msys* ) && ${__tj_ci[__tj_k]} == [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]:/* ) ]]; then return 2; fi
         TJOB_ENTRIES[__tj_k]=0 TJOB_BYTES[__tj_k]='' TJOB_MOUNTS[__tj_k]=''
         if (( __tj_m == 1 )); then TJOB_BYTES[__tj_k]=0; fi
         # (an item not there: nothing on any device, TJOB_MOUNTS 0 where devices are read)
@@ -445,7 +551,7 @@ tjob.scan() {
     done
     __TJ_JOB[ents]=${#__TJ_I[@]}
     if (( ! ${#__TJ_I[@]} )); then return 0; fi
-    if (( __tj_m )) && [[ ${2-} == /* || ( ( $OSTYPE == cygwin* || $OSTYPE == msys* ) && ${2-} == [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]:/* ) ]]; then
+    if (( __tj_m )) && tjob._abs "$2"; then
         __tj_t=1
         if (( __tj_m == 1 )); then tjob._add 1 0 find -P "$2" -maxdepth 0 -printf 'T %D\n'
         else tjob._add 1 0 "${__tj_s[@]}" 'T %d' -- "$2"; fi
@@ -456,7 +562,7 @@ tjob.scan() {
             tjob._add 1 0 find -P "${__TJ_IP[__tj_k]}" -exec "${__tj_s[@]}" %d '{}' +
         done
     else
-        tjob.split __TJ_IP "${#__TJ_IP[@]}"
+        tjob._split __TJ_IP "${#__TJ_IP[@]}"
         for (( __tj_j = 0; __tj_j + 1 < ${#TJOB_SPLIT[@]}; __tj_j++ )); do
             __tj_c=(find -P)
             for (( __tj_k = TJOB_SPLIT[__tj_j]; __tj_k < TJOB_SPLIT[__tj_j + 1]; __tj_k++ )); do __tj_c+=("${__TJ_IP[__tj_k]}"); done
@@ -475,7 +581,7 @@ tjob.scan() {
             for (( __tj_j = ${#TJOB_LINES[@]} - 1; __tj_j >= __tj_n; __tj_j-- )); do unset "TJOB_LINES[$__tj_j]" "TJOB_LINES_BATCH[$__tj_j]"; done
             __TJ_JOB[lost]=$__tj_o
             local __tj_pipe=1
-            tjob.scan -d "$__tj_how" "$@"
+            tjob._scan "$@"
             return
         fi
     done
@@ -541,7 +647,7 @@ tjob._rec() {
     elif [[ $__tj_y != "${__TJ_JOB[sd]}" ]] && ! [ "${TJOB_MOUNTS[__tj_k]}" = 2 ]; then TJOB_MOUNTS[__tj_k]=1; fi
 }
 
-# tjob.findPrints — rc 0: find takes -printf (__TJ_PF: one probe `find` a session)
+# tjob.findPrints — rc 0: find takes -printf (__TJ_PF: one probe `find` a session). REPLY and RESULT kept
 tjob.findPrints() {
     if [[ -z $__TJ_PF ]]; then
         if find / -maxdepth 0 -printf '' </dev/null >/dev/null 2>&1; then __TJ_PF=1; else __TJ_PF=0; fi
@@ -562,32 +668,32 @@ tjob._join() { REPLY=${1%"${1##*[!/]}"}/$2; }
 
 # tjob.stage T — see above
 tjob.stage() {
-    local __tj_t=${1-} __tj_p __tj_i
-    REPLY=busy
-    if [[ -n ${__TJ_JOB[stage]-} ]]; then return 1; fi
-    tjob._open || return 1
-    if ! [[ -d $__tj_t ]]; then REPLY=notdir; return 1; fi
+    local __tj_t=${1-} __tj_p __tj_i REPLY=''
+    RESULT=''
+    if [[ -n ${__TJ_JOB[stage]-} ]] || ! tjob._open; then __TJ_JOB[why]=busy; return 1; fi
+    tjob._abs "$__tj_t" || return 2
+    if ! [[ -d $__tj_t ]]; then __TJ_JOB[why]=notdir; return 1; fi
     for (( __tj_i = 0; __tj_i < 16; __tj_i++ )); do
         __TJ_K=$(( __TJ_K + 1 ))
-        tjob._join "$__tj_t" ".kfm-job-$BASHPID-$__TJ_K"
+        tjob._join "$__tj_t" ".${__TJ_JOB[nm]}-job-$BASHPID-$__TJ_K"
         __tj_p=$REPLY
         if [[ -e $__tj_p || -L $__tj_p ]]; then continue; fi
         if mkdir -- "$__tj_p" </dev/null 2>/dev/null && [[ -d $__tj_p && ! -L $__tj_p ]]; then
-            __TJ_JOB[stage]=$__tj_p __TJ_JOB[T]=$__tj_t
+            __TJ_JOB[stage]=$__tj_p __TJ_JOB[T]=$__tj_t __TJ_JOB[why]=''
             tjob._wdon
             tjob._wd "s $__tj_p"
-            REPLY=$__tj_p
+            RESULT=$__tj_p
             return 0
         fi
         if ! [[ -e $__tj_p || -L $__tj_p ]]; then break; fi
     done
-    REPLY=mkdir
+    __TJ_JOB[why]=mkdir
     return 1
 }
 
 # tjob.keep [0|1] — 1 (or nothing): from now on a cancel leaves the staging folder
 # where it is, for the job's owner to look into; tjob.end removes it. 0: a cancel
-# removes it, as in a new job. REPLY kept. rc 2, nothing changed: another word, no job
+# removes it, as in a new job. REPLY and RESULT kept. rc 2, nothing changed: another word, no job
 tjob.keep() {
     if ! [[ ${1-1} == [01] ]] || ! tjob.isOpen; then return 2; fi
     __TJ_JOB[keep]=${1-1}
@@ -599,8 +705,8 @@ tjob.keep() {
 # that was made, the job's own (tjob.folder), a folder and no link too. Else its
 # path stays what it was and lies no longer in the target folder, so that
 # tjob.isStage lets nothing be removed, neither there nor here (tjob.end:
-# refused). REPLY kept. rc 0 followed, or there is none; 1 not followed; 2 no DIR, or a
-# job without a target folder. Followed, the watchdog is told the new path, or a kfm that ends
+# refused). REPLY and RESULT kept. rc 0 followed, or there is none; 1 not followed; 2, nothing changed: DIR
+# no absolute path (tjob.stage's T), or no open job with a target folder. Followed, the watchdog is told the new path, or a kfm that ends
 # between this and tjob.end would leave the staging folder there. It takes the
 # folder that path is in for the target folder (tjob._dog), so tjob.isStage's test
 # of that is always met there (with the first path too): what was found out here stands for it — DIR is the target folder, and a
@@ -609,7 +715,7 @@ tjob.keep() {
 # Not followed: it is told nothing and keeps the old path
 tjob.moved() {
     local __tj_d=${1-} __tj_s=${__TJ_JOB[stage]-} __tj_m=${__TJ_JOB[mfd]-} __tj_p
-    if [[ -z $__tj_d || -z ${__TJ_JOB[T]-} ]]; then return 2; fi
+    if ! tjob._abs "$__tj_d" || ! tjob.isOpen || [[ -z ${__TJ_JOB[T]-} ]]; then return 2; fi
     __TJ_JOB[T]=$__tj_d
     if [[ -z $__tj_s ]]; then return 0; fi
     __tj_p=${__tj_d%"${__tj_d##*[!/]}"}/${__tj_s##*/}
@@ -624,11 +730,13 @@ tjob.moved() {
 
 # tjob.isStage P — rc 0 when P may be removed (S5): it is JOB[stage] (set
 # only after tjob.stage's own mkdir made it; its path follows the target
-# folder's by tjob.moved), named .kfm-job-*, a folder
-# and not a link, and its folder (P less its last component) is JOB[T] (-ef)
+# folder's by tjob.moved), named .MARK-job-PID-K with this job's own MARK (numbers after it: a
+# MARK `x-job` is another than `x`), a folder and not a link, and its folder (P less its last component) is JOB[T] (-ef). REPLY and RESULT kept
 tjob.isStage() {
-    local __tj_d=${1%/*}
-    [[ -n $1 && $1 == "${__TJ_JOB[stage]-}" && ${1##*/} == .kfm-job-* && -d $1 && ! -L $1 && ${__tj_d:-/} -ef ${__TJ_JOB[T]-} ]]
+    set -- "${1-}"
+    local __tj_d=${1%/*} __tj_n=${1##*/}
+    if [[ -z ${__TJ_JOB[nm]-} || $__tj_n != ".${__TJ_JOB[nm]}-job-"[0123456789]* || ${__tj_n#".${__TJ_JOB[nm]}-job-"} == *[!0123456789-]* ]]; then return 1; fi
+    [[ $1 == "${__TJ_JOB[stage]-}" && -d $1 && ! -L $1 && ${__tj_d:-/} -ef ${__TJ_JOB[T]-} ]]
 }
 
 # tjob._rm — the staging folder removed (S5): `rm -rf --` of the path
@@ -922,7 +1030,7 @@ tjob._kill() {
 
 # tjob._sweep — a sweep for tjob._kill (its arrays: dynamic scope): every
 # process not in the tree whose environment holds the job's mark — the
-# exact entry `__KFM_JOB=JOB[mark]`, which tjob._start gives each tool and
+# exact entry `__TJOB=JOB[mark]`, which tjob._start gives each tool and
 # all it starts inherit; a mark of kfm's pid, the time and 3 random numbers
 # no other process has — joins it, stopped at once (kproc.findEnv -s STOP): an
 # orphan (its parent killed before it was seen: 1's child now) or a child that
@@ -941,7 +1049,7 @@ tjob._sweep() {
         if [[ -n ${__tj_s[$__tj_d]-} || $__tj_d == "$BASHPID" ]]; then continue; fi
         __tj_c+=("$__tj_d")
     done
-    kproc.findEnv -s STOP "__KFM_JOB=${__TJ_JOB[mark]}" __tj_z __tj_x ${__tj_c[@]+"${__tj_c[@]}"} || return 1
+    kproc.findEnv -s STOP "__TJOB=${__TJ_JOB[mark]}" __tj_z __tj_x ${__tj_c[@]+"${__tj_c[@]}"} || return 1
     for __tj_d in "${__tj_z[@]}"; do __tj_s[$__tj_d]=1 __tj_t+=("$__tj_d"); done
 }
 
@@ -1028,7 +1136,7 @@ tjob._wait() {
 # not used: the output comes through the pipe. A batch
 # of tjob.add -c first goes to its folder (tjob._cd; refused: status 125,
 # the tool not run), the fd it checks against kept open for it. Its functions
-# (tjob.add -P, -p, -q) are called in the order told there. A work
+# (tjob.add -P, -p, -q) are called in the order told there, by tjob._hook. A work
 # batch (__TJ_Q 3, stage 16: tjob.work): JOB[wk] its function, nothing forked
 tjob._start() {
     local __tj_b=${__TJ_JOB[b]} __tj_k __tj_o __tj_f='' __tj_x __tj_cd=${__TJ_CD[${__TJ_JOB[b]}]-} __tj_ch=${__TJ_CH[${__TJ_JOB[b]}]-} __tj_t=''
@@ -1045,10 +1153,23 @@ tjob._start() {
         else __tj_x='' __tj_t=''; fi
     fi
     if [[ -n $__tj_x ]] && { [[ -L $__tj_x ]] || ! [[ -f $__tj_x ]]; }; then tjob._line "${__TJ_JOB[tool]}: no output file"; tjob._tend; return 126; fi
-    { exec {__tj_f}< <(tjob._tell; if [[ -n $__tj_ho ]]; then { "$__tj_ho" "$__tj_b" __tj_a && (( ${#__tj_a[@]} )); } </dev/null 2>&1 || exit 125; fi; kproc.closeFds "$__tj_ch"; exec 2>&1 </dev/null; if [[ -n $__tj_hc ]]; then { "$__tj_hc" "$__tj_b" __tj_a && (( ${#__tj_a[@]} )); } || exit 125; fi; if [[ -n $__tj_cd ]]; then tjob._cd "$__tj_cd" "$__tj_ch" __tj_a || exit 125; fi; if [[ -n $__tj_hf ]]; then { "$__tj_hf" "$__tj_b" __tj_a "$__tj_ch" && (( ${#__tj_a[@]} )); } || exit 125; fi; if [[ -n $__tj_x ]]; then exec >|"$__tj_x" || [[ -n $__tj_t ]] || exit 126; fi; exec env "__KFM_JOB=${__TJ_JOB[mark]}" LC_ALL=C MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict ${__tj_s[@]+"${__tj_s[@]}"} "${__tj_a[@]}"); } 2>/dev/null || __tj_f=''
+    { exec {__tj_f}< <(tjob._tell; if [[ -n $__tj_ho ]]; then tjob._hook "$__tj_ho" "$__tj_b" __tj_a </dev/null 2>&1; fi; kproc.closeFds "$__tj_ch"; exec 2>&1 </dev/null; if [[ -n $__tj_hc ]]; then tjob._hook "$__tj_hc" "$__tj_b" __tj_a; fi; if [[ -n $__tj_cd ]]; then tjob._cd "$__tj_cd" "$__tj_ch" __tj_a || exit 125; fi; if [[ -n $__tj_hf ]]; then tjob._hook "$__tj_hf" "$__tj_b" __tj_a "$__tj_ch"; fi; if [[ -n $__tj_x ]]; then exec >|"$__tj_x" || [[ -n $__tj_t ]] || exit 126; fi; exec env "__TJOB=${__TJ_JOB[mark]}" LC_ALL=C MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict ${__tj_s[@]+"${__tj_s[@]}"} "${__tj_a[@]}"); } 2>/dev/null || __tj_f=''
     if [[ -z $__tj_f ]]; then tjob._tend; return 126; fi
     __TJ_JOB[fd]=$__tj_f __TJ_JOB[pid]=$! __TJ_JOB[rp]='' __TJ_JOB[act]=${EPOCHREALTIME//[!0123456789]/}
     tjob._wd "p $!"
+}
+
+# tjob._hook FUNC ARGS… — in a batch's process (tjob._start), before its tool: a function of
+# tjob.add's -P, -p or -q called. It goes on only when FUNC has returned 0 and left a word in the
+# tool's argv (__tj_a: dynamic scope); else the process ends with 125 — also when it is FUNC that ends it, by
+# `exit 0`, `set -e` or `${x?}`: the EXIT trap has the last say, and is taken off before anything else
+# runs. The process is a subshell: no trap of the caller's is in force in it, and none
+# comes back when this one goes. FUNC is called in no `||` or `if`, so that a `set -e` counts in it
+tjob._hook() {
+    trap 'exit 125' EXIT
+    "$@"
+    if (( $? || ! ${#__tj_a[@]} )); then exit 125; fi
+    trap - EXIT
 }
 
 # tjob._cd DIR FD ARGV — in a batch's process (tjob._start, a batch of
@@ -1063,12 +1184,12 @@ tjob._start() {
 # rename a folder while something inside it is open, so its path stays that
 # folder until the tool has removed the last held operand —, and in a batch
 # of more than one operand each one that could not be held is taken out of
-# ARGV (a line `kfm: cannot hold './NAME' open: not run`: rm, which goes in
+# ARGV (a line `MARK: cannot hold './NAME' open: not run`: rm, which goes in
 # order, would reach it with nothing held; kfm's delete runs such an
 # operand in a batch of its own: critic H1). In a batch of tjob.add -k (a
 # copy's: cp, mv, ln …, stage 18) every operand is kept as it is and the
 # job's staging folder in DIR held instead. That folder named by an operand
-# (`./.kfm-job-…/…`) and missing here, on any runtime, nothing is run:
+# (`./.MARK-job-…/…`) and missing here, on any runtime, nothing is run:
 # where the check above knows a path only (__TJ_FD 0), this is not the job's
 # folder —; then the check is made again
 # (tjob._cdgap between the two: a seam). What is left (a known limit, on
@@ -1082,7 +1203,7 @@ tjob._cd() {
     if { cd -P -- "$1" && tjob.isHere "$2"; } 2>/dev/null; then
         tjob._cdgap
         if [[ -n $__tj_s && ! -d ./$__tj_s ]]; then
-            for __tj_p in "${__tj_ca[@]}"; do if [[ $__tj_p == "./$__tj_s/"* ]]; then printf '%s\n' 'kfm: the staging folder is not there: nothing run'; return 1; fi; done
+            for __tj_p in "${__tj_ca[@]}"; do if [[ $__tj_p == "./$__tj_s/"* ]]; then printf '%s\n' "${__TJ_JOB[nm]}: the staging folder is not there: nothing run"; return 1; fi; done
         fi
         if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then
             for __tj_p in "${__tj_ca[@]}"; do if (( __tj_o )); then __tj_n=$(( __tj_n + 1 )); fi; if [ "$__tj_p" = -- ]; then __tj_o=1; fi; done
@@ -1093,7 +1214,7 @@ tjob._cd() {
                 __tj_k=0
                 if (( __tj_o )) && [[ $__tj_p == ./* ]]; then
                     if [[ ! -L $__tj_p ]] && [[ -d $__tj_p || -f $__tj_p ]] && { exec {__tj_h}<"$__tj_p"; } 2>/dev/null; then __tj_k=1; fi
-                    if (( ! __tj_k && __tj_n > 1 )); then printf '%s\n' "kfm: cannot hold '$__tj_p' open: not run"; continue; fi
+                    if (( ! __tj_k && __tj_n > 1 )); then printf '%s\n' "${__TJ_JOB[nm]}: cannot hold '$__tj_p' open: not run"; continue; fi
                 fi
                 if [ "$__tj_p" = -- ]; then __tj_o=1; fi
                 __tj_c+=("$__tj_p")
@@ -1103,15 +1224,17 @@ tjob._cd() {
         fi
         if tjob.isHere "$2"; then return 0; fi
     fi
-    printf '%s\n' 'kfm: the folder is no longer the one it was asked in: nothing run'
+    printf '%s\n' "${__TJ_JOB[nm]}: the folder is no longer the one it was asked in: nothing run"
     return 1
 }
 
 # tjob.isHere FD — in tjob._cd, after its cd: rc 0 when the working
 # folder is the folder fd FD holds: `.` -ef __TJ_FDP/FD, or where tjob.hold kept
 # __TJ_HP[FD], `cd -P .` (the working folder's path resolved again: on the Windows
-# runtimes the path string, elsewhere the folder itself) gives __TJ_HP[FD]
+# runtimes the path string, elsewhere the folder itself) gives __TJ_HP[FD]. REPLY and RESULT kept. rc 2:
+# an FD that is no number
 tjob.isHere() {
+    tjob._num "${1-}" || return 2
     if [[ -n ${__TJ_HP[$1]+x} ]]; then { builtin cd -P . ; } 2>/dev/null && [ "$PWD" = "${__TJ_HP[$1]}" ]; return; fi
     [[ . -ef $__TJ_FDP/$1 ]]
 }
@@ -1302,12 +1425,16 @@ tjob._tend() {
 # tjob.live B — batch B's stdout (a scan's records, cp's -v lines) through
 # a live output file of the job's (tjob.sink), read while it grows
 # (tjob._tail). No staging folder (a delete's job), or no file made: the
-# pipe, as any batch's
+# pipe, as any batch's. REPLY and RESULT kept. rc 2, nothing changed: B is not the number of a batch that waits
 tjob.live() {
-    if tjob.sink; then __TJ_OF[$1]=$REPLY __TJ_LV[$1]=1; fi
+    local RESULT=''
+    if ! tjob._num "${1-}" || ! tjob._may; then return 2; fi
+    set -- "$(( 10#$1 ))"
+    if (( $1 >= ${#__TJ_O[@]} || $1 < __TJ_JOB[b] )) || { tjob.isRunning && (( $1 == __TJ_JOB[b] )); }; then return 2; fi
+    if tjob.sink; then __TJ_OF[$1]=$RESULT __TJ_LV[$1]=1; fi
 }
 
-# tjob.poll BLIND — a poll of the running batch, in the C locale: the
+# tjob.poll [BLIND] — a poll of the running batch, in the C locale (BLIND 0 or 1; none: 0): the
 # whole lines in JOB[buf] run (tjob._lines), then a read (`-d '' -n 4096`,
 # see the top) into buf; BLIND 0 (the UI): only while `read -t 0` finds
 # something (the end of the pipe counts), 0.01 s each, for at most ~30 ms
@@ -1323,8 +1450,13 @@ tjob.live() {
 # past 16 KiB with no LF is run as it is (cut). A work batch (__TJ_Q 3): its
 # function called (each call a bounded part) until it is done (rc 1: the
 # batch done, the next started) or the poll's budget is spent (30 ms; 0.1 s
-# BLIND). JOB[polls] counts the polls
+# BLIND). JOB[polls] counts the polls. REPLY and RESULT kept, whatever the job's functions do to them.
+# rc 2, nothing done: another BLIND. With no open job nothing, rc 0
 tjob.poll() {
+    if ! [[ ${1-0} == [01] ]]; then return 2; fi
+    tjob.isOpen || return 0
+    set -- "${1-0}"
+    local RESULT='' REPLY=''
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
     local __tj_l __tj_r __tj_e=0 __tj_t=0.01 __tj_0=${EPOCHREALTIME//[!0123456789]/} __tj_s=0
     if (( $1 )); then __tj_t=0.25; fi
@@ -1334,6 +1466,8 @@ tjob.poll() {
             __tj_r=0 __TJ_JOB[iw]=1
             "${__TJ_JOB[wk]}" || __tj_r=$?
             __TJ_JOB[iw]=''
+            # (cancelled by the function itself: no batch after it, and the job stays cancelled)
+            if ! tjob.isRunning; then return 0; fi
             if (( ! __tj_r )); then
                 if tjob._late "$__tj_0" "$(( $1 ? 100000 : 30000 ))"; then
                     if (( ! $1 )); then __TJ_JOB[more]=1; fi
@@ -1387,14 +1521,23 @@ tjob.poll() {
 # tjob.run — the batches not run yet (from JOB[b]) of a job that is new,
 # done or stopped: the first started; if the job runs then, the function of
 # tjob.onWait is called, once, whatever it returns; then, as without one, the job is
-# polled here (tjob.poll 1) while it runs. rc 0 every batch ran (REPLY = the failed ones,
+# polled here (tjob.poll 1) while it runs. rc 0 every batch ran (RESULT = how many of the job's tools failed,
 # JOB[fail]: their statuses in TJOB_STATUS, the messages in TJOB_LINES); 1 cancelled (tjob.cancel:
 # the tool killed, the staging folder removed; also returned again for a cancelled
-# job); 2 stopped by a failing batch (-s); 3 no open job or one running
+# job); 2 stopped by a failing batch (-s; how many failed: tjob.get fail); 3 no open job or one running
 tjob.run() {
+    local __tj_r=0
+    tjob._run || __tj_r=$?
+    RESULT=''
+    if (( __tj_r )); then return "$__tj_r"; fi
+    RESULT=${__TJ_JOB[fail]}
+}
+# tjob._run — tjob.run without its answer: neither the batches nor the caller's functions change
+# REPLY or RESULT of who runs the job
+tjob._run() {
+    local RESULT='' REPLY=''
     if [ "${__TJ_JOB[st]:-idle}" = cancel ]; then return 1; fi
     tjob._open || return 3
-    REPLY=${__TJ_JOB[fail]}
     if (( __TJ_JOB[b] >= ${#__TJ_O[@]} )); then return 0; fi
     if [[ -z $__TJ_SB ]]; then if [[ $OSTYPE != darwin* ]] && type -P stdbuf >/dev/null; then __TJ_SB=1; else __TJ_SB=0; fi; fi
     tjob._wdon
@@ -1402,7 +1545,6 @@ tjob.run() {
     tjob._go
     if tjob.isRunning && [[ -n ${__TJ_JOB[ow]} ]]; then "${__TJ_JOB[ow]}" || :; fi
     while tjob.isRunning; do tjob.poll 1; done
-    REPLY=${__TJ_JOB[fail]}
     case ${__TJ_JOB[st]} in done) return 0 ;; cancel) return 1 ;; *) return 2 ;; esac
 }
 
@@ -1415,9 +1557,11 @@ tjob.run() {
 # watchdog (`z PID STIME`); with any, the staging folder and those left to
 # the watchdog (tjob.end says `stuck`). A work batch: nothing to kill.
 # After tjob.keep 1 (a copy's finish, stage 18) the staging folder is kept
-# for tjob.end: what is still in it says what was not placed
+# for tjob.end: what is still in it says what was not placed. REPLY and RESULT kept; rc 0, and with
+# no open job nothing is done
 tjob.cancel() {
-    local __tj_p=${__TJ_JOB[pid]} __tj_f=${__TJ_JOB[fd]} __tj_r='' __tj_k='' __tj_s='' __tj_d RESULT='' IFS=' '
+    tjob.isOpen || return 0
+    local __tj_p=${__TJ_JOB[pid]} __tj_f=${__TJ_JOB[fd]} __tj_r='' __tj_k='' __tj_s='' __tj_d RESULT='' REPLY='' IFS=' '
     __TJ_JOB[wk]=''
     if [[ -n $__tj_p ]]; then
         if [[ -n ${__TJ_JOB[sfd]} ]]; then __tj_d=${__TJ_JOB[sfd]} __TJ_JOB[sfd]='' __TJ_JOB[sbuf]=''; exec {__tj_d}<&-; fi
@@ -1446,39 +1590,43 @@ tjob.cancel() {
 }
 
 # tjob.end — see above (a job still running is cancelled first; a
-# failed removal tells the watchdog to leave the folder)
+# failed removal tells the watchdog to leave the folder). RESULT kept, '' when it fails
 tjob.end() {
-    local __tj_r=0 __tj_y=''
-    if [ "${__TJ_JOB[st]:-idle}" = idle ]; then return 0; fi
+    tjob.isOpen || return 0
+    tjob._end && return 0
+    RESULT=''
+    return 1
+}
+tjob._end() {
+    local __tj_r=0 __tj_y='' RESULT='' REPLY=''
     if [ "${__TJ_JOB[st]}" = run ]; then tjob.cancel; fi
     if [[ -n ${__TJ_JOB[stuck]} ]]; then __tj_r=1 __tj_y=stuck
     elif ! tjob._rm; then __tj_r=1 __tj_y=$REPLY; tjob._wd 's '; fi
     tjob._wdoff
-    __TJ_JOB[st]=idle __TJ_JOB[stage]=''
-    REPLY=$__tj_y
+    __TJ_JOB[st]=idle __TJ_JOB[stage]='' __TJ_JOB[why]=$__tj_y
     return "$__tj_r"
 }
 
 # ---- the job's own folder and files; work in this process ---------------------------------
 
-# tjob.folder — REPLY = the job's folder for its manifests' files, in the
-# staging folder (tjob.isStage asked): `.kfm-mf-PID-K` (K the staging counter
+# tjob.folder — RESULT = the job's folder for its manifests' files, in the
+# staging folder (tjob.isStage asked): `.MARK-mf-PID-K` (K the staging counter
 # __TJ_K; a name that is there is passed over: a staged item may have any name),
 # made by `mkdir` without -p once per job (JOB[mfd]; a fork, never in a poll
 # but where it was removed meanwhile), a folder and not a link. rc 1: no
 # staging folder, or none made in 16 tries
 tjob.folder() {
     local __tj_s=${__TJ_JOB[stage]-} __tj_p=${__TJ_JOB[mfd]-} __tj_i
-    REPLY=''
+    RESULT=''
     if [[ -z $__tj_s ]] || ! tjob.isStage "$__tj_s"; then return 1; fi
-    if [[ $__tj_p == "$__tj_s"/.kfm-mf-* && -d $__tj_p && ! -L $__tj_p ]]; then REPLY=$__tj_p; return 0; fi
+    if [[ $__tj_p == "$__tj_s/.${__TJ_JOB[nm]}-mf-"* && -d $__tj_p && ! -L $__tj_p ]]; then RESULT=$__tj_p; return 0; fi
     __TJ_JOB[mfd]=''
     for (( __tj_i = 0; __tj_i < 16; __tj_i++ )); do
         __TJ_K=$(( __TJ_K + 1 ))
-        __tj_p=$__tj_s/.kfm-mf-$BASHPID-$__TJ_K
+        __tj_p=$__tj_s/.${__TJ_JOB[nm]}-mf-$BASHPID-$__TJ_K
         if [[ -e $__tj_p || -L $__tj_p ]]; then continue; fi
         if mkdir -- "$__tj_p" </dev/null 2>/dev/null && [[ -d $__tj_p && ! -L $__tj_p ]]; then
-            __TJ_JOB[mfd]=$__tj_p REPLY=$__tj_p
+            __TJ_JOB[mfd]=$__tj_p RESULT=$__tj_p
             return 0
         fi
         if ! [[ -e $__tj_p || -L $__tj_p ]]; then break; fi
@@ -1486,37 +1634,43 @@ tjob.folder() {
     return 1
 }
 
-# tjob.sink — REPLY = a new empty file for a batch's stdout in the job's
+# tjob.sink — RESULT = a new empty file for a batch's stdout in the job's
 # manifest folder (tjob.folder): `m-K`, K the staging counter __TJ_K. A name that
 # is there is passed over, tested with -e / -L first (noclobber would open a
 # FIFO or a device of that name), then made exclusively (noclobber: O_EXCL)
 # without a fork. rc 1: no such folder, or no file made in 16 tries
 tjob.sink() {
     local -
-    local __tj_s __tj_i
+    local __tj_s __tj_i __tj_p
     tjob.folder || return 1
-    __tj_s=$REPLY REPLY=''
+    __tj_s=$RESULT RESULT=''
     set -C
     for (( __tj_i = 0; __tj_i < 16; __tj_i++ )); do
         __TJ_K=$(( __TJ_K + 1 ))
-        REPLY=$__tj_s/m-$__TJ_K
-        if [[ -e $REPLY || -L $REPLY ]]; then continue; fi
-        if { : > "$REPLY"; } 2>/dev/null && [[ -f $REPLY && ! -L $REPLY ]]; then return 0; fi
+        __tj_p=$__tj_s/m-$__TJ_K
+        if [[ -e $__tj_p || -L $__tj_p ]]; then continue; fi
+        if { : > "$__tj_p"; } 2>/dev/null && [[ -f $__tj_p && ! -L $__tj_p ]]; then RESULT=$__tj_p; return 0; fi
     done
-    REPLY=''
     return 1
 }
 
 # tjob.progress N [M] — the progress a work batch shows, `N of M`: N a number, or
-# `+Q`, Q more than now; M left out, as it is. REPLY and RESULT kept
+# `+Q`, Q more than now; M left out, as it is. REPLY and RESULT kept. rc 2, nothing changed: an N
+# or M that is no number. With no open job (tjob.work's loop) nothing, rc 0
 tjob.progress() {
-    if [[ $1 == +* ]]; then __TJ_JOB[wn]=$(( ${__TJ_JOB[wn]:-0} + ${1#+} )); else __TJ_JOB[wn]=$1; fi
-    if (( $# > 1 )); then __TJ_JOB[wm]=$2; fi
+    if (( ! $# )) || ! tjob._num "${1#+}" || { (( $# > 1 )) && ! tjob._num "$2"; }; then return 2; fi
+    tjob.isOpen || return 0
+    if [[ $1 == +* ]]; then __TJ_JOB[wn]=$(( ${__TJ_JOB[wn]:-0} + 10#${1#+} )); else __TJ_JOB[wn]=$(( 10#$1 )); fi
+    if (( $# > 1 )); then __TJ_JOB[wm]=$(( 10#$2 )); fi
 }
 
 # tjob.progressBase — what the inner batches added next show, `n of N`, counts from
-# the weight done now, not from the job's first batch. REPLY kept
-tjob.progressBase() { __TJ_JOB[m0]=${__TJ_JOB[dw]} __TJ_JOB[wn]=0 __TJ_JOB[wm]=0; }
+# the weight done now, not from the job's first batch. REPLY and RESULT kept. With no open job
+# nothing, rc 0
+tjob.progressBase() {
+    tjob.isOpen || return 0
+    __TJ_JOB[m0]=${__TJ_JOB[dw]} __TJ_JOB[wn]=0 __TJ_JOB[wm]=0
+}
 
 # tjob.work FN — FN run to its end: a function that does a bounded part of
 # a work each call (its state: locals of its caller's, by dynamic
@@ -1527,8 +1681,11 @@ tjob.progressBase() { __TJ_JOB[m0]=${__TJ_JOB[dw]} __TJ_JOB[wn]=0 __TJ_JOB[wm]=0
 # 3, tjob.poll runs it in its polls — 30 ms a UI poll, 0.1 s a headless
 # one —, the box `Verifying…`, `wn of wm`; cancel works), and FN may add batches,
 # which run after it (tjob.add, tjob.workAdd); else here, in a
-# loop. rc 0 done; 1 cancelled (the job: tjob.cancel)
+# loop. REPLY and RESULT kept, whatever FN does to them. rc 0 done; 1 cancelled (the job:
+# tjob.cancel); 2 no function FN
 tjob.work() {
+    if [[ -z ${1-} ]] || ! declare -F -- "$1" >/dev/null; then return 2; fi
+    local RESULT='' REPLY=''
     if tjob.isReady; then
         tjob.progress 0 0
         tjob._add 3 0 "$1"
@@ -1541,8 +1698,8 @@ tjob.work() {
 
 # ---- held folders -------------------------------------------------------------------------
 
-# tjob.hold PATH — REPLY = an fd open on PATH (read-only) that is PATH,
-# else '' (none could be opened, or it is not PATH here: the fd closed).
+# tjob.hold PATH — RESULT = an fd open on PATH (read-only) that is PATH;
+# rc 1: none could be opened, or it is not PATH here (the fd closed); 2: no PATH.
 # Where __TJ_FDP/FD names what the fd holds (__TJ_FD 1: Linux, the Windows runtimes,
 # FreeBSD with fdescfs) `-ef` __TJ_FDP/FD tells, now and later (tjob.held).
 # Where it does not (__TJ_FD 0: macOS' /dev/fd for a folder, FreeBSD without
@@ -1552,50 +1709,64 @@ tjob.work() {
 # folder replaced by another real one at the same physical path is not (a
 # known limit there). No fork
 tjob.hold() {
-    local __tj_f='' RESULT
-    REPLY=''
-    { exec {__tj_f}<"$1"; } 2>/dev/null || return 0
+    local __tj_f=''
+    RESULT=''
+    if (( ! $# )); then return 2; fi
+    { exec {__tj_f}<"$1"; } 2>/dev/null || return 1
     unset "__TJ_HP[$__tj_f]"
-    if [[ $__TJ_FDP/$__tj_f -ef $1 ]]; then REPLY=$__tj_f; return 0; fi
+    if [[ $__TJ_FDP/$__tj_f -ef $1 ]]; then RESULT=$__tj_f; return 0; fi
     tjob._fd
-    if (( ! __TJ_FD )) && [[ -d $1 ]] && tpath.getPhysicalPath "$1" >/dev/null; then __TJ_HP[$__tj_f]=$RESULT REPLY=$__tj_f; return 0; fi
-    REPLY=''
+    if (( ! __TJ_FD )) && [[ -d $1 ]] && tpath.getPhysicalPath "$1" >/dev/null; then __TJ_HP[$__tj_f]=$RESULT RESULT=$__tj_f; return 0; fi
+    RESULT=''
     exec {__tj_f}<&-
+    return 1
 }
 
 # tjob.held PATH FD — rc 0 when PATH is the folder fd FD holds
 # (tjob.hold's): `-ef` __TJ_FDP/FD, or where __TJ_HP[FD] is kept, PATH a folder whose
-# physical path is __TJ_HP[FD]. REPLY kept
+# physical path is __TJ_HP[FD]. REPLY and RESULT kept. rc 2: an FD that is no number
 tjob.held() {
-    local __tj_k=1 RESULT
+    local __tj_k=1 RESULT=''
+    tjob._num "${2-}" || return 2
     if [[ -z ${__TJ_HP[$2]+x} ]]; then [[ $1 -ef $__TJ_FDP/$2 ]]; return; fi
     if [[ -d $1 ]] && tpath.getPhysicalPath "$1" >/dev/null && [ "$RESULT" = "${__TJ_HP[$2]}" ]; then __tj_k=0; fi
     return "$__tj_k"
 }
 
-# tjob.heldAt FD — REPLY = the path that a folder is compared with (`-ef`) to
+# tjob.heldAt FD — RESULT = the path that a folder is compared with (`-ef`) to
 # tell whether it is the one the fd FD holds (tjob.hold's): __TJ_HP[FD], where that is
-# kept, else __TJ_FDP/FD. For who cannot give tjob.held a path: `.` in a batch's process
-tjob.heldAt() { REPLY=${__TJ_HP[$1]-$__TJ_FDP/$1}; }
+# kept, else __TJ_FDP/FD. For who cannot give tjob.held a path: `.` in a batch's process. rc 2: an
+# FD that is no number
+tjob.heldAt() {
+    RESULT=''
+    tjob._num "${1-}" || return 2
+    RESULT=${__TJ_HP[$1]-$__TJ_FDP/$1}
+}
 
-# tjob.heldRef FD — REPLY = __TJ_FDP/FD: the word that stands for the held fd FD where a path
-# goes (a REF of tjob.heldPath, of the engines). tjob.heldNum REF — REPLY = that FD;
-# rc 1, REPLY kept: REF is no such word
-tjob.heldRef() { REPLY=$__TJ_FDP/$1; }
+# tjob.heldRef FD — RESULT = __TJ_FDP/FD: the word that stands for the held fd FD where a path
+# goes (a REF of tjob.heldPath, of the engines); rc 2: an FD that is no number. tjob.heldNum REF — RESULT = that FD;
+# rc 1: REF is no such word
+tjob.heldRef() {
+    RESULT=''
+    tjob._num "${1-}" || return 2
+    RESULT=$__TJ_FDP/$1
+}
 tjob.heldNum() {
-    if [[ $1 == "$__TJ_FDP"/* && -n ${1##*/} && ${1##*/} != *[!0123456789]* ]]; then REPLY=${1##*/}; else return 1; fi
+    RESULT=''
+    if [[ ${1-} != "$__TJ_FDP"/* ]] || ! tjob._num "${1##*/}"; then return 1; fi
+    RESULT=${1##*/}
 }
 
 # tjob.heldTells — rc 0: __TJ_FDP/FD names what the fd FD holds here, a folder too
-# (__TJ_FD: tjob._fd). REPLY kept
+# (__TJ_FD: tjob._fd). REPLY and RESULT kept
 tjob.heldTells() { tjob._fd; (( __TJ_FD )); }
 
-# tjob.heldPath PATH REF — tjob.held for a REF of the form __TJ_FDP/FD, else
-# `-ef` REF. REPLY kept
+# tjob.heldPath PATH REF — rc 0 as tjob.held for a REF of the form __TJ_FDP/FD, else
+# when PATH is REF (`-ef`). REPLY and RESULT kept
 tjob.heldPath() {
-    local REPLY
-    if tjob.heldNum "$2"; then tjob.held "$1" "$REPLY"; return; fi
-    [[ $1 -ef $2 ]]
+    local RESULT=''
+    if tjob.heldNum "${2-}"; then tjob.held "$1" "$RESULT"; return; fi
+    [[ ${1-} -ef ${2-} ]]
 }
 
 # tjob._fd — __TJ_FD: whether __TJ_FDP/N is what fd N holds, a folder too (an fd
@@ -1613,8 +1784,10 @@ tjob._fd() {
 # tjob.tool OUT TOOL ARGS… — TOOL run once, as a batch's tool runs (env:
 # never a shell function of that name; LC_ALL=C, MSYS / CYGWIN as there;
 # stdin /dev/null; the shell's other fds closed, kproc.closeFds), its
-# stdout and stderr into OUT. rc its status. The probes' only fork (one a call)
+# stdout and stderr into OUT. rc its status; 2, and nothing run: no OUT, a TOOL that tjob.add refuses. REPLY
+# and RESULT kept. The probes' only fork (one a call)
 tjob.tool() {
+    if [[ -z ${1-} ]] || ! tjob._word "${2-}"; then return 2; fi
     local __tj_o=$1
     shift
     ( kproc.closeFds; exec env LC_ALL=C MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict "$@" </dev/null >"$__tj_o" 2>&1 )

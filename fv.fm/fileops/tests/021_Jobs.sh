@@ -394,6 +394,9 @@ t_stages; c=$REPLY
 fmt__gl; o=("$O"/.kfm*); fmt__gl_off
 ok "jobStage of a T that is not a folder: notdir; of a T outside the jail: refused (fv.fm._jailD's word); nothing made" \
     '[[ $rc == 1 && $a == notdir && $rc2 == 1 && $b == outside && -z $c && ${#o[@]} == 0 ]]' "$rc $a $rc2 $b [$c] ${o[*]-}"
+a=$(cd -- "${T%/*}" && { fv.fm.jobStage "${T##*/}"; printf '%s' "$? $REPLY"; }); t_stages; c=$REPLY
+ok "jobStage of a folder by a path that is not absolute: refused by the runner with no word of its own, told as notdir; nothing made" \
+    '[[ $a == "1 notdir" && -z $c ]]' "$a [$c]"
 fv.fm.jobEnd
 ok "jobStage without an open job: rc 1 busy" '! fv.fm.jobStage "$T" && [[ $REPLY == busy ]] && t_stages && [[ -z $REPLY ]]'
 
@@ -413,10 +416,10 @@ else
 fi
 fv.fm.jobNew Copy
 fv.fm.jobStage "$T"; S=$REPLY
-mkdir -p -- "$O/.kfm-job-x" && : > "$O/.kfm-job-x/keep"
-__TJ_JOB[stage]=$O/.kfm-job-x
+mkdir -p -- "$O/.kfm-job-1-1" && : > "$O/.kfm-job-1-1/keep"
+__TJ_JOB[stage]=$O/.kfm-job-1-1
 fv.fm.jobEnd; rc=$?; y=$REPLY
-ok "JOB[stage] a .kfm-job-* folder outside T: refused, kept" '[[ $rc == 1 && $y == refused && -e $O/.kfm-job-x/keep ]]' "$rc $y"
+ok "JOB[stage] a .kfm-job-* folder outside T: refused, kept" '[[ $rc == 1 && $y == refused && -e $O/.kfm-job-1-1/keep ]]' "$rc $y"
 mkdir -p -- "$T/notjob" && : > "$T/notjob/keep"
 fv.fm.jobNew Copy
 __TJ_JOB[stage]=$T/notjob __TJ_JOB[T]=$T
@@ -425,7 +428,7 @@ ok "JOB[stage] a folder in T not named .kfm-job-*: refused, kept" '[[ $rc == 1 &
 __TJ_JOB[stage]=$T/notjob __TJ_JOB[T]=$T
 tjob.isStage "$S"; rc=$?
 ok "tjob.isStage of a .kfm-job-* folder in T that is not JOB[stage] (another job's): no" '[[ $rc == 1 && -d $S ]]' "$rc"
-rm -rf -- "$S" "$T/notjob" "$O/.kfm-job-x"
+rm -rf -- "$S" "$T/notjob" "$O/.kfm-job-1-1"
 __TJ_JOB[stage]=''
 
 kt_test_section "021: the pre-scan (scan batches of find)"
@@ -444,8 +447,8 @@ t_clean
 fv.fm.jobNew Scan
 if (( JPF0 )); then
     __TJ_PF=1
-    tjob.scan IT; rc=$?; y=$REPLY
-    ok "with -printf: one scan batch, TJOB_ENTRIES 4 1 0 2, TJOB_BYTES 30 3 0 7, TJOB_MOUNTS 0, 7 entries, REPLY 0 (the item not there is not given to find), no message, the job done$( (( NLOK )) || echo ' (no newline names here)')" \
+    tjob.scan IT; rc=$?; y=$RESULT
+    ok "with -printf: one scan batch, TJOB_ENTRIES 4 1 0 2, TJOB_BYTES 30 3 0 7, TJOB_MOUNTS 0, 7 entries, RESULT 0 (the item not there is not given to find), no message, the job done$( (( NLOK )) || echo ' (no newline names here)')" \
         '[[ $rc == 0 && $y == 0 && "${__TJ_Q[*]}" == 1 && "${TJOB_STATUS[*]}" == 0 && "${TJOB_ENTRIES[*]}" == "4 1 0 2" && "${TJOB_BYTES[*]}" == "30 3 0 7" && "${TJOB_MOUNTS[*]}" == "0 0 0 0" && ${__TJ_JOB[ents]} == 7 && ${#TJOB_LINES[@]} == 0 && ${__TJ_JOB[st]} == done ]]' \
         "rc $rc $y __TJ_Q ${__TJ_Q[*]} TJOB_STATUS ${TJOB_STATUS[*]} TJOB_ENTRIES ${TJOB_ENTRIES[*]} TJOB_BYTES ${TJOB_BYTES[*]} TJOB_MOUNTS ${TJOB_MOUNTS[*]} ents ${__TJ_JOB[ents]} TJOB_LINES [${TJOB_LINES[*]-}]"
 else
@@ -454,7 +457,7 @@ fi
 fv.fm.jobEnd
 fv.fm.jobNew Scan
 __TJ_PF=0
-tjob.scan IP; rc=$?; y=$REPLY
+tjob.scan IP; rc=$?; y=$RESULT
 ok "without -printf (-print): TJOB_ENTRIES 4 1 0, 5 entries, bytes and devices unknown (TJOB_BYTES, TJOB_MOUNTS '')" \
     '[[ $rc == 0 && $y == 0 && "${TJOB_ENTRIES[*]}" == "4 1 0" && -z ${TJOB_BYTES[0]}${TJOB_BYTES[1]}${TJOB_MOUNTS[0]} && ${#TJOB_BYTES[@]} == 3 && ${__TJ_JOB[ents]} == 5 && ${#TJOB_LINES[@]} == 0 ]]' \
     "rc $rc $y TJOB_ENTRIES ${TJOB_ENTRIES[*]} TJOB_BYTES [${TJOB_BYTES[*]}] ents ${__TJ_JOB[ents]} TJOB_LINES [${TJOB_LINES[*]-}]"
@@ -471,8 +474,8 @@ fv.fm.jobEnd
 t_clean
 fv.fm.jobNew Scan
 __TJ_PF=1
-FEXIT=1 PATH="$FB:$PATH" tjob.scan IP; rc=$?; y=$REPLY
-ok "an entry on another device under each item (a fake find's records): TJOB_MOUNTS 1 1 0, TJOB_BYTES 4 4 0, TJOB_ENTRIES 2 2 0; find's status 1 in REPLY, rc 0, not a failed batch" \
+FEXIT=1 PATH="$FB:$PATH" tjob.scan IP; rc=$?; y=$RESULT
+ok "an entry on another device under each item (a fake find's records): TJOB_MOUNTS 1 1 0, TJOB_BYTES 4 4 0, TJOB_ENTRIES 2 2 0; find's status 1 in RESULT, rc 0, not a failed batch" \
     '[[ $rc == 0 && $y == 1 && "${TJOB_MOUNTS[*]}" == "1 1 0" && "${TJOB_BYTES[*]}" == "4 4 0" && "${TJOB_ENTRIES[*]}" == "2 2 0" && ${__TJ_JOB[fail]} == 0 ]]' \
     "rc $rc $y TJOB_MOUNTS ${TJOB_MOUNTS[*]} TJOB_BYTES ${TJOB_BYTES[*]} TJOB_ENTRIES ${TJOB_ENTRIES[*]} fail ${__TJ_JOB[fail]}"
 fv.fm.jobEnd
@@ -925,7 +928,7 @@ rm -f -- "$FD/once"
 fv.fm.jobNew Scan
 fv.fm.jobStage "$T" || :
 __TJ_PF=1 __TJ_LMAX=$jm
-FDONCE=$FD/once PATH="$FD:$PATH" tjob.scan IT1; rc=$?; y=$REPLY
+FDONCE=$FD/once PATH="$FD:$PATH" tjob.scan IT1; rc=$?; y=$RESULT
 __TJ_LMAX=$JM0
 ok "a find that failed while it wrote to the file (at most $jm messages): scanned again through the pipe, the mount point in the item seen (TJOB_MOUNTS 1), counted once, no message of the first left" \
     '[[ $rc == 0 && $y == 0 && "${TJOB_STATUS[*]}" == "1 0" && "${__TJ_LV[*]}" == 1 && "${TJOB_MOUNTS[*]}" == 1 && "${TJOB_ENTRIES[*]}" == 2 && ${__TJ_JOB[ents]} == 2 && ${__TJ_JOB[dirs]} == 1 && ${#TJOB_LINES[@]} == 0 && ${__TJ_JOB[lost]} == 0 ]]' \
@@ -1136,7 +1139,7 @@ t_clear; nz=$REPLY
 t_pid "$R/o.pid"; op=$REPLY
 if (( MK )); then
     # (a loaded Windows runtime: SIGKILL can come before the orphan has noted its SIGTERM)
-    ok "cancel: an orphan of the tool's (1's child, out of the tree) joins the frozen tree by the job's mark (__KFM_JOB in its environment) and gets its SIGTERM: 143, nothing left" \
+    ok "cancel: an orphan of the tool's (1's child, out of the tree) joins the frozen tree by the job's mark (__TJOB in its environment) and gets its SIGTERM: 143, nothing left" \
         '[[ $RC == 1 && ${TJOB_STATUS[0]} == 143 && -n $op && ( -s $R/o.pid.term || $WIN == 1 ) && $g == 0 && -z $nz ]]' "rc $RC TJOB_STATUS ${TJOB_STATUS[*]} orphan $op term $([[ -s $R/o.pid.term ]] && echo got) gone $g left [$nz] $(t_desc $nz)"
 else
     kt_test_start "cancel: an orphan of the tool's killed by the job's mark"; kt_test_pass "SKIP: ENV no /proc/PID/environ here"
@@ -1258,7 +1261,7 @@ else
     else kt_test_fail "kill rc $rc (40 asked) orphan $op gone $g native [$a] reader $NS stderr [$er]"; fi
     # (the child is for programs from elsewhere: its end is a signal to the watchdog)
     kt_test_start "the sweep's child reads the native program, not the runtime's own ones (sleep: read by the shell, found)"
-    env "__KFM_JOB=${__TJ_JOB[mark]}" sleep 30 </dev/null >/dev/null 2>&1 & sp=$!
+    env "__TJOB=${__TJ_JOB[mark]}" sleep 30 </dev/null >/dev/null 2>&1 & sp=$!
     sleep 0.5
     a=$(
         kproc._envChild() { printf ' %s' "$@" > "$R/jswr"; printf 'end\n'; }
@@ -1518,10 +1521,10 @@ fv.fm.jobStage "$T"; S=$REPLY
 : > "$R/o1"
 REPLY=r0 RESULT=r1
 tjob.add -o "$R/o1" -- sh -c 'echo out; echo err >&2'; rc=$?
-ok "tjob.add keeps REPLY and RESULT" '[[ $rc == 0 && $REPLY == r0 && $RESULT == r1 ]]' "$rc $REPLY $RESULT"
-tjob.count; n=$REPLY
+ok "tjob.add keeps REPLY, RESULT is the batch's number" '[[ $rc == 0 && $REPLY == r0 && $RESULT == 0 ]]' "$rc $REPLY $RESULT"
+tjob.count; n=$RESULT
 t_go
-ok "tjob.add -o FILE: the tool's stdout in FILE, its stderr the job's message; tjob.count: the next batch's number" \
+ok "tjob.add -o FILE: the tool's stdout in FILE, its stderr the job's message; tjob.count: how many" \
     '[[ $RC == 0 && $n == 1 && $(< "$R/o1") == out && "${TJOB_LINES[*]}" == err && ${TJOB_STATUS[0]} == 0 ]]' "rc $RC n $n [$(< "$R/o1")] TJOB_LINES [${TJOB_LINES[*]-}]"
 fv.fm.jobEnd
 t_clean
@@ -1550,13 +1553,12 @@ fv.fm.jobEnd
 # (all of it, in another order, by a work function)
 CD=$T/cdir
 mkdir -p -- "$CD"
-tjob.hold "$CD"; CF=$REPLY
+tjob.hold "$CD"; CF=$RESULT
 t_clean
 : > "$R/o2"
 WR=() WB=''
 t_wadd() {
-    tjob.count; WB=$REPLY
-    tjob.add -k -i -o "$R/o2" -w 5 -c "$CD" "$CF" sh -c 'pwd -P'; WR+=("$?")
+    tjob.add -k -i -o "$R/o2" -w 5 -c "$CD" "$CF" sh -c 'pwd -P'; WR+=("$?") WB=$RESULT
     tjob.progress 1 1
     return 1
 }
@@ -1573,23 +1575,24 @@ for x in 0 1; do
     fv.fm.jobNew Outside
     if (( x )); then tjob.work t_wadd || :; fi
     jb "touch:$R/up" sleep:0.4
-    tjob.count; n=$REPLY OA=''
+    tjob.count; n=$RESULT OA=''
     TICK='if [[ -e $R/up && -z $OA ]]; then OA=0; jb p:"late\n" || OA=$?; tjob.workAdd t_wadd || OA+=$?; fi'
     t_go
     TICK=''
     tjob.count
     ok "tjob.add and tjob.workAdd while the job runs, not from its work function$( (( x )) && echo ', one having run before'): rc 2, nothing added" \
-        '[[ $RC == 0 && $OA == 22 && $REPLY == "$n" ]]' "rc $RC OA [$OA] batches $REPLY of $n"
+        '[[ $RC == 0 && $OA == 22 && $RESULT == "$n" ]]' "rc $RC OA [$OA] batches $RESULT of $n"
 done
 if [[ -n $CF ]]; then exec {CF}<&-; fi
-# (malformed)
+# (malformed; BF an fd on the folder T: what is wrong is only what is meant)
 t_clean
+tjob.hold "$T"; BF=$RESULT
 bad=''
 bads() {
-    tjob.count; local n=$REPLY r=0
-    REPLY=r0
+    tjob.count; local n=$RESULT r=0
+    REPLY=r0 RESULT=r1
     tjob.add "$@" || r=$?
-    if ! [[ $r == 2 && $REPLY == r0 && ${#__TJ_O[@]} == "$n" && ${#__TJ_OF[@]}${#__TJ_LF[@]}${#__TJ_CD[@]} == 000 && ${#__TJ_HO[@]}${#__TJ_HC[@]}${#__TJ_HF[@]} == 000 && ${__TJ_JOB[tw]} == 1 ]]; then bad+=" [$*]:$r"; fi
+    if ! [[ $r == 2 && $REPLY == r0 && -z $RESULT && ${#__TJ_O[@]} == "$n" && ${#__TJ_OF[@]}${#__TJ_LF[@]}${#__TJ_CD[@]} == 000 && ${#__TJ_HO[@]}${#__TJ_HC[@]}${#__TJ_HF[@]} == 000 && ${__TJ_JOB[tw]} == 1 ]]; then bad+=" [$*]:$r"; fi
 }
 fv.fm.jobNew Bad
 jb p:'x\n'
@@ -1605,20 +1608,22 @@ bads -i -l t_nosuch -- ft
 bads -l '' ft
 bads -o "$R/o" -l t_lf -c "$T"
 bads -o "$R/o" -l t_lf -c "$T" x -- ft
-bads -o "$R/o" -l t_lf -c '' 0 -- ft
+bads -o "$R/o" -l t_lf -c '' "$BF" -- ft
+bads -c "$T" 0 -- ft
 bads -o "$R/o" -l t_lf
-bads -o "$R/o" -l t_lf -c "$T" 0 -z ft
+bads -o "$R/o" -l t_lf -c "$T" "$BF" -z ft
 bads -o "$R/o" -l t_lf -- A=b ft
 bads -o "$R/o" -l t_lf -- -x
 bads -P
 bads -P t_nosuch -- ft
 bads -p '' ft
-bads -c "$T" 0 -q t_nosuch -- ft
+bads -c "$T" "$BF" -q t_nosuch -- ft
 bads -q t_lf -- ft
 bads -P t_lf -p t_lf -- A=b ft
 tjob.workAdd t_nosuch && bad+=' tjob.workAdd'
+if [[ -n $BF ]]; then exec {BF}<&-; fi
 t_go
-ok "a malformed tjob.add: rc 2, nothing of it added, REPLY kept, the job runs what it had" '[[ -z $bad && $RC == 0 && "${TJOB_STATUS[*]}" == 0 ]]' "$bad rc $RC TJOB_STATUS [${TJOB_STATUS[*]}]"
+ok "a malformed tjob.add: rc 2, nothing of it added, RESULT '', REPLY kept, the job runs what it had" '[[ -z $bad && $RC == 0 && "${TJOB_STATUS[*]}" == 0 ]]' "$bad rc $RC TJOB_STATUS [${TJOB_STATUS[*]}]"
 tjob.cancel
 r=0; jb p:'x\n' || r=$?
 ok "… and one of a cancelled job, and with no job: rc 2" '[[ $r == 2 ]] && tjob.isCancelled && tjob.isOpen && fv.fm.jobEnd && ! tjob.isOpen && { r=0; jb p:x || r=$?; (( r == 2 )); }' "$r"
@@ -1643,11 +1648,11 @@ ok "tjob.scan -d HOW without -printf: the devices read as HOW says (TJOB_MOUNTS 
 t_clean
 fv.fm.jobNew Know
 fv.fm.jobStage "$T"; S=$REPLY
-tjob.folder; D=$REPLY RESULT=r1 w=''
-for x in state stage mfd lost lines ents dirs sm; do REPLY=x; tjob.get "$x"; w+="$?$REPLY|"; done
-for x in nosuch '' st T title; do REPLY=x; tjob.get "$x"; w+="$?$REPLY|"; done
-ok "tjob.get: state, stage, mfd, lost, lines, ents, dirs, sm; another key (no key, one of the runner's own): rc 2, REPLY ''; RESULT kept" \
-    '[[ $w == "0new|0$S|0$D|00|00|0|00|00|2|2|2|2|2|" && $RESULT == r1 ]]' "[$w] $RESULT"
+tjob.folder; D=$RESULT REPLY=r1 w=''
+for x in state stage mfd lost lines ents dirs sm; do RESULT=x; tjob.get "$x"; w+="$?$RESULT|"; done
+for x in nosuch '' st T title; do RESULT=x; tjob.get "$x"; w+="$?$RESULT|"; done
+ok "tjob.get: state, stage, mfd, lost, lines, ents, dirs, sm; another key (no key, one of the runner's own): rc 2, RESULT ''; REPLY kept" \
+    '[[ $w == "0new|0$S|0$D|00|00|0|00|00|2|2|2|2|2|" && $REPLY == r1 ]]' "[$w] $REPLY"
 # (a cancel, tjob.keep)
 t_keep() { : > "$S/staged"; jb "touch:$R/up" "sleep:$LONG"; TICK='if [[ -e $R/up ]]; then tjob.cancel; fi'; t_go; TICK=''; }
 REPLY=r0; tjob.keep; r=$?; tjob.keep x; r+=$? y=$REPLY; tjob.keep ''; r+=$?
@@ -1672,10 +1677,10 @@ ok "… and so it does in the next job (no tjob.keep)" '[[ $RC == 1 && $a == 0 ]
 
 # (tjob.moved)
 # mj — a job staged in T/m1, a file and its own folder in the staging folder: S its path, N its name, D the folder's name
-mj() { t_clean; rm -rf -- "$T/m1" "$T/m2" "$T/m3"; mkdir -- "$T/m1" "$T/m2"; fv.fm.jobNew Moved; fv.fm.jobStage "$T/m1"; S=$REPLY N=${REPLY##*/}; tjob.folder; D=${REPLY##*/}; : > "$S/staged"; }
+mj() { t_clean; rm -rf -- "$T/m1" "$T/m2" "$T/m3"; mkdir -- "$T/m1" "$T/m2"; fv.fm.jobNew Moved; fv.fm.jobStage "$T/m1"; S=$REPLY N=${REPLY##*/}; tjob.folder; D=${RESULT##*/}; : > "$S/staged"; }
 mj
 REPLY=r0; tjob.moved "$T/m1"; r=$? y=$REPLY
-tjob.get stage; a=$REPLY; tjob.get mfd; b=$REPLY
+tjob.get stage; a=$RESULT; tjob.get mfd; b=$RESULT
 tjob.moved ''; r+=$?
 fv.fm.jobEnd; rc=$?
 ok "tjob.moved to the same folder: rc 0, nothing changed, REPLY kept, jobEnd removes the staging folder; no DIR: rc 2" \
@@ -1683,7 +1688,7 @@ ok "tjob.moved to the same folder: rc 0, nothing changed, REPLY kept, jobEnd rem
 mj
 mv -- "$T/m1" "$T/m3"
 tjob.moved "$T/m3"; r=$?
-tjob.get stage; a=$REPLY; tjob.get mfd; b=$REPLY c=0
+tjob.get stage; a=$RESULT; tjob.get mfd; b=$RESULT c=0
 if [[ -e $a/staged ]]; then c=1; fi
 fv.fm.jobEnd; rc=$?
 ok "tjob.moved after the target folder was renamed: the staging folder and the job's own in it followed, jobEnd removes it there" \
@@ -1691,7 +1696,7 @@ ok "tjob.moved after the target folder was renamed: the staging folder and the j
 # mjno WHAT — S still where it was, nothing of m2's removed, jobEnd refuses
 mjno() {
     tjob.moved "$T/m2"; r=$?
-    tjob.get stage; a=$REPLY x=0
+    tjob.get stage; a=$RESULT x=0
     if tjob.isStage "$S"; then x=1; fi
     if tjob.isStage "$T/m2/$N"; then x=2; fi
     fv.fm.jobEnd; rc=$? y=$REPLY
@@ -1779,7 +1784,7 @@ mkdir -p -- "$R0"
 kt_test_section "021: the functions in a batch's process (tjob.add -P, -p, -q)"
 CD=$T/hdir
 mkdir -p -- "$CD"
-tjob.hold "$CD"; CF=$REPLY
+tjob.hold "$CD"; CF=$RESULT
 printf given > "$R0/given"
 # (HX an fd of kfm's, 17 the one -p opens)
 exec {HX}<"$R0/given"
@@ -1846,9 +1851,8 @@ HK=0
 t_hadd() {
     local x r=0
     for x in one no three; do
-        tjob.count
         tjob.add -P h_num -p h_num -c "$CD" "$CF" -k -q h_num -- "$BIN/ft" "nonce:$NONCE" "p:ran $x\\n" || r=1
-        HB[REPLY]=$x
+        HB[RESULT]=$x
     done
     HK=$(( HK + 1 ))
     return "$(( r || HK == 2 ))"
@@ -1896,12 +1900,12 @@ tjob.onWait w_f; r=$?
 jb sleep:0.3 "touch:$R/w1"
 jb "touch:$R/w2"
 rc=0; tjob.run || rc=$?
-ok "a function that returns early is called once; the job is polled to its end all the same" '[[ $r == 0 && $rc == 0 && $REPLY == 0 && $WN == 1 && "${TJOB_STATUS[*]}" == "0 0 0 0" && -e $R/w2 ]]' "rc $rc WN $WN TJOB_STATUS [${TJOB_STATUS[*]}]"
+ok "a function that returns early is called once; the job is polled to its end all the same" '[[ $r == 0 && $rc == 0 && $RESULT == 0 && $WN == 1 && "${TJOB_STATUS[*]}" == "0 0 0 0" && -e $R/w2 ]]' "rc $rc WN $WN TJOB_STATUS [${TJOB_STATUS[*]}]"
 w=$( set -e; jb sleep:0.2; tjob.run; echo "on ${TJOB_STATUS[4]}" )
 ok "… its status ends no shell (set -e)" '[[ $w == "on 0" ]]' "[$w]"
 WN=0
 tjob.add -- kfmt-no-such-tool
-rc=0; tjob.run || rc=$?; r=$REPLY; tjob.run || rc+=$?
+rc=0; tjob.run || rc=$?; r=$RESULT; tjob.run || rc+=$?
 ok "not called for a job that is over at once (a tool that is not there), nor with no batch waiting" '[[ $rc == 0 && $r == 1 && $WN == 0 && ${TJOB_STATUS[4]} == 127 ]]' "rc $rc $r WN $WN TJOB_STATUS [${TJOB_STATUS[*]}]"
 w_c() { tjob.onWait w_f || WN=$?; tjob.poll 0; tjob.cancel; }
 tjob.onWait w_c
@@ -1931,23 +1935,23 @@ RMR=$(type -P rm)
 # (not `command -p`: bash 5.1 takes the remembered path, the stand-in, there too)
 r_f() { printf '%s %s\n' "$BASHPID" "$1" >> "$RL"; if [[ -z ${RKEEP-} ]]; then "$RMR" -rf -- "$1"; fi; return 1; }
 # rj N — a job with a staging folder S, r_f its function, whose rm leaves the folder N times
-rj() { t_clean; rm -f -- "$RL" "$R0/rmk.file"; tjob.new; tjob.onRemove r_f; tjob.stage "$T"; S=$REPLY; : > "$S/x"; printf '%s\n' "$1" > "$R0/rmk"; }
+rj() { t_clean; rm -f -- "$RL" "$R0/rmk.file"; tjob.new -m kfm; tjob.onRemove r_f; tjob.stage "$T"; S=$RESULT; : > "$S/x"; printf '%s\n' "$1" > "$R0/rmk"; }
 P0=$PATH
 rj 0; r=0; tjob.onRemove r_f || r=$?
-PATH=$RB:$P0; hash -r; rc=0; tjob.end || rc=$?; a=$REPLY; PATH=$P0; hash -r
+PATH=$RB:$P0; hash -r; rc=0; tjob.end || rc=$?; tjob.get why; a=$RESULT; PATH=$P0; hash -r
 ok "tjob.onRemove's function: not called when rm removed the folder; once there is a watchdog it cannot be set (rc 2)" '[[ $rc == 0 && ! -e $S && ! -e $RL && $r == 2 ]]' "rc $rc $a r $r"
-rj 1; PATH=$RB:$P0; hash -r; rc=0; tjob.end || rc=$?; a=$REPLY; PATH=$P0; hash -r
+rj 1; PATH=$RB:$P0; hash -r; rc=0; tjob.end || rc=$?; tjob.get why; a=$RESULT; PATH=$P0; hash -r
 ok "… nor when the second rm did" '[[ $rc == 0 && ! -e $S && ! -e $RL ]]' "rc $rc $a"
-rj 9; PATH=$RB:$P0; hash -r; rc=0; tjob.end || rc=$?; a=$REPLY; PATH=$P0; hash -r
+rj 9; PATH=$RB:$P0; hash -r; rc=0; tjob.end || rc=$?; tjob.get why; a=$RESULT; PATH=$P0; hash -r
 ok "… called once, with its path, when both left something; the folder gone then: tjob.end's rc 0, whatever it returned" '[[ $rc == 0 && ! -e $S && $(< "$RL") == "$BASHPID $S" ]]' "rc $rc $a [$(cat "$RL" 2>&1)]"
-rj 9; RKEEP=1; PATH=$RB:$P0; hash -r; rc=0; tjob.end || rc=$?; a=$REPLY; PATH=$P0; hash -r; RKEEP=''
+rj 9; RKEEP=1; PATH=$RB:$P0; hash -r; rc=0; tjob.end || rc=$?; tjob.get why; a=$RESULT; PATH=$P0; hash -r; RKEEP=''
 ok "… and still there after it: rc 1, kept" '[[ $rc == 1 && $a == kept && -d $S && $(< "$RL") == "$BASHPID $S" ]]' "rc $rc $a"
 rm -rf -- "$S"
-rj 2; printf 1 > "$R0/rmk.file"; PATH=$RB:$P0; hash -r; rc=0; tjob.end || rc=$?; a=$REPLY; PATH=$P0; hash -r
+rj 2; printf 1 > "$R0/rmk.file"; PATH=$RB:$P0; hash -r; rc=0; tjob.end || rc=$?; tjob.get why; a=$RESULT; PATH=$P0; hash -r
 ok "… not called for what is no longer the staging folder (a file of its name after the second rm)" '[[ $rc == 1 && $a == kept && -f $S && ! -e $RL ]]' "rc $rc $a [$(cat "$RL" 2>&1)]"
 rm -f -- "$S"
 t_clean; rm -f -- "$RL" "$R0/rmk.file"
-( trap - EXIT; PATH=$RB:$P0; hash -r; tjob.new; tjob.onRemove r_f; tjob.stage "$T"; : > "$REPLY/x"; printf '9\n' > "$R0/rmk"; printf '%s %s' "$BASHPID" "$REPLY" > "$R0/rk"; while :; do sleep 0.1; done ) </dev/null >/dev/null 2>&1 &
+( trap - EXIT; PATH=$RB:$P0; hash -r; tjob.new -m kfm; tjob.onRemove r_f; tjob.stage "$T"; : > "$RESULT/x"; printf '9\n' > "$R0/rmk"; printf '%s %s' "$BASHPID" "$RESULT" > "$R0/rk"; while :; do sleep 0.1; done ) </dev/null >/dev/null 2>&1 &
 bg=$!
 for (( i = 0; i < 200; i++ )); do [[ -s $R0/rk ]] && break; sleep 0.05; done
 { kill -KILL "$bg"; wait "$bg"; } 2>/dev/null
@@ -2119,7 +2123,7 @@ kt_test_start "the rows: the items f1 f2 f3, then '…' for a line that names no
 if inl JS 0f1 && inl JS 0f2 && inl JS 0f3 && inl JS '0…' && inl JS '13 of 3' && inl JS '2*100%' && inl JS '1[12] of 3' && [[ $FM_FRAMES == *'Copy test'* ]]; then kt_test_pass ok
 else kt_test_fail "rows [${JS[*]-}]"; fi
 t_clean
-TJOB='ISC=("$SC/a b" "$SC/-lead"); tjob.scan ISC; printf "%s" "$?|$REPLY|${TJOB_ENTRIES[*]}" > "$R/scan.res"'
+TJOB='ISC=("$SC/a b" "$SC/-lead"); tjob.scan ISC; printf "%s" "$?|$RESULT|${TJOB_ENTRIES[*]}" > "$R/scan.res"'
 TI=0
 tui 'run tidle'
 SR=''

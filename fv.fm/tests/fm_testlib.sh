@@ -46,6 +46,7 @@
 
 FM_TESTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FM_SUITE_DIR=${FM_SUITE_DIR:-$FM_TESTS_DIR}   # (the folder of the running suite: fileops/tests sets its own)
+FM_TJOB_HEAD='^(\[\[ |kk\.(unit|settings|uses) )'   # (the lines of tjob.sh's head, for grep -E)
 source "$FM_TESTS_DIR/../../fv.app/tests/fva_testlib.sh"
 source "$FM_TESTS_DIR/../../fv.video/tests/fvv_vt.sh"
 
@@ -58,11 +59,12 @@ fm_init() {
     source "${FM_UNIT_FILE:-$FM_TESTS_DIR/../fv.fm.sh}"
     if [[ -n ${FM_TJOB_FILE-} ]]; then
         # (kfm's unit has loaded the real tjob.sh, and kkore takes no second file for a unit's name:
-        # the real one's functions go, the copy's lines come in their place but for the unit's head)
+        # the real one's functions go, the copy's lines come in their place but for the unit's head,
+        # FM_TJOB_HEAD: a mutant that changes only that is not loaded here, and mutants.sh says so)
         local -a fns
         mapfile -t fns < <(compgen -A function tjob.)
         unset -f "${fns[@]}"
-        eval "$(grep -vE '^(\[\[ |kk\.(unit|settings|uses) )' "$FM_TJOB_FILE")" || return
+        eval "$(grep -vE "$FM_TJOB_HEAD" "$FM_TJOB_FILE")" || return
     fi
     kt_test_init "$name" "$FM_SUITE_DIR" "$@"
     FVW_TMP="$(cd "$(kt_fixture_tmpdir)" && pwd)"

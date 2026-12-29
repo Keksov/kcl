@@ -12,7 +12,8 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 * New unit **tjob**: external tools run one after the other in the background of the script, with a private staging
   folder, a cancel that kills the tool with all it started, and a watchdog that does so when the script is killed.
-  Moved out of kfm, which behaves as before. Its contract is still being made: do not build on it yet.
+  Moved out of kfm, which behaves as before. Answers in `RESULT`; `tjob.new -m MARK` names the staging folder and the
+  messages; a malformed call is rc 2 and changes nothing.
 
 ### TPipe.stop on Windows; fv.video, kfm and tpipe on kproc (2026-12-29)
 

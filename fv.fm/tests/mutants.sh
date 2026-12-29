@@ -20,7 +20,9 @@
 # loads it in place of the real one, after the real fv.fm.sh. The first test
 # file that fails (status != 0, or MUT_TIMEOUT seconds, default 600) KILLS the
 # mutant; all passing = SURVIVED (a weak test); an expression that changes
-# nothing is marked "[no change]". One line per mutant:
+# nothing is marked "[no change]"; one of tjob.sh that changes only the lines of its head that
+# fm_init does not load (FM_TJOB_HEAD) "[head: not loaded]", unless a file of kcl/tjob/tests ran
+# (`-t …/kcl/tjob/tests`: those load the copy whole). One line per mutant:
 #
 #   KILLED   NAME  (FILE rc N: first [FAIL] line)
 #   SURVIVED NAME  [no change]
@@ -68,12 +70,14 @@ while IFS=$'\t' read -r name expr files; do
     cp=$SCR/m$n/$NAME
     fmt_mutate "$UNIT" "$expr" "$cp"
     case $? in 0) note='' ;; 3) note=' [no change]' ;; *) echo "ERROR    $name  (sed failed)"; continue ;; esac
+    if [[ -z $note && $NAME == tjob.sh ]] && cmp -s <(grep -vE "$FM_TJOB_HEAD" "$UNIT") <(grep -vE "$FM_TJOB_HEAD" "$cp"); then note=' [head: not loaded]'; fi
     verdict=SURVIVED why=''
     for f in $files; do
         f=$TESTS/$f
         [[ -f $f ]] || f=$HERE/../fileops/tests/${f##*/}
         env -u KK_OUTPUT_COUNTS "$HOOK=$cp" ${TMO[@]+"${TMO[@]}"} bash "$f" > "$SCR/m$n/out" 2>&1 < /dev/null
         rc=$?
+        if [[ $note == *head:* && $(cd "${f%/*}" && pwd) == */tjob/tests ]]; then note=''; fi
         if (( rc )); then
             l=$(grep -a -m1 -F '[FAIL]' "$SCR/m$n/out")
             verdict=KILLED why="  (${f##*/} rc $rc: ${l:0:100})" note=''

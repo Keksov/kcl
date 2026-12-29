@@ -291,7 +291,7 @@ kt_test_section "040: Retry, a cancel, the jail"
 fresh; echo x > "$T/n"; lg "a$LN_90"
 fv.fm.copyItems it "$T" n; em; a=$REPLY; rm -f "$T/n"
 # (as the box' Retry does, while the engine's fd is open)
-tjob.hold "$T"; f=$REPLY
+tjob.hold "$T"; f=$RESULT
 echo x > "$T/n"; fv.fm.copyItems it "$T" n "$__TJ_FDP/$f"; rm -f "$T/n"; fv.fm._eretry; em; a+="|$REPLY"; exec {f}<&-; ls_ "$T"
 yes "Retry after the name in the target has gone: copied" "already exists in the target||n:5" "$a|$REPLY"
 
