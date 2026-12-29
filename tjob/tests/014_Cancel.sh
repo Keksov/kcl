@@ -281,5 +281,41 @@ ok "a cancel closes the live output file of the running batch" '[[ $RC == 1 && -
 t_reap
 tj_end
 
+kt_test_section "014: a cancel by the function of tjob.add -l"
+# (critic of N6b: with a tool that had ended already the job said cancelled and ran the batches after it)
+c_lf() { CN=$(( CN + 1 )); if (( CN == CA )); then tjob.cancel; fi; return "$CR"; }
+# by_lf TITLE ST STAGE CA CR WANT TOOL ARG… - a job of the batch TOOL ARG… (-l c_lf, which cancels at its line CA
+# and returns CR) and two that must not run; ST -s or '', STAGE 1 a staging folder and a live file.
+# WANT the pattern of the batches' statuses (a tool that has just written may be killed or have ended)
+by_lf() {
+    local t=$1 st=$2 sg=$3 want=$6 S=''
+    CA=$4 CR=$5 CN=0
+    shift 6
+    t_clean
+    tj_new $st
+    if (( sg )); then tj_stage "$T"; S=$REPLY; fi
+    tjob.add -l c_lf -- "$@"
+    if (( sg )); then tjob.live 0; fi
+    jb "touch:$R/ran1"
+    jb "touch:$R/ran2"
+    t_go
+    sleep 0.3
+    ok "cancelled by -l's FUNC, $t: rc 1, cancelled, FUNC called no more, no other batch run, none noted as running" \
+        '[[ $RC == 1 && $CN == "$CA" && ! -e $R/ran1 && ! -e $R/ran2 && -z ${__TJ_JOB[pid]}${__TJ_JOB[fd]}${__TJ_JOB[sfd]} && ( -z $S || ! -e $S ) ]] && tjob.isCancelled && [[ "${TJOB_STATUS[*]}" == $want ]]' \
+        "rc $RC calls $CN st ${__TJ_JOB[st]} statuses [${TJOB_STATUS[*]-}] pid [${__TJ_JOB[pid]}] fds [${__TJ_JOB[fd]} ${__TJ_JOB[sfd]}] $(ls "$R")"
+    tj_end
+}
+by_lf "its tool over" '' 0 1 0 '+([0-9])' "${F[@]}" p:'one\ntwo\nthree\n'
+by_lf "the second line" '' 0 2 0 '+([0-9])' "${F[@]}" p:'one\ntwo\nthree\n'
+by_lf "a last line without LF" '' 0 1 0 '+([0-9])' "${F[@]}" p:'one'
+by_lf "a tool that fails, a -s job" -s 0 1 0 '+([0-9])' "${F[@]}" p:'one\ntwo\n' exit:5
+by_lf "its tool at work" '' 0 1 0 '1[0-9][0-9]' "${F[@]}" p:'one\ntwo\n' "sleep:$LONG"
+by_lf "a tool that is not there" '' 0 1 0 127 no-such-tool-here
+by_lf "a live file" '' 1 1 0 '+([0-9])' "${F[@]}" p:'one\ntwo\n'
+by_lf "a live file, a last line without LF" '' 1 1 0 '+([0-9])' "${F[@]}" p:'one'
+by_lf "a live file, its tool at work" '' 1 1 0 '1[0-9][0-9]' "${F[@]}" p:'one\ntwo\n' "sleep:$LONG"
+by_lf "which leaves the line" '' 0 1 1 '+([0-9])' "${F[@]}" p:'one\ntwo\n'
+ok "… that line is a message of its own batch, the ones after it are dropped" '[[ "${TJOB_LINES[*]}" == one && "${TJOB_LINES_BATCH[*]}" == 0 ]]' "[${TJOB_LINES[*]-}] [${TJOB_LINES_BATCH[*]-}]"
+
 tj_nostage
 tj_untouched

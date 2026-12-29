@@ -101,7 +101,7 @@ clean-up may call them at any time.
 |---|---|---|---|
 | `tjob.new [-s] [-m MARK]` | a job; `-s`: a failing tool's batch stops the job; MARK (`kcl`): below | — (`''` when it fails) | 1 one is open; 2 another word, a MARK that cannot be |
 | `tjob.stage T` | the staging folder `T/.MARK-job-PID-K` (plain `mkdir`, on T's file system), the watchdog started; T an absolute path: a relative one would be another folder's after a `cd` | its path | 1, `why`: `busy` (there is one, or no job that could have one), `notdir`, `mkdir`; 2 T is not absolute |
-| `tjob.scan [-d HOW] ITEMS [TOP]` | the pre-scan of the absolute paths in the array ITEMS: batches of `find -P`, run at once like any batch (a cancel works). Per item k: `TJOB_ENTRIES[k]` its entries (itself too; 0 not there), `TJOB_BYTES[k]` the bytes of its files (only where find has `-printf`, else `''`), `TJOB_MOUNTS[k]` 1 a mount point inside (an entry on another device), 2 the item itself on another device than TOP (an absolute folder, the items' own), 0 neither, `''` not known. Devices are read by `find -printf`, else by the `stat` HOW names: 1 GNU's `-c %d`, 2 BSD's `-f %d`, 0 or none: not read. The total: `tjob.get ents` | the first scan batch's status that is not 0, or 0 | 1 cancelled; 2 no such array, a hole in it, a path that is not absolute, another HOW; 3 no open job, or batches waiting |
+| `tjob.scan [-d HOW] ITEMS [TOP]` | the pre-scan of the absolute paths in the array ITEMS: batches of `find -P`, run at once like any batch (a cancel works). Per item k: `TJOB_ENTRIES[k]` its entries (itself too; 0 not there), `TJOB_BYTES[k]` the bytes of its files (only where find has `-printf`, else `''`), `TJOB_MOUNTS[k]` 1 a mount point inside (an entry on another device), 2 the item itself on another device than TOP (an absolute folder, the items' own), 0 neither, `''` not known. Devices are read by `find -printf`, else by the `stat` HOW names: 1 GNU's `-c %d`, 2 BSD's `-f %d`, 0 or none: not read. The total: `tjob.get ents` | the first scan batch's status that is not 0, or 0 | 1 cancelled; 2 no such array, a hole in it, a path that is not absolute, another HOW; 3 no open job, one cancelled before, one that runs, or batches waiting |
 | `tjob.split ITEMS [N [B]]` | `TJOB_SPLIT` = each batch's first index, then the count: at most N items (200) and B bytes (65536, C-locale bytes + 1 each); an item is never split, one over B is a batch alone | how many batches | 2 no such array, an N or B that is no number |
 | `tjob.batches [-s] PRE POST ITEMS` | a batch per split: the words of PRE, the items, the words of POST (arrays by name); weight the item count, `-s` the scan's entries | the first one's number; with no item none is made and it is the next one's | 2, none added |
 | `tjob.add [-w W] [-c DIR FD] [-k] [-o FILE] [-i] [-l FUNC] [-P FUNC] [-p FUNC] [-q FUNC] [--] TOOL ARG…` | one batch, of an open job that does not run or, from the job's own work function (`tjob.work`), of the running one; the options: below | its number | 2, nothing added: a W that is no number, an FD that is not open or not on a folder (where `tjob.heldTells` says no, macOS: any FD that is not `tjob.hold`'s), a FILE that is no absolute path, an option without its word, no function FUNC, `-q` without `-c`, TOOL empty, `-…`, `…=…`; no open job, a cancelled one, one that runs (but for its work function) |
@@ -154,7 +154,7 @@ Held folders (for `add -c`): a folder is opened once, and later asked whether a 
 
 **MARK**: 1 to 32 ASCII letters, digits, `_` and `-`, the first no `-`. It is in the names on the disk —
 `.MARK-job-PID-K`, in it `.MARK-mf-PID-K` for the job's own files — and in the runner's messages about a folder
-(`MARK: …`). A folder is removed only when it is this job's and has its MARK. The entry of the tools' environment by
+(`MARK: …`). A folder is removed only when it has the name this job gave it and stands in T. The entry of the tools' environment by
 which a cancel finds them, `__TJOB=…`, is the same whatever the MARK.
 
 **An array by name**: its name must not begin with `__tj`, `__TJ_`, `TJOB_` or `__kk`, nor be `RESULT`, `REPLY` or
@@ -197,7 +197,7 @@ The options of `tjob.add`, in any order:
 | `-k` | with `-c`: the operands are left as they are, none held or taken out (a copy's) |
 | `-o FILE` | stdout into FILE, a plain file that is there (`tjob.sink` makes one; else the batch is status 126), by its absolute path; stderr still is the job's messages |
 | `-i` | an inner batch, a question of the job's own (a `find`, a `stat`): its status is no failure of the job |
-| `-l FUNC` | `FUNC LINE` gets each of its lines; where it returns 1 the line is kept as a message |
+| `-l FUNC` | `FUNC LINE` gets each of its lines; where it returns 1 the line is kept as a message. It may cancel the job (`tjob.cancel`): it gets no more lines then and no other batch starts; it must not end the job or open another |
 | `-P`, `-p`, `-q FUNC` | FUNC called in the batch's own process, before the tool (below) |
 
 On the Windows runtimes a relative path is resolved through the working folder's path, so there the `./NAME` operands
@@ -221,7 +221,8 @@ of the array with the tool's words (FUNC may take operands out), for `-q` the fd
 
 When a function returns a status that is not 0, leaves no word, or does not return (`exit`, with any status, `set -e`,
 `${x?}`), the tool is not run and the batch's status is 125; what it prints is among the batch's lines. It must set no
-EXIT trap of its own: that one is the runner's.
+EXIT trap of its own (that one is the runner's) and must not `exec` a program: its status would be taken for the
+tool's. (`exec {fd}<FILE` is fine.) No trap of the script's runs in a batch's process.
 
 ## What is written where
 

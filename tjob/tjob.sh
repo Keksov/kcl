@@ -202,6 +202,9 @@ tjob._arr() {
     if [ "${__tj_at%%"$2"*}" != "$__tj_at" ]; then [[ $2 != A || $__tj_at != *r* ]]; return; fi
     if (( BASH_VERSINFO[0] > 5 || BASH_VERSINFO[1] > 1 || ${#__tj_ar[@]} )) || [[ -n $__tj_at ]] || ! declare -p "$1" >/dev/null 2>&1; then return 1; fi
     if [ "$2" = a ]; then return 0; fi
+    # (a readonly one, empty: a write to it would end the caller's function too)
+    __tj_at=$(declare -p "$1") __tj_at=${__tj_at#declare -}
+    if [[ ${__tj_at%% *} == *r* ]]; then return 1; fi
     __tj_ar[__tj_ax]=1
     __tj_at=${!__tj_ar[*]}
     unset '__tj_ar[__tj_ax]'
@@ -348,7 +351,8 @@ tjob._open() { [[ ${__TJ_JOB[st]:-idle} == new || ${__TJ_JOB[st]} == done || ${_
 #              its operands held; -q (with -c only); -o's file opened; the tool.
 #              A status that is not 0, no word left, or a FUNC that does not return (`exit`,
 #              whatever its status, `set -e`, `${x?}`): the tool is not run, status
-#              125 (tjob._hook). What FUNC prints is among the batch's lines
+#              125 (tjob._hook). What FUNC prints is among the batch's lines. It must not
+#              `exec` a program nor set an EXIT trap: its status would pass for the tool's
 # rc 2, nothing added: a W that is no number, no DIR,
 # FD or FILE, an FD that is no number, not open or not on a folder (where that can be told), a FILE that is no
 # absolute path (the tool may run in another folder), no function FUNC, -q without -c, no TOOL, a TOOL with `=` or
@@ -774,7 +778,7 @@ tjob._rm() {
 # (bash has reaped a child that ended: no trap handler calls this): a
 # /proc/PID/stat read there takes 20 ms, and a batch has three messages
 tjob._wd() {
-    local __tj_f=${__TJ_JOB[wfd]}
+    local __tj_f=${__TJ_JOB[wfd]} IFS=' '
     if [[ -z $__tj_f || $__tj_f == *[!0123456789]* ]]; then return 0; fi
     if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then kill -0 "${__TJ_JOB[wpid]}" 2>/dev/null || return 0
     else kproc.alive "${__TJ_JOB[wpid]}" || return 0; fi
@@ -789,7 +793,7 @@ tjob._wd() {
 # watchdog cannot see kfm's end before it. A watchdog gone: SIGPIPE ignored
 # for this write only (the tool must not start with it ignored)
 tjob._tell() {
-    local __tj_f=${__TJ_JOB[wfd]}
+    local __tj_f=${__TJ_JOB[wfd]} IFS=' '
     if [[ -z $__tj_f || $__tj_f == *[!0123456789]* ]]; then return 0; fi
     trap '' PIPE
     printf 'p %s\0' "$BASHPID" >&$__tj_f 2>/dev/null || :
@@ -1154,7 +1158,7 @@ tjob._start() {
         else __tj_x='' __tj_t=''; fi
     fi
     if [[ -n $__tj_x ]] && { [[ -L $__tj_x ]] || ! [[ -f $__tj_x ]]; }; then tjob._line "${__TJ_JOB[tool]}: no output file"; tjob._tend; return 126; fi
-    { exec {__tj_f}< <(tjob._tell; if [[ -n $__tj_ho ]]; then tjob._hook "$__tj_ho" "$__tj_b" __tj_a </dev/null 2>&1; fi; kproc.closeFds "$__tj_ch"; exec 2>&1 </dev/null; if [[ -n $__tj_hc ]]; then tjob._hook "$__tj_hc" "$__tj_b" __tj_a; fi; if [[ -n $__tj_cd ]]; then tjob._cd "$__tj_cd" "$__tj_ch" __tj_a || exit 125; fi; if [[ -n $__tj_hf ]]; then tjob._hook "$__tj_hf" "$__tj_b" __tj_a "$__tj_ch"; fi; if [[ -n $__tj_x ]]; then exec >|"$__tj_x" || [[ -n $__tj_t ]] || exit 126; fi; exec env "__TJOB=${__TJ_JOB[mark]}" LC_ALL=C MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict ${__tj_s[@]+"${__tj_s[@]}"} "${__tj_a[@]}"); } 2>/dev/null || __tj_f=''
+    { exec {__tj_f}< <(trap - ERR DEBUG RETURN; tjob._tell; if [[ -n $__tj_ho ]]; then tjob._hook "$__tj_ho" "$__tj_b" __tj_a </dev/null 2>&1; fi; kproc.closeFds "$__tj_ch"; exec 2>&1 </dev/null; if [[ -n $__tj_hc ]]; then tjob._hook "$__tj_hc" "$__tj_b" __tj_a; fi; if [[ -n $__tj_cd ]]; then tjob._cd "$__tj_cd" "$__tj_ch" __tj_a || exit 125; fi; if [[ -n $__tj_hf ]]; then tjob._hook "$__tj_hf" "$__tj_b" __tj_a "$__tj_ch"; fi; if [[ -n $__tj_x ]]; then exec >|"$__tj_x" || [[ -n $__tj_t ]] || exit 126; fi; exec env "__TJOB=${__TJ_JOB[mark]}" LC_ALL=C MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict ${__tj_s[@]+"${__tj_s[@]}"} "${__tj_a[@]}"); } 2>/dev/null || __tj_f=''
     if [[ -z $__tj_f ]]; then tjob._tend; return 126; fi
     __TJ_JOB[fd]=$__tj_f __TJ_JOB[pid]=$! __TJ_JOB[rp]='' __TJ_JOB[act]=${EPOCHREALTIME//[!0123456789]/}
     tjob._wd "p $!"
@@ -1164,8 +1168,9 @@ tjob._start() {
 # tjob.add's -P, -p or -q called. It goes on only when FUNC has returned 0 and left a word in the
 # tool's argv (__tj_a: dynamic scope); else the process ends with 125 — also when it is FUNC that ends it, by
 # `exit 0`, `set -e` or `${x?}`: the EXIT trap has the last say, and is taken off before anything else
-# runs. The process is a subshell: no trap of the caller's is in force in it, and none
-# comes back when this one goes. FUNC is called in no `||` or `if`, so that a `set -e` counts in it
+# runs. The process is a subshell: the caller's EXIT trap is not in force in it, nor comes back when
+# this one goes; its ERR, DEBUG and RETURN traps would be under `set -E` / `set -T`, so
+# tjob._start takes them off (a clean-up in an ERR trap must not run here, in the middle of the job). FUNC is called in no `||` or `if`, so that a `set -e` counts in it
 tjob._hook() {
     trap 'exit 125' EXIT
     "$@"
@@ -1247,12 +1252,20 @@ tjob._cdgap() { :; }
 # tjob._go — the next batch (JOB[b]) started; none left: st done. One that
 # cannot start: its status (tjob._start's 126 / 127, tjob._done), the next
 tjob._go() {
+    local __tj_r
     while (( __TJ_JOB[b] < ${#__TJ_O[@]} )); do
-        tjob._start && return 0
-        tjob._done "$?" || return 0
+        __tj_r=0
+        tjob._start || __tj_r=$?
+        if (( ! __tj_r )); then return 0; fi
+        if ! tjob.isRunning; then tjob._cutAt "$__tj_r"; return 0; fi
+        tjob._done "$__tj_r" || return 0
     done
     __TJ_JOB[st]=done
 }
+
+# tjob._cutAt R — a function of tjob.add -l has cancelled the job (or ended it) as it got a line of a batch
+# whose tool had ended, with status R, or could not start: R is noted, nothing else is done
+tjob._cutAt() { if tjob.isCancelled; then TJOB_STATUS[__TJ_JOB[b]]=$1 __TJ_JOB[b]=$(( __TJ_JOB[b] + 1 )); fi; }
 
 # tjob._done R — batch JOB[b] ended with status R: TJOB_STATUS, __TJ_EN = this poll,
 # its weight done, b the next; a tool's batch with a status other than 0
@@ -1276,6 +1289,7 @@ tjob._next() {
     tjob._wd 'p 0'
     __TJ_JOB[pid]=''
     if [[ -n ${__TJ_JOB[sfd]} ]]; then tjob._tail 1 0; tjob._tend; fi
+    if ! tjob.isRunning; then tjob._cutAt "$__tj_r"; return 0; fi
     tjob._done "$__tj_r" || return 0
     tjob._go
 }
@@ -1300,20 +1314,22 @@ tjob._reap() {
 # tool's progress line — ` -> ` in it and not `TOOL: ` first (GNU `'SRC' ->
 # 'DST'`, BSD `SRC -> DST`, mv's `renamed …`) — counts (JOB[n]) and is the
 # current one (JOB[cur]); a batch's with a function for them (JOB[lf]: tjob.add -l) goes
-# to it, and is done when that says 0; any other (a message; every line of an
+# to it, and is done when that says 0 (once it has cancelled the job it gets no more, the rest is dropped); any other (a message; every line of an
 # inner batch, q 2) is kept in TJOB_LINES, control
 # characters `?`, its batch in TJOB_LINES_BATCH (at most __TJ_LMAX; JOB[lost] counts the rest)
 tjob._line() {
-    local __tj_l=${1%$'\r'}
+    local __tj_l=${1%$'\r'} __tj_b=${__TJ_JOB[b]}
     if [[ -z $__tj_l ]]; then return 0; fi
     if [ "${__TJ_JOB[q]}" = 1 ]; then tjob._rec "$__tj_l" && return 0
-    elif [[ -n ${__TJ_JOB[lf]-} ]]; then "${__TJ_JOB[lf]}" "$__tj_l" && return 0
+    elif [[ -n ${__TJ_JOB[lf]-} ]]; then
+        tjob.isRunning || return 0
+        "${__TJ_JOB[lf]}" "$__tj_l" && return 0
     elif [ "${__TJ_JOB[q]}" = 0 ] && [[ $__tj_l == *' -> '* && $__tj_l != "${__TJ_JOB[tool]}: "* ]]; then
         __TJ_JOB[n]=$(( __TJ_JOB[n] + 1 )) __TJ_JOB[cur]=$__tj_l
         return 0
     fi
     if (( ${#TJOB_LINES[@]} < __TJ_LMAX )); then
-        TJOB_LINES+=("${__tj_l//[[:cntrl:]]/?}") TJOB_LINES_BATCH+=("${__TJ_JOB[b]}")
+        TJOB_LINES+=("${__tj_l//[[:cntrl:]]/?}") TJOB_LINES_BATCH+=("$__tj_b")
     else __TJ_JOB[lost]=$(( __TJ_JOB[lost] + 1 )); fi
 }
 
@@ -1407,7 +1423,7 @@ tjob._tail() {
             if (( ${#__TJ_JOB[sbuf]} > 16384 )); then __TJ_JOB[sbuf]=''; else __tj_t=$__tj_l; fi
         fi
         if [[ -n $__tj_t ]]; then tjob._lines "$__tj_t"; fi
-        if (( __tj_n < 256 )); then return 0; fi
+        if (( __tj_n < 256 )) || ! tjob.isRunning; then return 0; fi
         if (( ! $1 )) && tjob._late "$2" 30000; then __TJ_JOB[more]=1; return 1; fi
     done
 }
@@ -1481,14 +1497,16 @@ tjob.poll() {
             tjob._go
             continue
         fi
-        if [[ -n ${__TJ_JOB[sfd]} ]]; then tjob._tail "$1" "$__tj_0" || return 0; fi
+        # (after each line run: a function of tjob.add -l may have cancelled the job, or ended it)
+        if [[ -n ${__TJ_JOB[sfd]} ]]; then tjob._tail "$1" "$__tj_0" || return 0; tjob.isRunning || return 0; fi
         if [[ ${__TJ_JOB[buf]} == *$'\n'* ]]; then
             __tj_l=${__TJ_JOB[buf]%$'\n'*}
             __TJ_JOB[buf]=${__TJ_JOB[buf]:${#__tj_l}+1}
             tjob._lines "$__tj_l"
+            tjob.isRunning || return 0
         fi
         if (( __tj_e == 2 )); then return 0; fi
-        if (( __tj_e == 1 || ${#__TJ_JOB[buf]} > 16384 )); then tjob._line "${__TJ_JOB[buf]}"; __TJ_JOB[buf]=''; fi
+        if (( __tj_e == 1 || ${#__TJ_JOB[buf]} > 16384 )); then tjob._line "${__TJ_JOB[buf]}"; tjob.isRunning || return 0; __TJ_JOB[buf]=''; fi
         if (( __tj_e == 1 )); then
             __tj_e=0 __tj_l=${__TJ_JOB[fd]} __TJ_JOB[fd]=''
             exec {__tj_l}<&-
@@ -1498,7 +1516,7 @@ tjob.poll() {
                 tjob._reap
                 if kproc.alive "${__TJ_JOB[pid]}"; then return 0; fi
             fi
-            if (( ! $1 )) && [[ -n ${__TJ_JOB[sfd]} ]]; then tjob._tail 0 "$__tj_0" || return 0; fi
+            if (( ! $1 )) && [[ -n ${__TJ_JOB[sfd]} ]]; then tjob._tail 0 "$__tj_0" || return 0; tjob.isRunning || return 0; fi
             tjob._next
             continue
         fi

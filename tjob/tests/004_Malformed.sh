@@ -51,8 +51,8 @@ tjob.findPrints || :
 
 # ---- arrays by name -------------------------------------------------------------------
 declare -a E=() L=(echo /x) HOLE=([0]=/a [2]=/b) TAIL=([1]=/a)
-declare -A AA=() AK=([k]=v) RO=([k]=v)
-declare -r RO
+declare -A AA=() AK=([k]=v) RO=([k]=v) ROE=()
+declare -r RO ROE
 declare -i num=0
 str=text empty=''
 unset nothere
@@ -86,7 +86,7 @@ no 2 0 tjob.scan -d 3 E
 no 2 0 tjob.scan -d
 no 2 0 tjob.scan -d 1
 done_ "tjob.scan: the same, a path that is not absolute, another HOW"
-for a in '' nothere str empty num E L 1x 'a b' 'AK[k]' __tjassoc __tj_js __TJ_JOB __TJ_HP RESULT REPLY RO; do no 2 1 tjob.state "$a"; done
+for a in '' nothere str empty num E L 1x 'a b' 'AK[k]' __tjassoc __tj_js __TJ_JOB __TJ_HP RESULT REPLY RO ROE; do no 2 1 tjob.state "$a"; done
 no 2 1 tjob.state
 done_ "tjob.state: no associative array that can be written, or one of the unit's names"
 kt_test_start "… RESULT and REPLY neither, when they are arrays"

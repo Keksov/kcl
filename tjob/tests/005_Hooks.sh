@@ -2,7 +2,7 @@
 # Hooks - the functions of a batch (tjob.add -P, -p, -q; README.md): called in the batch's
 # process in their order; the tool runs only when each has returned 0 and left it a word.
 # One that does not return — `exit`, whatever its status, `set -e`, `${x?}` — is the
-# batch's status 125 too, never the tool's 0. No trap of the caller's comes in. FM_TJOB_FILE=FILE:
+# batch's status 125 too, never the tool's 0. No trap of the caller's runs in it. FM_TJOB_FILE=FILE:
 # that copy of the unit.
 
 KTESTS_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../ktests" && pwd)"
@@ -101,6 +101,22 @@ printf '%s\n' \"\$BASHPID\" > '$TMP/pid'
 tjob.new; tjob.add -P h -p h -- true; tjob.add -P x -- true; tjob.add -- true; tjob.run
 echo \"\${TJOB_STATUS[*]}\"; tjob.end" 2>&1 </dev/null)
 if [[ $out == '0 125 0' && $(<"$TMP/traps") == "exit $(<"$TMP/pid")" ]]; then kt_test_pass ok; else kt_test_fail "[$out] [$(<"$TMP/traps")] pid $(<"$TMP/pid")"; fi
+
+kt_test_start "the caller's ERR, DEBUG and RETURN traps do not run for what a function does (set -E, set -T)"
+out=$(bash -c "
+source '$KBOOL'
+source '$UNIT'
+h() { false; ( exit 3 ); return 0; }
+mine() { if [[ \$BASHPID != \$ME && \${FUNCNAME[*]} == *' h '* ]]; then echo \"\$1\" >> '$TMP/traps2'; fi; }
+ME=\$BASHPID
+: > '$TMP/traps2'
+tjob.hold '$TMP/d'; D=\$RESULT
+set -ET
+trap 'mine E' ERR; trap 'mine D' DEBUG; trap 'mine R' RETURN
+tjob.new; tjob.add -P h -p h -q h -c '$TMP/d' \"\$D\" -- true; tjob.run
+trap - ERR DEBUG RETURN
+echo \"\${TJOB_STATUS[*]}\"; tjob.end" 2>&1 </dev/null)
+if [[ $out == 0 && ! -s $TMP/traps2 ]]; then kt_test_pass ok; else kt_test_fail "[$out] [$(sort "$TMP/traps2" | uniq -c)]"; fi
 
 kt_test_start "under the caller's set -eu a function that returns 0 is one, one with a failing command in it is not"
 out=$(bash -c "
