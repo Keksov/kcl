@@ -17,7 +17,7 @@
 #   * the pre-scan (scan batches of find): counts with a space, a leading
 #     `-`, a newline in names, an item not there, bytes and the device mark
 #     where -printf works, '' without it (both paths forced); split over
-#     several finds; another device (JX 1) and find's status through a fake
+#     several finds; another device (TJOB_MOUNTS 1) and find's status through a fake
 #     find; a message of find's (-print); cancel in the middle; a relative item;
 #   * the splitter: the count and the byte limits (C-locale bytes), an item
 #     over the limit alone, names never split (a real run of 450 argv items);
@@ -28,7 +28,7 @@
 #   * wait by pid: a trapped signal in the middle of the wait (the retry);
 #   * a failing batch: recorded and the job goes on; -s stops it (and jobRun
 #     goes on from there); a tool not found (127); the messages kept,
-#     sanitized, at most JLMAX;
+#     sanitized, at most __TJ_LMAX;
 #   * the `-v` lines' item (crude, the last 256 bytes); a line split across
 #     two reads, a lone UTF-8 lead byte at a read's end, a 4096-byte slice
 #     ending inside a character, CRLF, the last line without LF, the 16 KiB
@@ -52,10 +52,10 @@
 #     `n of N`, the bar, `…`; a scan's `Scanning…` and its count); one dialog
 #     a job, the count of a long scan moving in it, Esc in its second run (a
 #     scan, a tool, a work batch), deleted before a question;
-#   * the calls of who runs a job: each option of jobAdd by itself, all of
+#   * the calls of who runs a job: each option of tjob.add by itself, all of
 #     them from a work function, refused from outside while the job runs and
-#     when malformed (nothing added); jobScan -d; _jget of every key and of
-#     others; _jkeep with a cancel; _jmoved (the same folder, one renamed, one
+#     when malformed (nothing added); tjob.scan -d; tjob.get of every key and of
+#     others; tjob.keep with a cancel; tjob.moved (the same folder, one renamed, one
 #     without the staging folder, with another one, with a link: nothing
 #     removed); the caller's own trap for USR1 set again;
 #   * kfm leaving mid-job — exit, SIGTERM, SIGKILL, with a staging folder
@@ -110,7 +110,7 @@ orf() { ( "$FT" "$1" "termlog:$2.term" sleep:60 >/dev/null 2>&1 & printf '%s' "$
 # dff FILE: a child deaf to every signal, its pid in FILE (FILE.none: none in
 # 40 tries); the Windows runtimes only. A bash that writes its pid and execs
 # sleep gets SIGSTOP 0-3 ms after the write (its exec under way), then
-# fv.fm._jkill's order: 30 ms, TERM + CONT, STOP + KILL rounds. One still
+# tjob._kill's order: 30 ms, TERM + CONT, STOP + KILL rounds. One still
 # alive after them is stopped for good: only kill -f (TerminateProcess) ends it
 dff() {
     local j n p e
@@ -208,7 +208,7 @@ t_alive() { kproc.alive "$1"; }
 # t_pid FILE — REPLY = the pid in FILE ('' none)
 t_pid() { REPLY=''; if [[ -s $1 ]]; then { IFS= read -r -d '' REPLY || :; } < "$1"; fi; }
 # t_gone FILE... — wait up to 15 s (wall clock: the forks of a slow runner do
-# not stretch it toward LONG; a kill alone may take fv.fm._jkill 5 s) for the
+# not stretch it toward LONG; a kill alone may take tjob._kill 5 s) for the
 # pids in the FILEs to end; rc 0 all gone, else 1 and GONE names those left
 GONE=''
 t_gone() {
@@ -286,7 +286,7 @@ t=$(trap -p EXIT)
 eval "set -- $t"
 trap "t_reap; ${3-}" EXIT
 set --
-# t_clean — the pid files gone, the job closed (jobEnd), JR as new
+# t_clean — the pid files gone, the job closed (jobEnd), JOB as new
 t_clean() { rm -f -- "$R"/*; fv.fm.jobEnd >/dev/null 2>&1 || :; }
 # t_tick — JTICK: TICK eval'd after each headless poll
 TICK=''
@@ -307,9 +307,9 @@ for l in C.UTF-8 en_US.UTF-8 C.utf8 en_US.utf8; do if t_u8 "$l"; then U8=$l; bre
 # t_env FILE — E = the record ft env:FILE wrote
 t_env() { E=(); mapfile -d '' -t E 2>/dev/null < "$1" || :; }
 # jb OP... — a batch of ft (this file's nonce first); t_go — jobRun: RC, REPLY
-# (JFG: the fake finds below know no --version; its own test empties it)
-__FV_FM_JFG=1
-jb() { fv.fm.jobAdd -- "${F[@]}" "$@"; }
+# (__TJ_FG: the fake finds below know no --version; its own test empties it)
+__TJ_FG=1
+jb() { tjob.add -- "${F[@]}" "$@"; }
 t_go() { RC=0; fv.fm.jobRun || RC=$?; }
 q=\'
 declare -A LK=()
@@ -339,17 +339,17 @@ kt_test_section "021: the staging folder (S4, S5)"
 t_clean
 # this job's watchdog lingers 0.5 s after its work at EOF (a slow runner's;
 # its exit shadowed in the watchdog's process only): jobEnd's spin waits it out
-JD0=$(declare -f fv.fm._jdog)
-eval "t_jdog0${JD0#fv.fm._jdog}"
-fv.fm._jdog() { exit() { sleep 0.5; builtin exit "$@"; }; t_jdog0; }
+JD0=$(declare -f tjob._dog)
+eval "t_jdog0${JD0#tjob._dog}"
+tjob._dog() { exit() { sleep 0.5; builtin exit "$@"; }; t_jdog0; }
 fv.fm.jobNew Copy
 fv.fm.jobStage "$T"; rc=$?; S=$REPLY
 eval "$JD0"
-kt_test_start "jobStage T: made in T by this job (.kfm-job-PID-K, a folder, JR[stage]), the watchdog started"
-if [[ $rc == 0 && $S == "$T/.kfm-job-$BASHPID-"* && -d $S && ! -L $S && ${__FV_FM_JR[stage]} == "$S" && ${__FV_FM_JR[T]} == "$T" ]] \
-    && t_alive "${__FV_FM_JR[wpid]}"; then kt_test_pass "${S##*/}"
-else kt_test_fail "rc $rc [$S] stage [${__FV_FM_JR[stage]}] wpid [${__FV_FM_JR[wpid]}]"; fi
-WP=${__FV_FM_JR[wpid]}
+kt_test_start "jobStage T: made in T by this job (.kfm-job-PID-K, a folder, JOB[stage]), the watchdog started"
+if [[ $rc == 0 && $S == "$T/.kfm-job-$BASHPID-"* && -d $S && ! -L $S && ${__TJ_JOB[stage]} == "$S" && ${__TJ_JOB[T]} == "$T" ]] \
+    && t_alive "${__TJ_JOB[wpid]}"; then kt_test_pass "${S##*/}"
+else kt_test_fail "rc $rc [$S] stage [${__TJ_JOB[stage]}] wpid [${__TJ_JOB[wpid]}]"; fi
+WP=${__TJ_JOB[wpid]}
 # the signals sent once the watchdog ran its trap line (SigIgn in its
 # /proc/PID/status: HUP INT PIPE TERM, 0x5003 everywhere; without one, 0.3 s):
 # before it, they end it (README: a known limit)
@@ -373,8 +373,8 @@ ok "a second jobStage in the same job: rc 1, busy, nothing made" '[[ $rc == 1 &&
 : > "$S/f"
 fv.fm.jobEnd; rc=$?
 kt_test_start "jobEnd: the staging folder removed, the watchdog (one 0.5 s slow to end) ended by the time it returns (no wait for it after), the job idle"
-if [[ $rc == 0 && ! -e $S && -z ${__FV_FM_JR[stage]} && ${__FV_FM_JR[st]} == idle ]] && ! t_alive "$WP"; then kt_test_pass ok
-else kt_test_fail "rc $rc exists $([[ -e $S ]] && echo yes) st ${__FV_FM_JR[st]} wd alive $(t_alive "$WP" && echo yes)"; rm -rf -- "$S"; fi
+if [[ $rc == 0 && ! -e $S && -z ${__TJ_JOB[stage]} && ${__TJ_JOB[st]} == idle ]] && ! t_alive "$WP"; then kt_test_pass ok
+else kt_test_fail "rc $rc exists $([[ -e $S ]] && echo yes) st ${__TJ_JOB[st]} wd alive $(t_alive "$WP" && echo yes)"; rm -rf -- "$S"; fi
 # a read-only folder inside (only where chmod a-w takes: NTFS ignores it on folders, root writes anyway)
 fv.fm.jobNew Copy
 fv.fm.jobStage "$T"; S=$REPLY
@@ -414,19 +414,19 @@ fi
 fv.fm.jobNew Copy
 fv.fm.jobStage "$T"; S=$REPLY
 mkdir -p -- "$O/.kfm-job-x" && : > "$O/.kfm-job-x/keep"
-__FV_FM_JR[stage]=$O/.kfm-job-x
+__TJ_JOB[stage]=$O/.kfm-job-x
 fv.fm.jobEnd; rc=$?; y=$REPLY
-ok "JR[stage] a .kfm-job-* folder outside T: refused, kept" '[[ $rc == 1 && $y == refused && -e $O/.kfm-job-x/keep ]]' "$rc $y"
+ok "JOB[stage] a .kfm-job-* folder outside T: refused, kept" '[[ $rc == 1 && $y == refused && -e $O/.kfm-job-x/keep ]]' "$rc $y"
 mkdir -p -- "$T/notjob" && : > "$T/notjob/keep"
 fv.fm.jobNew Copy
-__FV_FM_JR[stage]=$T/notjob __FV_FM_JR[T]=$T
+__TJ_JOB[stage]=$T/notjob __TJ_JOB[T]=$T
 fv.fm.jobEnd; rc=$?; y=$REPLY
-ok "JR[stage] a folder in T not named .kfm-job-*: refused, kept" '[[ $rc == 1 && $y == refused && -e $T/notjob/keep ]]' "$rc $y"
-__FV_FM_JR[stage]=$T/notjob __FV_FM_JR[T]=$T
-fv.fm._jsafe "$S"; rc=$?
-ok "fv.fm._jsafe of a .kfm-job-* folder in T that is not JR[stage] (another job's): no" '[[ $rc == 1 && -d $S ]]' "$rc"
+ok "JOB[stage] a folder in T not named .kfm-job-*: refused, kept" '[[ $rc == 1 && $y == refused && -e $T/notjob/keep ]]' "$rc $y"
+__TJ_JOB[stage]=$T/notjob __TJ_JOB[T]=$T
+tjob.isStage "$S"; rc=$?
+ok "tjob.isStage of a .kfm-job-* folder in T that is not JOB[stage] (another job's): no" '[[ $rc == 1 && -d $S ]]' "$rc"
 rm -rf -- "$S" "$T/notjob" "$O/.kfm-job-x"
-__FV_FM_JR[stage]=''
+__TJ_JOB[stage]=''
 
 kt_test_section "021: the pre-scan (scan batches of find)"
 SC=$T/scan
@@ -443,96 +443,96 @@ if ! find / -maxdepth 0 -printf '' </dev/null >/dev/null 2>&1; then JPF0=0; fi
 t_clean
 fv.fm.jobNew Scan
 if (( JPF0 )); then
-    __FV_FM_JPF=1
-    fv.fm.jobScan IT; rc=$?; y=$REPLY
-    ok "with -printf: one scan batch, JE 4 1 0 2, JZ 30 3 0 7, JX 0, 7 entries, REPLY 0 (the item not there is not given to find), no message, the job done$( (( NLOK )) || echo ' (no newline names here)')" \
-        '[[ $rc == 0 && $y == 0 && "${__FV_FM_JQ[*]}" == 1 && "${__FV_FM_JRC[*]}" == 0 && "${__FV_FM_JE[*]}" == "4 1 0 2" && "${__FV_FM_JZ[*]}" == "30 3 0 7" && "${__FV_FM_JX[*]}" == "0 0 0 0" && ${__FV_FM_JR[ents]} == 7 && ${#__FV_FM_JL[@]} == 0 && ${__FV_FM_JR[st]} == done ]]' \
-        "rc $rc $y JQ ${__FV_FM_JQ[*]} JRC ${__FV_FM_JRC[*]} JE ${__FV_FM_JE[*]} JZ ${__FV_FM_JZ[*]} JX ${__FV_FM_JX[*]} ents ${__FV_FM_JR[ents]} JL [${__FV_FM_JL[*]-}]"
+    __TJ_PF=1
+    tjob.scan IT; rc=$?; y=$REPLY
+    ok "with -printf: one scan batch, TJOB_ENTRIES 4 1 0 2, TJOB_BYTES 30 3 0 7, TJOB_MOUNTS 0, 7 entries, REPLY 0 (the item not there is not given to find), no message, the job done$( (( NLOK )) || echo ' (no newline names here)')" \
+        '[[ $rc == 0 && $y == 0 && "${__TJ_Q[*]}" == 1 && "${TJOB_STATUS[*]}" == 0 && "${TJOB_ENTRIES[*]}" == "4 1 0 2" && "${TJOB_BYTES[*]}" == "30 3 0 7" && "${TJOB_MOUNTS[*]}" == "0 0 0 0" && ${__TJ_JOB[ents]} == 7 && ${#TJOB_LINES[@]} == 0 && ${__TJ_JOB[st]} == done ]]' \
+        "rc $rc $y __TJ_Q ${__TJ_Q[*]} TJOB_STATUS ${TJOB_STATUS[*]} TJOB_ENTRIES ${TJOB_ENTRIES[*]} TJOB_BYTES ${TJOB_BYTES[*]} TJOB_MOUNTS ${TJOB_MOUNTS[*]} ents ${__TJ_JOB[ents]} TJOB_LINES [${TJOB_LINES[*]-}]"
 else
     kt_test_start "with -printf"; kt_test_pass "SKIP: ENV this find has no -printf"
 fi
 fv.fm.jobEnd
 fv.fm.jobNew Scan
-__FV_FM_JPF=0
-fv.fm.jobScan IP; rc=$?; y=$REPLY
-ok "without -printf (-print): JE 4 1 0, 5 entries, bytes and devices unknown (JZ, JX '')" \
-    '[[ $rc == 0 && $y == 0 && "${__FV_FM_JE[*]}" == "4 1 0" && -z ${__FV_FM_JZ[0]}${__FV_FM_JZ[1]}${__FV_FM_JX[0]} && ${#__FV_FM_JZ[@]} == 3 && ${__FV_FM_JR[ents]} == 5 && ${#__FV_FM_JL[@]} == 0 ]]' \
-    "rc $rc $y JE ${__FV_FM_JE[*]} JZ [${__FV_FM_JZ[*]}] ents ${__FV_FM_JR[ents]} JL [${__FV_FM_JL[*]-}]"
+__TJ_PF=0
+tjob.scan IP; rc=$?; y=$REPLY
+ok "without -printf (-print): TJOB_ENTRIES 4 1 0, 5 entries, bytes and devices unknown (TJOB_BYTES, TJOB_MOUNTS '')" \
+    '[[ $rc == 0 && $y == 0 && "${TJOB_ENTRIES[*]}" == "4 1 0" && -z ${TJOB_BYTES[0]}${TJOB_BYTES[1]}${TJOB_MOUNTS[0]} && ${#TJOB_BYTES[@]} == 3 && ${__TJ_JOB[ents]} == 5 && ${#TJOB_LINES[@]} == 0 ]]' \
+    "rc $rc $y TJOB_ENTRIES ${TJOB_ENTRIES[*]} TJOB_BYTES [${TJOB_BYTES[*]}] ents ${__TJ_JOB[ents]} TJOB_LINES [${TJOB_LINES[*]-}]"
 fv.fm.jobEnd
-__FV_FM_JPF=''
+__TJ_PF=''
 fv.fm.jobNew Scan
-__FV_FM_JMB=40
-fv.fm.jobScan IP; rc=$?
-__FV_FM_JMB=65536
-ok "items over B (40 bytes) each: a find per item, the counts as one find's (JE 4 1 0)" \
-    '[[ $rc == 0 && ${#__FV_FM_JO[@]} == 2 && "${__FV_FM_JQ[*]}" == "1 1" && "${__FV_FM_JRC[*]}" == "0 0" && "${__FV_FM_JE[*]}" == "4 1 0" && ${__FV_FM_JR[ents]} == 5 ]]' \
-    "rc $rc batches ${#__FV_FM_JO[@]} JRC ${__FV_FM_JRC[*]} JE ${__FV_FM_JE[*]} ents ${__FV_FM_JR[ents]}"
-fv.fm.jobEnd
-t_clean
-fv.fm.jobNew Scan
-__FV_FM_JPF=1
-FEXIT=1 PATH="$FB:$PATH" fv.fm.jobScan IP; rc=$?; y=$REPLY
-ok "an entry on another device under each item (a fake find's records): JX 1 1 0, JZ 4 4 0, JE 2 2 0; find's status 1 in REPLY, rc 0, not a failed batch" \
-    '[[ $rc == 0 && $y == 1 && "${__FV_FM_JX[*]}" == "1 1 0" && "${__FV_FM_JZ[*]}" == "4 4 0" && "${__FV_FM_JE[*]}" == "2 2 0" && ${__FV_FM_JR[fail]} == 0 ]]' \
-    "rc $rc $y JX ${__FV_FM_JX[*]} JZ ${__FV_FM_JZ[*]} JE ${__FV_FM_JE[*]} fail ${__FV_FM_JR[fail]}"
+__TJ_MB=40
+tjob.scan IP; rc=$?
+__TJ_MB=65536
+ok "items over B (40 bytes) each: a find per item, the counts as one find's (TJOB_ENTRIES 4 1 0)" \
+    '[[ $rc == 0 && ${#__TJ_O[@]} == 2 && "${__TJ_Q[*]}" == "1 1" && "${TJOB_STATUS[*]}" == "0 0" && "${TJOB_ENTRIES[*]}" == "4 1 0" && ${__TJ_JOB[ents]} == 5 ]]' \
+    "rc $rc batches ${#__TJ_O[@]} TJOB_STATUS ${TJOB_STATUS[*]} TJOB_ENTRIES ${TJOB_ENTRIES[*]} ents ${__TJ_JOB[ents]}"
 fv.fm.jobEnd
 t_clean
 fv.fm.jobNew Scan
-__FV_FM_JPF=0
-FMSG=1 PATH="$FB:$PATH" fv.fm.jobScan IP; rc=$?
-__FV_FM_JPF=1
-ok "-print, a message of find's after the records (find: …): not an entry, the job's message (JE 2 2 0, JL 1)" \
-    '[[ $rc == 0 && "${__FV_FM_JE[*]}" == "2 2 0" && ${#__FV_FM_JL[@]} == 1 && ${__FV_FM_JL[0]} == "find: "* ]]' \
-    "rc $rc JE ${__FV_FM_JE[*]} JL [${__FV_FM_JL[*]-}]"
+__TJ_PF=1
+FEXIT=1 PATH="$FB:$PATH" tjob.scan IP; rc=$?; y=$REPLY
+ok "an entry on another device under each item (a fake find's records): TJOB_MOUNTS 1 1 0, TJOB_BYTES 4 4 0, TJOB_ENTRIES 2 2 0; find's status 1 in REPLY, rc 0, not a failed batch" \
+    '[[ $rc == 0 && $y == 1 && "${TJOB_MOUNTS[*]}" == "1 1 0" && "${TJOB_BYTES[*]}" == "4 4 0" && "${TJOB_ENTRIES[*]}" == "2 2 0" && ${__TJ_JOB[fail]} == 0 ]]' \
+    "rc $rc $y TJOB_MOUNTS ${TJOB_MOUNTS[*]} TJOB_BYTES ${TJOB_BYTES[*]} TJOB_ENTRIES ${TJOB_ENTRIES[*]} fail ${__TJ_JOB[fail]}"
+fv.fm.jobEnd
+t_clean
+fv.fm.jobNew Scan
+__TJ_PF=0
+FMSG=1 PATH="$FB:$PATH" tjob.scan IP; rc=$?
+__TJ_PF=1
+ok "-print, a message of find's after the records (find: …): not an entry, the job's message (TJOB_ENTRIES 2 2 0, TJOB_LINES 1)" \
+    '[[ $rc == 0 && "${TJOB_ENTRIES[*]}" == "2 2 0" && ${#TJOB_LINES[@]} == 1 && ${TJOB_LINES[0]} == "find: "* ]]' \
+    "rc $rc TJOB_ENTRIES ${TJOB_ENTRIES[*]} TJOB_LINES [${TJOB_LINES[*]-}]"
 fv.fm.jobEnd
 t_clean
 fv.fm.jobNew Scan
 # (cancelled once find's pid is written and its records were read: they
 # come before it, and a poll may run the hook before it reads them)
-TICK='if [[ -s $R/f.pid && ${__FV_FM_JE[1]-} == 2 ]]; then fv.fm._jcancel; fi'
-FSLEEP=$R/f.pid PATH="$FB:$PATH" fv.fm.jobScan IP; rc=$?
+TICK='if [[ -s $R/f.pid && ${TJOB_ENTRIES[1]-} == 2 ]]; then tjob.cancel; fi'
+FSLEEP=$R/f.pid PATH="$FB:$PATH" tjob.scan IP; rc=$?
 TICK=''
 t_gone "$R/f.pid"; g=$?
-# JRC > 128; on the Windows runtimes 0 too: a find stopped in its exec of
-# sleep ends only by fv.fm._jkill's `kill -f`, whose status reads 0
-ok "cancel in the middle of a scan: rc 1, st cancel, find killed (JRC > 128; 0 after a Windows runtime's kill -f), the records so far counted (JE 2 2 0)" \
-    '[[ $rc == 1 && ${__FV_FM_JR[st]} == cancel && $g == 0 && -n ${__FV_FM_JRC[0]-} && "${__FV_FM_JE[*]}" == "2 2 0" ]] && { (( __FV_FM_JRC[0] > 128 )) || (( WIN && __FV_FM_JRC[0] == 0 )); }' \
-    "rc $rc st ${__FV_FM_JR[st]} gone $g JRC [${__FV_FM_JRC[*]}] JE ${__FV_FM_JE[*]}"
+# TJOB_STATUS > 128; on the Windows runtimes 0 too: a find stopped in its exec of
+# sleep ends only by tjob._kill's `kill -f`, whose status reads 0
+ok "cancel in the middle of a scan: rc 1, st cancel, find killed (TJOB_STATUS > 128; 0 after a Windows runtime's kill -f), the records so far counted (TJOB_ENTRIES 2 2 0)" \
+    '[[ $rc == 1 && ${__TJ_JOB[st]} == cancel && $g == 0 && -n ${TJOB_STATUS[0]-} && "${TJOB_ENTRIES[*]}" == "2 2 0" ]] && { (( TJOB_STATUS[0] > 128 )) || (( WIN && TJOB_STATUS[0] == 0 )); }' \
+    "rc $rc st ${__TJ_JOB[st]} gone $g TJOB_STATUS [${TJOB_STATUS[*]}] TJOB_ENTRIES ${TJOB_ENTRIES[*]}"
 t_reap
 fv.fm.jobEnd
-__FV_FM_JPF=''
+__TJ_PF=''
 fv.fm.jobNew Scan
 IR=("$SC/a b" "rel/x")
-fv.fm.jobScan IR; rc=$?
+tjob.scan IR; rc=$?
 IR=("-name" "x")
-fv.fm.jobScan IR; rc2=$?
-ok "a relative item, an item that would be a find option: rc 2, nothing run" '[[ $rc == 2 && $rc2 == 2 && ${#__FV_FM_JO[@]} == 0 ]]' "$rc $rc2 ${#__FV_FM_JO[@]}"
+tjob.scan IR; rc2=$?
+ok "a relative item, an item that would be a find option: rc 2, nothing run" '[[ $rc == 2 && $rc2 == 2 && ${#__TJ_O[@]} == 0 ]]' "$rc $rc2 ${#__TJ_O[@]}"
 fv.fm.jobEnd
-fv.fm.jobScan IP; rc=$?
-ok "jobScan without an open job: rc 3" '[[ $rc == 3 ]]' "$rc"
+tjob.scan IP; rc=$?
+ok "tjob.scan without an open job: rc 3" '[[ $rc == 3 ]]' "$rc"
 
 kt_test_section "021: the splitter"
 A=()
 for (( i = 0; i < 450; i++ )); do A+=("n$i"); done
-fv.fm.jobSplit A
-ok "450 items, the default 200 a batch: 0 200 400 450" '[[ "${__FV_FM_JSP[*]}" == "0 200 400 450" ]]' "${__FV_FM_JSP[*]}"
+tjob.split A
+ok "450 items, the default 200 a batch: 0 200 400 450" '[[ "${TJOB_SPLIT[*]}" == "0 200 400 450" ]]' "${TJOB_SPLIT[*]}"
 A=(a b c d e f g)
-fv.fm.jobSplit A 3
-ok "N 3: 0 3 6 7" '[[ "${__FV_FM_JSP[*]}" == "0 3 6 7" ]]' "${__FV_FM_JSP[*]}"
+tjob.split A 3
+ok "N 3: 0 3 6 7" '[[ "${TJOB_SPLIT[*]}" == "0 3 6 7" ]]' "${TJOB_SPLIT[*]}"
 A=(123456789 123456789 123456789 123456789 123456789 123456789 123456789)
-fv.fm.jobSplit A 100 35
-ok "B 35 bytes, items of 9 (10 with the NUL): 3 a batch: 0 3 6 7" '[[ "${__FV_FM_JSP[*]}" == "0 3 6 7" ]]' "${__FV_FM_JSP[*]}"
+tjob.split A 100 35
+ok "B 35 bytes, items of 9 (10 with the NUL): 3 a batch: 0 3 6 7" '[[ "${TJOB_SPLIT[*]}" == "0 3 6 7" ]]' "${TJOB_SPLIT[*]}"
 printf -v L '%100s' ''
 A=(a "${L// /x}" b)
-fv.fm.jobSplit A 100 50
-ok "an item over B: a batch alone (never split): 0 1 2 3" '[[ "${__FV_FM_JSP[*]}" == "0 1 2 3" ]]' "${__FV_FM_JSP[*]}"
+tjob.split A 100 50
+ok "an item over B: a batch alone (never split): 0 1 2 3" '[[ "${TJOB_SPLIT[*]}" == "0 1 2 3" ]]' "${TJOB_SPLIT[*]}"
 A=($'\xc3\xa9\xc3\xa9' $'\xc3\xa9\xc3\xa9' $'\xc3\xa9\xc3\xa9' $'\xc3\xa9\xc3\xa9')
 if [[ -n $U8 ]]; then
-    LC_ALL=$U8 fv.fm.jobSplit A 100 10
-    ok "bytes, not characters (a UTF-8 locale around it: $U8): 'éé' is 5, B 10 -> 2 a batch" '[[ "${__FV_FM_JSP[*]}" == "0 2 4" ]]' "${__FV_FM_JSP[*]}"
+    LC_ALL=$U8 tjob.split A 100 10
+    ok "bytes, not characters (a UTF-8 locale around it: $U8): 'éé' is 5, B 10 -> 2 a batch" '[[ "${TJOB_SPLIT[*]}" == "0 2 4" ]]' "${TJOB_SPLIT[*]}"
 else
-    fv.fm.jobSplit A 100 10
-    ok "bytes, not characters: 'éé' is 5, B 10 -> 2 a batch (no UTF-8 locale here)" '[[ "${__FV_FM_JSP[*]}" == "0 2 4" ]]' "${__FV_FM_JSP[*]}"
+    tjob.split A 100 10
+    ok "bytes, not characters: 'éé' is 5, B 10 -> 2 a batch (no UTF-8 locale here)" '[[ "${TJOB_SPLIT[*]}" == "0 2 4" ]]' "${TJOB_SPLIT[*]}"
 fi
 # a real run: 450 items with odd names at the edges, PRE (fa LOG) POST (--end)
 A=()
@@ -543,8 +543,8 @@ rm -f -- "$LOG"
 PREA=(fa "$LOG") POSTA=(--end)
 t_clean
 fv.fm.jobNew Batches
-fv.fm.jobBatches PREA POSTA A; rc=$?
-ok "jobBatches: 3 batches, weights 200 200 50" '[[ $rc == 0 && ${#__FV_FM_JO[@]} == 3 && "${__FV_FM_JW[*]}" == "200 200 50" && ${__FV_FM_JR[tw]} == 450 ]]' "$rc ${#__FV_FM_JO[@]} ${__FV_FM_JW[*]}"
+tjob.batches PREA POSTA A; rc=$?
+ok "tjob.batches: 3 batches, weights 200 200 50" '[[ $rc == 0 && ${#__TJ_O[@]} == 3 && "${__TJ_W[*]}" == "200 200 50" && ${__TJ_JOB[tw]} == 450 ]]' "$rc ${#__TJ_O[@]} ${__TJ_W[*]}"
 fv.fm.jobRun; rc=$?
 G=()
 mapfile -d '' -t G 2>/dev/null < "$LOG"
@@ -566,9 +566,9 @@ t_clean
 printf 'LEAK\n' > "$TMP/stdin.txt"
 exec {XFD}<"$TMP/stdin.txt"
 fv.fm.jobNew Env
-for b in 0 1 2; do fv.fm.jobAdd -- "${F[@]}" "env:$R/env$b" p:"line $b\\n"; done
+for b in 0 1 2; do tjob.add -- "${F[@]}" "env:$R/env$b" p:"line $b\\n"; done
 LC_ALL=${U8:-C} MSYS=winsymlinks:lnk CYGWIN=winsymlinks:lnk fv.fm.jobRun < "$TMP/stdin.txt"; rc=$?
-WFD=${__FV_FM_JR[wfd]}
+WFD=${__TJ_JOB[wfd]}
 exec {XFD}<&-
 SB=unset
 if [[ $OSTYPE != darwin* ]] && type -P stdbuf >/dev/null; then SB=L; fi
@@ -580,7 +580,7 @@ for b in 0 1 2; do
 done
 kt_test_start "every batch: LC_ALL=C, MSYS / CYGWIN winsymlinks:nativestrict, stdin /dev/null (this shell's was a file), stdbuf ${SB/unset/none}, no fd of this shell's (wfd $WFD, $XFD)"
 if [[ $rc == 0 && -z $bad ]]; then kt_test_pass "fds [${E[5]-no /proc}]"; else kt_test_fail "rc $rc$bad"; fi
-ok "stdbuf detected once (JSB $([[ $SB == L ]] && echo 1 || echo 0))" '[[ $__FV_FM_JSB == $([[ $SB == L ]] && echo 1 || echo 0) ]]' "$__FV_FM_JSB"
+ok "stdbuf detected once (__TJ_SB $([[ $SB == L ]] && echo 1 || echo 0))" '[[ $__TJ_SB == $([[ $SB == L ]] && echo 1 || echo 0) ]]' "$__TJ_SB"
 fv.fm.jobEnd
 
 kt_test_section "021: chained batches, wait by pid"
@@ -588,11 +588,11 @@ t_clean
 fv.fm.jobNew Chain
 for b in 0 1 2 3; do jb p:"'f$b' -> 'S/f$b'\n"; done
 t_go
-kt_test_start "4 batches: each started in the poll the one before ended in (JST[b] = JEN[b-1]), all status 0, 4 progress lines"
+kt_test_start "4 batches: each started in the poll the one before ended in (__TJ_ST[b] = __TJ_EN[b-1]), all status 0, 4 progress lines"
 k=0
-for b in 1 2 3; do if ! [[ ${__FV_FM_JST[b]-x} == "${__FV_FM_JEN[b - 1]-y}" ]]; then k=1; fi; done
-if [[ $RC == 0 && $k == 0 && "${__FV_FM_JRC[*]}" == "0 0 0 0" && ${__FV_FM_JR[n]} == 4 && ${__FV_FM_JR[st]} == done ]]; then kt_test_pass "JST ${__FV_FM_JST[*]} JEN ${__FV_FM_JEN[*]} polls ${__FV_FM_JR[polls]}"
-else kt_test_fail "rc $RC JST ${__FV_FM_JST[*]} JEN ${__FV_FM_JEN[*]} JRC ${__FV_FM_JRC[*]} n ${__FV_FM_JR[n]}"; fi
+for b in 1 2 3; do if ! [[ ${__TJ_ST[b]-x} == "${__TJ_EN[b - 1]-y}" ]]; then k=1; fi; done
+if [[ $RC == 0 && $k == 0 && "${TJOB_STATUS[*]}" == "0 0 0 0" && ${__TJ_JOB[n]} == 4 && ${__TJ_JOB[st]} == done ]]; then kt_test_pass "__TJ_ST ${__TJ_ST[*]} __TJ_EN ${__TJ_EN[*]} polls ${__TJ_JOB[polls]}"
+else kt_test_fail "rc $RC __TJ_ST ${__TJ_ST[*]} __TJ_EN ${__TJ_EN[*]} TJOB_STATUS ${TJOB_STATUS[*]} n ${__TJ_JOB[n]}"; fi
 fv.fm.jobEnd
 t_clean
 U1=0
@@ -602,54 +602,54 @@ jb close sleep:1 "sig:USR2:$BASHPID" sleep:0.6 exit:3
 t_go
 trap - USR2
 ok "a trapped signal in the middle of the wait (the tool's output closed, then USR2 to this shell): waited again, the status 3" \
-    '[[ $RC == 0 && $U1 == 1 && ${__FV_FM_JRC[0]} == 3 && ${__FV_FM_JR[fail]} == 1 ]]' "rc $RC usr 2 $U1 JRC ${__FV_FM_JRC[*]}"
+    '[[ $RC == 0 && $U1 == 1 && ${TJOB_STATUS[0]} == 3 && ${__TJ_JOB[fail]} == 1 ]]' "rc $RC usr 2 $U1 TJOB_STATUS ${TJOB_STATUS[*]}"
 fv.fm.jobEnd
 t_clean
 # (a trapped signal that comes while bash reaps the tool costs its status: the
 # watchdog sends its USR1 only once the tool is gone)
 WN=0
-wait() { if [[ ${1-} == "${__FV_FM_JR[pid]-}" ]]; then WN=$(( WN + 1 )); fi; builtin wait "$@"; }
+wait() { if [[ ${1-} == "${__TJ_JOB[pid]-}" ]]; then WN=$(( WN + 1 )); fi; builtin wait "$@"; }
 fv.fm.jobNew Long; jb close sleep:1.2 exit:3; jb p:'y\n'
 t_go
 unset -f wait
 ok "a tool that runs on 1.2 s after its output closed: one wait, no signal of the watchdog's in it, its status 3" \
-    '[[ $RC == 0 && $WN == 2 && "${__FV_FM_JRC[*]}" == "3 0" ]]' "rc $RC waits $WN (one a batch) JRC ${__FV_FM_JRC[*]}"
+    '[[ $RC == 0 && $WN == 2 && "${TJOB_STATUS[*]}" == "3 0" ]]' "rc $RC waits $WN (one a batch) TJOB_STATUS ${TJOB_STATUS[*]}"
 fv.fm.jobEnd
 t_clean
 # (bash's race cannot be had on demand: a `wait` that asks for another child,
 # which outlives the test, blocks as the lost one does)
 sleep 60 >/dev/null 2>&1 & LSP=$!
 LOST=1
-wait() { if [[ ${__FV_FM_JR[b]} == 1 && ${1-} == "${__FV_FM_JR[pid]}" ]]; then LOST=''; builtin wait "$LSP"; else builtin wait "$@"; fi; }
+wait() { if [[ ${__TJ_JOB[b]} == 1 && ${1-} == "${__TJ_JOB[pid]}" ]]; then LOST=''; builtin wait "$LSP"; else builtin wait "$@"; fi; }
 fv.fm.jobNew Lost; jb p:'x\n'; jb exit:3; jb p:'y\n'
 t0=$SECONDS; t_go; t1=$(( SECONDS - t0 ))
 unset -f wait
 kill "$LSP"; wait "$LSP" 2>/dev/null
 ok "a status bash lost (its \`wait\` blocks while another child lives): the watchdog ends the wait, status 254, the next batch runs" \
-    '[[ $RC == 0 && -z $LOST && "${__FV_FM_JRC[*]}" == "0 254 0" && ${__FV_FM_JR[fail]} == 1 && $t1 -lt 20 ]]' "rc $RC lost [$LOST] JRC ${__FV_FM_JRC[*]} $t1 s"
+    '[[ $RC == 0 && -z $LOST && "${TJOB_STATUS[*]}" == "0 254 0" && ${__TJ_JOB[fail]} == 1 && $t1 -lt 20 ]]' "rc $RC lost [$LOST] TJOB_STATUS ${TJOB_STATUS[*]} $t1 s"
 fv.fm.jobEnd
 ok "… USR1 no longer trapped once the job is closed" '[[ -z $(trap -p USR1) ]]' "$(trap -p USR1)"
 t_clean
 # (USR1 right before the tool's end: the first wait ends by it, bash holds the status)
 WN=0 WS=0
 wait() {
-    if [[ ${__FV_FM_JR[b]} != 1 || ${1-} != "${__FV_FM_JR[pid]}" ]]; then builtin wait "$@"; return; fi
+    if [[ ${__TJ_JOB[b]} != 1 || ${1-} != "${__TJ_JOB[pid]}" ]]; then builtin wait "$@"; return; fi
     WN=$(( WN + 1 ))
-    if (( WN == 1 )); then WS=0; builtin wait "$1" || WS=$?; __FV_FM_JWK=1; return 158; fi
+    if (( WN == 1 )); then WS=0; builtin wait "$1" || WS=$?; __TJ_WK=1; return 158; fi
     return "$WS"
 }
 fv.fm.jobNew Late; jb p:'x\n'; jb exit:143; jb p:'y\n'
 t_go
 unset -f wait
 ok "USR1 ends the wait and the tool is gone by then: waited once more, its own status (143: not taken for a wait that was ended)" \
-    '[[ $RC == 0 && $WN == 2 && "${__FV_FM_JRC[*]}" == "0 143 0" ]]' "rc $RC waits $WN JRC ${__FV_FM_JRC[*]}"
+    '[[ $RC == 0 && $WN == 2 && "${TJOB_STATUS[*]}" == "0 143 0" ]]' "rc $RC waits $WN TJOB_STATUS ${TJOB_STATUS[*]}"
 fv.fm.jobEnd
 t_clean
 # (no watchdog: the pipe to it is not made)
-exec() { builtin exec {__fvm_w}>&-; return 1; }
-fv.fm._jwdon
+exec() { builtin exec {__tj_w}>&-; return 1; }
+tjob._wdon
 unset -f exec
-ok "a watchdog that does not start: USR1 not left trapped" '[[ -z ${__FV_FM_JR[wfd]} && -z $(trap -p USR1) ]]' "[${__FV_FM_JR[wfd]}] $(trap -p USR1)"
+ok "a watchdog that does not start: USR1 not left trapped" '[[ -z ${__TJ_JOB[wfd]} && -z $(trap -p USR1) ]]' "[${__TJ_JOB[wfd]}] $(trap -p USR1)"
 
 kt_test_section "021: failing batches, messages"
 # t_fail [-s] — the job of three: ok1, a failure (5), a marker
@@ -657,50 +657,50 @@ t_fail() { fv.fm.jobNew "$@" Fail; jb p:'ok1\n'; jb p:'cp: cannot stat x\n' exit
 t_clean
 t_fail; y=$REPLY
 ok "without -s: the failed batch recorded (5), the next one run, rc 0, REPLY 1, the messages kept with their batches" \
-    '[[ $RC == 0 && $y == 1 && "${__FV_FM_JRC[*]}" == "0 5 0" && -e $R/b3 && "${__FV_FM_JL[*]}" == "ok1 cp: cannot stat x" && "${__FV_FM_JLB[*]}" == "0 1" ]]' \
-    "rc $RC $y JRC ${__FV_FM_JRC[*]} JL ${__FV_FM_JL[*]} JLB ${__FV_FM_JLB[*]}"
+    '[[ $RC == 0 && $y == 1 && "${TJOB_STATUS[*]}" == "0 5 0" && -e $R/b3 && "${TJOB_LINES[*]}" == "ok1 cp: cannot stat x" && "${TJOB_LINES_BATCH[*]}" == "0 1" ]]' \
+    "rc $RC $y TJOB_STATUS ${TJOB_STATUS[*]} TJOB_LINES ${TJOB_LINES[*]} TJOB_LINES_BATCH ${TJOB_LINES_BATCH[*]}"
 fv.fm.jobEnd
 t_clean
 t_fail -s; y=$REPLY
-ok "-s: stopped after the failed batch: rc 2, st stop, the third not run" '[[ $RC == 2 && $y == 1 && "${__FV_FM_JRC[*]}" == "0 5" && ! -e $R/b3 && ${__FV_FM_JR[st]} == stop ]]' "rc $RC JRC ${__FV_FM_JRC[*]} st ${__FV_FM_JR[st]}"
+ok "-s: stopped after the failed batch: rc 2, st stop, the third not run" '[[ $RC == 2 && $y == 1 && "${TJOB_STATUS[*]}" == "0 5" && ! -e $R/b3 && ${__TJ_JOB[st]} == stop ]]' "rc $RC TJOB_STATUS ${TJOB_STATUS[*]} st ${__TJ_JOB[st]}"
 fv.fm.jobRun; rc=$?
-ok "… jobRun again: the batches left (the third), rc 0, the failure still counted" '[[ $rc == 0 && $REPLY == 1 && "${__FV_FM_JRC[*]}" == "0 5 0" && -e $R/b3 ]]' "rc $rc $REPLY ${__FV_FM_JRC[*]}"
+ok "… jobRun again: the batches left (the third), rc 0, the failure still counted" '[[ $rc == 0 && $REPLY == 1 && "${TJOB_STATUS[*]}" == "0 5 0" && -e $R/b3 ]]' "rc $rc $REPLY ${TJOB_STATUS[*]}"
 fv.fm.jobEnd
-# both ways a batch can start (JSB forced; 1 only where stdbuf is: its own
+# both ways a batch can start (__TJ_SB forced; 1 only where stdbuf is: its own
 # message names no tool on GNU, its status is 2 on FreeBSD — kfm's lookup
 # comes first)
-SB0=$__FV_FM_JSB
+SB0=$__TJ_SB
 for SBM in 0 1; do
     if (( SBM )) && { [[ $OSTYPE == darwin* ]] || ! type -P stdbuf >/dev/null; }; then
         kt_test_start "a tool not on PATH, stdbuf on"; kt_test_pass "SKIP: ENV no stdbuf here"; continue
     fi
     t_clean
     fv.fm.jobNew Missing
-    fv.fm.jobAdd -- "kfm-no-such-tool-$NONCE" a
+    tjob.add -- "kfm-no-such-tool-$NONCE" a
     jb p:'bad\x1b[31mmsg\tx\n'
-    __FV_FM_JSB=$SBM
+    __TJ_SB=$SBM
     t_go
-    __FV_FM_JSB=$SB0
-    ok "a tool not on PATH (JSB $SBM): 127, the message names it (kfm's own: nothing run); a message's control characters '?'" \
-        '[[ $RC == 0 && "${__FV_FM_JRC[*]}" == "127 0" && ${#__FV_FM_JL[@]} == 2 && ${__FV_FM_JL[0]} == "kfm-no-such-tool-$NONCE: command not found" && ${__FV_FM_JL[1]} == "bad?[31mmsg?x" ]]' \
-        "rc $RC ${__FV_FM_JRC[*]} JL [${__FV_FM_JL[*]}]"
+    __TJ_SB=$SB0
+    ok "a tool not on PATH (__TJ_SB $SBM): 127, the message names it (kfm's own: nothing run); a message's control characters '?'" \
+        '[[ $RC == 0 && "${TJOB_STATUS[*]}" == "127 0" && ${#TJOB_LINES[@]} == 2 && ${TJOB_LINES[0]} == "kfm-no-such-tool-$NONCE: command not found" && ${TJOB_LINES[1]} == "bad?[31mmsg?x" ]]' \
+        "rc $RC ${TJOB_STATUS[*]} TJOB_LINES [${TJOB_LINES[*]}]"
     fv.fm.jobEnd
 done
 t_clean
-__FV_FM_JLMAX=3
+__TJ_LMAX=3
 fv.fm.jobNew Lots
 jb p:'m1\nm2\nm3\nm4\nm5\n'
 t_go
-__FV_FM_JLMAX=1000
-ok "at most JLMAX messages (3 of 5), JR[lost] the rest (2)" '[[ ${#__FV_FM_JL[@]} == 3 && ${__FV_FM_JR[lost]} == 2 ]]' "${#__FV_FM_JL[@]} ${__FV_FM_JR[lost]}"
+__TJ_LMAX=1000
+ok "at most __TJ_LMAX messages (3 of 5), JOB[lost] the rest (2)" '[[ ${#TJOB_LINES[@]} == 3 && ${__TJ_JOB[lost]} == 2 ]]' "${#TJOB_LINES[@]} ${__TJ_JOB[lost]}"
 fv.fm.jobEnd
 fv.fm.jobNew X
-fv.fm.jobAdd -- -x; a=$?
-fv.fm.jobAdd -- A=B x; b=$?
-fv.fm.jobAdd --; e=$?
+tjob.add -- -x; a=$?
+tjob.add -- A=B x; b=$?
+tjob.add --; e=$?
 fv.fm.jobEnd
-fv.fm.jobAdd -- ft; f=$?
-ok "jobAdd refuses: a TOOL with a leading '-' (an unknown option too) or '=', no TOOL, no open job (rc 2 each)" '[[ "$a$b$e$f" == 2222 ]]' "$a$b$e$f"
+tjob.add -- ft; f=$?
+ok "tjob.add refuses: a TOOL with a leading '-' (an unknown option too) or '=', no TOOL, no open job (rc 2 each)" '[[ "$a$b$e$f" == 2222 ]]' "$a$b$e$f"
 fv.fm.jobRun; a=$?
 fv.fm.jobNew A; b=$?
 fv.fm.jobNew B; c=$?
@@ -739,10 +739,10 @@ printf -v z '%600s' ''
 t_src "'a' -> 'S/${z// /z}'"
 ok "a destination name of 600 bytes: its tail from the line's last 256 bytes" '[[ ${#S1} == 255 && $S1 == zzz* ]]' "${#S1}"
 fv.fm.jobNew M
-__FV_FM_JR[tool]=cp
-fv.fm._jline "cp: cannot create 'a' -> 'b'"
-fv.fm._jline "'a' -> 'b'"
-ok "a tool's message with an arrow (cp: … -> …) is a message, not progress" '[[ ${__FV_FM_JR[n]} == 1 && ${#__FV_FM_JL[@]} == 1 ]]' "${__FV_FM_JR[n]} ${#__FV_FM_JL[@]}"
+__TJ_JOB[tool]=cp
+tjob._line "cp: cannot create 'a' -> 'b'"
+tjob._line "'a' -> 'b'"
+ok "a tool's message with an arrow (cp: … -> …) is a message, not progress" '[[ ${__TJ_JOB[n]} == 1 && ${#TJOB_LINES[@]} == 1 ]]' "${__TJ_JOB[n]} ${#TJOB_LINES[@]}"
 fv.fm.jobEnd
 
 kt_test_section "021: the reads (bash < 5.3 rules, the C locale)"
@@ -751,22 +751,22 @@ fv.fm.jobNew Split
 jb p:"'abc" sleep:0.7 p:"def' -> 'x'\n"
 t_go
 ok "a line split across two reads (0.7 s between): one progress line, whole; nothing taken for a message; more than one poll" \
-    '[[ $RC == 0 && ${__FV_FM_JR[n]} == 1 && ${__FV_FM_JR[cur]} == "${q}abcdef${q} -> ${q}x${q}" && ${#__FV_FM_JL[@]} == 0 && ${__FV_FM_JR[polls]} -ge 2 ]]' \
-    "rc $RC n ${__FV_FM_JR[n]} cur [${__FV_FM_JR[cur]}] JL [${__FV_FM_JL[*]-}] polls ${__FV_FM_JR[polls]}"
+    '[[ $RC == 0 && ${__TJ_JOB[n]} == 1 && ${__TJ_JOB[cur]} == "${q}abcdef${q} -> ${q}x${q}" && ${#TJOB_LINES[@]} == 0 && ${__TJ_JOB[polls]} -ge 2 ]]' \
+    "rc $RC n ${__TJ_JOB[n]} cur [${__TJ_JOB[cur]}] TJOB_LINES [${TJOB_LINES[*]-}] polls ${__TJ_JOB[polls]}"
 fv.fm.jobEnd
 t_clean
 fv.fm.jobNew Lead
 jb p:"'x\xc3" sleep:0.7 p:"\xa9' -> 'y'\n" sleep:0.5
 LC_ALL=${U8:-C} t_go
 w=$'\'x\xc3\xa9\' -> \'y\''
-ok "a lone UTF-8 lead byte at a read's end (LC_ALL ${U8:-C} around): the line's bytes whole" '[[ $RC == 0 && ${__FV_FM_JR[n]} == 1 && ${__FV_FM_JR[cur]} == "$w" && ${#__FV_FM_JL[@]} == 0 ]]' \
-    "rc $RC n ${__FV_FM_JR[n]} cur [${__FV_FM_JR[cur]}] JL [${__FV_FM_JL[*]-}]"
+ok "a lone UTF-8 lead byte at a read's end (LC_ALL ${U8:-C} around): the line's bytes whole" '[[ $RC == 0 && ${__TJ_JOB[n]} == 1 && ${__TJ_JOB[cur]} == "$w" && ${#TJOB_LINES[@]} == 0 ]]' \
+    "rc $RC n ${__TJ_JOB[n]} cur [${__TJ_JOB[cur]}] TJOB_LINES [${TJOB_LINES[*]-}]"
 fv.fm.jobEnd
 t_clean
 fv.fm.jobNew Lead
 jb p:'x\xc3' sleep:0.7 p:'\xa9 -> y\nnext -> z\n'
 LC_ALL=${U8:-C} t_go
-ok "… and the line after it its own" '[[ $RC == 0 && ${__FV_FM_JR[n]} == 2 && ${__FV_FM_JR[cur]} == "next -> z" && ${#__FV_FM_JL[@]} == 0 ]]' "rc $RC n ${__FV_FM_JR[n]} cur [${__FV_FM_JR[cur]}] JL [${__FV_FM_JL[*]-}]"
+ok "… and the line after it its own" '[[ $RC == 0 && ${__TJ_JOB[n]} == 2 && ${__TJ_JOB[cur]} == "next -> z" && ${#TJOB_LINES[@]} == 0 ]]' "rc $RC n ${__TJ_JOB[n]} cur [${__TJ_JOB[cur]}] TJOB_LINES [${TJOB_LINES[*]-}]"
 fv.fm.jobEnd
 t_clean
 fv.fm.jobNew Mid
@@ -774,7 +774,7 @@ jb p:"'x\xe2\x82" sleep:0.7 p:"\xac' -> 'y'\n" sleep:0.5
 LC_ALL=${U8:-C} t_go
 w=$'\'x\xe2\x82\xac\' -> \'y\''
 ok "a read that times out inside a 3-byte character (e2 82 | ac; a UTF-8 read would lose the 82: bug 2): the bytes whole" \
-    '[[ $RC == 0 && ${__FV_FM_JR[n]} == 1 && ${__FV_FM_JR[cur]} == "$w" ]]' "rc $RC n ${__FV_FM_JR[n]} cur [${__FV_FM_JR[cur]}]"
+    '[[ $RC == 0 && ${__TJ_JOB[n]} == 1 && ${__TJ_JOB[cur]} == "$w" ]]' "rc $RC n ${__TJ_JOB[n]} cur [${__TJ_JOB[cur]}]"
 fv.fm.jobEnd
 t_clean
 fv.fm.jobNew Slice
@@ -783,13 +783,13 @@ LC_ALL=${U8:-C} t_go
 printf -v w '%4095s' ''
 w=${w// /a}$'\xc3\xa9 -> z'
 ok "a 4096-byte slice ending inside a character: the line whole, CRLF's CR dropped, the next line a message" \
-    '[[ $RC == 0 && ${__FV_FM_JR[n]} == 1 && ${__FV_FM_JR[cur]} == "$w" && "${__FV_FM_JL[*]}" == tail ]]' "rc $RC n ${__FV_FM_JR[n]} cur [${__FV_FM_JR[cur]:4090}] JL [${__FV_FM_JL[*]-}]"
+    '[[ $RC == 0 && ${__TJ_JOB[n]} == 1 && ${__TJ_JOB[cur]} == "$w" && "${TJOB_LINES[*]}" == tail ]]' "rc $RC n ${__TJ_JOB[n]} cur [${__TJ_JOB[cur]:4090}] TJOB_LINES [${TJOB_LINES[*]-}]"
 fv.fm.jobEnd
 t_clean
 fv.fm.jobNew Last
 jb p:'one -> a\nlast -> w'
 t_go
-ok "the last line without LF taken" '[[ $RC == 0 && ${__FV_FM_JR[n]} == 2 && ${__FV_FM_JR[cur]} == "last -> w" ]]' "rc $RC n ${__FV_FM_JR[n]} cur [${__FV_FM_JR[cur]}]"
+ok "the last line without LF taken" '[[ $RC == 0 && ${__TJ_JOB[n]} == 2 && ${__TJ_JOB[cur]} == "last -> w" ]]' "rc $RC n ${__TJ_JOB[n]} cur [${__TJ_JOB[cur]}]"
 fv.fm.jobEnd
 t_clean
 fv.fm.jobNew Long
@@ -798,16 +798,16 @@ t_go
 # a cut comes after the slice that takes the buffer past 16 KiB, so every
 # piece but the rest is 16385..20480 bytes; how many pieces the slice sizes
 # decide (a loaded machine reads smaller slices: 19049 20480 471)
-CN=$(( ${#__FV_FM_JL[@]} - 1 )) CS=0 CB='' CL=''
+CN=$(( ${#TJOB_LINES[@]} - 1 )) CS=0 CB='' CL=''
 for (( i = 0; i < CN; i++ )); do
-    (( CS += ${#__FV_FM_JL[i]} )); CL+=" ${#__FV_FM_JL[i]}"
-    (( ${#__FV_FM_JL[i]} <= 20480 && ( i == CN - 1 || ${#__FV_FM_JL[i]} > 16384 ) )) || CB=1
+    (( CS += ${#TJOB_LINES[i]} )); CL+=" ${#TJOB_LINES[i]}"
+    (( ${#TJOB_LINES[i]} <= 20480 && ( i == CN - 1 || ${#TJOB_LINES[i]} > 16384 ) )) || CB=1
 done
 ok "a line past 16 KiB with no LF: run as it is (cut at a slice past 16 KiB), the rest its own line, then the next" \
-    '[[ $RC == 0 && $CN -ge 2 && -z $CB && $CS == 40000 && ${__FV_FM_JL[CN]} == end ]]' \
-    "rc $RC $CN pieces:$CL [${__FV_FM_JL[CN]-}]"
+    '[[ $RC == 0 && $CN -ge 2 && -z $CB && $CS == 40000 && ${TJOB_LINES[CN]} == end ]]' \
+    "rc $RC $CN pieces:$CL [${TJOB_LINES[CN]-}]"
 fv.fm.jobEnd
-# the budget: one UI poll (fv.fm._jread 0) with more output waiting than 30
+# the budget: one UI poll (tjob.poll 0) with more output waiting than 30
 # ms can take — it returns with the batch running and output unread. BL the
 # lines: what a 3 s budget would read all of (the Windows runtimes read a
 # pipe a byte a syscall, ~15 KB/s; elsewhere ~1 MB/s), 15 times what 30 ms
@@ -828,10 +828,10 @@ t_inpipe() {
         sleep 0.05
     done
 }
-TICK='if [[ -z $BT && -s $R/t.pid ]]; then BT=1; t_inpipe "${__FV_FM_JR[fd]}"; sleep 0.3; fv.fm._jread 0; BM=${__FV_FM_JR[more]} BS=${__FV_FM_JR[st]} BN=${__FV_FM_JR[n]}; fv.fm._jcancel; fi'
+TICK='if [[ -z $BT && -s $R/t.pid ]]; then BT=1; t_inpipe "${__TJ_JOB[fd]}"; sleep 0.3; tjob.poll 0; BM=${__TJ_JOB[more]} BS=${__TJ_JOB[st]} BN=${__TJ_JOB[n]}; tjob.cancel; fi'
 t_go
 TICK=''
-ok "one UI poll with $BL lines waiting: it stops on its budget (JR[more] 1; a slice that timed out with bytes does not end it), the batch still running, a part of the lines taken" \
+ok "one UI poll with $BL lines waiting: it stops on its budget (JOB[more] 1; a slice that timed out with bytes does not end it), the batch still running, a part of the lines taken" \
     '[[ $BT == 1 && $BM == 1 && $BS == run && ${BN:-0} -gt 0 && ${BN:-0} -lt $BU ]]' "more [$BM] st [$BS] lines [$BN] (fewer than $BU)"
 t_reap
 fv.fm.jobEnd
@@ -843,54 +843,54 @@ BT='' BN=''
 fv.fm.jobNew Late
 jb "pid:$R/t.pid" sleep:0.5 "rep:$BL:x -> y
 "
-eval "t_jl_$(declare -f fv.fm._jlate)"
-TICK='if [[ -z $BT && -s $R/t.pid ]]; then BT=1; t_inpipe "${__FV_FM_JR[fd]}"; sleep 0.3; fv.fm._jlate() { return 0; }; for BI in 1 2 3 4 5 6 7 8 9 10; do fv.fm._jread 0; done; eval "$(declare -f t_jl_fv.fm._jlate | sed "1s/t_jl_//")"; BN=${__FV_FM_JR[n]}; fv.fm._jcancel; fi'
+eval "t_jl_$(declare -f tjob._late)"
+TICK='if [[ -z $BT && -s $R/t.pid ]]; then BT=1; t_inpipe "${__TJ_JOB[fd]}"; sleep 0.3; tjob._late() { return 0; }; for BI in 1 2 3 4 5 6 7 8 9 10; do tjob.poll 0; done; eval "$(declare -f t_jl_tjob._late | sed "1s/t_jl_//")"; BN=${__TJ_JOB[n]}; tjob.cancel; fi'
 t_go
 TICK=''
 ok "polls that are late from the start take lines all the same (one slice each)" '[[ $BT == 1 && ${BN:-0} -gt 0 ]]' "lines [$BN]"
 t_reap
 fv.fm.jobEnd
 
-kt_test_section "021: a live output file (fv.fm._jlive: a scan's records, cp's -v lines)"
+kt_test_section "021: a live output file (tjob.live: a scan's records, cp's -v lines)"
 t_clean
 fv.fm.jobNew Live
 fv.fm.jobStage "$T"; S=$REPLY
 jb "p:a -> b\nc -> " "touch:$R/half" sleep:1 "p:d\nnot a progress line\n" "rep:600:r -> s
 " "p:last -> z"
 jb p:'x -> y\n'
-fv.fm._jlive 0; LF0=${__FV_FM_JOF[0]}
+tjob.live 0; LF0=${__TJ_OF[0]}
 LN='' LB=''
-TICK='if [[ -z $LN && -e $R/half && ${__FV_FM_JR[n]} -gt 0 ]]; then LN=${__FV_FM_JR[n]} LB=${__FV_FM_JR[sbuf]}; fi'
+TICK='if [[ -z $LN && -e $R/half && ${__TJ_JOB[n]} -gt 0 ]]; then LN=${__TJ_JOB[n]} LB=${__TJ_JOB[sbuf]}; fi'
 t_go
 TICK=''
-ok "read while the batch runs (1 line, the half line kept for later), a line in two writes whole, 600 at once, the last one without LF; a line that is no progress to JL, with its batch" \
-    '[[ $RC == 0 && $LF0 == "$S"/.kfm-mf-*/m-* && $LN == 1 && $LB == "c -> " && ${__FV_FM_JR[n]} == 604 && "${__FV_FM_JL[*]}" == "not a progress line" && "${__FV_FM_JLB[*]}" == 0 && ${__FV_FM_JR[cur]} == "x -> y" ]]' \
-    "rc $RC file [$LF0] early [$LN] [$LB] n ${__FV_FM_JR[n]} JL [${__FV_FM_JL[*]-}] cur [${__FV_FM_JR[cur]}]"
-ok "… the file closed and emptied when its batch ended" '[[ -z ${__FV_FM_JR[sfd]} && -f $LF0 && ! -s $LF0 ]]' "fd [${__FV_FM_JR[sfd]}] $(wc -c < "$LF0")"
+ok "read while the batch runs (1 line, the half line kept for later), a line in two writes whole, 600 at once, the last one without LF; a line that is no progress to TJOB_LINES, with its batch" \
+    '[[ $RC == 0 && $LF0 == "$S"/.kfm-mf-*/m-* && $LN == 1 && $LB == "c -> " && ${__TJ_JOB[n]} == 604 && "${TJOB_LINES[*]}" == "not a progress line" && "${TJOB_LINES_BATCH[*]}" == 0 && ${__TJ_JOB[cur]} == "x -> y" ]]' \
+    "rc $RC file [$LF0] early [$LN] [$LB] n ${__TJ_JOB[n]} TJOB_LINES [${TJOB_LINES[*]-}] cur [${__TJ_JOB[cur]}]"
+ok "… the file closed and emptied when its batch ended" '[[ -z ${__TJ_JOB[sfd]} && -f $LF0 && ! -s $LF0 ]]' "fd [${__TJ_JOB[sfd]}] $(wc -c < "$LF0")"
 fv.fm.jobEnd
 t_clean
 fv.fm.jobNew Live
 fv.fm.jobStage "$T"; S=$REPLY
 jb p:'a -> b\nc -> d\n' exit:4
-fv.fm._jlive 0
-rm -f -- "${__FV_FM_JOF[0]}"
+tjob.live 0
+rm -f -- "${__TJ_OF[0]}"
 t_go
 ok "the file gone before its batch: the output through the pipe, the tool run all the same (its status 4)" \
-    '[[ $RC == 0 && "${__FV_FM_JRC[*]}" == 4 && ${__FV_FM_JR[n]} == 2 && ${#__FV_FM_JL[@]} == 0 && ! -e ${__FV_FM_JOF[0]} ]]' "rc $RC JRC ${__FV_FM_JRC[*]} n ${__FV_FM_JR[n]} JL [${__FV_FM_JL[*]-}]"
+    '[[ $RC == 0 && "${TJOB_STATUS[*]}" == 4 && ${__TJ_JOB[n]} == 2 && ${#TJOB_LINES[@]} == 0 && ! -e ${__TJ_OF[0]} ]]' "rc $RC TJOB_STATUS ${TJOB_STATUS[*]} n ${__TJ_JOB[n]} TJOB_LINES [${TJOB_LINES[*]-}]"
 fv.fm.jobEnd
 t_clean
 fv.fm.jobNew Live
 fv.fm.jobStage "$T"; S=$REPLY
-fv.fm.jobAdd -- "$BASH" -c 'exec 2>&-; sleep 0.4; echo "late -> x"; printf "late too"'
-fv.fm._jlive 0
+tjob.add -- "$BASH" -c 'exec 2>&-; sleep 0.4; echo "late -> x"; printf "late too"'
+tjob.live 0
 t_go
 ok "the pipe closed (stderr) before the last lines are written to the file: they are read once the tool has ended" \
-    '[[ $RC == 0 && "${__FV_FM_JRC[*]}" == 0 && ${__FV_FM_JR[n]} == 1 && "${__FV_FM_JL[*]}" == "late too" ]]' "rc $RC JRC ${__FV_FM_JRC[*]} n ${__FV_FM_JR[n]} JL [${__FV_FM_JL[*]-}]"
+    '[[ $RC == 0 && "${TJOB_STATUS[*]}" == 0 && ${__TJ_JOB[n]} == 1 && "${TJOB_LINES[*]}" == "late too" ]]' "rc $RC TJOB_STATUS ${TJOB_STATUS[*]} n ${__TJ_JOB[n]} TJOB_LINES [${TJOB_LINES[*]-}]"
 fv.fm.jobEnd
 t_clean
 fv.fm.jobNew Live
-fv.fm._jlive 0
-ok "no staging folder (a delete's job): no file, the pipe" '[[ -z ${__FV_FM_JOF[0]-}${__FV_FM_JLV[0]-} ]]' "[${__FV_FM_JOF[0]-}]"
+tjob.live 0
+ok "no staging folder (a delete's job): no file, the pipe" '[[ -z ${__TJ_OF[0]-}${__TJ_LV[0]-} ]]' "[${__TJ_OF[0]-}]"
 fv.fm.jobEnd
 if (( JPF0 )); then
     # (the same tree scanned both ways)
@@ -898,9 +898,9 @@ if (( JPF0 )); then
     for LK0 in 0 1; do
         fv.fm.jobNew Scan
         if (( LK0 )); then fv.fm.jobStage "$T" || :; fi
-        __FV_FM_JPF=1
-        fv.fm.jobScan IT || :
-        LE[LK0]="${__FV_FM_JE[*]}|${__FV_FM_JZ[*]}|${__FV_FM_JX[*]}|${__FV_FM_JR[ents]}|${__FV_FM_JR[dirs]}|${__FV_FM_JLV[*]-}"
+        __TJ_PF=1
+        tjob.scan IT || :
+        LE[LK0]="${TJOB_ENTRIES[*]}|${TJOB_BYTES[*]}|${TJOB_MOUNTS[*]}|${__TJ_JOB[ents]}|${__TJ_JOB[dirs]}|${__TJ_LV[*]-}"
         fv.fm.jobEnd
     done
     ok "a scan through the file and through the pipe: the same counts, bytes, devices" '[[ ${LE[0]} == "4 1 0 2|30 3 0 7|0 0 0 0|7|3|" && ${LE[1]} == "${LE[0]}1" ]]' "[${LE[0]}] [${LE[1]}]"
@@ -918,18 +918,18 @@ printf '1 9 f4\n'
 EOF
 } > "$FD/find" && chmod +x "$FD/find" || exit 1
 IT1=("$SC/a b")
-JM0=$__FV_FM_JLMAX
+JM0=$__TJ_LMAX
 for jm in "$JM0" 0; do
 t_clean
 rm -f -- "$FD/once"
 fv.fm.jobNew Scan
 fv.fm.jobStage "$T" || :
-__FV_FM_JPF=1 __FV_FM_JLMAX=$jm
-FDONCE=$FD/once PATH="$FD:$PATH" fv.fm.jobScan IT1; rc=$?; y=$REPLY
-__FV_FM_JLMAX=$JM0
-ok "a find that failed while it wrote to the file (at most $jm messages): scanned again through the pipe, the mount point in the item seen (JX 1), counted once, no message of the first left" \
-    '[[ $rc == 0 && $y == 0 && "${__FV_FM_JRC[*]}" == "1 0" && "${__FV_FM_JLV[*]}" == 1 && "${__FV_FM_JX[*]}" == 1 && "${__FV_FM_JE[*]}" == 2 && ${__FV_FM_JR[ents]} == 2 && ${__FV_FM_JR[dirs]} == 1 && ${#__FV_FM_JL[@]} == 0 && ${__FV_FM_JR[lost]} == 0 ]]' \
-    "rc $rc $y JRC ${__FV_FM_JRC[*]} JLV [${__FV_FM_JLV[*]-}] JX [${__FV_FM_JX[*]}] JE ${__FV_FM_JE[*]} ents ${__FV_FM_JR[ents]} JL [${__FV_FM_JL[*]-}] lost ${__FV_FM_JR[lost]}"
+__TJ_PF=1 __TJ_LMAX=$jm
+FDONCE=$FD/once PATH="$FD:$PATH" tjob.scan IT1; rc=$?; y=$REPLY
+__TJ_LMAX=$JM0
+ok "a find that failed while it wrote to the file (at most $jm messages): scanned again through the pipe, the mount point in the item seen (TJOB_MOUNTS 1), counted once, no message of the first left" \
+    '[[ $rc == 0 && $y == 0 && "${TJOB_STATUS[*]}" == "1 0" && "${__TJ_LV[*]}" == 1 && "${TJOB_MOUNTS[*]}" == 1 && "${TJOB_ENTRIES[*]}" == 2 && ${__TJ_JOB[ents]} == 2 && ${__TJ_JOB[dirs]} == 1 && ${#TJOB_LINES[@]} == 0 && ${__TJ_JOB[lost]} == 0 ]]' \
+    "rc $rc $y TJOB_STATUS ${TJOB_STATUS[*]} __TJ_LV [${__TJ_LV[*]-}] TJOB_MOUNTS [${TJOB_MOUNTS[*]}] TJOB_ENTRIES ${TJOB_ENTRIES[*]} ents ${__TJ_JOB[ents]} TJOB_LINES [${TJOB_LINES[*]-}] lost ${__TJ_JOB[lost]}"
 fv.fm.jobEnd
 done
 # (mapfile reads on at the end of a growing file: a line written meanwhile is two
@@ -941,24 +941,24 @@ mapfile() {
     if [[ "$1 $2" != '-n 256' ]]; then return 0; fi
     local e i
     local -a o=()
-    for e in ${__fvm_a[@]+"${__fvm_a[@]}"}; do
+    for e in ${__tj_a[@]+"${__tj_a[@]}"}; do
         i=$(( CUT++ % ${#e} ))
         if (( i )); then o+=("${e:0:i}" "${e:i}"); else o+=("$e"); fi
     done
-    __fvm_a=(${o[@]+"${o[@]}"})
+    __tj_a=(${o[@]+"${o[@]}"})
 }
-eval "t_jr_$(declare -f fv.fm._jread)"
-fv.fm._jread() { t_jr_fv.fm._jread 0; }
+eval "t_jr_$(declare -f tjob.poll)"
+tjob.poll() { t_jr_tjob.poll 0; }
 t_clean
 fv.fm.jobNew Cut
 fv.fm.jobStage "$T"
 jb "rep:700:dir/a file -> S/dir/a file
 " "p:b * -> S/b" sleep:0.1 "p: *\nc -" sleep:0.1 "p:> S/c\n"
-fv.fm._jlive 0
+tjob.live 0
 t_go
 ok "every line cut in two by mapfile: 702 progress lines, none taken for a message" \
-    '[[ $RC == 0 && "${__FV_FM_JLV[*]}" == 1 && ${__FV_FM_JR[n]} == 702 && ${#__FV_FM_JL[@]} == 0 && ${__FV_FM_JR[lost]} == 0 && ${__FV_FM_JR[cur]} == "c -> S/c" ]] && (( CUT > 700 ))' \
-    "rc $RC cut $CUT n ${__FV_FM_JR[n]} JL ${#__FV_FM_JL[@]} [${__FV_FM_JL[*]:0:3}] cur [${__FV_FM_JR[cur]}]"
+    '[[ $RC == 0 && "${__TJ_LV[*]}" == 1 && ${__TJ_JOB[n]} == 702 && ${#TJOB_LINES[@]} == 0 && ${__TJ_JOB[lost]} == 0 && ${__TJ_JOB[cur]} == "c -> S/c" ]] && (( CUT > 700 ))' \
+    "rc $RC cut $CUT n ${__TJ_JOB[n]} TJOB_LINES ${#TJOB_LINES[@]} [${TJOB_LINES[*]:0:3}] cur [${__TJ_JOB[cur]}]"
 fv.fm.jobEnd
 # (fg: `find --version` says $FVER, noted in $R/ver.log; else a folder, a file, an entry on another device, a file)
 FG=$TMP/fgnu
@@ -978,39 +978,39 @@ for (( i = 0; i < 8; i++ )); do
     t_clean
     fv.fm.jobNew Scan
     fv.fm.jobStage "$T" || :
-    __FV_FM_JPF=1 CUT=$i
-    PATH="$FG:$PATH" fv.fm.jobScan IT1 || bad+=" rc $?"
-    if ! [[ "${__FV_FM_JLV[*]-} ${__FV_FM_JX[*]} ${__FV_FM_JE[*]} ${__FV_FM_JZ[*]} ${#__FV_FM_JL[@]}" == '1 1 4 8 0' ]]; then bad+=" $i: [${__FV_FM_JLV[*]-} ${__FV_FM_JX[*]} ${__FV_FM_JE[*]} ${__FV_FM_JZ[*]} ${__FV_FM_JL[*]-}]"; fi
+    __TJ_PF=1 CUT=$i
+    PATH="$FG:$PATH" tjob.scan IT1 || bad+=" rc $?"
+    if ! [[ "${__TJ_LV[*]-} ${TJOB_MOUNTS[*]} ${TJOB_ENTRIES[*]} ${TJOB_BYTES[*]} ${#TJOB_LINES[@]}" == '1 1 4 8 0' ]]; then bad+=" $i: [${__TJ_LV[*]-} ${TJOB_MOUNTS[*]} ${TJOB_ENTRIES[*]} ${TJOB_BYTES[*]} ${TJOB_LINES[*]-}]"; fi
     fv.fm.jobEnd
 done
-ok "… a scan's records cut so, at 8 places: the entry on another device seen (JX 1), 4 entries, 8 bytes" '[[ -z $bad ]]' "$bad"
+ok "… a scan's records cut so, at 8 places: the entry on another device seen (TJOB_MOUNTS 1), 4 entries, 8 bytes" '[[ -z $bad ]]' "$bad"
 unset -f mapfile
-eval "$(declare -f t_jr_fv.fm._jread | sed '1s/t_jr_//')"
-unset -f t_jr_fv.fm._jread
+eval "$(declare -f t_jr_tjob.poll | sed '1s/t_jr_//')"
+unset -f t_jr_tjob.poll
 bad=''
 for v in 'find (GNU findutils) 4.9.0:1' 'find: illegal option -- -:' ':'; do
     t_clean
     rm -f -- "$R/ver.log"
-    __FV_FM_JFG=''
+    __TJ_FG=''
     for i in 1 2; do
         fv.fm.jobNew Scan
         if (( i )); then fv.fm.jobStage "$T" || :; fi
-        __FV_FM_JPF=1
-        FVLOG=$R/ver.log FVER=${v%:*} PATH="$FG:$PATH" fv.fm.jobScan IT1 || bad+=" rc $?"
-        if ! [[ "${__FV_FM_JLV[*]-}|${__FV_FM_JX[*]} ${__FV_FM_JE[*]}" == "${v##*:}|1 4" ]]; then bad+=" $v: [${__FV_FM_JLV[*]-}|${__FV_FM_JX[*]} ${__FV_FM_JE[*]}]"; fi
+        __TJ_PF=1
+        FVLOG=$R/ver.log FVER=${v%:*} PATH="$FG:$PATH" tjob.scan IT1 || bad+=" rc $?"
+        if ! [[ "${__TJ_LV[*]-}|${TJOB_MOUNTS[*]} ${TJOB_ENTRIES[*]}" == "${v##*:}|1 4" ]]; then bad+=" $v: [${__TJ_LV[*]-}|${TJOB_MOUNTS[*]} ${TJOB_ENTRIES[*]}]"; fi
         fv.fm.jobEnd
     done
     if [[ $(< "$R/ver.log") != x ]]; then bad+=" $v: probed [$(< "$R/ver.log")]"; fi
 done
 ok "only a find that says GNU writes its records to the file, any other to the pipe; asked once a session" '[[ -z $bad ]]' "$bad"
-__FV_FM_JFG=1
-__FV_FM_JPF=''
+__TJ_FG=1
+__TJ_PF=''
 
 kt_test_section "021: the waits between two polls"
 # w_ JTF AGE — the TIMEOUT fv.fm._appRead gives when the job has been silent AGE us (`usual`: none)
 w_() {
     __FV_FM_JTF=$1
-    __FV_FM_JR=([st]=run [more]=0 [act]=$(( ${EPOCHREALTIME//[!0123456789]/} - $2 ))) __FV_FM_JB=([dlg]=x [last]=${EPOCHREALTIME//[!0123456789]/})
+    __TJ_JOB=([st]=run [more]=0 [act]=$(( ${EPOCHREALTIME//[!0123456789]/} - $2 ))) __FV_FM_JB=([dlg]=x [last]=${EPOCHREALTIME//[!0123456789]/})
     fv.fm._appRead app
 }
 w=$(
@@ -1022,11 +1022,11 @@ ok "5 ms at least; long silent, or the last output still to come (a clock set ba
 ok "… that floor on bash < 5.2 only" '(( __FV_FM_JTF == (BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 502 ? 50000 : 5000) ))' "$__FV_FM_JTF"
 w=$(
     fv.app._progGetEvent() { FV_EV_WHAT=evKeyDown; }
-    fv.fm._jread() { printf 'poll '; }
+    tjob.poll() { printf 'poll '; }
     fv.fm._jshow() { printf 'draw '; }
     e=${EPOCHREALTIME//[!0123456789]/}
     for a in 0 -200000 9000000; do
-        __FV_FM_JR=([st]=run [more]=0 [act]=$e) __FV_FM_JB=([dlg]=x [last]=$(( e + a )) [drawn]=$(( e + a )))
+        __TJ_JOB=([st]=run [more]=0 [act]=$e) __FV_FM_JB=([dlg]=x [last]=$(( e + a )) [drawn]=$(( e + a )))
         fv.fm._appRead app
         printf '/'
     done
@@ -1045,19 +1045,19 @@ EV=$(type -P env)
 : > "$R/cnf.log"
 command_not_found_handle() { printf '%s\n' "$1" >> "$R/cnf.log"; return 127; }
 fv.fm.jobNew NoFork
-fv.fm.jobAdd -- "$BIN/ft" "nonce:$NONCE" p:"'a' -> 'b'\\n" sleep:0.4 p:"'c' -> 'd'\\n"
-fv.fm.jobAdd -- "$BIN/ft" "nonce:$NONCE" p:"'e' -> 'f'\\n"
-SB=$__FV_FM_JSB P0=$PATH
-__FV_FM_JSB=0
+tjob.add -- "$BIN/ft" "nonce:$NONCE" p:"'a' -> 'b'\\n" sleep:0.4 p:"'c' -> 'd'\\n"
+tjob.add -- "$BIN/ft" "nonce:$NONCE" p:"'e' -> 'f'\\n"
+SB=$__TJ_SB P0=$PATH
+__TJ_SB=0
 PATH=$TMP/empty
 hash -p "$EV" env
 t_go
 PATH=$P0
-__FV_FM_JSB=$SB
+__TJ_SB=$SB
 unset -f command_not_found_handle
 ok "PATH an empty folder: both batches ran (chained), 3 progress lines, no message, and nothing was looked up on PATH" \
-    '[[ $RC == 0 && "${__FV_FM_JRC[*]}" == "0 0" && ${__FV_FM_JR[n]} == 3 && ${#__FV_FM_JL[@]} == 0 && ! -s $R/cnf.log && ${__FV_FM_JST[1]-x} == "${__FV_FM_JEN[0]-y}" ]]' \
-    "rc $RC JRC ${__FV_FM_JRC[*]} n ${__FV_FM_JR[n]} JL [${__FV_FM_JL[*]-}] looked up [$(< "$R/cnf.log")]"
+    '[[ $RC == 0 && "${TJOB_STATUS[*]}" == "0 0" && ${__TJ_JOB[n]} == 3 && ${#TJOB_LINES[@]} == 0 && ! -s $R/cnf.log && ${__TJ_ST[1]-x} == "${__TJ_EN[0]-y}" ]]' \
+    "rc $RC TJOB_STATUS ${TJOB_STATUS[*]} n ${__TJ_JOB[n]} TJOB_LINES [${TJOB_LINES[*]-}] looked up [$(< "$R/cnf.log")]"
 fv.fm.jobEnd
 
 kt_test_section "021: cancel (S5, S9), headless"
@@ -1066,9 +1066,9 @@ fv.fm.jobNew Cancel
 fv.fm.jobStage "$T"; S=$REPLY
 : > "$S/staged"
 fmt_manifest "$TMP/canary" CB
-fv.fm.jobAdd -- "${F[@]}" "pid:$R/t.pid" "gc:$R/g.pid" p:"'a' -> 'b'\\n" "sleep:$LONG"
-fv.fm.jobAdd -- "${F[@]}" "touch:$R/never"
-TICK='if [[ -s $R/g.pid ]]; then fv.fm._jcancel; fi'
+tjob.add -- "${F[@]}" "pid:$R/t.pid" "gc:$R/g.pid" p:"'a' -> 'b'\\n" "sleep:$LONG"
+tjob.add -- "${F[@]}" "touch:$R/never"
+TICK='if [[ -s $R/g.pid ]]; then tjob.cancel; fi'
 t0=$SECONDS
 fv.fm.jobRun; rc=$?
 TICK=''
@@ -1078,48 +1078,48 @@ t_clear; nz=$REPLY
 t_pid "$R/t.pid"; tp=$REPLY
 t_pid "$R/g.pid"; gp=$REPLY
 kt_test_start "cancel during a batch: rc 1, st cancel, the tool killed by SIGTERM (143: the tree frozen, then SIGTERM and SIGCONT), its grandchild and every process under them too$( (( PROC )) || echo ' (no /proc: the tree from ps)'), the staging folder removed, the next batch never run"
-if [[ $rc == 1 && ${__FV_FM_JR[st]} == cancel && ${__FV_FM_JRC[0]} == 143 && -n $tp && ! -e $S && ! -e $R/never && $dt -lt 15 && $g == 0 ]] \
-    && ! t_alive "$tp" && { (( ! PROC )) || [[ -z $nz ]]; }; then kt_test_pass "JRC ${__FV_FM_JRC[0]}, ${dt} s"
-else kt_test_fail "rc $rc st ${__FV_FM_JR[st]} JRC [${__FV_FM_JRC[*]}] tool $tp $(t_alive "$tp" && echo alive) gc $gp $(t_alive "$gp" && echo alive) stage $([[ -e $S ]] && echo kept) never $([[ -e $R/never ]] && echo ran) ${dt} s left [$nz]"; fi
+if [[ $rc == 1 && ${__TJ_JOB[st]} == cancel && ${TJOB_STATUS[0]} == 143 && -n $tp && ! -e $S && ! -e $R/never && $dt -lt 15 && $g == 0 ]] \
+    && ! t_alive "$tp" && { (( ! PROC )) || [[ -z $nz ]]; }; then kt_test_pass "TJOB_STATUS ${TJOB_STATUS[0]}, ${dt} s"
+else kt_test_fail "rc $rc st ${__TJ_JOB[st]} TJOB_STATUS [${TJOB_STATUS[*]}] tool $tp $(t_alive "$tp" && echo alive) gc $gp $(t_alive "$gp" && echo alive) stage $([[ -e $S ]] && echo kept) never $([[ -e $R/never ]] && echo ran) ${dt} s left [$nz]"; fi
 fv.fm.jobRun; rc=$?
 ok "… jobRun of the cancelled job: rc 1 again; nothing outside the jail touched" '[[ $rc == 1 ]] && fmt_tree_diff "$TMP/canary" CB' "rc $rc $FMT_DIFF"
 t_reap
 fv.fm.jobEnd
 t_clean
 fv.fm.jobNew Cancel
-fv.fm.jobAdd -- "${F[@]}" trapterm "pid:$R/t.pid" "gc:$R/g.pid" "sleep:$LONG"
-TICK='if [[ -s $R/g.pid ]]; then fv.fm._jcancel; fi'
+tjob.add -- "${F[@]}" trapterm "pid:$R/t.pid" "gc:$R/g.pid" "sleep:$LONG"
+TICK='if [[ -s $R/g.pid ]]; then tjob.cancel; fi'
 fv.fm.jobRun; rc=$?
 TICK=''
 # 137; or, a loaded Windows runner's cancel past its deadline (seen on Cygwin
-# CI), stuck: JRC '', the pid in JR[stuck], and jobEnd's watchdog ends the tree
-j0=${__FV_FM_JRC[0]-} sk=${__FV_FM_JR[stuck]}
+# CI), stuck: TJOB_STATUS '', the pid in JOB[stuck], and jobEnd's watchdog ends the tree
+j0=${TJOB_STATUS[0]-} sk=${__TJ_JOB[stuck]}
 t_pid "$R/t.pid"; tp=$REPLY
 fv.fm.jobEnd
 t_gone "$R/t.pid" "$R/g.pid"; g=$?
 t_clear; nz=$REPLY
 ok "a tool that ignores SIGTERM (and its grandchild): SIGKILL after the grace, status 137 (on Windows also stuck, the watchdog's), nothing left" \
-    '[[ $rc == 1 && -n $tp && $g == 0 ]] && { [[ $j0 == 137 ]] || [[ -z $j0 && $WIN == 1 && $sk == "$tp"* ]]; } && ! t_alive "$tp" && { (( ! PROC )) || [[ -z $nz ]]; }' "rc $rc JRC [$j0] stuck [$sk] tool $tp gone $g left [$nz]"
+    '[[ $rc == 1 && -n $tp && $g == 0 ]] && { [[ $j0 == 137 ]] || [[ -z $j0 && $WIN == 1 && $sk == "$tp"* ]]; } && ! t_alive "$tp" && { (( ! PROC )) || [[ -z $nz ]]; }' "rc $rc TJOB_STATUS [$j0] stuck [$sk] tool $tp gone $g left [$nz]"
 t_reap
 t_clean
 fv.fm.jobNew Cancel
 jb "termgc:$R/g.pid" "pid:$R/t.pid" "sleep:$LONG" "sleep:$LONG"
-TICK='if [[ -s $R/t.pid ]]; then fv.fm._jcancel; fi'
+TICK='if [[ -s $R/t.pid ]]; then tjob.cancel; fi'
 t_go
 TICK=''
 # 137 (its child forked, or not yet: a slow Windows fork in the trap that
 # SIGKILL overtook); on the Windows runtimes also 0 with no child (the trap's
 # fork lost to the kill rounds, the tool's own SIGKILL with it: it ran on to
 # its end, its sleeps killed); or, a loaded runner's cancel past its
-# deadline, stuck (a legal end: JRC '', the pid in JR[stuck]) and jobEnd's
+# deadline, stuck (a legal end: TJOB_STATUS '', the pid in JOB[stuck]) and jobEnd's
 # watchdog ends the tree — every way nothing is left
-j0=${__FV_FM_JRC[0]-} sk=${__FV_FM_JR[stuck]}
+j0=${TJOB_STATUS[0]-} sk=${__TJ_JOB[stuck]}
 t_pid "$R/t.pid"; tp=$REPLY
 fv.fm.jobEnd
 t_gone "$R/t.pid" "$R/g.pid"; g=$?
 t_clear; nz=$REPLY
 ok "a tool that forks on SIGTERM (its trap starts a child after the signal, then it sleeps on): the tree frozen again before each SIGKILL takes the new processes (M1): 137 (its child made or not; on Windows also 0 with none; or stuck, the watchdog's), nothing left" \
-    '[[ $RC == 1 && $g == 0 ]] && { [[ $j0 == 137 ]] || [[ $j0 == 0 && $WIN == 1 && ! -s $R/g.pid ]] || [[ -z $j0 && -n $tp && $sk == "$tp"* ]]; } && { (( ! PROC )) || [[ -z $nz ]]; }' "rc $RC JRC [$j0] stuck [$sk] gc $([[ -s $R/g.pid ]] && echo forked) gone $g left [$nz] $(t_desc $nz)"
+    '[[ $RC == 1 && $g == 0 ]] && { [[ $j0 == 137 ]] || [[ $j0 == 0 && $WIN == 1 && ! -s $R/g.pid ]] || [[ -z $j0 && -n $tp && $sk == "$tp"* ]]; } && { (( ! PROC )) || [[ -z $nz ]]; }' "rc $RC TJOB_STATUS [$j0] stuck [$sk] gc $([[ -s $R/g.pid ]] && echo forked) gone $g left [$nz] $(t_desc $nz)"
 t_reap
 # an orphan (its parent ended before the cancel: 1's child) is not in the
 # tree; the job's mark in its environment (/proc/PID/environ) finds it
@@ -1128,7 +1128,7 @@ if (( PROC )) && [[ -r /proc/$BASHPID/environ ]]; then MK=1; fi
 t_clean
 fv.fm.jobNew Cancel
 jb "orphan:$R/o.pid" "pid:$R/t.pid" "sleep:$LONG"
-TICK='if [[ -s $R/t.pid ]]; then fv.fm._jcancel; fi'
+TICK='if [[ -s $R/t.pid ]]; then tjob.cancel; fi'
 t_go
 TICK=''
 t_gone "$R/t.pid" "$R/o.pid"; g=$?
@@ -1137,7 +1137,7 @@ t_pid "$R/o.pid"; op=$REPLY
 if (( MK )); then
     # (a loaded Windows runtime: SIGKILL can come before the orphan has noted its SIGTERM)
     ok "cancel: an orphan of the tool's (1's child, out of the tree) joins the frozen tree by the job's mark (__KFM_JOB in its environment) and gets its SIGTERM: 143, nothing left" \
-        '[[ $RC == 1 && ${__FV_FM_JRC[0]} == 143 && -n $op && ( -s $R/o.pid.term || $WIN == 1 ) && $g == 0 && -z $nz ]]' "rc $RC JRC ${__FV_FM_JRC[*]} orphan $op term $([[ -s $R/o.pid.term ]] && echo got) gone $g left [$nz] $(t_desc $nz)"
+        '[[ $RC == 1 && ${TJOB_STATUS[0]} == 143 && -n $op && ( -s $R/o.pid.term || $WIN == 1 ) && $g == 0 && -z $nz ]]' "rc $RC TJOB_STATUS ${TJOB_STATUS[*]} orphan $op term $([[ -s $R/o.pid.term ]] && echo got) gone $g left [$nz] $(t_desc $nz)"
 else
     kt_test_start "cancel: an orphan of the tool's killed by the job's mark"; kt_test_pass "SKIP: ENV no /proc/PID/environ here"
 fi
@@ -1147,7 +1147,7 @@ t_clean
 fv.fm.jobNew Dog
 fv.fm.jobStage "$T"; S=$REPLY
 jb "orphan:$R/o.pid" "pid:$R/t.pid" "sleep:$LONG"
-TICK='if [[ -s $R/t.pid && -n ${__FV_FM_JR[wfd]} ]]; then fv.fm._jwdoff; fi'
+TICK='if [[ -s $R/t.pid && -n ${__TJ_JOB[wfd]} ]]; then tjob._wdoff; fi'
 t_go
 TICK=''
 t_gone "$R/t.pid" "$R/o.pid"; g=$?
@@ -1162,7 +1162,7 @@ if (( MK )); then
     # before the sweep, and a grace sweep's SIGKILL is as good; the cancel
     # variant above pins the SIGTERM)
     ok "the watchdog at the end of its pipe with a tool running (as when kfm is gone): the tool (143), an orphan of its (the mark) and the staging folder gone" \
-        '[[ ${__FV_FM_JRC[0]} == 143 && -n $op && $g == 0 && -z $nz && ! -e $S ]]' "JRC ${__FV_FM_JRC[*]} orphan $op gone $g left [$nz] stage $([[ -e $S ]] && echo kept)"
+        '[[ ${TJOB_STATUS[0]} == 143 && -n $op && $g == 0 && -z $nz && ! -e $S ]]' "TJOB_STATUS ${TJOB_STATUS[*]} orphan $op gone $g left [$nz] stage $([[ -e $S ]] && echo kept)"
 else
     kt_test_start "the watchdog: an orphan of the tool's killed by the job's mark"; kt_test_pass "SKIP: ENV no /proc/PID/environ here"
 fi
@@ -1174,7 +1174,7 @@ rm -rf -- "$S"
 t_clean
 fv.fm.jobNew Cancel
 jb "termorph:$R/o.pid" "pid:$R/t.pid" "sleep:$LONG"
-TICK='if [[ -s $R/t.pid ]]; then fv.fm._jcancel; fi'
+TICK='if [[ -s $R/t.pid ]]; then tjob.cancel; fi'
 t_go
 TICK=''
 t_gone "$R/t.pid" "$R/o.pid"; g=$?
@@ -1186,13 +1186,13 @@ if (( MK )); then
     # first, an orphan made or not — nothing left either way
     # (0 on the Windows runtimes: ended by `kill -f`, whose status reads 0)
     ok "cancel: an orphan the tool makes as it ends (after the SIGTERM): found by the sweeps after the tree's end (the mark), killed; 143 (137: its trap outlasted the grace), nothing left" \
-        '[[ $RC == 1 && $g == 0 && -z $nz ]] && { [[ ${__FV_FM_JRC[0]} == 143 && -n $op ]] || [[ ${__FV_FM_JRC[0]} == 137 ]] || [[ $WIN == 1 && ${__FV_FM_JRC[0]} == 0 ]]; }' "rc $RC JRC ${__FV_FM_JRC[*]} orphan $op gone $g left [$nz] $(t_desc $nz)"
+        '[[ $RC == 1 && $g == 0 && -z $nz ]] && { [[ ${TJOB_STATUS[0]} == 143 && -n $op ]] || [[ ${TJOB_STATUS[0]} == 137 ]] || [[ $WIN == 1 && ${TJOB_STATUS[0]} == 0 ]]; }' "rc $RC TJOB_STATUS ${TJOB_STATUS[*]} orphan $op gone $g left [$nz] $(t_desc $nz)"
 else
     kt_test_start "cancel: an orphan the tool makes as it ends"; kt_test_pass "SKIP: ENV no /proc/PID/environ here"
 fi
 t_reap
 fv.fm.jobEnd
-# a tool gone already (it ended, its orphan runs on): fv.fm._jkill of its
+# a tool gone already (it ended, its orphan runs on): tjob._kill of its
 # pid still sweeps for the mark (the watchdog's case: kfm and the tool gone)
 t_clean
 fv.fm.jobNew Left
@@ -1208,14 +1208,14 @@ while [[ -n $op ]]; do
     if (( ${EPOCHREALTIME//[!0123456789]/} >= e )); then break; fi
     sleep 0.05
 done
-fv.fm._jkill "$tp" "$BASHPID"; rc=$?
+tjob._kill "$tp" "$BASHPID"; rc=$?
 t_gone "$R/o.pid"; g=$?
 t_clear; nz=$REPLY
 if (( MK )); then
-    ok "fv.fm._jkill of a tool that has ended: its orphan (alive till then) killed by the mark, rc 0" \
+    ok "tjob._kill of a tool that has ended: its orphan (alive till then) killed by the mark, rc 0" \
         '[[ $RC == 0 && -n $tp && $a == alive && $rc == 0 && $g == 0 && -z $nz ]]' "rc $RC orphan $op [$a] kill rc $rc gone $g left [$nz]"
 else
-    kt_test_start "fv.fm._jkill of a tool that has ended: its orphan killed by the mark"; kt_test_pass "SKIP: ENV no /proc/PID/environ here"
+    kt_test_start "tjob._kill of a tool that has ended: its orphan killed by the mark"; kt_test_pass "SKIP: ENV no /proc/PID/environ here"
 fi
 t_reap
 fv.fm.jobEnd
@@ -1249,7 +1249,7 @@ else
     t_pid "$R/t.pid"; tp=$REPLY
     t_pid "$R/o.pid"; op=$REPLY
     # (a subshell: without the cure it is the one that ends)
-    ( fv.fm._jkill "$tp" "$BASHPID"; exit $(( $? + 40 )) ) 2>"$R/native.err"
+    ( tjob._kill "$tp" "$BASHPID"; exit $(( $? + 40 )) ) 2>"$R/native.err"
     rc=$?
     er=$(<"$R/native.err")
     t_gone "$R/o.pid"; g=$?
@@ -1258,12 +1258,12 @@ else
     else kt_test_fail "kill rc $rc (40 asked) orphan $op gone $g native [$a] reader $NS stderr [$er]"; fi
     # (the child is for programs from elsewhere: its end is a signal to the watchdog)
     kt_test_start "the sweep's child reads the native program, not the runtime's own ones (sleep: read by the shell, found)"
-    env "__KFM_JOB=${__FV_FM_JR[mark]}" sleep 30 </dev/null >/dev/null 2>&1 & sp=$!
+    env "__KFM_JOB=${__TJ_JOB[mark]}" sleep 30 </dev/null >/dev/null 2>&1 & sp=$!
     sleep 0.5
     a=$(
         kproc._envChild() { printf ' %s' "$@" > "$R/jswr"; printf 'end\n'; }
-        declare -A __fvm_s=() __fvm_x=(); declare -a __fvm_t=()
-        fv.fm._jsweep; printf '%s|%s' "$?" "${__fvm_t[*]}"
+        declare -A __tj_s=() __tj_x=(); declare -a __tj_t=()
+        tjob._sweep; printf '%s|%s' "$?" "${__tj_t[*]}"
     )
     v="$(<"$R/jswr") "
     kill -KILL "$sp" 2>/dev/null; wait "$sp" 2>/dev/null
@@ -1273,23 +1273,23 @@ else
     t_reap
     fv.fm.jobEnd
 fi
-# the tree read with ps (JPS forces it; where /proc is, a fake ps that reads it)
+# the tree read with ps (__TJ_PS forces it; where /proc is, a fake ps that reads it)
 t_clean
 fv.fm.jobNew Cancel
 jb "pid:$R/t.pid" "gc:$R/g.pid" "sleep:$LONG"
-TICK='if [[ -s $R/g.pid ]]; then fv.fm._jcancel; fi'
-__FV_FM_JPS=1
+TICK='if [[ -s $R/g.pid ]]; then tjob.cancel; fi'
+__TJ_PS=1
 if (( PROC )); then PATH="$PB:$PATH" t_go; else t_go; fi
-__FV_FM_JPS=''
+__TJ_PS=''
 TICK=''
 t_gone "$R/t.pid" "$R/g.pid"; g=$?
 t_clear; nz=$REPLY
 ok "the tree read with ps -A -o pid= -o ppid=$( (( PROC )) && echo ' (a fake one from /proc here)'): the tool and its grandchild killed (143)" \
-    '[[ $RC == 1 && ${__FV_FM_JRC[0]} == 143 && $g == 0 ]] && { (( ! PROC )) || [[ -z $nz ]]; }' "rc $RC JRC ${__FV_FM_JRC[*]} gone $g left [$nz]"
+    '[[ $RC == 1 && ${TJOB_STATUS[0]} == 143 && $g == 0 ]] && { (( ! PROC )) || [[ -z $nz ]]; }' "rc $RC TJOB_STATUS ${TJOB_STATUS[*]} gone $g left [$nz]"
 t_reap
 fv.fm.jobEnd
 # the freeze ends after two quiet rounds (a fork the first read missed shows
-# in the second): fv.fm._jfrz alone on a tree of one (a sleep), its rounds
+# in the second): tjob._frz alone on a tree of one (a sleep), its rounds
 # counted by a ps that logs each call, a deadline 10 s off
 RP=$PB/ps
 if (( ! PROC )); then RP=$(type -P ps) || RP=''; fi
@@ -1298,13 +1298,13 @@ if [[ -n $RP ]]; then
     { printf '#!%s\n' "$BASH"; printf 'printf x >> %q; exec %q "$@"\n' "$R/ps.n" "$RP"; } > "$TMP/cpsbin/ps" && chmod +x "$TMP/cpsbin/ps"
     : > "$R/ps.n"
     sleep 30 & sp=$!
-    __fvm_t=("$sp"); declare -A __fvm_s=(["$sp"]=1) __fvm_x=()
-    __FV_FM_JPS=1
-    PATH="$TMP/cpsbin:$PATH" fv.fm._jfrz "$(( ${EPOCHREALTIME//[!0123456789]/} + 10000000 ))"
-    __FV_FM_JPS=''
+    __tj_t=("$sp"); declare -A __tj_s=(["$sp"]=1) __tj_x=()
+    __TJ_PS=1
+    PATH="$TMP/cpsbin:$PATH" tjob._frz "$(( ${EPOCHREALTIME//[!0123456789]/} + 10000000 ))"
+    __TJ_PS=''
     kill "$sp" 2>/dev/null; wait "$sp" 2>/dev/null
     t_pid "$R/ps.n"; pn=$REPLY
-    unset __fvm_t __fvm_s __fvm_x
+    unset __tj_t __tj_s __tj_x
     ok "the tree frozen once no new process shows in two rounds in a row (a tree of one: two reads)" '[[ $pn == xx ]]' "[$pn]"
 else
     kt_test_start "the tree frozen after two quiet rounds"; kt_test_pass "SKIP: ENV no ps here"
@@ -1322,34 +1322,34 @@ if (( WIN )); then
     t_clean
     fv.fm.jobNew Deaf
     jb "pid:$R/t.pid" "deaf:$R/d.pid" "sleep:$LONG"
-    TICK='if [[ -s $R/d.pid || -e $R/d.pid.none ]]; then fv.fm._jcancel; fi'
+    TICK='if [[ -s $R/d.pid || -e $R/d.pid.none ]]; then tjob.cancel; fi'
     t_go
     TICK=''
-    jrc=${__FV_FM_JRC[0]-} stk=${__FV_FM_JR[stuck]-}
+    jrc=${TJOB_STATUS[0]-} stk=${__TJ_JOB[stuck]-}
     t_pid "$R/d.pid"; dp=$REPLY
     g=0
     if [[ -n $dp ]]; then t_gone "$R/d.pid"; g=$?; fi
     t_reap
     fv.fm.jobEnd
     t_clear; nz=$REPLY
-    if [[ -z $dp ]]; then kt_test_pass "SKIP: no deaf child in 40 tries (rc $RC JRC [$jrc])"
-    elif [[ $RC == 1 && -n $jrc ]] && (( jrc > 128 )) && [[ -z $stk && $g == 0 && -z $nz ]]; then kt_test_pass "JRC $jrc"
-    else kt_test_fail "rc $RC JRC [$jrc] stuck [$stk] child $dp gone $g left [$nz]"; fi
+    if [[ -z $dp ]]; then kt_test_pass "SKIP: no deaf child in 40 tries (rc $RC TJOB_STATUS [$jrc])"
+    elif [[ $RC == 1 && -n $jrc ]] && (( jrc > 128 )) && [[ -z $stk && $g == 0 && -z $nz ]]; then kt_test_pass "TJOB_STATUS $jrc"
+    else kt_test_fail "rc $RC TJOB_STATUS [$jrc] stuck [$stk] child $dp gone $g left [$nz]"; fi
 else kt_test_pass "SKIP: ENV not a Windows runtime (no STOP lost in an exec)"; fi
 # a tool the cancel cannot kill (L2: a D-state one; here kfm's own kill made a no-op)
 t_clean
 fv.fm.jobNew Stuck
 fv.fm.jobStage "$T"; S=$REPLY
 jb "pid:$R/t.pid" "sleep:$LONG"
-JK0=$(declare -f fv.fm._jkill)
-fv.fm._jkill() { return 1; }
-TICK='if [[ -s $R/t.pid ]]; then fv.fm._jcancel; fi'
+JK0=$(declare -f tjob._kill)
+tjob._kill() { return 1; }
+TICK='if [[ -s $R/t.pid ]]; then tjob.cancel; fi'
 t_go
 TICK=''
 eval "$JK0"
 t_pid "$R/t.pid"; tp=$REPLY
-a="$RC|${__FV_FM_JR[stuck]}|${__FV_FM_JRC[0]-x}|$(t_alive "$tp" && echo alive)|$([[ -d $S ]] && echo kept)"
-wp=${__FV_FM_JR[wpid]}
+a="$RC|${__TJ_JOB[stuck]}|${TJOB_STATUS[0]-x}|$(t_alive "$tp" && echo alive)|$([[ -d $S ]] && echo kept)"
+wp=${__TJ_JOB[wpid]}
 fv.fm.jobEnd; rc=$?; y=$REPLY
 t_gone "$R/t.pid"; g=$?
 # the folder goes when the watchdog's kill is over (the sweeps after the
@@ -1357,13 +1357,13 @@ t_gone "$R/t.pid"; g=$?
 e=$(( ${EPOCHREALTIME//[!0123456789]/} + 15000000 ))
 while t_alive "$wp" && (( ${EPOCHREALTIME//[!0123456789]/} < e )); do sleep 0.05; done
 w=$(t_alive "$wp" && echo alive)
-ok "a tool a cancel cannot kill: rc 1, not waited for (JRC ''), its pid in JR[stuck], the staging folder kept; jobEnd rc 1 stuck, the watchdog then kills it, removes the folder and ends" \
+ok "a tool a cancel cannot kill: rc 1, not waited for (TJOB_STATUS ''), its pid in JOB[stuck], the staging folder kept; jobEnd rc 1 stuck, the watchdog then kills it, removes the folder and ends" \
     '[[ -n $tp && $a == "1|$tp||alive|kept" && $rc == 1 && $y == stuck && $g == 0 && -n $wp && -z $w && ! -e $S ]]' "[$a] jobEnd $rc [$y] gone $g watchdog $wp [$w] stage $([[ -e $S ]] && echo kept)"
 t_reap
 # (A) the tool killed, another process of its tree still alive after the
-# kill (fv.fm._jkill rc 1, REPLY the pids; here the real kill of the tool,
+# kill (tjob._kill rc 1, REPLY the pids; here the real kill of the tool,
 # then a process of the test's own named as the one left): stuck too —
-# JR[stuck] its pid, the watchdog told (`z PID STIME`), the staging folder
+# JOB[stuck] its pid, the watchdog told (`z PID STIME`), the staging folder
 # kept; jobEnd rc 1 stuck; the watchdog's end kills it and removes the folder
 t_clean
 "$BIN/ft" "nonce:$NONCE" "pid:$R/s.pid" "sleep:$LONG" </dev/null >/dev/null 2>&1 &
@@ -1372,17 +1372,17 @@ for (( i = 0; i < 200; i++ )); do [[ -s $R/s.pid ]] && break; sleep 0.05; done
 fv.fm.jobNew Stuck
 fv.fm.jobStage "$T"; S=$REPLY
 jb "pid:$R/t.pid" "sleep:$LONG"
-JK0=$(declare -f fv.fm._jkill)
-eval "${JK0/fv.fm._jkill/t_jk0}"
-fv.fm._jkill() { t_jk0 "$@" || :; REPLY="$1 $SP"; return 1; }
-TICK='if [[ -s $R/t.pid ]]; then fv.fm._jcancel; fi'
+JK0=$(declare -f tjob._kill)
+eval "${JK0/tjob._kill/t_jk0}"
+tjob._kill() { t_jk0 "$@" || :; REPLY="$1 $SP"; return 1; }
+TICK='if [[ -s $R/t.pid ]]; then tjob.cancel; fi'
 t_go
 TICK=''
 eval "$JK0"
 t_pid "$R/t.pid"; tp=$REPLY
-sk=${__FV_FM_JR[stuck]}
-a="$RC|${__FV_FM_JRC[0]-x}|$(t_alive "$SP" && echo alive)|$([[ -d $S ]] && echo kept)"
-wp=${__FV_FM_JR[wpid]}
+sk=${__TJ_JOB[stuck]}
+a="$RC|${TJOB_STATUS[0]-x}|$(t_alive "$SP" && echo alive)|$([[ -d $S ]] && echo kept)"
+wp=${__TJ_JOB[wpid]}
 fv.fm.jobEnd; rc=$?; y=$REPLY
 e=$(( ${EPOCHREALTIME//[!0123456789]/} + 15000000 ))
 while t_alive "$wp" && (( ${EPOCHREALTIME//[!0123456789]/} < e )); do sleep 0.05; done
@@ -1390,38 +1390,38 @@ w=$(t_alive "$wp" && echo alive)
 t_gone "$R/s.pid" "$R/t.pid"; g=$?
 # (the tool itself: killed and waited for — 143 or 137 —, or, a loaded
 # runner's kill past its deadline, stuck before the other)
-ok "(A) a process of the tool's tree the kill left alive: rc 1, its pid in JR[stuck], the staging folder kept; jobEnd rc 1 stuck; the watchdog then kills it, removes the folder and ends" \
+ok "(A) a process of the tool's tree the kill left alive: rc 1, its pid in JOB[stuck], the staging folder kept; jobEnd rc 1 stuck; the watchdog then kills it, removes the folder and ends" \
     '[[ -n $tp && $a == "1|"*"|alive|kept" && $rc == 1 && $y == stuck && $g == 0 && -n $wp && -z $w && ! -e $S ]] && { [[ $sk == "$SP" && $a == "1|"1[34][37]"|"* ]] || [[ $sk == "$tp $SP" && $a == 1\|\|* ]]; }' "[$a] stuck [$sk] tool $tp other $SP jobEnd $rc [$y] gone $g watchdog $wp [$w] stage $([[ -e $S ]] && echo kept)"
 { kill -KILL "$SP"; wait "$SP"; } 2>/dev/null
 t_reap
 # (M-b) a last job's watchdog still at its kills after jobEnd (here its
-# _jkill made 4 s slow, past jobEnd's 3 s): JWP notes it, and the next job's
+# tjob._kill made 4 s slow, past jobEnd's 3 s): __TJ_WP notes it, and the next job's
 # jobStage waits for it to end before anything of its own starts
 t_clean
 "$BIN/ft" "nonce:$NONCE" "pid:$R/s.pid" "sleep:$LONG" </dev/null >/dev/null 2>&1 &
 SP=$!
 for (( i = 0; i < 200; i++ )); do [[ -s $R/s.pid ]] && break; sleep 0.05; done
-JK0=$(declare -f fv.fm._jkill)
-eval "${JK0/fv.fm._jkill/t_jk0}"
+JK0=$(declare -f tjob._kill)
+eval "${JK0/tjob._kill/t_jk0}"
 TP0=$BASHPID
-fv.fm._jkill() { if [[ $BASHPID != "$TP0" ]]; then sleep 4; t_jk0 "$@"; return; fi; t_jk0 "$@" || :; REPLY="$1 $SP"; return 1; }
+tjob._kill() { if [[ $BASHPID != "$TP0" ]]; then sleep 4; t_jk0 "$@"; return; fi; t_jk0 "$@" || :; REPLY="$1 $SP"; return 1; }
 fv.fm.jobNew Stuck
 fv.fm.jobStage "$T"; S=$REPLY
 jb "pid:$R/t.pid" "sleep:$LONG"
-TICK='if [[ -s $R/t.pid ]]; then fv.fm._jcancel; fi'
+TICK='if [[ -s $R/t.pid ]]; then tjob.cancel; fi'
 t_go
 TICK=''
 eval "$JK0"
-wp=${__FV_FM_JR[wpid]}
+wp=${__TJ_JOB[wpid]}
 fv.fm.jobEnd; rc=$?
-a=''; if [[ -n $wp && $__FV_FM_JWP == "$wp" ]] && t_alive "$wp"; then a=waiting; fi
+a=''; if [[ -n $wp && $__TJ_WP == "$wp" ]] && t_alive "$wp"; then a=waiting; fi
 fv.fm.jobNew Next
 fv.fm.jobStage "$T"; S2=$REPLY
 b=$(t_alive "$wp" && echo alive)
 c=$(t_alive "$SP" && echo alive)
 fv.fm.jobEnd
-ok "a last job's watchdog still at work after jobEnd (JWP): the next jobStage waits for it to end; its kill of the stuck process done, the old staging folder gone" \
-    '[[ $RC == 1 && $rc == 1 && $a == waiting && -n $wp && -z $b && -z $c && -z $__FV_FM_JWP && ! -e $S && -n $S2 && ! -e $S2 ]]' "rc $RC/$rc [$a] watchdog $wp [$b] stuck $SP [$c] JWP [$__FV_FM_JWP] old stage $([[ -e $S ]] && echo kept)"
+ok "a last job's watchdog still at work after jobEnd (__TJ_WP): the next jobStage waits for it to end; its kill of the stuck process done, the old staging folder gone" \
+    '[[ $RC == 1 && $rc == 1 && $a == waiting && -n $wp && -z $b && -z $c && -z $__TJ_WP && ! -e $S && -n $S2 && ! -e $S2 ]]' "rc $RC/$rc [$a] watchdog $wp [$b] stuck $SP [$c] __TJ_WP [$__TJ_WP] old stage $([[ -e $S ]] && echo kept)"
 { kill -KILL "$SP"; wait "$SP"; } 2>/dev/null
 t_reap
 # the first signal only to a pid that is still the tool's (L1): a process
@@ -1433,17 +1433,17 @@ FP=$!
 for (( i = 0; i < 200; i++ )); do [[ -s $R/g.pid ]] && break; sleep 0.05; done
 t_pid "$R/g.pid"; gp=$REPLY
 if (( PROC )) && [[ -n $gp ]]; then
-    fv.fm._jkill "$gp" "$BASHPID"
+    tjob._kill "$gp" "$BASHPID"
     a=$(t_alive "$gp" && echo alive)
     kproc.startTime "$gp"; st0=$RESULT
-    fv.fm._jkill "$gp" "$BASHPID" 1
+    tjob._kill "$gp" "$BASHPID" 1
     b=$(t_alive "$gp" && echo alive)
-    fv.fm._jkill "$gp" "$BASHPID" "$st0"
+    tjob._kill "$gp" "$BASHPID" "$st0"
     t_gone "$R/g.pid"; g=$?
-    ok "_jkill of a pid whose parent is not OWNER (nor 1): left alone; with another start time too; with its own start time: killed" \
+    ok "tjob._kill of a pid whose parent is not OWNER (nor 1): left alone; with another start time too; with its own start time: killed" \
         '[[ $a == alive && $b == alive && -n $st0 && $g == 0 ]]' "[$a] [$b] start [$st0] gone $g"
 else
-    kt_test_start "_jkill of a pid whose parent is not OWNER"; kt_test_pass "SKIP: ENV no /proc here (the parent unknown: the pid is taken)"
+    kt_test_start "tjob._kill of a pid whose parent is not OWNER"; kt_test_pass "SKIP: ENV no /proc here (the parent unknown: the pid is taken)"
 fi
 { kill -KILL "$FP"; wait "$FP"; } 2>/dev/null
 t_reap
@@ -1457,13 +1457,13 @@ t_pid "$R/o.pid"; op=$REPLY
 kproc.startTime "$op"; ost=$RESULT
 if (( PROC )) && [[ -n $op && -n $ost ]]; then
     kproc.parent "$op"; opp=$RESULT
-    fv.fm._jkill "$op" "$BASHPID" 1
+    tjob._kill "$op" "$BASHPID" 1
     a=$(t_alive "$op" && echo alive)
-    fv.fm._jkill "$op" "$BASHPID"
+    tjob._kill "$op" "$BASHPID"
     t_gone "$R/o.pid"; g=$?
-    ok "_jkill of an orphan (its parent 1) with a stale start time given: spared; with none given: taken" '[[ $a == alive && $g == 0 ]]' "parent $opp [$a] gone $g"
+    ok "tjob._kill of an orphan (its parent 1) with a stale start time given: spared; with none given: taken" '[[ $a == alive && $g == 0 ]]' "parent $opp [$a] gone $g"
 else
-    kt_test_start "_jkill of an orphan with a stale start time"; kt_test_pass "SKIP: ENV no /proc here (no start time: the parent decides)"
+    kt_test_start "tjob._kill of an orphan with a stale start time"; kt_test_pass "SKIP: ENV no /proc here (no start time: the parent decides)"
 fi
 t_reap
 
@@ -1478,16 +1478,16 @@ fmt_slow_tools "$TMP/slow" 0.8 cp || exit 1
 fv.fm.jobNew Copy
 fv.fm.jobStage "$T"; S=$REPLY
 IC=("$CS/d1" "$CS/top")
-fv.fm.jobScan IC
+tjob.scan IC
 PREC=(cp -R -P -p -v --) POSTC=("$S/")
-fv.fm.jobBatches -s PREC POSTC IC
+tjob.batches -s PREC POSTC IC
 PATH="$TMP/slow:$PATH" fv.fm.jobRun; rc=$?
 kt_test_start "cp -R -P -p -v into the staging folder: rc 0, a progress line per entry (= the scan's count), the copy whole, the sources as they were"
 fmt_manifest "$S" CPD
 fmt_manifest "$CS" CSM2
-if [[ $rc == 0 && "${__FV_FM_JRC[*]}" == "0 0" && "${__FV_FM_JQ[*]}" == "1 0" && ${__FV_FM_JR[n]} == "${__FV_FM_JR[ents]}" && ${#__FV_FM_JL[@]} == 0 && -f $S/d1/b && -d $S/d1/e && -f $S/top && $CSM2 == "$CSM" ]]; then kt_test_pass "n ${__FV_FM_JR[n]}, cur [${__FV_FM_JR[cur]}]"
-else kt_test_fail "rc $rc JRC ${__FV_FM_JRC[*]} n ${__FV_FM_JR[n]} ents ${__FV_FM_JR[ents]} JL [${__FV_FM_JL[*]-}]"; fi
-ok "… the dialog's item from cp's line: a name of the copy (the destination's last component)" 'fv.fm._jsrc "${__FV_FM_JR[cur]}" && [[ " d1 a b e top " == *" $REPLY "* ]]' "[${__FV_FM_JR[cur]}] [$REPLY]"
+if [[ $rc == 0 && "${TJOB_STATUS[*]}" == "0 0" && "${__TJ_Q[*]}" == "1 0" && ${__TJ_JOB[n]} == "${__TJ_JOB[ents]}" && ${#TJOB_LINES[@]} == 0 && -f $S/d1/b && -d $S/d1/e && -f $S/top && $CSM2 == "$CSM" ]]; then kt_test_pass "n ${__TJ_JOB[n]}, cur [${__TJ_JOB[cur]}]"
+else kt_test_fail "rc $rc TJOB_STATUS ${TJOB_STATUS[*]} n ${__TJ_JOB[n]} ents ${__TJ_JOB[ents]} TJOB_LINES [${TJOB_LINES[*]-}]"; fi
+ok "… the dialog's item from cp's line: a name of the copy (the destination's last component)" 'fv.fm._jsrc "${__TJ_JOB[cur]}" && [[ " d1 a b e top " == *" $REPLY "* ]]' "[${__TJ_JOB[cur]}] [$REPLY]"
 fv.fm.jobEnd
 ok "… jobEnd: the staging folder and the copy in it gone" '[[ ! -e $S ]]'
 fv.fm.jobNew Copy
@@ -1495,8 +1495,8 @@ fv.fm.jobStage "$T"; S=$REPLY
 # (this job's own staging folder: the last one's is gone — a cp let start
 # into it would make it again, outside every job)
 POSTC=("$S/")
-fv.fm.jobBatches PREC POSTC IC
-TICK='fmt_slow_count "$TMP/slow/slow.log"; if (( REPLY >= 1 )); then fv.fm._jcancel; fi'
+tjob.batches PREC POSTC IC
+TICK='fmt_slow_count "$TMP/slow/slow.log"; if (( REPLY >= 1 )); then tjob.cancel; fi'
 : > "$TMP/slow/slow.log"
 PATH="$TMP/slow:$PATH" fv.fm.jobRun; rc=$?
 TICK=''
@@ -1510,75 +1510,75 @@ ok "cancelled after the first item started: rc 1, no item done, none started aft
 fv.fm.jobEnd
 
 # ---- the TUI --------------------------------------------------------------------------
-kt_test_section "021: the calls of who runs a job (jobAdd's options, _jget, _jkeep, _jmoved, USR1)"
+kt_test_section "021: the calls of who runs a job (tjob.add's options, tjob.get, tjob.keep, tjob.moved, USR1)"
 t_clean
 fv.fm.jobNew Calls
 fv.fm.jobStage "$T"; S=$REPLY
 # (the options: -o, -i, -l, each by itself)
 : > "$R/o1"
 REPLY=r0 RESULT=r1
-fv.fm.jobAdd -o "$R/o1" -- sh -c 'echo out; echo err >&2'; rc=$?
-ok "jobAdd keeps REPLY and RESULT" '[[ $rc == 0 && $REPLY == r0 && $RESULT == r1 ]]' "$rc $REPLY $RESULT"
-fv.fm._jcount; n=$REPLY
+tjob.add -o "$R/o1" -- sh -c 'echo out; echo err >&2'; rc=$?
+ok "tjob.add keeps REPLY and RESULT" '[[ $rc == 0 && $REPLY == r0 && $RESULT == r1 ]]' "$rc $REPLY $RESULT"
+tjob.count; n=$REPLY
 t_go
-ok "jobAdd -o FILE: the tool's stdout in FILE, its stderr the job's message; _jcount: the next batch's number" \
-    '[[ $RC == 0 && $n == 1 && $(< "$R/o1") == out && "${__FV_FM_JL[*]}" == err && ${__FV_FM_JRC[0]} == 0 ]]' "rc $RC n $n [$(< "$R/o1")] JL [${__FV_FM_JL[*]-}]"
+ok "tjob.add -o FILE: the tool's stdout in FILE, its stderr the job's message; tjob.count: the next batch's number" \
+    '[[ $RC == 0 && $n == 1 && $(< "$R/o1") == out && "${TJOB_LINES[*]}" == err && ${TJOB_STATUS[0]} == 0 ]]' "rc $RC n $n [$(< "$R/o1")] TJOB_LINES [${TJOB_LINES[*]-}]"
 fv.fm.jobEnd
 t_clean
 fv.fm.jobNew -s Inner
-fv.fm.jobAdd -i -- "${F[@]}" p:'a -> b\n' exit:3
+tjob.add -i -- "${F[@]}" p:'a -> b\n' exit:3
 jb p:'c -> d\n' "touch:$R/i2"
 t_go; y=$REPLY
-ok "jobAdd -i: a status of 3 is recorded, no failure of the job (REPLY 0, a -s job goes on); a line with ' -> ' of it is a message, no progress" \
-    '[[ $RC == 0 && $y == 0 && "${__FV_FM_JRC[*]}" == "3 0" && ${__FV_FM_JR[fail]} == 0 && -e $R/i2 && "${__FV_FM_JL[*]}" == "a -> b" && ${__FV_FM_JR[n]} == 1 ]]' \
-    "rc $RC $y JRC [${__FV_FM_JRC[*]}] fail ${__FV_FM_JR[fail]} JL [${__FV_FM_JL[*]-}] n ${__FV_FM_JR[n]}"
+ok "tjob.add -i: a status of 3 is recorded, no failure of the job (REPLY 0, a -s job goes on); a line with ' -> ' of it is a message, no progress" \
+    '[[ $RC == 0 && $y == 0 && "${TJOB_STATUS[*]}" == "3 0" && ${__TJ_JOB[fail]} == 0 && -e $R/i2 && "${TJOB_LINES[*]}" == "a -> b" && ${__TJ_JOB[n]} == 1 ]]' \
+    "rc $RC $y TJOB_STATUS [${TJOB_STATUS[*]}] fail ${__TJ_JOB[fail]} TJOB_LINES [${TJOB_LINES[*]-}] n ${__TJ_JOB[n]}"
 jb exit:3
 t_go
-ok "… without -i the same status stops it (rc 2)" '[[ $RC == 2 && ${__FV_FM_JR[fail]} == 1 ]]' "rc $RC fail ${__FV_FM_JR[fail]}"
+ok "… without -i the same status stops it (rc 2)" '[[ $RC == 2 && ${__TJ_JOB[fail]} == 1 ]]' "rc $RC fail ${__TJ_JOB[fail]}"
 t_clean
 LG=()
 t_lf() { if [[ $1 == no* ]]; then return 1; fi; LG+=("$1"); }
 fv.fm.jobNew Lines
-fv.fm.jobAdd -l t_lf -- "${F[@]}" p:'one -> 1\nno, not mine\ntwo\r\n\nthree' exit:4
+tjob.add -l t_lf -- "${F[@]}" p:'one -> 1\nno, not mine\ntwo\r\n\nthree' exit:4
 jb p:'four\n'
-fv.fm.jobAdd -i -l t_lf -- "${F[@]}" p:'five\nno more\n' exit:4
+tjob.add -i -l t_lf -- "${F[@]}" p:'five\nno more\n' exit:4
 t_go; y=$REPLY
-ok "jobAdd -l FUNC: FUNC gets each line of that batch (a CR at the end dropped), one it says rc 1 to is a message, as are the other batches' lines; the status counts, with -i it does not" \
-    '[[ $RC == 0 && $y == 1 && "$(printf "%s|" "${LG[@]}")" == "one -> 1|two|three|five|" && "$(printf "%s|" "${__FV_FM_JL[@]}")" == "no, not mine|four|no more|" && "${__FV_FM_JLB[*]}" == "0 1 2" && ${__FV_FM_JR[n]} == 0 ]]' \
-    "rc $RC $y LG [$(printf "%s|" "${LG[@]}")] JL [$(printf "%s|" "${__FV_FM_JL[@]}")] JLB [${__FV_FM_JLB[*]}] n ${__FV_FM_JR[n]}"
+ok "tjob.add -l FUNC: FUNC gets each line of that batch (a CR at the end dropped), one it says rc 1 to is a message, as are the other batches' lines; the status counts, with -i it does not" \
+    '[[ $RC == 0 && $y == 1 && "$(printf "%s|" "${LG[@]}")" == "one -> 1|two|three|five|" && "$(printf "%s|" "${TJOB_LINES[@]}")" == "no, not mine|four|no more|" && "${TJOB_LINES_BATCH[*]}" == "0 1 2" && ${__TJ_JOB[n]} == 0 ]]' \
+    "rc $RC $y LG [$(printf "%s|" "${LG[@]}")] TJOB_LINES [$(printf "%s|" "${TJOB_LINES[@]}")] TJOB_LINES_BATCH [${TJOB_LINES_BATCH[*]}] n ${__TJ_JOB[n]}"
 fv.fm.jobEnd
 # (all of it, in another order, by a work function)
 CD=$T/cdir
 mkdir -p -- "$CD"
-fv.fm._hold "$CD"; CF=$REPLY
+tjob.hold "$CD"; CF=$REPLY
 t_clean
 : > "$R/o2"
 WR=() WB=''
 t_wadd() {
-    fv.fm._jcount; WB=$REPLY
-    fv.fm.jobAdd -k -i -o "$R/o2" -w 5 -c "$CD" "$CF" sh -c 'pwd -P'; WR+=("$?")
-    fv.fm._jprog 1 1
+    tjob.count; WB=$REPLY
+    tjob.add -k -i -o "$R/o2" -w 5 -c "$CD" "$CF" sh -c 'pwd -P'; WR+=("$?")
+    tjob.progress 1 1
     return 1
 }
 fv.fm.jobNew Work
 jb p:'x\n'
 t_go
-fv.fm._jwork t_wadd; rc=$?
-ok "jobAdd -k -i -o -w -c by a work function (any order, no --): added to the running job, run after it, in its folder, -k and the weight kept" \
-    '[[ $rc == 0 && "${WR[*]}" == 0 && ${__FV_FM_JRC[WB]} == 0 && ${__FV_FM_JCK[WB]} == 1 && ${__FV_FM_JW[WB]} == 5 && $(< "$R/o2") -ef $CD ]]' \
-    "rc $rc WR [${WR[*]}] b $WB JRC [${__FV_FM_JRC[*]}] JCK [${__FV_FM_JCK[WB]-}] JW [${__FV_FM_JW[*]}] o2 [$(< "$R/o2")] JL [${__FV_FM_JL[*]-}]"
+tjob.work t_wadd; rc=$?
+ok "tjob.add -k -i -o -w -c by a work function (any order, no --): added to the running job, run after it, in its folder, -k and the weight kept" \
+    '[[ $rc == 0 && "${WR[*]}" == 0 && ${TJOB_STATUS[WB]} == 0 && ${__TJ_CK[WB]} == 1 && ${__TJ_W[WB]} == 5 && $(< "$R/o2") -ef $CD ]]' \
+    "rc $rc WR [${WR[*]}] b $WB TJOB_STATUS [${TJOB_STATUS[*]}] __TJ_CK [${__TJ_CK[WB]-}] __TJ_W [${__TJ_W[*]}] o2 [$(< "$R/o2")] TJOB_LINES [${TJOB_LINES[*]-}]"
 # (from outside while the job runs: before any work function and after one)
 for x in 0 1; do
     t_clean
     fv.fm.jobNew Outside
-    if (( x )); then fv.fm._jwork t_wadd || :; fi
+    if (( x )); then tjob.work t_wadd || :; fi
     jb "touch:$R/up" sleep:0.4
-    fv.fm._jcount; n=$REPLY OA=''
-    TICK='if [[ -e $R/up && -z $OA ]]; then OA=0; jb p:"late\n" || OA=$?; fv.fm._jworkAdd t_wadd || OA+=$?; fi'
+    tjob.count; n=$REPLY OA=''
+    TICK='if [[ -e $R/up && -z $OA ]]; then OA=0; jb p:"late\n" || OA=$?; tjob.workAdd t_wadd || OA+=$?; fi'
     t_go
     TICK=''
-    fv.fm._jcount
-    ok "jobAdd and _jworkAdd while the job runs, not from its work function$( (( x )) && echo ', one having run before'): rc 2, nothing added" \
+    tjob.count
+    ok "tjob.add and tjob.workAdd while the job runs, not from its work function$( (( x )) && echo ', one having run before'): rc 2, nothing added" \
         '[[ $RC == 0 && $OA == 22 && $REPLY == "$n" ]]' "rc $RC OA [$OA] batches $REPLY of $n"
 done
 if [[ -n $CF ]]; then exec {CF}<&-; fi
@@ -1586,10 +1586,10 @@ if [[ -n $CF ]]; then exec {CF}<&-; fi
 t_clean
 bad=''
 bads() {
-    fv.fm._jcount; local n=$REPLY r=0
+    tjob.count; local n=$REPLY r=0
     REPLY=r0
-    fv.fm.jobAdd "$@" || r=$?
-    if ! [[ $r == 2 && $REPLY == r0 && ${#__FV_FM_JO[@]} == "$n" && ${#__FV_FM_JOF[@]}${#__FV_FM_JLF[@]}${#__FV_FM_JCD[@]} == 000 && ${#__FV_FM_JHO[@]}${#__FV_FM_JHC[@]}${#__FV_FM_JHF[@]} == 000 && ${__FV_FM_JR[tw]} == 1 ]]; then bad+=" [$*]:$r"; fi
+    tjob.add "$@" || r=$?
+    if ! [[ $r == 2 && $REPLY == r0 && ${#__TJ_O[@]} == "$n" && ${#__TJ_OF[@]}${#__TJ_LF[@]}${#__TJ_CD[@]} == 000 && ${#__TJ_HO[@]}${#__TJ_HC[@]}${#__TJ_HF[@]} == 000 && ${__TJ_JOB[tw]} == 1 ]]; then bad+=" [$*]:$r"; fi
 }
 fv.fm.jobNew Bad
 jb p:'x\n'
@@ -1616,86 +1616,86 @@ bads -p '' ft
 bads -c "$T" 0 -q t_nosuch -- ft
 bads -q t_lf -- ft
 bads -P t_lf -p t_lf -- A=b ft
-fv.fm._jworkAdd t_nosuch && bad+=' _jworkAdd'
+tjob.workAdd t_nosuch && bad+=' tjob.workAdd'
 t_go
-ok "a malformed jobAdd: rc 2, nothing of it added, REPLY kept, the job runs what it had" '[[ -z $bad && $RC == 0 && "${__FV_FM_JRC[*]}" == 0 ]]' "$bad rc $RC JRC [${__FV_FM_JRC[*]}]"
-fv.fm._jcancel
+ok "a malformed tjob.add: rc 2, nothing of it added, REPLY kept, the job runs what it had" '[[ -z $bad && $RC == 0 && "${TJOB_STATUS[*]}" == 0 ]]' "$bad rc $RC TJOB_STATUS [${TJOB_STATUS[*]}]"
+tjob.cancel
 r=0; jb p:'x\n' || r=$?
-ok "… and one of a cancelled job, and with no job: rc 2" '[[ $r == 2 ]] && fv.fm._jcut && fv.fm._jbusy && fv.fm.jobEnd && ! fv.fm._jbusy && { r=0; jb p:x || r=$?; (( r == 2 )); }' "$r"
+ok "… and one of a cancelled job, and with no job: rc 2" '[[ $r == 2 ]] && tjob.isCancelled && tjob.isOpen && fv.fm.jobEnd && ! tjob.isOpen && { r=0; jb p:x || r=$?; (( r == 2 )); }' "$r"
 
-# (jobScan -d)
+# (tjob.scan -d)
 t_clean
 SDW=1; if ! stat -c %d / >/dev/null 2>&1; then SDW=2; fi
-JPS1=$__FV_FM_JPF JSD1=$__FV_FM_JSD
-__FV_FM_JPF=0 __FV_FM_JSD=$SDW
-fv.fm.jobNew Scan; fv.fm.jobScan IP; w="$? ${__FV_FM_JE[*]}|${__FV_FM_JX[*]}"; fv.fm.jobEnd
+JPS1=$__TJ_PF JSD1=$__FV_FM_JSD
+__TJ_PF=0 __FV_FM_JSD=$SDW
+fv.fm.jobNew Scan; tjob.scan IP; w="$? ${TJOB_ENTRIES[*]}|${TJOB_MOUNTS[*]}"; fv.fm.jobEnd
 __FV_FM_JSD=''
-fv.fm.jobNew Scan; fv.fm.jobScan -d "$SDW" IP; w+="/$? ${__FV_FM_JE[*]}|${__FV_FM_JX[*]}"; fv.fm.jobEnd
+fv.fm.jobNew Scan; tjob.scan -d "$SDW" IP; w+="/$? ${TJOB_ENTRIES[*]}|${TJOB_MOUNTS[*]}"; fv.fm.jobEnd
 fv.fm.jobNew Scan
-r=''; for x in 3 x 12; do fv.fm.jobScan -d "$x" IP; r+=$?; done; fv.fm.jobScan -d 1; r+=$?
-n=${#__FV_FM_JO[@]}
+r=''; for x in 3 x 12; do tjob.scan -d "$x" IP; r+=$?; done; tjob.scan -d 1; r+=$?
+n=${#__TJ_O[@]}
 fv.fm.jobEnd
-__FV_FM_JPF=$JPS1 __FV_FM_JSD=$JSD1
-ok "jobScan -d HOW without -printf: the devices read as HOW says (JX 0 0 0), without it not, whatever kfm's own probe said; another HOW, no ITEMS: rc 2, nothing run" \
+__TJ_PF=$JPS1 __FV_FM_JSD=$JSD1
+ok "tjob.scan -d HOW without -printf: the devices read as HOW says (TJOB_MOUNTS 0 0 0), without it not, whatever kfm's own probe said; another HOW, no ITEMS: rc 2, nothing run" \
     '[[ $w == "0 4 1 0|  /0 4 1 0|0 0 0" && $r == 2222 && $n == 0 ]]' "[$w] r $r n $n"
 
 # (what the job knows)
 t_clean
 fv.fm.jobNew Know
 fv.fm.jobStage "$T"; S=$REPLY
-fv.fm._jmfd; D=$REPLY RESULT=r1 w=''
-for x in state stage mfd lost lines ents dirs sm; do REPLY=x; fv.fm._jget "$x"; w+="$?$REPLY|"; done
-for x in nosuch '' st T title; do REPLY=x; fv.fm._jget "$x"; w+="$?$REPLY|"; done
-ok "_jget: state, stage, mfd, lost, lines, ents, dirs, sm; another key (no key, one of the runner's own): rc 2, REPLY ''; RESULT kept" \
+tjob.folder; D=$REPLY RESULT=r1 w=''
+for x in state stage mfd lost lines ents dirs sm; do REPLY=x; tjob.get "$x"; w+="$?$REPLY|"; done
+for x in nosuch '' st T title; do REPLY=x; tjob.get "$x"; w+="$?$REPLY|"; done
+ok "tjob.get: state, stage, mfd, lost, lines, ents, dirs, sm; another key (no key, one of the runner's own): rc 2, REPLY ''; RESULT kept" \
     '[[ $w == "0new|0$S|0$D|00|00|0|00|00|2|2|2|2|2|" && $RESULT == r1 ]]' "[$w] $RESULT"
-# (a cancel, _jkeep)
-t_keep() { : > "$S/staged"; jb "touch:$R/up" "sleep:$LONG"; TICK='if [[ -e $R/up ]]; then fv.fm._jcancel; fi'; t_go; TICK=''; }
-REPLY=r0; fv.fm._jkeep; r=$?; fv.fm._jkeep x; r+=$? y=$REPLY; fv.fm._jkeep ''; r+=$?
+# (a cancel, tjob.keep)
+t_keep() { : > "$S/staged"; jb "touch:$R/up" "sleep:$LONG"; TICK='if [[ -e $R/up ]]; then tjob.cancel; fi'; t_go; TICK=''; }
+REPLY=r0; tjob.keep; r=$?; tjob.keep x; r+=$? y=$REPLY; tjob.keep ''; r+=$?
 t_keep; a=0; if [[ -e $S/staged ]]; then a=1; fi
 fv.fm.jobEnd; rc=$?
-ok "_jkeep: a cancel leaves the staging folder and what is in it, jobEnd removes it; another word: rc 2, nothing changed" \
+ok "tjob.keep: a cancel leaves the staging folder and what is in it, jobEnd removes it; another word: rc 2, nothing changed" \
     '[[ $r == 022 && $y == r0 && $RC == 1 && $a == 1 && $rc == 0 && ! -e $S ]]' "$r $y rc $RC there $a end $rc"
-r=0; fv.fm._jkeep || r=$?
+r=0; tjob.keep || r=$?
 t_clean
 fv.fm.jobNew Keep0
 fv.fm.jobStage "$T"; S=$REPLY
-fv.fm._jkeep 1; fv.fm._jkeep 0
+tjob.keep 1; tjob.keep 0
 t_keep; a=0; if [[ -e $S ]]; then a=1; fi
 fv.fm.jobEnd
-ok "_jkeep 0: a cancel removes it again; _jkeep without a job: rc 2" '[[ $RC == 1 && $a == 0 && $r == 2 ]]' "rc $RC there $a $r"
+ok "tjob.keep 0: a cancel removes it again; tjob.keep without a job: rc 2" '[[ $RC == 1 && $a == 0 && $r == 2 ]]' "rc $RC there $a $r"
 t_clean
 fv.fm.jobNew Keep1
 fv.fm.jobStage "$T"; S=$REPLY
 t_keep; a=0; if [[ -e $S ]]; then a=1; fi
 fv.fm.jobEnd
-ok "… and so it does in the next job (no _jkeep)" '[[ $RC == 1 && $a == 0 ]]' "rc $RC there $a"
+ok "… and so it does in the next job (no tjob.keep)" '[[ $RC == 1 && $a == 0 ]]' "rc $RC there $a"
 
-# (_jmoved)
+# (tjob.moved)
 # mj — a job staged in T/m1, a file and its own folder in the staging folder: S its path, N its name, D the folder's name
-mj() { t_clean; rm -rf -- "$T/m1" "$T/m2" "$T/m3"; mkdir -- "$T/m1" "$T/m2"; fv.fm.jobNew Moved; fv.fm.jobStage "$T/m1"; S=$REPLY N=${REPLY##*/}; fv.fm._jmfd; D=${REPLY##*/}; : > "$S/staged"; }
+mj() { t_clean; rm -rf -- "$T/m1" "$T/m2" "$T/m3"; mkdir -- "$T/m1" "$T/m2"; fv.fm.jobNew Moved; fv.fm.jobStage "$T/m1"; S=$REPLY N=${REPLY##*/}; tjob.folder; D=${REPLY##*/}; : > "$S/staged"; }
 mj
-REPLY=r0; fv.fm._jmoved "$T/m1"; r=$? y=$REPLY
-fv.fm._jget stage; a=$REPLY; fv.fm._jget mfd; b=$REPLY
-fv.fm._jmoved ''; r+=$?
+REPLY=r0; tjob.moved "$T/m1"; r=$? y=$REPLY
+tjob.get stage; a=$REPLY; tjob.get mfd; b=$REPLY
+tjob.moved ''; r+=$?
 fv.fm.jobEnd; rc=$?
-ok "_jmoved to the same folder: rc 0, nothing changed, REPLY kept, jobEnd removes the staging folder; no DIR: rc 2" \
+ok "tjob.moved to the same folder: rc 0, nothing changed, REPLY kept, jobEnd removes the staging folder; no DIR: rc 2" \
     '[[ $r == 02 && $y == r0 && $a == "$S" && $b == "$S/$D" && $rc == 0 && ! -e $S ]]' "$r $y [$a] [$b] end $rc"
 mj
 mv -- "$T/m1" "$T/m3"
-fv.fm._jmoved "$T/m3"; r=$?
-fv.fm._jget stage; a=$REPLY; fv.fm._jget mfd; b=$REPLY c=0
+tjob.moved "$T/m3"; r=$?
+tjob.get stage; a=$REPLY; tjob.get mfd; b=$REPLY c=0
 if [[ -e $a/staged ]]; then c=1; fi
 fv.fm.jobEnd; rc=$?
-ok "_jmoved after the target folder was renamed: the staging folder and the job's own in it followed, jobEnd removes it there" \
+ok "tjob.moved after the target folder was renamed: the staging folder and the job's own in it followed, jobEnd removes it there" \
     '[[ $r == 0 && $a == "$T/m3/$N" && $b == "$T/m3/$N/$D" && $c == 1 && $rc == 0 && -d $T/m3 && ! -e $T/m3/$N ]]' "$r [$a] [$b] $c end $rc"
 # mjno WHAT — S still where it was, nothing of m2's removed, jobEnd refuses
 mjno() {
-    fv.fm._jmoved "$T/m2"; r=$?
-    fv.fm._jget stage; a=$REPLY x=0
-    if fv.fm._jsafe "$S"; then x=1; fi
-    if fv.fm._jsafe "$T/m2/$N"; then x=2; fi
+    tjob.moved "$T/m2"; r=$?
+    tjob.get stage; a=$REPLY x=0
+    if tjob.isStage "$S"; then x=1; fi
+    if tjob.isStage "$T/m2/$N"; then x=2; fi
     fv.fm.jobEnd; rc=$? y=$REPLY
-    ok "_jmoved to a folder that $1: rc 1, not followed; neither is removed (jobEnd: refused)" '[[ $r == 1 && $a == "$S" && $x == 0 && $rc == 1 && $y == refused ]] && '"$2" "$r [$a] $x end $rc $y"
+    ok "tjob.moved to a folder that $1: rc 1, not followed; neither is removed (jobEnd: refused)" '[[ $r == 1 && $a == "$S" && $x == 0 && $rc == 1 && $y == refused ]] && '"$2" "$r [$a] $x end $rc $y"
 }
 mj
 mjno 'has no such staging folder' '[[ -z $(ls -A "$T/m2") ]]'
@@ -1707,24 +1707,24 @@ mkdir -- "$O/mv-victim" "$O/mv-victim/$D"
 if mkl "$T/m2/$N" "$O/mv-victim"; then
     mjno 'has a link of its name' '[[ -d $O/mv-victim/$D ]]'
     rm -f -- "$T/m2/$N" 2>/dev/null || rmdir -- "$T/m2/$N" 2>/dev/null
-else kt_test_start "_jmoved to a folder that has a link of its name"; kt_test_pass "SKIP: ENV no link could be made here"; fi
+else kt_test_start "tjob.moved to a folder that has a link of its name"; kt_test_pass "SKIP: ENV no link could be made here"; fi
 t_clean
 rm -rf -- "$T/m1" "$T/m2" "$T/m3" "$CD"
-r=0; fv.fm.jobNew NoStage; fv.fm._jmoved "$T" || r=$?; fv.fm.jobEnd
-ok "_jmoved in a job without a target folder: rc 2" '[[ $r == 2 ]]' "$r"
-# (the watchdog told of it: kfm killed outright after the target folder was renamed and _jmoved called with DIR)
-# mk DIR — that; WM what kfm told the watchdog in _jmoved
+r=0; fv.fm.jobNew NoStage; tjob.moved "$T" || r=$?; fv.fm.jobEnd
+ok "tjob.moved in a job without a target folder: rc 2" '[[ $r == 2 ]]' "$r"
+# (the watchdog told of it: kfm killed outright after the target folder was renamed and tjob.moved called with DIR)
+# mk DIR — that; WM what kfm told the watchdog in tjob.moved
 mk() {
     t_clean; rm -rf -- "$T/m1" "$T/m2" "$T/m3" "$R0/mk" "$R0/mk.wd"; mkdir -- "$T/m1" "$T/m2"
     (
         trap - EXIT
-        fv.fm.jobNew Moved; fv.fm.jobStage "$T/m1"; N=${REPLY##*/}; fv.fm._jmfd; : > "$T/m1/$N/staged"
+        fv.fm.jobNew Moved; fv.fm.jobStage "$T/m1"; N=${REPLY##*/}; tjob.folder; : > "$T/m1/$N/staged"
         mv -- "$T/m1" "$T/m3"
         mkdir -- "$T/m2/$N"; : > "$T/m2/$N/keep"
-        eval "t_wm_$(declare -f fv.fm._jwd)"
-        fv.fm._jwd() { printf '%s\n' "$1" >> "$R0/mk.wd"; t_wm_fv.fm._jwd "$@"; }
+        eval "t_wm_$(declare -f tjob._wd)"
+        tjob._wd() { printf '%s\n' "$1" >> "$R0/mk.wd"; t_wm_tjob._wd "$@"; }
         : > "$R0/mk.wd"
-        fv.fm._jmoved "$1" || :
+        tjob.moved "$1" || :
         printf '%s' "$N" > "$R0/mk"
         while :; do sleep 0.1; done
     ) </dev/null >/dev/null 2>&1 &
@@ -1758,8 +1758,8 @@ y=$(trap -p USR1)
 kill -USR1 "$BASHPID"
 ok "the caller's trap for USR1: the job's own while a job is open, the caller's again after jobEnd, and it runs" '[[ $RC == 0 && $a != "$w" && $y == "$w" && $UU == 1 ]]' "rc $RC [$a] [$y] UU $UU"
 fv.fm.jobNew Trap; jb p:'x\n'
-exec() { builtin exec {__fvm_w}>&-; return 1; }
-fv.fm._jwdon
+exec() { builtin exec {__tj_w}>&-; return 1; }
+tjob._wdon
 unset -f exec
 y=$(trap -p USR1)
 fv.fm.jobEnd
@@ -1776,10 +1776,10 @@ t_clean
 
 R0=$TMP/run0
 mkdir -p -- "$R0"
-kt_test_section "021: the functions in a batch's process (jobAdd -P, -p, -q)"
+kt_test_section "021: the functions in a batch's process (tjob.add -P, -p, -q)"
 CD=$T/hdir
 mkdir -p -- "$CD"
-fv.fm._hold "$CD"; CF=$REPLY
+tjob.hold "$CD"; CF=$REPLY
 printf given > "$R0/given"
 # (HX an fd of kfm's, 17 the one -p opens)
 exec {HX}<"$R0/given"
@@ -1793,13 +1793,13 @@ hcut() { local -n h_a=$1; h_a=("${h_a[@]:0:2}" "${h_a[@]:3}"); }
 h_P() { local REPLY a; hfd "$HX"; a=$REPLY; hfd "$CF"; a+=" $REPLY"; hin; hl "P $1 $# $a $REPLY"; echo 'said by P' >&2; hcut "$2"; }
 h_p() { local REPLY a; hfd "$HX"; a=$REPLY; hfd "$CF"; a+=" $REPLY"; hin; hl "p $1 $# $a $REPLY $([[ . -ef $CD ]] && echo in)"; echo 'said by p' >&2; exec 17<"$R0/given"; hcut "$2"; }
 h_q() { hl "q $1 $# $([[ $3 == "$CF" ]] && echo fd) $([[ . -ef $CD ]] && echo in)"; echo 'said by q'; hcut "$2"; }
-eval "t_gap_$(declare -f fv.fm._jcdgap)"
-fv.fm._jcdgap() { hl gap; }
-eval "t_ht_$(declare -f fv.fm._jtell)"
-fv.fm._jtell() { hl told; t_ht_fv.fm._jtell; }
+eval "t_gap_$(declare -f tjob._cdgap)"
+tjob._cdgap() { hl gap; }
+eval "t_ht_$(declare -f tjob._tell)"
+tjob._tell() { hl told; t_ht_tjob._tell; }
 # ha OPTIONS… — a batch with them (in CD; its operands a b c d into h.args, fd 17 into h.17)
 { printf '#!%s\n' "$BASH"; printf '%s\n' 'log=$1; shift; printf "%s " "$@" > "$log"; x=none; if { : <&17; } 2>/dev/null; then IFS= read -r x <&17; fi; printf %s "$x" > "$log.17"'; } > "$BIN/hargs" && chmod +x "$BIN/hargs" || exit 1
-ha() { rm -f -- "$HL" "$R0/h.args" "$R0/h.args.17"; fv.fm.jobAdd -c "$CD" "$CF" -k "$@" -- hargs "$R0/h.args" a b c d; }
+ha() { rm -f -- "$HL" "$R0/h.args" "$R0/h.args.17"; tjob.add -c "$CD" "$CF" -k "$@" -- hargs "$R0/h.args" a b c d; }
 # hs — REPLY = what is in the log and what the tool got
 hs() { REPLY="$(tr '\n' '/' < "$HL")$(cat "$R0/h.args" 2>/dev/null || echo 'not run ')$(cat "$R0/h.args.17" 2>/dev/null)"; }
 t_clean
@@ -1807,8 +1807,8 @@ fv.fm.jobNew Hooks
 jb p:'x\n'
 ha -q h_q -P h_P -p h_p; t_go; hs
 ok "-P, -p and -q: the watchdog told, -P with every fd open (stdin at its end), the others closed but -c's, -p (stdin at its end; the fd it opens is the tool's), the folder entered, -q in it with -c's fd, the tool with the operands they left; what they print is among the batch's lines" \
-    '[[ $RC == 0 && $REPLY == "told/told/P 1 2 open open 1:/p 1 2 closed open 1: /gap/q 1 3 fd in/d given" && "${__FV_FM_JL[*]}" == "x said by P said by p said by q" && "${__FV_FM_JLB[*]}" == "0 1 1 1" ]]' \
-    "rc $RC [$REPLY] JL [${__FV_FM_JL[*]-}] JLB [${__FV_FM_JLB[*]-}]"
+    '[[ $RC == 0 && $REPLY == "told/told/P 1 2 open open 1:/p 1 2 closed open 1: /gap/q 1 3 fd in/d given" && "${TJOB_LINES[*]}" == "x said by P said by p said by q" && "${TJOB_LINES_BATCH[*]}" == "0 1 1 1" ]]' \
+    "rc $RC [$REPLY] TJOB_LINES [${TJOB_LINES[*]-}] TJOB_LINES_BATCH [${TJOB_LINES_BATCH[*]-}]"
 bad=''
 for x in P p q; do
     t_clean; fv.fm.jobNew One
@@ -1834,20 +1834,20 @@ for x in P p q; do
         if [[ $y == h_gone ]]; then unset -f h_gone; fi
         jb p:'after\n'
         t_go; hs
-        if ! [[ $RC == 0 && $REPLY == *'not run ' && "${__FV_FM_JRC[*]}" == '125 0' && ${__FV_FM_JR[fail]} == 1 && ${__FV_FM_JL[${#__FV_FM_JL[@]} - 1]} == after ]]; then bad+=" $x $y:$RC[$REPLY][${__FV_FM_JRC[*]}]"; fi
-        if [[ $y == h_no && ${__FV_FM_JL[0]} != 'no from 0' || $y == h_all && ${__FV_FM_JL[*]} != after ]]; then bad+=" $x JL[${__FV_FM_JL[*]-}]"; fi
+        if ! [[ $RC == 0 && $REPLY == *'not run ' && "${TJOB_STATUS[*]}" == '125 0' && ${__TJ_JOB[fail]} == 1 && ${TJOB_LINES[${#TJOB_LINES[@]} - 1]} == after ]]; then bad+=" $x $y:$RC[$REPLY][${TJOB_STATUS[*]}]"; fi
+        if [[ $y == h_no && ${TJOB_LINES[0]} != 'no from 0' || $y == h_all && ${TJOB_LINES[*]} != after ]]; then bad+=" $x TJOB_LINES[${TJOB_LINES[*]-}]"; fi
     done
 done
 ok "one that says no, leaves no word, or is no function any more: the tool is not run, status 125 (a failed batch), its message kept, the next batch runs" '[[ -z $bad ]]' "$bad"
-# (by a work function: the batches' numbers, what is written of them after jobAdd)
+# (by a work function: the batches' numbers, what is written of them after tjob.add)
 HB=()
 h_num() { local -n h_a=$2; echo "$1 ${HB[$1]-unset}"; [[ ${HB[$1]-} != no ]]; }
 HK=0
 t_hadd() {
     local x r=0
     for x in one no three; do
-        fv.fm._jcount
-        fv.fm.jobAdd -P h_num -p h_num -c "$CD" "$CF" -k -q h_num -- "$BIN/ft" "nonce:$NONCE" "p:ran $x\\n" || r=1
+        tjob.count
+        tjob.add -P h_num -p h_num -c "$CD" "$CF" -k -q h_num -- "$BIN/ft" "nonce:$NONCE" "p:ran $x\\n" || r=1
         HB[REPLY]=$x
     done
     HK=$(( HK + 1 ))
@@ -1857,58 +1857,58 @@ t_clean
 fv.fm.jobNew Work
 jb p:'x\n'
 t_go
-fv.fm._jwork t_hadd; rc=$?
-fv.fm._jcount
-printf -v w '%s|' ${__FV_FM_JL[@]+"${__FV_FM_JL[@]}"}
-ok "batches added by a work function: each function is called for its own batch, and knows what was written of it after jobAdd" \
-    '[[ $rc == 0 && $w == "x|2 one|2 one|2 one|ran one|3 no|4 three|4 three|4 three|ran three|5 one|5 one|5 one|ran one|6 no|7 three|7 three|7 three|ran three|" && "${__FV_FM_JRC[*]}" == "0 0 0 125 0 0 125 0" ]]' "rc $rc [$w] JRC [${__FV_FM_JRC[*]}]"
+tjob.work t_hadd; rc=$?
+tjob.count
+printf -v w '%s|' ${TJOB_LINES[@]+"${TJOB_LINES[@]}"}
+ok "batches added by a work function: each function is called for its own batch, and knows what was written of it after tjob.add" \
+    '[[ $rc == 0 && $w == "x|2 one|2 one|2 one|ran one|3 no|4 three|4 three|4 three|ran three|5 one|5 one|5 one|ran one|6 no|7 three|7 three|7 three|ran three|" && "${TJOB_STATUS[*]}" == "0 0 0 125 0 0 125 0" ]]' "rc $rc [$w] TJOB_STATUS [${TJOB_STATUS[*]}]"
 # (kfm's own, of a batch nothing was noted of)
 : > "$CD/x"; mkdir -- "$CD/to"
 t_clean
 fv.fm.jobNew Unnoted
-fv.fm.jobAdd -c "$CD" "$CF" -k -q fv.fm._jcdin -- mv -n -- ./x ./to
-fv.fm.jobAdd -c "$CD" "$CF" -k -P fv.fm._jmsrc -- mv -n -- ./x ./to
+tjob.add -c "$CD" "$CF" -k -q fv.fm._jcdin -- mv -n -- ./x ./to
+tjob.add -c "$CD" "$CF" -k -P fv.fm._jmsrc -- mv -n -- ./x ./to
 t_go
 ok "_jcdin and _jmsrc refuse a batch for which no folder was noted: nothing is run" \
-    '[[ $RC == 0 && "${__FV_FM_JRC[*]}" == "125 125" && "${__FV_FM_JL[*]}" == "kfm: a folder in the target is no longer the one it was: nothing run kfm: the source folder is no longer the one it was: nothing run" && -e $CD/x && ! -e $CD/to/x ]]' \
-    "rc $RC JRC [${__FV_FM_JRC[*]}] JL [${__FV_FM_JL[*]-}]"
-eval "$(declare -f t_ht_fv.fm._jtell | sed '1s/t_ht_//')"
-eval "$(declare -f t_gap_fv.fm._jcdgap | sed '1s/t_gap_//')"
+    '[[ $RC == 0 && "${TJOB_STATUS[*]}" == "125 125" && "${TJOB_LINES[*]}" == "kfm: a folder in the target is no longer the one it was: nothing run kfm: the source folder is no longer the one it was: nothing run" && -e $CD/x && ! -e $CD/to/x ]]' \
+    "rc $RC TJOB_STATUS [${TJOB_STATUS[*]}] TJOB_LINES [${TJOB_LINES[*]-}]"
+eval "$(declare -f t_ht_tjob._tell | sed '1s/t_ht_//')"
+eval "$(declare -f t_gap_tjob._cdgap | sed '1s/t_gap_//')"
 t_clean
 if [[ -n $CF ]]; then exec {CF}<&-; fi
 exec {HX}<&-
 rm -rf -- "$CD"
 
-kt_test_section "021: the runner's own (_jnew, _jonwait, _jonremove)"
+kt_test_section "021: the runner's own (tjob.new, tjob.onWait, tjob.onRemove)"
 WN=0
 w_f() { WN=$(( WN + 1 )); return 3; }
 t_clean
-r=0; fv.fm._jonwait w_f || r=$?; fv.fm._jonremove w_f || r+=$?
-fv.fm._jnew
-fv.fm._jonwait t_nosuch || r+=$?; fv.fm._jonremove t_nosuch || r+=$?
-ok "_jonwait and _jonremove without a job, or with no such function: rc 2" '[[ $r == 2222 ]]' "$r"
+r=0; tjob.onWait w_f || r=$?; tjob.onRemove w_f || r+=$?
+tjob.new
+tjob.onWait t_nosuch || r+=$?; tjob.onRemove t_nosuch || r+=$?
+ok "tjob.onWait and tjob.onRemove without a job, or with no such function: rc 2" '[[ $r == 2222 ]]' "$r"
 jb sleep:0.3 "touch:$R/w1"
 jb "touch:$R/w2"
-rc=0; fv.fm._jrun || rc=$?
-ok "_jrun without a function polls by itself" '[[ $rc == 0 && "${__FV_FM_JRC[*]}" == "0 0" && -e $R/w2 && $WN == 0 ]]' "rc $rc JRC [${__FV_FM_JRC[*]}]"
+rc=0; tjob.run || rc=$?
+ok "tjob.run without a function polls by itself" '[[ $rc == 0 && "${TJOB_STATUS[*]}" == "0 0" && -e $R/w2 && $WN == 0 ]]' "rc $rc TJOB_STATUS [${TJOB_STATUS[*]}]"
 rm -f -- "$R/w1" "$R/w2"
-fv.fm._jonwait w_f; r=$?
+tjob.onWait w_f; r=$?
 jb sleep:0.3 "touch:$R/w1"
 jb "touch:$R/w2"
-rc=0; fv.fm._jrun || rc=$?
-ok "a function that returns early is called once; the job is polled to its end all the same" '[[ $r == 0 && $rc == 0 && $REPLY == 0 && $WN == 1 && "${__FV_FM_JRC[*]}" == "0 0 0 0" && -e $R/w2 ]]' "rc $rc WN $WN JRC [${__FV_FM_JRC[*]}]"
-w=$( set -e; jb sleep:0.2; fv.fm._jrun; echo "on ${__FV_FM_JRC[4]}" )
+rc=0; tjob.run || rc=$?
+ok "a function that returns early is called once; the job is polled to its end all the same" '[[ $r == 0 && $rc == 0 && $REPLY == 0 && $WN == 1 && "${TJOB_STATUS[*]}" == "0 0 0 0" && -e $R/w2 ]]' "rc $rc WN $WN TJOB_STATUS [${TJOB_STATUS[*]}]"
+w=$( set -e; jb sleep:0.2; tjob.run; echo "on ${TJOB_STATUS[4]}" )
 ok "… its status ends no shell (set -e)" '[[ $w == "on 0" ]]' "[$w]"
 WN=0
-fv.fm.jobAdd -- kfmt-no-such-tool
-rc=0; fv.fm._jrun || rc=$?; r=$REPLY; fv.fm._jrun || rc+=$?
-ok "not called for a job that is over at once (a tool that is not there), nor with no batch waiting" '[[ $rc == 0 && $r == 1 && $WN == 0 && ${__FV_FM_JRC[4]} == 127 ]]' "rc $rc $r WN $WN JRC [${__FV_FM_JRC[*]}]"
-w_c() { fv.fm._jonwait w_f || WN=$?; fv.fm._jread 0; fv.fm._jcancel; }
-fv.fm._jonwait w_c
+tjob.add -- kfmt-no-such-tool
+rc=0; tjob.run || rc=$?; r=$REPLY; tjob.run || rc+=$?
+ok "not called for a job that is over at once (a tool that is not there), nor with no batch waiting" '[[ $rc == 0 && $r == 1 && $WN == 0 && ${TJOB_STATUS[4]} == 127 ]]' "rc $rc $r WN $WN TJOB_STATUS [${TJOB_STATUS[*]}]"
+w_c() { tjob.onWait w_f || WN=$?; tjob.poll 0; tjob.cancel; }
+tjob.onWait w_c
 jb "sleep:$LONG"
-rc=0; fv.fm._jrun || rc=$?
-ok "one that cancels the job: rc 1; _jonwait while the job runs: rc 2" '[[ $rc == 1 && $WN == 2 ]] && fv.fm._jcut' "rc $rc WN $WN"
-fv.fm._jend
+rc=0; tjob.run || rc=$?
+ok "one that cancels the job: rc 1; tjob.onWait while the job runs: rc 2" '[[ $rc == 1 && $WN == 2 ]] && tjob.isCancelled' "rc $rc WN $WN"
+tjob.end
 
 # (what is left of the staging folder: an `rm` that leaves it, RMK times; the second time RMF makes something of it)
 RB=$TMP/rmbin
@@ -1931,23 +1931,23 @@ RMR=$(type -P rm)
 # (not `command -p`: bash 5.1 takes the remembered path, the stand-in, there too)
 r_f() { printf '%s %s\n' "$BASHPID" "$1" >> "$RL"; if [[ -z ${RKEEP-} ]]; then "$RMR" -rf -- "$1"; fi; return 1; }
 # rj N — a job with a staging folder S, r_f its function, whose rm leaves the folder N times
-rj() { t_clean; rm -f -- "$RL" "$R0/rmk.file"; fv.fm._jnew; fv.fm._jonremove r_f; fv.fm._jstage "$T"; S=$REPLY; : > "$S/x"; printf '%s\n' "$1" > "$R0/rmk"; }
+rj() { t_clean; rm -f -- "$RL" "$R0/rmk.file"; tjob.new; tjob.onRemove r_f; tjob.stage "$T"; S=$REPLY; : > "$S/x"; printf '%s\n' "$1" > "$R0/rmk"; }
 P0=$PATH
-rj 0; r=0; fv.fm._jonremove r_f || r=$?
-PATH=$RB:$P0; hash -r; rc=0; fv.fm._jend || rc=$?; a=$REPLY; PATH=$P0; hash -r
-ok "_jonremove's function: not called when rm removed the folder; once there is a watchdog it cannot be set (rc 2)" '[[ $rc == 0 && ! -e $S && ! -e $RL && $r == 2 ]]' "rc $rc $a r $r"
-rj 1; PATH=$RB:$P0; hash -r; rc=0; fv.fm._jend || rc=$?; a=$REPLY; PATH=$P0; hash -r
+rj 0; r=0; tjob.onRemove r_f || r=$?
+PATH=$RB:$P0; hash -r; rc=0; tjob.end || rc=$?; a=$REPLY; PATH=$P0; hash -r
+ok "tjob.onRemove's function: not called when rm removed the folder; once there is a watchdog it cannot be set (rc 2)" '[[ $rc == 0 && ! -e $S && ! -e $RL && $r == 2 ]]' "rc $rc $a r $r"
+rj 1; PATH=$RB:$P0; hash -r; rc=0; tjob.end || rc=$?; a=$REPLY; PATH=$P0; hash -r
 ok "… nor when the second rm did" '[[ $rc == 0 && ! -e $S && ! -e $RL ]]' "rc $rc $a"
-rj 9; PATH=$RB:$P0; hash -r; rc=0; fv.fm._jend || rc=$?; a=$REPLY; PATH=$P0; hash -r
-ok "… called once, with its path, when both left something; the folder gone then: _jend's rc 0, whatever it returned" '[[ $rc == 0 && ! -e $S && $(< "$RL") == "$BASHPID $S" ]]' "rc $rc $a [$(cat "$RL" 2>&1)]"
-rj 9; RKEEP=1; PATH=$RB:$P0; hash -r; rc=0; fv.fm._jend || rc=$?; a=$REPLY; PATH=$P0; hash -r; RKEEP=''
+rj 9; PATH=$RB:$P0; hash -r; rc=0; tjob.end || rc=$?; a=$REPLY; PATH=$P0; hash -r
+ok "… called once, with its path, when both left something; the folder gone then: tjob.end's rc 0, whatever it returned" '[[ $rc == 0 && ! -e $S && $(< "$RL") == "$BASHPID $S" ]]' "rc $rc $a [$(cat "$RL" 2>&1)]"
+rj 9; RKEEP=1; PATH=$RB:$P0; hash -r; rc=0; tjob.end || rc=$?; a=$REPLY; PATH=$P0; hash -r; RKEEP=''
 ok "… and still there after it: rc 1, kept" '[[ $rc == 1 && $a == kept && -d $S && $(< "$RL") == "$BASHPID $S" ]]' "rc $rc $a"
 rm -rf -- "$S"
-rj 2; printf 1 > "$R0/rmk.file"; PATH=$RB:$P0; hash -r; rc=0; fv.fm._jend || rc=$?; a=$REPLY; PATH=$P0; hash -r
+rj 2; printf 1 > "$R0/rmk.file"; PATH=$RB:$P0; hash -r; rc=0; tjob.end || rc=$?; a=$REPLY; PATH=$P0; hash -r
 ok "… not called for what is no longer the staging folder (a file of its name after the second rm)" '[[ $rc == 1 && $a == kept && -f $S && ! -e $RL ]]' "rc $rc $a [$(cat "$RL" 2>&1)]"
 rm -f -- "$S"
 t_clean; rm -f -- "$RL" "$R0/rmk.file"
-( trap - EXIT; PATH=$RB:$P0; hash -r; fv.fm._jnew; fv.fm._jonremove r_f; fv.fm._jstage "$T"; : > "$REPLY/x"; printf '9\n' > "$R0/rmk"; printf '%s %s' "$BASHPID" "$REPLY" > "$R0/rk"; while :; do sleep 0.1; done ) </dev/null >/dev/null 2>&1 &
+( trap - EXIT; PATH=$RB:$P0; hash -r; tjob.new; tjob.onRemove r_f; tjob.stage "$T"; : > "$REPLY/x"; printf '9\n' > "$R0/rmk"; printf '%s %s' "$BASHPID" "$REPLY" > "$R0/rk"; while :; do sleep 0.1; done ) </dev/null >/dev/null 2>&1 &
 bg=$!
 for (( i = 0; i < 200; i++ )); do [[ -s $R0/rk ]] && break; sleep 0.05; done
 { kill -KILL "$bg"; wait "$bg"; } 2>/dev/null
@@ -1967,12 +1967,12 @@ r=0; fv.fm.jobStage "$T/nosuch" || r=$?; a=$REPLY
 JNO=1; fv.fm.jobStage "$T" || r+=$?; a+=" $REPLY"; JNO=''; t_stages; b=$REPLY
 fv.fm.jobStage "$T" || r+=$?; S=$REPLY
 fv.fm.jobStage "$T" || r+=$?; a+=" $REPLY"
-jb p:'x\n'; t_go; fv.fm._jmoved "$T"; fv.fm.jobEnd || r+=$?
+jb p:'x\n'; t_go; tjob.moved "$T"; fv.fm.jobEnd || r+=$?
 ok "jobStage asks the jail for a folder it could use, once: no folder made where it says no (its word); asked neither for one that is not there, nor with a staging folder made, nor at the end" \
     '[[ $r == 111 && $a == "notdir outside busy" && -z $b && "${JN[*]}" == "$T $T" && ! -e $S ]]' "$r [$a] [$b] [${JN[*]}]"
 eval "$(declare -f t_jl_fv.fm._jailD | sed '1s/t_jl_//')"
 
-kt_test_section "021: the box's rows (_jstate, _jbsay)"
+kt_test_section "021: the box's rows (tjob.state, _jbsay)"
 # bx — the rows a box would show, `K text` a line (a stub of the dialog)
 declare -A kfmtbox_data=([SizeX]=64)
 t_clean
@@ -1982,28 +1982,28 @@ eval "t_bs_$(declare -f fv.fm._jset)"
 fv.fm._jset() { if ! [ "${BS[$1]-}" = "$2" ]; then BS[$1]=$2 BR+="$1 $2|"; fi; }
 BS=() BR=''
 bx() { BR=''; fv.fm._jshow; REPLY=${BR%%'|2 '*}; REPLY=${REPLY%'|'}; if [[ $REPLY == '2 '* ]]; then REPLY=''; fi; }
-fv.fm._jadd 0 10 cp; fv.fm._jadd 0 10 cp
-__FV_FM_JR[q]=0 __FV_FM_JR[tool]=cp
+tjob._add 0 10 cp; tjob._add 0 10 cp
+__TJ_JOB[q]=0 __TJ_JOB[tool]=cp
 bx; w="$REPLY/"
 REPLY=r0 RESULT=r1; fv.fm._jbsay "Deleting"; w+="$REPLY$RESULT/"
 bx; w+="$REPLY/"
-fv.fm._jline "'x' -> 'S/one'"; bx; w+="$REPLY/"
+tjob._line "'x' -> 'S/one'"; bx; w+="$REPLY/"
 bx; w+="$REPLY/"
 fv.fm._jbsay "Placing"; bx; w+="$REPLY/"
-fv.fm._jline "'x' -> 'S/one'"; bx; w+="$REPLY/"
+tjob._line "'x' -> 'S/one'"; bx; w+="$REPLY/"
 ok "_jbsay's text shows until a progress line comes that is newer than the call; an older one does not come back, the same line again is a new one; REPLY and RESULT kept" \
     '[[ $w == "1 0 of 20/r0r1/0 Deleting/0 one|1 1 of 20//0 Placing/0 one|1 2 of 20/" ]]' "[$w]"
 fv.fm._jbsay "Placing"
 __FV_FM_BTX[0]='a and 3 more'; bx; w="$REPLY/"
-__FV_FM_JR[b]=1; bx; w+="$REPLY/"
-__FV_FM_JR[dw]=10; bx; w+="$REPLY/"
-__FV_FM_JR[dw]=99; bx; w+="$REPLY/"
+__TJ_JOB[b]=1; bx; w+="$REPLY/"
+__TJ_JOB[dw]=10; bx; w+="$REPLY/"
+__TJ_JOB[dw]=99; bx; w+="$REPLY/"
 ok "a batch's own text (BTX) before the job's; n of N at least the weight done, at most N" '[[ $w == "0 a and 3 more/0 Placing/1 10 of 20/1 20 of 20/" ]]' "[$w]"
-__FV_FM_JR[dw]=10
-__FV_FM_JR[q]=1 __FV_FM_JR[sj]=2 __FV_FM_JR[ents]=7 __FV_FM_JI=(a b c d); bx; w="$REPLY/$BR/"
-__FV_FM_JR[q]=2 __FV_FM_JR[m0]=4; bx; w+="$REPLY/"
-__FV_FM_JR[q]=3; fv.fm._jprog 5 3; bx; w+="$REPLY/"
-__FV_FM_SZN=12 __FV_FM_JR[q]=4; bx; w+="$REPLY/$BR/"
+__TJ_JOB[dw]=10
+__TJ_JOB[q]=1 __TJ_JOB[sj]=2 __TJ_JOB[ents]=7 __TJ_I=(a b c d); bx; w="$REPLY/$BR/"
+__TJ_JOB[q]=2 __TJ_JOB[m0]=4; bx; w+="$REPLY/"
+__TJ_JOB[q]=3; tjob.progress 5 3; bx; w+="$REPLY/"
+__FV_FM_SZN=12 __TJ_JOB[q]=4; bx; w+="$REPLY/$BR/"
 D=$__FV_FM_DOTS
 ok "a scan's rows, an inner batch's, a work batch's, a count's" \
     '[[ $w == "0 Scanning$D|1 7 entries/"*" 75%|/0 Verifying$D|1 6 of 16/1 5 of 5/0 Counting$D|1 12 entries/0 Counting$D|1 12 entries|/" ]]' "[$w]"
@@ -2027,7 +2027,7 @@ HW='' HWT=240
 t_stack() {
     local i
     {
-        printf 'st %s pid %s fd %s polls %s\n' "${__FV_FM_JR[st]-}" "${__FV_FM_JR[pid]-}" "${__FV_FM_JR[fd]-}" "${__FV_FM_JR[polls]-}"
+        printf 'st %s pid %s fd %s polls %s\n' "${__TJ_JOB[st]-}" "${__TJ_JOB[pid]-}" "${__TJ_JOB[fd]-}" "${__TJ_JOB[polls]-}"
         for (( i = 1; i < ${#FUNCNAME[@]}; i++ )); do printf '%s:%s\n' "${FUNCNAME[i]}" "${BASH_LINENO[i - 1]}"; done
     } >> "$TMP/hw.stack" 2>/dev/null
 }
@@ -2056,8 +2056,8 @@ tjob() {
     if (( TSTAGE )); then fv.fm.jobStage "$T" || :; printf '%s' "$REPLY" > "$R/stage"; fi
     eval "$TJOB"
     fv.fm.jobRun || r=$?
-    printf '%s\0' "$r" "${__FV_FM_JR[st]}" "${__FV_FM_JRC[*]-}" "${__FV_FM_JST[*]-}" "${__FV_FM_JEN[*]-}" "${__FV_FM_JR[n]}" \
-        "${__FV_FM_JR[polls]}" "${__FV_FM_JB[epolls]}" "$__FV_VW_EOF" > "$R/tui.res"
+    printf '%s\0' "$r" "${__TJ_JOB[st]}" "${TJOB_STATUS[*]-}" "${__TJ_ST[*]-}" "${__TJ_EN[*]-}" "${__TJ_JOB[n]}" \
+        "${__TJ_JOB[polls]}" "${__FV_FM_JB[epolls]}" "$__FV_VW_EOF" > "$R/tui.res"
     fv.fm.jobEnd || :
     if [[ -n $HW ]]; then rm -f -- "$TMP/hw.job"; trap - USR2; fi
 }
@@ -2067,8 +2067,8 @@ HW=1
 ( t_hw "$$" </dev/null >/dev/null 2>&1 & )
 HK[kbF12]=tjob
 # the watchdog's pid into wd.pid whenever one starts (jobStage or jobRun)
-eval "t_wd_$(declare -f fv.fm._jwdon)"
-fv.fm._jwdon() { t_wd_fv.fm._jwdon; printf '%s' "${__FV_FM_JR[wpid]}" > "$R/wd.pid"; }
+eval "t_wd_$(declare -f tjob._wdon)"
+tjob._wdon() { t_wd_tjob._wdon; printf '%s' "${__TJ_JOB[wpid]}" > "$R/wd.pid"; }
 # the rows the dialog showed (fv.fm._jset: K TEXT, every call)
 eval "t_js_$(declare -f fv.fm._jset)"
 fv.fm._jset() { printf '%s\0' "$1$2" >> "$R/jset.log"; t_js_fv.fm._jset "$@"; }
@@ -2077,10 +2077,10 @@ fv.fm._jset() { printf '%s\0' "$1$2" >> "$R/jset.log"; t_js_fv.fm._jset "$@"; }
 # binds it) while the job runs. Each at most 400 times (a bound file then).
 # tsnap — the job's state into snap; tclick — a click on [Cancel]
 TI=0
-tidle() { if [ "${__FV_FM_JR[st]-}" = run ]; then if (( TI++ < 400 )); then sleep 0.02; FVA_Q=(nothing 'run tidle' "${FVA_Q[@]}"); else : > "$R/bound"; fi; fi; }
+tidle() { if [ "${__TJ_JOB[st]-}" = run ]; then if (( TI++ < 400 )); then sleep 0.02; FVA_Q=(nothing 'run tidle' "${FVA_Q[@]}"); else : > "$R/bound"; fi; fi; }
 twait() { if ! [[ -s $R/g.pid ]]; then if (( TI++ < 400 )); then sleep 0.02; FVA_Q=(nothing 'run twait' "${FVA_Q[@]}"); else : > "$R/bound"; fi; fi; }
-tkeys() { if [ "${__FV_FM_JR[st]-}" = run ]; then if (( TI++ < 400 )); then sleep 0.02; FVA_Q=('key kbF11' 'run tkeys' "${FVA_Q[@]}"); else : > "$R/bound"; fi; fi; }
-tsnap() { printf '%s' "${__FV_FM_JR[st]-}" > "$R/snap"; }
+tkeys() { if [ "${__TJ_JOB[st]-}" = run ]; then if (( TI++ < 400 )); then sleep 0.02; FVA_Q=('key kbF11' 'run tkeys' "${FVA_Q[@]}"); else : > "$R/bound"; fi; fi; }
+tsnap() { printf '%s' "${__TJ_JOB[st]-}" > "$R/snap"; }
 tclick() {
     fv.views.makeGlobal "${__FV_FM_JB[dlg]}__fvcancel" 2 0 >/dev/null || return 0
     FVA_Q=("down $FV_POINT_X $FV_POINT_Y" "up $FV_POINT_X $FV_POINT_Y" "${FVA_Q[@]}")
@@ -2095,7 +2095,7 @@ tui() {
     if [[ -f $R/tui.res ]]; then mapfile -d '' -t TR < "$R/tui.res"; fi
     if [[ -f $R/jset.log ]]; then mapfile -d '' -t JS < "$R/jset.log"; fi
 }
-# chained TR — rc 0: JST[b] = JEN[b-1] in the words of TR[3] TR[4]
+# chained TR — rc 0: __TJ_ST[b] = __TJ_EN[b-1] in the words of TR[3] TR[4]
 chained() {
     local -a s=(${TR[3]-}) e=(${TR[4]-})
     local b
@@ -2106,29 +2106,29 @@ inl() { local -n a=$1; local x; for x in ${a[@]+"${a[@]}"}; do if [[ $x == $2 ]]
 
 t_clean
 # (each line shows for 1 s: a poll of a loaded FreeBSD VM came later than 0.3 s)
-TJOB='fv.fm.jobAdd -- "${F[@]}" p:"${q}f1${q} -> ${q}S/f1${q}\\n" sleep:1
-fv.fm.jobAdd -- "${F[@]}" p:"${q}f2${q} -> ${q}S/f2${q}\\n" sleep:1
-fv.fm.jobAdd -- "${F[@]}" p:"${q}f3${q} -> ${q}S/f3${q}\\n" sleep:1 p:"${q}u${q} -> ${q}${q}\\n" sleep:1'
+TJOB='tjob.add -- "${F[@]}" p:"${q}f1${q} -> ${q}S/f1${q}\\n" sleep:1
+tjob.add -- "${F[@]}" p:"${q}f2${q} -> ${q}S/f2${q}\\n" sleep:1
+tjob.add -- "${F[@]}" p:"${q}f3${q} -> ${q}S/f3${q}\\n" sleep:1 p:"${q}u${q} -> ${q}${q}\\n" sleep:1'
 TI=0
 tui 'run tidle'
 t_stages; st=$REPLY
 kt_test_start "polled by Idle (the keys idle): rc 0, all 3 batches, chained in Idle's polls too, before the end of the keys; the staging folder gone"
-if [[ ${TR[0]-} == 0 && ${TR[1]-} == done && ${TR[2]-} == '0 0 0' && ${TR[8]-} == 0 && ! -e $R/bound && -z $st && ${TR[6]:-0} -gt 3 ]] && chained; then kt_test_pass "polls ${TR[6]}, JST ${TR[3]} JEN ${TR[4]}"
+if [[ ${TR[0]-} == 0 && ${TR[1]-} == done && ${TR[2]-} == '0 0 0' && ${TR[8]-} == 0 && ! -e $R/bound && -z $st && ${TR[6]:-0} -gt 3 ]] && chained; then kt_test_pass "polls ${TR[6]}, __TJ_ST ${TR[3]} __TJ_EN ${TR[4]}"
 else kt_test_fail "res [${TR[*]-}] bound $([[ -e $R/bound ]] && echo yes) stages [$st] rc $FM_RC err [$FM_ERR]"; fi
 kt_test_start "the rows: the items f1 f2 f3, then '…' for a line that names nothing; '3 of 3'; the bar to 100%; the title on the screen"
 if inl JS 0f1 && inl JS 0f2 && inl JS 0f3 && inl JS '0…' && inl JS '13 of 3' && inl JS '2*100%' && inl JS '1[12] of 3' && [[ $FM_FRAMES == *'Copy test'* ]]; then kt_test_pass ok
 else kt_test_fail "rows [${JS[*]-}]"; fi
 t_clean
-TJOB='ISC=("$SC/a b" "$SC/-lead"); fv.fm.jobScan ISC; printf "%s" "$?|$REPLY|${__FV_FM_JE[*]}" > "$R/scan.res"'
+TJOB='ISC=("$SC/a b" "$SC/-lead"); tjob.scan ISC; printf "%s" "$?|$REPLY|${TJOB_ENTRIES[*]}" > "$R/scan.res"'
 TI=0
 tui 'run tidle'
 SR=''
 if [[ -f $R/scan.res ]]; then SR=$(< "$R/scan.res"); fi
-ok "a scan in the box: Scanning… and the count so far (5 entries at its end), the bar to 100%; jobScan rc 0, JE 4 1" \
+ok "a scan in the box: Scanning… and the count so far (5 entries at its end), the bar to 100%; tjob.scan rc 0, TJOB_ENTRIES 4 1" \
     '[[ $SR == "0|0|4 1" ]] && inl JS "0Scanning…" && inl JS "15 entries" && inl JS "2*100%"' "scan [$SR] rows [${JS[*]-}]"
 t_clean
-TJOB='fv.fm.jobAdd -- "${F[@]}" p:"${q}c1${q} -> ${q}S/c1${q}\\n" close sleep:3
-fv.fm.jobAdd -- "${F[@]}" p:"${q}c2${q} -> ${q}S/c2${q}\\n"'
+TJOB='tjob.add -- "${F[@]}" p:"${q}c1${q} -> ${q}S/c1${q}\\n" close sleep:3
+tjob.add -- "${F[@]}" p:"${q}c2${q} -> ${q}S/c2${q}\\n"'
 TI=0
 tui 'run tidle'
 # (a loaded Windows runner polls slower: 14 seen; a poll that waited would give ~4)
@@ -2136,22 +2136,22 @@ pm=15; if (( WIN )); then pm=8; fi
 ok "a tool that closes its output and runs on 3 s: the polls go on meanwhile (no wait in a poll), then both batches end (rc 0, chained)" \
     '[[ ${TR[0]-} == 0 && ${TR[2]-} == "0 0" && ${TR[6]:-0} -gt $pm && ! -e $R/bound ]] && chained' "res [${TR[*]-}] polls ${TR[6]-}"
 if (( ! PROC )); then
-    # (no /proc/PID/stat, macOS and FreeBSD: a tool that has ended answers `kill -0` until bash has reaped it; here it does until fv.fm._jreap's subshell)
-    eval "t_al0_$(declare -f kproc.alive)"; eval "t_rp0_$(declare -f fv.fm._jreap)"
-    kproc.alive() { if [[ -n ${__FV_FM_JR[pid]-} && $1 == "${__FV_FM_JR[pid]}" && -z ${__FV_FM_JR[fd]-} && ! -e $R/reaped ]]; then return 0; fi; t_al0_kproc.alive "$@"; }
-    fv.fm._jreap() { local a=${__FV_FM_JR[rp]-}; t_rp0_fv.fm._jreap; if [[ -n $a && ${__FV_FM_JR[rp]} != "$a" ]]; then : > "$R/reaped"; fi; }
+    # (no /proc/PID/stat, macOS and FreeBSD: a tool that has ended answers `kill -0` until bash has reaped it; here it does until tjob._reap's subshell)
+    eval "t_al0_$(declare -f kproc.alive)"; eval "t_rp0_$(declare -f tjob._reap)"
+    kproc.alive() { if [[ -n ${__TJ_JOB[pid]-} && $1 == "${__TJ_JOB[pid]}" && -z ${__TJ_JOB[fd]-} && ! -e $R/reaped ]]; then return 0; fi; t_al0_kproc.alive "$@"; }
+    tjob._reap() { local a=${__TJ_JOB[rp]-}; t_rp0_tjob._reap; if [[ -n $a && ${__TJ_JOB[rp]} != "$a" ]]; then : > "$R/reaped"; fi; }
     t_clean
-    TJOB='fv.fm.jobAdd -- "${F[@]}" p:"${q}c1${q} -> ${q}S/c1${q}\\n"
-fv.fm.jobAdd -- "${F[@]}" p:"${q}c2${q} -> ${q}S/c2${q}\\n"'
+    TJOB='tjob.add -- "${F[@]}" p:"${q}c1${q} -> ${q}S/c1${q}\\n"
+tjob.add -- "${F[@]}" p:"${q}c2${q} -> ${q}S/c2${q}\\n"'
     TI=0
     tui 'run tidle'
     ok "a tool that ended but was not reaped (the box): the polls have bash look for it, both batches end" '[[ ${TR[0]-} == 0 && ${TR[2]-} == "0 0" && -e $R/reaped && ! -e $R/bound ]]' "res [${TR[*]-}] reaped $([[ -e $R/reaped ]] && echo yes)"
-    unset -f kproc.alive fv.fm._jreap
-    eval "$(declare -f t_al0_kproc.alive | sed '1s/t_al0_//')"; eval "$(declare -f t_rp0_fv.fm._jreap | sed '1s/t_rp0_//')"
+    unset -f kproc.alive tjob._reap
+    eval "$(declare -f t_al0_kproc.alive | sed '1s/t_al0_//')"; eval "$(declare -f t_rp0_tjob._reap | sed '1s/t_rp0_//')"
 fi
 t_clean
-TJOB='fv.fm.jobAdd -- "${F[@]}" "pid:$R/t.pid" "gc:$R/g.pid" p:"${q}a${q} -> ${q}b${q}\\n" "sleep:$LONG"
-fv.fm.jobAdd -- "${F[@]}" "touch:$R/never"'
+TJOB='tjob.add -- "${F[@]}" "pid:$R/t.pid" "gc:$R/g.pid" p:"${q}a${q} -> ${q}b${q}\\n" "sleep:$LONG"
+tjob.add -- "${F[@]}" "touch:$R/never"'
 # (the time holds the start of the TUI too: 16 s seen on a loaded Cygwin runner; the tool itself runs LONG)
 dm=15; if (( WIN )); then dm=40; fi
 for k in kbEsc kbCtrlC kbAltC click enter; do
@@ -2177,20 +2177,20 @@ for k in kbEsc kbCtrlC kbAltC click enter; do
     esac
     kt_test_start "$w in the dialog: rc 1, the tool and its grandchild killed, the staging folder gone, the next batch never run$([[ $k == kbCtrlC ]] && echo ", the application's Ctrl+C count untouched")"
     if [[ ${TR[0]-} == 1 && ${TR[1]-} == cancel && ${TR[2]-} =~ ^[0123456789]+$ && ${TR[2]} -gt 128 && -n $tp && -z $st && ! -e $R/never && ! -e $R/bound && $dt -lt $dm && $FM_NCC == 0 && $g == 0 ]] \
-        && [[ $k != enter || $sn == run ]] && ! t_alive "$tp" && { (( ! PROC )) || [[ -z $nz ]]; }; then kt_test_pass "JRC ${TR[2]}, ${dt} s"
+        && [[ $k != enter || $sn == run ]] && ! t_alive "$tp" && { (( ! PROC )) || [[ -z $nz ]]; }; then kt_test_pass "TJOB_STATUS ${TR[2]}, ${dt} s"
     else kt_test_fail "res [${TR[*]-}] snap [$sn] tool $tp gone $g stages [$st] never $([[ -e $R/never ]] && echo ran) ${dt} s ncc $FM_NCC rc $FM_RC err [$FM_ERR] left [$nz]"; fi
     t_reap
 done
 t_clean
-TJOB='fv.fm.jobAdd -- "${F[@]}" p:"${q}e1${q} -> ${q}S/e1${q}\\n" sleep:0.4
-fv.fm.jobAdd -- "${F[@]}" p:"${q}e2${q} -> ${q}S/e2${q}\\n" sleep:0.4'
+TJOB='tjob.add -- "${F[@]}" p:"${q}e1${q} -> ${q}S/e1${q}\\n" sleep:0.4
+tjob.add -- "${F[@]}" p:"${q}e2${q} -> ${q}S/e2${q}\\n" sleep:0.4'
 tui
 t_stages; st=$REPLY
 ok "the keys end while the job runs: the job runs on to its end (rc 0, both batches), its rows still drawn" \
     '[[ ${TR[0]-} == 0 && ${TR[2]-} == "0 0" && ${TR[8]-} == 1 && -z $st ]] && inl JS 0e2 && inl JS "12 of 2"' "res [${TR[*]-}] rows [${JS[*]-}]"
 t_clean
-TJOB='fv.fm.jobAdd -- "${F[@]}" p:"${q}k1${q} -> ${q}S/k1${q}\\n" sleep:0.5
-fv.fm.jobAdd -- "${F[@]}" p:"${q}k2${q} -> ${q}S/k2${q}\\n" sleep:0.5'
+TJOB='tjob.add -- "${F[@]}" p:"${q}k1${q} -> ${q}S/k1${q}\\n" sleep:0.5
+tjob.add -- "${F[@]}" p:"${q}k2${q} -> ${q}S/k2${q}\\n" sleep:0.5'
 TI=0
 tui 'run tkeys'
 ok "a held key (no evNothing, so no Idle): GetEvent polls (D40), the job ends before the keys do" \
@@ -2204,7 +2204,7 @@ eval "t_je_$(declare -f fv.fm.jobEnd)"
 fv.fm.jobEnd() {
     local d=${__FV_FM_JB[dlg]-} r=0
     # (a cancel leaves none, even before the job is closed)
-    if [[ ${__FV_FM_JR[st]-} == cancel && -n $d ]]; then printf cancelled >> "$R/box"; fi
+    if [[ ${__TJ_JOB[st]-} == cancel && -n $d ]]; then printf cancelled >> "$R/box"; fi
     t_je_fv.fm.jobEnd "$@" || r=$?
     if [[ -n $d && -n ${__FV_VW_LIVE[$d]-} ]]; then printf left >> "$R/box"; fi
     return "$r"
@@ -2222,11 +2222,11 @@ printf '0 5 d\n'
 for i in 1 2 3 4; do printf '%s' "${s// /1 5 f2$'\n'}"; sleep 0.4; done
 EOF
 } > "$FC/find" && chmod +x "$FC/find" || exit 1
-t_two() { fv.fm._jprog +1 3; (( __FV_FM_JR[wn] < 3 )); }
+t_two() { tjob.progress +1 3; (( __TJ_JOB[wn] < 3 )); }
 for TSTAGE in 1 0; do
     t_clean
-    TJOB='ISC=("$SC/a b"); __FV_FM_JPF=1; PATH="$FC:$PATH" fv.fm.jobScan ISC; printf "%s" "${__FV_FM_JE[*]}|${__FV_FM_JZ[*]}" > "$R/scan.res"
-jb p:"${q}f1${q} -> ${q}S/f1${q}\\n"; fv.fm.jobRun; fv.fm._jwork t_two; jb p:"${q}f2${q} -> ${q}S/f2${q}\\n"'
+    TJOB='ISC=("$SC/a b"); __TJ_PF=1; PATH="$FC:$PATH" tjob.scan ISC; printf "%s" "${TJOB_ENTRIES[*]}|${TJOB_BYTES[*]}" > "$R/scan.res"
+jb p:"${q}f1${q} -> ${q}S/f1${q}\\n"; fv.fm.jobRun; tjob.work t_two; jb p:"${q}f2${q} -> ${q}S/f2${q}\\n"'
     TI=0
     tui 'run tidle' 'run tidle' 'run tidle' 'run tidle'
     t_boxes; bx=$REPLY SR=''
@@ -2241,14 +2241,14 @@ TSTAGE=1
 # (tesc: Esc once the phase under test runs: PHF is there)
 PHF=''
 tesc() { if [[ -s $PHF ]]; then FVA_Q=('key kbEsc' "${FVA_Q[@]}"); elif (( TI++ < 400 )); then sleep 0.02; FVA_Q=(nothing 'run tesc' "${FVA_Q[@]}"); else : > "$R/bound"; fi; }
-t_ever() { printf w > "$R/work"; fv.fm._jprog +0 9; }
+t_ever() { printf w > "$R/work"; tjob.progress +0 9; }
 for ph in scan tool work; do
     t_clean
     TJOB='jb p:"${q}f1${q} -> ${q}S/f1${q}\\n"; fv.fm.jobRun; '
     case $ph in
-        scan) PHF=$R/f.pid TJOB+='ISC=("$SC/a b"); __FV_FM_JPF=1; FSLEEP=$R/f.pid PATH="$FB:$PATH" fv.fm.jobScan ISC' ;;
+        scan) PHF=$R/f.pid TJOB+='ISC=("$SC/a b"); __TJ_PF=1; FSLEEP=$R/f.pid PATH="$FB:$PATH" tjob.scan ISC' ;;
         tool) PHF=$R/t.pid TJOB+='jb "pid:$R/t.pid" "sleep:$LONG"; jb "touch:$R/never"' ;;
-        work) PHF=$R/work TJOB+='fv.fm._jwork t_ever' ;;
+        work) PHF=$R/work TJOB+='tjob.work t_ever' ;;
     esac
     TI=0
     tui 'run tesc'
@@ -2290,7 +2290,7 @@ for x in 'between two runs' 'and larger again, in the middle of a run'; do
     t_reap
 done
 unset -f fv.views._newReserved fv.fm.jobEnd
-__FV_FM_JPF=''
+__TJ_PF=''
 eval "$(declare -f t_je_fv.fm.jobEnd | sed '1s/t_je_//')"
 eval "$(declare -f t_nr_fv.views._newReserved | sed '1s/t_nr_//')"
 
@@ -2304,7 +2304,7 @@ kt_test_section "021: kfm leaving in the middle of a job (S9: no process left)"
 # (where the mark works, an orphan of the tool's too: only the watchdog's sweep finds it)
 OR=()
 if (( MK )); then OR=("orphan:$R/o.pid"); fi
-TJOB='fv.fm.jobAdd -- "${F[@]}" ${OR[@]+"${OR[@]}"} "pid:$R/t.pid" "gc:$R/g.pid" "sleep:$LONG"'
+TJOB='tjob.add -- "${F[@]}" ${OR[@]+"${OR[@]}"} "pid:$R/t.pid" "gc:$R/g.pid" "sleep:$LONG"'
 for TSTAGE in 1 0; do
     if (( TSTAGE )); then ws='with a staging folder'; else ws='without a staging folder (the watchdog from jobRun)'; fi
     # (exit: the JTICK hook of a headless run in a subshell ends it)
@@ -2342,7 +2342,7 @@ for TSTAGE in 1 0; do
     done
 done
 TSTAGE=1
-# (killed after the fork, before kfm's own `p PID` to the watchdog — _jwd stops
+# (killed after the fork, before kfm's own `p PID` to the watchdog — tjob._wd stops
 # there —: once the tool runs, at once, and while an `env` that is slow to
 # start is not the tool yet: no mark in its environment, on the Windows
 # runtimes another start time than the one the watchdog noted)
@@ -2359,11 +2359,11 @@ for x in "$R/g.pid" "$R/forked" "$R/env.up"; do
         if [[ -n $sp ]]; then
             # (the watchdog reads its word before the first exec)
             PATH=$sp$PATH
-            eval "t_ms_$(declare -f fv.fm._jtell)"
-            fv.fm._jtell() { t_ms_fv.fm._jtell "$@"; sleep 0.5; }
+            eval "t_ms_$(declare -f tjob._tell)"
+            tjob._tell() { t_ms_tjob._tell "$@"; sleep 0.5; }
         fi
-        eval "t_jw_$(declare -f fv.fm._jwd)"
-        fv.fm._jwd() { if [[ $1 == 'p '[123456789]* ]]; then printf x > "$R/forked"; while :; do :; done; fi; t_jw_fv.fm._jwd "$@"; }
+        eval "t_jw_$(declare -f tjob._wd)"
+        tjob._wd() { if [[ $1 == 'p '[123456789]* ]]; then printf x > "$R/forked"; while :; do :; done; fi; t_jw_tjob._wd "$@"; }
         tjob
     ) </dev/null >/dev/null 2>&1 &
     bg=$!

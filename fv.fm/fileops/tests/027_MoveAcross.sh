@@ -95,7 +95,7 @@ fm1; mov all
 ok "a merge, all: replaced and added, T's own stay, the source gone" \
     '[[ $RC == 0 && ${#EP[@]} == 0 ]] && cont "$T/a" nA && cont "$T/m/x" nX && cont "$T/m/z" oZ && cont "$T/m/sub/x" nSX && cont "$T/m/sub/k" oK && cont "$T/m/sub/deep/n" nN && [[ -d $T/m/void ]] && gone a m && safe oA oX oSX' "$WHY"
 fx d:d/p d:d/q; for (( i = 0; i < 130; i++ )); do : > "$S/d/p/e$i"; printf same > "$S/d/q/s$i"; done; fmt_manifest "$S" SB
-rm -f -- "$TMP/rmw/rm.log"; JMN0=$__FV_FM_JMN; __FV_FM_JMN=40 __FV_FM_BMN=40; IT=("$S/d"); mov; __FV_FM_JMN=$JMN0 __FV_FM_BMN=$JMN0; rms; r=$?
+rm -f -- "$TMP/rmw/rm.log"; JMN0=$__TJ_MN; __TJ_MN=40 __FV_FM_BMN=40; IT=("$S/d"); mov; __TJ_MN=$JMN0 __FV_FM_BMN=$JMN0; rms; r=$?
 ok "260 files, empty ones and ones of one content, in batches of 40" '[[ ${#EP[@]} == 0 && $r == 0 && $RMN == 8 && $RMF == 260 ]] && same && gone d && safe' "$WHY $r $RMN $RMF"
 
 kt_test_section "027: the whole source kept"
@@ -122,10 +122,10 @@ if (( MODES )); then
     mode "$T/d/ro"; ok "a folder in it that is not writable: kept whole, no mode touched; T's as the source's" '[[ ${#EP[@]} == 1 && $REPLY == dr-xr-xr-x ]] && kept "$S/d" "not writable" && cont "$S/d/y" Y && gone a && mode "$S/d/ro" && [[ $REPLY == dr-xr-xr-x ]] && safe' "$WHY $REPLY"
 else skip "a folder in it that is not writable" "no modes here"; fi
 fx f:d/x=X f:a=A; all
-eval "t_sc_$(declare -f fv.fm.jobScan)"
-JXS=1; fv.fm.jobScan() { local r=0; t_sc_fv.fm.jobScan "$@" || r=$?; __FV_FM_JX[1]=$JXS; return "$r"; }
+eval "t_sc_$(declare -f tjob.scan)"
+JXS=1; tjob.scan() { local r=0; t_sc_tjob.scan "$@" || r=$?; TJOB_MOUNTS[1]=$JXS; return "$r"; }
 mov; r1=${EM[0]-}; cont "$S/d/x" X || r1=GONE; IT=("$S/none" "$S/d"); printf Y > "$S/none"; JXS=''; MNI0=$__FV_FM_MNI; __FV_FM_MNI=/nonexistent; mov all; __FV_FM_MNI=$MNI0
-unset -f fv.fm.jobScan; eval "$(declare -f t_sc_fv.fm.jobScan | sed '1s/t_sc_//')"
+unset -f tjob.scan; eval "$(declare -f t_sc_tjob.scan | sed '1s/t_sc_//')"
 ok "a mount point in it: copied, the source kept; the scan does not know (macOS), no mount table: every entry's device tells, moved" \
     '[[ $r1 == "copied; source kept: it holds a mount point" && ${#EP[@]} == 0 ]] && gone a none d && safe' "$WHY $r1"
 eval "t_cs_$(declare -f fv.fm._cfStat)"
@@ -195,10 +195,10 @@ fx f:a=A f:b=B f:c=C; all; hold cp 2; mov; TICK=''; fboff
 ok "cancel in cp: T and the source as they were, all listed" '[[ $RC == 3 && ${#EP[@]} == 3 ]] && em "$S/a" "not moved (cancelled)" && tis && wass && safe' "$WHY"
 fx f:a=A f:b=B f:c=C; all; hold mv 2; mov; TICK=''; fboff
 ok "… in the finish: two placed, no source deleted, each listed as it is" '[[ $RC == 3 && ${#EP[@]} == 3 ]] && kept "$S/a" cancelled && kept "$S/b" cancelled && em "$S/c" "not moved (cancelled)" && tis a b && wass && safe' "$WHY"
-fx f:d/a=A f:e=E; all; eval "t_fo_$(declare -f fv.fm._mvFold)"; fv.fm._mvFold() { TICK='fv.fm._jcancel'; t_fo_fv.fm._mvFold "$@"; }
+fx f:d/a=A f:e=E; all; eval "t_fo_$(declare -f fv.fm._mvFold)"; fv.fm._mvFold() { TICK='tjob.cancel'; t_fo_fv.fm._mvFold "$@"; }
 mov; TICK=''; unset -f fv.fm._mvFold; eval "$(declare -f t_fo_fv.fm._mvFold | sed '1s/t_fo_//')"
 ok "… while the folders are read again: the source whole, listed as cancelled" '[[ $RC == 3 && ${#EP[@]} == 2 ]] && kept "$S/d" cancelled && kept "$S/e" cancelled && same && wass && safe' "$WHY"
-fx f:d/a=A f:d/b=B f:d/c=C f:e=E; all; printf '2\n' > "$TMP/rmw/hold"; TICK='if [[ -e $TMP/rmw/held ]]; then fv.fm._jcancel; fi'; mov; TICK=''; rm -f -- "$TMP/rmw/hold" "$TMP/rmw/held"
+fx f:d/a=A f:d/b=B f:d/c=C f:e=E; all; printf '2\n' > "$TMP/rmw/hold"; TICK='if [[ -e $TMP/rmw/held ]]; then tjob.cancel; fi'; mov; TICK=''; rm -f -- "$TMP/rmw/hold" "$TMP/rmw/held"
 fmt__ls "$S/d"
 ok "… in rm: every file whole in T, the source in part, listed so" '[[ $RC == 3 && ${#EP[@]} == 2 && ${#FMT__HAVE[@]} == 1 ]] && em "$S/d" "copied whole; the source may be deleted in part (cancelled)" && same && safe' "$WHY ${#FMT__HAVE[@]}"
 fx f:d/trunc=0123456789 f:d/k=K; all; fbon half; EERETRY='fboff; UIF=1 ASK=() ANS=(1)'; mov; fboff; UIF=''

@@ -14,8 +14,8 @@
 # makes the probe's folder a link, or swaps it; a fake find without -printf,
 # that drops a depth-0 record, whose TOP batch says another device or fails;
 # a fake stat (GNU's only, BSD's only, none; a glob of paths on device 999);
-# a seam on jobScan marks items as holding a mount point or being one (JX 1,
-# 2), another (fv.fm._jcdgap) swaps the folder inside fv.fm._jcd.
+# a seam on tjob.scan marks items as holding a mount point or being one (TJOB_MOUNTS 1,
+# 2), another (tjob._cdgap) swaps the folder inside tjob._cd.
 #   * fv.fm.delItems called directly: files; deep and wide trees (several
 #     batches: their argv `rm -rf FLAGS -- ./NAME…`, no trailing `/`); odd names
 #     (space, LF, leading `-`, glob characters, invalid UTF-8: the ones this
@@ -36,22 +36,22 @@
 #     that cannot make its folder: unproven, not run again by fv.fm._delRx
 #     (F8 probes again: L5); its folder a link: not used; its folder swapped:
 #     the other one not removed; an rm that always fails, a folder that
-#     cannot be held: its folder never left behind; FDP naming no fd (JFD 0,
-#     macOS): the physical path kept, fv.fm._held; its tools by env with none
+#     cannot be held: its folder never left behind; __TJ_FDP naming no fd (__TJ_FD 0,
+#     macOS): the physical path kept, tjob.held; its tools by env with none
 #     of the shell's fds; the devices without -printf: GNU / BSD stat (JSD),
 #     none (`kfm cannot tell` asked for a real folder, not an empty one or a
 #     file); a record shift (L4) and a failed TOP batch (L3) trusted for no
 #     item; the TOP batch's device through the real scan (N13); the mount question with a
 #     flag or without (No skips, not listed, not counted; Yes deletes; Esc
 #     ends it all, the refusals listed; a change while it is open is caught
-#     by the second re-check); `holds` / `is a mount point` (JX 1 / 2, the
+#     by the second re-check); `holds` / `is a mount point` (TJOB_MOUNTS 1 / 2, the
 #     scan's records); a Retry in the error box keeps the Yes, one after the
 #     delete returned asks again, a folder replaced is asked again; a known
 #     flag is not probed again;
 #   * Retry never weaker: a refused item is listed again, never run; the
 #     folder's path swapped between batches (the next batch not run), in a
 #     batch, in a batch of links (H1: alone on the Windows runtimes), between
-#     fv.fm._jcd's check and its holds (N05), with JFD 0: nothing outside
+#     tjob._cd's check and its holds (N05), with __TJ_FD 0: nothing outside
 #     deleted, every item listed (`not checked` / `not deleted`); an
 #     operand that cannot be held taken out of a batch of more (Windows); an
 #     empty folder filled meanwhile left by rmdir (L1); a link to the jail, to an ancestor,
@@ -135,21 +135,21 @@ fv.fm._ask() {
     return "$r"
 }
 # the mount seam: after the real scan, each scanned item whose name matches
-# the glob MNT gets JX 1 (another device under it), MNT2 JX 2 (the item
+# the glob MNT gets TJOB_MOUNTS 1 (another device under it), MNT2 TJOB_MOUNTS 2 (the item
 # itself on another device than its folder); TOPS the scan's TOP argument
 MNT='' MNT2='' TOPS=''
-eval "t_js_$(declare -f fv.fm.jobScan)"
-fv.fm.jobScan() {
+eval "t_js_$(declare -f tjob.scan)"
+tjob.scan() {
     local t_r=0 t_k
     TOPS=${2-}
     if [ "$1" = -d ]; then TOPS=${4-}; fi
-    t_js_fv.fm.jobScan "$@" || t_r=$?
+    t_js_tjob.scan "$@" || t_r=$?
     if [ "$1" = -d ]; then shift 2; fi
     if [[ -n $MNT$MNT2 ]]; then
         local -n t_ci=$1
         for t_k in "${!t_ci[@]}"; do
-            if [[ -n $MNT && ${t_ci[t_k]##*/} == $MNT ]]; then __FV_FM_JX[t_k]=1; fi
-            if [[ -n $MNT2 && ${t_ci[t_k]##*/} == $MNT2 ]]; then __FV_FM_JX[t_k]=2; fi
+            if [[ -n $MNT && ${t_ci[t_k]##*/} == $MNT ]]; then TJOB_MOUNTS[t_k]=1; fi
+            if [[ -n $MNT2 && ${t_ci[t_k]##*/} == $MNT2 ]]; then TJOB_MOUNTS[t_k]=2; fi
         done
     fi
     return "$t_r"
@@ -363,16 +363,16 @@ del() {
     if [[ -f $R/ask.log ]]; then mapfile -d '' -t ASKS < "$R/ask.log"; fi
     if [[ -f $R/ee.log ]]; then mapfile -d '' -t EE < "$R/ee.log"; fi
 }
-# rmb — RMB = the rm batches' argv of the last job (JQ 0), one string each
+# rmb — RMB = the rm batches' argv of the last job (__TJ_Q 0), one string each
 # (words joined by `|`), RMN their count, RMW their weights (space-joined)
 rmb() {
     local b k s
     RMB=() RMN=0 RMW=''
-    for (( b = 0; b < ${#__FV_FM_JO[@]}; b++ )); do
-        [[ ${__FV_FM_JQ[b]} == 0 ]] || continue
+    for (( b = 0; b < ${#__TJ_O[@]}; b++ )); do
+        [[ ${__TJ_Q[b]} == 0 ]] || continue
         s=''
-        for (( k = __FV_FM_JO[b]; k < __FV_FM_JO[b] + __FV_FM_JN[b]; k++ )); do s+=${__FV_FM_JA[k]}'|'; done
-        RMB+=("$s") RMN=$(( RMN + 1 )) RMW+=${RMW:+ }${__FV_FM_JW[b]}
+        for (( k = __TJ_O[b]; k < __TJ_O[b] + __TJ_N[b]; k++ )); do s+=${__TJ_A[k]}'|'; done
+        RMB+=("$s") RMN=$(( RMN + 1 )) RMW+=${RMW:+ }${__TJ_W[b]}
     done
 }
 # stages — REPLY = the .kfm-rx-* entries in TMPDIR (the probe's folder)
@@ -410,10 +410,10 @@ IT=("$J/a.txt" "$J/c.txt")
 del IT "$J"
 ok "two files: rc 0, both gone, nothing else changed, no error, errEnd 'Deleted 2'" '[[ $RC == 0 && ${#EP[@]} == 0 && "${EE[*]-}" == "Deleted 2" ]] && after a.txt c.txt' "rc $RC EP [${EP[*]-}] EE [${EE[*]-}] $FMT_DIFF"
 rmb
-ok "… one rm batch: rm -rf FLAGS -- ./NAME… (pinned to the held folder; S2: '--', no trailing /); a scan batch before it, TOP the folder (J/.)" '[[ $RMN == 1 && ${RMB[0]} == "rm|-rf|$RFW--|./a.txt|./c.txt|" && ${__FV_FM_JQ[0]} == 1 && $TOPS == "$J/." ]]' "[${RMB[*]-}] JQ [${__FV_FM_JQ[*]}] TOPS [$TOPS]"
-ok "… the job closed (jobEnd: st idle), the Retry hook set: fv.fm._delRetry with the folder" '[[ ${__FV_FM_JR[st]} == idle && "${__FV_FM_EH[*]}" == "fv.fm._delRetry $J" ]]' "st ${__FV_FM_JR[st]} EH [${__FV_FM_EH[*]}]"
+ok "… one rm batch: rm -rf FLAGS -- ./NAME… (pinned to the held folder; S2: '--', no trailing /); a scan batch before it, TOP the folder (J/.)" '[[ $RMN == 1 && ${RMB[0]} == "rm|-rf|$RFW--|./a.txt|./c.txt|" && ${__TJ_Q[0]} == 1 && $TOPS == "$J/." ]]' "[${RMB[*]-}] __TJ_Q [${__TJ_Q[*]}] TOPS [$TOPS]"
+ok "… the job closed (jobEnd: st idle), the Retry hook set: fv.fm._delRetry with the folder" '[[ ${__TJ_JOB[st]} == idle && "${__FV_FM_EH[*]}" == "fv.fm._delRetry $J" ]]' "st ${__TJ_JOB[st]} EH [${__FV_FM_EH[*]}]"
 
-# a deep tree (40 levels) and a wide one (300 files), several batches (JMN 2)
+# a deep tree (40 levels) and a wide one (300 files), several batches (__TJ_MN 2)
 spec=(d:deep)
 p=deep
 for (( i = 0; i < 40; i++ )); do p+=/l$i; spec+=("f:$p/f$i"); done
@@ -421,9 +421,9 @@ spec+=(d:wide)
 for (( i = 0; i < 300; i++ )); do spec+=("f:wide/w$i"); done
 fx "${spec[@]}" f:k1 f:k2 f:k3 d:keep f:keep/x
 IT=("$J/deep" "$J/wide" "$J/k1" "$J/k2" "$J/k3")
-__FV_FM_JMN=2
+__TJ_MN=2
 del IT "$J"
-__FV_FM_JMN=200
+__TJ_MN=200
 rmb
 ok "a deep tree (40 levels) and a wide one (300 files) with three files, 2 items a batch: rc 0, all gone, 'keep' kept" '[[ $RC == 0 && ${#EP[@]} == 0 ]] && after deep wide k1 k2 k3' "rc $RC $FMT_DIFF"
 ok "… three batches: deep wide | k1 k2 | k3, each rm -rf FLAGS -- ./NAME…; the weights the scan's entries (deep 81, wide 301)" \
@@ -504,7 +504,7 @@ ok "'..', '.', a trailing '/' (twice), a relative path, an item gone: each refus
     '[[ $RC == 0 && ${#EP[@]} == 6 && ${EM[0]} == "refused: . or .." && ${EM[1]} == "refused: . or .." && ${EM[2]} == "refused: a path that ends in /" && ${EM[3]} == "refused: a path that ends in /" && ${EM[4]} == "refused: a path that cannot be checked" && ${EM[5]} == "it is no longer there" && "${EE[*]-}" == "Deleted 6" ]] && after' \
     "rc $RC EM [${EM[*]-}] EE [${EE[*]-}] $FMT_DIFF"
 rmb
-ok "… no job at all (no batch run)" '[[ ${__FV_FM_JR[st]} == idle ]] && fmt_tree_diff "$J" M0'
+ok "… no job at all (no batch run)" '[[ ${__TJ_JOB[st]} == idle ]] && fmt_tree_diff "$J" M0'
 unset KFM_JAIL
 IT=("$J/sub/..")
 del IT "$J/sub"
@@ -533,7 +533,7 @@ ok "an item whose folder is not the reference: refused (its folder is not the on
 fx d:p f:p/a=old f:p/b=old
 exec {HF}<"$J/p"
 FDOK=0
-if [[ $__FV_FM_FDP/$HF -ef $J/p ]]; then   # the unit's own fd path: a JFD 0 host (macOS) skips
+if [[ $__TJ_FDP/$HF -ef $J/p ]]; then   # the unit's own fd path: a __TJ_FD 0 host (macOS) skips
     FDOK=1
     mv -- "$J/p" "$J/p-old"
     fmt_tree "$J" d:p f:p/a=new >/dev/null
@@ -683,7 +683,7 @@ ok "the probe's tools: run by env (shell functions rm, mkdir not called), none o
     '[[ ! -e $R/fn.log && $(< "$R/l4.jrx") == --one-file-system && -s $FB/fds.log && " $fl " != *" $TF "* ]]' "fn [$(cat "$R/fn.log" 2>/dev/null)] JRX [$(< "$R/l4.jrx")] fds $fl"
 "$REALRM" -f -- "$R/fn.log"
 # (the probe's own folder never left behind — rm failing at every call, the
-# folder not held, FDP naming no fd —, and made at most once a probe)
+# folder not held, __TJ_FDP naming no fd —, and made at most once a probe)
 fbmode fail
 __FV_FM_JRX='' __FV_FM_JRP=''
 r1=0; fv.fm._delRx || r1=$?
@@ -694,39 +694,39 @@ rxleft; l2=$REPLY
 ok "a probe whose rm fails at every call: JRX '?', rc 1, its folder removed all the same (find -delete); probed again: the same, none left (macOS left one an F8)" \
     '[[ $r1 == 1 && $r2 == 1 && $x1 == "?" && $__FV_FM_JRX == "?" && -z $l1 && -z $l2 ]]' "rc $r1 $r2 JRX [$x1] left [$l1] [$l2]"
 fbmode gnu
-__FV_FM_FDP=$TMP/nofd __FV_FM_JFD=1 __FV_FM_JRX='' __FV_FM_JRP=''
+__TJ_FDP=$TMP/nofd __TJ_FD=1 __FV_FM_JRX='' __FV_FM_JRP=''
 : > "$FB/mk.log"
 r=0; fv.fm._delRx || r=$?
-__FV_FM_FDP=/dev/fd __FV_FM_JFD=''
+__TJ_FDP=/dev/fd __TJ_FD=''
 rxleft; lf=$REPLY
 n=0; RL=(); mapfile -d '' -t RL < "$FB/rm.log"; for w in ${RL[@]+"${RL[@]}"}; do if [[ $w == @@ ]]; then n=$(( n + 1 )); fi; done
-ok "a probe whose folder cannot be held (FDP/FD not it, JFD 1: a seam): made, removed again at once (rmdir), no rm run; JRX '?', rc 1" \
+ok "a probe whose folder cannot be held (__TJ_FDP/FD not it, __TJ_FD 1: a seam): made, removed again at once (rmdir), no rm run; JRX '?', rc 1" \
     '[[ $r == 1 && $__FV_FM_JRX == "?" && -z $lf && $n == 0 && $(( $(wc -c < "$FB/mk.log") )) == 1 ]]' "rc $r JRX [$__FV_FM_JRX] left [$lf] rm calls $n mkdir $(wc -c < "$FB/mk.log")"
-__FV_FM_FDP=$TMP/nofd __FV_FM_JFD='' __FV_FM_JRX='' __FV_FM_JRP=''
+__TJ_FDP=$TMP/nofd __TJ_FD='' __FV_FM_JRX='' __FV_FM_JRP=''
 r=0; fv.fm._delRx || r=$?
-jfd=$__FV_FM_JFD
-__FV_FM_FDP=/dev/fd __FV_FM_JFD=''
+jfd=$__TJ_FD
+__TJ_FDP=/dev/fd __TJ_FD=''
 rxleft; lf=$REPLY
-ok "… FDP naming no fd at all (JFD 0, as macOS' /dev/fd for a folder: a seam): the folder held by its physical path, the probe runs (JRX --one-file-system), its folder gone" \
-    '[[ $r == 0 && $jfd == 0 && $__FV_FM_JRX == --one-file-system && -z $lf ]]' "rc $r JFD [$jfd] JRX [$__FV_FM_JRX] left [$lf]"
+ok "… __TJ_FDP naming no fd at all (__TJ_FD 0, as macOS' /dev/fd for a folder: a seam): the folder held by its physical path, the probe runs (JRX --one-file-system), its folder gone" \
+    '[[ $r == 0 && $jfd == 0 && $__FV_FM_JRX == --one-file-system && -z $lf ]]' "rc $r __TJ_FD [$jfd] JRX [$__FV_FM_JRX] left [$lf]"
 rxreset
 fx d:p
-fv.fm._hold "$J/p"; h1=$REPLY; h1p=${__FV_FM_HP[$h1]+p}
-__FV_FM_FDP=$TMP/nofd __FV_FM_JFD=''
-fv.fm._hold "$J/p"; h2=$REPLY
-hp=${__FV_FM_HP[$h2]-}
-r1=1; if fv.fm._held "$J/p" "$h2"; then r1=0; fi
-r2=1; if fv.fm._held "$J" "$h2"; then r2=0; fi
+tjob.hold "$J/p"; h1=$REPLY; h1p=${__TJ_HP[$h1]+p}
+__TJ_FDP=$TMP/nofd __TJ_FD=''
+tjob.hold "$J/p"; h2=$REPLY
+hp=${__TJ_HP[$h2]-}
+r1=1; if tjob.held "$J/p" "$h2"; then r1=0; fi
+r2=1; if tjob.held "$J" "$h2"; then r2=0; fi
 mv -- "$J/p" "$J/p-old"; mkdir -- "$J/p"
-r3=1; if fv.fm._held "$J/p" "$h2"; then r3=0; fi
-r4=1; if fv.fm._held "$J/p-old" "$h2"; then r4=0; fi
-__FV_FM_FDP=/dev/fd __FV_FM_JFD=''
-r5=1; if fv.fm._held "$J/p-old" "$h1"; then r5=0; fi
+r3=1; if tjob.held "$J/p" "$h2"; then r3=0; fi
+r4=1; if tjob.held "$J/p-old" "$h2"; then r4=0; fi
+__TJ_FDP=/dev/fd __TJ_FD=''
+r5=1; if tjob.held "$J/p-old" "$h1"; then r5=0; fi
 exec {h1}<&- {h2}<&-
 tpath.getPhysicalPath "$J"; pj=$RESULT
 w5=0; if [[ -n $h1p ]]; then w5=1; fi
-ok "JFD 0: fv.fm._hold keeps the folder's physical path (HP), fv.fm._held compares it — the folder yes, its parent no, a path whose physical path is another no; JFD 1: -ef the fd (the folder renamed: still it; where this host's /dev/fd cannot, h1 is kept by path too: renamed, not it)" \
-    '[[ -n $h2 && $hp == "$pj/p" && "$r1 $r2 $r4" == "0 1 1" && $r5 == "$w5" ]]' "fd [$h2] HP [$hp] phys [$pj] h1 [$h1p] held $r1 $r2 $r3 $r4 $r5"
+ok "__TJ_FD 0: tjob.hold keeps the folder's physical path (__TJ_HP), tjob.held compares it — the folder yes, its parent no, a path whose physical path is another no; __TJ_FD 1: -ef the fd (the folder renamed: still it; where this host's /dev/fd cannot, h1 is kept by path too: renamed, not it)" \
+    '[[ -n $h2 && $hp == "$pj/p" && "$r1 $r2 $r4" == "0 1 1" && $r5 == "$w5" ]]' "fd [$h2] __TJ_HP [$hp] phys [$pj] h1 [$h1p] held $r1 $r2 $r3 $r4 $r5"
 
 fx d:mnt1 f:mnt1/x d:mnt2 f:mnt2/x f:plain
 fbmode bb
@@ -743,7 +743,7 @@ ANS=(2)
 IT=("$J/mnt1" "$J/plain" "$J/plain/")
 del IT "$J"
 ok "… Esc on the question: rc 1, nothing deleted, the job closed; the refused item listed, the two not run listed 'not deleted (cancelled)' (critic L2: the box says 'Deleted 0 of 3')" \
-    '[[ $RC == 1 && "${EP[*]-}" == "$J/plain/ $J/mnt1 $J/plain" && ${EM[0]-} == "refused: a path that ends in /" && ${EM[1]-} == "not deleted (cancelled)" && ${EM[2]-} == "not deleted (cancelled)" && ${#ASKS[@]} == 1 && "${EE[*]-}" == "Deleted 3" && ${__FV_FM_JR[st]} == idle ]] && after' "rc $RC EP [${EP[*]-}] EE [${EE[*]-}]"
+    '[[ $RC == 1 && "${EP[*]-}" == "$J/plain/ $J/mnt1 $J/plain" && ${EM[0]-} == "refused: a path that ends in /" && ${EM[1]-} == "not deleted (cancelled)" && ${EM[2]-} == "not deleted (cancelled)" && ${#ASKS[@]} == 1 && "${EE[*]-}" == "Deleted 3" && ${__TJ_JOB[st]} == idle ]] && after' "rc $RC EP [${EP[*]-}] EE [${EE[*]-}]"
 fx d:mnt1 f:mnt1/x f:plain
 KD=(d f)
 ANS=(0)
@@ -790,7 +790,7 @@ EERETRY=''
 kt_test_start "… the folder replaced by another of the same name before the Retry: its Yes does not hold (not that folder): asked again, No keeps the new one"
 if [[ $RC == 0 && ${#ASKS[@]} == 2 && ${#EP[@]} == 0 && $(cat "$J/stubborn-mnt/y" 2>/dev/null) == other ]]; then kt_test_pass ok
 elif [[ ! -e $R/replaced ]]; then kt_test_pass "SKIP: ENV a folder held open cannot be replaced here"
-elif [[ $__FV_FM_JFD == 0 ]]; then kt_test_pass "SKIP: ENV /dev/fd names no folder here (JFD 0): a folder replaced at the same physical path is not told apart (a known limit)"
+elif [[ $__TJ_FD == 0 ]]; then kt_test_pass "SKIP: ENV /dev/fd names no folder here (__TJ_FD 0): a folder replaced at the same physical path is not told apart (a known limit)"
 else kt_test_fail "rc $RC asks ${#ASKS[@]} EP [${EP[*]-}] EM [${EM[*]-}] y [$(cat "$J/stubborn-mnt/y" 2>&1)]"; fi
 "$REALRM" -f -- "$FB/.stub-on"
 fbmode gnu
@@ -834,7 +834,7 @@ RL=()
 mapfile -d '' -t RL < "$FB/rm.log"
 n=0; for w in "${RL[@]}"; do if [[ $w == @@ ]]; then n=$(( n + 1 )); fi; done
 ok "the flag known (JRX): no probe again, one rm call (the batch)" '[[ $RC == 0 && $n == 1 && ${RL[1]-} == -rf && ${RL[2]-} == --one-file-system ]] && gone "$J/one"' "calls $n [${RL[*]-}]"
-# (an item that is itself a mount point: JX 2)
+# (an item that is itself a mount point: TJOB_MOUNTS 2)
 MNT='' MNT2='*mp*'
 fbmode gnu
 : > "$FB/.stub-on"
@@ -843,31 +843,31 @@ ANS=(0)
 IT=("$J/stubborn-mp")
 del IT "$J"
 "$REALRM" -f -- "$FB/.stub-on"
-ok "an item that is itself a mount point (JX 2): 'Folder … is a mount point' asked; Yes, rm cannot: listed 'is a mount point'" \
+ok "an item that is itself a mount point (TJOB_MOUNTS 2): 'Folder … is a mount point' asked; Yes, rm cannot: listed 'is a mount point'" \
     '[[ $RC == 0 && ${ASKS[0]-} == "Folder stubborn-mp is a mount point (another file system): what is on it may be deleted too. Delete it?" && "${EP[*]-}" == "$J/stubborn-mp" && ${EM[0]-} == "is a mount point" ]]' "asks [${ASKS[*]-}] EP [${EP[*]-}] EM [${EM[*]-}]"
 MNT2=''
-kt_test_start "the scan's records (fv.fm._jrec, -printf): TOP's device first; an item on another device than TOP is JX 2, an entry on another than its item JX 1"
+kt_test_start "the scan's records (tjob._rec, -printf): TOP's device first; an item on another device than TOP is TJOB_MOUNTS 2, an entry on another than its item TJOB_MOUNTS 1"
 (
-    __FV_FM_JPF=1 __FV_FM_JR[sj]=-1 __FV_FM_JR[sd]='' __FV_FM_JR[td]='' __FV_FM_JR[ents]=2 __FV_FM_JR[sm]=1 __FV_FM_JR[sb]='' __FV_FM_JR[b]=1
-    __FV_FM_JSI=([1]=0) __FV_FM_JSN=([1]=2) __FV_FM_JZC=()
-    __FV_FM_JI=(0 1) __FV_FM_JIP=(/x/a /x/b) __FV_FM_JX=(0 0) __FV_FM_JE=(1 1) __FV_FM_JZ=(0 0)
-    for l in 'T 5' '0 7 d' '1 7 f3' '0 5 d' '1 9 d' '1 5 f2'; do fv.fm._jrec "$l"; done
-    printf '%s|%s|%s' "${__FV_FM_JX[*]}" "${__FV_FM_JE[*]}" "${__FV_FM_JR[td]}" > "$R/jrec"
+    __TJ_PF=1 __TJ_JOB[sj]=-1 __TJ_JOB[sd]='' __TJ_JOB[td]='' __TJ_JOB[ents]=2 __TJ_JOB[sm]=1 __TJ_JOB[sb]='' __TJ_JOB[b]=1
+    __TJ_SI=([1]=0) __TJ_SN=([1]=2) __TJ_ZC=()
+    __TJ_I=(0 1) __TJ_IP=(/x/a /x/b) TJOB_MOUNTS=(0 0) TJOB_ENTRIES=(1 1) TJOB_BYTES=(0 0)
+    for l in 'T 5' '0 7 d' '1 7 f3' '0 5 d' '1 9 d' '1 5 f2'; do tjob._rec "$l"; done
+    printf '%s|%s|%s' "${TJOB_MOUNTS[*]}" "${TJOB_ENTRIES[*]}" "${__TJ_JOB[td]}" > "$R/jrec"
 )
-if [[ $(< "$R/jrec") == '2 1|2 3|5' ]]; then kt_test_pass ok; else kt_test_fail "JX|JE|td [$(< "$R/jrec")]"; fi
+if [[ $(< "$R/jrec") == '2 1|2 3|5' ]]; then kt_test_pass ok; else kt_test_fail "TJOB_MOUNTS|TJOB_ENTRIES|td [$(< "$R/jrec")]"; fi
 # (the devices where find has no -printf: stat, probed as the sizes are — critic M1)
-JPF0=$__FV_FM_JPF JSD0=$__FV_FM_JSD
+JPF0=$__TJ_PF JSD0=$__FV_FM_JSD
 SDW=1; if ! "$REALSTAT" -c %d / >/dev/null 2>&1; then SDW=2; fi
 fdmode nopf
 fx d:dd f:dd/x f:ff
-__FV_FM_JPF='' __FV_FM_JSD=''
+__TJ_PF='' __FV_FM_JSD=''
 rxreset
 fv.fm._delRx || :
-jpf=$__FV_FM_JPF jsd=$__FV_FM_JSD
+jpf=$__TJ_PF jsd=$__FV_FM_JSD
 IT=("$J/dd" "$J/ff")
-fv.fm.jobNew Scan; fv.fm.jobScan -d "$jsd" IT "$J/." || :; sm=${__FV_FM_JR[sm]} jx="${__FV_FM_JX[*]}" je="${__FV_FM_JE[*]}" td=${__FV_FM_JR[td]}; fv.fm.jobEnd || :
-ok "find without -printf (a fake, as macOS'): JPF 0; the flag known, the stat that reads a device probed all the same (JSD $SDW: this host's); the scan by stat (mode 2): TOP's device read, JX 0 0, the entries counted" \
-    '[[ $jpf == 0 && $jsd == "$SDW" && $sm == 2 && $jx == "0 0" && $je == "2 1" && -n $td ]]' "JPF [$jpf] JSD [$jsd] sm [$sm] JX [$jx] JE [$je] td [$td]"
+fv.fm.jobNew Scan; tjob.scan -d "$jsd" IT "$J/." || :; sm=${__TJ_JOB[sm]} jx="${TJOB_MOUNTS[*]}" je="${TJOB_ENTRIES[*]}" td=${__TJ_JOB[td]}; fv.fm.jobEnd || :
+ok "find without -printf (a fake, as macOS'): __TJ_PF 0; the flag known, the stat that reads a device probed all the same (JSD $SDW: this host's); the scan by stat (mode 2): TOP's device read, TJOB_MOUNTS 0 0, the entries counted" \
+    '[[ $jpf == 0 && $jsd == "$SDW" && $sm == 2 && $jx == "0 0" && $je == "2 1" && -n $td ]]' "__TJ_PF [$jpf] JSD [$jsd] sm [$sm] TJOB_MOUNTS [$jx] TJOB_ENTRIES [$je] td [$td]"
 __FV_FM_JSD=7 sdv=''
 fv.fm._delRx sdv || :
 ok "… _delRx VAR: the stat probed into that variable, JSD left alone" '[[ $sdv == "$SDW" && $__FV_FM_JSD == 7 ]]' "[$sdv] JSD [$__FV_FM_JSD]"
@@ -903,19 +903,19 @@ ok "… no stat that reads a device (a fake that fails): JSD 0, the scan by -pri
     '[[ $jsd == 0 && ${#ASKS[@]} == 1 && ${ASKS[0]} == "kfm cannot tell whether folder dd is or holds a mount point (another file system): what is on it would be deleted too. Delete it?" && ${#EP[@]} == 0 ]] && after ee ff' "JSD [$jsd] asks [${ASKS[*]-}] $FMT_DIFF"
 stmode real
 fdmode real
-__FV_FM_JPF=$JPF0 __FV_FM_JSD=$JSD0
+__TJ_PF=$JPF0 __FV_FM_JSD=$JSD0
 # (what the scan cannot vouch for: critic L4, N13, L3)
 # (tmode MODE: the fake that serves this host's device source — find's -printf, else stat)
-tmode() { if (( __FV_FM_JPF )); then fdmode "$1"; else stmode "$1"; fi; }
+tmode() { if (( __TJ_PF )); then fdmode "$1"; else stmode "$1"; fi; }
 fdmode skip1
 fx d:a f:a/x d:b f:b/y d:c f:c/z
 IT=("$J/a" "$J/b" "$J/c")
-fv.fm.jobNew Scan; fv.fm.jobScan -d "$__FV_FM_JSD" IT "$J/." || :; jx="${__FV_FM_JX[*]}" jn=${#__FV_FM_JX[@]} jz="${__FV_FM_JZC[*]}" sm=${__FV_FM_JR[sm]}; fv.fm.jobEnd || :
+fv.fm.jobNew Scan; tjob.scan -d "$__FV_FM_JSD" IT "$J/." || :; jx="${TJOB_MOUNTS[*]}" jn=${#TJOB_MOUNTS[@]} jz="${__TJ_ZC[*]}" sm=${__TJ_JOB[sm]}; fv.fm.jobEnd || :
 # (by -printf the three share a batch: none trusted; by stat a batch an item: b's only)
 wx='  ' wa=3 aft=''
 if [[ $sm == 2 ]]; then wx='0  0' wa=1 aft='a c'; fi
-ok "a scan batch whose item records are one short (a fake find drops b's depth-0 record: critic L4): every item of that batch JX '' (not known) — never another item's device" \
-    '[[ $jn == 3 && $jx == "$wx" ]]' "JX [$jx] n $jn JZC [$jz] mode $sm"
+ok "a scan batch whose item records are one short (a fake find drops b's depth-0 record: critic L4): every item of that batch TJOB_MOUNTS '' (not known) — never another item's device" \
+    '[[ $jn == 3 && $jx == "$wx" ]]' "TJOB_MOUNTS [$jx] n $jn __TJ_ZC [$jz] mode $sm"
 ANS=(1 1 1)
 del IT "$J"
 ok "… so each of them asks 'kfm cannot tell…' (by stat: b; a and c deleted); No keeps them" \
@@ -1000,10 +1000,10 @@ mko2
 fx d:p f:p/a=1 f:p/b=2
 printf '%s\n%s\n' "$J/p" "$OUT2" > "$FB/swapdir"
 fbmode swapdir
-__FV_FM_JMN=1
+__TJ_MN=1
 IT=("$J/p/a" "$J/p/b") KD=(f f)
 PATH="$FB:$PATH" del IT "$J/p" KD
-__FV_FM_JMN=200
+__TJ_MN=200
 kt_test_start "the folder's path swapped between batches (renamed, a link to a folder outside at its path): the next batch not run, nothing outside deleted; a listed 'not checked: its folder moved during the delete' (its batch's status 0 is no proof: critic H1), b 'not deleted: its folder is no longer the one it was asked in'"
 if [[ $(cat "$OUT2/b" 2>&1) != PRECIOUS ]]; then kt_test_fail "the file outside was deleted: [$(ls -la "$OUT2" 2>&1)]"
 elif [[ ! -f $FB/.linked ]]; then kt_test_pass "SKIP: ENV no link could be made at the folder's path [$(cat "$FB/swap.err" 2>/dev/null)]"
@@ -1064,56 +1064,56 @@ if mkls "$J/p/a" "$J/t" && mkls "$J/p/b" "$J/t"; then
     ok "two links deleted (no swap): both gone, the target kept; on the Windows runtimes a batch each (critic H1), elsewhere one" '[[ $RC == 0 && ${#EP[@]} == 0 && $RMN == "$w" && -d $J/t ]] && gone "$J/p/a" "$J/p/b"' "RMB [${RMB[*]-}] EP [${EP[*]-}]"
 fi
 fbmode gnu
-# (critic N05: the folder swapped between fv.fm._jcd's first check and its holds — a seam — the check made again refuses)
+# (critic N05: the folder swapped between tjob._cd's first check and its holds — a seam — the check made again refuses)
 mko2
 fx d:p f:p/a=1 f:p/b=2
 "$REALRM" -f -- "$FB/.linked"
 GAPD=$J/p
-fv.fm._jcdgap() { if [[ -n $GAPD && ! -e $FB/.swapped ]]; then : > "$FB/.swapped"; if mv -- "$GAPD" "$GAPD-old" 2>>"$FB/swap.err" && mkls "$GAPD" "$OUT2"; then : > "$FB/.linked"; fi; fi; }
+tjob._cdgap() { if [[ -n $GAPD && ! -e $FB/.swapped ]]; then : > "$FB/.swapped"; if mv -- "$GAPD" "$GAPD-old" 2>>"$FB/swap.err" && mkls "$GAPD" "$OUT2"; then : > "$FB/.linked"; fi; fi; }
 IT=("$J/p/a" "$J/p/b") KD=(f f)
 del IT "$J/p" KD
 GAPD=''
-fv.fm._jcdgap() { :; }
-kt_test_start "the folder's path swapped between fv.fm._jcd's first check and its holds (a seam, critic N05): nothing outside deleted; on the Windows runtimes the check made again refuses (both 'not deleted', still in the folder), elsewhere the working folder holds (both gone, 'not checked')"
+tjob._cdgap() { :; }
+kt_test_start "the folder's path swapped between tjob._cd's first check and its holds (a seam, critic N05): nothing outside deleted; on the Windows runtimes the check made again refuses (both 'not deleted', still in the folder), elsewhere the working folder holds (both gone, 'not checked')"
 if [[ $(cat "$OUT2/b" 2>&1) != PRECIOUS ]]; then kt_test_fail "the file outside was deleted: [$(ls -la "$OUT2" 2>&1)]"
 elif [[ ! -f $FB/.linked ]]; then kt_test_pass "SKIP: ENV no link could be made at the folder's path [$(cat "$FB/swap.err" 2>/dev/null)]"
 elif (( WIN )) && [[ "${EP[*]-}" == "$J/p/a $J/p/b" && ${EM[0]-} == "not deleted: its folder is no longer the one it was asked in" && ${EM[1]-} == "${EM[0]-}" && -f $J/p-old/a && -f $J/p-old/b ]]; then kt_test_pass ok
 elif (( ! WIN )) && [[ "${EP[*]-}" == "$J/p/a $J/p/b" && ${EM[0]-} == "not checked: its folder moved during the delete" ]] && gone "$J/p-old/a" "$J/p-old/b"; then kt_test_pass ok
-elif (( ! WIN )) && [[ $__FV_FM_JFD == 0 && "${EP[*]-}" == "$J/p/a $J/p/b" && ${EM[0]-} == "not deleted: its folder is no longer the one it was asked in" && -f $J/p-old/a && -f $J/p-old/b ]]; then kt_test_pass "ok (JFD 0: the working folder's physical path is not the one kept: refused)"
+elif (( ! WIN )) && [[ $__TJ_FD == 0 && "${EP[*]-}" == "$J/p/a $J/p/b" && ${EM[0]-} == "not deleted: its folder is no longer the one it was asked in" && -f $J/p-old/a && -f $J/p-old/b ]]; then kt_test_pass "ok (__TJ_FD 0: the working folder's physical path is not the one kept: refused)"
 else kt_test_fail "EP [${EP[*]-}] EM [${EM[*]-}] old [$(ls "$J/p-old" 2>&1)]"; fi
 unp
 fbmode gnu
-# (JFD 0 — macOS' /dev/fd for a folder, a seam —: the folder pinned by its physical path)
+# (__TJ_FD 0 — macOS' /dev/fd for a folder, a seam —: the folder pinned by its physical path)
 mko2
 fx d:p f:p/a=1 f:p/b=2
 printf '%s\n%s\n' "$J/p" "$OUT2" > "$FB/swapdir"
 fbmode swapdir
-__FV_FM_FDP=$TMP/nofd __FV_FM_JFD='' __FV_FM_JMN=1
+__TJ_FDP=$TMP/nofd __TJ_FD='' __TJ_MN=1
 IT=("$J/p/a" "$J/p/b") KD=(f f)
 del IT "$J/p" KD
-jfd=$__FV_FM_JFD
-__FV_FM_FDP=/dev/fd __FV_FM_JFD='' __FV_FM_JMN=200
+jfd=$__TJ_FD
+__TJ_FDP=/dev/fd __TJ_FD='' __TJ_MN=200
 rmb
-kt_test_start "FDP naming no fd (JFD 0, as macOS' /dev/fd for a folder: a seam): still pinned — ./NAME operands, the folder by its physical path —; swapped between batches: the next one not run, nothing outside deleted"
+kt_test_start "__TJ_FDP naming no fd (__TJ_FD 0, as macOS' /dev/fd for a folder: a seam): still pinned — ./NAME operands, the folder by its physical path —; swapped between batches: the next one not run, nothing outside deleted"
 if [[ $(cat "$OUT2/b" 2>&1) != PRECIOUS ]]; then kt_test_fail "the file outside was deleted: [$(ls -la "$OUT2" 2>&1)] RMB [${RMB[*]-}]"
 elif [[ $jfd == 0 && ${RMB[0]-} == "rm|-rf|$RFW--|./a|" ]] && { [[ ! -f $FB/.linked ]] || [[ "${EP[*]-}" == "$J/p/a $J/p/b" && ${EM[1]-} == "not deleted: its folder is no longer the one it was asked in" && -f $J/p-old/b ]]; }; then
     if [[ -f $FB/.linked ]]; then kt_test_pass ok; else kt_test_pass "not swapped: $(cat "$FB/swap.err" 2>/dev/null)"; fi
-else kt_test_fail "JFD [$jfd] RMB [${RMB[*]-}] EP [${EP[*]-}] EM [${EM[*]-}]"; fi
+else kt_test_fail "__TJ_FD [$jfd] RMB [${RMB[*]-}] EP [${EP[*]-}] EM [${EM[*]-}]"; fi
 unp
 "$REALRM" -rf -- "$OUT2"
 fbmode gnu
-# (fv.fm._jcd on the Windows runtimes: an operand that cannot be held is not run in a batch of more than one)
+# (tjob._cd on the Windows runtimes: an operand that cannot be held is not run in a batch of more than one)
 fx d:p f:p/a d:t
 if mkls "$J/p/l" "$J/t"; then
-    fv.fm._hold "$J/p"; h=$REPLY
-    ( A=(rm -rf -- ./a ./l); r=0; fv.fm._jcd "$J/p" "$h" A > "$R/jcd.out" || r=$?; printf '%s|' "$r" "${A[@]}" > "$R/jcd.a" )
+    tjob.hold "$J/p"; h=$REPLY
+    ( A=(rm -rf -- ./a ./l); r=0; tjob._cd "$J/p" "$h" A > "$R/jcd.out" || r=$?; printf '%s|' "$r" "${A[@]}" > "$R/jcd.a" )
     exec {h}<&-
     ja=$(< "$R/jcd.a") jo=$(< "$R/jcd.out")
     if (( WIN )); then
-        ok "fv.fm._jcd (Windows runtimes): ./l, a link, cannot be held — taken out of the batch, one line says so; ./a held and run" \
+        ok "tjob._cd (Windows runtimes): ./l, a link, cannot be held — taken out of the batch, one line says so; ./a held and run" \
             '[[ $ja == "0|rm|-rf|--|./a|" && $jo == "kfm: cannot hold '"'"'./l'"'"' open: not run" ]]' "[$ja] [$jo]"
     else
-        ok "fv.fm._jcd (elsewhere): the operands as they were (the working folder holds)" '[[ $ja == "0|rm|-rf|--|./a|./l|" && -z $jo ]]' "[$ja] [$jo]"
+        ok "tjob._cd (elsewhere): the operands as they were (the working folder holds)" '[[ $ja == "0|rm|-rf|--|./a|./l|" && -z $jo ]]' "[$ja] [$jo]"
     fi
     rml "$J/p/l"
 fi
@@ -1176,11 +1176,11 @@ fi
 # nfd — REPLY = the fds this shell has open (/proc/PID/fd), '' where it cannot tell
 nfd() { local f; REPLY=''; if [[ -d /proc/$BASHPID/fd ]]; then REPLY=0; for f in /proc/"$BASHPID"/fd/*; do REPLY=$(( REPLY + 1 )); done; fi; }
 nfd; n1=$REPLY
-__FV_FM_FDP=$TMP/nofd __FV_FM_JFD=1
-fv.fm._hold "$J"; h=$REPLY
-__FV_FM_FDP=/dev/fd __FV_FM_JFD=''
+__TJ_FDP=$TMP/nofd __TJ_FD=1
+tjob.hold "$J"; h=$REPLY
+__TJ_FDP=/dev/fd __TJ_FD=''
 nfd; n2=$REPLY
-kt_test_start "fv.fm._hold where FDP/FD is not the folder it opened (a seam) and FDP names fds (JFD 1): '' and that fd closed"
+kt_test_start "tjob.hold where __TJ_FDP/FD is not the folder it opened (a seam) and __TJ_FDP names fds (__TJ_FD 1): '' and that fd closed"
 if [[ -z $n1 ]]; then kt_test_pass "SKIP: ENV no /proc/PID/fd here"
 elif [[ -z $h && $n1 == "$n2" ]]; then kt_test_pass ok
 else kt_test_fail "REPLY [$h] fds $n1 -> $n2"; fi
@@ -1203,16 +1203,16 @@ fv.fm._load 0 "$J" || exit 1
 # (1.5 s an item: a loaded machine must see the cancel before the second one is gone)
 fmt_slow_tools "$TMP/slow" 1.5 rm || exit 1
 IT=("$J/c1" "$J/c2" "$J/c3" "$J/c4" "$J/c5")
-TICK='if [[ ${__FV_FM_JR[q]} == 0 ]] && grep -q "^done rm 1 .*/c1 " "$TMP/slow/slow.log"; then fv.fm._jcancel; fi'
+TICK='if [[ ${__TJ_JOB[q]} == 0 ]] && grep -q "^done rm 1 .*/c1 " "$TMP/slow/slow.log"; then tjob.cancel; fi'
 PATH="$TMP/slow:$PATH" del IT "$J"
 TICK=''
 mapfile -t SL < "$TMP/slow/slow.log"
 ok "cancel after the first item (a slow rm, one item at a time): rc 3, c1 gone, c2-c5 there and listed 'not deleted (cancelled)', the job closed, errEnd 'Deleted 5'" \
-    '[[ $RC == 3 && "${EP[*]-}" == "$J/c2 $J/c3 $J/c4 $J/c5" && ${EM[0]} == "not deleted (cancelled)" && ${__FV_FM_JR[st]} == idle && "${EE[*]-}" == "Deleted 5" ]] && gone "$J/c1" && there "$J/c2" "$J/c3" "$J/c4" "$J/c5"' \
+    '[[ $RC == 3 && "${EP[*]-}" == "$J/c2 $J/c3 $J/c4 $J/c5" && ${EM[0]} == "not deleted (cancelled)" && ${__TJ_JOB[st]} == idle && "${EE[*]-}" == "Deleted 5" ]] && gone "$J/c1" && there "$J/c2" "$J/c3" "$J/c4" "$J/c5"' \
     "rc $RC EP [${EP[*]-}] slow [${SL[*]}]"
 ok "… the panel's model read again: c1 gone from it, the rest there" '[[ " ${__FMFV_0_dn[*]} " != *" c1 "* && " ${__FMFV_0_dn[*]} " == *" c2 "* && " ${__FMFV_0_dn[*]} " == *" c5 "* ]]' "[${__FMFV_0_dn[*]}]"
 : > "$TMP/slow/slow.log"
-TICK='if [[ ${__FV_FM_JR[q]} == 0 ]] && grep -q "^done rm 1 .*/c2 " "$TMP/slow/slow.log"; then fv.fm._jcancel; fi'
+TICK='if [[ ${__TJ_JOB[q]} == 0 ]] && grep -q "^done rm 1 .*/c2 " "$TMP/slow/slow.log"; then tjob.cancel; fi'
 r=0
 PATH="$TMP/slow:$PATH" fv.fm._eretry || r=$?
 TICK=''
@@ -1221,11 +1221,11 @@ ok "… Retry, cancelled after its first item: c2 gone and not listed (the hook'
 __FV_FM_D[0]=''
 fx f:s1 f:s2
 IT=("$J/s1" "$J/s2" "$J/s1/..")
-TICK='if [[ ${__FV_FM_JR[q]} == 1 ]]; then fv.fm._jcancel; fi'
+TICK='if [[ ${__TJ_JOB[q]} == 1 ]]; then tjob.cancel; fi'
 del IT "$J"
 TICK=''
 ok "cancel during the scan: rc 1, nothing deleted, the job closed; the refused item listed, the two not run listed 'not deleted (cancelled)' (critic L2: 'Deleted 0 of 3')" \
-    '[[ $RC == 1 && "${EP[*]-}" == "$J/s1/.. $J/s1 $J/s2" && ${EM[0]-} == "refused: . or .." && ${EM[1]-} == "not deleted (cancelled)" && ${EM[2]-} == "not deleted (cancelled)" && "${EE[*]-}" == "Deleted 3" && ${__FV_FM_JR[st]} == idle ]] && after' "rc $RC EP [${EP[*]-}] EE [${EE[*]-}]"
+    '[[ $RC == 1 && "${EP[*]-}" == "$J/s1/.. $J/s1 $J/s2" && ${EM[0]-} == "refused: . or .." && ${EM[1]-} == "not deleted (cancelled)" && ${EM[2]-} == "not deleted (cancelled)" && "${EE[*]-}" == "Deleted 3" && ${__TJ_JOB[st]} == idle ]] && after' "rc $RC EP [${EP[*]-}] EE [${EE[*]-}]"
 IT=("$J/s1")
 del 'bad name' "$J"; r1=$RC
 del IT "$J" 'x y'; r2=$RC
@@ -1297,8 +1297,8 @@ SNAP=''
 ok "F8 on a.txt, Y: deleted, the rest as it was; the focus on its neighbour b.txt; both panels read again" \
     '[[ ${DUMP[18]-} == b.txt && " ${N0[*]-} " != *" a.txt "* && " ${N1[*]-} " != *" a.txt "* && ${#XP[@]} == 0 && "${ASK2[0]-}" == "Delete a.txt?" ]] && after a.txt' "dump [${DUMP[*]-}] n0 [${N0[*]-}] n1 [${N1[*]-}] XP [${XP[*]-}] ask [${ASK2[*]-}] $FMT_DIFF"
 boxtext 1
-nt=0; if (( ! __FV_FM_JPF )) && [[ $__FV_FM_JSD != [12] ]]; then nt=1; fi
-ok "… the question's box shows the note: it cannot be undone, a cancel keeps the rest; 'kfm cannot tell' exactly where devices cannot be read here (JPF $__FV_FM_JPF, JSD $__FV_FM_JSD)" \
+nt=0; if (( ! __TJ_PF )) && [[ $__FV_FM_JSD != [12] ]]; then nt=1; fi
+ok "… the question's box shows the note: it cannot be undone, a cancel keeps the rest; 'kfm cannot tell' exactly where devices cannot be read here (__TJ_PF $__TJ_PF, JSD $__FV_FM_JSD)" \
     '[[ $REPLY == *Deletea.txt?* && $REPLY == *cannotbeundone* && $REPLY == *therest* ]] && { { (( nt )) && [[ $REPLY == *kfmcannottell* ]]; } || { (( ! nt )) && [[ $REPLY != *kfmcannottell* ]]; }; }' "[$REPLY]"
 FDN=$(< "$R/fd.txt")
 ok "… F8's fds closed when it returns (the folder it held: the count as before)" '[[ $FDN == " " || ${FDN% *} == "${FDN#* }" ]]' "[$FDN]"
@@ -1361,8 +1361,8 @@ PATH=${PATH#"$FB:"}
 "$REALRM" -f -- "$FB/.stub-on"
 FDN=$(cat "$R/fd.txt" 2>/dev/null)
 EHT=$(cat "$R/eh.txt" 2>/dev/null)
-ok "F8 on an item rm cannot remove, the error box closed: once F8 returns no Retry hook names its held folder (FDP/FD), its fd closed" \
-    '[[ -f $R/eh.txt && $EHT != *"$__FV_FM_FDP/"* && ( $FDN == " " || ${FDN% *} == "${FDN#* }" ) ]] && [[ -e $J/stubborn1 ]]' "EH [$EHT] fds [$FDN] ED [${ED[*]-}] ls [$(ls "$J")]"
+ok "F8 on an item rm cannot remove, the error box closed: once F8 returns no Retry hook names its held folder (__TJ_FDP/FD), its fd closed" \
+    '[[ -f $R/eh.txt && $EHT != *"$__TJ_FDP/"* && ( $FDN == " " || ${FDN% *} == "${FDN#* }" ) ]] && [[ -e $J/stubborn1 ]]' "EH [$EHT] fds [$FDN] ED [${ED[*]-}] ls [$(ls "$J")]"
 rxreset
 # (critic M2: the panel's kind is what the question saw — a file there turned into a full folder before F8)
 fx f:a.txt f:out
@@ -1391,33 +1391,33 @@ scrtext() {
     REPLY=${t//[ ║│]/}
 }
 fx f:a.txt
-JPF0=$__FV_FM_JPF
+JPF0=$__TJ_PF
 JSD0=$__FV_FM_JSD
-__FV_FM_JPF=0 __FV_FM_JRX=- __FV_FM_JSD=0
+__TJ_PF=0 __FV_FM_JRX=- __FV_FM_JSD=0
 SNAP=$FVW_TMP/snap KARGS=(--fv-size 40x24)
 kui down f8 enter
 SNAP='' KARGS=()
-__FV_FM_JPF=$JPF0 __FV_FM_JSD=$JSD0
+__TJ_PF=$JPF0 __FV_FM_JSD=$JSD0
 rxreset
 scrtext 1 40 24
-ok "find that cannot see mount points (JPF 0), no stat that reads a device (JSD 0): the question says kfm cannot tell; on a 40x24 desktop the whole note shown (the box grows); No: kept" \
+ok "find that cannot see mount points (__TJ_PF 0), no stat that reads a device (JSD 0): the question says kfm cannot tell; on a 40x24 desktop the whole note shown (the box grows); No: kept" \
     '[[ $REPLY == *Deletea.txt?* && $REPLY == *cannotbeundone* && $REPLY == *"kfmcannottellherewhetherafolderholdsamountpoint(anotherfilesystem):whatisonitwouldbedeletedtoo."* ]] && after' "[$REPLY]"
 fx f:a.txt
-JPF0=$__FV_FM_JPF JSD0=$__FV_FM_JSD
-__FV_FM_JPF=0 __FV_FM_JRX=--one-file-system __FV_FM_JSD=0
+JPF0=$__TJ_PF JSD0=$__FV_FM_JSD
+__TJ_PF=0 __FV_FM_JRX=--one-file-system __FV_FM_JSD=0
 SNAP=$FVW_TMP/snap KARGS=(--fv-size 40x24)
 kui down f8 enter
 SNAP='' KARGS=()
 scrtext 1 40 24
 ok "… a proven flag (JRX --one-file-system) changes nothing: no device source, the note shown all the same (BSD's -x does not stop at an item that is itself a mount point)" \
     '[[ $REPLY == *"kfmcannottellherewhetherafolderholdsamountpoint"* ]] && after' "[$REPLY]"
-__FV_FM_JPF=0 __FV_FM_JRX=- __FV_FM_JSD=1
+__TJ_PF=0 __FV_FM_JRX=- __FV_FM_JSD=1
 SNAP=$FVW_TMP/snap KARGS=(--fv-size 40x24)
 kui down f8 enter
 SNAP='' KARGS=()
 scrtext 1 40 24
 ok "… find without -printf but a stat that reads a device (JSD 1): no note" '[[ $REPLY == *Deletea.txt?* && $REPLY != *"kfmcannottell"* ]] && after' "[$REPLY]"
-__FV_FM_JPF=$JPF0 __FV_FM_JSD=$JSD0
+__TJ_PF=$JPF0 __FV_FM_JSD=$JSD0
 PATH="$FB:$PATH"
 : > "$FB/mk.log"
 __FV_FM_JRX='?' __FV_FM_JRP=-

@@ -72,7 +72,7 @@ IT=("$S/d"); cpy IT "$T" e '' all
 ok "under a new name that is a folder in T: a merge into that one" '[[ $RC == 0 && ${#EP[@]} == 0 ]] && tis e && cont "$T/e/x" new && cont "$T/e/y" new && cont "$T/e/z" old && clean' "$WHY"
 
 fx f:a=new f:d/x=new f:n=new; fxt f:a=old f:d/y=old; all
-FDP0=$__FV_FM_FDP JFD0=$__FV_FM_JFD; __FV_FM_FDP=$TMP/nofd __FV_FM_JFD=1; pol all; __FV_FM_FDP=$FDP0 __FV_FM_JFD=$JFD0
+FDP0=$__TJ_FDP JFD0=$__TJ_FD; __TJ_FDP=$TMP/nofd __TJ_FD=1; pol all; __TJ_FDP=$FDP0 __TJ_FD=$JFD0
 ok "T that no fd holds: no merge, nothing replaced (listed), the new one copied" '[[ ${#EP[@]} == 2 ]] && em "$S/a" "$EXIST" && em "$S/d" "$EXIST" && cont "$T/a" old && cont "$T/d/y" old && no "$T/d/x" && cont "$T/n" new && clean' "$WHY"
 
 kt_test_section "025: the policy"
@@ -116,9 +116,9 @@ fx f:a=1 f:m/x=1 f:n/x=1; fxt f:m/x=old f:n/x=old; all; asks 2; cnt 2 3
 ok "… 'inside 2 folders'" '[[ ${ASK[0]-} == "$REPLY exist in "*"(2 inside 2 folders):"* ]]' "${ASK[*]-}"
 fx f:a=1; fxt f:a=old; all; asks 2; cnt 1 1
 ok "… one: '$REPLY exists', nothing inside" '[[ ${ASK[0]-} == "$REPLY exists in "* && ${ASK[0]} != *inside* ]] && was' "${ASK[*]-} $WHY"
-JPF0=$__FV_FM_JPF
-if fv.fm._jpf && [[ $__FV_FM_JPF == 1 ]]; then
-    __FV_FM_JPF=0; asks 2; x=${ASK[0]-}; fx f:a=new f:b=1 f:m/x=new f:m/y=1; fxt f:a=old f:m/x=old; all; asks 2; __FV_FM_JPF=$JPF0
+JPF0=$__TJ_PF
+if tjob.findPrints && [[ $__TJ_PF == 1 ]]; then
+    __TJ_PF=0; asks 2; x=${ASK[0]-}; fx f:a=new f:b=1 f:m/x=new f:m/y=1; fxt f:a=old f:m/x=old; all; asks 2; __TJ_PF=$JPF0
     ok "… a find without -printf (macOS): no kinds, so no 'of N'" '[[ $x == "1 file exists in "* && ${ASK[0]-} == "2 files exist in "*" (1 inside folder m): 2 "* ]] && cont "$T/a" old && cont "$T/m/x" old && clean' "$x / ${ASK[*]-} $WHY"
 fi
 # (P at most 150 cells, T at most 100: cut in the middle, the last component there)

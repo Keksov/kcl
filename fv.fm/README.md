@@ -854,7 +854,7 @@ status once; a mask or `*` repaints the panel once. None of them forks, but Spac
 ### Counting
 
 Space on a folder and Ctrl+L run `fv.fm._count`: a job of the [runner](#the-job-runner) with its own
-kind of batch (`JQ` 4), the command of `tdirectory.statisticsCommand`: `find -P` over the paths,
+kind of batch (`__TJ_Q` 4), the command of `tdirectory.statisticsCommand`: `find -P` over the paths,
 whose `-printf`, or `stat` where there is none, prints a kind, a size and the blocks of each entry,
 and `awk` adds them up (`tdirectory.statisticsRead` takes its lines), with a line every
 500 entries for the box. On the Windows runtimes a `find` slower than `__FV_FM_SZW` (2 s) is given up
@@ -1065,7 +1065,7 @@ itself and S7 can miss).
 ### The job runner
 
 Design: [fm PLAN §6.2](../docs/dev/fm/PLAN.md) S4 S5 S9–S12, §6.3. What
-delete, copy, move and rename run their tools with. Contracts in `fv.fm.sh` ("the job runner"). One job at a
+delete, copy, move and rename run their tools with: a unit of its own, [tjob](../tjob/README.md). One job at a
 time; a job is open from `fv.fm.jobNew` to `fv.fm.jobEnd`; every call
 returns (none exits).
 
@@ -1073,35 +1073,14 @@ returns (none exits).
 |---|---|---|
 | `fv.fm.jobNew [-s] TITLE` | a job; TITLE the dialog's title; `-s`: a failing tool's batch stops the job | 1 one is open |
 | `fv.fm.jobStage T` | the staging folder `T/.kfm-job-PID-K` (plain `mkdir`, on T's file system), the watchdog started; `REPLY` its path | 1: `REPLY` busy, notdir, mkdir or the jail's word |
-| `fv.fm.jobScan [-d HOW] ITEMS [TOP]` | the pre-scan of the absolute paths in the array ITEMS: scan batches of `find -P`, run at once in the box (`Scanning…`, the count; cancel works); per item `JE` entries, `JZ` bytes and `JX` where devices can be read — `find -printf`, else a `stat` per item batch (`find -P ITEM -exec stat -c|-f %d {} +`: HOW 1 GNU's, 2 BSD's, 0 or `''` none) — (`''` without, or not trusted: a failed TOP batch, a batch whose item records are not one each): 1 a mount point inside (an entry on another device), 2 the item itself on another device than TOP (an absolute folder, the items' own: one more batch, `find -P TOP -maxdepth 0` or `stat … -- TOP`, first); the total: `fv.fm._jget ents` | 0 (`REPLY` find's status), 1 cancelled, 2 a path that is not absolute, another HOW, 3 no open job or batches waiting |
-| `fv.fm.jobSplit ITEMS [N [B]]` | `JSP` = each batch's first index, then the count: at most N items (200) and B bytes (65536, C-locale bytes + 1 each); an item is never split | 0 |
-| `fv.fm.jobBatches [-s] PRE POST ITEMS` | a batch per split: the words of PRE, the items, the words of POST (arrays by name); weight the item count, `-s` the scan's entries | 2 (jobAdd's) |
-| `fv.fm.jobAdd [-w W] [-c DIR FD] [-k] [-o FILE] [-i] [-l FUNC] [-P FUNC] [-p FUNC] [-q FUNC] [--] TOOL ARG…` | one batch, of an open job that does not run or, from the job's own work function (`fv.fm._jwork`), of the running one; `-w`: its weight in `n of N`; `-o`: its stdout into FILE (`fv.fm._jsink` makes one); `-i`: an inner batch, a question of the job's own: its status is no failure of the job; `-l`: `FUNC LINE` gets each of its lines (rc 1: kept as a message); `-k`: with `-c`, its operands are left as they are (none held or taken out: a copy's); `-c`: run in DIR, which must be `-ef /dev/fd/FD` after `cd -P` (or, where `fv.fm._hold` kept its physical path, be that path; else status 125, nothing run; on the Windows runtimes its `./NAME` operands that are real folders or regular files held open, in a batch of more than one those that cannot be held not run, and the check made again); `-P`, `-p`, `-q`: functions called in the batch's own process (below) | 2, nothing added: a W or FD that is no number, an option without its word, no function FUNC, `-q` without `-c`, TOOL empty, `-…`, `…=…`; no open job, a cancelled one, one that runs (but for its work function) |
 | `fv.fm.jobRun` | the batches not run yet | 0 all ran (`REPLY` the failed ones), 1 cancelled, 2 stopped (`-s`), 3 no open job |
 | `fv.fm.jobEnd` | the staging folder removed, the watchdog stopped | 1 the folder is still there (`REPLY` kept / refused / stuck) |
-| `fv.fm._jget KEY` | `REPLY` = the staging folder (`stage`), the job's own folder in it (`mfd`), the message lines that had no room (`lost`), the progress lines so far (`lines`), the scan's `ents`, `dirs` and `sm` (how it was read), `state` (idle, new, run, done, stop, cancel) | 2 another KEY (`REPLY` empty) |
-| `fv.fm._jcount` | `REPLY` = the number of batches, which is the number of the one added next | 0 |
-| `fv.fm._jbusy`, `_jready`, `_jrunning`, `_jcut` | is there a job; is it open with nothing running or waiting; does it run; was it cancelled | 0 yes, 1 no |
-| `fv.fm._jstate ARR`, `fv.fm._jsilent` | all that one drawing of the job needs, into the associative array ARR (what the batch is, `n` of `of`, its number, the last progress line, the entries); `REPLY` = how long the batch has been silent, in microseconds | 0 |
-| `fv.fm._jkeep [0\|1]` | 1 (or none): a cancel leaves the staging folder to `jobEnd`; 0: it removes it, as in a new job | 2 another word, no job |
-| `fv.fm._jmoved DIR` | the target folder has the path DIR by now; the staging folder is followed when it is there | 1 not followed: nothing is removed then, `jobEnd` says `refused`; 2 no DIR, no target folder |
 
-The runner itself knows no box, no jail and no long names: its own calls are `fv.fm._jnew [-s]`,
-`_jstage T`, `_jrun` and `_jend`, and kfm's `jobNew`, `jobStage`, `jobRun` and `jobEnd` add those. Two
-functions are given to a job after `_jnew`: `fv.fm._jonwait FUNC` — FUNC is called when a run's first batch runs, polls
-the job (`fv.fm._jread`) and returns when it is over; without one, or when it returns early, the runner polls by
-itself — and, before there is a staging folder, `fv.fm._jonremove FUNC` — `FUNC PATH` is called, by the watchdog too, for a staging folder that `rm` could
-not remove whole (kfm's: Windows' `rd` for names longer than the runtime's).
-
-The functions of a batch (`jobAdd -P`, `-p`, `-q`) are called in its process as `FUNC B ARGV [FD]`: the batch's
-number, the name of the array with the tool's words (FUNC may take operands out), for `-q` the fd of `-c`. The order there: the
-watchdog is told; `-P`, with every fd of kfm's still open (stdin is `/dev/null`); the fds are closed but the one of `-c`; stderr joins the batch's lines, stdin is
-`/dev/null`; `-p`: an fd opened by it reaches the tool; the folder of `-c` is entered and its operands held;
-`-q`; the output file; the tool. When one returns a status that is not 0, or leaves no word, the tool is not run
-and the batch's status is 125; what it prints is among the batch's lines. It must return: an `exit 0` in it would pass for the tool's.
-
-`JR` and the arrays by batch are the runner's own; who runs a job reads `JRC`, `JL`, `JLB`, `JSP`, `JE`,
-`JZ` and `JX` and asks for the rest by these calls (`tests/001_Contract.sh` looks).
+kfm's four calls stand for `tjob.new`, `tjob.stage`, `tjob.run` and `tjob.end` and add what the runner knows
+nothing of: the box (`tjob.onWait`), the jail, and names longer than the runtime's (`tjob.onRemove`: Windows' `rd` for
+a staging folder that `rm` could not remove whole). Every other call of the runner is made by its own name; they are in
+[tjob's README](../tjob/README.md). kfm uses only its public calls and reads only its `TJOB_…` variables
+(`tests/001_Contract.sh` looks); `JOB` below is the runner's own record of the job (`__TJ_JOB`).
 
 Each batch is one tool run, `exec env __KFM_JOB=MARK LC_ALL=C
 MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict [stdbuf -oL]
@@ -1123,8 +1102,8 @@ watchdog is told of each wait and its pid, and ends the wait with USR1
 0.2 s apart. It never signals while the tool runs or just ends: a trapped
 signal that comes as `wait` takes a status makes bash throw that status away.
 A status that a second `wait` does not give either is 254, really unknown,
-and a failure like any other (a copy is then compared). A batch whose status is not 0 is recorded (`JRC[b]`; the tool's lines
-that are not progress lines, sanitized, in `JL`, their batches in `JLB`)
+and a failure like any other (a copy is then compared). A batch whose status is not 0 is recorded (`TJOB_STATUS[b]`; the tool's lines
+that are not progress lines, sanitized, in `TJOB_LINES`, their batches in `TJOB_LINES_BATCH`)
 and the job goes on (`-s`: it stops; `jobRun` again goes on from the next
 batch). A tool that cannot be found (`type -P`, before anything is started) is
 status 127 with the message `TOOL: command not found` on every platform
@@ -1151,7 +1130,7 @@ message may so be listed before a line written earlier to stdout. A job
 without a staging folder (a delete), or a file that cannot be made or
 opened: all of it through the pipe, as before. A full disk can cut such a
 file. For `cp` that is a failed batch, or only a count that is short (the
-box decides nothing). A scan decides (`JX`, the mount check), so when a find
+box decides nothing). A scan decides (`TJOB_MOUNTS`, the mount check), so when a find
 that wrote to a file ends with a status that is not 0, the whole scan is
 made again through the pipe. FreeBSD's find can end with 0 although a write
 failed: a find with `-printf` that does not call itself GNU's (one
@@ -1209,8 +1188,8 @@ members still alive there also get the runtime's own `kill -f -KILL`
 pid, the staging folder removed, and `jobRun` returns 1. The first signal
 goes only to a pid that is still the tool (alive, kfm's child) or carries
 the mark. A process of the tree that still runs after all that (a D-state
-one) is stuck: the tool, if it is one, is not waited for (`JRC` empty);
-`JR[stuck]` lists their pids (the tool first), each is told to the
+one) is stuck: the tool, if it is one, is not waited for (`TJOB_STATUS` empty);
+`JOB[stuck]` lists their pids (the tool first), each is told to the
 watchdog (its start time with it), and the staging folder is left to the
 watchdog (`jobEnd` says `stuck`). Only the staging folder is ever removed:
 the path the job's own `mkdir` made, named `.kfm-job-*`, a folder and not a
@@ -1242,13 +1221,13 @@ scan, messages) is read slower there than it is written, and a tool with a
 lot of it waits on its pipe.
 
 How the engines call it: delete (`fv.fm.delItems`) `jobNew Delete;
-jobScan items DIR/.` (1: cancelled), `jobSplit items; jobAdd -w W -c DIR FD -- rm -rf
+tjob.scan items DIR/.` (1: cancelled), `tjob.split items; tjob.add -w W -c DIR FD -- rm -rf
 [--one-file-system | -x] [--preserve-root=all] -- ./NAME…` (`rmdir -- ./NAME…` for
-empty folders; on the Windows runtimes one batch an operand that cannot be held) per batch, `jobRun; jobEnd`; copy (`fv.fm.copyItems`) `jobNew Copy; jobStage T` (`REPLY` = S), `jobScan
-items; jobSplit; jobAdd -w W -c T FD -k -- cp -R -P -p [-v] -- /SRC… ./.kfm-job-…/`
+empty folders; on the Windows runtimes one batch an operand that cannot be held) per batch, `jobRun; jobEnd`; copy (`fv.fm.copyItems`) `jobNew Copy; jobStage T` (`REPLY` = S), `tjob.scan
+items; tjob.split; tjob.add -w W -c T FD -k -- cp -R -P -p [-v] -- /SRC… ./.kfm-job-…/`
 per batch, `jobRun` (1: cancelled, the staging folder is gone), for the failed
 batches' items `jobManifest` twice and `mfCompare`, then the finish as more
-batches of the same job (`fv.fm._jkeep`: a cancel leaves S to `jobEnd`; `jobAdd
+batches of the same job (`tjob.keep`: a cancel leaves S to `jobEnd`; `tjob.add
 -c T FD -k -- mv -n -- ./.kfm-job-…/NAME… ./; jobRun`), `jobEnd`; its conflicts add a walk and
 a question after the scan, and to the finish batches of `mv -n` and `mv -f` that run in a folder
 of T (`-q fv.fm._jcdin`, `__FV_FM_BTF`: `mv -f -- ../.kfm-job-…/d/x… ./`); move adds the source
@@ -1268,7 +1247,7 @@ delete uses the error list and its Retry. Contracts in `fv.fm.sh` ("verify and e
 | `fv.fm.mfWhy K` | `REPLY` = `VR[K]` in words (`2 missing in the copy; 1 of another size in the copy`) | 1 K is not a number |
 | `fv.fm.errNew` | the error list emptied, no hook | 0 |
 | `fv.fm.errRetry FN ARG…` | the Retry hook: `FN ARG… LIST` (LIST the name of the array of the failed items' paths, each once); FN's status 0: it ran every item and listed each that failed again; not 0: it did not (cancelled, stopped), and every path it did not list comes back | 2 FN is not a function |
-| `fv.fm.errAdd PATH [TEXT]` | a failed item: PATH as the engine ran it, TEXT kfm's reason; a path added again joins its row (`; ` between texts); a tool line in `JL` that names it adds its message (display only) | 0 |
+| `fv.fm.errAdd PATH [TEXT]` | a failed item: PATH as the engine ran it, TEXT kfm's reason; a path added again joins its row (`; ` between texts); a tool line in `TJOB_LINES` that names it adds its message (display only) | 0 |
 | `fv.fm.errEnd VERB TOTAL` | the `TFmErrors` box while the list is not empty; without a live application nothing (the list kept) | 0 |
 
 **NUL-safe manifests.** A name may hold an LF (and can fake a tool's line,
@@ -1278,7 +1257,7 @@ folder per job, `S/.kfm-mf-PID-K` in the staging folder S (a plain `mkdir`,
 once a job; the files made exclusively by noclobber, no fork; a name
 already there is passed over, a link or a FIFO never opened). Its stderr
 goes to the pipe as the job's messages. **An engine must leave that
-folder out** of whatever they move or list from S (`fv.fm._jget mfd` names it; it
+folder out** of whatever they move or list from S (`tjob.get mfd` names it; it
 goes with S at `jobEnd`). A find batch is `find -P ITEMS… FILE -printf '%y%s
 %p\0'` where that very format works (GNU, Cygwin, MSYS2), else `-print0`
 (macOS; FreeBSD, whose `-printf` ends the format at `\0`: records with no
@@ -1297,7 +1276,7 @@ its output parsed (`fv.fm._jprobe`: `JPV`, `JSF`): a find that takes
 gets `-print0`; no stat that writes exactly `4` leaves every size `?`.
 
 **Cost, cooperative.** Reading the records and comparing run as work
-batches of the job (`fv.fm._jwork`): a bounded part a call (64 records, or
+batches of the job (`tjob.work`): a bounded part a call (64 records, or
 128 to 256 entries, at most ~15 ms a call on Git-bash), called from the
 runner's polls within their budget (30 ms a UI poll, 0.1 s a headless
 one), so the box shows `Verifying…` with `n of N` and cancel works between
@@ -1371,7 +1350,7 @@ The engine contract of a hook: status 0 only when it ran every item and
 any other status (the user cancelled the retry's job, it stopped, it
 refused) brings back every path it did not list, with its texts, after its
 own rows, and the hook when it set none. `errAdd` finds a path's tool message through an index of
-`JL` emptied by `jobNew` and grown with `JL` (no rescan per call: 5000 failures
+`TJOB_LINES` emptied by `jobNew` and grown with `TJOB_LINES` (no rescan per call: 5000 failures
 cost what 5000 lookups do).
 
 How the engines call it: move after the finish `jobManifest SRC A;
@@ -1432,7 +1411,7 @@ empty` question was asked about, `e` a real folder it was not (empty), `l` a
 link, `f` anything else — and the panel's folder held open (`exec {fd}<DIR`,
 before the question: `/dev/fd/N` is that folder even after a rename). Where
 `/dev/fd/N` does not name what fd N holds — macOS' `/dev/fd` for a folder,
-FreeBSD without fdescfs: probed once (`JFD`) — the folder's physical path at
+FreeBSD without fdescfs: probed once (`__TJ_FD`) — the folder's physical path at
 that moment is kept with the fd instead (`cd -P`, no fork), and every later
 check compares a path's physical path with it: a path swapped for a link to
 elsewhere is refused; a folder replaced by another real one at the same
@@ -1458,8 +1437,8 @@ text whole, up to the desktop's height).
    (`refused: …`, `it is no longer there`, `its name is too long`: one the Windows runtimes have
    cut, `fv.fm._tooLong`) — after a cancelled scan or an
    Esc on the mount question too.
-2. **The pre-scan** (`jobScan` with the items' folder as TOP: entry counts
-   for the progress; `JX` 1 a mount point below an item — an entry on
+2. **The pre-scan** (`tjob.scan` with the items' folder as TOP: entry counts
+   for the progress; `TJOB_MOUNTS` 1 a mount point below an item — an entry on
    another device —, 2 the item itself on another device than its folder,
    `''` not known). The devices come from `find -printf %D`, else per item
    from `find -P ITEM -exec stat -c|-f %d {} +` (GNU's or BSD's `stat`,
@@ -1468,11 +1447,11 @@ text whole, up to the desktop's height).
    are not one each (an item gone meanwhile shifts the rest). A scan
    cancelled: nothing run, every item not refused listed `not deleted
    (cancelled)` (the box says `Deleted 0 of N`).
-3. **The mount question**, for every item `JX` marks, whatever rm flag
+3. **The mount question**, for every item `TJOB_MOUNTS` marks, whatever rm flag
    there is (an rm may take the flag and ignore it: uutils; BSD's `-x` does
    not stop at an operand that is itself a mount point): `Folder NAME holds
    a mount point (another file system): what is on it may be deleted too.
-   Delete it?` (`is a mount point` for `JX` 2; for `JX` `''` and a real
+   Delete it?` (`is a mount point` for `TJOB_MOUNTS` 2; for `TJOB_MOUNTS` `''` and a real
    folder of kind `d`: `kfm cannot tell whether folder NAME is or holds a
    mount point …`), No the default. No skips it (not listed, not counted),
    Esc ends the delete (nothing deleted; the rest listed `not deleted
@@ -1497,9 +1476,9 @@ text whole, up to the desktop's height).
    (the same device).
 4. **The batches**: `rm -rf [FLAG] [--preserve-root=all] -- ./NAME…`, and
    `rmdir -- ./NAME…` for the `e` items (empty at the question: one filled
-   since is left, not taken with what was written into it) (`jobSplit`: at
+   since is left, not taken with what was written into it) (`tjob.split`: at
    most 200 items and 64 KiB a batch; weights the scanned entries), each run
-   in the held folder (`jobAdd -c`: `cd -P` to the folder's path, then `-ef`
+   in the held folder (`tjob.add -c`: `cd -P` to the folder's path, then `-ef`
    the held fd — or the kept physical path —, else the batch is not run,
    status 125 — the folder's path renamed and replaced, or made a link,
    between batches deletes nothing elsewhere). On the Windows runtimes

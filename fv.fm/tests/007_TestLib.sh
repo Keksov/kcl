@@ -17,7 +17,8 @@
 #     ran, the status kept, -t DIR, no recursion through a shim dir on PATH),
 #     fmt_slow_count / fmt_slow_wait;
 #   * fmt_mutate and mutants.sh: a mutant that removes fv.fm.main is KILLED
-#     by 001, a no-op one SURVIVES a small test file; the real unit unchanged.
+#     by 001, a no-op one SURVIVES a small test file; the real unit unchanged;
+#     the same with a mutant of the job runner's unit (-u …/tjob.sh).
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_testlib.sh"
 fm_init "$(basename "$0" .sh)" "$@"
@@ -249,5 +250,21 @@ cmp -s "$FM_UNIT" "$TMP/unit.before" && same=1 || same=0
 if [[ $r1 == 0 && $r2 == 0 && $same == 1 && $out1 == *"KILLED   broke"* && $out1 == *"SURVIVED noop"*"[no change]"* \
     && $out1 == *"mutants: 2, killed 1, survived 1"* && $out2 == *"KILLED   broke  (001_Contract.sh rc"* ]]; then kt_test_pass ok
 else kt_test_fail "rc $r1 $r2 same $same [$out1] [$out2]"; fi
+
+kt_test_start "mutants.sh -u tjob.sh: a mutant of the job runner's unit is loaded in place of the real one, with the real fv.fm.sh; the real one untouched"
+printf '#!/usr/bin/env bash\nsource %q\n' "$FM_TESTS_DIR/fm_testlib.sh" > "$TMP/mini/002_Mini.sh"
+cat >> "$TMP/mini/002_Mini.sh" <<'EOF'
+fm_init mini "$@"
+kt_test_start "both units load"
+if declare -F fv.fm.main tjob.add >/dev/null; then kt_test_pass ok; else kt_test_fail "no fv.fm.main or no tjob.add"; fi
+EOF
+printf '%s\t%s\t%s\n' jbroke 's/^tjob\.add()/tjob.addx()/' 002_Mini.sh \
+    jnoop 's/ZZZ-no-such-text//' 002_Mini.sh > "$TMP/jmini.list"
+cp -- "$FM_TJOB" "$TMP/tjob.before"
+out1=$("$BASH" "$FM_TESTS_DIR/mutants.sh" -u "$FM_TJOB" -t "$TMP/mini" "$TMP/jmini.list" 2>&1); r1=$?
+cmp -s "$FM_TJOB" "$TMP/tjob.before" && same=1 || same=0
+if [[ $r1 == 0 && $same == 1 && $out1 == *"KILLED   jbroke"*"no tjob.add"* && $out1 == *"SURVIVED jnoop"*"[no change]"* \
+    && $out1 == *"mutants: 2, killed 1, survived 1"* ]]; then kt_test_pass ok
+else kt_test_fail "rc $r1 same $same [$out1]"; fi
 
 kt_test_log "007_TestLib.sh completed"

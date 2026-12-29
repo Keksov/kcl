@@ -90,7 +90,7 @@ cchk() {
         declare -A __fvmc_sh=() __fvmc_rf=()
         for x in "${!__fvmc_it[@]}"; do __fvmc_ok+=("$x"); __fvmc_nm+=("${__fvmc_it[x]##*/}"); done
         __fvmc_mv=$1 __fvmc_t=$2 __fvmc_s='' __fvmc_po=all __fvmc_pf=''
-        fv.fm._hold "$2"; __fvmc_fd=$REPLY
+        tjob.hold "$2"; __fvmc_fd=$REPLY
         fv.fm._cpChk
         for x in ${__fvmc_ok[@]+"${__fvmc_ok[@]}"}; do printf 'on,'; done
     )'|'
@@ -679,10 +679,10 @@ seen() {
     fv.fm._jailOk; fv.fm._into "$S/d" "$S/d/sub"
     __FV_FM_KK=('' ''); fv.fm._kc 0; fv.fm._kc 0; fv.fm._keep 0 "$isub"; fv.fm._keep 0 "${__FV_FM_UP[0]}"
     fv.fm._mvChk "$J/d"; for x in "${__fvmc_sh[@]}"; do exec {x}<&-; done
-    fv.fm._hold "$J/d"; x=$REPLY; fv.fm._held "$J/d" "$x"; fv.fm._held "$J" "$x"; fv.fm._heldp "$J/d" "$__FV_FM_FDP/$x"; exec {x}<&-
+    tjob.hold "$J/d"; x=$REPLY; tjob.held "$J/d" "$x"; tjob.held "$J" "$x"; tjob.heldPath "$J/d" "$__TJ_FDP/$x"; exec {x}<&-
     # (the fd that names no folder: the kept physical path)
-    local __FV_FM_FDP=$TMP/nofd __FV_FM_JFD=''
-    fv.fm._hold "$J/d"; x=$REPLY; fv.fm._held "$J/d" "$x"; fv.fm._held "$J" "$x"; exec {x}<&-; unset "__FV_FM_HP[$x]"
+    local __TJ_FDP=$TMP/nofd __TJ_FD=''
+    tjob.hold "$J/d"; x=$REPLY; tjob.held "$J/d" "$x"; tjob.held "$J" "$x"; exec {x}<&-; unset "__TJ_HP[$x]"
 }
 RESULT=mine; seen > "$TMP/seen.out"; r1=$RESULT
 out=$(seen; printf .)

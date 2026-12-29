@@ -140,7 +140,7 @@ rm -rf -- "$T"; mkdir "$T"; fxt f:a=old f:b=old f:c=old f:m/x=old
 CMDN=0 CMDK=('rm -f -- "$T/b"' 'rm -f -- "$T/c"'); pol all
 ok "… and another at the second look: none of them is known, none replaced" '[[ ${#EP[@]} == 2 ]] && em "$S/a" "could not be checked" && em "$S/m" "" && cont "$T/a" old && cont "$T/m/x" old && cont "$T/b" new && cont "$T/c" new && clean' "$WHY"
 rm -rf -- "$T"; mkdir "$T"; fxt f:a=old f:b=old f:c=old f:m/x=old
-CMDN=0 CMDK=('' fv.fm._jcancel) GAP=$VAN; pol all; CMDK=() GAP=''
+CMDN=0 CMDK=('' tjob.cancel) GAP=$VAN; pol all; CMDK=() GAP=''
 ok "cancelled while what is there after an mv that failed is read: read all the same" '[[ $RC == 3 && ${#EP[@]} == 1 ]] && em "$S/b" "$LOST" && cont "$T/a" new && cont "$T/b" old && cont "$T/c" new && cont "$T/m/x" new && clean' "$WHY"
 fx f:a=new f:b=new f:c=new f:d=new; fxt f:b=old f:c=old f:d=old; all
 CMDN=0 CMDK=('' 'rm -f -- "$T/c"') GAP=$VAN; pol all; CMDK=() GAP=''
@@ -169,7 +169,7 @@ fbon real; pol all; mapfile -d '' -t MV < "$FB/mv.log"; fboff
 n=0 k='' x=''
 for f in "${MV[@]}"; do case $f in @@) n=$(( n + 1 )) ;; -n|-f) k+=$f ;; --|./) ;; ./.kfm-job-*/?|../.kfm-job-*/m/?|../../.kfm-job-*/m/s/a) ;; *) x+=" $f" ;; esac; done
 ok "a process per folder and kind: five mv, -n or -f, the operands of S from inside the folder, into ./" '[[ $n == 5 && -z $x && ${#EP[@]} == 0 ]] && [[ ${k//-n/} == -f-f && ${k//-f/} == -n-n-n ]] && cont "$T/m/a" n && cont "$T/m/s/a" n && cont "$T/m/s/z" old && clean' "$n $k [$x] ${MV[*]} $WHY"
-JMN0=$__FV_FM_JMN; __FV_FM_JMN=2 __FV_FM_BMN=2; rm -rf -- "$T"; mkdir "$T"; fxt f:a=old f:b=old f:c=old f:m/a=old f:m/b=old f:m/c=old; BFIN='printf theirs > "$T/m/b"; printf theirs > "$T/c"'; pol all; __FV_FM_JMN=$JMN0 __FV_FM_BMN=$JMN0
+JMN0=$__TJ_MN; __TJ_MN=2 __FV_FM_BMN=2; rm -rf -- "$T"; mkdir "$T"; fxt f:a=old f:b=old f:c=old f:m/a=old f:m/b=old f:m/c=old; BFIN='printf theirs > "$T/m/b"; printf theirs > "$T/c"'; pol all; __TJ_MN=$JMN0 __FV_FM_BMN=$JMN0
 ok "… more than a batch holds: several; what each left out is told from the others" '[[ ${#EP[@]} == 2 ]] && em "$S/c" "$CHANGED" && em "$S/m" "copied without 1 entry: b ($CHANGED)" && cont "$T/a" n && cont "$T/b" n && cont "$T/m/a" n && cont "$T/m/c" n && cont "$T/m/b" theirs && clean' "$WHY"
 eval "t_st_$(declare -f fv.fm._cfStat)"
 fv.fm._cfStat() {

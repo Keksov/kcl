@@ -19,30 +19,31 @@
 # GLOBSORT` anywhere in the unit (§5.3); fork-free: PATH='' over the main
 # path and the static scan (no forking construct but the one `sort -z` line
 # of fv.fm._sortz — the model's sort above SZT entries, §5.3 —, and the one
-# `mkdir` line of fv.fm._mkd — F7, stage 14 —, and the job runner's lines of
-# stage 15: the batch's process substitution in fv.fm._jstart — the one fork
+# `mkdir` line of fv.fm._mkd — F7, stage 14 —, and the lines of the job runner,
+# kcl/tjob/tjob.sh, which the scan reads too:
+# the batch's process substitution in tjob._start — the one fork
 # a poll can make, a chained batch's start; the first batch's start is
-# jobRun's —, the watchdog's in fv.fm._jwdon (once a job, jobStage or
-# jobRun) and beside it the `$(trap -p USR1)` of fv.fm._jusr (the caller's trap,
-# set again when the watchdog is stopped), the `ps` of fv.fm._jfrz (a cancel's tree freeze without /proc);
-# the runner's plain commands, which this scan does not see: jobStage's
-# `mkdir`, fv.fm._jrm's `rm -rf` / `chmod -R` (jobEnd, a cancel, the
-# watchdog), jobScan's `find` probe (once a session), fv.fm._jkill's `env
+# tjob.run's —, the watchdog's in tjob._wdon (once a job, tjob.stage or
+# tjob.run) and beside it the `$(trap -p USR1)` of tjob._usr (the caller's trap,
+# set again when the watchdog is stopped), the `ps` of tjob._frz (a cancel's tree freeze without /proc);
+# the runner's plain commands, which this scan does not see: tjob.stage's
+# `mkdir`, tjob._rm's `rm -rf` / `chmod -R` (tjob.end, a cancel, the
+# watchdog), tjob.scan's `find` probe (once a session), tjob._kill's `env
 # kill -f` (the Windows runtimes only, from a cancel's second KILL round, at
 # a cancel or in the watchdog only); 021 pins the polls at run time (PATH
 # without tools); stage 16 adds no forking construct: the manifest's `find`
 # and `stat` run as the runner's batches (their stdout into a file of the
 # job's, made by noclobber, no fork, in the job's manifest folder: the plain
-# `mkdir` of fv.fm._jmfd, once a job), its parse and the compare as work
+# `mkdir` of tjob.folder, once a job), its parse and the compare as work
 # batches in the polls (no fork), plus fv.fm._jprobe's `find` / `stat`
 # probes (once a session, before the run, output to a file of the job's);
-# stage 17 adds one: the subshell of fv.fm._jtool, which runs fv.fm._delRx's
+# stage 17 adds one: the subshell of tjob.tool, which runs fv.fm._delRx's
 # probe tools (mkdir, rm: once a session, before the batches; env, the fds
 # closed); the delete's `rm -rf` runs as the runner's batches (a batch's
-# folder check, fv.fm._jcd, inside the batch's own process substitution),
+# folder check, tjob._cd, inside the batch's own process substitution),
 # the re-check fv.fm._delChk forks nothing (023 pins it with PATH='')
 # —, no stty, no trap — but the two lines of
-# the watchdog process fv.fm._jdog, a child —: FM-D14
+# the watchdog process tjob._dog, a child —: FM-D14
 # is fv.video's FV_VIDEO_CTRLC=key, set for the initVideo of kfm's start and
 # only there); the refusals' words (rc 255, one stderr line, no view made),
 # also inside a running kfm; a failed panel build leaves no view behind;
@@ -50,8 +51,9 @@
 # 003), the first event read's own body put back;
 # stage 21's one is the `mkdir` of fv.fm._cfgSave (the settings' folder, when
 # missing: once);
-# the job runner's own names (JR, the arrays by batch) in its functions alone,
-# with a short list of the places stage N5b takes away;
+# the job runner is a unit of its own, kcl/tjob: fv.fm.sh names none of its private
+# functions and variables and writes none of the public ones, tjob.sh names nothing of
+# fv.*, and no function or variable of the runner is kfm's any more;
 # fv.fm._abs (the logical absolute path; the Windows runtimes' drive and UNC
 # paths with OSTYPE set as theirs, on every runtime).
 
@@ -60,6 +62,7 @@ fm_init "$(basename "$0" .sh)" "$@"
 
 TMP=$FVW_TMP
 UNIT=$FM_UNIT
+TJOB=$FM_TJOB
 KBOOL=$FM_KBOOL
 fm_mk "$TMP/fix" a.txt b/ c
 fm_keys "$TMP/main.keys" tab ctrlc tab f10
@@ -167,7 +170,7 @@ kt_test_start "loading and using the unit leaves only its names behind (__FV_FM_
 out="$(bash -c "
 export LC_ALL=C.UTF-8
 source '$KBOOL'
-kk.uses fv.app fv.msgbox tdirectory tformat
+kk.uses fv.app fv.msgbox tdirectory tformat tjob
 compgen -v | LC_ALL=C sort > '$TMP/v0'
 compgen -A function | LC_ALL=C sort > '$TMP/f0'
 source '$UNIT'
@@ -217,11 +220,13 @@ $MAIN
 printf done" 2>&1)"
 if [[ $out == done ]]; then kt_test_pass ok; else kt_test_fail "out='$out'"; fi
 
-kt_test_start "the static scan: no forking construct (but the one line of fv.fm._sortz, §5.3, the one of fv.fm._mkd: F7's mkdir, and the job runner's: one in fv.fm._jstart, one in fv.fm._jwdon, one in fv.fm._jfrz, the empty subshell of fv.fm._jreap, fv.fm._jfg's find --version; the one subshell of fv.fm._jtool, the rm probe's tool runner, stage 17, and the one of fv.fm._cfgSave, the settings folder's mkdir, stage 21; the texts of the count's df, sh and awk, from SZL's line to SZ's, and LGS, the sh text for Windows' own programs, are no bash of kfm's; for these names, FM-N31, fv.fm._lgCmd's look for cygpath and the one subshell of fv.fm._lgView, F3's folder), no stty and no trap on a code line of fv.fm.sh (but two in the watchdog process fv.fm._jdog, and the USR1 of a job: set and, without a watchdog, off again in fv.fm._jwdon, off in fv.fm._jwdoff; PIPE for one write in fv.fm._jtell); FV_VIDEO_CTRLC=key set once, in fv.fm._main (FM-D14)"
-bad='' n=0 fn='' cc='' nz=0 nm=0 tx=0 nt=0 lx=0 nl=0
-declare -A jt=([fv.fm._jusr]=0 [fv.fm._jdog]=0 [fv.fm._jwdon]=0 [fv.fm._jwdoff]=0 [fv.fm._jtell]=0) jf=([fv.fm._jusr]=0 [fv.fm._jstart]=0 [fv.fm._jwdon]=0 [fv.fm._jfrz]=0 [fv.fm._jtool]=0 [fv.fm._jreap]=0 [fv.fm._cfgSave]=0 [fv.fm._jfg]=0 [fv.fm._lgCmd]=0 [fv.fm._lgView]=0)
+kt_test_start "the static scan: no forking construct (but the one line of fv.fm._sortz, §5.3, the one of fv.fm._mkd: F7's mkdir, and the job runner's: one in tjob._start, one in tjob._wdon, one in tjob._frz, the empty subshell of tjob._reap, tjob._fg's find --version; the one subshell of tjob.tool, the rm probe's tool runner, stage 17, and the one of fv.fm._cfgSave, the settings folder's mkdir, stage 21; the texts of the count's df, sh and awk, from SZL's line to SZ's, and LGS, the sh text for Windows' own programs, are no bash of kfm's; for these names, FM-N31, fv.fm._lgCmd's look for cygpath and the one subshell of fv.fm._lgView, F3's folder), no stty and no trap on a code line of fv.fm.sh and tjob.sh (but two in the watchdog process tjob._dog, and the USR1 of a job: set and, without a watchdog, off again in tjob._wdon, off in tjob._wdoff; PIPE for one write in tjob._tell); FV_VIDEO_CTRLC=key set once, in fv.fm._main (FM-D14)"
+bad='' ln=0 cc='' nz=0 nm=0 tx=0 nt=0 lx=0 nl=0
+declare -A jt=([tjob._usr]=0 [tjob._dog]=0 [tjob._wdon]=0 [tjob._wdoff]=0 [tjob._tell]=0) jf=([tjob._usr]=0 [tjob._start]=0 [tjob._wdon]=0 [tjob._frz]=0 [tjob.tool]=0 [tjob._reap]=0 [fv.fm._cfgSave]=0 [tjob._fg]=0 [fv.fm._lgCmd]=0 [fv.fm._lgView]=0)
+for F in "$UNIT" "$TJOB"; do
+n=0 fn=''
 while IFS= read -r l || [[ -n $l ]]; do
-    n=$(( n + 1 ))
+    n=$(( n + 1 )) ln=$(( ln + 1 ))
     if [[ $l == "__FV_FM_LGS='" ]]; then lx=1; elif (( lx )) && [[ $l == "'" ]]; then lx=0; continue; fi
     if (( lx )); then nl=$(( nl + 1 )); continue; fi
     if [[ $l =~ ^([A-Za-z_][A-Za-z0-9_.]*)\(\)\ \{ ]]; then fn=${BASH_REMATCH[1]}; fi
@@ -229,36 +234,40 @@ while IFS= read -r l || [[ -n $l ]]; do
     if [[ $l == 'declare -g __FV_FM_SZL='* ]]; then tx=1; elif [[ $l == 'declare -ga __FV_FM_SZ='* ]]; then tx=0; fi
     if (( tx )); then nt=$(( nt + 1 )); continue; fi
     if fvw_forks "$l"; then
-        if [ "$fn" = fv.fm._sortz ]; then nz=$(( nz + 1 )); elif [ "$fn" = fv.fm._mkd ]; then nm=$(( nm + 1 )); elif [[ -n ${jf[$fn]+x} ]]; then jf[$fn]=$(( jf[$fn] + 1 )); else bad+=" $n(${fn:-file}):[$l]"; fi
+        if [ "$fn" = fv.fm._sortz ]; then nz=$(( nz + 1 )); elif [ "$fn" = fv.fm._mkd ]; then nm=$(( nm + 1 )); elif [[ -n ${jf[$fn]+x} ]]; then jf[$fn]=$(( jf[$fn] + 1 )); else bad+=" ${F##*/}:$n(${fn:-file}):[$l]"; fi
     fi
     if [[ $l =~ (^|[^A-Za-z0-9_.])(stty|trap)([^A-Za-z0-9_]|$) ]] && [[ -n ${jt[$fn]+x} && $l != *stty* ]]; then jt[$fn]=$(( jt[$fn] + 1 ))
-    elif [[ $l =~ (^|[^A-Za-z0-9_.])(stty|trap)([^A-Za-z0-9_]|$) ]]; then bad+=" $n(${fn:-file}):[$l]"; fi
+    elif [[ $l =~ (^|[^A-Za-z0-9_.])(stty|trap)([^A-Za-z0-9_]|$) ]]; then bad+=" ${F##*/}:$n(${fn:-file}):[$l]"; fi
     if [[ $l == *FV_VIDEO_CTRLC* ]]; then cc+="$fn:${l#"${l%%[![:space:]]*}"}|"; fi
-done < "$UNIT"
+done < "$F"
+done
 want="fv.fm._main:[[ \${FV_VIDEO_CTRLC[@]@a} == *r* ]] || local FV_VIDEO_CTRLC=key|"
-jw="${jf[fv.fm._cfgSave]} ${jf[fv.fm._jstart]} ${jf[fv.fm._jwdon]} ${jf[fv.fm._jfrz]} ${jf[fv.fm._jtool]} ${jf[fv.fm._jreap]} ${jf[fv.fm._jfg]} ${jf[fv.fm._lgCmd]} ${jf[fv.fm._lgView]} trap ${jt[fv.fm._jdog]} ${jt[fv.fm._jwdon]} ${jt[fv.fm._jwdoff]} ${jt[fv.fm._jtell]}"
-if [[ -z $bad && $cc == "$want" && $nz == 1 && $nm == 1 && $jw == '1 1 1 1 1 1 1 1 1 trap 2 2 1 2' && ${jf[fv.fm._jusr]}${jt[fv.fm._jusr]} == 33 ]] && (( n > 200 && nt > 5 && nt < 12 && lx == 0 && nl > 100 && nl < 300 )); then kt_test_pass "$n lines clean"; else kt_test_fail "${bad:-only $n lines} ctrlc [$cc] sortz forks $nz mkdir forks $nm job [$jw] _jusr [${jf[fv.fm._jusr]} ${jt[fv.fm._jusr]}] LGS $nl lines, open $lx"; fi
+jw="${jf[fv.fm._cfgSave]} ${jf[tjob._start]} ${jf[tjob._wdon]} ${jf[tjob._frz]} ${jf[tjob.tool]} ${jf[tjob._reap]} ${jf[tjob._fg]} ${jf[fv.fm._lgCmd]} ${jf[fv.fm._lgView]} trap ${jt[tjob._dog]} ${jt[tjob._wdon]} ${jt[tjob._wdoff]} ${jt[tjob._tell]}"
+if [[ -z $bad && $cc == "$want" && $nz == 1 && $nm == 1 && $jw == '1 1 1 1 1 1 1 1 1 trap 2 2 1 2' && ${jf[tjob._usr]}${jt[tjob._usr]} == 33 ]] && (( ln > 200 && nt > 5 && nt < 12 && lx == 0 && nl > 100 && nl < 300 )); then kt_test_pass "$ln lines clean"; else kt_test_fail "${bad:-only $ln lines} ctrlc [$cc] sortz forks $nz mkdir forks $nm job [$jw] _usr [${jf[tjob._usr]} ${jt[tjob._usr]}] LGS $nl lines, open $lx"; fi
 
 # (bash 5.3 of Git-bash and MSYS2 drops a CR from the words of a compound assignment
 # that is an argument of local / declare: a file's name would become another's)
-bad=$(grep -nE '^[^#]*(local|declare)( -[A-Za-z]+)* [^;]*=\([^)]*[$]' "$UNIT" | grep -vE 'local -n [^;]*; ' | head -n 3)
+bad=$(grep -nE '^[^#]*(local|declare)( -[A-Za-z]+)* [^;]*=\([^)]*[$]' "$UNIT" "$TJOB" | grep -vE 'local -n [^;]*; ' | head -n 3)
 kt_test_start "no 'local -a x=(\$...)': the array declared first, then assigned (a CR in a name)"
 if [[ -z $bad ]]; then kt_test_pass ok; else kt_test_fail "$bad"; fi
 
 # (tpath.getRuntimePath and tpath.getPhysicalPath print their value in a subshell: in a batch's
 # process that would be a line among the tool's messages)
-bad='' n=0 k=0
+bad='' k=0
 re='tpath\.get(Runtime|Physical)Path(.*)' rq='^ "[^"]*" >/dev/null([ ;]|$)'
+for F in "$UNIT" "$TJOB"; do
+n=0
 while IFS= read -r l || [[ -n $l ]]; do
     n=$(( n + 1 ))
     [[ $l =~ ^[[:space:]]*(#|$) ]] && continue
     r=$l
     while [[ $r =~ $re ]]; do
         r=${BASH_REMATCH[2]} k=$(( k + 1 ))
-        [[ $r =~ $rq ]] || bad+=" $n:[$l]"
+        [[ $r =~ $rq ]] || bad+=" ${F##*/}:$n:[$l]"
     done
-done < "$UNIT"
-kt_test_start "every call of tpath.getRuntimePath and tpath.getPhysicalPath in the unit has its >/dev/null"
+done < "$F"
+done
+kt_test_start "every call of tpath.getRuntimePath and tpath.getPhysicalPath in fv.fm.sh and tjob.sh has its >/dev/null"
 if [[ -z $bad ]] && (( k > 5 )); then kt_test_pass "$k calls"; else kt_test_fail "$k calls, without it:$bad"; fi
 
 bad=''
@@ -267,54 +276,39 @@ for f in __FV_FM_MTAB __FV_FM_MOK __FV_FM_CYP __FV_FM_MP __FV_FM_MS __FV_FM_DRV 
 kt_test_start "the physical paths are tpath's: none of kfm's own functions and variables for them is left"
 if [[ -z $bad ]]; then kt_test_pass ok; else kt_test_fail "defined:$bad"; fi
 
-# (the job runner's own names: who runs a job asks by a call, fv.fm.sh "The API")
-declare -A rn=() rv=() n6=() n6u=()
-# the runner: open, close, add, split, scan, run, read, stop, clean up, hold; the calls
+# (the job runner is kcl/tjob: who runs a job asks it by a call, tjob.sh "The API"; the
+# private names not in a comment either: what they name can change with tjob alone)
+bad='' n=0 k=0
+re='(__TJ_[A-Za-z0-9_]*|__tj_[A-Za-z0-9_]*|tjob\._[A-Za-z0-9_]*)' rw='(TJOB_[A-Z_]+(\[[^]]*\])?[+]?=|(^|[^A-Za-z0-9_.])(unset|read|mapfile|declare|local|printf -v)[ ]([^;|&]*[^A-Za-z0-9_$\{#!])?TJOB_[A-Z_]+)' rc='(^|[^A-Za-z0-9_.])tjob\.[a-z]'
+while IFS= read -r l || [[ -n $l ]]; do
+    n=$(( n + 1 ))
+    if [[ $l =~ $re ]]; then bad+=" $n:[${BASH_REMATCH[1]}]"; fi
+    [[ $l =~ ^[[:space:]]*(#|$) ]] && continue
+    if [[ $l =~ $rw ]]; then bad+=" $n:[${BASH_REMATCH[0]}]"; fi
+    if [[ $l =~ $rc ]]; then k=$(( k + 1 )); fi
+done < "$UNIT"
+kt_test_start "fv.fm.sh names no private function or variable of the job runner (tjob._…, __TJ_…), and only reads TJOB_…"
+if [[ -z $bad ]] && (( n > 10000 && k > 100 )); then kt_test_pass "$n lines, $k with a call of tjob's"; else kt_test_fail "$n lines, $k with a call of tjob's:$bad"; fi
+bad='' n=0 k=0
+re='(^|[^A-Za-z0-9_])(fv\.[a-z]+[A-Za-z0-9_.]*|FV_[A-Z]+[A-Z_]*|__FV_[A-Za-z0-9_]*|__FMFV_[A-Za-z0-9_]*|__fv[A-Za-z0-9_]*|TF[mv][A-Za-z]+|TFilePanel[A-Za-z.]*)'
+while IFS= read -r l || [[ -n $l ]]; do
+    n=$(( n + 1 ))
+    [[ $l =~ ^[[:space:]]*(#|$) ]] && continue
+    k=$(( k + 1 ))
+    if [[ $l =~ $re ]]; then bad+=" $n:[${BASH_REMATCH[2]}]"; fi
+done < "$TJOB"
+kt_test_start "… and tjob.sh names nothing of kfm's, nor of any fv.* unit"
+if [[ -z $bad ]] && (( k > 500 )); then kt_test_pass "$k lines"; else kt_test_fail "$n lines, $k of code:$bad"; fi
+bad='' n=0
+# (what was kfm's before kcl/tjob: its functions, its variables)
 for f in _jnew _jonwait _jonremove _jstage _jrun _jend jobScan jobSplit jobBatches jobAdd _jget _jstate _jsilent _jcount _jbusy _jrunning _jcut _jready \
     _jopen _jmay _jadd _jwork _jworkAdd _jprog _jbase _jkeep _jmoved _jsafe _jrm _jwd _jtell _jwdon _jusr _jwdoff _jdog _jgone _jkill _jfrz _jwait _jsweep \
     _jstart _jcd _jcdok _jcdgap _jgo _jdone _jnext _jreap _jrec _jrecs _jline _jlines _jtail _jtend _jlive _jlate _jread _jcancel _jmfd _jsink _jpf _jfg _jtool \
-    _hold _held _heldAt _heldRef _heldNum _heldFd _heldp _jfd; do rn[fv.fm.$f]=1; done
-# its variables; the first ones are nobody else's, JRC to JX the others may read
-for f in JR JA JO JN JQ JW JST JEN JOF JLV JLF JCD JCH JCK JHO JHC JHF JI JIP JSI JSN JZC HP JFD JK JWP JWE JWK \
-    JRC JL JLB JSP JE JZ JX JMN JMB JLMAX JPF JFG JSB JPS FDP; do rv[__FV_FM_$f]=1; done
-# (N6: what the runner still has of kfm's, to be replaced when it moves out)
-for f in fv.fm._join; do n6[$f]=1; done
-bad='' n=0 k=0 fn=''
-re='__FV_FM_(JR|JA|JO|JN|JQ|JW|JST|JEN|JOF|JLV|JLF|JCD|JCH|JCK|JHO|JHC|JHF|JI|JIP|JSI|JSN|JZC|HP|JFD|JK|JWP|JWE|JWK|VAC)([^A-Za-z0-9_].*)?$'
-rw='__FV_FM_(JRC|JL|JLB|JSP|JE|JZ|JX)(\[[^]]*\])?[+]?=' ra='fv\.fm\._(jadd|jopen|jstart|jline|jgo|jdone|jrm|jwd|jwdon|jwdoff)([^A-Za-z0-9_]|$)'
-# rs what a line of the runner may name: its functions, its variables
-rs='(fv\.fm\.[A-Za-z0-9_]+|__FV_FM_[A-Za-z0-9_]+|__FMFV_[A-Za-z0-9_]+|__FV_[A-Z]+_[A-Z]+|FV_[A-Z]+[A-Z_]*|fv\.[a-z]+\.[A-Za-z0-9_]+|TF[mv][A-Za-z]+)(.*)$'
-bad2='' k2=0
-while IFS= read -r l || [[ -n $l ]]; do
-    n=$(( n + 1 ))
-    if [[ $l =~ ^([A-Za-z_][A-Za-z0-9_.]*)\(\)\ *\{ ]]; then fn=${BASH_REMATCH[1]}; elif [[ $l == '}' ]]; then fn=''; continue; fi
-    if [[ -z $fn || $l =~ ^[[:space:]]*(#|$) ]]; then continue; fi
-    if [[ -n ${rn[$fn]-} ]]; then
-        r=$l
-        while [[ $r =~ $rs ]]; do
-            w=${BASH_REMATCH[1]} r=${BASH_REMATCH[2]} k2=$(( k2 + 1 ))
-            if [[ -n ${rn[$w]-}${rv[$w]-} ]]; then continue; fi
-            if [[ -n ${n6[$w]-} ]]; then n6u[$w]=1; else bad2+=" $n($fn):[$w]"; fi
-        done
-    else
-        if [[ $l =~ $rw || $l =~ $ra ]]; then bad+=" $n($fn):[${BASH_REMATCH[0]}]"; fi
-        r=$l
-        while [[ $r =~ $re ]]; do bad+=" $n($fn):[${BASH_REMATCH[1]}]" r=${BASH_REMATCH[2]}; done
-        k=$(( k + 1 ))
-    fi
-    # (a function of one line ends there)
-    if [[ $l == *'() {'*'}' ]]; then fn=''; fi
-done < "$UNIT"
-kt_test_start "the job runner's own names are used by its functions alone; JRC JL JLB JSP JE JZ JX only read elsewhere"
-if [[ -z $bad ]] && (( n > 10000 && k > 5000 )); then kt_test_pass "$k lines"; else kt_test_fail "$n lines, $k outside the runner:$bad"; fi
-kt_test_start "… and the runner's functions name nothing of kfm's: each other, their variables, ${#n6[@]} name left for stage N6"
-if [[ -z $bad2 ]] && (( k2 > 500 )); then kt_test_pass "$k2 names"; else kt_test_fail "$k2 names:$bad2"; fi
-bad=''
-for f in "${!n6[@]}"; do if [[ -z ${n6u[$f]-} ]]; then bad+=" [$f]"; fi; done
-for f in "${!rn[@]}"; do if ! declare -F "$f" >/dev/null; then bad+=" $f"; fi; done
-for f in "${!rv[@]}"; do if ! declare -p "$f" >/dev/null 2>&1; then bad+=" $f"; fi; done
-kt_test_start "… and those lists have nothing that is no more"
-if [[ -z $bad ]]; then kt_test_pass ok; else kt_test_fail "$bad"; fi
+    _hold _held _heldAt _heldRef _heldNum _heldFd _heldp _jfd; do n=$(( n + 1 )); if declare -F "fv.fm.$f" >/dev/null; then bad+=" fv.fm.$f"; fi; done
+for f in JR JA JO JN JQ JW JST JEN JOF JLV JLF JCD JCH JCK JHO JHC JHF JI JIP JSI JSN JZC HP JFD JK JWP JWE JWK VAC \
+    JRC JL JLB JSP JE JZ JX JMN JMB JLMAX JPF JFG JSB JPS FDP; do n=$(( n + 1 )); if declare -p "__FV_FM_$f" >/dev/null 2>&1; then bad+=" __FV_FM_$f"; fi; done
+kt_test_start "… and none of the runner's functions and variables is kfm's any more, no copy of one either"
+if [[ -z $bad ]]; then kt_test_pass "$n names"; else kt_test_fail "defined:$bad"; fi
 
 bad=''
 for f in fv.fm.jobFolds fv.fm._mvCase fv.fm._cfEnt; do if declare -F "$f" >/dev/null; then bad+=" $f"; fi; done

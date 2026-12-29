@@ -168,7 +168,7 @@ fx f:a=A f:b=B f:c=C; IT=("$S/a" "$S/b" "$S/c"); hold mv 2; mov; TICK=''; fboff
 ok "cancel in the finish: what is moved is moved, the rest whole in the source and listed" '[[ $RC == 3 && ${#EP[@]} == 1 ]] && em "$S/c" "not moved (cancelled)" && cont "$T/a" A && cont "$T/b" B && gone a b && cont "$S/c" C && safe' "$WHY"
 fx f:m/a=A f:m/b=B f:m/c=C; fxt d:m; IT=("$S/m"); hold mv 1; mov; TICK=''; fboff
 ok "… in a merge: moved in part, the source keeps the rest" '[[ $RC == 3 && ${#EP[@]} == 1 ]] && em "$S/m" "moved in part (cancelled)" && safe' "$WHY"
-fx f:a=A; all; BSCAN='TICK="fv.fm._jcancel"'; mov; TICK=''
+fx f:a=A; all; BSCAN='TICK="tjob.cancel"'; mov; TICK=''
 ok "cancel in the scan: nothing" '[[ $RC == 1 ]] && em "$S/a" "not moved (cancelled)" && wass && safe' "$WHY"
 
 # (an mv that finds two file systems: copies, half of it, and is cut)
@@ -221,15 +221,15 @@ if [[ $OSTYPE == linux* ]]; then
     if [[ $x == 794c7630 ]]; then w='s c'; else w='s s'; fi
     ok "… as the file system here really is ($x: $w)" '[[ -n $x && ${RTS[*]} == "$w" && ${#EP[@]} == 0 ]] && same && gone a d && safe' "${RTS[*]} $x $WHY"
 fi
-fx f:d/x=X; fxt d:o; IT=("$S/d"); eval "t_sc_$(declare -f fv.fm.jobScan)"
-fv.fm.jobScan() { local r=0; t_sc_fv.fm.jobScan "$@" || r=$?; __FV_FM_JX[0]=1; return "$r"; }
-mov; unset -f fv.fm.jobScan; eval "$(declare -f t_sc_fv.fm.jobScan | sed '1s/t_sc_//')"
+fx f:d/x=X; fxt d:o; IT=("$S/d"); eval "t_sc_$(declare -f tjob.scan)"
+tjob.scan() { local r=0; t_sc_tjob.scan "$@" || r=$?; TJOB_MOUNTS[0]=1; return "$r"; }
+mov; unset -f tjob.scan; eval "$(declare -f t_sc_tjob.scan | sed '1s/t_sc_//')"
 ok "a mount point in a folder that is renamed: goes along, no error" '[[ ${RTS[*]} == s && ${#EP[@]} == 0 ]] && cont "$T/d/x" X && gone d && safe' "$WHY"
 fx f:d/x=X; fxt f:d/y=Y; IT=("$S/d"); eval "t_mm_$(declare -f fv.fm._mvMnt)"; fv.fm._mvMnt() { :; }; mov; unset -f fv.fm._mvMnt; eval "$(declare -f t_mm_fv.fm._mvMnt | sed '1s/t_mm_//')"
 ok "a mount point in a folder to be merged: copied, the source kept whole" '[[ ${RTS[*]} == c ]] && em "$S/d" "copied; source kept: it holds a mount point" && cont "$T/d/x" X && wass && safe' "$WHY"
-fx f:d/x=X; fxt f:d/y=Y; IT=("$S/d"); eval "t_sc_$(declare -f fv.fm.jobScan)"
-fv.fm.jobScan() { local r=0; t_sc_fv.fm.jobScan "$@" || r=$?; __FV_FM_JX[0]=''; return "$r"; }
-MNI0=$__FV_FM_MNI; __FV_FM_MNI=/nonexistent; mov; __FV_FM_MNI=$MNI0; unset -f fv.fm.jobScan; eval "$(declare -f t_sc_fv.fm.jobScan | sed '1s/t_sc_//')"
+fx f:d/x=X; fxt f:d/y=Y; IT=("$S/d"); eval "t_sc_$(declare -f tjob.scan)"
+tjob.scan() { local r=0; t_sc_tjob.scan "$@" || r=$?; TJOB_MOUNTS[0]=''; return "$r"; }
+MNI0=$__FV_FM_MNI; __FV_FM_MNI=/nonexistent; mov; __FV_FM_MNI=$MNI0; unset -f tjob.scan; eval "$(declare -f t_sc_tjob.scan | sed '1s/t_sc_//')"
 ok "… not known whether one is in it: copied, never taken entry by entry; every entry's device tells, moved" '[[ ${RTS[*]} == c && ${#EP[@]} == 0 ]] && cont "$T/d/x" X && cont "$T/d/y" Y && gone d && safe' "${RTS[*]} $WHY"
 mkdir -p "$S/a b" "$S/d"; __fvm_m=('36 35 98:0 / /elsewhere rw,noatime - ext4 /dev/x rw' "40 35 98:0 /r\\040t ${S// /\\040}/a\\040b/in rw - ext4 /dev/x rw"); r=''
 for x in "$S/a b" "$S" "$S/d" "$T"; do if fv.fm._mvMnt "$x"; then r+=1; else r+=0; fi; done; unset __fvm_m
@@ -265,7 +265,7 @@ if [[ -e $S/README ]]; then
         ok "… its folder moved away between the two: that name told" '[[ ${#EP[@]} == 1 && -n $r1 ]] && em "$S/README" "its folder moved meanwhile" "${r1##*/}" && cont "$r1" R' "$WHY $r1 ${EM[*]-}"
         rm -rf -- "$S"; mv -- "$S-away" "$S"; if [[ -f $S/${r1##*/} ]]; then mv -- "$S/${r1##*/}" "$S/README"; fi
     else skip "… its folder moved away between the two" "the OS refused to rename it"; fi
-    ADN=0; snap; fv.fm._mvAdd() { ADN=$(( ADN + 1 )); t_ad_fv.fm._mvAdd "$@"; if (( ADN == 2 )); then TICK='fv.fm._jcancel'; fi; }
+    ADN=0; snap; fv.fm._mvAdd() { ADN=$(( ADN + 1 )); t_ad_fv.fm._mvAdd "$@"; if (( ADN == 2 )); then TICK='tjob.cancel'; fi; }
     cpy IT "$S" ReadMe; TICK=''
     unset -f fv.fm._mvAdd; eval "$(declare -f t_ad_fv.fm._mvAdd | sed '1s/t_ad_//')"
     ok "… cancelled there: one of the two names, the file whole" '{ tdirectory.hasEntry "$S/README" || tdirectory.hasEntry "$S/ReadMe"; } && cont "$S/README" R && safe' "$WHY"

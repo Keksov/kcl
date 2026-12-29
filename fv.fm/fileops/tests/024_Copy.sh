@@ -91,9 +91,9 @@ if [[ -e $S/-leading\ dash ]]; then
 fi
 if fx f:m1=1 f:m2=2 f:m3=3 f:m4=4 f:m5=5; then
     all
-    JMN0=$__FV_FM_JMN; __FV_FM_JMN=2 __FV_FM_BMN=2
+    JMN0=$__TJ_MN; __TJ_MN=2 __FV_FM_BMN=2
     fbon real; cpy IT "$T"; fboff
-    __FV_FM_JMN=$JMN0 __FV_FM_BMN=$JMN0
+    __TJ_MN=$JMN0 __FV_FM_BMN=$JMN0
     mapfile -d '' -t LOG < "$FB/cp.log"
     n=0; for x in "${LOG[@]}"; do if [[ $x == @@ ]]; then n=$(( n + 1 )); fi; done
     ok "five items, two a batch: three cp runs, all there" '[[ $n == 3 && $RC == 0 && ${#EP[@]} == 0 ]] && same && clean' "$n $WHY"
@@ -261,8 +261,8 @@ fx f:d/sock=S f:d/z=2
 IT=("$S/d"); fbon sock; cpy IT "$T"; fboff
 ok "cp says something and its status is 0 (a BSD's 'is a socket (not copied)'): compared too, the entry listed" '[[ $RC == 0 && ${#EP[@]} == 1 && ${EM[0]} == "copied without 1 entry: sock"* ]] && cont "$T/d/z" 2 && clean' "$WHY"
 rm -rf -- "$T"; mkdir "$T"
-JLM0=$__FV_FM_JLMAX; __FV_FM_JLMAX=0; fbon sock; cpy IT "$T"; fboff; __FV_FM_JLMAX=$JLM0
-ok "… and when its line was not kept (JLMAX)" '[[ ${#EP[@]} == 1 && ${EM[0]} == "copied without 1 entry: sock"* ]] && clean' "$WHY"
+JLM0=$__TJ_LMAX; __TJ_LMAX=0; fbon sock; cpy IT "$T"; fboff; __TJ_LMAX=$JLM0
+ok "… and when its line was not kept (__TJ_LMAX)" '[[ ${#EP[@]} == 1 && ${EM[0]} == "copied without 1 entry: sock"* ]] && clean' "$WHY"
 fx f:d/sub/c=1 f:d/z=2
 IT=("$S/d"); NOSB=1; fbon swapk "$S/d/sub"; cpy IT "$T"; fboff; NOSB=''
 ok "a source folder that became a file during the copy: its copy removed, nothing made in its place" '[[ ${#EP[@]} == 1 && ${EM[0]} == *sub* && ! -e $T/d/sub ]] && cont "$T/d/z" 2' "$(ls -lR "$T")"
@@ -449,7 +449,7 @@ printf '#!%s\nif [[ ${!#} == -print0 ]]; then %q "$@"; echo "find: cannot" >&2; 
 fx f:d/a=1 f:g=1
 all; folds; bsd; PATH=$TMP/nofind:$PATH; cpy IT "$T"; bsdoff; foldsoff
 ok "names that cannot be read whole (find fails): the folder refused, the file copied" '[[ ${#EP[@]} == 1 && ${EP[0]} == "$S/d" && ${EM[0]} == *"could not all be checked" ]] && tis g && clean' "$WHY"
-all; folds; bsd; rm -f -- "$T/g"; TICK='if [[ ${__FV_FM_JR[tool]} == find && ${__FV_FM_JR[q]} == 2 ]]; then fv.fm._jcancel; fi'; cpy IT "$T"; TICK=''; bsdoff; foldsoff
+all; folds; bsd; rm -f -- "$T/g"; TICK='if [[ ${__TJ_JOB[tool]} == find && ${__TJ_JOB[q]} == 2 ]]; then tjob.cancel; fi'; cpy IT "$T"; TICK=''; bsdoff; foldsoff
 ok "cancelled while they are read: nothing copied" '[[ ( $RC == 1 && ${#EP[@]} == 2 && ${EM[0]} == "not copied (cancelled)" ) || ( $RC == 0 && ${#EP[@]} == 0 ) ]] && clean' "$WHY"
 if (( WIN )); then
     # (T itself folds here: what it is asked)
@@ -566,7 +566,7 @@ if (( LNK )); then
     fx f:a=1; mkdir "$J/other"; printf keep > "$J/other/a"
     all; BFIN='mv -- "$__fvmc_s" "$J/was"; lnk "$J/other" "$__fvmc_s"'; cpy IT "$T"
     fmt__ls "$T"; x="${!FMT__HAVE[*]}"
-    ok "the staging folder replaced by a link to another folder: nothing taken from that one, a message" '[[ ${#EP[@]} == 1 && ${CPN[0]-} == *"could not be removed"* && $x == .kfm-job-* && $x != *" "* && ${__FV_FM_JR[st]:-idle} == idle ]] && cont "$J/other/a" keep' "[$x] $(ls -A "$J/other")"
+    ok "the staging folder replaced by a link to another folder: nothing taken from that one, a message" '[[ ${#EP[@]} == 1 && ${CPN[0]-} == *"could not be removed"* && $x == .kfm-job-* && $x != *" "* && ${__TJ_JOB[st]:-idle} == idle ]] && cont "$J/other/a" keep' "[$x] $(ls -A "$J/other")"
     fx f:d/trunc=0123456789; mkdir -p "$J/other/d"; printf keep > "$J/other/d/trunc"
     all; BHERE='mv -- "$__fvmc_s" "$J/was"; lnk "$J/other" "$__fvmc_s"'; fbon half; cpy IT "$T"; fboff
     ok "… before what came out is compared: nothing removed in that one" '[[ ${#EP[@]} == 1 && ! -e $T/d ]] && cont "$J/other/d/trunc" keep' "$(ls -AR "$J/other")"
@@ -636,17 +636,17 @@ folds; cpy IT "$T"; foldsoff
 unset -f fv.fm._cpGnu; eval "$(declare -f t_gn_fv.fm._cpGnu | sed '1s/t_gn_//')"
 movedok "… right before the names in the folder are read (a cp that is not GNU's)"
 fx f:a=1 f:b=2
-all; __FV_FM_JMN=1 __FV_FM_BMN=1; fbon mvt "$T"; cpy IT "$T"; MOVED=0; if [[ -e $FB/.moved ]]; then MOVED=1; fi; fboff; __FV_FM_JMN=$JMN0 __FV_FM_BMN=$JMN0
+all; __TJ_MN=1 __FV_FM_BMN=1; fbon mvt "$T"; cpy IT "$T"; MOVED=0; if [[ -e $FB/.moved ]]; then MOVED=1; fi; fboff; __TJ_MN=$JMN0 __FV_FM_BMN=$JMN0
 movedok "… during the first of two batches"
 fx f:a=1 f:d/x=2
 all; BFIN=mvt; MOVED=0; cpy IT "$T"
 movedok "… before the finish"
 fx f:a=1 f:d/x=2
 all; BFIN='mvt; SN=${__fvmc_s##*/}'; MOVED=0 SN=''
-eval "t_rm_$(declare -f fv.fm._jrm)"
-fv.fm._jrm() { REPLY=kept; return 1; }
+eval "t_rm_$(declare -f tjob._rm)"
+tjob._rm() { REPLY=kept; return 1; }
 cpy IT "$T"
-unset -f fv.fm._jrm; eval "$(declare -f t_rm_fv.fm._jrm | sed '1s/t_rm_//')"
+unset -f tjob._rm; eval "$(declare -f t_rm_tjob._rm | sed '1s/t_rm_//')"
 if (( MOVED && FDTELLS )); then
     fv.fm._nm "$T-old/$SN" 100; x=$REPLY; r=0; if [[ -n $SN && -d $T-old/$SN ]]; then r=1; fi
     ok "… and the staging folder that cannot be removed then: the message names the path it has now" '[[ $r == 1 && ${CPN[${#CPN[@]} - 1]-} == "The copy'"'"'s staging folder could not be removed: $x" ]]' "$r [$x] CPN [${CPN[*]-}]"
@@ -661,9 +661,9 @@ if (( MOVED )); then
     ok "the target folder renamed under the question, then Cancel: nothing copied, and no staging folder stays in it" '[[ $RC == 1 && ${#CPN[@]} == 0 && -z $(compgen -G "$T-old/.kfm-job-*") && ! -e $T-old/b ]]' "$WHY CPN [${CPN[*]-}] $(ls -A "$T-old" 2>&1)"
 else kt_test_start "the target folder renamed under the question, then Cancel"; kt_test_pass "$NOW"; fi
 rm -rf -- "$T-old" "$T"/.kfm-job-*
-FDP0=$__FV_FM_FDP JFD0=$__FV_FM_JFD
+FDP0=$__TJ_FDP JFD0=$__TJ_FD
 fx f:d/x=1
-IT=("$S/d"); BSCAN=mvt; MOVED=0; __FV_FM_FDP=$TMP/nofd __FV_FM_JFD=0; cpy IT "$T"; __FV_FM_FDP=$FDP0 __FV_FM_JFD=$JFD0
+IT=("$S/d"); BSCAN=mvt; MOVED=0; __TJ_FDP=$TMP/nofd __TJ_FD=0; cpy IT "$T"; __TJ_FDP=$FDP0 __TJ_FD=$JFD0
 movedok "… where /dev/fd names no folder (macOS: its path is all that is known): the same, S is not in the new one"
 fx f:d/x=1
 IT=("$S/d"); BSCAN=mvt; MOVED=0; set -f; cpy IT "$T"; set +f
@@ -671,7 +671,7 @@ movedok "… with the caller's set -f: the same"
 # (a folder beside T with a staging folder of the same name in it, met first: not T; the jail is T's own folder: what is beside it is outside)
 fx f:a=1
 IT=("$S/a"); MOVED=0; DECOY=''
-BFIN='mvt; if (( MOVED )); then DECOY=$J/a-decoy/${__fvmc_s##*/}; mkdir -p -- "$DECOY"; if [[ -n ${__FV_FM_JR[mfd]} ]]; then mkdir -- "$DECOY/${__FV_FM_JR[mfd]##*/}"; fi; printf keep > "$DECOY/a"; fi'
+BFIN='mvt; if (( MOVED )); then DECOY=$J/a-decoy/${__fvmc_s##*/}; mkdir -p -- "$DECOY"; if [[ -n ${__TJ_JOB[mfd]} ]]; then mkdir -- "$DECOY/${__TJ_JOB[mfd]##*/}"; fi; printf keep > "$DECOY/a"; fi'
 cpy IT "$T"
 if (( MOVED && FDTELLS )); then
     r=0; if cont "$DECOY/a" keep; then r=1; fi; rm -rf -- "$J/a-decoy"
@@ -704,7 +704,7 @@ kt_test_section "024: cancel and Retry"
 fx f:c1=1 f:c2=2 f:c3=3 f:c4=4
 printf t > "$T/there"
 all
-TICK='if [[ ${__FV_FM_JR[q]} == 1 ]]; then fv.fm._jcancel; fi'; cpy IT "$T"; TICK=''
+TICK='if [[ ${__TJ_JOB[q]} == 1 ]]; then tjob.cancel; fi'; cpy IT "$T"; TICK=''
 ok "cancelled in the scan: rc 1, all 'not copied (cancelled)', T as it was" '[[ $RC == 1 && ${#EP[@]} == 4 && ${EM[0]} == "not copied (cancelled)" ]] && tis there && clean' "$WHY"
 hold cp 2; cpy IT "$T"; TICK=''
 ok "cancelled in cp after two items: rc 3, nothing in T, no staging folder, all listed" '[[ $RC == 3 && ${#EP[@]} == 4 && ${EM[0]} == "not copied (cancelled)" && ${EM[3]} == "${EM[0]}" ]] && tis there && clean' "$WHY"

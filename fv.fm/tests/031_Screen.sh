@@ -43,7 +43,7 @@ fv.drivers.getEvent() {
                 if [[ -z $UN ]]; then UN=$(( SECONDS + 60 )); fi
                 if [[ $b != *"$a"* ]] && (( SECONDS < UN )); then SI=$(( SI - 1 )) RESULT=evNothing; return 0; fi
                 UN='' ;;
-            wait) if [ "${__FV_FM_JR[st]-}" = run ]; then SI=$(( SI - 1 )) RESULT=evNothing; return 0; fi ;;
+            wait) if [ "${__TJ_JOB[st]-}" = run ]; then SI=$(( SI - 1 )) RESULT=evNothing; return 0; fi ;;
         esac
     done
     t_ge_fv.drivers.getEvent "$@"
@@ -273,10 +273,10 @@ for k in kbEsc kbCtrlC; do
     a=$(
         fv.fm._cover() { :; }
         fv.fm._modal() { return 0; }
-        fv.fm._appRead() { __FV_FM_JR[st]=$next FV_EV_WHAT=evKeyDown FV_EV_KEY=$k; }
+        fv.fm._appRead() { __TJ_JOB[st]=$next FV_EV_WHAT=evKeyDown FV_EV_KEY=$k; }
         __FV_FM_COVER=1
         for x in run:done run:run done:done; do
-            __FV_FM_JR[st]=${x%:*} next=${x#*:}
+            __TJ_JOB[st]=${x%:*} next=${x#*:}
             fv.fm._covGet
             printf '%s ' "$FV_EV_WHAT"
         done

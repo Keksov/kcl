@@ -93,10 +93,10 @@ script 'idle 30' quit
 unset FV_IDLE_TIMEOUT
 want "FV_IDLE_TIMEOUT set: never the long wait" '-*31'
 
-script 'idle 30' 'run __FV_FM_JR[st]=run' 'idle 3' 'run __FV_FM_JR[st]=idle' quit
+script 'idle 30' 'run __TJ_JOB[st]=run' 'idle 3' 'run __TJ_JOB[st]=idle' quit
 want "a running job: the short wait" '-*20 0.25*11 -*4 0.25*1'
 
-script 'idle 30' 'run __FV_FM_JR[st]=run; UPD=0' 'idle 3' 'run __FV_FM_JR[st]=idle' quit
+script 'idle 30' 'run __TJ_JOB[st]=run; UPD=0' 'idle 3' 'run __TJ_JOB[st]=idle' quit
 kt_test_start "a running job: the status line updated in every idle tick"
 if [[ $UPD == 4 ]]; then kt_test_pass ok; else kt_test_fail "$UPD Updates"; fi
 

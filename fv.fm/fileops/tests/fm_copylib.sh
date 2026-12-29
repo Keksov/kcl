@@ -48,7 +48,7 @@ EOS
     done
     PATH=$TMP/mac:$PATH OSTYPE=darwin23 FM_NOUI=1
     hash -r
-    __FV_FM_JPF='' __FV_FM_JPV='' __FV_FM_JIF='' __FV_FM_JSF='' __FV_FM_JSD='' __FV_FM_JFD=0 __FV_FM_JSB='' __FV_FM_MNI=/nonexistent __FV_FM_FDP=/nonexistent
+    __TJ_PF='' __FV_FM_JPV='' __FV_FM_JIF='' __FV_FM_JSF='' __FV_FM_JSD='' __TJ_FD=0 __TJ_SB='' __FV_FM_MNI=/nonexistent __TJ_FDP=/nonexistent
 fi
 
 ok() { kt_test_start "$1"; if eval "$2"; then kt_test_pass ok; else kt_test_fail "${3:-$2} [rc $RC EP ${EP[*]-} EM ${EM[*]-} ET ${ET[*]-} CPN ${CPN[*]-}]"; fi; }
@@ -84,7 +84,7 @@ if (( WIN && ! LNK )); then
 fi
 # (do links' targets come NUL-ended from find? no second pass for links elsewhere: macOS, FreeBSD)
 NUL_=0; if [[ $(find -P "$TMP/lp" -maxdepth 0 -printf '%l\0' 2>/dev/null | tr '\0' x) == *x ]]; then NUL_=1; fi
-FDTELLS=0; exec 9<"$TMP/cwd"; if [[ $__FV_FM_FDP/9 -ef $TMP/cwd ]]; then FDTELLS=1; fi; exec 9<&-
+FDTELLS=0; exec 9<"$TMP/cwd"; if [[ $__TJ_FDP/9 -ef $TMP/cwd ]]; then FDTELLS=1; fi; exec 9<&-
 # (does the OS keep a mode, and refuse one without the right? not root's, not every mount's)
 MODES=0; mkdir "$TMP/mp"; chmod 0555 "$TMP/mp"; if [[ ! -w $TMP/mp ]]; then MODES=1; fi; chmod 0755 "$TMP/mp"
 NOREAD_=0; : > "$TMP/nr"; chmod 0000 "$TMP/nr"; if [[ ! -r $TMP/nr ]]; then NOREAD_=1; fi
@@ -117,18 +117,18 @@ fv.fm._cpHere() {
     if (( HAFTER )); then HAFTER=$(( HAFTER - 1 )); if (( ! HAFTER )); then eval "$HCODE"; fi; fi
     return "$r"
 }
-eval "t_js_$(declare -f fv.fm.jobScan)"
-fv.fm.jobScan() { if [[ -n $BSCAN ]]; then eval "$BSCAN"; BSCAN=''; fi; t_js_fv.fm.jobScan "$@"; }
+eval "t_js_$(declare -f tjob.scan)"
+tjob.scan() { if [[ -n $BSCAN ]]; then eval "$BSCAN"; BSCAN=''; fi; t_js_tjob.scan "$@"; }
 eval "t_fin_$(declare -f fv.fm._cpFinish)"
 fv.fm._cpFinish() { if [[ -n $BFIN ]]; then eval "$BFIN"; BFIN=''; fi; t_fin_fv.fm._cpFinish "$@"; }
 
-# LOSE TOOL: the status of its next LOSEN batches is lost (254, as fv.fm._jwait gives it)
+# LOSE TOOL: the status of its next LOSEN batches is lost (254, as tjob._wait gives it)
 LOSE='' LOSEN=0
-eval "t_wt_$(declare -f fv.fm._jwait)"
-fv.fm._jwait() {
+eval "t_wt_$(declare -f tjob._wait)"
+tjob._wait() {
     local r=0
-    t_wt_fv.fm._jwait "$@" || r=$?
-    if [[ -n $LOSE && ${__FV_FM_JR[tool]} == "$LOSE" ]] && (( LOSEN )); then LOSEN=$(( LOSEN - 1 )) r=254; fi
+    t_wt_tjob._wait "$@" || r=$?
+    if [[ -n $LOSE && ${__TJ_JOB[tool]} == "$LOSE" ]] && (( LOSEN )); then LOSEN=$(( LOSEN - 1 )) r=254; fi
     return "$r"
 }
 
@@ -238,7 +238,7 @@ EOF
     } > "$TMP/slow/$f" && chmod +x "$TMP/slow/$f" || exit 1
 done
 # hold TOOL K — cancel the job once TOOL has done K items
-hold() { printf '%s %s\n' "$1" "$2" > "$TMP/slow/hold"; rm -f -- "$TMP/slow/held"; TICK='if [[ -e $TMP/slow/held ]]; then fv.fm._jcancel; fi'; PATH=$TMP/slow:$PATH0; hash -r; }
+hold() { printf '%s %s\n' "$1" "$2" > "$TMP/slow/hold"; rm -f -- "$TMP/slow/held"; TICK='if [[ -e $TMP/slow/held ]]; then tjob.cancel; fi'; PATH=$TMP/slow:$PATH0; hash -r; }
 fboff() { PATH=$PATH0; hash -r; }
 # relnkc TARGET LINK — REPLY = a command that makes LINK, a link, one to TARGET (as lnk)
 relnkc() { printf -v REPLY 'rm -f -- %q; MSYS=winsymlinks:%s CYGWIN=winsymlinks:%s ln -s -- %q %q' "$2" "$LKV" "$LKV" "$1" "$2"; }
@@ -277,7 +277,7 @@ clean() {
     fmt__gl
     for f in "$J"/.kfm-* "$J"/*/.kfm-* "$J"/*/*/.kfm-*; do fmt__gl_off; WHY="left $f"; return 1; done
     fmt__gl_off
-    if ! [[ ${__FV_FM_JR[st]:-idle} == idle ]]; then WHY='job open'; return 1; fi
+    if ! [[ ${__TJ_JOB[st]:-idle} == idle ]]; then WHY='job open'; return 1; fi
     WHY=''
     if [[ -z ${NOSB-} ]] && ! fmt_tree_diff "$S" SB; then WHY="source $FMT_DIFF"; return 1; fi
 }

@@ -244,7 +244,7 @@ fresh; lg "D$LN_90"; patch 'zap "$s" "$k" || exit 23' 'exit 23'
 fv.fm.moveItems it "$T"; em; a=$REPLY; tree "$S"
 yes "the source cannot be deleted: told, both are there" "copied; the source is not deleted, or only in part (open in a program, no right to it?)|7 4 51 0" "$a|$REPLY"
 # (Esc while the source is deleted)
-t_tick() { if [[ -e $TMP/lo/going ]]; then rm -f "$TMP/lo/going"; CX=1; fv.fm._jcancel; fi; }
+t_tick() { if [[ -e $TMP/lo/going ]]; then rm -f "$TMP/lo/going"; CX=1; tjob.cancel; fi; }
 fresh; lg "D$LN_90" "a$LN_90"; patch 'zap "$s" "$k" || exit 23' 'KA="\"$s\\in\""; run "del !KA!"; : > "$1/../going"; "$b/sleep" 5'
 __FV_FM_JTICK=t_tick; fv.fm.moveItems it "$T"; r=$?; __FV_FM_JTICK=''; em; a=$REPLY; ls_ "$T"
 yes "cancelled while a source is deleted: the copies are whole, told so" "3|copied; deleting the source was cancelled: a part of it may be gone|copied; source kept (cancelled)|D#90/ a#90:5" "$r|$a|$REPLY"
@@ -291,13 +291,13 @@ kt_test_section "040: Retry, a cancel, the jail"
 fresh; echo x > "$T/n"; lg "a$LN_90"
 fv.fm.copyItems it "$T" n; em; a=$REPLY; rm -f "$T/n"
 # (as the box' Retry does, while the engine's fd is open)
-fv.fm._hold "$T"; f=$REPLY
-echo x > "$T/n"; fv.fm.copyItems it "$T" n "$__FV_FM_FDP/$f"; rm -f "$T/n"; fv.fm._eretry; em; a+="|$REPLY"; exec {f}<&-; ls_ "$T"
+tjob.hold "$T"; f=$REPLY
+echo x > "$T/n"; fv.fm.copyItems it "$T" n "$__TJ_FDP/$f"; rm -f "$T/n"; fv.fm._eretry; em; a+="|$REPLY"; exec {f}<&-; ls_ "$T"
 yes "Retry after the name in the target has gone: copied" "already exists in the target||n:5" "$a|$REPLY"
 
 # (a folder of many bytes: cancelled when robocopy has made the first of it)
 fresh; ( cd "$S" && head -c 6000000 /dev/zero > big && ln_cmd move big "D$LN_90\\big" )
-t_tick() { if [[ -d ${__FV_FM_JR[stage]-}/l0 ]]; then CX=1; fv.fm._jcancel; fi; }
+t_tick() { if [[ -d ${__TJ_JOB[stage]-}/l0 ]]; then CX=1; tjob.cancel; fi; }
 __FV_FM_LGS=${sv/'robo "$s" "$o" /E
 '/'robo "$s" "$o" /E; "$b/sleep" 3
 '}

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# mutants.sh - the mutant harness for fv.fm.sh (PLAN §10; the critic runs it,
+# mutants.sh - the mutant harness for fv.fm.sh and tjob.sh (PLAN §10; the critic runs it,
 # the gate does not: the name has no NNN_). Not a test file.
 #
 #   mutants.sh [-u UNIT] [-t TESTSDIR] LISTFILE [NAME...]
@@ -15,7 +15,9 @@
 # through sed -e SED-EXPR, then each TESTFILE runs as `bash TESTFILE` with
 # FM_UNIT_FILE=COPY in its environment: fm_testlib's fm_init loads the copy
 # instead of the real unit, so a mutant reaches the tests that load the unit
-# in-process (what bin/kfm children load is the real unit). The first test
+# in-process (what bin/kfm children load is the real unit). A UNIT named tjob.sh
+# (`-u …/kcl/tjob/tjob.sh`) is the job runner's: its copy goes by FM_TJOB_FILE, and fm_init
+# loads it in place of the real one, after the real fv.fm.sh. The first test
 # file that fails (status != 0, or MUT_TIMEOUT seconds, default 600) KILLS the
 # mutant; all passing = SURVIVED (a weak test); an expression that changes
 # nothing is marked "[no change]". One line per mutant:
@@ -44,6 +46,9 @@ if [[ -z $LIST || ! -f $LIST || ! -f $UNIT || ! -d $TESTS ]]; then
     exit 2
 fi
 shift
+# (kk.unit wants the copy's name to be the unit's)
+NAME=fv.fm.sh HOOK=FM_UNIT_FILE
+if [[ ${UNIT##*/} == tjob.sh ]]; then NAME=tjob.sh HOOK=FM_TJOB_FILE; fi
 SCR=$(mktemp -d "${TMPDIR:-/tmp}/fm-mut.XXXXXX") || exit 2
 trap 'rm -rf -- "$SCR"' EXIT
 cp -- "$UNIT" "$SCR/orig.sh" || exit 2
@@ -60,14 +65,14 @@ while IFS=$'\t' read -r name expr files; do
     fi
     n=$((n + 1))
     mkdir -p -- "$SCR/m$n"
-    cp=$SCR/m$n/fv.fm.sh
+    cp=$SCR/m$n/$NAME
     fmt_mutate "$UNIT" "$expr" "$cp"
     case $? in 0) note='' ;; 3) note=' [no change]' ;; *) echo "ERROR    $name  (sed failed)"; continue ;; esac
     verdict=SURVIVED why=''
     for f in $files; do
         f=$TESTS/$f
         [[ -f $f ]] || f=$HERE/../fileops/tests/${f##*/}
-        env -u KK_OUTPUT_COUNTS FM_UNIT_FILE="$cp" ${TMO[@]+"${TMO[@]}"} bash "$f" > "$SCR/m$n/out" 2>&1 < /dev/null
+        env -u KK_OUTPUT_COUNTS "$HOOK=$cp" ${TMO[@]+"${TMO[@]}"} bash "$f" > "$SCR/m$n/out" 2>&1 < /dev/null
         rc=$?
         if (( rc )); then
             l=$(grep -a -m1 -F '[FAIL]' "$SCR/m$n/out")

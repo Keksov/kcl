@@ -71,11 +71,11 @@ for f in 1 2 3 4; do
 done
 yes "every form of find's line this system has gives the same (forms$forms); no disk asked: none" "$([[ -z $bad && -n $forms ]]; echo $?)" "$bad"
 __TD_ST_FORM=$m
-IT=() mb=$__FV_FM_JMB
+IT=() mb=$__TJ_MB
 for (( i = 0; i < 12; i++ )); do IT+=("$S/docs"); done
-__FV_FM_JMB=$(( (${#S} + 6) * 5 ))
+__TJ_MB=$(( (${#S} + 6) * 5 ))
 cnt "$S"; b=$REPLY
-__FV_FM_JMB=$mb
+__TJ_MB=$mb
 yes "12 items in 3 batches: the sums over all, the disk once" "$([[ $b == '0 36 36 0 30000 0 3' && ${#__FV_FM_SZD[@]} == 2 ]]; echo $?)" "[$b]"
 lk=$TMP/lk; mkdir -p "$lk"
 if printf 'q' > "$lk/a"$'\n'"b" 2>/dev/null && [[ -e $lk/a$'\n'b ]] && MSYS=winsymlinks:nativestrict ln -s "$S/docs" "$lk/l" 2>/dev/null && [[ -L $lk/l ]]; then
@@ -96,7 +96,7 @@ fv.fm._msg() { msg="$1|$2"; }
 PATH=$TMP/noawk:$PATH; hash -r; cnt ''; PATH=$op; hash -r
 eval "$(declare -f t037_fv.fm._msg | sed '1s/^t037_//')"
 yes "an awk that does not work: rc 2 and a message box, no sums made up" "$([[ $REPLY == 2* && $msg == 'Cannot count: %s|no answer from find and awk' ]]; echo $?)" "[$REPLY] [$msg]"
-yes "no job left open" "$([[ ${__FV_FM_JR[st]} == idle ]]; echo $?)" "${__FV_FM_JR[st]}"
+yes "no job left open" "$([[ ${__TJ_JOB[st]} == idle ]]; echo $?)" "${__TJ_JOB[st]}"
 
 kt_test_section "037: the numbers"
 __FMFV_0_kind=(d) __FMFV_0_size=(4096) __FMFV_0_mtime=(1) __FMFV_0_ld=() __FV_FM_UP=('' '')

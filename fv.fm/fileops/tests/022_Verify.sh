@@ -8,9 +8,9 @@
 # (the real one, then a chosen status, or a sleep; junk records, cut output,
 # many records), stat (the real one with a
 # line dropped, a bad line, a status; or BSD's `-f %z` form only; or none).
-#   * the batch output file (JOF): stdout into it, stderr to JL; the caller's
-#     noclobber; a JOF swapped for a link or a folder, or one that cannot be
-#     opened: refused (126), nothing written through it; fv.fm._jsink: in the
+#   * the batch output file (__TJ_OF): stdout into it, stderr to TJOB_LINES; the caller's
+#     noclobber; a __TJ_OF swapped for a link or a folder, or one that cannot be
+#     opened: refused (126), nothing written through it; tjob.sink: in the
 #     job's one manifest folder of the staging folder, exclusive, a staged
 #     entry of the folder's name passed over and left as it was;
 #   * the manifest against the tree as bash's glob sees it (kinds — find's
@@ -37,7 +37,7 @@
 #     to it, a link copied as a link; `?` and `-` never equal, counts that
 #     differ, bad names; a big compare in a job cancelled between its parts;
 #   * the error list: tool messages attached by name (bounded; the index
-#     grown with JL, rebuilt for a new one), one row a path (texts joined),
+#     grown with TJOB_LINES, rebuilt for a new one), one row a path (texts joined),
 #     the hook, headless errEnd (no view, no output), a retry round (the
 #     failed items each once, the same answers, the engine's own errEnd
 #     returning at once), a hook that fails and lists nothing (the list
@@ -190,7 +190,7 @@ t_tick() { if [[ -n $TICK ]]; then eval "$TICK"; fi; }
 __FV_FM_JTICK=t_tick
 # t_clean — the pid files gone, the job closed, the knobs back (JPV as
 # probed here: no fake find meets kfm's probe; JSF probed again)
-t_clean() { rm -f -- "$R"/*; fv.fm.jobEnd >/dev/null 2>&1 || :; __FV_FM_JPV=$JPF0 __FV_FM_JSF='' __FV_FM_JMB=65536; }
+t_clean() { rm -f -- "$R"/*; fv.fm.jobEnd >/dev/null 2>&1 || :; __FV_FM_JPV=$JPF0 __FV_FM_JSF='' __TJ_MB=65536; }
 # t_stages — REPLY = the .kfm-job-* entries in T
 t_stages() { local e; REPLY=''; fmt__gl; for e in "$T"/.kfm-job-*; do REPLY+="${e##*/} "; done; fmt__gl_off; }
 # t_job — a job with a staging folder in T: S its path
@@ -290,75 +290,75 @@ printf kfmx > "$TMP/fp.probe"
 if "$RFIND" -P "$TMP/fp.probe" -printf '%y%s %p\0' > "$TMP/fp.out" 2>/dev/null && { IFS= read -r -d '' v && ! IFS= read -r -d '' w; } < "$TMP/fp.out" && [[ $v == "f4 $TMP/fp.probe" && -z $w ]]; then JPF0=1; fi
 IS=("$SRC/d" "$SRC/top" "$SRC/missing")
 
-kt_test_section "022: the batch output file (JOF) and fv.fm._jsink (S4)"
+kt_test_section "022: the batch output file (__TJ_OF) and tjob.sink (S4)"
 t_clean
 t_job
 # (a staged entry named as the next manifest folder: passed over)
-n=$(( __FV_FM_JK + 1 ))
+n=$(( __TJ_K + 1 ))
 : > "$S/.kfm-mf-$BASHPID-$n"
-fv.fm._jsink; rc=$?; K1=$REPLY D=${__FV_FM_JR[mfd]}
-ok "_jsink: an empty plain file m-K in the job's one manifest folder, .kfm-mf-PID-K in the staging folder (a staged entry of that name passed over, left a file)" \
+tjob.sink; rc=$?; K1=$REPLY D=${__TJ_JOB[mfd]}
+ok "tjob.sink: an empty plain file m-K in the job's one manifest folder, .kfm-mf-PID-K in the staging folder (a staged entry of that name passed over, left a file)" \
     '[[ $rc == 0 && $D == "$S/.kfm-mf-$BASHPID-$(( n + 1 ))" && -d $D && ! -L $D && $K1 == "$D/m-"* && -f $K1 && ! -s $K1 && ! -L $K1 && -f $S/.kfm-mf-$BASHPID-$n ]]' "$rc [$D] [$K1]"
 rm -f -- "$S/.kfm-mf-$BASHPID-$n"
-fv.fm._jsink; K0=$REPLY
-ok "… the next file in the same folder" '[[ ${__FV_FM_JR[mfd]} == "$D" && $K0 == "$D/m-"* && $K0 != "$K1" && -f $K0 ]]' "[${__FV_FM_JR[mfd]}] [$K0]"
-n=$(( __FV_FM_JK + 1 ))
+tjob.sink; K0=$REPLY
+ok "… the next file in the same folder" '[[ ${__TJ_JOB[mfd]} == "$D" && $K0 == "$D/m-"* && $K0 != "$K1" && -f $K0 ]]' "[${__TJ_JOB[mfd]}] [$K0]"
+n=$(( __TJ_K + 1 ))
 if (( FIFO )) && mkfifo -- "$D/m-$n" 2>/dev/null && [[ -p $D/m-$n ]]; then
-    # (a reader waits on the FIFO: an _jsink that opened it for writing would
+    # (a reader waits on the FIFO: an tjob.sink that opened it for writing would
     # meet it there and the reader would note it; one that passes it over
     # leaves the reader blocked in its open, killed after; bounded: 5 s)
     FF=$D/m-$n
     ( exec 3< "$FF"; : > "$R/opened" ) & sp=$!
-    fv.fm._jsink; rc=$?; y=$REPLY
+    tjob.sink; rc=$?; y=$REPLY
     e=$(( SECONDS + 5 ))
     while [[ $y != "$D/m-$(( n + 1 ))" && ! -e $R/opened ]] && t_alive "$sp" && (( SECONDS < e )); do sleep 0.05; done
     if t_alive "$sp"; then kill -KILL "$sp" 2>/dev/null; fi
     wait "$sp" 2>/dev/null
-    ok "_jsink: an entry there with the next name (a FIFO) is passed over (never opened) and left a FIFO; the next number made" \
+    ok "tjob.sink: an entry there with the next name (a FIFO) is passed over (never opened) and left a FIFO; the next number made" \
         '[[ $rc == 0 && $y == "$D/m-$(( n + 1 ))" && ! -e $R/opened && -p $D/m-$n ]]' "$rc [$y] opened $([[ -e $R/opened ]] && echo yes) fifo $([[ -p $D/m-$n ]] && echo yes)"
 else
     : > "$D/m-$n"
-    fv.fm._jsink; rc=$?
-    ok "_jsink: a file there with the next name is passed over and left as it was (no FIFO here)" '[[ $rc == 0 && $REPLY == "$D/m-$(( n + 1 ))" && -f $D/m-$n ]]' "$rc $REPLY"
+    tjob.sink; rc=$?
+    ok "tjob.sink: a file there with the next name is passed over and left as it was (no FIFO here)" '[[ $rc == 0 && $REPLY == "$D/m-$(( n + 1 ))" && -f $D/m-$n ]]' "$rc $REPLY"
 fi
-fv.fm._jsink; K2=$REPLY
-fv.fm.jobAdd -o "$K2" -- fo 'out1\nout2\n' 'err1\n' 0
+tjob.sink; K2=$REPLY
+tjob.add -o "$K2" -- fo 'out1\nout2\n' 'err1\n' 0
 set -C
 fv.fm.jobRun; rc=$?
 set +C
 y=$(< "$K2")
-ok "a batch with JOF: its stdout into the file (the caller's noclobber on), its stderr to JL as messages" '[[ $rc == 0 && ${__FV_FM_JRC[0]} == 0 && $y == $'"'"'out1\nout2'"'"' && "${__FV_FM_JL[*]}" == err1 ]]' "rc $rc JRC ${__FV_FM_JRC[*]} [$y] JL [${__FV_FM_JL[*]-}]"
+ok "a batch with __TJ_OF: its stdout into the file (the caller's noclobber on), its stderr to TJOB_LINES as messages" '[[ $rc == 0 && ${TJOB_STATUS[0]} == 0 && $y == $'"'"'out1\nout2'"'"' && "${TJOB_LINES[*]}" == err1 ]]' "rc $rc TJOB_STATUS ${TJOB_STATUS[*]} [$y] TJOB_LINES [${TJOB_LINES[*]-}]"
 : > "$O/target"
-fv.fm._jsink; K3=$REPLY
+tjob.sink; K3=$REPLY
 rm -f -- "$K3"
 { MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict ln -s -- "$O/target" "$K3" 2>/dev/null && [[ -L $K3 ]]; } || { rm -f -- "$K3"; env -u MSYS -u CYGWIN ln -s -- "$O/target" "$K3" 2>/dev/null; }
 if [[ -L $K3 ]]; then
-    fv.fm.jobAdd -o "$K3" -- fo 'leak\n' '' 0
+    tjob.add -o "$K3" -- fo 'leak\n' '' 0
     fv.fm.jobRun; rc=$?
-    ok "a JOF swapped for a link: refused (126, 'fo: no output file'), nothing written through it" '[[ ${__FV_FM_JRC[1]} == 126 && ! -s $O/target && "${__FV_FM_JL[*]}" == *"fo: no output file"* ]]' "JRC ${__FV_FM_JRC[*]} JL [${__FV_FM_JL[*]-}] target $(wc -c < "$O/target")"
+    ok "a __TJ_OF swapped for a link: refused (126, 'fo: no output file'), nothing written through it" '[[ ${TJOB_STATUS[1]} == 126 && ! -s $O/target && "${TJOB_LINES[*]}" == *"fo: no output file"* ]]' "TJOB_STATUS ${TJOB_STATUS[*]} TJOB_LINES [${TJOB_LINES[*]-}] target $(wc -c < "$O/target")"
     rm -f -- "$K3"
 else
-    kt_test_start "a JOF swapped for a link"; kt_test_pass "SKIP: ENV no link could be made here"
+    kt_test_start "a __TJ_OF swapped for a link"; kt_test_pass "SKIP: ENV no link could be made here"
 fi
-fv.fm._jsink; K4=$REPLY
+tjob.sink; K4=$REPLY
 rm -f -- "$K4"; mkdir -- "$K4"
-b=${#__FV_FM_JO[@]}
-fv.fm.jobAdd -o "$K4" -- fo 'leak\n' '' 0
+b=${#__TJ_O[@]}
+tjob.add -o "$K4" -- fo 'leak\n' '' 0
 fv.fm.jobRun; rc=$?
-ok "a JOF swapped for a folder: refused (126, 'fo: no output file'), the tool not run" '[[ ${__FV_FM_JRC[b]} == 126 && -d $K4 && "${__FV_FM_JL[*]}" == *"fo: no output file"* && "${__FV_FM_JL[*]}" != *leak* ]]' "JRC ${__FV_FM_JRC[*]} JL [${__FV_FM_JL[*]-}]"
-fv.fm._jsink; K5=$REPLY
+ok "a __TJ_OF swapped for a folder: refused (126, 'fo: no output file'), the tool not run" '[[ ${TJOB_STATUS[b]} == 126 && -d $K4 && "${TJOB_LINES[*]}" == *"fo: no output file"* && "${TJOB_LINES[*]}" != *leak* ]]' "TJOB_STATUS ${TJOB_STATUS[*]} TJOB_LINES [${TJOB_LINES[*]-}]"
+tjob.sink; K5=$REPLY
 chmod 444 "$K5" 2>/dev/null
 if ! [[ -w $K5 ]]; then
-    b=${#__FV_FM_JO[@]}
-    fv.fm.jobAdd -o "$K5" -- fo 'leak\n' '' 0
+    b=${#__TJ_O[@]}
+    tjob.add -o "$K5" -- fo 'leak\n' '' 0
     fv.fm.jobRun; rc=$?
-    ok "a JOF that cannot be opened (read-only): status 126, the tool not run (nothing of it in JL or the file)" '[[ ${__FV_FM_JRC[b]} == 126 && "${__FV_FM_JL[*]}" != *leak* && ! -s $K5 ]]' "JRC ${__FV_FM_JRC[*]} JL [${__FV_FM_JL[*]-}]"
+    ok "a __TJ_OF that cannot be opened (read-only): status 126, the tool not run (nothing of it in TJOB_LINES or the file)" '[[ ${TJOB_STATUS[b]} == 126 && "${TJOB_LINES[*]}" != *leak* && ! -s $K5 ]]' "TJOB_STATUS ${TJOB_STATUS[*]} TJOB_LINES [${TJOB_LINES[*]-}]"
 else
-    kt_test_start "a JOF that cannot be opened"; kt_test_pass "SKIP: ENV a read-only file stays writable here (root)"
+    kt_test_start "a __TJ_OF that cannot be opened"; kt_test_pass "SKIP: ENV a read-only file stays writable here (root)"
 fi
 chmod 644 "$K5" 2>/dev/null
 fv.fm.jobEnd
-ok "_jsink without a staging folder: rc 1" '! fv.fm._jsink && [[ -z $REPLY ]]'
+ok "tjob.sink without a staging folder: rc 1" '! tjob.sink && [[ -z $REPLY ]]'
 
 kt_test_section "022: the manifest"
 for pf in 1 0; do
@@ -378,13 +378,13 @@ for pf in 1 0; do
         case $p in zz|q|x|nl|dir|dir/in|f999*) bad+="[$p]" ;; esac
         if [[ $p != *$'\n'* && $p == *"$SRC"* ]]; then bad+="[$p]"; fi
     done
-    sok=1; fmt__gl; for e in "$S"/*; do [ "$e" = "${__FV_FM_JR[mfd]}" ] || sok=0; done; fmt__gl_off
+    sok=1; fmt__gl; for e in "$S"/*; do [ "$e" = "${__TJ_JOB[mfd]}" ] || sok=0; done; fmt__gl_off
     ok "… NUL-safe: the names made to fake records are one entry each (the LF kept), no entry 'a' twice, none named after a fake path$NLN" \
         '[[ -z $bad ]] && { (( ! NLOK )) || { inarr MA_p $'"'"'q\n'"'"'"$SRC/d/a" && inarr MA_p $'"'"'x\nf999 '"'"'"$SRC/d/zz" && inarr MA_p $'"'"'nl\ndir/in'"'"'; }; }' "bad $bad"
     a=0; for p in "${MA_p[@]}"; do if [ "$p" = a ]; then a=$(( a + 1 )); fi; done
     ok "… 'a' listed once" '[[ $a == 1 ]]' "$a"
-    ok "… the batches: one find (JQ 2) and kfm's work after it (JQ 3)$( (( pf )) || echo ', then one stat and the work again'), status 0, no message; the staging folder holds only the job's manifest folder" \
-        '[[ "${__FV_FM_JQ[*]}" == "2 3"$( (( pf )) || echo " 2 3") && "${__FV_FM_JRC[*]}" == "0 0"$( (( pf )) || echo " 0 0") && ${#__FV_FM_JL[@]} == 0 && $sok == 1 ]]' "JQ ${__FV_FM_JQ[*]} JRC ${__FV_FM_JRC[*]} JL [${__FV_FM_JL[*]-}]"
+    ok "… the batches: one find (__TJ_Q 2) and kfm's work after it (__TJ_Q 3)$( (( pf )) || echo ', then one stat and the work again'), status 0, no message; the staging folder holds only the job's manifest folder" \
+        '[[ "${__TJ_Q[*]}" == "2 3"$( (( pf )) || echo " 2 3") && "${TJOB_STATUS[*]}" == "0 0"$( (( pf )) || echo " 0 0") && ${#TJOB_LINES[@]} == 0 && $sok == 1 ]]' "__TJ_Q ${__TJ_Q[*]} TJOB_STATUS ${TJOB_STATUS[*]} TJOB_LINES [${TJOB_LINES[*]-}]"
     fv.fm.jobEnd
 done
 if [[ -n $RSN ]]; then
@@ -454,16 +454,16 @@ done
 t_clean
 __FV_FM_JPV=1
 (( JPF0 )) || __FV_FM_JPV=0
-__FV_FM_JMB=1
+__TJ_MB=1
 t_job
 fv.fm.jobManifest IS MA; rc=$?
 mset MA; got=$REPLY
-ok "items over B bytes each: a find batch (and file) per item present, the records joined as one find's" '[[ $rc == 0 && $got == "$want" && ${#__FV_FM_JO[@]} -ge 2 && ${__FV_FM_JOF[0]} != "${__FV_FM_JOF[1]}" ]]' "rc $rc batches ${#__FV_FM_JO[@]}"
+ok "items over B bytes each: a find batch (and file) per item present, the records joined as one find's" '[[ $rc == 0 && $got == "$want" && ${#__TJ_O[@]} -ge 2 && ${__TJ_OF[0]} != "${__TJ_OF[1]}" ]]' "rc $rc batches ${#__TJ_O[@]}"
 fv.fm.jobEnd
 
 t_clean
 t_job
-n0=${#__FV_FM_JO[@]}
+n0=${#__TJ_O[@]}
 MA_r=(stale) MA_x=(stale) MB_r=(stale) MB_i=(9)
 r=''
 for it in 'rel/x' "$SRC/d/" "$SRC/d|$SRC/d" "$SRC/d|$SRC/d/sub" "$SRC/d/sub|$SRC/d" "$SRC|$SRC/top" '/'; do
@@ -472,8 +472,8 @@ for it in 'rel/x' "$SRC/d/" "$SRC/d|$SRC/d" "$SRC/d|$SRC/d/sub" "$SRC/d/sub|$SRC
 done
 for m in __fvm_x 1abc '' 'a-b'; do fv.fm.jobManifest IS "$m"; r+="$?"; done
 for m in __fvm_ci 1abc ''; do fv.fm.jobManifest "$m" MA; r+="$?"; done
-ok "refused, rc 2, nothing run: a relative item, one ending in /, one twice, one inside another (either order), /, a bad M name, a bad ITEMS name; M emptied (L-c)" '[[ $r == 22222222222222 && ${#__FV_FM_JO[@]} == "$n0" && ${#MB_r[@]}${#MB_i[@]}${#MA_r[@]}${#MA_x[@]} == 0000 ]]' "$r M [${MB_r[*]-}] [${MA_r[*]-}]"
-fv.fm.jobAdd -- fo '' '' 0
+ok "refused, rc 2, nothing run: a relative item, one ending in /, one twice, one inside another (either order), /, a bad M name, a bad ITEMS name; M emptied (L-c)" '[[ $r == 22222222222222 && ${#__TJ_O[@]} == "$n0" && ${#MB_r[@]}${#MB_i[@]}${#MA_r[@]}${#MA_x[@]} == 0000 ]]' "$r M [${MB_r[*]-}] [${MA_r[*]-}]"
+tjob.add -- fo '' '' 0
 mz=''
 MA_r=(stale) MA_i=(9)
 fv.fm.jobManifest IS MA; r=$?; mz+=${#MA_r[@]}${#MA_i[@]}
@@ -504,17 +504,17 @@ else
         __FV_FM_JPV=$pf
         t_job
         fv.fm.jobManifest IC MA; rc=$?
-        ok "a folder inside that cannot be read (JPF $pf): its item unreadable, the other items of the failed find batch error" '[[ $rc == 0 && "${MA_x[*]}" == "unreadable error error" ]]' "rc $rc x [${MA_x[*]}] JRC ${__FV_FM_JRC[*]}"
+        ok "a folder inside that cannot be read (__TJ_PF $pf): its item unreadable, the other items of the failed find batch error" '[[ $rc == 0 && "${MA_x[*]}" == "unreadable error error" ]]' "rc $rc x [${MA_x[*]}] TJOB_STATUS ${TJOB_STATUS[*]}"
         fv.fm.jobEnd
     done
     # (read but not enter, enter but not read: -r and -x both needed)
     for md in 644 311; do
         chmod "$md" "$CH/a/locked"
         t_clean
-        __FV_FM_JMB=1
+        __TJ_MB=1
         t_job
         fv.fm.jobManifest IC MA; rc=$?
-        ok "a folder inside with mode $md (a find batch per item): its item unreadable, the others complete" '[[ $rc == 0 && "${MA_x[*]}" == "unreadable  " ]]' "rc $rc x [${MA_x[*]}] JRC ${__FV_FM_JRC[*]}"
+        ok "a folder inside with mode $md (a find batch per item): its item unreadable, the others complete" '[[ $rc == 0 && "${MA_x[*]}" == "unreadable  " ]]' "rc $rc x [${MA_x[*]}] TJOB_STATUS ${TJOB_STATUS[*]}"
         fv.fm.jobEnd
     done
     chmod 755 "$CH/a/locked"
@@ -525,10 +525,10 @@ FEXIT=1 PATH="$FB:$PATH" fv.fm.jobManifest IC MA; rc=$?
 ok "find's status 1 with no reason the tests show: every item of its batch error" '[[ $rc == 0 && "${MA_x[*]}" == "error error error" ]]' "rc $rc x [${MA_x[*]}]"
 fv.fm.jobEnd
 t_clean
-__FV_FM_JMB=1
+__TJ_MB=1
 t_job
 FEXIT=1 FFAIL=$CH/b PATH="$FB:$PATH" fv.fm.jobManifest IC MA; rc=$?
-ok "… with a find batch per item: only the failed batch's item" '[[ $rc == 0 && "${MA_x[*]}" == " error " ]] && { (( ! __FV_FM_JPV )) || [[ ${#__FV_FM_JO[@]} == 4 ]]; }' "rc $rc x [${MA_x[*]}] batches ${#__FV_FM_JO[@]}"
+ok "… with a find batch per item: only the failed batch's item" '[[ $rc == 0 && "${MA_x[*]}" == " error " ]] && { (( ! __FV_FM_JPV )) || [[ ${#__TJ_O[@]} == 4 ]]; }' "rc $rc x [${MA_x[*]}] batches ${#__TJ_O[@]}"
 fv.fm.jobEnd
 t_clean
 fv.fm.jobNew -s Verify; fv.fm.jobStage "$T"; S=$REPLY
@@ -542,7 +542,7 @@ IV=("$T/v/x" "$T/v/y")
 t_clean
 t_job
 VANISH=$T/v/x PATH="$FB:$PATH" fv.fm.jobManifest IV MA; rc=$?
-ok "an item gone during the walk (gone) and the next item of the same failed find batch (error, not complete)" '[[ $rc == 0 && "${MA_x[*]}" == "gone error" ]]' "rc $rc x [${MA_x[*]}] JRC ${__FV_FM_JRC[*]} JL [${__FV_FM_JL[*]-}]"
+ok "an item gone during the walk (gone) and the next item of the same failed find batch (error, not complete)" '[[ $rc == 0 && "${MA_x[*]}" == "gone error" ]]' "rc $rc x [${MA_x[*]}] TJOB_STATUS ${TJOB_STATUS[*]} TJOB_LINES [${TJOB_LINES[*]-}]"
 fv.fm.jobEnd
 if (( JPF0 )); then
     t_clean
@@ -595,7 +595,7 @@ if (( JPF0 )); then
     fds() { local f; REPLY=''; for f in /dev/fd/*; do REPLY+="${f##*/} "; done; }
     fds; f0=$REPLY
     QS=''
-    TICK='if [[ -n ${__fvmw_fd-} ]]; then QS+="${__FV_FM_JR[q]}:${__fvmw_fd} "; fv.fm._jcancel; fi'
+    TICK='if [[ -n ${__fvmw_fd-} ]]; then QS+="${__TJ_JOB[q]}:${__fvmw_fd} "; tjob.cancel; fi'
     FBIG=20000 PATH="$FB:$PATH" fv.fm.jobManifest IC MC; rc=$?
     TICK=''
     fds
@@ -604,7 +604,7 @@ if (( JPF0 )); then
 fi
 t_clean
 t_job
-TICK='if [[ -s $R/f.pid ]]; then fv.fm._jcancel; fi'
+TICK='if [[ -s $R/f.pid ]]; then tjob.cancel; fi'
 MA_r=(stale) MA_i=(9)
 FSLEEP=$R/f.pid PATH="$FB:$PATH" fv.fm.jobManifest IS MA; rc=$?
 TICK=''
@@ -845,24 +845,24 @@ big() {
 big
 t_clean
 t_job
-TICK='if [[ ${__FV_FM_JR[q]-} == 3 ]]; then QS+="${__FV_FM_JR[wn]}/${__FV_FM_JR[wm]} "; fv.fm._jcancel; fi'
+TICK='if [[ ${__TJ_JOB[q]-} == 3 ]]; then QS+="${__TJ_JOB[wn]}/${__TJ_JOB[wm]} "; tjob.cancel; fi'
 QS=''
 fv.fm.mfCompare BA BB BP; rc=$?
 TICK=''
-ok "… in a job: a work batch (JQ 3), polled in parts (its progress n of N), cancel between them: rc 1, VR VF empty, the staging folder gone" \
-    '[[ $rc == 1 && $QS =~ ^([0-9]+)/([0-9]+)\ $ ]] && (( BASH_REMATCH[1] > 0 && BASH_REMATCH[1] < BASH_REMATCH[2] )) && [[ ${#__FV_FM_VR[@]} == 0 && ${#__FV_FM_VF[@]} == 0 && ! -e $S && -z ${__FV_FM_JR[wk]} ]]' "rc $rc QS [$QS] VR ${#__FV_FM_VR[@]} VF ${#__FV_FM_VF[@]}"
+ok "… in a job: a work batch (__TJ_Q 3), polled in parts (its progress n of N), cancel between them: rc 1, VR VF empty, the staging folder gone" \
+    '[[ $rc == 1 && $QS =~ ^([0-9]+)/([0-9]+)\ $ ]] && (( BASH_REMATCH[1] > 0 && BASH_REMATCH[1] < BASH_REMATCH[2] )) && [[ ${#__FV_FM_VR[@]} == 0 && ${#__FV_FM_VF[@]} == 0 && ! -e $S && -z ${__TJ_JOB[wk]} ]]' "rc $rc QS [$QS] VR ${#__FV_FM_VR[@]} VF ${#__FV_FM_VF[@]}"
 fv.fm.jobEnd
 unset BA_i BA_p BA_k BA_z BB_i BB_p BB_k BB_z
 
 kt_test_section "022: the error list"
 fv.fm.errNew
-__FV_FM_JL=("cp: cannot open '/x/b.txt2' for reading: Gone" "cp: cannot open '/x/b.txt' for reading: Permission denied" "cp: /x/n?l: Is a directory" "mv: cannot move '/x/q' to '/t/q': Busy")
+TJOB_LINES=("cp: cannot open '/x/b.txt2' for reading: Gone" "cp: cannot open '/x/b.txt' for reading: Permission denied" "cp: /x/n?l: Is a directory" "mv: cannot move '/x/q' to '/t/q': Busy")
 fv.fm.errAdd /x/b.txt 'kfm says'
 fv.fm.errAdd /x/b.tx
 fv.fm.errAdd $'/x/n\nl' nl
 fv.fm.errAdd /x/q
 fv.fm.errAdd /x/none 'no line'
-ok "errAdd: the tool message of the line that names the path (not a longer name's; the LF matched as JL keeps it, ?), kfm's text kept beside it" \
+ok "errAdd: the tool message of the line that names the path (not a longer name's; the LF matched as TJOB_LINES keeps it, ?), kfm's text kept beside it" \
     '[[ "${__FV_FM_ET[*]}" == "Permission denied  Is a directory Busy " && "${__FV_FM_EM[*]}" == "kfm says  nl  no line" && ${__FV_FM_EP[2]} == $'"'"'/x/n\nl'"'"' ]]' "ET [${__FV_FM_ET[*]}] EM [${__FV_FM_EM[*]}]"
 fv.fm.errRetry nosuchfunction a; rc=$?
 fv.fm.errRetry; rc2=$?
@@ -872,31 +872,31 @@ fv.fm.errEnd Copied 10 2>"$R/ee"; rc=$?
 ok "errEnd without a live application: rc 0, no dialog (no view made, nothing on stderr), the list kept" '[[ $rc == 0 && ${#__FV_FM_EP[@]} == 5 && ${#__FV_VW_LIVE[@]} == "$nv" && ! -s $R/ee ]]' "rc $rc views ${#__FV_VW_LIVE[@]}/$nv stderr [$(< "$R/ee")]"
 fv.fm.errNew
 ok "errNew: the list and the hook emptied" '[[ ${#__FV_FM_EP[@]}${#__FV_FM_EM[@]}${#__FV_FM_ET[@]}${#__FV_FM_EH[@]} == 0000 ]]'
-# (M4: one row a path; the index grows with JL, a new JL starts it over)
-__FV_FM_JL=("cp: cannot stat '/x/a': Gone")
+# (M4: one row a path; the index grows with TJOB_LINES, a new TJOB_LINES starts it over)
+TJOB_LINES=("cp: cannot stat '/x/a': Gone")
 fv.fm.errAdd /x/a one
 fv.fm.errAdd /x/c
 fv.fm.errAdd /x/a two
 fv.fm.errAdd /x/a one
-__FV_FM_JL+=("rm: cannot remove '/x/c': Busy")
+TJOB_LINES+=("rm: cannot remove '/x/c': Busy")
 fv.fm.errAdd /x/c three
 fv.fm.errAdd /x/a
-__FV_FM_JL=("other: line")
+TJOB_LINES=("other: line")
 fv.fm.errAdd /x/c
-ok "errAdd of a path listed already: its row (EM joined by '; ', the same text once; ET the first message found — a JL line added since —, kept by a later call with none)" \
+ok "errAdd of a path listed already: its row (EM joined by '; ', the same text once; ET the first message found — a TJOB_LINES line added since —, kept by a later call with none)" \
     '[[ "${__FV_FM_EP[*]}" == "/x/a /x/c" && ${__FV_FM_EM[0]} == "one; two" && ${__FV_FM_EM[1]} == three && "${__FV_FM_ET[*]}" == "Gone Busy" ]]' "EP [${__FV_FM_EP[*]}] EM [${__FV_FM_EM[*]}] ET [${__FV_FM_ET[*]}]"
 fv.fm.errNew
-__FV_FM_JL=("mv: cannot move '/x/a' to '/t/a': Full")
+TJOB_LINES=("mv: cannot move '/x/a' to '/t/a': Full")
 fv.fm.errAdd /x/a
 fv.fm.errAdd /t/a
-ok "… a new job's JL (its lines not the ones indexed): indexed again" '[[ "${__FV_FM_ET[*]}" == "Full Full" ]]' "ET [${__FV_FM_ET[*]}]"
+ok "… a new job's TJOB_LINES (its lines not the ones indexed): indexed again" '[[ "${__FV_FM_ET[*]}" == "Full Full" ]]' "ET [${__FV_FM_ET[*]}]"
 fv.fm.errNew
 fv.fm.jobEnd >/dev/null 2>&1 || :
-__FV_FM_JL=("cp: cannot stat '/x/q': E")
+TJOB_LINES=("cp: cannot stat '/x/q': E")
 fv.fm.errAdd /x/q
 a="$__FV_FM_EXN ${#__FV_FM_EX[@]}"
 fv.fm.jobNew Verify; b="$__FV_FM_EXN ${#__FV_FM_EX[@]}"; fv.fm.jobEnd
-ok "jobNew empties errAdd's JL index" '[[ $a != "0 0" && $b == "0 0" ]]' "[$a] [$b]"
+ok "jobNew empties errAdd's TJOB_LINES index" '[[ $a != "0 0" && $b == "0 0" ]]' "[$a] [$b]"
 fv.fm.errNew
 # fe A1 A2 LIST — the fake engine: its call into R/fe.N (N, A1, A2, EIN, the
 # items), the items with `bad` in them failed again, its hook again, its errEnd
@@ -938,7 +938,7 @@ fz() { FE_N=$(( FE_N + 1 )); return 1; }
 FE_N=0
 fv.fm.errNew
 fv.fm.errRetry fz q
-__FV_FM_JL=("cp: cannot open '/x/a' for reading: Denied")
+TJOB_LINES=("cp: cannot open '/x/a' for reading: Denied")
 fv.fm.errAdd /x/a m
 fv.fm.errAdd /x/b
 fv.fm._eretry; rc=$?
@@ -993,7 +993,7 @@ getsnap() { SN=(); mapfile -d '' -t SN < "$R/esnap.$1" 2>/dev/null || :; }
 # boxrow N TEXT — rc 0: a row of frames N's screen holds TEXT
 boxrow() { local y; fm_screen "$R/frames.$1" 80 24; for (( y = 0; y < 24; y++ )); do if [[ ${FM_ROW[y]} == *"$2"* ]]; then return 0; fi; done; return 1; }
 ROUND1='fv.fm.errNew; fv.fm.errRetry fe A1 A2
-__FV_FM_JL=("cp: cannot open '"'"'$T/b.txt'"'"' for reading: Permission denied")
+TJOB_LINES=("cp: cannot open '"'"'$T/b.txt'"'"' for reading: Permission denied")
 fv.fm.errAdd "$T/b.txt" "not copied"
 fv.fm.errAdd "$T/bad"$'"'"'\e[31mred'"'"' "1 missing in the copy"
 fv.fm.errAdd "$T/ok3"'

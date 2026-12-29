@@ -48,12 +48,12 @@ ok "Retry after a late conflict asks again (here: listed): never over what nobod
 rm -rf -- "$T"; mkdir "$T"; fxt f:a/k=old; IT=("$S/a" "$S/m"); EERETRY='rm -rf -- "$T/a"'; pol all
 ok "… a folder in the way gone by then: the file copied" '[[ ${#EP1[@]} == 1 && ${#EP[@]} == 0 ]] && cont "$T/a" new && clean' "$WHY"
 fx f:a1=new f:a2=new f:a3=new f:m/x=new f:m/y=new f:n1=new; fxt f:a1=old f:a2=old f:a3=old f:m/x=old; all
-TICK='if [[ ${__FV_FM_JR[q]} == 1 ]]; then fv.fm._jcancel; fi'; pol all; TICK=''
+TICK='if [[ ${__TJ_JOB[q]} == 1 ]]; then tjob.cancel; fi'; pol all; TICK=''
 ok "cancelled in the scan: T as it was" '[[ $RC == 1 && ${#EP[@]} == ${#IT[@]} ]] && was && clean' "$WHY"
 hold cp 3; pol all; TICK=''; fboff
 ok "… in cp" '[[ $RC == 3 && ${#EP[@]} == ${#IT[@]} && ${EM[0]} == "not copied (cancelled)" ]] && was && clean' "$WHY"
 eval "t_jm_$(declare -f fv.fm.jobManifest)"
-fv.fm.jobManifest() { if [[ ${__fvmw_md-} == f ]]; then fv.fm._jcancel; return 1; fi; t_jm_fv.fm.jobManifest "$@"; }
+fv.fm.jobManifest() { if [[ ${__fvmw_md-} == f ]]; then tjob.cancel; return 1; fi; t_jm_fv.fm.jobManifest "$@"; }
 pol all
 unset -f fv.fm.jobManifest; eval "$(declare -f t_jm_fv.fm.jobManifest | sed '1s/t_jm_//')"
 ok "… in the finish's own look at the staging folder" '[[ $RC == 3 && ${#EP[@]} == ${#IT[@]} ]] && was && clean' "$WHY"
