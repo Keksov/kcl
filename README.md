@@ -599,7 +599,7 @@ keep their own concerns and totals:
   (`local -a x=("$v")`): bash 5.3 of Git-bash and MSYS2 drops their CRs. Declare
   first, assign after. It also passes a value with a CR through the public calls
   that once lost it.
-* `NNN_<UNIT>.sh` — one runtime stub per row (101–107, 201–204, 301–305,
+* `NNN_<UNIT>.sh` — one runtime stub per row (101–109, 201–204, 301–308,
   401–408, 501–505: the migration groups; 601–615 the dotted `fv.*` units,
   whose `UNIT.*` functions the censuses count as the unit's own — kk.unit
   declares no namespace for a dotted name; 001 accepts a dotted name in

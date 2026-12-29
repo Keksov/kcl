@@ -378,6 +378,11 @@ kt_test_start "… and none of the compare's functions and variables is kfm's an
 if [[ -z $bad ]] && declare -F ttreecmp.read ttreecmp.compare >/dev/null; then kt_test_pass "$n names"; else kt_test_fail "defined:$bad"; fi
 
 bad=''
+for f in fv.fm._commas fv.fm._short fv.fm._bytes fv.fm._toolPath; do if declare -F "$f" >/dev/null; then bad+=" $f"; fi; done
+kt_test_start "sizes in words are tformat's and the tools on PATH tpath's: none of kfm's own functions for them is left"
+if [[ -z $bad ]] && declare -F tformat.fileSize tpath.toolPath >/dev/null; then kt_test_pass ok; else kt_test_fail "defined:$bad"; fi
+
+bad=''
 for f in fv.fm.jobFolds fv.fm._mvCase fv.fm._cfEnt; do if declare -F "$f" >/dev/null; then bad+=" $f"; fi; done
 kt_test_start "names and their case are tdirectory's: none of kfm's own functions for them is left"
 if [[ -z $bad ]]; then kt_test_pass ok; else kt_test_fail "defined:$bad"; fi
