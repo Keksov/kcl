@@ -327,6 +327,19 @@ all; fbon quiet1; cpy IT "$T"; fboff
 unset -f ttreecmp.read; eval "$(declare -f t_mf_ttreecmp.read | sed '1s/t_mf_//')"
 ok "a file in a folder whose copy's size cannot be read: that folder not placed" '[[ ${#EP[@]} == 1 && ${EP[0]} == "$S/d" && ${EM[0]} == *"size of its copy cannot be read" ]] && tis b && clean' "$WHY"
 
+# (no manifest, or no compare: nothing is known of the copies)
+fx f:a=1 f:trunc=0123456789
+all; r=''
+for k in read:3 read:2 compare:2; do
+    eval "t_mf_$(declare -f "ttreecmp.${k%:*}")"
+    eval "ttreecmp.${k%:*}() { RESULT=''; return ${k#*:}; }"
+    TTREECMP_VERDICT=() TTREECMP_FILES=() TTREECMP_FOLDERS=() TTREECMP_DIFF_ITEM=() TTREECMP_DIFF_PATH=() TTREECMP_DIFF_KIND=()
+    fbon half; cpy IT "$T"; fboff
+    unset -f "ttreecmp.${k%:*}"; eval "$(declare -f "t_mf_ttreecmp.${k%:*}" | sed '1s/t_mf_//')"
+    if [[ $RC == 0 && ${#EP[@]} == 2 && ${EM[0]}${EM[1]} == *"could not be checked"*"could not be checked"* ]] && tis && clean; then r+=ok; else r+=" $k: $WHY"; fi
+done
+ok "copies that could not be read or compared at all (rc 3, 2): none placed, each listed" '[[ $r == okokok ]]' "$r"
+
 kt_test_section "024: names the target folds, a cp that is not GNU's"
 # bsd — first on PATH a cp by the BSDs' rules: a name that is there is written over, through a link
 mkdir "$TMP/bsd"

@@ -5879,7 +5879,7 @@ fv.fm._cpNote() {
 # is left out (-a 0; `alike` means nothing here): `alias` is a copy that is
 # its source. rc 1 cancelled
 fv.fm._cpVerify() {
-    local __fvm_k __fvm_j __fvm_i __fvm_r __fvm_w __fvm_p
+    local __fvm_k __fvm_j __fvm_i __fvm_r __fvm_w __fvm_p RESULT=''
     local -a __fvm_ix=() __fvm_ag=() __fvm_ky=() __fvm_sk=()
     __fvm_ix=("${__fvmc_v[@]}")
     local -a fmcp_a=() fmcp_b=() fmcp_p_i=() fmcp_p_p=() fmcp_am_r=() fmcp_am_x=() fmcp_am_i=() fmcp_am_p=() fmcp_am_k=() fmcp_am_z=() \
@@ -5905,7 +5905,7 @@ fv.fm._cpVerify() {
             if (( __fvm_r )); then __fvmc_bad[__fvm_k]='not copied: its copy could not be checked'; continue; fi
             if [[ $__fvm_w == *' copy-unreadable '* || $__fvm_w == *' alias '* || $__fvm_w == *' gone '* ]]; then
                 ttreecmp.why "$__fvm_j" || :
-                __fvmc_bad[__fvm_k]="not copied: $REPLY" __fvm_sk[__fvm_j]=1
+                __fvmc_bad[__fvm_k]="not copied: $RESULT" __fvm_sk[__fvm_j]=1
             elif [[ $__fvm_w == *' error '* || $__fvm_w == *' copy-error '* ]]; then __fvm_ag+=("$__fvm_k") __fvm_sk[__fvm_j]=1
             elif [[ $__fvm_w == *' unreadable '* ]]; then __fvmc_xu[__fvm_k]=1; fi
         done
@@ -6878,7 +6878,7 @@ fv.fm._cfNo() { if [[ -n $2 ]]; then fv.fm._cpMiss "$1" "$2" "$3"; else __fvmc_p
 # into the caller's __fvm_m the folders of S that need u+w, _rw the plan's
 # numbers of those that lose it again, _mm the items merged. rc 1 cancelled
 fv.fm._cfWalk() {
-    local __fvmw_md=$1 __fvmw_i=0 __fvmw_g=0 __fvmw_gd='' __fvm_k __fvm_j __fvm_n __fvm_r=0
+    local __fvmw_md=$1 __fvmw_i=0 __fvmw_g=0 __fvmw_gd='' __fvm_k __fvm_j __fvm_n __fvm_r=0 RESULT=''
     local -a fmcf_i=() fmcf_m_r=() fmcf_m_x=() fmcf_m_i=() fmcf_m_p=() fmcf_m_k=() fmcf_m_z=()
     local -a __fvmw_ei=() __fvmw_ep=() __fvmw_gl=() __fvmw_mk=() __fvm_ky=()
     local -A __fvmw_hs=() __fvmw_in=() __fvmw_ls=() __fvmw_lo=() __fvmw_ld=() __fvmw_nx=() __fvmw_nn=() __fvmw_cl=()
@@ -8095,7 +8095,7 @@ fv.fm._mvSay() {
 # than its item: a mount point is in it. A file with more names here than one:
 # its ctime left out (each name removed changes it). rc 1 cancelled
 fv.fm._mvBase() {
-    local __fvm_k __fvm_r=0 __fvmw_i=0 __fvmw_ph=0
+    local __fvm_k __fvm_r=0 __fvmw_i=0 __fvmw_ph=0 RESULT=''
     local -a __fvmw_x=() __fvmw_o=() __fvmw_dv=()
     local -A __fvmw_in=()
     for __fvm_k in ${__fvmc_ok[@]+"${__fvmc_ok[@]}"}; do
@@ -8195,7 +8195,7 @@ fv.fm._mvBw() {
 # fv.fm._mvDel CANCELLED — 5.: after the finish: the sources of the c items
 # deleted, or why not into _kp. rc 1 cancelled
 fv.fm._mvDel() {
-    local __fvm_k __fvm_j __fvm_r=0 __fvm_w __fvm_g='' __fvmw_i=0 __fvmw_ph=0 __fvmw_g=0
+    local __fvm_k __fvm_j __fvm_r=0 __fvm_w __fvm_g='' __fvmw_i=0 __fvmw_ph=0 __fvmw_g=0 RESULT=''
     local -a __fvm_ix=() fmmv_b=() fmmv_p_i=() fmmv_p_p=() __fvmw_go=() __fvmw_gl=() __fvmw_dl=() \
         fmmv_bm_r=() fmmv_bm_x=() fmmv_bm_i=() fmmv_bm_p=() fmmv_bm_k=() fmmv_bm_z=()
     local -A __fvmw_gr=() __fvmw_tp=()
@@ -8219,7 +8219,7 @@ fv.fm._mvDel() {
         if (( ! __fvm_r )); then fv.fm._mvFold || __fvm_r=1; fi
         if (( ! __fvm_r )); then ttreecmp.compare -a -1 fmmv_am fmmv_bm fmmv_p || __fvm_r=$?; fi
         if (( ! __fvm_r )); then
-            for __fvm_j in "${__fvm_ix[@]}"; do if [[ -n ${TTREECMP_VERDICT[__fvm_j]-} && ${__fvmc_kp[__fvmc_mk[__fvm_j]]} == 'its copy'* ]]; then ttreecmp.why "$__fvm_j" || :; __fvmc_kp[__fvmc_mk[__fvm_j]]=$REPLY; fi; done
+            for __fvm_j in "${__fvm_ix[@]}"; do if [[ -n ${TTREECMP_VERDICT[__fvm_j]-} && ${__fvmc_kp[__fvmc_mk[__fvm_j]]} == 'its copy'* ]]; then ttreecmp.why "$__fvm_j" || :; __fvmc_kp[__fvmc_mk[__fvm_j]]=$RESULT; fi; done
             __fvmw_dl=(${TTREECMP_FOLDERS[@]+"${TTREECMP_FOLDERS[@]}"})
             { tjob.work fv.fm._mvDw && fv.fm._mvRmd; } || __fvm_r=1
             # (what the source folder holds now decides)

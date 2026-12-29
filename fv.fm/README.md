@@ -1142,7 +1142,7 @@ Design: [fm PLAN §6.6, §6.8](../docs/dev/fm/PLAN.md), S3, S4. What
 move's verify and the end of every engine build on; F8's
 delete uses the error list and its Retry. The manifest of a tree and the compare of a source's and
 its copy's are a unit of their own, [ttreecmp](../ttreecmp/README.md) (the calls, the `TTREECMP_…`
-arrays; how they work is told here until its own manual is made); kfm uses only its public calls and
+arrays, how a tree is read, what makes an item complete, the reasons, the cost); kfm uses only its public calls and
 only reads those arrays (`tests/001_Contract.sh` looks). Contracts of the error list in `fv.fm.sh`
 ("verify and errors").
 
@@ -1153,75 +1153,12 @@ only reads those arrays (`tests/001_Contract.sh` looks). Contracts of the error 
 | `fv.fm.errAdd PATH [TEXT]` | a failed item: PATH as the engine ran it, TEXT kfm's reason; a path added again joins its row (`; ` between texts); a tool line in `TJOB_LINES` that names it adds its message (display only) | 0 |
 | `fv.fm.errEnd VERB TOTAL` | the `TFmErrors` box while the list is not empty; without a live application nothing (the list kept) | 0 |
 
-**NUL-safe manifests.** A name may hold an LF (and can fake a tool's line,
-a fake line), so no name is ever taken from the runner's LF-split reader. Each
-manifest batch's stdout goes to a file of the job's own: `m-K` in one
-folder per job, `S/.kfm-mf-PID-K` in the staging folder S (a plain `mkdir`,
-once a job; the files made exclusively by noclobber, no fork; a name
-already there is passed over, a link or a FIFO never opened). Its stderr
-goes to the pipe as the job's messages. **An engine must leave that
-folder out** of whatever they move or list from S (`tjob.get mfd` names it; it
-goes with S at `jobEnd`). A find batch is `find -P ITEMS… FILE -printf '%y%s
-%p\0'` where that very format works (GNU, Cygwin, MSYS2), else `-print0`
-(macOS; FreeBSD, whose `-printf` ends the format at `\0`: records with no
-NUL) with the kinds from bash's own tests (`-L -d -f -p -S -b -c`, no fork)
-and the files' sizes from `stat` batches (GNU `-c %s`, BSD `-f %z`): digits
-only, one line per path given; a batch whose status is not 0 or whose line
-count is not its path count gives its files the size `?`, which never
-matches. FILE, the batch's own output
-file, is find's last path: its record is the end mark. Output without it
-was cut; its last record, which may be partial, is dropped, and the batch
-counts as failed. A record that names no item, or whose size is not
-digits, is skipped. Both tools are probed once a session, before the first
-run, by the very call a batch makes on a file of the job's own (4 bytes),
-its output parsed: a find that takes
-`-printf` but writes anything else than that file's one NUL-ended record
-gets `-print0`; no stat that writes exactly `4` leaves every size `?`.
-
-**Cost, cooperative.** Reading the records and comparing run as work
-batches of the job (`tjob.work`): a bounded part a call (64 records, or
-128 to 256 entries, at most ~15 ms a call on Git-bash), called from the
-runner's polls within their budget (30 ms a UI poll, 0.1 s a headless
-one), so the box shows `Verifying…` with `n of N` and cancel works between
-parts. Measured on Git-bash (a laptop): a 50 000-entry manifest about 9 s
-(the reading most of it: the Windows runtimes read a file a byte a
-syscall), its compare about 6 s; Linux is several times faster. Without an
-open job the work runs in a loop.
-
-**What decides.** Only the file system and what the job did. A folder bash
-cannot read and enter (`-r` `-x`) makes its item `unreadable`; an item with
-no record is `gone`; where bash lost a find batch's status (254) the whole
-manifest is read once more; a find batch whose status is not 0, or whose output
-was cut, makes every item of it that has no reason yet `error` (a gone item
-in it does not clear the others). An item of the compare is complete only
-when every entry of the source is in the copy with the same kind (and size,
-for a file), every non-folder entry of the copy was **placed by this job**
-(P names the item, the entry, or a folder above it; a prefix is a path, not
-a string: `su` does not cover `sub/c`), the copy is not the same file as
-the source or as another item's copy, and neither side has a flag. Its
-reasons else: the source's flag, the copy's as `copy-…`, `alias`,
-`missing=N`, `kind=N`, `size=N`, `kept=N` (entries in the copy this job did
-not put there). Extra entries in the copy (`TTREECMP_EXTRA`) are information only. Any
-reason keeps the item's whole source: `TTREECMP_FILES` and `TTREECMP_FOLDERS` list nothing of it
-(S3). What P does not name does not count as placed (empty arrays: every item is
-`kept`), and that all of B is the job's own has to be said, `-`; P is
-taken only whole — one `P_i` per `P_p`, neither sparse, each path in normal
-form — else rc 2, never read as more than it says. `alias`: the copy `-ef`
-the source, or two copies that are one file (a file system that folds
-case, Unicode case or normalization made them so). No locale decides it:
-the copies are grouped by what one file has only once — its kind, a
-file's size, a folder's entry count and bytes — and checked pairwise with
-`-ef` within each group, at most MAX checks (20000) in all; a group past
-that is not checked and its items are `alike` (fail-safe: their sources
-stay). A link is never followed: a copy that is a link is the source only
-with the same name in the same folder; two copies that are links are one
-when in one folder their targets are alike (both there and `-ef`, or
-neither) — two links to one target in one folder count as one (fail-safe).
-Not detected: an entry inside a copy that is another entry's alias (the
-placed set still decides), and two names of one folder walked while it
-changed. `TTREECMP_FOLDERS` is the reverse of find's preorder, each
-folder after everything inside it, for an `rmdir` that fails on anything
-left.
+**What kfm takes from it.** A name may hold an LF (and can fake a tool's line), so no name is ever taken
+from the runner's LF-split reader: the manifests' batches write to files of the job's own, `m-K` in one
+folder per job, `S/.kfm-mf-PID-K` in the staging folder S. **An engine must leave that folder out** of
+whatever it moves or lists from S (`tjob.get mfd` names it; it goes with S at `jobEnd`). Reading and
+comparing run in the job's polls: the box shows `Verifying…` with `n of N`, cancel works. An item with any reason
+keeps its whole source: `TTREECMP_FILES` and `TTREECMP_FOLDERS` list nothing of it (S3).
 
 **What the engines pass as P.** Copy and move: a top-level item
 moved whole by `mv -n` from S to T and confirmed there (the staged copy no

@@ -6,6 +6,8 @@
 # for processes left behind sees only its own file's.
 # FM_TJOB_FILE=FILE (the mutant harness): that copy of the unit, loaded whole.
 # FM_FIRSTFAIL=1: the first failed test ends the file (rc 1).
+# TJ_SUITE_DIR: the folder of another suite that uses this file (kcl/ttreecmp/tests), for its
+# fixtures.
 #
 #   tj_init "$0" "$@"   kbool, the unit, ktest; TMP the fixture folder, T a target folder in it,
 #                       O a folder outside T, R the folder for a test's pid and word files,
@@ -35,7 +37,7 @@ tj_init() {
     local file=$1 name
     shift
     name=${file##*/} name=${name%.sh}
-    kt_test_init "$name" "$TJ_TESTS_DIR" "$@"
+    kt_test_init "$name" "${TJ_SUITE_DIR:-$TJ_TESTS_DIR}" "$@"
     TMP="$(cd "$(kt_fixture_tmpdir)" && pwd)"
     TJ_ERR=$TMP/stderr.txt
     exec {TJ_ERRFD}>&2 2>"$TJ_ERR"

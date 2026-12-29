@@ -3,8 +3,9 @@
 # it loads, and re-loads, under `set -eu`, without any fv.* unit and without a word; a
 # tree and its copy are read and compared under `set -eu` and under a readonly LC_ALL,
 # a copy that lacks a file is not complete; a second load changes nothing of the last
-# compare's answers; nothing is printed; its answers are in REPLY (RESULT is kept: the
-# contract is being made, README.md). FM_TTREECMP_FILE=FILE (the mutant harness,
+# compare's answers; the unit loaded from an image (lazy and not) works the same; a caller's
+# ERR trap under `set -E` hears nothing of a call that returns 0. The answers one by one:
+# 002_Calls.sh. FM_TTREECMP_FILE=FILE (the mutant harness,
 # fv.fm/tests/mutants.sh): that copy is loaded in place of ttreecmp.sh, whole, by every
 # test here, but where the unit is asked for by its name.
 
@@ -46,18 +47,18 @@ READ="
 SRC=('$TMP/s/x' '$TMP/s/y') COPY=('$TMP/c/x' '$TMP/c/y')
 tjob.new
 tjob.stage '$TMP/t'
-RESULT=mine
+REPLY=mine
 ttreecmp.read SRC A
-[[ \$REPLY == 7 ]]
+[[ \$RESULT == 7 ]]
 ttreecmp.read COPY B
-[[ \$REPLY == 6 && \$RESULT == mine ]]"
+[[ \$RESULT == 6 && \$REPLY == mine ]]"
 COMPARE="
 ttreecmp.compare A B -
-[[ \$REPLY == 1 && \$RESULT == mine && -z \${TTREECMP_VERDICT[0]} && \${TTREECMP_VERDICT[1]} == missing=1 ]]
+[[ \$RESULT == 1 && \$REPLY == mine && -z \${TTREECMP_VERDICT[0]} && \${TTREECMP_VERDICT[1]} == missing=1 ]]
 [[ \${#TTREECMP_FILES[@]} == 2 && \"\${TTREECMP_FOLDERS[*]}\" == '$TMP/s/x/sub $TMP/s/x' ]]
 [[ \"\${TTREECMP_DIFF_ITEM[*]} \${TTREECMP_DIFF_PATH[*]} \${TTREECMP_DIFF_KIND[*]}\" == '1 lost m' ]]
 ttreecmp.why 1
-[[ \$REPLY == '1 missing in the copy' ]]"
+[[ \$RESULT == '1 missing in the copy' ]]"
 JOB="$READ$COMPARE
 tjob.end"
 expect_clean "the unit loads under set -eu" ":"
@@ -75,8 +76,52 @@ ttreecmp.read SRC A || [ \"\$?\" = 3 ]
 [[ \${#A_r[@]}\${#A_i[@]} == 00 ]]
 ttreecmp.compare A B || [ \"\$?\" = 2 ]
 [[ \${#TTREECMP_VERDICT[@]}\${#TTREECMP_FILES[@]}\${#TTREECMP_FOLDERS[@]} == 000 ]]
-ttreecmp.why x || [ \"\$?\" = 1 ]
+ttreecmp.why x || [ \"\$?\" = 2 ]
+ttreecmp.why 0 || [ \"\$?\" = 2 ]
 if ttreecmp.read SRC __tc_m; then exit 9; else [ \"\$?\" = 2 ]; fi"
+
+kt_test_start "the caller's ERR trap under set -E: a call that returns 0 is no error of anything in it (whole copies; one unreadable stat; without a job), one that fails is the caller's own"
+out="$(bash -c "$PRE
+source '$UNIT'
+$READ
+tjob.end
+h() { E+=\"[\${FUNCNAME[*]:1}]\"; }
+E=''
+set -E
+trap h ERR
+tjob.new
+tjob.stage '$TMP/t'
+__TC_JPV='' __TC_JSF=''
+ttreecmp.read SRC A
+__TC_JPV=0
+ttreecmp.read COPY B
+ttreecmp.compare A B -
+tjob.end
+ttreecmp.compare -a 0 A B -
+ttreecmp.why 1
+x=\$E E=''
+ttreecmp.why 9
+trap - ERR
+printf '%s|%s' \"\$x\" \"\${E:+heard}\"" 2>&1 </dev/null)"
+if [[ $out == '|heard' ]]; then kt_test_pass ok; else kt_test_fail "[$out]"; fi
+
+# (the image folder is this test's own; the first start writes it, the second is loaded from it)
+if [[ -z ${FM_TTREECMP_FILE-} ]]; then
+    for lz in off on; do
+        kt_test_start "from an image (KBOOL_IMAGE_LAZY=$lz): the same answers"
+        ( umask 077 && mkdir -p -- "$TMP/img.$lz" )
+        out=''
+        for i in 1 2; do
+            out+="$(env -u KBOOL_IMAGE -u KBOOL_IMAGE_CHECK -u KBOOL_IMAGE_CHAIN KBOOL_IMAGE_DIR="$TMP/img.$lz" KBOOL_IMAGE_LAZY="$lz" bash -c "set -eu
+source '$KBOOL'
+kk.image ttreecmp
+if [[ -n \${__KK_UNIT_PID[ttreecmp]+x} ]]; then printf 'loaded '; else printf 'image '; fi
+$JOB
+printf 'OK '" 2>&1 </dev/null)"
+        done
+        if [[ $out == 'loaded OK image OK ' ]]; then kt_test_pass ok; else kt_test_fail "[$out]"; fi
+    done
+fi
 
 kt_test_start "loaded alone it loads no fv.* unit, and nothing named fv.* or FV_* is there"
 out="$(bash -c "

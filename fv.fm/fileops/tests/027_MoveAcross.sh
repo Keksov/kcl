@@ -112,7 +112,15 @@ ok "a conflict nobody was asked about: the same" '[[ ${#EP[@]} == 2 ]] && em "$S
 fx f:m/x=nX f:m/y=nY f:b=B; fxt f:m/z=oZ; all; fbon late "$T/m/x"; mov; fboff
 ok "a name that appears in the merged folder during the copy: it stays, the whole source of that item too; the other item goes" '[[ ${#EP[@]} == 1 ]] && em "$S/m" "x (appeared" "source kept" && cont "$T/m/x" theirs && cont "$S/m/x" nX && cont "$S/m/y" nY && gone b && safe' "$WHY"
 fx f:d/x=whole f:d/y=Y f:e=E; all; BDEL='printf cut > "$T/d/x"'; mov
-ok "a placed copy that is not the source: compared where it lies, the source kept whole" '[[ ${#EP[@]} == 1 ]] && kept "$S/d" "" && cont "$S/d/x" whole && cont "$S/d/y" Y && gone e && safe' "$WHY"
+ok "a placed copy that is not the source: compared where it lies, the source kept whole, the compare's words listed" '[[ ${#EP[@]} == 1 ]] && kept "$S/d" "1 of another size in the copy" && cont "$S/d/x" whole && cont "$S/d/y" Y && gone e && safe' "$WHY"
+eval "t_mf_$(declare -f ttreecmp.compare)"
+ttreecmp.compare() {
+    RESULT='' TTREECMP_VERDICT=() TTREECMP_FILES=() TTREECMP_FOLDERS=() TTREECMP_DIFF_ITEM=() TTREECMP_DIFF_PATH=() TTREECMP_DIFF_KIND=()
+    return 2
+}
+fx f:d/x=X f:e=E; all; mov
+unset -f ttreecmp.compare; eval "$(declare -f t_mf_ttreecmp.compare | sed '1s/t_mf_//')"
+ok "a compare that could not be made (rc 2): copied, every source kept whole, listed so" '[[ ${#EP[@]} == 2 ]] && kept "$S/d" "could not be checked" && kept "$S/e" "could not be checked" && wass && safe' "$WHY"
 fx f:a=A f:d/x=X; all; BDEL='rm -f -- "$T/a"'; mov
 ok "… or that went" '[[ ${#EP[@]} == 1 ]] && kept "$S/a" "" && cont "$S/a" A && gone d && safe' "$WHY"
 fx f:a=A f:d/x=X; all; BDEL='if mv -- "$T" "$T-old" 2>/dev/null; then mkdir -- "$T"; if (( FDTELLS )); then cp -R -p -- "$T-old/." "$T/"; else cp -R -p -- "$T-old/a" "$T-old/d" "$T/"; fi; else MOVED=0; fi'; MOVED=1; mov

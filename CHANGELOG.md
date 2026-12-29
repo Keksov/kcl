@@ -12,7 +12,10 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 * New unit **ttreecmp**: what is in a list of files and folders and in their copy, compared: a verdict per item, what
   differs, and of the complete items the files and folders of the source, which may be deleted then. Moved out of kfm,
-  which behaves as before.
+  which behaves as before. Answers in `RESULT`, `REPLY` is kept; a malformed call, list or manifest is rc 2 and leaves
+  no older answer. A manifest is six plain arrays that a script may fill itself, from an archive's listing for one.
+* **kfm**: when bash loses the status of a `stat` (254) while a copy is checked, the check is made once more; before, the
+  sizes counted as not known and the source was kept.
 
 ### tjob: kfm's job runner is a unit of its own (2026-12-29)
 

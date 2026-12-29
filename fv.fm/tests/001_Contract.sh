@@ -341,6 +341,20 @@ while IFS= read -r l || [[ -n $l ]]; do
     if [[ $l =~ $rc ]]; then k=$(( k + 1 )); fi
     if [[ $l =~ $r2 ]]; then c=$(( c + 1 )); fi
 done < "$UNIT"
+# (it answers in RESULT too: the same rule as for tjob's calls; findPrints keeps it)
+own=0 fn='' n=0 rk=0 rb=''
+while IFS= read -r l || [[ -n $l ]]; do
+    n=$(( n + 1 ))
+    [[ $l =~ ^[[:space:]]*(#|$) ]] && continue
+    if [[ $l =~ ^([A-Za-z_][A-Za-z0-9_.]*)\(\) ]]; then fn=${BASH_REMATCH[1]} own=0; fi
+    if [[ $l =~ (^|[^A-Za-z0-9_])local[[:space:]]([^\;]*[[:space:]])?RESULT([^A-Za-z0-9_]|$) ]]; then own=1; fi
+    if [[ $l =~ (^|[^A-Za-z0-9_.])ttreecmp\.(read|compare|why)([^A-Za-z0-9_]|$) ]]; then
+        rk=$(( rk + 1 ))
+        if (( ! own )); then rb+=" $n:$fn:ttreecmp.${BASH_REMATCH[2]}"; fi
+    fi
+done < "$UNIT"
+kt_test_start "… and each of kfm's functions that asks the tree compare for a value has a RESULT of its own too"
+if [[ -z $rb ]] && (( rk >= 9 )); then kt_test_pass "$rk lines"; else kt_test_fail "$rk lines:$rb"; fi
 kt_test_start "fv.fm.sh names no private function or variable of the tree compare (ttreecmp._…, __TC_…), calls only its public ones, and only reads TTREECMP_…"
 if [[ -z $bad ]] && (( n > 9000 && k >= 10 && k == c )); then kt_test_pass "$n lines, $k with a call of ttreecmp's"; else kt_test_fail "$n lines, $k of $c with a public call of ttreecmp's:$bad"; fi
 bad='' n=0 k=0
@@ -350,6 +364,8 @@ while IFS= read -r l || [[ -n $l ]]; do
     n=$(( n + 1 ))
     [[ $l =~ ^[[:space:]]*(#|$) ]] && continue
     k=$(( k + 1 ))
+    # (the one line that refuses the names of others)
+    if [[ $l == '    for __tc_e in __tc __TC_ TTREECMP_ __tj __TJ_ TJOB_ __kk; do' ]]; then continue; fi
     if [[ $l =~ $re ]]; then bad+=" $n:[${BASH_REMATCH[2]}]"; elif [[ $l =~ $rw ]]; then bad+=" $n:[${BASH_REMATCH[0]}]"; fi
 done < "$TREECMP"
 kt_test_start "… and ttreecmp.sh names nothing of kfm's, nor of any fv.* unit, nothing private of tjob's, and only reads TJOB_…"
