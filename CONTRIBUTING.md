@@ -21,5 +21,5 @@ the pull request here, against `main`.
   coverage notes: `docs/dev/<unit>/`, the plan and ledger under `docs/dev/archive/<unit>/`
   once closed.
 * `tests/002_Bash51Hazards.sh` checks the bash 5.1 floor over the non-test code.
-* CI: `.github/workflows/ci.yml` runs kbool's 13 rows with your PR in place of
+* CI: `.github/workflows/ci.yml` runs kbool's 15 rows with your PR in place of
   kcl; the checks are named `kbool / linux (debian 13)` and so on.
