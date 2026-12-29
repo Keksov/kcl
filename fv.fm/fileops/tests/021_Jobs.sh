@@ -1790,7 +1790,7 @@ hfd() { if { : <&"$1"; } 2>/dev/null; then REPLY=open; else REPLY=closed; fi; }
 hin() { local x='' r=0; IFS= read -r -t 1 x || r=$?; REPLY="$r:$x"; }
 # (each takes the first operand off, at the place after the tool's log)
 hcut() { local -n h_a=$1; h_a=("${h_a[@]:0:2}" "${h_a[@]:3}"); }
-h_P() { local REPLY a; hfd "$HX"; a=$REPLY; hfd "$CF"; hl "P $1 $# $a $REPLY"; echo 'said by P'; hcut "$2"; }
+h_P() { local REPLY a; hfd "$HX"; a=$REPLY; hfd "$CF"; a+=" $REPLY"; hin; hl "P $1 $# $a $REPLY"; echo 'said by P' >&2; hcut "$2"; }
 h_p() { local REPLY a; hfd "$HX"; a=$REPLY; hfd "$CF"; a+=" $REPLY"; hin; hl "p $1 $# $a $REPLY $([[ . -ef $CD ]] && echo in)"; echo 'said by p' >&2; exec 17<"$R0/given"; hcut "$2"; }
 h_q() { hl "q $1 $# $([[ $3 == "$CF" ]] && echo fd) $([[ . -ef $CD ]] && echo in)"; echo 'said by q'; hcut "$2"; }
 eval "t_gap_$(declare -f fv.fm._jcdgap)"
@@ -1806,15 +1806,15 @@ t_clean
 fv.fm.jobNew Hooks
 jb p:'x\n'
 ha -q h_q -P h_P -p h_p; t_go; hs
-ok "-P, -p and -q: the watchdog told, -P with every fd open, the others closed but -c's, -p (stdin at its end; the fd it opens is the tool's), the folder entered, -q in it with -c's fd, the tool with the operands they left; what they print is among the batch's lines" \
-    '[[ $RC == 0 && $REPLY == "told/told/P 1 2 open open/p 1 2 closed open 1: /gap/q 1 3 fd in/d given" && "${__FV_FM_JL[*]}" == "x said by P said by p said by q" && "${__FV_FM_JLB[*]}" == "0 1 1 1" ]]' \
+ok "-P, -p and -q: the watchdog told, -P with every fd open (stdin at its end), the others closed but -c's, -p (stdin at its end; the fd it opens is the tool's), the folder entered, -q in it with -c's fd, the tool with the operands they left; what they print is among the batch's lines" \
+    '[[ $RC == 0 && $REPLY == "told/told/P 1 2 open open 1:/p 1 2 closed open 1: /gap/q 1 3 fd in/d given" && "${__FV_FM_JL[*]}" == "x said by P said by p said by q" && "${__FV_FM_JLB[*]}" == "0 1 1 1" ]]' \
     "rc $RC [$REPLY] JL [${__FV_FM_JL[*]-}] JLB [${__FV_FM_JLB[*]-}]"
 bad=''
 for x in P p q; do
     t_clean; fv.fm.jobNew One
     ha "-$x" "h_$x"; t_go; hs
     case $x in
-        P) y='told/P 0 2 open open/gap/b c d none' ;;
+        P) y='told/P 0 2 open open 1:/gap/b c d none' ;;
         p) y='told/p 0 2 closed open 1: /gap/b c d given' ;;
         q) y='told/gap/q 0 3 fd in/b c d none' ;;
     esac

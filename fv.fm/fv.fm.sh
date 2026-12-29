@@ -3921,12 +3921,12 @@ fv.fm._jopen() { [[ ${__FV_FM_JR[st]:-idle} == new || ${__FV_FM_JR[st]} == done 
 #              before its tool: B the batch's number, ARGV the name of the array with
 #              the tool's words (it may take operands out; the name begins with
 #              `__fvm_a`: no local of FUNC's), FD the fd of -c, for -q. The order
-#              there: the watchdog told; -P (every fd of kfm's still open); the fds
+#              there: the watchdog told; -P (every fd of kfm's still open, but stdin /dev/null); the fds
 #              closed but the one of -c; stderr to the job's lines, stdin /dev/null;
 #              -p (an fd opened by it reaches the tool); the folder of -c entered,
 #              its operands held; -q (with -c only); -o's file opened; the tool.
 #              A status that is not 0, or no word left: the tool is not run, status
-#              125. What FUNC prints is among the batch's lines (-P: its stdout)
+#              125. What FUNC prints is among the batch's lines. FUNC returns, it never exits
 # REPLY and RESULT kept. rc 2, nothing added: a W that is no number, no DIR,
 # FD or FILE, an FD that is no number, no function FUNC, -q without -c, no TOOL, a TOOL with `=` or
 # a leading `-` (env would take it for its own), no open job, one that was
@@ -4684,7 +4684,7 @@ fv.fm._jstart() {
         else __fvm_x='' __fvm_t=''; fi
     fi
     if [[ -n $__fvm_x ]] && { [[ -L $__fvm_x ]] || ! [[ -f $__fvm_x ]]; }; then fv.fm._jline "${__FV_FM_JR[tool]}: no output file"; fv.fm._jtend; return 126; fi
-    { exec {__fvm_f}< <(fv.fm._jtell; if [[ -n $__fvm_ho ]]; then { "$__fvm_ho" "$__fvm_b" __fvm_a && (( ${#__fvm_a[@]} )); } || exit 125; fi; kproc.closeFds "$__fvm_ch"; exec 2>&1 </dev/null; if [[ -n $__fvm_hc ]]; then { "$__fvm_hc" "$__fvm_b" __fvm_a && (( ${#__fvm_a[@]} )); } || exit 125; fi; if [[ -n $__fvm_cd ]]; then fv.fm._jcd "$__fvm_cd" "$__fvm_ch" __fvm_a || exit 125; fi; if [[ -n $__fvm_hf ]]; then { "$__fvm_hf" "$__fvm_b" __fvm_a "$__fvm_ch" && (( ${#__fvm_a[@]} )); } || exit 125; fi; if [[ -n $__fvm_x ]]; then exec >|"$__fvm_x" || [[ -n $__fvm_t ]] || exit 126; fi; exec env "__KFM_JOB=${__FV_FM_JR[mark]}" LC_ALL=C MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict ${__fvm_s[@]+"${__fvm_s[@]}"} "${__fvm_a[@]}"); } 2>/dev/null || __fvm_f=''
+    { exec {__fvm_f}< <(fv.fm._jtell; if [[ -n $__fvm_ho ]]; then { "$__fvm_ho" "$__fvm_b" __fvm_a && (( ${#__fvm_a[@]} )); } </dev/null 2>&1 || exit 125; fi; kproc.closeFds "$__fvm_ch"; exec 2>&1 </dev/null; if [[ -n $__fvm_hc ]]; then { "$__fvm_hc" "$__fvm_b" __fvm_a && (( ${#__fvm_a[@]} )); } || exit 125; fi; if [[ -n $__fvm_cd ]]; then fv.fm._jcd "$__fvm_cd" "$__fvm_ch" __fvm_a || exit 125; fi; if [[ -n $__fvm_hf ]]; then { "$__fvm_hf" "$__fvm_b" __fvm_a "$__fvm_ch" && (( ${#__fvm_a[@]} )); } || exit 125; fi; if [[ -n $__fvm_x ]]; then exec >|"$__fvm_x" || [[ -n $__fvm_t ]] || exit 126; fi; exec env "__KFM_JOB=${__FV_FM_JR[mark]}" LC_ALL=C MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict ${__fvm_s[@]+"${__fvm_s[@]}"} "${__fvm_a[@]}"); } 2>/dev/null || __fvm_f=''
     if [[ -z $__fvm_f ]]; then fv.fm._jtend; return 126; fi
     __FV_FM_JR[fd]=$__fvm_f __FV_FM_JR[pid]=$! __FV_FM_JR[rp]='' __FV_FM_JR[act]=${EPOCHREALTIME//[!0123456789]/}
     fv.fm._jwd "p $!"
@@ -7833,7 +7833,7 @@ fv.fm._cpRun() {
         # (something refused is listed already: the box is shown)
         if (( ${#__FV_FM_EP[@]} )); then __fvmc_no=0; fi
         for __fvm_k in ${__fvmc_ok[@]+"${__fvmc_ok[@]}"}; do fv.fm._cpErr "$__fvm_k" 'not copied (cancelled)'; done
-        fv.fm.jobEnd || :
+        fv.fm._cpEnd
         return 1
     fi
     # (room for a compare's files, should cp fill the disk: 32 KiB and 512 bytes an entry, at most 4 MiB)
@@ -7922,14 +7922,23 @@ fv.fm._cpRun() {
         else fv.fm._cpErr "$__fvm_k" "${__fvmc_bad[__fvm_k]:-could not be moved into place}" 1; fi
     done
     if (( ! __fvm_cx )); then fv.fm._cpNote; fi
-    # (where it is now, the target folder may have moved; the end of the job forgets it)
+    fv.fm._cpEnd
+    return "$(( __fvm_cx * 3 ))"
+}
+
+# fv.fm._cpEnd — the job of a copy or a move closed (fv.fm.jobEnd): S is removed where T is now
+# (fv.fm._cpFind), if its path is no longer it; one that stays is a note, by the path it has now
+fv.fm._cpEnd() {
+    local __fvm_s
+    if ! fv.fm._cpHere && fv.fm._cpFind; then fv.fm._jmoved "$REPLY" || :; fi
+    # (the end of the job forgets it)
     fv.fm._jget stage
-    __fvm_w=${REPLY:-$__fvmc_s}
+    __fvm_s=${REPLY:-$__fvmc_s}
     if ! fv.fm.jobEnd; then
-        fv.fm._nm "$__fvm_w" 100
+        fv.fm._nm "$__fvm_s" 100
         __FV_FM_CPN+=("The $__fvmc_w's staging folder could not be removed: $REPLY")
     fi
-    return "$(( __fvm_cx * 3 ))"
+    return 0
 }
 
 # fv.fm._cpHere — rc 0: T's path is still the held folder, and S (while the
@@ -8907,10 +8916,7 @@ fv.fm._lgCp() {
     done
     fv.fm._lgRun "$__fvm_v" || __fvm_r=3
     for __fvm_k in ${__fvml_ok[@]+"${!__fvml_ok[@]}"}; do fv.fm._cpUnmark "$__fvm_k"; done
-    if ! fv.fm.jobEnd; then
-        fv.fm._nm "$__fvmc_s" 100
-        __FV_FM_CPN+=("The $__fvmc_w's staging folder could not be removed: $REPLY")
-    fi
+    fv.fm._cpEnd
     __fvmc_s=''
     return "$__fvm_r"
 }
@@ -9662,7 +9668,7 @@ fv.fm._jcdin() {
     if [[ -n $__fvm_f ]]; then
         for __fvm_n in 1 2; do
             if (( ! ${#__fvm_ck[@]} )) || ! fv.fm._cfCmd "${__fvm_ck[@]}"; then break; fi
-            env LC_ALL=C "${__fvm_cc[@]}" > "$__fvm_u/$__fvm_f" 2>/dev/null || :
+            { env LC_ALL=C "${__fvm_cc[@]}" > "$__fvm_u/$__fvm_f"; } 2>/dev/null || :
             { mapfile -t __fvm_ls < "$__fvm_u/$__fvm_f"; } 2>/dev/null || :
             if (( ${#__fvm_ls[@]} == ${#__fvm_ck[@]} )); then break; fi
             # (one went meanwhile: once more without it; the next pass places it as a new one)

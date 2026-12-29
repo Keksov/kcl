@@ -1095,10 +1095,10 @@ not remove whole (kfm's: Windows' `rd` for names longer than the runtime's).
 
 The functions of a batch (`jobAdd -P`, `-p`, `-q`) are called in its process as `FUNC B ARGV [FD]`: the batch's
 number, the name of the array with the tool's words (FUNC may take operands out), for `-q` the fd of `-c`. The order there: the
-watchdog is told; `-P`, with every fd of kfm's still open; the fds are closed but the one of `-c`; stderr joins the batch's lines, stdin is
+watchdog is told; `-P`, with every fd of kfm's still open (stdin is `/dev/null`); the fds are closed but the one of `-c`; stderr joins the batch's lines, stdin is
 `/dev/null`; `-p`: an fd opened by it reaches the tool; the folder of `-c` is entered and its operands held;
 `-q`; the output file; the tool. When one returns a status that is not 0, or leaves no word, the tool is not run
-and the batch's status is 125; what it prints is among the batch's lines.
+and the batch's status is 125; what it prints is among the batch's lines. It must return: an `exit 0` in it would pass for the tool's.
 
 `JR` and the arrays by batch are the runner's own; who runs a job reads `JRC`, `JL`, `JLB`, `JSP`, `JE`,
 `JZ` and `JX` and asks for the rest by these calls (`tests/001_Contract.sh` looks).

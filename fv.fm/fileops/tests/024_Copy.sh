@@ -652,6 +652,15 @@ if (( MOVED && FDTELLS )); then
     ok "… and the staging folder that cannot be removed then: the message names the path it has now" '[[ $r == 1 && ${CPN[${#CPN[@]} - 1]-} == "The copy'"'"'s staging folder could not be removed: $x" ]]' "$r [$x] CPN [${CPN[*]-}]"
 else kt_test_start "… and the staging folder that cannot be removed then: the message names the path it has now"; kt_test_pass "$NOW"; fi
 rm -rf -- "$T-old" "$T"/.kfm-job-*
+fx f:a=1 f:b=2
+all; eval "t_ca_$(declare -f fv.fm._cfAll)"; MOVED=0
+fv.fm._cfAll() { mvt; return 1; }
+cpy IT "$T"
+unset -f fv.fm._cfAll; eval "$(declare -f t_ca_fv.fm._cfAll | sed '1s/t_ca_//')"
+if (( MOVED )); then
+    ok "the target folder renamed under the question, then Cancel: nothing copied, and no staging folder stays in it" '[[ $RC == 1 && ${#CPN[@]} == 0 && -z $(compgen -G "$T-old/.kfm-job-*") && ! -e $T-old/b ]]' "$WHY CPN [${CPN[*]-}] $(ls -A "$T-old" 2>&1)"
+else kt_test_start "the target folder renamed under the question, then Cancel"; kt_test_pass "$NOW"; fi
+rm -rf -- "$T-old" "$T"/.kfm-job-*
 FDP0=$__FV_FM_FDP JFD0=$__FV_FM_JFD
 fx f:d/x=1
 IT=("$S/d"); BSCAN=mvt; MOVED=0; __FV_FM_FDP=$TMP/nofd __FV_FM_JFD=0; cpy IT "$T"; __FV_FM_FDP=$FDP0 __FV_FM_JFD=$JFD0
