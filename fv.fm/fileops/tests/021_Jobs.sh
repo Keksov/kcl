@@ -1927,7 +1927,9 @@ exec "$REAL" "$@"
 EOF
 } > "$RB/rm" && chmod +x "$RB/rm" || exit 1
 RL=$R0/rm.log
-r_f() { printf '%s %s\n' "$BASHPID" "$1" >> "$RL"; if [[ -z ${RKEEP-} ]]; then command -p rm -rf -- "$1"; fi; return 1; }
+RMR=$(type -P rm)
+# (not `command -p`: bash 5.1 takes the remembered path, the stand-in, there too)
+r_f() { printf '%s %s\n' "$BASHPID" "$1" >> "$RL"; if [[ -z ${RKEEP-} ]]; then "$RMR" -rf -- "$1"; fi; return 1; }
 # rj N — a job with a staging folder S, r_f its function, whose rm leaves the folder N times
 rj() { t_clean; rm -f -- "$RL" "$R0/rmk.file"; fv.fm._jnew; fv.fm._jonremove r_f; fv.fm._jstage "$T"; S=$REPLY; : > "$S/x"; printf '%s\n' "$1" > "$R0/rmk"; }
 P0=$PATH
