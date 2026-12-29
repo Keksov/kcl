@@ -1076,14 +1076,29 @@ returns (none exits).
 | `fv.fm.jobScan [-d HOW] ITEMS [TOP]` | the pre-scan of the absolute paths in the array ITEMS: scan batches of `find -P`, run at once in the box (`Scanning…`, the count; cancel works); per item `JE` entries, `JZ` bytes and `JX` where devices can be read — `find -printf`, else a `stat` per item batch (`find -P ITEM -exec stat -c|-f %d {} +`: HOW 1 GNU's, 2 BSD's, 0 or `''` none) — (`''` without, or not trusted: a failed TOP batch, a batch whose item records are not one each): 1 a mount point inside (an entry on another device), 2 the item itself on another device than TOP (an absolute folder, the items' own: one more batch, `find -P TOP -maxdepth 0` or `stat … -- TOP`, first); the total: `fv.fm._jget ents` | 0 (`REPLY` find's status), 1 cancelled, 2 a path that is not absolute, another HOW, 3 no open job or batches waiting |
 | `fv.fm.jobSplit ITEMS [N [B]]` | `JSP` = each batch's first index, then the count: at most N items (200) and B bytes (65536, C-locale bytes + 1 each); an item is never split | 0 |
 | `fv.fm.jobBatches [-s] PRE POST ITEMS` | a batch per split: the words of PRE, the items, the words of POST (arrays by name); weight the item count, `-s` the scan's entries | 2 (jobAdd's) |
-| `fv.fm.jobAdd [-w W] [-c DIR FD] [-k] [-o FILE] [-i] [-l FUNC] [--] TOOL ARG…` | one batch, of an open job that does not run or, from the job's own work function (`fv.fm._jwork`), of the running one; `-w`: its weight in `n of N`; `-o`: its stdout into FILE (`fv.fm._jsink` makes one); `-i`: an inner batch, a question of the job's own: its status is no failure of the job; `-l`: `FUNC LINE` gets each of its lines (rc 1: kept as a message); `-k`: with `-c`, its operands are left as they are (none held or taken out: a copy's); `-c`: run in DIR, which must be `-ef /dev/fd/FD` after `cd -P` (or, where `fv.fm._hold` kept its physical path, be that path; else status 125, nothing run; on the Windows runtimes its `./NAME` operands that are real folders or regular files held open, in a batch of more than one those that cannot be held not run, and the check made again) | 2, nothing added: a W or FD that is no number, an option without its word, no function FUNC, TOOL empty, `-…`, `…=…`; no open job, a cancelled one, one that runs (but for its work function) |
+| `fv.fm.jobAdd [-w W] [-c DIR FD] [-k] [-o FILE] [-i] [-l FUNC] [-P FUNC] [-p FUNC] [-q FUNC] [--] TOOL ARG…` | one batch, of an open job that does not run or, from the job's own work function (`fv.fm._jwork`), of the running one; `-w`: its weight in `n of N`; `-o`: its stdout into FILE (`fv.fm._jsink` makes one); `-i`: an inner batch, a question of the job's own: its status is no failure of the job; `-l`: `FUNC LINE` gets each of its lines (rc 1: kept as a message); `-k`: with `-c`, its operands are left as they are (none held or taken out: a copy's); `-c`: run in DIR, which must be `-ef /dev/fd/FD` after `cd -P` (or, where `fv.fm._hold` kept its physical path, be that path; else status 125, nothing run; on the Windows runtimes its `./NAME` operands that are real folders or regular files held open, in a batch of more than one those that cannot be held not run, and the check made again); `-P`, `-p`, `-q`: functions called in the batch's own process (below) | 2, nothing added: a W or FD that is no number, an option without its word, no function FUNC, `-q` without `-c`, TOOL empty, `-…`, `…=…`; no open job, a cancelled one, one that runs (but for its work function) |
 | `fv.fm.jobRun` | the batches not run yet | 0 all ran (`REPLY` the failed ones), 1 cancelled, 2 stopped (`-s`), 3 no open job |
 | `fv.fm.jobEnd` | the staging folder removed, the watchdog stopped | 1 the folder is still there (`REPLY` kept / refused / stuck) |
-| `fv.fm._jget KEY` | `REPLY` = the staging folder (`stage`), the job's own folder in it (`mfd`), the message lines that had no room (`lost`), the scan's `ents`, `dirs` and `sm` (how it was read), `title` | 2 another KEY (`REPLY` empty) |
+| `fv.fm._jget KEY` | `REPLY` = the staging folder (`stage`), the job's own folder in it (`mfd`), the message lines that had no room (`lost`), the progress lines so far (`lines`), the scan's `ents`, `dirs` and `sm` (how it was read), `state` (idle, new, run, done, stop, cancel) | 2 another KEY (`REPLY` empty) |
 | `fv.fm._jcount` | `REPLY` = the number of batches, which is the number of the one added next | 0 |
-| `fv.fm._jbusy`, `_jready`, `_jcut` | is there a job; is it open with nothing running or waiting; was it cancelled | 0 yes, 1 no |
+| `fv.fm._jbusy`, `_jready`, `_jrunning`, `_jcut` | is there a job; is it open with nothing running or waiting; does it run; was it cancelled | 0 yes, 1 no |
+| `fv.fm._jstate ARR`, `fv.fm._jsilent` | all that one drawing of the job needs, into the associative array ARR (what the batch is, `n` of `of`, its number, the last progress line, the entries); `REPLY` = how long the batch has been silent, in microseconds | 0 |
 | `fv.fm._jkeep [0\|1]` | 1 (or none): a cancel leaves the staging folder to `jobEnd`; 0: it removes it, as in a new job | 2 another word, no job |
 | `fv.fm._jmoved DIR` | the target folder has the path DIR by now; the staging folder is followed when it is there | 1 not followed: nothing is removed then, `jobEnd` says `refused`; 2 no DIR, no target folder |
+
+The runner itself knows no box, no jail and no long names: its own calls are `fv.fm._jnew [-s]`,
+`_jstage T`, `_jrun` and `_jend`, and kfm's `jobNew`, `jobStage`, `jobRun` and `jobEnd` add those. Two
+functions are given to a job after `_jnew`: `fv.fm._jonwait FUNC` — FUNC is called when a run's first batch runs, polls
+the job (`fv.fm._jread`) and returns when it is over; without one, or when it returns early, the runner polls by
+itself — and, before there is a staging folder, `fv.fm._jonremove FUNC` — `FUNC PATH` is called, by the watchdog too, for a staging folder that `rm` could
+not remove whole (kfm's: Windows' `rd` for names longer than the runtime's).
+
+The functions of a batch (`jobAdd -P`, `-p`, `-q`) are called in its process as `FUNC B ARGV [FD]`: the batch's
+number, the name of the array with the tool's words (FUNC may take operands out), for `-q` the fd of `-c`. The order there: the
+watchdog is told; `-P`, with every fd of kfm's still open; the fds are closed but the one of `-c`; stderr joins the batch's lines, stdin is
+`/dev/null`; `-p`: an fd opened by it reaches the tool; the folder of `-c` is entered and its operands held;
+`-q`; the output file; the tool. When one returns a status that is not 0, or leaves no word, the tool is not run
+and the batch's status is 125; what it prints is among the batch's lines.
 
 `JR` and the arrays by batch are the runner's own; who runs a job reads `JRC`, `JL`, `JLB`, `JSP`, `JE`,
 `JZ` and `JX` and asks for the rest by these calls (`tests/001_Contract.sh` looks).
@@ -1236,8 +1251,8 @@ batches' items `jobManifest` twice and `mfCompare`, then the finish as more
 batches of the same job (`fv.fm._jkeep`: a cancel leaves S to `jobEnd`; `jobAdd
 -c T FD -k -- mv -n -- ./.kfm-job-…/NAME… ./; jobRun`), `jobEnd`; its conflicts add a walk and
 a question after the scan, and to the finish batches of `mv -n` and `mv -f` that run in a folder
-of T (`__FV_FM_JCR`, `fv.fm._jcdin`: `mv -f -- ../.kfm-job-…/d/x… ./`); move adds the source
-folder a batch starts from (`__FV_FM_JCS`, `__FV_FM_JCU`, `fv.fm._jmsrc`: `mv -n [--no-copy] --
+of T (`-q fv.fm._jcdin`, `__FV_FM_BTF`: `mv -f -- ../.kfm-job-…/d/x… ./`); move adds the source
+folder a batch starts from (`-P fv.fm._jmsrc`, `-p fv.fm._jmsrd`, `__FV_FM_BSH`, `__FV_FM_BSF`: `mv -n [--no-copy] --
 /dev/fd/N/x… ./`, and in that folder itself `rm -f -- ./NAME…`, `rmdir -- ./REL…`).
 
 ### Verify and errors

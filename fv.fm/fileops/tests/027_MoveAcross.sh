@@ -95,7 +95,7 @@ fm1; mov all
 ok "a merge, all: replaced and added, T's own stay, the source gone" \
     '[[ $RC == 0 && ${#EP[@]} == 0 ]] && cont "$T/a" nA && cont "$T/m/x" nX && cont "$T/m/z" oZ && cont "$T/m/sub/x" nSX && cont "$T/m/sub/k" oK && cont "$T/m/sub/deep/n" nN && [[ -d $T/m/void ]] && gone a m && safe oA oX oSX' "$WHY"
 fx d:d/p d:d/q; for (( i = 0; i < 130; i++ )); do : > "$S/d/p/e$i"; printf same > "$S/d/q/s$i"; done; fmt_manifest "$S" SB
-rm -f -- "$TMP/rmw/rm.log"; JMN0=$__FV_FM_JMN; __FV_FM_JMN=40; IT=("$S/d"); mov; __FV_FM_JMN=$JMN0; rms; r=$?
+rm -f -- "$TMP/rmw/rm.log"; JMN0=$__FV_FM_JMN; __FV_FM_JMN=40 __FV_FM_BMN=40; IT=("$S/d"); mov; __FV_FM_JMN=$JMN0 __FV_FM_BMN=$JMN0; rms; r=$?
 ok "260 files, empty ones and ones of one content, in batches of 40" '[[ ${#EP[@]} == 0 && $r == 0 && $RMN == 8 && $RMF == 260 ]] && same && gone d && safe' "$WHY $r $RMN $RMF"
 
 kt_test_section "027: the whole source kept"
@@ -167,7 +167,7 @@ ok "… the same after the compare, right before rm: by file" '[[ ${#EP[@]} == 2
 fx f:d/x=X f:d/s/y=Y f:a=A f:b=B; all; BDW='rm -f -- "$T/d/s/y" "$T/a"'; mov
 ok "a copy that went after the compare: the file it was of stays" '[[ ${#EP[@]} == 2 ]] && left "$S/d" && kept "$S/a" "" && cont "$S/d/s/y" Y && cont "$S/a" A && gone b d/x && safe' "$WHY"
 eval "t_rd_$(declare -f fv.fm._jmsrd)"
-fv.fm._jmsrd() { local -n t_ia=$1; if [[ ${t_ia[0]} == rm && $PWD == */s/d ]] && mv -- "$S/d" "$J/kept" 2>/dev/null; then : > "$J/away"; fi; t_rd_fv.fm._jmsrd "$@"; }
+fv.fm._jmsrd() { local -n t_ia=$2; if [[ ${t_ia[0]} == rm && $PWD == */s/d ]] && mv -- "$S/d" "$J/kept" 2>/dev/null; then : > "$J/away"; fi; t_rd_fv.fm._jmsrd "$@"; }
 fx f:d/x=X; all; mov; unset -f fv.fm._jmsrd; eval "$(declare -f t_rd_fv.fm._jmsrd | sed '1s/t_rd_//')"
 if [[ -e $J/away ]]; then ok "the folder moved away once rm's process is in it: nothing deleted there" 'cont "$J/kept/x" X && cont "$T/d/x" X && clean' "$WHY"
 else skip "a folder moved away under rm" "the OS refused to rename it"; fi

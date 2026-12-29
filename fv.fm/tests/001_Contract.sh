@@ -268,38 +268,52 @@ kt_test_start "the physical paths are tpath's: none of kfm's own functions and v
 if [[ -z $bad ]]; then kt_test_pass ok; else kt_test_fail "defined:$bad"; fi
 
 # (the job runner's own names: who runs a job asks by a call, fv.fm.sh "The API")
-declare -A rn=() n5=() n5u=()
+declare -A rn=() rv=() n6=() n6u=()
 # the runner: open, close, add, split, scan, run, read, stop, clean up, hold; the calls
-for f in jobNew jobStage jobScan jobSplit jobAdd jobRun jobEnd _jget _jcount _jbusy _jcut _jready _jopen _jmay _jadd _jwork _jworkAdd _jprog _jbase \
-    _jkeep _jmoved _jsafe _jrm _jwd _jtell _jwdon _jusr _jwdoff _jdog _jsweep _jstart _jcd _jcdok _jgo _jdone _jnext _jreap _jrec _jrecs \
-    _jline _jlines _jtail _jtend _jlive _jread _jcancel _jmfd _jsink _hold _held _heldAt _heldFd _jfd; do rn[fv.fm.$f]=1; done
-# (N5b: the screen part, by function)
-for f in _jquiet _jdlg _jfit _jbox0 _jshow _jset _jtick _appIdle _appRead; do rn[fv.fm.$f]=1; done
-# (N5b: what is left to take away, by function and name)
-for f in 'delItems JR[say]' '_count JR[late]' '_lgView JR[late]' '_cpFinish JR[cur]' '_cpFinish JR[pcur]' '_cpFinish JR[say]' '_mvDel JR[say]' \
-    '_jcdin JR[stage]' '_jcdin JR[b]' '_jmsrc JR[b]' '_jmsrd JR[b]' '_jmsrd JCD' '_cover JR[st]' '_covGet JR[st]'; do n5[fv.fm.$f]=1; done
+for f in _jnew _jonwait _jonremove _jstage _jrun _jend jobScan jobSplit jobBatches jobAdd _jget _jstate _jsilent _jcount _jbusy _jrunning _jcut _jready \
+    _jopen _jmay _jadd _jwork _jworkAdd _jprog _jbase _jkeep _jmoved _jsafe _jrm _jwd _jtell _jwdon _jusr _jwdoff _jdog _jgone _jkill _jfrz _jwait _jsweep \
+    _jstart _jcd _jcdok _jcdgap _jgo _jdone _jnext _jreap _jrec _jrecs _jline _jlines _jtail _jtend _jlive _jlate _jread _jcancel _jmfd _jsink _jpf _jfg _jtool \
+    _hold _held _heldAt _heldRef _heldNum _heldFd _heldp _jfd; do rn[fv.fm.$f]=1; done
+# its variables; the first ones are nobody else's, JRC to JX the others may read
+for f in JR JA JO JN JQ JW JST JEN JOF JLV JLF JCD JCH JCK JHO JHC JHF JI JIP JSI JSN JZC HP JFD JK JWP JWE JWK \
+    JRC JL JLB JSP JE JZ JX JMN JMB JLMAX JPF JFG JSB JPS FDP; do rv[__FV_FM_$f]=1; done
+# (N6: what the runner still has of kfm's, to be replaced when it moves out)
+for f in fv.fm._join; do n6[$f]=1; done
 bad='' n=0 k=0 fn=''
-re='__FV_FM_(JR|JA|JO|JN|JQ|JW|JST|JEN|JOF|JLV|JLF|JCD|JCH|JCK|HP|JFD|JK|VAC)([^A-Za-z0-9_].*)?$'
-rw='__FV_FM_(JRC|JL|JLB|JSP|JE|JZ|JX)(\[[^]]*\])?[+]?=' ra='fv\.fm\._(jadd|jopen|jstart|jline)([^A-Za-z0-9_]|$)'
+re='__FV_FM_(JR|JA|JO|JN|JQ|JW|JST|JEN|JOF|JLV|JLF|JCD|JCH|JCK|JHO|JHC|JHF|JI|JIP|JSI|JSN|JZC|HP|JFD|JK|JWP|JWE|JWK|VAC)([^A-Za-z0-9_].*)?$'
+rw='__FV_FM_(JRC|JL|JLB|JSP|JE|JZ|JX)(\[[^]]*\])?[+]?=' ra='fv\.fm\._(jadd|jopen|jstart|jline|jgo|jdone|jrm|jwd|jwdon|jwdoff)([^A-Za-z0-9_]|$)'
+# rs what a line of the runner may name: its functions, its variables
+rs='(fv\.fm\.[A-Za-z0-9_]+|__FV_FM_[A-Za-z0-9_]+|__FMFV_[A-Za-z0-9_]+|__FV_[A-Z]+_[A-Z]+|FV_[A-Z]+[A-Z_]*|fv\.[a-z]+\.[A-Za-z0-9_]+|TF[mv][A-Za-z]+)(.*)$'
+bad2='' k2=0
 while IFS= read -r l || [[ -n $l ]]; do
     n=$(( n + 1 ))
     if [[ $l =~ ^([A-Za-z_][A-Za-z0-9_.]*)\(\)\ *\{ ]]; then fn=${BASH_REMATCH[1]}; elif [[ $l == '}' ]]; then fn=''; continue; fi
-    if [[ -z $fn || -n ${rn[$fn]-} || $l =~ ^[[:space:]]*(#|$) ]]; then continue; fi
-    if [[ $l =~ $rw || $l =~ $ra ]]; then bad+=" $n($fn):[${BASH_REMATCH[0]}]"; fi
-    r=$l
-    while [[ $r =~ $re ]]; do
-        w=${BASH_REMATCH[1]} r=${BASH_REMATCH[2]}
-        if [[ $w == JR && $r =~ ^(\[[A-Za-z0-9]+\]) ]]; then w+=${BASH_REMATCH[1]}; fi
+    if [[ -z $fn || $l =~ ^[[:space:]]*(#|$) ]]; then continue; fi
+    if [[ -n ${rn[$fn]-} ]]; then
+        r=$l
+        while [[ $r =~ $rs ]]; do
+            w=${BASH_REMATCH[1]} r=${BASH_REMATCH[2]} k2=$(( k2 + 1 ))
+            if [[ -n ${rn[$w]-}${rv[$w]-} ]]; then continue; fi
+            if [[ -n ${n6[$w]-} ]]; then n6u[$w]=1; else bad2+=" $n($fn):[$w]"; fi
+        done
+    else
+        if [[ $l =~ $rw || $l =~ $ra ]]; then bad+=" $n($fn):[${BASH_REMATCH[0]}]"; fi
+        r=$l
+        while [[ $r =~ $re ]]; do bad+=" $n($fn):[${BASH_REMATCH[1]}]" r=${BASH_REMATCH[2]}; done
         k=$(( k + 1 ))
-        if [[ -n ${n5[$fn $w]-} ]]; then n5u[$fn $w]=1; else bad+=" $n($fn):[$w]"; fi
-    done
+    fi
+    # (a function of one line ends there)
+    if [[ $l == *'() {'*'}' ]]; then fn=''; fi
 done < "$UNIT"
-kt_test_start "the job runner's own names are used by its functions alone; JRC JL JLB JSP JE JZ JX only read elsewhere (${#n5[@]} places left for stage N5b)"
-if [[ -z $bad ]] && (( n > 10000 && k )); then kt_test_pass "$k uses in ${#n5u[@]} places"; else kt_test_fail "$n lines, $k uses:$bad"; fi
+kt_test_start "the job runner's own names are used by its functions alone; JRC JL JLB JSP JE JZ JX only read elsewhere"
+if [[ -z $bad ]] && (( n > 10000 && k > 5000 )); then kt_test_pass "$k lines"; else kt_test_fail "$n lines, $k outside the runner:$bad"; fi
+kt_test_start "… and the runner's functions name nothing of kfm's: each other, their variables, ${#n6[@]} name left for stage N6"
+if [[ -z $bad2 ]] && (( k2 > 500 )); then kt_test_pass "$k2 names"; else kt_test_fail "$k2 names:$bad2"; fi
 bad=''
-for f in "${!n5[@]}"; do if [[ -z ${n5u[$f]-} ]]; then bad+=" [$f]"; fi; done
+for f in "${!n6[@]}"; do if [[ -z ${n6u[$f]-} ]]; then bad+=" [$f]"; fi; done
 for f in "${!rn[@]}"; do if ! declare -F "$f" >/dev/null; then bad+=" $f"; fi; done
-kt_test_start "… and that list and the runner's have nothing that is no more"
+for f in "${!rv[@]}"; do if ! declare -p "$f" >/dev/null 2>&1; then bad+=" $f"; fi; done
+kt_test_start "… and those lists have nothing that is no more"
 if [[ -z $bad ]]; then kt_test_pass ok; else kt_test_fail "$bad"; fi
 
 bad=''

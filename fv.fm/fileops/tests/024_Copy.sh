@@ -91,9 +91,9 @@ if [[ -e $S/-leading\ dash ]]; then
 fi
 if fx f:m1=1 f:m2=2 f:m3=3 f:m4=4 f:m5=5; then
     all
-    JMN0=$__FV_FM_JMN; __FV_FM_JMN=2
+    JMN0=$__FV_FM_JMN; __FV_FM_JMN=2 __FV_FM_BMN=2
     fbon real; cpy IT "$T"; fboff
-    __FV_FM_JMN=$JMN0
+    __FV_FM_JMN=$JMN0 __FV_FM_BMN=$JMN0
     mapfile -d '' -t LOG < "$FB/cp.log"
     n=0; for x in "${LOG[@]}"; do if [[ $x == @@ ]]; then n=$(( n + 1 )); fi; done
     ok "five items, two a batch: three cp runs, all there" '[[ $n == 3 && $RC == 0 && ${#EP[@]} == 0 ]] && same && clean' "$n $WHY"
@@ -636,11 +636,22 @@ folds; cpy IT "$T"; foldsoff
 unset -f fv.fm._cpGnu; eval "$(declare -f t_gn_fv.fm._cpGnu | sed '1s/t_gn_//')"
 movedok "… right before the names in the folder are read (a cp that is not GNU's)"
 fx f:a=1 f:b=2
-all; __FV_FM_JMN=1; fbon mvt "$T"; cpy IT "$T"; MOVED=0; if [[ -e $FB/.moved ]]; then MOVED=1; fi; fboff; __FV_FM_JMN=$JMN0
+all; __FV_FM_JMN=1 __FV_FM_BMN=1; fbon mvt "$T"; cpy IT "$T"; MOVED=0; if [[ -e $FB/.moved ]]; then MOVED=1; fi; fboff; __FV_FM_JMN=$JMN0 __FV_FM_BMN=$JMN0
 movedok "… during the first of two batches"
 fx f:a=1 f:d/x=2
 all; BFIN=mvt; MOVED=0; cpy IT "$T"
 movedok "… before the finish"
+fx f:a=1 f:d/x=2
+all; BFIN='mvt; SN=${__fvmc_s##*/}'; MOVED=0 SN=''
+eval "t_rm_$(declare -f fv.fm._jrm)"
+fv.fm._jrm() { REPLY=kept; return 1; }
+cpy IT "$T"
+unset -f fv.fm._jrm; eval "$(declare -f t_rm_fv.fm._jrm | sed '1s/t_rm_//')"
+if (( MOVED && FDTELLS )); then
+    fv.fm._nm "$T-old/$SN" 100; x=$REPLY; r=0; if [[ -n $SN && -d $T-old/$SN ]]; then r=1; fi
+    ok "… and the staging folder that cannot be removed then: the message names the path it has now" '[[ $r == 1 && ${CPN[${#CPN[@]} - 1]-} == "The copy'"'"'s staging folder could not be removed: $x" ]]' "$r [$x] CPN [${CPN[*]-}]"
+else kt_test_start "… and the staging folder that cannot be removed then: the message names the path it has now"; kt_test_pass "$NOW"; fi
+rm -rf -- "$T-old" "$T"/.kfm-job-*
 FDP0=$__FV_FM_FDP JFD0=$__FV_FM_JFD
 fx f:d/x=1
 IT=("$S/d"); BSCAN=mvt; MOVED=0; __FV_FM_FDP=$TMP/nofd __FV_FM_JFD=0; cpy IT "$T"; __FV_FM_FDP=$FDP0 __FV_FM_JFD=$JFD0

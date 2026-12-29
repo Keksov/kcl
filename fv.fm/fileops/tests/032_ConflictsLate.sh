@@ -169,7 +169,7 @@ fbon real; pol all; mapfile -d '' -t MV < "$FB/mv.log"; fboff
 n=0 k='' x=''
 for f in "${MV[@]}"; do case $f in @@) n=$(( n + 1 )) ;; -n|-f) k+=$f ;; --|./) ;; ./.kfm-job-*/?|../.kfm-job-*/m/?|../../.kfm-job-*/m/s/a) ;; *) x+=" $f" ;; esac; done
 ok "a process per folder and kind: five mv, -n or -f, the operands of S from inside the folder, into ./" '[[ $n == 5 && -z $x && ${#EP[@]} == 0 ]] && [[ ${k//-n/} == -f-f && ${k//-f/} == -n-n-n ]] && cont "$T/m/a" n && cont "$T/m/s/a" n && cont "$T/m/s/z" old && clean' "$n $k [$x] ${MV[*]} $WHY"
-JMN0=$__FV_FM_JMN; __FV_FM_JMN=2; rm -rf -- "$T"; mkdir "$T"; fxt f:a=old f:b=old f:c=old f:m/a=old f:m/b=old f:m/c=old; BFIN='printf theirs > "$T/m/b"; printf theirs > "$T/c"'; pol all; __FV_FM_JMN=$JMN0
+JMN0=$__FV_FM_JMN; __FV_FM_JMN=2 __FV_FM_BMN=2; rm -rf -- "$T"; mkdir "$T"; fxt f:a=old f:b=old f:c=old f:m/a=old f:m/b=old f:m/c=old; BFIN='printf theirs > "$T/m/b"; printf theirs > "$T/c"'; pol all; __FV_FM_JMN=$JMN0 __FV_FM_BMN=$JMN0
 ok "… more than a batch holds: several; what each left out is told from the others" '[[ ${#EP[@]} == 2 ]] && em "$S/c" "$CHANGED" && em "$S/m" "copied without 1 entry: b ($CHANGED)" && cont "$T/a" n && cont "$T/b" n && cont "$T/m/a" n && cont "$T/m/c" n && cont "$T/m/b" theirs && clean' "$WHY"
 eval "t_st_$(declare -f fv.fm._cfStat)"
 fv.fm._cfStat() {
