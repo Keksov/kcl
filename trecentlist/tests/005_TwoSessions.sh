@@ -80,6 +80,23 @@ printf '%s\n' "$HEAD" "" "theirs$TAB$TAB" "$HEAD" "" "mine$TAB$TAB" > "$WANT"
 same "... its record stays: the first line is added, never written over" "$F" "$WANT"
 call Load; rows; is "... the first line twice is read" 'mine theirs'
 
+# (between two looks of Add: seen in ci 52609857134, `notfile`, and nothing of that
+# session was written any more)
+newdir; mkdir -- "$D"; fresh "$F"
+eval "real_$(declare -f trecentlist._notfile)"
+trecentlist._notfile() { printf '%s\n\ntheirs\t\t\n' "$HEAD" > "$F"; real_trecentlist._notfile; }
+call Add mine; a=$REPLY
+eval "$(declare -f real_trecentlist._notfile | sed '1s/^real_//')"
+call Add more; REPLY="$a/$REPLY"
+is "... between the looks at what is there" '0 none/0 none'
+call Load; rows; is "... every record there" 'more mine theirs'
+# (what bash 5.1-5.3 does now and then to a child that ends at once)
+newdir; fresh "$F"
+umask() { builtin umask "$@"; trap 'exit 254' EXIT; }
+call Add mine; unset -f umask
+is "the status of the child that makes the file is lost" '0 none'
+want "$WANT" "mine$TAB$TAB"; same "... the record is written" "$F" "$WANT"
+
 kt_test_section "005: an append while the other compacts"
 # (cp is run by the rewriting, after the file was read and before its last look)
 with "a$TAB$TAB" "b$TAB$TAB"

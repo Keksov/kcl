@@ -176,12 +176,18 @@ trecentlist._first() {
     __trl_l=${__trl_l%"${__trl_l##*[!$'\r']}"}
     if (( ${#__trl_l} >= __TRL_CUT )) && [ "${__TRL_HEAD:0:${#__trl_l}}" = "$__trl_l" ]; then __trl_s=ok; fi
 }
+# _notfile — rc 0: at __trl_F is something that is no regular file. Looked at
+# twice, and -e before -f: another session may make the file or take it away
+# between two looks, and the word `notfile` keeps this one from writing
+trecentlist._notfile() {
+    [[ $__trl_F == */ || -e $__trl_F && ! -f $__trl_F && -e $__trl_F && ! -f $__trl_F ]]
+}
 # _read — the caller's __trl_s = the file's state (ok missing notfile
 # unreadable foreign), __trl_y = its text when ok. No fork
 trecentlist._read() {
     local __trl_d=$__trl_F
     __trl_s=notfile __trl_y=''
-    if [[ $__trl_F == */ || -e $__trl_F && ! -f $__trl_F ]]; then return; fi
+    if trecentlist._notfile; then return; fi
     if ! [[ -e $__trl_F ]]; then
         __trl_s=unreadable
         # (in a folder that may not be looked into nobody knows)
@@ -284,13 +290,17 @@ trecentlist._make() {
     if ! tlinefile._own "$__trl_p"; then trecentlist._no readonly; return; fi
     (
         umask 077
-        if ! [[ -d $__trl_d ]]; then command mkdir -p -- "$__trl_d" || exit 3; fi
+        if ! [[ -d $__trl_d ]]; then command mkdir -p -- "$__trl_d" || [[ -d $__trl_d ]] || exit 3; fi
         printf '%s\n' "$__TRL_HEAD" >> "$__trl_F" || exit 4
     ) 2>/dev/null
     case $? in
         0) return 0 ;;
         3) trecentlist._no folder ;;
-        *) trecentlist._no write ;;
+        4) trecentlist._no write ;;
+        *)
+            # (bash can lose the status of a child that ends at once: the file tells)
+            if [[ -s $__trl_F ]]; then return 0; fi
+            trecentlist._no write ;;
     esac
 }
 # _append RECORD — one line more. `>>` always: others append too
@@ -309,7 +319,7 @@ trecentlist._append() {
         elif ! { printf '%s\n' "$__TRL_HEAD" >> "$__trl_F"; } 2>/dev/null; then
             trecentlist._no write; return
         fi
-    elif [[ $__trl_F == */ || -e $__trl_F ]]; then
+    elif trecentlist._notfile; then
         __trl_stuck=notfile; trecentlist._no notfile; return
     else
         trecentlist._make || return
