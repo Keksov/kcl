@@ -29,8 +29,8 @@
 #     of no item, an item's record twice) skipped, output cut (its last
 #     record dropped, the batch's items error);
 #   * the compare: an exact copy placed whole (all complete, VF every
-#     non-folder entry, VD every folder bottom-up), the same with no P (all
-#     kept), each kind of mismatch keeping its whole item out of VF / VD,
+#     non-folder entry, VD every folder bottom-up), the same with an empty P (all
+#     kept), with `-` (all of B placed), without one (refused), -a MAX, each kind of mismatch keeping its whole item out of VF / VD,
 #     extras information only (VE), H1: a late conflict, a merge's skipped
 #     or kept target (placed paths, a prefix that is not a folder), case
 #     folding (README / Readme one file), the copy the source or a hard link
@@ -322,8 +322,7 @@ else
     ok "_jsink: a file there with the next name is passed over and left as it was (no FIFO here)" '[[ $rc == 0 && $REPLY == "$D/m-$(( n + 1 ))" && -f $D/m-$n ]]' "$rc $REPLY"
 fi
 fv.fm._jsink; K2=$REPLY
-fv.fm.jobAdd -- fo 'out1\nout2\n' 'err1\n' 0
-__FV_FM_JOF[0]=$K2
+fv.fm.jobAdd -o "$K2" -- fo 'out1\nout2\n' 'err1\n' 0
 set -C
 fv.fm.jobRun; rc=$?
 set +C
@@ -334,8 +333,7 @@ fv.fm._jsink; K3=$REPLY
 rm -f -- "$K3"
 { MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict ln -s -- "$O/target" "$K3" 2>/dev/null && [[ -L $K3 ]]; } || { rm -f -- "$K3"; env -u MSYS -u CYGWIN ln -s -- "$O/target" "$K3" 2>/dev/null; }
 if [[ -L $K3 ]]; then
-    fv.fm.jobAdd -- fo 'leak\n' '' 0
-    __FV_FM_JOF[1]=$K3
+    fv.fm.jobAdd -o "$K3" -- fo 'leak\n' '' 0
     fv.fm.jobRun; rc=$?
     ok "a JOF swapped for a link: refused (126, 'fo: no output file'), nothing written through it" '[[ ${__FV_FM_JRC[1]} == 126 && ! -s $O/target && "${__FV_FM_JL[*]}" == *"fo: no output file"* ]]' "JRC ${__FV_FM_JRC[*]} JL [${__FV_FM_JL[*]-}] target $(wc -c < "$O/target")"
     rm -f -- "$K3"
@@ -345,16 +343,14 @@ fi
 fv.fm._jsink; K4=$REPLY
 rm -f -- "$K4"; mkdir -- "$K4"
 b=${#__FV_FM_JO[@]}
-fv.fm.jobAdd -- fo 'leak\n' '' 0
-__FV_FM_JOF[b]=$K4
+fv.fm.jobAdd -o "$K4" -- fo 'leak\n' '' 0
 fv.fm.jobRun; rc=$?
 ok "a JOF swapped for a folder: refused (126, 'fo: no output file'), the tool not run" '[[ ${__FV_FM_JRC[b]} == 126 && -d $K4 && "${__FV_FM_JL[*]}" == *"fo: no output file"* && "${__FV_FM_JL[*]}" != *leak* ]]' "JRC ${__FV_FM_JRC[*]} JL [${__FV_FM_JL[*]-}]"
 fv.fm._jsink; K5=$REPLY
 chmod 444 "$K5" 2>/dev/null
 if ! [[ -w $K5 ]]; then
     b=${#__FV_FM_JO[@]}
-    fv.fm.jobAdd -- fo 'leak\n' '' 0
-    __FV_FM_JOF[b]=$K5
+    fv.fm.jobAdd -o "$K5" -- fo 'leak\n' '' 0
     fv.fm.jobRun; rc=$?
     ok "a JOF that cannot be opened (read-only): status 126, the tool not run (nothing of it in JL or the file)" '[[ ${__FV_FM_JRC[b]} == 126 && "${__FV_FM_JL[*]}" != *leak* && ! -s $K5 ]]' "JRC ${__FV_FM_JRC[*]} JL [${__FV_FM_JL[*]-}]"
 else
@@ -661,7 +657,8 @@ ok "… VF = every non-folder source entry (the LF names whole), VD = every sour
 ok "… VD bottom-up (no folder before one inside it), the item's own folder last of its item" 'bottomup __FV_FM_VD && (( ${#__FV_FM_VD[@]} )) && [[ ${__FV_FM_VD[${#__FV_FM_VD[@]}-1]} == "$SRC/d" ]]'
 bad=''; for p in "${__FV_FM_VF[@]}"; do if [[ $p != "$SRC/"* ]]; then bad+="[$p]"; fi; done
 ok "… only source paths" '[[ -z $bad ]]' "$bad"
-fv.fm.mfCompare MA MB; rc=$?; n=$REPLY
+P0_i=() P0_p=()
+fv.fm.mfCompare MA MB P0; rc=$?; n=$REPLY
 ok "the same copy with no P (nothing placed by the job): nothing verified — every item kept=N (the gone one gone), VF VD empty" '[[ $rc == 0 && $n == 0 && ${__FV_FM_VR[0]} == kept=* && ${__FV_FM_VR[1]} == kept=1 && ${__FV_FM_VR[2]} == gone && ${#__FV_FM_VF[@]} == 0 && ${#__FV_FM_VD[@]} == 0 ]]' "rc $rc n $n VR [${__FV_FM_VR[*]}]"
 fv.fm.jobEnd
 # (the mismatches, one per item)
@@ -775,12 +772,24 @@ LC_ALL=C fv.fm.mfCompare MC3A MC3B P3
 w=${__FV_FM_VR[*]} want='  '
 (( ! CF )) || want='alias  alias'
 ok "… a group of three of one size (README, mid, Readme): every pair checked — the first and the last alias where folded, the middle complete" '[[ $w == "$want" ]]' "[$w] want [$want]"
-# (VAC: the checks a compare makes at most; a group past them is alike)
+# (-a MAX: the checks a compare makes at most; a group past them is alike)
 PJ_i=(0 1) PJ_p=(. .)
-__FV_FM_VAC=0; fv.fm.mfCompare MJA MJB PJ; w="${__FV_FM_VR[*]}|"; fv.fm.mfWhy 0; w+="$REPLY|${#__FV_FM_VF[@]}|"
-__FV_FM_VAC=1; fv.fm.mfCompare MJA MJB PJ; w+="${__FV_FM_VR[*]}|"
-__FV_FM_VAC=20000
-ok "VAC 0: a group (two files of one size) not checked — both alike (fail-safe), mfWhy says so, VF empty; VAC 1: its one check made, complete" '[[ $w == "alike alike|too many copies alike to check|0| |" ]]' "$w"
+fv.fm.mfCompare -a 0 MJA MJB PJ; w="${__FV_FM_VR[*]}|"; fv.fm.mfWhy 0; w+="$REPLY|${#__FV_FM_VF[@]}|"
+fv.fm.mfCompare -a 1 MJA MJB PJ; w+="${__FV_FM_VR[*]}|"
+ok "-a 0: a group (two files of one size) not checked — both alike (fail-safe), mfWhy says so, VF empty; -a 1: its one check made, complete" '[[ $w == "alike alike|too many copies alike to check|0| |" ]]' "$w"
+fv.fm.mfCompare -a -1 MJA MJB PJ; w="${__FV_FM_VR[*]}|$REPLY|"; fv.fm.mfCompare MJA MJB PJ; w+="${__FV_FM_VR[*]}|$REPLY"
+ok "-a -1: nobody looks, no item is alike; without -a the default, enough for two" '[[ $w == " |2| |2" ]]' "$w"
+# (P has to be said: `-` all of B placed by the job)
+fv.fm.mfCompare MJA MJB -; w="$?${__FV_FM_VR[*]}|$REPLY|${#__FV_FM_VF[@]}"
+fv.fm.mfCompare -a 0 MJA MJB -; w+="/$?${__FV_FM_VR[*]}"
+fv.fm.mfCompare MJA MJB; w+="/$?${#__FV_FM_VR[@]}${#__FV_FM_VF[@]}"
+fv.fm.mfCompare MJA MJB ''; w+="/$?"
+fv.fm.mfCompare MJA MJB - PJ; w+="/$?"
+ok "P '-': every item placed whole; no P, an empty name, a word too many: rc 2, VR VF empty" '[[ $w == "0 |2|2/0alike alike/200/2/2" ]]' "$w"
+w=''
+for x in '' x 1x +1 01 -; do fv.fm.mfCompare -a "$x" MJA MJB PJ; w+=$?; done
+fv.fm.mfCompare -a; w+=$?
+ok "mfCompare -a without a number: rc 2" '[[ $w == 2222222 ]]' "$w"
 fv.fm.mfCompare MDA MDB PD; rc=$?
 if (( HL )); then
     ok "H1 d: the copy the source itself, the copy a hard link to the source: both alias" '[[ $rc == 0 && "${__FV_FM_VR[*]}" == "alias alias" && ${#__FV_FM_VF[@]} == 0 ]]' "VR [${__FV_FM_VR[*]}]"
@@ -805,8 +814,8 @@ hand
 HB_r=(/A /B /C /D)
 fv.fm.mfCompare HA HB HP; r=$?
 hand
-fv.fm.mfCompare HA __fvm_x; r+=$?
-fv.fm.mfCompare '' HB; r+=$?
+fv.fm.mfCompare HA __fvm_x HP; r+=$?
+fv.fm.mfCompare '' HB HP; r+=$?
 fv.fm.mfCompare HA HB 1x; r+=$?
 ok "mfCompare refuses: item counts that differ, a bad name, a bad P name (rc 2), VR VF VD empty" '[[ $r == 2222 && ${#__FV_FM_VR[@]} == 0 && ${#__FV_FM_VF[@]} == 0 ]]' "$r"
 # (M-a: a P that is not whole and dense, or one with a bad entry: rc 2 — never

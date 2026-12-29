@@ -142,7 +142,9 @@ eval "t_js_$(declare -f fv.fm.jobScan)"
 fv.fm.jobScan() {
     local t_r=0 t_k
     TOPS=${2-}
+    if [ "$1" = -d ]; then TOPS=${4-}; fi
     t_js_fv.fm.jobScan "$@" || t_r=$?
+    if [ "$1" = -d ]; then shift 2; fi
     if [[ -n $MNT$MNT2 ]]; then
         local -n t_ci=$1
         for t_k in "${!t_ci[@]}"; do
@@ -863,9 +865,12 @@ rxreset
 fv.fm._delRx || :
 jpf=$__FV_FM_JPF jsd=$__FV_FM_JSD
 IT=("$J/dd" "$J/ff")
-fv.fm.jobNew Scan; fv.fm.jobScan IT "$J/." || :; sm=${__FV_FM_JR[sm]} jx="${__FV_FM_JX[*]}" je="${__FV_FM_JE[*]}" td=${__FV_FM_JR[td]}; fv.fm.jobEnd || :
+fv.fm.jobNew Scan; fv.fm.jobScan -d "$jsd" IT "$J/." || :; sm=${__FV_FM_JR[sm]} jx="${__FV_FM_JX[*]}" je="${__FV_FM_JE[*]}" td=${__FV_FM_JR[td]}; fv.fm.jobEnd || :
 ok "find without -printf (a fake, as macOS'): JPF 0; the flag known, the stat that reads a device probed all the same (JSD $SDW: this host's); the scan by stat (mode 2): TOP's device read, JX 0 0, the entries counted" \
     '[[ $jpf == 0 && $jsd == "$SDW" && $sm == 2 && $jx == "0 0" && $je == "2 1" && -n $td ]]' "JPF [$jpf] JSD [$jsd] sm [$sm] JX [$jx] JE [$je] td [$td]"
+__FV_FM_JSD=7 sdv=''
+fv.fm._delRx sdv || :
+ok "… _delRx VAR: the stat probed into that variable, JSD left alone" '[[ $sdv == "$SDW" && $__FV_FM_JSD == 7 ]]' "[$sdv] JSD [$__FV_FM_JSD]"
 stmode bsd '*/mnt1/*'
 __FV_FM_JSD=''
 fv.fm._delRx || :
@@ -905,7 +910,7 @@ tmode() { if (( __FV_FM_JPF )); then fdmode "$1"; else stmode "$1"; fi; }
 fdmode skip1
 fx d:a f:a/x d:b f:b/y d:c f:c/z
 IT=("$J/a" "$J/b" "$J/c")
-fv.fm.jobNew Scan; fv.fm.jobScan IT "$J/." || :; jx="${__FV_FM_JX[*]}" jn=${#__FV_FM_JX[@]} jz="${__FV_FM_JZC[*]}" sm=${__FV_FM_JR[sm]}; fv.fm.jobEnd || :
+fv.fm.jobNew Scan; fv.fm.jobScan -d "$__FV_FM_JSD" IT "$J/." || :; jx="${__FV_FM_JX[*]}" jn=${#__FV_FM_JX[@]} jz="${__FV_FM_JZC[*]}" sm=${__FV_FM_JR[sm]}; fv.fm.jobEnd || :
 # (by -printf the three share a batch: none trusted; by stat a batch an item: b's only)
 wx='  ' wa=3 aft=''
 if [[ $sm == 2 ]]; then wx='0  0' wa=1 aft='a c'; fi

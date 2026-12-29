@@ -1073,12 +1073,20 @@ returns (none exits).
 |---|---|---|
 | `fv.fm.jobNew [-s] TITLE` | a job; TITLE the dialog's title; `-s`: a failing tool's batch stops the job | 1 one is open |
 | `fv.fm.jobStage T` | the staging folder `T/.kfm-job-PID-K` (plain `mkdir`, on T's file system), the watchdog started; `REPLY` its path | 1: `REPLY` busy, notdir, mkdir or the jail's word |
-| `fv.fm.jobScan ITEMS [TOP]` | the pre-scan of the absolute paths in the array ITEMS: scan batches of `find -P`, run at once in the box (`Scanning…`, the count; cancel works); per item `JE` entries, `JZ` bytes and `JX` where devices can be read — `find -printf`, else a `stat` per item batch (`find -P ITEM -exec stat -c|-f %d {} +`, `JSD`) — (`''` without, or not trusted: a failed TOP batch, a batch whose item records are not one each): 1 a mount point inside (an entry on another device), 2 the item itself on another device than TOP (an absolute folder, the items' own: one more batch, `find -P TOP -maxdepth 0` or `stat … -- TOP`, first); `JR[ents]` | 0 (`REPLY` find's status), 1 cancelled, 2 a path that is not absolute, 3 no open job or batches waiting |
+| `fv.fm.jobScan [-d HOW] ITEMS [TOP]` | the pre-scan of the absolute paths in the array ITEMS: scan batches of `find -P`, run at once in the box (`Scanning…`, the count; cancel works); per item `JE` entries, `JZ` bytes and `JX` where devices can be read — `find -printf`, else a `stat` per item batch (`find -P ITEM -exec stat -c|-f %d {} +`: HOW 1 GNU's, 2 BSD's, 0 or `''` none) — (`''` without, or not trusted: a failed TOP batch, a batch whose item records are not one each): 1 a mount point inside (an entry on another device), 2 the item itself on another device than TOP (an absolute folder, the items' own: one more batch, `find -P TOP -maxdepth 0` or `stat … -- TOP`, first); the total: `fv.fm._jget ents` | 0 (`REPLY` find's status), 1 cancelled, 2 a path that is not absolute, another HOW, 3 no open job or batches waiting |
 | `fv.fm.jobSplit ITEMS [N [B]]` | `JSP` = each batch's first index, then the count: at most N items (200) and B bytes (65536, C-locale bytes + 1 each); an item is never split | 0 |
 | `fv.fm.jobBatches [-s] PRE POST ITEMS` | a batch per split: the words of PRE, the items, the words of POST (arrays by name); weight the item count, `-s` the scan's entries | 2 (jobAdd's) |
-| `fv.fm.jobAdd [-w W] [-c DIR FD] [-k] [--] TOOL ARG…` | one batch; `-k`: with `-c`, its operands are left as they are (none held or taken out: a copy's); `-c`: run in DIR, which must be `-ef /dev/fd/FD` after `cd -P` (or, where `fv.fm._hold` kept its physical path, be that path; else status 125, nothing run; on the Windows runtimes its `./NAME` operands that are real folders or regular files held open, in a batch of more than one those that cannot be held not run, and the check made again) | 2 bad: TOOL empty, `-…`, `…=…`; no open job |
+| `fv.fm.jobAdd [-w W] [-c DIR FD] [-k] [-o FILE] [-i] [-l FUNC] [--] TOOL ARG…` | one batch, of an open job that does not run or, from the job's own work function (`fv.fm._jwork`), of the running one; `-w`: its weight in `n of N`; `-o`: its stdout into FILE (`fv.fm._jsink` makes one); `-i`: an inner batch, a question of the job's own: its status is no failure of the job; `-l`: `FUNC LINE` gets each of its lines (rc 1: kept as a message); `-k`: with `-c`, its operands are left as they are (none held or taken out: a copy's); `-c`: run in DIR, which must be `-ef /dev/fd/FD` after `cd -P` (or, where `fv.fm._hold` kept its physical path, be that path; else status 125, nothing run; on the Windows runtimes its `./NAME` operands that are real folders or regular files held open, in a batch of more than one those that cannot be held not run, and the check made again) | 2, nothing added: a W or FD that is no number, an option without its word, no function FUNC, TOOL empty, `-…`, `…=…`; no open job, a cancelled one, one that runs (but for its work function) |
 | `fv.fm.jobRun` | the batches not run yet | 0 all ran (`REPLY` the failed ones), 1 cancelled, 2 stopped (`-s`), 3 no open job |
 | `fv.fm.jobEnd` | the staging folder removed, the watchdog stopped | 1 the folder is still there (`REPLY` kept / refused / stuck) |
+| `fv.fm._jget KEY` | `REPLY` = the staging folder (`stage`), the job's own folder in it (`mfd`), the message lines that had no room (`lost`), the scan's `ents`, `dirs` and `sm` (how it was read), `title` | 2 another KEY (`REPLY` empty) |
+| `fv.fm._jcount` | `REPLY` = the number of batches, which is the number of the one added next | 0 |
+| `fv.fm._jbusy`, `_jready`, `_jcut` | is there a job; is it open with nothing running or waiting; was it cancelled | 0 yes, 1 no |
+| `fv.fm._jkeep [0\|1]` | 1 (or none): a cancel leaves the staging folder to `jobEnd`; 0: it removes it, as in a new job | 2 another word, no job |
+| `fv.fm._jmoved DIR` | the target folder has the path DIR by now; the staging folder is followed when it is there | 1 not followed: nothing is removed then, `jobEnd` says `refused`; 2 no DIR, no target folder |
+
+`JR` and the arrays by batch are the runner's own; who runs a job reads `JRC`, `JL`, `JLB`, `JSP`, `JE`,
+`JZ` and `JX` and asks for the rest by these calls (`tests/001_Contract.sh` looks).
 
 Each batch is one tool run, `exec env __KFM_JOB=MARK LC_ALL=C
 MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict [stdbuf -oL]
@@ -1096,7 +1104,7 @@ next polls, never waited for in one), and the next batch starts in the same
 poll. bash can lose the status of a process that ends in the moment bash
 notes it, and its `wait` then never returns while another child lives: the
 watchdog is told of each wait and its pid, and ends the wait with USR1
-(trapped while a job is open) once that process has been gone for two looks,
+(trapped while a job is open, the caller's own trap set again after it) once that process has been gone for two looks,
 0.2 s apart. It never signals while the tool runs or just ends: a trapped
 signal that comes as `wait` takes a status makes bash throw that status away.
 A status that a second `wait` does not give either is 254, really unknown,
@@ -1225,7 +1233,7 @@ empty folders; on the Windows runtimes one batch an operand that cannot be held)
 items; jobSplit; jobAdd -w W -c T FD -k -- cp -R -P -p [-v] -- /SRC… ./.kfm-job-…/`
 per batch, `jobRun` (1: cancelled, the staging folder is gone), for the failed
 batches' items `jobManifest` twice and `mfCompare`, then the finish as more
-batches of the same job (`JR[fin]` 1: a cancel leaves S to `jobEnd`; `jobAdd
+batches of the same job (`fv.fm._jkeep`: a cancel leaves S to `jobEnd`; `jobAdd
 -c T FD -k -- mv -n -- ./.kfm-job-…/NAME… ./; jobRun`), `jobEnd`; its conflicts add a walk and
 a question after the scan, and to the finish batches of `mv -n` and `mv -f` that run in a folder
 of T (`__FV_FM_JCR`, `fv.fm._jcdin`: `mv -f -- ../.kfm-job-…/d/x… ./`); move adds the source
@@ -1241,7 +1249,7 @@ delete uses the error list and its Retry. Contracts in `fv.fm.sh` ("verify and e
 | Call | What | Status |
 |---|---|---|
 | `fv.fm.jobManifest ITEMS M` | the manifest of the absolute paths in the array ITEMS, run at once as batches of the open job (the box shows `Verifying…`; cancel works): `M_r` the items, `M_x` per item (`''`, `gone`, `unreadable`, `error`), per entry `M_i` (its item), `M_p` (its path relative to the item, `''` the item itself), `M_k` (find's `%y` letter: `f` `d` `l` `p` `s` `b` `c` …; `-` gone meanwhile), `M_z` (a file's size, `?` not known); `REPLY` the entries | 1 cancelled, 2 a bad M or ITEMS (not a name, not absolute, ending in `/`, twice, one inside another; nothing run), 3 no open job, batches waiting, no staging folder; M is emptied first, so after any status but 0 it is empty |
-| `fv.fm.mfCompare A B [P]` | item k of manifest A (the source) against item k of B (its copy), P what this job placed (`P_i` an item number, `P_p` a path relative to it in normal form, `.` the whole item): `VR[k]` `''` complete, else its reasons; `VE[k]` the copy's entries the source lacks (information only); `VI` / `VP` / `VC` each entry that differs (its item, its relative path, `m` missing in the copy, `k` another kind, `s` another size, `u` a size not known, `x` only in the copy); `VF` the complete items' non-folder entries, `VD` their folders bottom-up; `REPLY` the complete items | 1 cancelled (in a job), 2 a bad name, not the same item count, or a bad P: `P_i` and `P_p` of other lengths or sparse, an item number out of range or not plain, a path empty, with a `/` at an end, `//`, or a `.` or `..` part |
+| `fv.fm.mfCompare [-a MAX] A B P` | item k of manifest A (the source) against item k of B (its copy), P what this job placed (`P_i` an item number, `P_p` a path relative to it in normal form, `.` the whole item; `-` in P's place: all of B), MAX the pairs of B's items checked for being one file (20000; below 0: no check, nothing `alike`): `VR[k]` `''` complete, else its reasons; `VE[k]` the copy's entries the source lacks (information only); `VI` / `VP` / `VC` each entry that differs (its item, its relative path, `m` missing in the copy, `k` another kind, `s` another size, `u` a size not known, `x` only in the copy); `VF` the complete items' non-folder entries, `VD` their folders bottom-up; `REPLY` the complete items | 1 cancelled (in a job), 2 no P, a bad name or MAX, not the same item count, or a bad P: `P_i` and `P_p` of other lengths or sparse, an item number out of range or not plain, a path empty, with a `/` at an end, `//`, or a `.` or `..` part |
 | `fv.fm.mfWhy K` | `REPLY` = `VR[K]` in words (`2 missing in the copy; 1 of another size in the copy`) | 1 K is not a number |
 | `fv.fm.errNew` | the error list emptied, no hook | 0 |
 | `fv.fm.errRetry FN ARG…` | the Retry hook: `FN ARG… LIST` (LIST the name of the array of the failed items' paths, each once); FN's status 0: it ran every item and listed each that failed again; not 0: it did not (cancelled, stopped), and every path it did not list comes back | 2 FN is not a function |
@@ -1255,7 +1263,7 @@ folder per job, `S/.kfm-mf-PID-K` in the staging folder S (a plain `mkdir`,
 once a job; the files made exclusively by noclobber, no fork; a name
 already there is passed over, a link or a FIFO never opened). Its stderr
 goes to the pipe as the job's messages. **An engine must leave that
-folder out** of whatever they move or list from S (`JR[mfd]` names it; it
+folder out** of whatever they move or list from S (`fv.fm._jget mfd` names it; it
 goes with S at `jobEnd`). A find batch is `find -P ITEMS… FILE -printf '%y%s
 %p\0'` where that very format works (GNU, Cygwin, MSYS2), else `-print0`
 (macOS; FreeBSD, whose `-printf` ends the format at `\0`: records with no
@@ -1298,14 +1306,15 @@ reasons else: the source's flag, the copy's as `copy-…`, `alias`,
 `missing=N`, `kind=N`, `size=N`, `kept=N` (entries in the copy this job did
 not put there). Extra entries in the copy (`VE`) are information only. Any
 reason keeps the item's whole source: `VF` and `VD` list nothing of it
-(S3). Without P nothing counts as placed: every item is `kept`; P is
+(S3). What P does not name does not count as placed (empty arrays: every item is
+`kept`), and that all of B is the job's own has to be said, `-`; P is
 taken only whole — one `P_i` per `P_p`, neither sparse, each path in normal
 form — else rc 2, never read as more than it says. `alias`: the copy `-ef`
 the source, or two copies that are one file (a file system that folds
 case, Unicode case or normalization made them so). No locale decides it:
 the copies are grouped by what one file has only once — its kind, a
 file's size, a folder's entry count and bytes — and checked pairwise with
-`-ef` within each group, at most `VAC` checks (20000) in all; a group past
+`-ef` within each group, at most MAX checks (20000) in all; a group past
 that is not checked and its items are `alike` (fail-safe: their sources
 stay). A link is never followed: a copy that is a link is the source only
 with the same name in the same folder; two copies that are links are one

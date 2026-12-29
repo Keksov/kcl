@@ -40,4 +40,4 @@ fv.fm._cfDlg() {
 asks() { UIF=1 ASK=() CTS=() ANS=("$@"); cpy IT "$T"; UIF=''; }
 # GAP: eval'd in the batch's own process: fv.fm._jcd's seam, after its first check
 GAP=''
-fv.fm._jcdgap() { if [[ -n $GAP && ${__FV_FM_JR[fin]} == 1 ]]; then eval "$GAP"; fi; }
+fv.fm._jcdgap() { if [[ -n $GAP && ${__FV_FM_JR[keep]} == 1 ]]; then eval "$GAP"; fi; }

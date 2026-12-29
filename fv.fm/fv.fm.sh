@@ -272,19 +272,22 @@ __FV_FM_W+=() __FV_FM_P+=() __FMFV_0_name+=() __FMFV_0_kind+=() __FMFV_0_size+=(
 __FMFV_1_name+=() __FMFV_1_kind+=() __FMFV_1_size+=() __FMFV_1_mtime+=() __FMFV_1_mode+=() __FMFV_0_marks+=() __FMFV_1_marks+=()
 __FMFV_0_ord+=() __FMFV_0_dn+=() __FMFV_0_mk+=() __FMFV_0_fsz+=() __FMFV_0_fdt+=()
 __FMFV_1_ord+=() __FMFV_1_dn+=() __FMFV_1_mk+=() __FMFV_1_fsz+=() __FMFV_1_fdt+=() __FMFV_0_ld+=() __FMFV_1_ld+=()
-# The job runner (stage 15, "the job runner" below): JR the job (keys there);
+# The job runner (stage 15, "the job runner" below). Its functions alone write what
+# this paragraph names. Who runs a job reads JRC, JL, JLB, JSP, JE, JZ and JX here; the
+# rest, and any change, by a call ("The API" there; tests/001_Contract.sh looks). JR the job (keys there);
 # per batch b: JO[b] its first word in JA (every batch's words), JN[b] its
-# word count, JW[b] its weight (entries), JQ[b] 1 a scan's, JRC[b] its
-# status, JST[b] / JEN[b] the polls it started and ended in; JL[] the kept
+# word count, JW[b] its weight (entries), JQ[b] its kind (fv.fm._jadd), JLF[b] who
+# gets its lines (fv.fm.jobAdd -l; '' none), JRC[b] its status, JST[b] / JEN[b] the polls it started and ended in; JL[] the kept
 # lines, JLB[] their batches; per scanned item k: JE[k] / JZ[k] / JX[k] its
 # entries, bytes, another device inside; JI / JIP the scanned items' indexes
-# and paths; JSP the splitter's starts; JK the staging counter. Knobs: JSB
+# and paths; JSP the splitter's starts; JK the counter of the names the runner makes
+# (`.kfm-job-…`, `.kfm-mf-…`, `m-K`). Knobs: JSB
 # stdbuf ('' detect once, 0 no, 1 yes), JPF `find -printf` ('' probe once,
 # 0, 1), JMN / JMB the splitter's limits (200 items, 65536 bytes), JLMAX the
 # lines kept (1000), JTICK a function the headless run calls after each poll
 # ('' none), JPS non-empty: a cancel reads the tree with ps (the tests' seams).
 # Stage 16 ("verify and errors" below): JOF[b] the file batch b's stdout goes
-# to ('' the pipe), JLV[b] 1 when it is read while the batch runs (fv.fm._jlive); JPV the manifest's `find -printf` ('' probe once, 1: its
+# to (fv.fm.jobAdd -o; '' the pipe), JLV[b] 1 when it is read while the batch runs (fv.fm._jlive); JPV the manifest's `find -printf` ('' probe once, 1: its
 # exact format works, else not; the scan's JPF says less); JSF the stat
 # flavour ('' probe once, 0 none, 1 GNU -c, 2 BSD -f); VR[k] / VF / VD the
 # last compare's verdicts, verified files and folders bottom-up; the error list EP / EM / ET (paths, kfm's reasons, the
@@ -293,8 +296,8 @@ __FMFV_1_ord+=() __FMFV_1_dn+=() __FMFV_1_mk+=() __FMFV_1_fsz+=() __FMFV_1_fdt+=
 # the JL index of errAdd (fv.fm._eidx: EXN the lines in it, EXL the last);
 # VE[k] the last compare's extras (information); __FMFV_err the error
 # dialog's rows; JWP / JWE a last job's watchdog still at work after jobEnd
-# (its pid, the time by which it ends: the next one waits for it); VAC the
-# compare's alias checks at most (20000). Stage 17 ("delete" below): JRX the
+# (its pid, the time by which it ends: the next one waits for it). Stage 17
+# ("delete" below): JRX the
 # rm flag that keeps rm on its file system ('' probe once a session, `-` none,
 # `?` the probe could not run: unproven, probed again at the next F8, else
 # `--one-file-system` or `-x`: fv.fm._delRx), JRP `--preserve-root=all` where
@@ -344,14 +347,17 @@ declare -g __FV_FM_HLC=251 __FV_FM_CVM=50 __FV_FM_CPG=''
 declare -ga __FV_FM_JA __FV_FM_JO __FV_FM_JN __FV_FM_JW __FV_FM_JQ __FV_FM_JRC __FV_FM_JST __FV_FM_JEN __FV_FM_JL __FV_FM_JLB \
     __FV_FM_JE __FV_FM_JZ __FV_FM_JX __FV_FM_JSP __FV_FM_JI __FV_FM_JIP __FV_FM_JOF __FV_FM_VR __FV_FM_VE __FV_FM_VF __FV_FM_VD \
     __FV_FM_EP __FV_FM_EM __FV_FM_ET __FV_FM_EH __FV_FM_ERI __FMFV_err __FV_FM_JCD __FV_FM_JCH __FV_FM_DYF \
-    __FV_FM_JSI __FV_FM_JSN __FV_FM_JZC __FV_FM_JLV
+    __FV_FM_JSI __FV_FM_JSN __FV_FM_JZC __FV_FM_JLV __FV_FM_JLF
 declare -g __FV_FM_JK=0 __FV_FM_JSB='' __FV_FM_JPF='' __FV_FM_JFG='' __FV_FM_JTF=$(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 502 ? 50000 : 5000 )) __FV_FM_JMN=200 __FV_FM_JMB=65536 __FV_FM_JLMAX=1000 __FV_FM_JTICK='' __FV_FM_JPS='' \
-    __FV_FM_JPV='' __FV_FM_JIF='' __FV_FM_JSF='' __FV_FM_JSD='' __FV_FM_JFD='' __FV_FM_EIN=0 __FV_FM_EXN=0 __FV_FM_EXL='' __FV_FM_JWP='' __FV_FM_JWE=0 __FV_FM_VAC=20000
+    __FV_FM_JPV='' __FV_FM_JIF='' __FV_FM_JSF='' __FV_FM_JSD='' __FV_FM_JFD='' __FV_FM_EIN=0 __FV_FM_EXN=0 __FV_FM_EXL='' __FV_FM_JWP='' __FV_FM_JWE=0
 __FV_FM_JA+=() __FV_FM_JO+=() __FV_FM_JN+=() __FV_FM_JW+=() __FV_FM_JQ+=() __FV_FM_JRC+=() __FV_FM_JST+=() __FV_FM_JEN+=()
 declare -g __FV_FM_JWK=0
+# NK the counter of the names kfm's engines make for themselves (`.kfm-rx-PID-K`,
+# `.kfm-mv-…`, `.kfm-ren-…`, `.kfm-vw-…`, `n-K` and `p-K` in the job's own folder)
+declare -g __FV_FM_NK=0
 __FV_FM_JL+=() __FV_FM_JLB+=() __FV_FM_JE+=() __FV_FM_JZ+=() __FV_FM_JX+=() __FV_FM_JSP+=() __FV_FM_JI+=() __FV_FM_JIP+=()
 __FV_FM_JOF+=() __FV_FM_VR+=() __FV_FM_VF+=() __FV_FM_VD+=() __FV_FM_EP+=() __FV_FM_EM+=() __FV_FM_ET+=() __FV_FM_EH+=()
-__FV_FM_ERI+=() __FV_FM_VE+=() __FMFV_err+=() __FV_FM_JCD+=() __FV_FM_JCH+=() __FV_FM_DYF+=() __FV_FM_JSI+=() __FV_FM_JSN+=() __FV_FM_JZC+=() __FV_FM_JLV+=()
+__FV_FM_ERI+=() __FV_FM_VE+=() __FMFV_err+=() __FV_FM_JCD+=() __FV_FM_JCH+=() __FV_FM_DYF+=() __FV_FM_JSI+=() __FV_FM_JSN+=() __FV_FM_JZC+=() __FV_FM_JLV+=() __FV_FM_JLF+=()
 
 # Stage 21 ("the menu" below): VER kfm's version (bin/kfm prints its own copy
 # before the load); KM what fv.fm._appGetEvent changes in the keys it reads:
@@ -2594,7 +2600,8 @@ fv.fm._sel() {
 # reads df's answer. SZL the time without a box (_jquiet). The result: SZ[]
 # files, folders, others, bytes, bytes on disk ('' not known: find took more
 # than SZW seconds, TDIRECTORY_STATS_WAIT, or missed a long name), 1 when a part could not be
-# read, the batches that answered; SZD[] the disk's KB and the free ones
+# read, the batches that answered; SZD[] the disk's KB and the free ones; SZN the
+# entries met so far (the box's row, fv.fm._jshow)
 declare -g __FV_FM_SZL=500000 __FV_FM_SZW=2 __FV_FM_SZF='
 NR > 1 && match($0, / [0-9]+ +-?[0-9]+ +-?[0-9]+ +([0-9]+%|-) /) {
     split(substr($0, RSTART, RLENGTH), v, " ")
@@ -2603,6 +2610,7 @@ NR > 1 && match($0, / [0-9]+ +-?[0-9]+ +-?[0-9]+ +([0-9]+%|-) /) {
 }
 ' __FV_FM_SZS='df -P -k "$1" 2>/dev/null | awk "$2"'
 declare -ga __FV_FM_SZ=() __FV_FM_SZD=()
+declare -g __FV_FM_SZN=0
 
 # fv.fm._czl LINE — a line of a count's batch: tdirectory.statisticsRead's, or
 # `F KB FREE`, the disk. rc 1: another line (a message: fv.fm._jline keeps it)
@@ -2610,7 +2618,7 @@ fv.fm._czl() {
     local RESULT=''
     if [[ $1 =~ ^F\ ([0123456789]+)\ ([0123456789]+)$ ]]; then __FV_FM_SZD=("${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"); return 0; fi
     tdirectory.statisticsRead __FMFV_c "$1" || return 1
-    __FV_FM_JR[ents]=$__FMFV_c_seen
+    __FV_FM_SZN=$__FMFV_c_seen
 }
 
 # fv.fm._count TITLE DISK PATHS — the paths of the array PATHS (absolute, by
@@ -2624,16 +2632,16 @@ fv.fm._count() {
     __FV_FM_SZ=(0 0 0 0 0 0 0) __FV_FM_SZD=()
     tdirectory.statisticsBegin __FMFV_c
     if (( ! ${#__fvm_ci[@]} )) || ! fv.fm.jobNew "$1"; then return 2; fi
-    __FV_FM_JR[ents]=0 __FV_FM_JR[late]=$__FV_FM_SZL
+    __FV_FM_SZN=0 __FV_FM_JR[late]=$__FV_FM_SZL
     fv.fm.jobSplit "$3" "${#__fvm_ci[@]}"
     for (( __fvm_j = 0; __fvm_j + 1 < ${#__FV_FM_JSP[@]}; __fvm_j++ )); do
         __fvm_a=()
         for (( __fvm_k = __FV_FM_JSP[__fvm_j]; __fvm_k < __FV_FM_JSP[__fvm_j + 1]; __fvm_k++ )); do __fvm_a+=("${__fvm_ci[__fvm_k]}"); done
         tdirectory.statisticsCommand __FMFV_cw "${__fvm_a[@]}" || :
-        fv.fm._jadd 4 0 "${__FMFV_cw[@]}"
+        fv.fm.jobAdd -i -l fv.fm._czl -w 0 -- "${__FMFV_cw[@]}" || :
         __fvm_n=$(( __fvm_n + 1 ))
     done
-    if [[ -n $__fvm_d ]]; then fv.fm._jadd 4 0 sh -c "$__FV_FM_SZS" kfm "$__fvm_d" "$__FV_FM_SZF"; fi
+    if [[ -n $__fvm_d ]]; then fv.fm.jobAdd -i -l fv.fm._czl -w 0 -- sh -c "$__FV_FM_SZS" kfm "$__fvm_d" "$__FV_FM_SZF" || :; fi
     fv.fm.jobRun || __fvm_r=$?
     if (( ${#__FV_FM_JL[@]} )); then __fvm_w=${__FV_FM_JL[0]}; fi
     fv.fm.jobEnd || :
@@ -3730,18 +3738,29 @@ fv.fm._delete() {
 #                there), the watchdog started. rc 0, REPLY = its path (JR[stage]);
 #                rc 1, REPLY: busy (one made, or no open job), notdir, mkdir,
 #                or fv.fm._jailD's word (S8 for T, once per job: FM-N2)
-#   fv.fm.jobScan ITEMS       the pre-scan (§6.3 step 1): scan batches of
+#   fv.fm.jobScan [-d HOW] ITEMS [TOP]  the pre-scan (§6.3 step 1): scan batches of
 #                `find -P` over the paths in the array ITEMS (by name), run at
-#                once like any batch (the box shows `Scanning…`; cancel works)
+#                once like any batch (the box shows `Scanning…`; cancel works);
+#                HOW the stat that reads a device where find has no -printf
 #   fv.fm.jobSplit ITEMS [N [B]]  the splitter: JSP = the batches' first
 #                indexes into ITEMS, then its length
 #   fv.fm.jobBatches [-s] PRE POST ITEMS  the batches over ITEMS
-#   fv.fm.jobAdd [-w W] [--] TOOL ARGS…  one batch
+#   fv.fm.jobAdd [-w W] [-c DIR FD] [-k] [-o FILE] [-i] [-l FUNC] [--] TOOL ARGS…
+#                one batch (the options: there); of an open job that does not
+#                run, or by its own work function
 #   fv.fm.jobRun              the batches not run yet (each below)
 #   fv.fm.jobEnd              the job closed: the staging folder removed
 #                (fv.fm._jrm), the watchdog stopped. rc 0; 1 the folder is
 #                still there (REPLY kept / refused / stuck: left to the
 #                watchdog). The results stay until the next jobNew
+#   fv.fm._jget KEY           REPLY = stage, mfd, lost, ents, dirs, sm or title
+#   fv.fm._jcount             REPLY = the number of batches: the next one's
+#   fv.fm._jbusy, _jready, _jcut  is there a job; may a run be added and started; was it cancelled
+#   fv.fm._jprog N [M]        a work function's `N of M`; fv.fm._jbase the inner batches' zero
+#   fv.fm._jwork FN, _jworkAdd FN  work in this process, a part a poll ("verify and errors")
+#   fv.fm._jkeep [0|1]        a cancel leaves the staging folder to jobEnd, or not
+#   fv.fm._jmoved DIR         T has another path by now
+#   fv.fm._jsink, _jmfd       a file, the folder for the job's own output
 # Results: JRC[b] the status of batch b (wait's: 128+N killed by signal N,
 # 126 could not start, 127 no TOOL on PATH, 254 lost by bash: fv.fm._jwait; '' a tool a cancel could not
 # kill; JR[stuck] the pids of the tree a cancel left alive, the tool's first
@@ -3750,21 +3769,22 @@ fv.fm._delete() {
 # JR[lost] the rest), JLB[] their batches; JR[fail] the tools' failed
 # batches. JR (keys): st idle | new | run | done | stop | cancel; title;
 # stop (-s); b the next batch; q the running batch's JQ (0 a tool's, 1 a
-# scan's, 2 a manifest's, 3 a work batch: stage 16); n the progress
+# scan's, 2 an inner one, 3 a work batch, 4 an inner one with a FUNC for its lines) and lf its JLF; n the progress
 # lines; dirs the folders the scan saw (sm 1); tw / dw the weight of all batches / of those done; ents, sj, sd the
 # scan's; polls, epolls (GetEvent's), last (its time, us), more (a poll
 # stopped on its budget), act (the last output, start or end of a batch, us),
 # drawn (the last drawing, us), rsz (the resizes seen), redo (the dialog to be made anew); buf, sfd and sbuf (the live output file's fd
 # and its line not ended yet), cur (the last progress line), pcur; pid, fd,
-# tool the running batch; wk a work batch's function while it runs, wn / wm
-# its progress (fv.fm._jwork); m0 the weight done before a manifest; mfd
+# tool the running batch; wk a work batch's function while it runs, iw 1 while a poll
+# is in it (it may add batches), wn / wm
+# its progress (fv.fm._jprog); m0 the weight done before a manifest (fv.fm._jbase); mfd
 # the manifests' folder (fv.fm._jmfd); stuck; wpid, wfd, own the watchdog
-# and kfm's pid;
+# and kfm's pid, usr the caller's trap for USR1 (fv.fm._jusr);
 # mark the job's tag, `__KFM_JOB=mark` in its tools' environment (see
 # fv.fm._jsweep);
 # stage, T; dlg, t0-t2, s0-s2 the dialog, its rows and their texts; say
 # the item row of a tool's batch until a progress line comes (stage 17; JSY[b]
-# batch b's own, stage 18); fin 1 in a copy's finish (fv.fm._jcancel).
+# batch b's own, stage 18); keep 1 a cancel leaves the staging folder (fv.fm._jkeep).
 #
 # How the stages call it: delete (17, fv.fm.delItems): jobNew Delete;
 # jobScan items (rc 1: cancelled; the JX mount check); jobSplit + jobAdd -w
@@ -3773,7 +3793,7 @@ fv.fm._delete() {
 # S); jobScan; jobSplit + jobAdd -w -c T FD -k (cp -R -P -p [-v] -- /SRC… ./S/);
 # jobRun (rc 1: cancelled, staging gone: done); jobManifest and mfCompare
 # over the items of failed batches; the finish as more batches of the same
-# job (JR[fin] 1: a cancel leaves S to jobEnd; mv -n -- ./S/NAME… ./;
+# job (fv.fm._jkeep: a cancel leaves S to jobEnd; mv -n -- ./S/NAME… ./;
 # jobRun); jobEnd; its conflicts (19): fv.fm._cfAll after the scan, and
 # the finish's batches in T's folders (JCR, JCF). Move (20) runs its tools the same way.
 
@@ -3784,40 +3804,100 @@ fv.fm.jobNew() {
     if ! [ "${__FV_FM_JR[st]:-idle}" = idle ]; then return 1; fi
     __FV_FM_JR=([st]=new [title]=${1-} [stop]=$__fvm_s [b]=0 [q]=0 [n]=0 [tw]=0 [dw]=0 [ents]='' [sj]=-1 [sd]='' [polls]=0
         [epolls]=0 [sfd]='' [sbuf]='' [last]=0 [more]=0 [act]=0 [drawn]=0 [fail]=0 [lost]=0 [buf]='' [cur]='' [pcur]='' [pid]='' [fd]='' [tool]='' [stuck]=''
-        [wpid]='' [wfd]='' [own]='' [stage]='' [T]='' [dlg]='' [s0]='' [s1]='' [s2]='' [m0]=0 [wk]='' [wn]=0 [wm]=0 [mfd]='' [say]='' [fin]='' [td]='' [sm]=0 [sb]='' [dirs]=0
+        [wpid]='' [wfd]='' [own]='' [stage]='' [T]='' [dlg]='' [s0]='' [s1]='' [s2]='' [m0]=0 [wk]='' [wn]=0 [wm]=0 [mfd]='' [say]='' [keep]=0 [usr]='' [iw]='' [lf]='' [td]='' [sm]=0 [sb]='' [dirs]=0
         [mark]=$BASHPID-${EPOCHREALTIME//[!0123456789]/}-${SRANDOM:-$RANDOM}$RANDOM$RANDOM)
     __FV_FM_JA=() __FV_FM_JO=() __FV_FM_JN=() __FV_FM_JW=() __FV_FM_JQ=() __FV_FM_JRC=() __FV_FM_JST=() __FV_FM_JEN=()
     __FV_FM_JL=() __FV_FM_JLB=() __FV_FM_JE=() __FV_FM_JZ=() __FV_FM_JX=() __FV_FM_JI=() __FV_FM_JIP=() __FV_FM_JOF=()
     __FV_FM_EX=() __FV_FM_EXN=0 __FV_FM_EXL='' __FV_FM_JCD=() __FV_FM_JCH=() __FV_FM_JCK=() __FV_FM_JSY=() __FV_FM_JCR=() __FV_FM_JCF=()
-    __FV_FM_JCS=() __FV_FM_JCU=() __FV_FM_JLV=()
+    __FV_FM_JCS=() __FV_FM_JCU=() __FV_FM_JLV=() __FV_FM_JLF=()
 }
 
+# fv.fm._jget KEY — REPLY = what the job knows, for who runs it: stage the
+# staging folder ('' none, or removed), mfd its own folder in that (fv.fm._jmfd;
+# '' none made), lost the lines JL had no room for, the last scan's ents
+# (entries), dirs (folders) and sm (the way it was read: fv.fm.jobScan), title.
+# With no open job the last one's. rc 2, REPLY '': another KEY. RESULT kept. No fork
+fv.fm._jget() {
+    REPLY=''
+    if [[ -z ${1-} || $1 == *' '* || ' stage mfd lost ents dirs sm title ' != *" $1 "* ]]; then return 2; fi
+    REPLY=${__FV_FM_JR[$1]-}
+}
+# fv.fm._jcount — REPLY = the job's number of batches: the one added next has
+# that number (JRC, JLB, and kfm's own arrays by batch)
+fv.fm._jcount() { REPLY=${#__FV_FM_JO[@]}; }
+# fv.fm._jbusy — rc 0: there is a job, from fv.fm.jobNew to fv.fm.jobEnd (new,
+# running, done, stopped or cancelled). REPLY kept, as by the next three
+fv.fm._jbusy() { ! [ "${__FV_FM_JR[st]:-idle}" = idle ]; }
+# fv.fm._jcut — rc 0: the job was cancelled (it runs no batch any more)
+fv.fm._jcut() { [ "${__FV_FM_JR[st]-}" = cancel ]; }
+# fv.fm._jready — rc 0: a job is open, does not run, and no batch of it waits
+fv.fm._jready() { fv.fm._jopen && (( __FV_FM_JR[b] >= ${#__FV_FM_JO[@]} )); }
 # fv.fm._jopen — rc 0: a job is open and not running (st new, done, stop)
 fv.fm._jopen() { [[ ${__FV_FM_JR[st]:-idle} == new || ${__FV_FM_JR[st]} == done || ${__FV_FM_JR[st]} == stop ]]; }
 
-# fv.fm.jobAdd [-w W] [-c DIR FD] [-k] [--] TOOL ARGS… — one batch appended (a job
-# that is new, done or stopped), W its weight in `n of N` (default 1); -c:
-# it runs in the folder DIR, which must then be the folder the fd FD holds
-# (fv.fm._jcd: else not run, status 125), its operands relative to it
-# (stage 17); -k: they are the tool's as they are, none held nor taken out
-# (a copy's: fv.fm._jcd). rc 2: no TOOL, a TOOL with `=` or a leading `-` (env would
-# take it for its own), FD not a number, no open job
+# fv.fm.jobAdd [-w W] [-c DIR FD] [-k] [-o FILE] [-i] [-l FUNC] [--] TOOL ARGS… — one
+# batch appended (its number: fv.fm._jcount before the call) to a job that is new,
+# done or stopped, or, by a work function (fv.fm._jwork), to the one that runs it:
+# the batches run after that function is done. The options, in any order:
+#   -w W       its weight in `n of N`, a number (default 1)
+#   -c DIR FD  it runs in the folder DIR, which must then be the folder the fd
+#              FD holds (fv.fm._jcd: else not run, status 125), its operands
+#              relative to it (stage 17)
+#   -k         they are the tool's as they are, none held nor taken out (a
+#              copy's: fv.fm._jcd)
+#   -o FILE    its stdout goes to FILE, a plain file that is there
+#              (fv.fm._jsink), not into the job's lines; its stderr does
+#   -i         an inner batch, one of the job's own questions (a find, a
+#              stat): a status that is not 0 is no failure of the job (REPLY of
+#              fv.fm.jobRun, -s), and no stdbuf; the box says `Verifying…`
+#   -l FUNC    `FUNC LINE` is called with each of its lines (a poll does it: no
+#              fork, no event); rc 1: not one of FUNC's lines, kept in JL as a
+#              message. With -i the box says `Counting…`
+# REPLY and RESULT kept. rc 2, nothing added: a W that is no number, no DIR,
+# FD or FILE, an FD that is no number, no function FUNC, no TOOL, a TOOL with `=` or
+# a leading `-` (env would take it for its own), no open job, one that was
+# cancelled, one that runs (but for its work function)
 fv.fm.jobAdd() {
-    local __fvm_w=1 __fvm_cd='' __fvm_ch='' __fvm_ck=''
+    local __fvm_w=1 __fvm_cd='' __fvm_ch='' __fvm_ck='' __fvm_of='' __fvm_lf='' __fvm_q=0 __fvm_b
     while :; do
-        if [ "${1-}" = -w ]; then __fvm_w=$2; shift 2
+        if [ "${1-}" = -w ]; then
+            if [[ -z ${2-} || $2 == *[!0123456789]* ]]; then return 2; fi
+            __fvm_w=$(( 10#$2 )); shift 2
         elif [ "${1-}" = -c ]; then __fvm_cd=${2-} __fvm_ch=${3-}; shift 3 || return 2
             if [[ -z $__fvm_cd || -z $__fvm_ch || $__fvm_ch == *[!0123456789]* ]]; then return 2; fi
         elif [ "${1-}" = -k ]; then __fvm_ck=1; shift
+        elif [ "${1-}" = -i ]; then __fvm_q=2; shift
+        elif [ "${1-}" = -o ]; then
+            if [[ -z ${2-} ]]; then return 2; fi
+            __fvm_of=$2; shift 2
+        elif [ "${1-}" = -l ]; then
+            if [[ -z ${2-} ]] || ! declare -F -- "$2" >/dev/null; then return 2; fi
+            __fvm_lf=$2; shift 2
         else break; fi
     done
     if [ "${1-}" = -- ]; then shift; fi
-    if [[ -z ${1-} || $1 == -* || $1 == *=* ]] || ! fv.fm._jopen; then return 2; fi
-    fv.fm._jadd 0 "$__fvm_w" "$@"
-    if [[ -n $__fvm_cd ]]; then __FV_FM_JCD[${#__FV_FM_JO[@]} - 1]=$__fvm_cd __FV_FM_JCH[${#__FV_FM_JO[@]} - 1]=$__fvm_ch __FV_FM_JCK[${#__FV_FM_JO[@]} - 1]=$__fvm_ck; fi
+    if [[ -z ${1-} || $1 == -* || $1 == *=* ]] || ! fv.fm._jmay; then return 2; fi
+    if [[ -n $__fvm_lf ]] && (( __fvm_q )); then __fvm_q=4; fi
+    fv.fm._jadd "$__fvm_q" "$__fvm_w" "$@"
+    __fvm_b=$(( ${#__FV_FM_JO[@]} - 1 ))
+    if [[ -n $__fvm_cd ]]; then __FV_FM_JCD[__fvm_b]=$__fvm_cd __FV_FM_JCH[__fvm_b]=$__fvm_ch __FV_FM_JCK[__fvm_b]=$__fvm_ck; fi
+    if [[ -n $__fvm_of ]]; then __FV_FM_JOF[__fvm_b]=$__fvm_of; fi
+    if [[ -n $__fvm_lf ]]; then __FV_FM_JLF[__fvm_b]=$__fvm_lf; fi
 }
-# fv.fm._jadd Q W TOOL ARGS… — the batch appended as it is: Q 1 a scan's
-# (its lines are find's records: fv.fm._jrec), W its weight
+# fv.fm._jmay — rc 0: a batch may be added now: a job is open and does not run,
+# or this is its work function (JR[iw], which only fv.fm._jread sets, round the call)
+fv.fm._jmay() { fv.fm._jopen || { [ "${__FV_FM_JR[st]-}" = run ] && [[ -n ${__FV_FM_JR[iw]-} ]]; }; }
+# fv.fm._jworkAdd FN — a work batch appended (fv.fm._jwork's contract for FN):
+# FN runs in the polls once the batches before it are done. When, REPLY: as
+# fv.fm.jobAdd. rc 2: it may not, no function FN
+fv.fm._jworkAdd() {
+    if [[ -z ${1-} ]] || ! declare -F -- "$1" >/dev/null || ! fv.fm._jmay; then return 2; fi
+    fv.fm._jadd 3 0 "$1"
+}
+# fv.fm._jadd Q W TOOL ARGS… — the batch appended as it is, for the runner's own
+# functions: Q its kind (JQ: 0 a tool's, 1 a scan's, whose lines are find's
+# records (fv.fm._jrec), 2 an inner one, 3 a work batch, 4 an inner one with a
+# FUNC for its lines), W its weight
 fv.fm._jadd() {
     __FV_FM_JQ+=("$1") __FV_FM_JW+=("$2") __FV_FM_JR[tw]=$(( __FV_FM_JR[tw] + $2 ))
     shift 2
@@ -3865,7 +3945,7 @@ fv.fm.jobBatches() {
     done
 }
 
-# fv.fm.jobScan ITEMS [TOP] — the pre-scan (§6.3 step 1, critic L5, M2) of the
+# fv.fm.jobScan [-d HOW] ITEMS [TOP] — the pre-scan (§6.3 step 1, critic L5, M2) of the
 # paths of the array ITEMS (by name; indexed 0 … n-1; each absolute, `/…` or
 # `X:/…` on the Windows runtimes: never a find option or operator): the
 # items there (-e or a link: JI their indexes, JIP their paths; each one
@@ -3875,10 +3955,10 @@ fv.fm.jobBatches() {
 #     probe `find` a session; not macOS' find): an LF-ended record per entry,
 #     no name in it; the items split (fv.fm.jobSplit: B bytes, no count
 #     limit) into batches;
-#   2 `find -P PATH -exec stat FMT {} +` (JSD, fv.fm._delRx's probe: GNU
-#     `stat -c %d`, BSD `stat -f %d`), one batch an item: a line per entry,
+#   2 `find -P PATH -exec stat FMT {} +` (HOW, a caller's own probe: 1 GNU's
+#     `stat -c %d`, 2 BSD's `stat -f %d`), one batch an item: a line per entry,
 #     its device, the item's own first;
-#   0 `find -P PATHS… -print` (no device seen).
+#   0 `find -P PATHS… -print` (no device seen): HOW 0, '' or none given.
 # Per item k: JE[k] its entries (itself too; 0: it was not there); JZ[k] the
 # bytes of its regular files (1 only, else ''); JX[k] (1, 2; else '') 1 when
 # an entry under it lies on another device than the item (a mount point
@@ -3889,7 +3969,7 @@ fv.fm.jobBatches() {
 # meanwhile, its batch failed; one not there at all is 0), its batch's item starts not one each
 # (critic L4: an item gone between the -e check and find's visit shifts the
 # records of the rest of its batch: none of them is trusted), or TOP's
-# device not read (critic L3: then a JX 0 is '' too). JR[ents] the total.
+# device not read (critic L3: then a JX 0 is '' too). fv.fm._jget ents the total.
 # Display only, and loose where it cannot be exact: with -print a name with
 # an LF counts as more entries, and an item whose own name holds one is not
 # seen to start (its entries count for the item before). In a job with a
@@ -3898,17 +3978,22 @@ fv.fm.jobBatches() {
 # with -printf that is not GNU's, FreeBSD's, can end with 0 although a write
 # failed: always the pipe). rc 0, REPLY the
 # first scan batch's status that is not 0 (find's, by pid) or 0; 1
-# cancelled; 2 an item that is not an absolute path (nothing run); 3 no
+# cancelled; 2 an item that is not an absolute path, another HOW (nothing run); 3 no
 # open job, or batches not run yet
 fv.fm.jobScan() {
+    local __fvm_how=''
+    if [ "${1-}" = -d ]; then
+        if (( $# < 3 )) || [[ -n $2 && $2 != [012] ]]; then return 2; fi
+        __fvm_how=$2; shift 2
+    fi
     local -n __fvm_ci=$1
     local __fvm_k __fvm_j __fvm_n __fvm_o __fvm_r=0 __fvm_b=${__FV_FM_JR[b]-0} __fvm_m=0 __fvm_t=0
     local -a __fvm_a=(-print) __fvm_c=() __fvm_s=()
-    if ! fv.fm._jopen || (( __FV_FM_JR[b] < ${#__FV_FM_JO[@]} )); then return 3; fi
+    if ! fv.fm._jready; then return 3; fi
     fv.fm._jpf
     if (( __FV_FM_JPF )); then __fvm_m=1 __fvm_a=(-printf '%d %D %y%s\n')
-    elif [ "$__FV_FM_JSD" = 1 ]; then __fvm_m=2 __fvm_s=(stat -c)
-    elif [ "$__FV_FM_JSD" = 2 ]; then __fvm_m=2 __fvm_s=(stat -f); fi
+    elif [ "$__fvm_how" = 1 ]; then __fvm_m=2 __fvm_s=(stat -c)
+    elif [ "$__fvm_how" = 2 ]; then __fvm_m=2 __fvm_s=(stat -f); fi
     __FV_FM_JE=() __FV_FM_JZ=() __FV_FM_JX=() __FV_FM_JI=() __FV_FM_JIP=() __FV_FM_JSI=() __FV_FM_JSN=() __FV_FM_JZC=()
     __FV_FM_JR[sj]=-1 __FV_FM_JR[sd]='' __FV_FM_JR[td]='' __FV_FM_JR[sb]='' __FV_FM_JR[sm]=$__fvm_m __FV_FM_JR[dirs]=0 REPLY=0
     for (( __fvm_k = 0; __fvm_k < ${#__fvm_ci[@]}; __fvm_k++ )); do
@@ -3951,7 +4036,7 @@ fv.fm.jobScan() {
             for (( __fvm_j = ${#__FV_FM_JL[@]} - 1; __fvm_j >= __fvm_n; __fvm_j-- )); do unset "__FV_FM_JL[$__fvm_j]" "__FV_FM_JLB[$__fvm_j]"; done
             __FV_FM_JR[lost]=$__fvm_o
             local __fvm_pipe=1
-            fv.fm.jobScan "$@"
+            fv.fm.jobScan -d "$__fvm_how" "$@"
             return
         fi
     done
@@ -4057,8 +4142,40 @@ fv.fm.jobStage() {
     return 1
 }
 
+# fv.fm._jkeep [0|1] — 1 (or nothing): from now on a cancel leaves the staging folder
+# where it is, for the job's owner to look into; fv.fm.jobEnd removes it. 0: a cancel
+# removes it, as in a new job. REPLY kept. rc 2, nothing changed: another word, no job
+fv.fm._jkeep() {
+    if ! [[ ${1-1} == [01] ]] || ! fv.fm._jbusy; then return 2; fi
+    __FV_FM_JR[keep]=${1-1}
+}
+
+# fv.fm._jmoved DIR — the job's target folder (fv.fm.jobStage's) has the path DIR by
+# now: the caller has found out that it is that folder. The staging folder is
+# followed only where DIR has it: a folder of its name, no link, and in it, once
+# that was made, the job's own (fv.fm._jmfd), a folder and no link too. Else its
+# path stays what it was and lies no longer in the target folder, so that
+# fv.fm._jsafe lets nothing be removed, neither there nor here (fv.fm.jobEnd:
+# refused). REPLY kept. rc 0 followed, or there is none; 1 not followed; 2 no DIR, or a
+# job without a target folder. The watchdog is not told: it knows the old path
+# only, so when kfm ends between this and fv.fm.jobEnd the staging folder stays
+fv.fm._jmoved() {
+    local __fvm_d=${1-} __fvm_s=${__FV_FM_JR[stage]-} __fvm_m=${__FV_FM_JR[mfd]-} __fvm_p
+    if [[ -z $__fvm_d || -z ${__FV_FM_JR[T]-} ]]; then return 2; fi
+    __FV_FM_JR[T]=$__fvm_d
+    if [[ -z $__fvm_s ]]; then return 0; fi
+    __fvm_p=${__fvm_d%"${__fvm_d##*[!/]}"}/${__fvm_s##*/}
+    if [[ -L $__fvm_p || ! -d $__fvm_p ]]; then return 1; fi
+    if [[ -n $__fvm_m ]]; then
+        __fvm_m=$__fvm_p/${__fvm_m##*/}
+        if [[ -L $__fvm_m || ! -d $__fvm_m ]]; then return 1; fi
+    fi
+    __FV_FM_JR[stage]=$__fvm_p __FV_FM_JR[mfd]=$__fvm_m
+}
+
 # fv.fm._jsafe P — rc 0 when P may be removed (S5): it is JR[stage] (set
-# only after fv.fm.jobStage's own mkdir made it), named .kfm-job-*, a folder
+# only after fv.fm.jobStage's own mkdir made it; its path follows the target
+# folder's by fv.fm._jmoved), named .kfm-job-*, a folder
 # and not a link, and its folder (P less its last component) is JR[T] (-ef)
 fv.fm._jsafe() {
     local __fvm_d=${1%/*}
@@ -4138,16 +4255,32 @@ fv.fm._jwdon() {
         __FV_FM_JWP='' __FV_FM_JWE=0
     fi
     __FV_FM_JR[own]=$BASHPID
+    fv.fm._jusr
     trap '__FV_FM_JWK=1' USR1
     { exec {__fvm_w}> >(fv.fm._jdog); } 2>/dev/null || __fvm_w=''
-    if [[ -n $__fvm_w ]]; then __FV_FM_JR[wfd]=$__fvm_w __FV_FM_JR[wpid]=$!; else trap - USR1; fi
+    if [[ -n $__fvm_w ]]; then __FV_FM_JR[wfd]=$__fvm_w __FV_FM_JR[wpid]=$!; else trap - USR1; eval "${__FV_FM_JR[usr]}"; fi
+}
+
+# fv.fm._jusr — JR[usr] = the command that sets the caller's trap for USR1 again
+# ('' it has none), which the job's own takes the place of (fv.fm._jwait) until the
+# watchdog is stopped. One fork, $( ), at the start of a job's first run or its staging folder,
+# never in a poll. In a subshell `trap -p` shows the parent's traps, which are not
+# active there, until the first trap command: a signal without a trap is set to
+# what it is, then asked again
+fv.fm._jusr() {
+    local __fvm_s
+    __FV_FM_JR[usr]=$(trap -p USR1)
+    if [[ -z ${__FV_FM_JR[usr]} || $BASHPID == "$$" ]]; then return 0; fi
+    for __fvm_s in SYS XFSZ VTALRM PROF URG; do if [[ -z $(trap -p "$__fvm_s" 2>&1) ]]; then trap - "$__fvm_s"; break; fi; done
+    __FV_FM_JR[usr]=$(trap -p USR1)
 }
 
 # fv.fm._jwdoff — the watchdog's pipe closed (it then does what it was last
 # told: nothing, after a job that ended), up to 3 s for it to end (a
 # fork-free spin), then waited for by pid; one still running then (a tool a
 # cancel could not kill, its staging folder) is left to its work: JWP its
-# pid, JWE the time its kills end by (6 s each: the tool, JR[stuck]'s)
+# pid, JWE the time its kills end by (6 s each: the tool, JR[stuck]'s). The
+# caller's own trap for USR1 is set again (fv.fm._jusr)
 fv.fm._jwdoff() {
     local __fvm_w=${__FV_FM_JR[wfd]} __fvm_p=${__FV_FM_JR[wpid]} __fvm_e __fvm_d IFS=' '
     if [[ -z $__fvm_w ]]; then return 0; fi
@@ -4161,6 +4294,8 @@ fv.fm._jwdoff() {
         for __fvm_d in ${__FV_FM_JR[stuck]-}; do __FV_FM_JWE=$(( __FV_FM_JWE + 6000000 )); done
     fi
     trap - USR1
+    eval "${__FV_FM_JR[usr]-}"
+    __FV_FM_JR[usr]=''
 }
 
 # fv.fm._jdog — the watchdog process (fv.video's reader watchdog's pattern,
@@ -4435,7 +4570,7 @@ fv.fm._jwait() {
 # builtin): one not found is the message `TOOL: command not found` and rc 127
 # with nothing forked (env and stdbuf word theirs each their own way, stdbuf
 # without the name or with status 2). rc 126: no pipe (nothing started).
-# A batch with an output file (JOF[b], stage 16's manifests): its stdout goes
+# A batch with an output file (JOF[b]: jobAdd -o): its stdout goes
 # there (`>|`: a noclobber of the caller's does not refuse kfm's own empty
 # file), its stderr still to the pipe; a JOF that is no longer a plain file
 # (a link: S4) is the message `TOOL: no output file` and rc 126; one that
@@ -4453,7 +4588,7 @@ fv.fm._jstart() {
     __fvm_o=${__FV_FM_JO[__fvm_b]} __fvm_x=${__FV_FM_JOF[__fvm_b]-}
     for (( __fvm_k = __fvm_o; __fvm_k < __fvm_o + __FV_FM_JN[__fvm_b]; __fvm_k++ )); do __fvm_a+=("${__FV_FM_JA[__fvm_k]}"); done
     if [ "$__FV_FM_JSB" = 1 ] && (( ! __FV_FM_JQ[__fvm_b] )); then __fvm_s=(stdbuf -oL); fi
-    __FV_FM_JR[tool]=${__fvm_a[0]##*/} __FV_FM_JR[q]=${__FV_FM_JQ[__fvm_b]} __FV_FM_JR[buf]='' __FV_FM_JST[__fvm_b]=${__FV_FM_JR[polls]}
+    __FV_FM_JR[tool]=${__fvm_a[0]##*/} __FV_FM_JR[q]=${__FV_FM_JQ[__fvm_b]} __FV_FM_JR[lf]=${__FV_FM_JLF[__fvm_b]-} __FV_FM_JR[buf]='' __FV_FM_JST[__fvm_b]=${__FV_FM_JR[polls]}
     if [ "${__FV_FM_JQ[__fvm_b]}" = 3 ]; then __FV_FM_JR[wk]=${__fvm_a[0]}; return 0; fi
     if ! type -P -- "${__fvm_a[0]}" >/dev/null 2>&1; then fv.fm._jline "${__fvm_a[0]}: command not found"; return 127; fi
     if [[ -n $__fvm_x && -n ${__FV_FM_JLV[__fvm_b]-} ]]; then
@@ -4595,14 +4730,15 @@ fv.fm._jreap() {
 # its end dropped; an empty one ignored): a scan's record (fv.fm._jrec); a
 # tool's progress line — ` -> ` in it and not `TOOL: ` first (GNU `'SRC' ->
 # 'DST'`, BSD `SRC -> DST`, mv's `renamed …`) — counts (JR[n]) and is the
-# current one (JR[cur]); any other (a message; every line of a manifest's
-# batch, q 2: its stdout is a file) is kept in JL, control
+# current one (JR[cur]); a batch's with a function for them (JR[lf]: jobAdd -l) goes
+# to it, and is done when that says 0; any other (a message; every line of an
+# inner batch, q 2) is kept in JL, control
 # characters `?`, its batch in JLB (at most JLMAX; JR[lost] counts the rest)
 fv.fm._jline() {
     local __fvm_l=${1%$'\r'}
     if [[ -z $__fvm_l ]]; then return 0; fi
     if [ "${__FV_FM_JR[q]}" = 1 ]; then fv.fm._jrec "$__fvm_l" && return 0
-    elif [ "${__FV_FM_JR[q]}" = 4 ]; then fv.fm._czl "$__fvm_l" && return 0
+    elif [[ -n ${__FV_FM_JR[lf]-} ]]; then "${__FV_FM_JR[lf]}" "$__fvm_l" && return 0
     elif [ "${__FV_FM_JR[q]}" = 0 ] && [[ $__fvm_l == *' -> '* && $__fvm_l != "${__FV_FM_JR[tool]}: "* ]]; then
         __FV_FM_JR[n]=$(( __FV_FM_JR[n] + 1 )) __FV_FM_JR[cur]=$__fvm_l
         return 0
@@ -4622,7 +4758,7 @@ fv.fm._jlines() {
     local -a __fvm_a=()
     set -f
     __fvm_a=($1)
-    if [ "${__FV_FM_JR[q]}" = 0 ]; then
+    if [ "${__FV_FM_JR[q]}" = 0 ] && [[ -z ${__FV_FM_JR[lf]-} ]]; then
         for __fvm_l in ${__fvm_a[@]+"${__fvm_a[@]}"}; do
             if [[ $__fvm_l == *' -> '* && $__fvm_l != "$__fvm_o"* ]]; then __fvm_n=$(( __fvm_n + 1 )) __fvm_c=$__fvm_l
             else fv.fm._jline "$__fvm_l"; fi
@@ -4750,8 +4886,9 @@ fv.fm._jread() {
     __FV_FM_JR[polls]=$(( __FV_FM_JR[polls] + 1 )) __FV_FM_JR[more]=0
     while [ "${__FV_FM_JR[st]}" = run ]; do
         if [[ -n ${__FV_FM_JR[wk]} ]]; then
-            __fvm_r=0
+            __fvm_r=0 __FV_FM_JR[iw]=1
             "${__FV_FM_JR[wk]}" || __fvm_r=$?
+            __FV_FM_JR[iw]=''
             if (( ! __fvm_r )); then
                 if fv.fm._jlate "$__fvm_0" "$(( $1 ? 100000 : 30000 ))"; then
                     if (( ! $1 )); then __FV_FM_JR[more]=1; fi
@@ -4864,7 +5001,7 @@ fv.fm._jquiet() {
 # still alive (fv.fm._jkill's REPLY) joins JR[stuck] and is told to the
 # watchdog (`z PID STIME`); with any, the staging folder and those left to
 # the watchdog (fv.fm.jobEnd says `stuck`). A work batch: nothing to kill.
-# While a copy's finish runs (JR[fin], stage 18) the staging folder is kept
+# After fv.fm._jkeep 1 (a copy's finish, stage 18) the staging folder is kept
 # for fv.fm.jobEnd: what is still in it says what was not placed
 fv.fm._jcancel() {
     local __fvm_p=${__FV_FM_JR[pid]} __fvm_f=${__FV_FM_JR[fd]} __fvm_r='' __fvm_k='' __fvm_s='' __fvm_d RESULT='' IFS=' '
@@ -4892,7 +5029,7 @@ fv.fm._jcancel() {
         fv.fm._jdone "$__fvm_r" || :
     fi
     __FV_FM_JR[st]=cancel
-    if [[ -z ${__FV_FM_JR[stuck]} && -z ${__FV_FM_JR[fin]-} ]]; then fv.fm._jrm || :; fi
+    if [[ -z ${__FV_FM_JR[stuck]} ]] && ! [ "${__FV_FM_JR[keep]-}" = 1 ]; then fv.fm._jrm || :; fi
 }
 
 # fv.fm.jobEnd — see above (a job still running is cancelled first; a
@@ -5018,7 +5155,7 @@ fv.fm._jshow() {
     elif [ "${__FV_FM_JR[q]}" = 4 ]; then
         # (a count: nobody knows the end, so no bar)
         fv.fm._jset 0 "Counting$__FV_FM_DOTS"
-        fv.fm._jset 1 "${__FV_FM_JR[ents]:-0} entries"
+        fv.fm._jset 1 "$__FV_FM_SZN entries"
         return 0
     else
         if (( __fvm_n < __FV_FM_JR[dw] )); then __fvm_n=${__FV_FM_JR[dw]}; fi
@@ -5236,7 +5373,7 @@ fv.fm._jEvent() {
 # reader splits on LF, and a name may hold an LF: FM-N3). Each batch's stdout
 # goes to a file of the job's own (S4: in one folder of the staging folder,
 # `.kfm-mf-PID-K`, fv.fm._jmfd — the name stages 18-20 leave alone; the
-# files made there exclusively and fork-free, fv.fm._jsink; JOF), its stderr
+# files made there exclusively and fork-free, fv.fm._jsink; jobAdd -o), its stderr
 # to the pipe as messages (JL); a find batch's file is read back with
 # `mapfile -d '' -n` a part a call (untimed, from a plain file: none of bash
 # < 5.3's timed-read traps), one NUL-ended record per entry:
@@ -5272,11 +5409,12 @@ fv.fm._jEvent() {
 # same folder and name, or for two of B's any name and their targets alike;
 # no locale: B's items grouped by what one file has once — kind, size, a
 # folder's entries and bytes — and `-ef` within each group), alike (a group
-# too big to check: VAC), missing=N (entries not in the
+# too big to check: MAX), missing=N (entries not in the
 # copy), kind=N, size=N, kept=N (non-folder entries of A whose copy this job
 # did not place: their path is not in P, nor a folder above them, nor the
 # item — a merge's skip, a late conflict's target, a file kept: H1). P is
-# positive and fail-safe: without it nothing is placed, so nothing verifies.
+# positive and fail-safe: what it does not name is not placed, so with empty arrays
+# nothing verifies; that all of B is the job's own has to be said (`-`).
 # VE[k] the entries only in the copy (information: they do not threaten the
 # source). VI / VP / VC (stage 18) name each entry that differs: its item, its
 # relative path, its class — m missing in the copy, k of another kind, s of
@@ -5310,11 +5448,14 @@ fv.fm._jEvent() {
 #                item (not absolute, ending in `/`, twice, one inside
 #                another; nothing run); 3 no open job, batches waiting, no
 #                staging folder, or no file could be made in it
-#   fv.fm.mfCompare A B [P]    the compare (above): VR VE VF VD; REPLY the
+#   fv.fm.mfCompare [-a MAX] A B P  the compare (above): VR VE VF VD; REPLY the
 #                complete items. P the arrays P_i P_p: per entry the item
 #                index and the relative path (`.` the whole item; normal
 #                form: no empty, `.` or `..` part, no `/` at an end) the job
-#                placed. rc 1 cancelled (VR VF VD empty); 2 a bad name, A and
+#                placed (empty arrays: nothing); `-` in P's place: all that is
+#                in B. MAX how many pairs of B's items may be checked for being one
+#                file (20000; below 0: no look at all). rc 1 cancelled (VR VF VD
+#                empty); 2 no P, a bad name or MAX, A and
 #                B without the same number of items, or a bad P (P_i and
 #                P_p of other lengths or sparse, an item number out of
 #                range, a path not in normal form)
@@ -5435,17 +5576,29 @@ fv.fm._mname() {
     [[ $1 =~ ^[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_][ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_]*$ ]] && ! [ "${1:0:5}" = __fvm ]
 }
 
+# fv.fm._jprog N [M] — the progress a work batch shows, `N of M`: N a number, or
+# `+Q`, Q more than now; M left out, as it is. REPLY and RESULT kept
+fv.fm._jprog() {
+    if [[ $1 == +* ]]; then __FV_FM_JR[wn]=$(( ${__FV_FM_JR[wn]:-0} + ${1#+} )); else __FV_FM_JR[wn]=$1; fi
+    if (( $# > 1 )); then __FV_FM_JR[wm]=$2; fi
+}
+
+# fv.fm._jbase — what the inner batches added next show, `n of N`, counts from
+# the weight done now, not from the job's first batch. REPLY kept
+fv.fm._jbase() { __FV_FM_JR[m0]=${__FV_FM_JR[dw]} __FV_FM_JR[wn]=0 __FV_FM_JR[wm]=0; }
+
 # fv.fm._jwork FN — FN run to its end: a function that does a bounded part of
 # a work each call (its state: its caller's __fvmw_* locals, by dynamic
 # scope — no frame between, the UI's either, has such a name) and returns 0
-# while there is more, 1 when it is done; it shows its progress in JR[wn] /
-# JR[wm]. With an open job and no batch waiting: a work batch of the job (JQ
+# while there is more, 1 when it is done; it shows its progress by
+# fv.fm._jprog. With an open job and no batch waiting: a work batch of the job (JQ
 # 3, fv.fm._jread runs it in its polls — 30 ms a UI poll, 0.1 s a headless
-# one —, the box `Verifying…`, `wn of wm`; cancel works); else here, in a
+# one —, the box `Verifying…`, `wn of wm`; cancel works), and FN may add batches,
+# which run after it (fv.fm.jobAdd, fv.fm._jworkAdd); else here, in a
 # loop. rc 0 done; 1 cancelled (the job: fv.fm._jcancel)
 fv.fm._jwork() {
-    if fv.fm._jopen && (( __FV_FM_JR[b] >= ${#__FV_FM_JO[@]} )); then
-        __FV_FM_JR[wn]=0 __FV_FM_JR[wm]=0
+    if fv.fm._jready; then
+        fv.fm._jprog 0 0
         fv.fm._jadd 3 0 "$1"
         fv.fm.jobRun || return 1
         return 0
@@ -5472,7 +5625,10 @@ fv.fm.jobManifest() {
     if ! fv.fm._mname "$__fvm_m"; then return 2; fi
     local -n __fvm_mr=${__fvm_m}_r __fvm_mx=${__fvm_m}_x __fvm_mi=${__fvm_m}_i __fvm_mp=${__fvm_m}_p __fvm_mk=${__fvm_m}_k __fvm_mz=${__fvm_m}_z
     __fvm_mr=() __fvm_mx=() __fvm_mi=() __fvm_mp=() __fvm_mk=() __fvm_mz=() REPLY=0
-    if ! fv.fm._jopen || (( __FV_FM_JR[b] < ${#__FV_FM_JO[@]} )) || [[ -z ${__FV_FM_JR[stage]-} ]]; then return 3; fi
+    if ! fv.fm._jready; then return 3; fi
+    fv.fm._jget stage
+    __fvm_p=$REPLY REPLY=0
+    if [[ -z $__fvm_p ]]; then return 3; fi
     if ! fv.fm._mname "${1-}"; then return 2; fi
     local -n __fvm_ci=$1
     for (( __fvm_k = 0; __fvm_k < ${#__fvm_ci[@]}; __fvm_k++ )); do
@@ -5501,19 +5657,22 @@ fv.fm.jobManifest() {
         fv.fm.jobSplit __fvmw_pp "${#__fvmw_pp[@]}"
         __fvmw_fb=("${__FV_FM_JSP[@]}")
         for (( __fvm_j = 0; __fvm_j + 1 < ${#__fvmw_fb[@]}; __fvm_j++ )); do fv.fm._jsink || return 3; __fvmw_sk+=("$REPLY"); done
-        __FV_FM_JR[m0]=${__FV_FM_JR[dw]} __fvmw_b0=${#__FV_FM_JO[@]} __FV_FM_JR[wn]=0 __FV_FM_JR[wm]=0
+        fv.fm._jbase
+        fv.fm._jcount
+        __fvmw_b0=$REPLY
         for (( __fvm_j = 0; __fvm_j + 1 < ${#__fvmw_fb[@]}; __fvm_j++ )); do
             __fvm_x=(find -P)
             for (( __fvm_k = __fvmw_fb[__fvm_j]; __fvm_k < __fvmw_fb[__fvm_j + 1]; __fvm_k++ )); do __fvm_x+=("${__fvmw_pp[__fvm_k]}"); done
-            fv.fm._jadd 2 "$(( __fvmw_fb[__fvm_j + 1] - __fvmw_fb[__fvm_j] ))" "${__fvm_x[@]}" "${__fvmw_sk[__fvm_j]}" "${__fvm_a[@]}"
-            __FV_FM_JOF[__fvmw_b0 + __fvm_j]=${__fvmw_sk[__fvm_j]}
+            fv.fm.jobAdd -i -w "$(( __fvmw_fb[__fvm_j + 1] - __fvmw_fb[__fvm_j] ))" -o "${__fvmw_sk[__fvm_j]}" -- "${__fvm_x[@]}" "${__fvmw_sk[__fvm_j]}" "${__fvm_a[@]}" || { REPLY=0; return 3; }
         done
-        fv.fm._jadd 3 0 fv.fm._mfw
+        fv.fm._jworkAdd fv.fm._mfw || { REPLY=0; return 3; }
         # (the file a cancel left open closed here; a -s job never stops on a
         # manifest's batch, only on a tool's)
         fv.fm.jobRun || __fvm_r=$?
         if [[ -n $__fvmw_fd ]]; then exec {__fvmw_fd}<&-; fi
         if (( __fvm_r )); then return 1; fi
+        # (the work not done to its end — a batch of its own refused —: nothing is known)
+        if (( __fvmw_ph != 5 )); then REPLY=0; return 3; fi
         # (a find whose status bash lost, fv.fm._jwait's 254: all of it once more, not an `error` of its items)
         for (( __fvm_j = 0; __fvm_j + 1 < ${#__fvmw_fb[@]}; __fvm_j++ )); do
             if [ "${__FV_FM_JRC[__fvmw_b0 + __fvm_j]-}" = 254 ] && [[ -z ${__fvm_again-} ]]; then local __fvm_again=1; fv.fm.jobManifest "$1" "$2"; return; fi
@@ -5537,17 +5696,19 @@ fv.fm.jobManifest() {
 # a call; 4 the folders' -r -x, then the failed or cut find batches; done
 fv.fm._mfw() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
-    local __fvm_v __fvm_k __fvm_z __fvm_p __fvm_t __fvm_e __fvm_q=0 __fvm_j __fvm_b
+    local __fvm_v __fvm_k __fvm_z __fvm_p __fvm_t __fvm_e __fvm_q=0 __fvm_j __fvm_b __fvm_n=0
     local -a __fvm_x=() __fvm_rs=()
     case $__fvmw_ph in
         1)
             if (( __fvmw_j + 1 >= ${#__fvmw_fb[@]} )); then
-                __fvmw_ph=4 __fvmw_i=0 __FV_FM_JR[wn]=0 __FV_FM_JR[wm]=${#__fvmw_ei[@]}
+                __fvmw_ph=4 __fvmw_i=0
+                fv.fm._jprog 0 "${#__fvmw_ei[@]}"
                 if ! [ "$__FV_FM_JPV" = 1 ]; then __fvmw_ph=2; fi
                 return 0
             fi
             if (( ! __fvmw_ld )); then
-                __fvmw_hv=0 __fvmw_hd='' __FV_FM_JR[wm]=${#__fvmw_pp[@]}
+                __fvmw_hv=0 __fvmw_hd=''
+                fv.fm._jprog +0 "${#__fvmw_pp[@]}"
                 if ! { exec {__fvmw_fd}<"${__fvmw_sk[__fvmw_j]}"; } 2>/dev/null; then
                     __fvmw_fd='' __fvmw_tr[__fvmw_j]=1 __fvmw_j=$(( __fvmw_j + 1 ))
                     return 0
@@ -5580,12 +5741,13 @@ fv.fm._mfw() {
                 fi
                 if [[ -z $__fvm_p ]]; then continue; fi
                 __fvm_t=${__fvmw_pos[$__fvm_p]--1}
-                if (( __fvm_t > __fvmw_c )); then __fvmw_c=$__fvm_t __fvm_e='' __fvmw_x[__fvm_t]='' __FV_FM_JR[wn]=$(( __FV_FM_JR[wn] + 1 ))
+                if (( __fvm_t > __fvmw_c )); then __fvmw_c=$__fvm_t __fvm_e='' __fvmw_x[__fvm_t]='' __fvm_n=$(( __fvm_n + 1 ))
                 elif (( __fvmw_c >= 0 )) && [[ $__fvm_p == "${__fvmw_r[__fvmw_c]}"/?* ]]; then __fvm_e=${__fvm_p:${#__fvmw_r[__fvmw_c]}+1}
                 else continue; fi
                 __fvmw_ei+=("$__fvmw_c") __fvmw_ep+=("$__fvm_e") __fvmw_ek+=("$__fvm_k") __fvmw_ez+=("$__fvm_z")
             done
             __fvmw_rs=()
+            fv.fm._jprog "+$__fvm_n"
             return 0 ;;
         2)
             # (up to 8 file tests an entry: the clock read every 8 entries, 10 ms at most)
@@ -5600,11 +5762,13 @@ fv.fm._mfw() {
                 elif [[ -e $__fvm_p ]]; then __fvm_k=o; else __fvm_k=-; fi
                 __fvmw_ek[__fvmw_i]=$__fvm_k
             done
-            __FV_FM_JR[wn]=$(( __FV_FM_JR[wn] + __fvm_q ))
+            fv.fm._jprog "+$__fvm_q"
             if (( __fvmw_i < ${#__fvmw_ei[@]} )); then return 0; fi
-            __fvmw_i=0 __fvmw_j=0 __fvmw_ph=4 __FV_FM_JR[wn]=0
+            __fvmw_i=0 __fvmw_j=0 __fvmw_ph=4
+            fv.fm._jprog 0
             if (( ! ${#__fvmw_fp[@]} )); then return 0; fi
-            __fvmw_ph=3 __FV_FM_JR[wm]=${#__fvmw_fp[@]}
+            __fvmw_ph=3
+            fv.fm._jprog 0 "${#__fvmw_fp[@]}"
             if (( ! __FV_FM_JSF )); then return 0; fi
             # (the stat batches, each with its file, then this work again)
             fv.fm.jobSplit __fvmw_fp "${#__fvmw_fp[@]}"
@@ -5613,16 +5777,16 @@ fv.fm._mfw() {
                 if ! fv.fm._jsink; then __fvmw_ss=(); return 0; fi
                 __fvmw_ss+=("$REPLY")
             done
-            __fvmw_bs=("${__fvm_x[@]}") __fvmw_sb=${#__FV_FM_JO[@]}
+            fv.fm._jcount
+            __fvmw_bs=("${__fvm_x[@]}") __fvmw_sb=$REPLY
             __fvm_x=(stat -c %s --)
             if [ "$__FV_FM_JSF" = 2 ]; then __fvm_x=(stat -f %z --); fi
             for (( __fvm_j = 0; __fvm_j + 1 < ${#__fvmw_bs[@]}; __fvm_j++ )); do
                 __fvm_rs=("${__fvm_x[@]}")
                 for (( __fvm_k = __fvmw_bs[__fvm_j]; __fvm_k < __fvmw_bs[__fvm_j + 1]; __fvm_k++ )); do __fvm_rs+=("${__fvmw_fp[__fvm_k]}"); done
-                fv.fm._jadd 2 "$(( __fvmw_bs[__fvm_j + 1] - __fvmw_bs[__fvm_j] ))" "${__fvm_rs[@]}"
-                __FV_FM_JOF[__fvmw_sb + __fvm_j]=${__fvmw_ss[__fvm_j]}
+                fv.fm.jobAdd -i -w "$(( __fvmw_bs[__fvm_j + 1] - __fvmw_bs[__fvm_j] ))" -o "${__fvmw_ss[__fvm_j]}" -- "${__fvm_rs[@]}" || return 3
             done
-            fv.fm._jadd 3 0 fv.fm._mfw
+            fv.fm._jworkAdd fv.fm._mfw || return 3
             return 1 ;;
         3)
             if (( __fvmw_j + 1 < ${#__fvmw_bs[@]} )); then
@@ -5634,14 +5798,16 @@ fv.fm._mfw() {
                     if (( ! __fvm_e )) || [[ -z $__fvm_v || $__fvm_v == *[!0123456789]* ]]; then __fvm_v='?'; fi
                     __fvmw_ez[__fvmw_fj[__fvm_k]]=$__fvm_v
                 done
-                __FV_FM_JR[wn]=${__fvmw_bs[__fvmw_j + 1]} __fvmw_j=$(( __fvmw_j + 1 ))
+                fv.fm._jprog "${__fvmw_bs[__fvmw_j + 1]}"
+                __fvmw_j=$(( __fvmw_j + 1 ))
                 return 0
             fi
             # (no stat batch ran — no stat, no file for its output: every size ?)
             if (( ${#__fvmw_bs[@]} < 2 )); then
                 for (( __fvm_k = 0; __fvm_k < ${#__fvmw_fj[@]}; __fvm_k++ )); do __fvmw_ez[__fvmw_fj[__fvm_k]]='?'; done
             fi
-            __fvmw_ph=4 __fvmw_i=0 __FV_FM_JR[wn]=0 __FV_FM_JR[wm]=${#__fvmw_ei[@]}
+            __fvmw_ph=4 __fvmw_i=0
+            fv.fm._jprog 0 "${#__fvmw_ei[@]}"
             return 0 ;;
         4)
             for (( ; __fvmw_i < ${#__fvmw_ei[@]} && __fvm_q < 128; __fvmw_i++, __fvm_q++ )); do
@@ -5649,7 +5815,7 @@ fv.fm._mfw() {
                 __fvm_p=${__fvmw_r[__fvmw_ei[__fvmw_i]]}${__fvmw_ep[__fvmw_i]:+/${__fvmw_ep[__fvmw_i]}}
                 if ! [[ -r $__fvm_p && -x $__fvm_p ]]; then __fvmw_x[__fvmw_ei[__fvmw_i]]=unreadable; fi
             done
-            __FV_FM_JR[wn]=$(( __FV_FM_JR[wn] + __fvm_q ))
+            fv.fm._jprog "+$__fvm_q"
             if (( __fvmw_i < ${#__fvmw_ei[@]} )); then return 0; fi
             # (a find batch that failed or was cut: each of its items with no reason yet `error`)
             for (( __fvm_j = 0; __fvm_j + 1 < ${#__fvmw_fb[@]}; __fvm_j++ )); do
@@ -5679,7 +5845,7 @@ fv.fm._alias() {
     else [[ -e $1 && -e $2 && $1 -ef $2 ]]; fi
 }
 
-# fv.fm.mfCompare A B [P] — see above. A, B and P are checked (P: as many
+# fv.fm.mfCompare [-a MAX] A B P — see above. A, B and P are checked (P: as many
 # P_i as P_p, neither sparse; else rc 2) and copied into the __fvmw_* locals
 # here (fv.fm._mcw's state, P's paths checked there: one bad, rc 2); then
 # the work: B's entries in one assoc keyed `K/REL` (never empty, never `@`
@@ -5689,9 +5855,9 @@ fv.fm._alias() {
 # matches; nor does the kind `-`. The aliases need no locale: B's items are
 # grouped by what one file has once — its kind, a file's size, a folder's
 # entry count and bytes (two names of one folder walked alike) — and
-# compared pairwise (`-ef`, fv.fm._alias 1) within each group: at most VAC
+# compared pairwise (`-ef`, fv.fm._alias 1) within each group: at most MAX
 # checks (20000) in all; a group past what is left is not checked, its items
-# `alike` (fail-safe)
+# `alike` (fail-safe). MAX below 0: nobody looks, no item is `alike`
 fv.fm.mfCompare() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
     local __fvm_k __fvm_n
@@ -5699,9 +5865,13 @@ fv.fm.mfCompare() {
         __fvmw_bi=() __fvmw_bp=() __fvmw_bk=() __fvmw_bz=() __fvmw_pi=() __fvmw_pp=() __fvmw_bt=() __fvmw_bu=() \
         __fvmw_nb=() __fvmw_nm=() __fvmw_ms=() __fvmw_kd=() __fvmw_sz=() __fvmw_kp=() __fvmw_al=() __fvmw_gl=() __fvmw_gm=()
     local -A __fvmw_h=() __fvmw_cv=() __fvmw_gk=()
-    local __fvmw_ph=1 __fvmw_i=0 __fvmw_n=0 __fvmw_bad=0 __fvmw_gx=0 __fvmw_gy=1
+    local __fvmw_ph=1 __fvmw_i=0 __fvmw_n=0 __fvmw_bad=0 __fvmw_gx=0 __fvmw_gy=1 __fvmw_va=20000
     __FV_FM_VR=() __FV_FM_VE=() __FV_FM_VF=() __FV_FM_VD=() __FV_FM_VI=() __FV_FM_VP=() __FV_FM_VC=() REPLY=0
-    if ! fv.fm._mname "${1-}" || ! fv.fm._mname "${2-}" || { [[ -n ${3-} ]] && ! fv.fm._mname "$3"; }; then return 2; fi
+    if [ "${1-}" = -a ]; then
+        if ! [[ ${2-} =~ ^-?(0|[123456789][0123456789]{0,17})$ ]]; then return 2; fi
+        __fvmw_va=$2; shift 2
+    fi
+    if (( $# != 3 )) || ! fv.fm._mname "$1" || ! fv.fm._mname "$2" || { ! [ "$3" = - ] && ! fv.fm._mname "$3"; }; then return 2; fi
     local -n __fvm_ar=${1}_r __fvm_ax=${1}_x __fvm_ai=${1}_i __fvm_ap=${1}_p __fvm_ak=${1}_k __fvm_az=${1}_z \
         __fvm_br=${2}_r __fvm_bx=${2}_x __fvm_bi=${2}_i __fvm_bp=${2}_p __fvm_bk=${2}_k __fvm_bz=${2}_z
     if (( ${#__fvm_ar[@]} != ${#__fvm_br[@]} || ${#__fvm_ax[@]} != ${#__fvm_ar[@]} || ${#__fvm_bx[@]} != ${#__fvm_br[@]} )); then return 2; fi
@@ -5709,7 +5879,10 @@ fv.fm.mfCompare() {
     __fvmw_ap=(${__fvm_ap[@]+"${__fvm_ap[@]}"}) __fvmw_ak=(${__fvm_ak[@]+"${__fvm_ak[@]}"}) __fvmw_az=(${__fvm_az[@]+"${__fvm_az[@]}"})
     __fvmw_br=(${__fvm_br[@]+"${__fvm_br[@]}"}) __fvmw_bx=(${__fvm_bx[@]+"${__fvm_bx[@]}"}) __fvmw_bi=(${__fvm_bi[@]+"${__fvm_bi[@]}"})
     __fvmw_bp=(${__fvm_bp[@]+"${__fvm_bp[@]}"}) __fvmw_bk=(${__fvm_bk[@]+"${__fvm_bk[@]}"}) __fvmw_bz=(${__fvm_bz[@]+"${__fvm_bz[@]}"})
-    if [[ -n ${3-} ]]; then
+    if [ "$3" = - ]; then
+        # (all of B: every item placed whole)
+        for (( __fvm_k = 0; __fvm_k < ${#__fvmw_br[@]}; __fvm_k++ )); do __fvmw_pi+=("$__fvm_k") __fvmw_pp+=(.); done
+    else
         local -n __fvm_pi=${3}_i __fvm_pp=${3}_p
         # (as many item numbers as paths, neither array sparse: one a P never
         # half read)
@@ -5738,7 +5911,7 @@ fv.fm.mfCompare() {
 # theirs (each checked: an item number in range, `.` or a relative path in
 # normal form — no `.` `..` or empty part, no `/` at an end; one that is not:
 # BAD, done); 2 per item: is B's item A's (fv.fm._alias), its group (GK);
-# the groups of two or more into GL, as VAC allows (the rest `alike`, AL
+# the groups of two or more into GL, as MAX allows (the rest `alike`, AL
 # 2); 3 the checks within each group (GX GY the pair); 4 A's entries against
 # B's (a non-folder entry is placed when P holds its path, a folder above
 # it, or the item: `K/` — kept=N else), those that differ into VI VP VC; 9
@@ -5750,7 +5923,7 @@ fv.fm._mcw() {
     local -a __fvm_m=()
     case $__fvmw_ph in
         1)
-            if (( __fvmw_i == 0 )); then __FV_FM_JR[wn]=0 __FV_FM_JR[wm]=$(( ${#__fvmw_bi[@]} + ${#__fvmw_pi[@]} + ${#__fvmw_ar[@]} + 3 * ${#__fvmw_ai[@]} )); fi
+            if (( __fvmw_i == 0 )); then fv.fm._jprog 0 "$(( ${#__fvmw_bi[@]} + ${#__fvmw_pi[@]} + ${#__fvmw_ar[@]} + 3 * ${#__fvmw_ai[@]} ))"; fi
             for (( ; __fvmw_i < ${#__fvmw_bi[@]} && __fvm_q < 256; __fvmw_i++, __fvm_q++ )); do
                 __fvm_i=${__fvmw_bi[__fvmw_i]} __fvm_v=${__fvmw_bz[__fvmw_i]}
                 __fvmw_h[$__fvm_i/${__fvmw_bp[__fvmw_i]}]="${__fvmw_bk[__fvmw_i]} $__fvm_v"
@@ -5766,7 +5939,7 @@ fv.fm._mcw() {
                 elif [[ -z $__fvm_e || $__fvm_e == /* || $__fvm_e == */ || $__fvm_e == *//* || /$__fvm_e/ == */./* || /$__fvm_e/ == */../* ]]; then __fvmw_bad=1; return 1; fi
                 __fvmw_cv[$__fvm_i/$__fvm_e]=1
             done
-            __FV_FM_JR[wn]=$(( __FV_FM_JR[wn] + __fvm_q ))
+            fv.fm._jprog "+$__fvm_q"
             if (( __fvmw_i < ${#__fvmw_bi[@]} + ${#__fvmw_pi[@]} )); then return 0; fi
             __fvmw_ph=2 __fvmw_i=0
             return 0 ;;
@@ -5784,13 +5957,13 @@ fv.fm._mcw() {
                 esac
                 __fvmw_gk[k$__fvm_v]+=" $__fvmw_i"
             done
-            __FV_FM_JR[wn]=$(( __FV_FM_JR[wn] + __fvm_q ))
+            fv.fm._jprog "+$__fvm_q"
             if (( __fvmw_i < ${#__fvmw_ar[@]} )); then return 0; fi
-            __fvm_w=${__FV_FM_VAC:-20000}
+            __fvm_w=$__fvmw_va
             for __fvm_v in ${__fvmw_gk[@]+"${__fvmw_gk[@]}"}; do
                 __fvm_m=($__fvm_v)
                 __fvm_k=${#__fvm_m[@]}
-                # (VAC below 0: not looked at, fv.fm._mvDel)
+                # (MAX below 0: not looked at, fv.fm._mvDel)
                 if (( __fvm_k < 2 || __fvm_w < 0 )); then continue; fi
                 if (( __fvm_k * (__fvm_k - 1) / 2 > __fvm_w )); then
                     for __fvm_j in "${__fvm_m[@]}"; do if (( ! __fvmw_al[__fvm_j] )); then __fvmw_al[__fvm_j]=2; fi; done
@@ -5817,7 +5990,7 @@ fv.fm._mcw() {
                 done
                 if (( __fvmw_gx + 1 >= ${#__fvm_m[@]} )); then __fvmw_i=$(( __fvmw_i + 1 )) __fvmw_gx=0 __fvmw_gy=1; fi
             done
-            __FV_FM_JR[wn]=$(( __FV_FM_JR[wn] + __fvm_q ))
+            fv.fm._jprog "+$__fvm_q"
             if (( __fvmw_i < ${#__fvmw_gl[@]} )); then return 0; fi
             __fvmw_ph=4 __fvmw_i=0
             return 0 ;;
@@ -5841,7 +6014,7 @@ fv.fm._mcw() {
                     if [[ $__fvm_e == */* ]]; then __fvm_e=${__fvm_e%/*}; else __fvm_e=''; fi
                 done
             done
-            __FV_FM_JR[wn]=$(( __FV_FM_JR[wn] + __fvm_q ))
+            fv.fm._jprog "+$__fvm_q"
             if (( __fvmw_i < ${#__fvmw_ai[@]} )); then return 0; fi
             __fvmw_ph=5 __fvmw_i=0
             for __fvm_i in "${!__fvmw_nb[@]}"; do if (( __fvmw_nb[__fvm_i] > __fvmw_nm[__fvm_i] )); then __fvmw_ph=9; fi; done
@@ -5877,7 +6050,7 @@ fv.fm._mcw() {
                 if [[ -n ${__FV_FM_VR[__fvm_i]} ]] || [ "${__fvmw_ak[__fvmw_i]}" = d ]; then continue; fi
                 __FV_FM_VF+=("${__fvmw_ar[__fvm_i]}${__fvmw_ap[__fvmw_i]:+/${__fvmw_ap[__fvmw_i]}}")
             done
-            __FV_FM_JR[wn]=$(( __FV_FM_JR[wn] + __fvm_q ))
+            fv.fm._jprog "+$__fvm_q"
             if (( __fvmw_i < ${#__fvmw_ai[@]} )); then return 0; fi
             __fvmw_ph=7 __fvmw_i=$(( ${#__fvmw_ai[@]} - 1 ))
             return 0 ;;
@@ -5887,7 +6060,7 @@ fv.fm._mcw() {
                 if [[ -n ${__FV_FM_VR[__fvm_i]} ]] || ! [ "${__fvmw_ak[__fvmw_i]}" = d ]; then continue; fi
                 __FV_FM_VD+=("${__fvmw_ar[__fvm_i]}${__fvmw_ap[__fvmw_i]:+/${__fvmw_ap[__fvmw_i]}}")
             done
-            __FV_FM_JR[wn]=$(( __FV_FM_JR[wn] + __fvm_q ))
+            fv.fm._jprog "+$__fvm_q"
             if (( __fvmw_i >= 0 )); then return 0; fi
             __fvmw_ph=8
             return 1 ;;
@@ -6231,12 +6404,12 @@ fv.fm.delItems() {
     local __fvmd_ref=${2-} __fvm_r=0 __fvm_k __fvm_j __fvm_i __fvm_w __fvm_p __fvm_t __fvm_q __fvm_g='' __fvm_cx=0 __fvm_s=0
     local __fvm_hf='' __fvm_own=0 __fvm_out=0 __fvm_d='' __fvm_top='' __fvm_y __fvm_fs=1 __fvm_n
     local -a __fvmd_it=() __fvmd_kd=() __fvmd_ok=() __fvm_sc=() __fvm_jx=() __fvm_je=() __fvm_yr=() __fvm_pre=() __fvm_a=() __fvm_o=()
-    local -a __fvm_bi=() __fvm_hk=() __fvm_gr=() __fvm_sk=()
+    local -a __fvm_bi=() __fvm_hk=() __fvm_gr=() __fvm_sk=() __fvm_ss=()
     local -A __fvmd_rf=() __fvm_ix=()
     local __fvm_wr=0
     if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __fvm_wr=1; fi
     if ! fv.fm._mname "${1-}" || { [[ -n ${3-} ]] && ! fv.fm._mname "$3"; } || { [[ -n ${4-} ]] && ! fv.fm._mname "$4"; }; then return 2; fi
-    if ! [ "${__FV_FM_JR[st]:-idle}" = idle ]; then return 2; fi
+    if fv.fm._jbusy; then return 2; fi
     local -n __fvm_ia=$1
     if [[ -n ${3-} ]]; then local -n __fvm_ka=$3; else local -a __fvm_ka=(); fi
     if [[ -n ${4-} ]]; then local -n __fvm_ya=$4; else local -a __fvm_ya=(); fi
@@ -6269,7 +6442,7 @@ fv.fm.delItems() {
             __fvm_top=${__fvm_d%/}/.
         fi
         __fvm_q=0
-        fv.fm.jobScan __fvm_sc "$__fvm_top" || __fvm_q=$?
+        fv.fm.jobScan -d "$__FV_FM_JSD" __fvm_sc "$__fvm_top" || __fvm_q=$?
         if (( __fvm_q )); then fv.fm.jobEnd || :; __fvm_r=1; fi
         # (the scan's answers by item, ITEMS' index: the list shrinks below)
         for (( __fvm_j = 0; __fvm_r == 0 && __fvm_j < ${#__fvmd_ok[@]}; __fvm_j++ )); do
@@ -6336,13 +6509,15 @@ fv.fm.delItems() {
                     __fvm_sc+=("$__fvm_p") __fvm_o+=("$__fvm_k")
                 done
                 if (( ! ${#__fvm_o[@]} )); then continue; fi
-                if (( __fvm_i < 2 )); then fv.fm.jobSplit __fvm_sc
-                else __FV_FM_JSP=(); for (( __fvm_j = 0; __fvm_j <= ${#__fvm_o[@]}; __fvm_j++ )); do __FV_FM_JSP+=("$__fvm_j"); done; fi
-                for (( __fvm_j = 0; __fvm_j + 1 < ${#__FV_FM_JSP[@]}; __fvm_j++ )); do
+                # (each batch's first index into _o, then its length)
+                if (( __fvm_i < 2 )); then fv.fm.jobSplit __fvm_sc; __fvm_ss=("${__FV_FM_JSP[@]}")
+                else __fvm_ss=("${!__fvm_o[@]}" "${#__fvm_o[@]}"); fi
+                for (( __fvm_j = 0; __fvm_j + 1 < ${#__fvm_ss[@]}; __fvm_j++ )); do
                     __fvm_a=("${__fvm_pre[@]}") __fvm_w=0
                     if (( __fvm_i % 2 )); then __fvm_a=(rmdir --); fi
-                    for (( __fvm_y = __FV_FM_JSP[__fvm_j]; __fvm_y < __FV_FM_JSP[__fvm_j + 1]; __fvm_y++ )); do
-                        __fvm_a+=("${__fvm_sc[__fvm_y]}") __fvm_w=$(( __fvm_w + __fvm_je[__fvm_o[__fvm_y]] )) __fvm_bi[__fvm_o[__fvm_y]]=${#__FV_FM_JO[@]}
+                    fv.fm._jcount
+                    for (( __fvm_y = __fvm_ss[__fvm_j]; __fvm_y < __fvm_ss[__fvm_j + 1]; __fvm_y++ )); do
+                        __fvm_a+=("${__fvm_sc[__fvm_y]}") __fvm_w=$(( __fvm_w + __fvm_je[__fvm_o[__fvm_y]] )) __fvm_bi[__fvm_o[__fvm_y]]=$REPLY
                     done
                     if [[ -n $__fvm_hf ]]; then fv.fm.jobAdd -w "$__fvm_w" -c "$__fvm_d" "$__fvm_hf" -- "${__fvm_a[@]}" || :
                     else fv.fm.jobAdd -w "$__fvm_w" -- "${__fvm_a[@]}" || :; fi
@@ -6437,6 +6612,15 @@ fv.fm._held() {
     if [[ -d $1 ]] && tpath.getPhysicalPath "$1" >/dev/null && [ "$RESULT" = "${__FV_FM_HP[$2]}" ]; then __fvm_k=0; fi
     return "$__fvm_k"
 }
+
+# fv.fm._heldAt FD — REPLY = the path that a folder is compared with (`-ef`) to
+# tell whether it is the one the fd FD holds (fv.fm._hold's): HP[FD], where that is
+# kept, else FDP/FD. For who cannot give fv.fm._held a path: `.` in a batch's process
+fv.fm._heldAt() { REPLY=${__FV_FM_HP[$1]-$__FV_FM_FDP/$1}; }
+
+# fv.fm._heldFd — rc 0: FDP/FD names what the fd FD holds here, a folder too
+# (JFD: fv.fm._jfd). REPLY kept
+fv.fm._heldFd() { fv.fm._jfd; (( __FV_FM_JFD )); }
 
 # fv.fm._heldp PATH REF — fv.fm._held for a REF of the form FDP/FD, else
 # `-ef` REF. REPLY kept
@@ -6669,7 +6853,7 @@ fv.fm._delRetry() {
     return 0
 }
 
-# fv.fm._delRx — the rm flags (JRX, JRP) and, where find has no -printf (JPF
+# fv.fm._delRx [VAR] — the rm flags (JRX, JRP) and, where find has no -printf (JPF
 # 0), the stat that reads a device (JSD), probed once a session, before the
 # job, never in a poll: in a folder of kfm's own (`.kfm-rx-PID-K`, made by
 # mkdir without -p in TMPDIR — an absolute folder — else /tmp, and held
@@ -6689,17 +6873,19 @@ fv.fm._delRetry() {
 # --preserve-root=all` (GNU: an operand that is itself a mount point is
 # refused): JRP, else `-`. rc 1, JRX `?` (unproven: the delete then runs
 # without a flag; fv.fm._delete probes again at the next F8, critic L5): no
-# folder could be made, or S not (JSD then stays '': not known)
+# folder could be made, or S not (JSD then stays '': not known). VAR given: that
+# variable of the caller's in JSD's place ('' to be probed; a move's: fv.fm._cpRun)
 fv.fm._delRx() {
+    local -n __fvm_dv=${1:-__FV_FM_JSD}
     local __fvm_t=${TMPDIR-} __fvm_p='' __fvm_i __fvm_f __fvm_r __fvm_n=0 __fvm_h='' __fvm_x=0 __fvm_v __fvm_w __fvm_m=.kfm-id-$RANDOM$RANDOM$RANDOM
     fv.fm._jpf
     if [[ -z $__FV_FM_JRX ]]; then __fvm_x=1; fi
-    if (( ! __fvm_x )) && { (( __FV_FM_JPF )) || [[ -n $__FV_FM_JSD ]]; }; then [[ $__FV_FM_JRX != '?' ]]; return; fi
+    if (( ! __fvm_x )) && { (( __FV_FM_JPF )) || [[ -n $__fvm_dv ]]; }; then [[ $__FV_FM_JRX != '?' ]]; return; fi
     if ! [[ $__fvm_t == /* && -d $__fvm_t ]]; then __fvm_t=/tmp; fi
     for (( __fvm_i = 0; __fvm_i < 16; __fvm_i++ )); do
         if ! [[ -d $__fvm_t ]]; then break; fi
-        __FV_FM_JK=$(( __FV_FM_JK + 1 ))
-        fv.fm._join "$__fvm_t" ".kfm-rx-$BASHPID-$__FV_FM_JK"
+        __FV_FM_NK=$(( __FV_FM_NK + 1 ))
+        fv.fm._join "$__fvm_t" ".kfm-rx-$BASHPID-$__FV_FM_NK"
         __fvm_p=$REPLY
         if [[ -e $__fvm_p || -L $__fvm_p ]]; then __fvm_p=''; continue; fi
         if fv.fm._jtool /dev/null mkdir -- "$__fvm_p" && [[ -d $__fvm_p && ! -L $__fvm_p ]]; then
@@ -6717,14 +6903,14 @@ fv.fm._delRx() {
         [[ $__FV_FM_JRX != '?' ]]
         return
     fi
-    if (( ! __FV_FM_JPF )) && [[ -z $__FV_FM_JSD ]]; then
-        __FV_FM_JSD=0
+    if (( ! __FV_FM_JPF )) && [[ -z $__fvm_dv ]]; then
+        __fvm_dv=0
         for __fvm_i in 1 2; do
             __fvm_f=-c __fvm_v='' __fvm_w=''
             if (( __fvm_i == 2 )); then __fvm_f=-f; fi
             if fv.fm._jtool "$__fvm_p/d$__fvm_i" stat "$__fvm_f" %d -- "$__fvm_p" \
                 && { IFS= read -r __fvm_v && ! IFS= read -r -d '' __fvm_w; } < "$__fvm_p/d$__fvm_i" \
-                && [[ -n $__fvm_v && $__fvm_v != *[!0123456789]* && -z $__fvm_w ]]; then __FV_FM_JSD=$__fvm_i; break; fi
+                && [[ -n $__fvm_v && $__fvm_v != *[!0123456789]* && -z $__fvm_w ]]; then __fvm_dv=$__fvm_i; break; fi
         done
     fi
     for __fvm_f in --one-file-system -x '' --preserve-root=all; do
@@ -7016,12 +7202,12 @@ fv.fm._cpItems() {
     local __fvmc_cx=0
     local -a __fvml_k=() __fvm_lo=()
     local __fvmc_t=${2-} __fvmc_n=${3-} __fvmc_fd='' __fvmc_s='' __fvmc_q='' __fvmc_po=${5-} __fvmc_d='' __fvmc_sn=0 __fvmc_no=0
-    local __fvm_own=0 __fvm_r=0 __fvm_k __fvm_p __fvm_w='' __FV_FM_JSD=0
+    local __fvm_own=0 __fvm_r=0 __fvm_k __fvm_p __fvm_w=''
     local -a __fvmc_it=() __fvmc_nm=() __fvmc_ok=() __fvm_hk=() __fvmc_mg=() __fvmc_rt=()
     local __fvm_hf=fv.fm._cpRetry __fvm_v=Copied
     if (( __fvmc_mv )); then __fvm_hf=fv.fm._mvRetry __fvm_v=Moved; fi
     local -A __fvmc_rf=() __fvm_sn=()
-    if ! fv.fm._mname "${1-}" || ! [ "${__FV_FM_JR[st]:-idle}" = idle ] || ! [[ $__fvmc_po =~ ^(all|skip|older|each)?$ ]]; then return 2; fi
+    if ! fv.fm._mname "${1-}" || fv.fm._jbusy || ! [[ $__fvmc_po =~ ^(all|skip|older|each)?$ ]]; then return 2; fi
     fv.fm._join "$__fvmc_t" x
     __fvmc_d=${REPLY%x}
     local -n __fvm_ia=$1
@@ -7239,8 +7425,8 @@ fv.fm._cpFold() {
 # (fv.fm._jmfd), to try names in. rc 1: none
 fv.fm._cpProbe() {
     fv.fm._jmfd || return 1
-    __FV_FM_JK=$(( __FV_FM_JK + 1 ))
-    REPLY+=/n-$__FV_FM_JK
+    __FV_FM_NK=$(( __FV_FM_NK + 1 ))
+    REPLY+=/n-$__FV_FM_NK
     mkdir -- "$REPLY" </dev/null 2>/dev/null
 }
 
@@ -7267,14 +7453,16 @@ fv.fm._cpGnu() {
 # checked: refused too. rc 1 cancelled
 fv.fm._cpNames() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
-    local __fvm_k __fvmw_cf=1 __fvmw_ph=0 __fvmw_j=0 __fvmw_i=0 __fvmw_b0=${#__FV_FM_JO[@]}
+    local __fvm_k __fvmw_cf=1 __fvmw_ph=0 __fvmw_j=0 __fvmw_i=0 __fvmw_b0=0
     local __fvmw_p=0 __fvmw_d='' __fvm_w='not copied: the names in it could not all be checked'
     local -a __fvm_o=() __fvmw_it=() __fvmw_sk=() __fvmw_e=() __fvmw_y=() __fvmw_q=() __fvmw_l=()
     local -A __fvmw_se=() __fvmw_mb=() __fvmw_mt=() __fvmw_su=()
     # (does T fold case? The staging folder's name is the one tried. Only rc 1
     # says no: not known, 2 and 3, is taken for yes)
-    local RESULT __fvm_r=0 __fvm_s=${__FV_FM_JR[stage]-}
+    local RESULT __fvm_r=0 __fvm_s
     local -a __fvm_sg=()
+    fv.fm._jget stage
+    __fvm_s=$REPLY
     __fvm_sg=("${__fvm_s##*/}")
     tdirectory.foldsCase "${__fvm_s%/*}/" __fvm_sg || __fvm_r=$?
     if (( __fvm_r == 1 )); then __fvmw_cf=0; fi
@@ -7283,11 +7471,12 @@ fv.fm._cpNames() {
         if [[ ${__fvmc_rt[__fvm_k]-} != [rs] && -d ${__fvmc_it[__fvm_k]} && ! -L ${__fvmc_it[__fvm_k]} ]]; then __fvmw_it+=("$__fvm_k"); __fvmw_y[__fvm_k]=$__fvm_w; fi
     done
     if (( ! ${#__fvmw_it[@]} )) || fv.fm._cpGnu; then return 0; fi
-    __fvmw_b0=${#__FV_FM_JO[@]}
+    fv.fm._jcount
+    __fvmw_b0=$REPLY
     for __fvm_k in "${__fvmw_it[@]}"; do
         fv.fm._jsink || break
-        __fvmw_sk+=("$REPLY") __FV_FM_JOF[${#__FV_FM_JO[@]}]=$REPLY
-        fv.fm._jadd 2 0 find -P "${__fvmc_it[__fvm_k]}" -print0
+        __fvmw_sk+=("$REPLY")
+        fv.fm.jobAdd -i -w 0 -o "$REPLY" -- find -P "${__fvmc_it[__fvm_k]}" -print0 || break
     done
     if (( ${#__fvmw_sk[@]} )); then
         fv.fm.jobRun || return 1
@@ -7444,7 +7633,7 @@ fv.fm._cpMiss() {
 
 # fv.fm._cpRun — 3. to 8.: the job. rc as fv.fm.copyItems' (0, 1, 3)
 fv.fm._cpRun() {
-    local __fvm_k __fvm_j __fvm_y __fvm_w __fvm_rs='' __fvm_cx=0 __fvm_mv='' __fvm_n __fvmc_pf=''
+    local __fvm_k __fvm_j __fvm_y __fvm_w __fvm_rs='' __fvm_cx=0 __fvm_mv='' __fvm_n __fvmc_pf='' __fvmc_fin=0 __fvm_sr=0
     local -A __fvm_ml=() __fvmc_tl=()
     local -
     local -a __fvmc_src=() __fvmc_b=() __fvmc_bad=() __fvmc_xn=() __fvmc_xt=() __fvmc_xu=() __fvmc_pl=() __fvmc_v=()
@@ -7460,7 +7649,7 @@ fv.fm._cpRun() {
     local -A __fvmc_in=()
     set +C
     # (the scan's devices where find gives none: a process or two an item, so for a few only)
-    if (( __fvmc_mv )); then if (( ${#__fvmc_ok[@]} <= 64 )); then __FV_FM_JSD=''; fi; fv.fm._delRx || :; fi
+    if (( __fvmc_mv )); then if (( ${#__fvmc_ok[@]} <= 64 )); then __fvm_sr=''; fi; fv.fm._delRx __fvm_sr || :; fi
     fv.fm.jobNew "${__fvmc_w^}" || return 2
     if ! fv.fm.jobStage "$__fvmc_t"; then
         for __fvm_k in "${__fvmc_ok[@]}"; do fv.fm._cpErr "$__fvm_k" 'not copied: the target folder cannot be written'; done
@@ -7470,7 +7659,7 @@ fv.fm._cpRun() {
     __fvmc_s=$REPLY __fvmc_q=$REPLY
     if [[ -n $__fvmc_fd ]]; then __fvmc_q=./${__fvmc_s##*/}; fi
     for __fvm_k in "${__fvmc_ok[@]}"; do __fvmc_src+=("${__fvmc_it[__fvm_k]}"); done
-    fv.fm.jobScan __fvmc_src || __fvm_cx=1
+    fv.fm.jobScan -d "$__fvm_sr" __fvmc_src || __fvm_cx=1
     if (( ! __fvm_cx )); then
         for __fvm_j in "${!__fvmc_ok[@]}"; do __fvm_je[__fvmc_ok[__fvm_j]]=${__FV_FM_JE[__fvm_j]:-1} __fvmc_jx[__fvmc_ok[__fvm_j]]=${__FV_FM_JX[__fvm_j]-}; done
         fv.fm._cpChk
@@ -7485,20 +7674,23 @@ fv.fm._cpRun() {
         return 1
     fi
     # (room for a compare's files, should cp fill the disk: 32 KiB and 512 bytes an entry, at most 4 MiB)
+    fv.fm._jget ents
+    __fvm_n=${REPLY:-0}
     if fv.fm._jsink; then
-        __fvm_rs=$REPLY __fvm_y=$(( ${__FV_FM_JR[ents]:-0} / 8 + 8 ))
+        __fvm_rs=$REPLY __fvm_y=$(( __fvm_n / 8 + 8 ))
         if (( __fvm_y > 1024 )); then __fvm_y=1024; fi
         printf -v __fvm_w '%*s' 4096 ''
         { for (( __fvm_j = 0; __fvm_j < __fvm_y; __fvm_j++ )); do printf '%s' "$__fvm_w" || break; done; } > "$__fvm_rs" 2>/dev/null || :
     fi
-    if ! [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]] || (( ${__FV_FM_JR[ents]:-0} <= __FV_FM_CVM )); then __fvm_cp+=(-v); fi
+    if ! [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]] || (( __fvm_n <= __FV_FM_CVM )); then __fvm_cp+=(-v); fi
     __fvmc_src=()
     for __fvm_k in ${__fvmc_ok[@]+"${__fvmc_ok[@]}"}; do
         if [[ ${__fvmc_rt[__fvm_k]-} != [rs] ]]; then __fvm_ci+=("$__fvm_k") __fvmc_src+=("${__fvmc_it[__fvm_k]}"); fi
     done
     fv.fm.jobSplit __fvmc_src
     for (( __fvm_j = 0; __fvm_j + 1 < ${#__FV_FM_JSP[@]}; __fvm_j++ )); do
-        __fvm_a=() __fvm_w=0 __fvm_n=${#__FV_FM_JO[@]}
+        fv.fm._jcount
+        __fvm_a=() __fvm_w=0 __fvm_n=$REPLY
         for (( __fvm_y = __FV_FM_JSP[__fvm_j]; __fvm_y < __FV_FM_JSP[__fvm_j + 1]; __fvm_y++ )); do
             __fvm_k=${__fvm_ci[__fvm_y]}
             __fvm_a+=("${__fvmc_it[__fvm_k]}") __fvm_w=$(( __fvm_w + __fvm_je[__fvm_k] )) __fvmc_b[__fvm_k]=$__fvm_n
@@ -7518,8 +7710,9 @@ fv.fm._cpRun() {
     if (( ! __fvm_cx )) && [[ -z $__fvm_mv ]]; then
         # (a batch of status 0 that said something too: BSD's `X is a socket (not copied).`)
         for __fvm_j in ${__FV_FM_JLB[@]+"${__FV_FM_JLB[@]}"}; do __fvm_ml[k$__fvm_j]=1; done
+        fv.fm._jget lost
         for __fvm_k in ${__fvm_ci[@]+"${__fvm_ci[@]}"}; do
-            if ! [ "${__FV_FM_JRC[__fvmc_b[__fvm_k]]-}" = 0 ] || [[ -n ${__fvm_ml[k${__fvmc_b[__fvm_k]}]-} ]] || (( __FV_FM_JR[lost] )); then __fvmc_v+=("$__fvm_k"); fi
+            if ! [ "${__FV_FM_JRC[__fvmc_b[__fvm_k]]-}" = 0 ] || [[ -n ${__fvm_ml[k${__fvmc_b[__fvm_k]}]-} ]] || (( REPLY )); then __fvmc_v+=("$__fvm_k"); fi
         done
         # (S replaced by another's: fv.fm._jmfd refuses it, so nothing is compared, removed or made there)
         if (( ${#__fvmc_v[@]} )); then
@@ -7532,16 +7725,14 @@ fv.fm._cpRun() {
         if (( __fvmc_mv )); then fv.fm._mvDel "$__fvm_cx" || __fvm_cx=1; fi
         if ! fv.fm._cpHere; then
             __fvm_mv='not copied: the target folder moved during the copy'
-            if [[ -n ${__FV_FM_JR[fin]} ]]; then __fvm_mv='perhaps not copied: the target folder moved in the last step; check it'; fi
+            if (( __fvmc_fin )); then __fvm_mv='perhaps not copied: the target folder moved in the last step; check it'; fi
         fi
     fi
     # (T moved: where it is now, if its fd tells — S is removed there)
     if [[ -n $__fvm_mv ]]; then
         if fv.fm._cpFind; then
-            __FV_FM_JR[T]=$REPLY
-            fv.fm._join "$REPLY" "${__fvmc_s##*/}"
-            if [[ -n ${__FV_FM_JR[stage]} ]]; then __FV_FM_JR[stage]=$REPLY; fi
-            fv.fm._nm "${__FV_FM_JR[T]}" 100
+            fv.fm._jmoved "$REPLY" || :
+            fv.fm._nm "$REPLY" 100
             __FV_FM_CPN+=("The target folder moved during the $__fvmc_w. It is now $REPLY")
         else __FV_FM_CPN+=("The target folder moved during the $__fvmc_w"); fi
     fi
@@ -7577,10 +7768,12 @@ fv.fm._cpRun() {
 
 # fv.fm._cpHere — rc 0: T's path is still the held folder, and S (while the
 # job has one) is in it: where no fd tells folders apart (JFD 0), another one
-# put at T's path has none
+# put at T's path has none. REPLY kept
 fv.fm._cpHere() {
+    local REPLY=''
     if [[ -n $__fvmc_fd ]] && ! fv.fm._held "$__fvmc_t" "$__fvmc_fd"; then return 1; fi
-    [[ -z ${__FV_FM_JR[stage]} || -d $__fvmc_s ]]
+    fv.fm._jget stage
+    [[ -z $REPLY || -d $__fvmc_s ]]
 }
 
 # fv.fm._cpFind — REPLY = where the held T is now, its path no longer it: the
@@ -7590,18 +7783,19 @@ fv.fm._cpHere() {
 # rc 1: not found (T moved to another folder), or outside the jail: S stays
 fv.fm._cpFind() {
     local -
-    local __fvm_f __fvm_s='' __fvm_r='' __fvm_d=${__fvmc_t%/*}/ __fvm_h=$__FV_FM_FDP/${__fvmc_fd:--} __fvm_m=${__fvmc_s##*/} RESULT
-    fv.fm._jfd
+    local __fvm_f __fvm_s='' __fvm_r='' __fvm_d=${__fvmc_t%/*}/ __fvm_h=$__FV_FM_FDP/${__fvmc_fd:--} __fvm_m=${__fvmc_s##*/} __fvm_n=0 RESULT
+    if fv.fm._heldFd; then __fvm_n=1; fi
     set +f
-    if (( __FV_FM_JFD )) && tpath.getPhysicalPath "$__fvm_h" >/dev/null && [[ $RESULT != /dev/* && $RESULT -ef $__fvm_h ]]; then __fvm_r=$RESULT __fvm_d=''; fi
-    if [[ -n ${__FV_FM_JR[mfd]} ]]; then __fvm_m+=/${__FV_FM_JR[mfd]##*/}; fi
+    if (( __fvm_n )) && tpath.getPhysicalPath "$__fvm_h" >/dev/null && [[ $RESULT != /dev/* && $RESULT -ef $__fvm_h ]]; then __fvm_r=$RESULT __fvm_d=''; fi
+    fv.fm._jget mfd
+    if [[ -n $REPLY ]]; then __fvm_m+=/${REPLY##*/}; fi
     if shopt -q dotglob; then __fvm_s+=d; fi
     if shopt -q nullglob; then __fvm_s+=n; fi
     if shopt -q failglob; then __fvm_s+=f; fi
     shopt -s dotglob nullglob
     shopt -u failglob
     for __fvm_f in ${__fvm_d:+"$__fvm_d"*}; do
-        if [[ ! -L $__fvm_f && -d $__fvm_f/$__fvm_m && ! -L $__fvm_f/$__fvm_m ]] && { (( ! __FV_FM_JFD )) || [[ $__fvm_f -ef $__fvm_h ]]; }; then __fvm_r=$__fvm_f; break; fi
+        if [[ ! -L $__fvm_f && -d $__fvm_f/$__fvm_m && ! -L $__fvm_f/$__fvm_m ]] && { (( ! __fvm_n )) || [[ $__fvm_f -ef $__fvm_h ]]; }; then __fvm_r=$__fvm_f; break; fi
     done
     if ! [[ $__fvm_s == *d* ]]; then shopt -u dotglob; fi
     if ! [[ $__fvm_s == *n* ]]; then shopt -u nullglob; fi
@@ -7664,10 +7858,10 @@ fv.fm._cpNote() {
 # fault is that a find run it shared failed (`error`) is compared again
 # without the others while that leaves fewer. The staged names are distinct
 # (_cpFold, _cpNames), so the compare's look for two copies that are one file
-# is left out (VAC 0; `alike` means nothing here): `alias` is a copy that is
+# is left out (-a 0; `alike` means nothing here): `alias` is a copy that is
 # its source. rc 1 cancelled
 fv.fm._cpVerify() {
-    local __fvm_k __fvm_j __fvm_i __fvm_r __fvm_w __fvm_p __FV_FM_VAC=0
+    local __fvm_k __fvm_j __fvm_i __fvm_r __fvm_w __fvm_p
     local -a __fvm_ix=() __fvm_ag=() __fvm_ky=() __fvm_sk=()
     __fvm_ix=("${__fvmc_v[@]}")
     local -a fmcp_a=() fmcp_b=() fmcp_p_i=() fmcp_p_p=() fmcp_am_r=() fmcp_am_x=() fmcp_am_i=() fmcp_am_p=() fmcp_am_k=() fmcp_am_z=() \
@@ -7686,7 +7880,7 @@ fv.fm._cpVerify() {
         __fvm_r=0
         fv.fm.jobManifest fmcp_a fmcp_am || __fvm_r=$?
         if (( ! __fvm_r )); then fv.fm.jobManifest fmcp_b fmcp_bm || __fvm_r=$?; fi
-        if (( ! __fvm_r )); then fv.fm.mfCompare fmcp_am fmcp_bm fmcp_p || __fvm_r=$?; fi
+        if (( ! __fvm_r )); then fv.fm.mfCompare -a 0 fmcp_am fmcp_bm fmcp_p || __fvm_r=$?; fi
         if (( __fvm_r == 1 )); then return 1; fi
         for __fvm_j in "${!__fvm_ky[@]}"; do
             __fvm_k=${__fvm_ky[__fvm_j]} __fvm_w=" ${__FV_FM_VR[__fvm_j]-} "
@@ -7750,11 +7944,12 @@ fv.fm._cpFix() {
     # (the links' targets: a file of NUL-ended ones per find batch, taken only when they are as many as the links)
     if (( ${#__fvm_g[@]} )) && [ "$__FV_FM_JPV" != 0 ] && { [ "$__FV_FM_JPV" = 1 ] || fv.fm._jprobe; } && [ "$__FV_FM_JPV" = 1 ]; then
         fv.fm.jobSplit __fvm_g
-        __fvm_ix=("${__FV_FM_JSP[@]}") __fvm_c=${#__FV_FM_JO[@]}
+        fv.fm._jcount
+        __fvm_ix=("${__FV_FM_JSP[@]}") __fvm_c=$REPLY
         for (( __fvm_j = 0; __fvm_j + 1 < ${#__fvm_ix[@]}; __fvm_j++ )); do
             fv.fm._jsink || break
-            __fvm_sk+=("$REPLY") __FV_FM_JOF[${#__FV_FM_JO[@]}]=$REPLY
-            fv.fm._jadd 2 0 find -P "${__fvm_g[@]:__fvm_ix[__fvm_j]:__fvm_ix[__fvm_j + 1] - __fvm_ix[__fvm_j]}" -maxdepth 0 -printf '%l\0'
+            __fvm_sk+=("$REPLY")
+            fv.fm.jobAdd -i -w 0 -o "$REPLY" -- find -P "${__fvm_g[@]:__fvm_ix[__fvm_j]:__fvm_ix[__fvm_j + 1] - __fvm_ix[__fvm_j]}" -maxdepth 0 -printf '%l\0' || break
         done
         fv.fm.jobRun || return 1
         for __fvm_j in "${!__fvm_sk[@]}"; do
@@ -7775,7 +7970,8 @@ fv.fm._cpFix() {
         for __fvm_y in "${__fvm_ix[@]}"; do
             __fvm_p=${__fvm_rp[__fvm_y]}
             if [[ -n ${__fvm_t[__fvm_y]-} ]] && ! [[ -e $__fvmc_s/$__fvm_p || -L $__fvmc_s/$__fvm_p ]]; then
-                __fvm_lb[__fvm_y]=${#__FV_FM_JO[@]} __fvm_ll[__fvm_y]=${#__FV_FM_JO[@]}
+                fv.fm._jcount
+                __fvm_lb[__fvm_y]=$REPLY __fvm_ll[__fvm_y]=$REPLY
                 fv.fm._cpAdd 0 ln -s -n -- "${__fvm_t[__fvm_y]}" "$__fvmc_q/$__fvm_p"
             fi
         done
@@ -7848,7 +8044,7 @@ fv.fm._cpPar() {
 
 # fv.fm._cpFinish — 6.: the staged items not in _bad put into T (stage 19,
 # "conflicts" below: the plan, then its batches); _pl 1 placed, 2 not, _bad
-# why. From here a cancel leaves S to fv.fm.jobEnd (JR[fin]). Between the
+# why. From here (_fin 1) a cancel leaves S to fv.fm.jobEnd (fv.fm._jkeep). Between the
 # look at T/NAME and the rename mv's -n is what keeps an entry made in T
 # (BSD's mv takes a link to nothing for none: a known limit). rc 1 cancelled
 fv.fm._cpFinish() {
@@ -7858,7 +8054,8 @@ fv.fm._cpFinish() {
     local -A __fvmw_gr=() __fvmw_ch=() __fvmw_rl=()
     if ! fv.fm._jsafe "$__fvmc_s"; then return 0; fi
     if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __fvm_w=1; fi
-    __FV_FM_JR[fin]=1 __FV_FM_JR[cur]='' __FV_FM_JR[pcur]='' __FV_FM_JR[say]=Placing$__FV_FM_DOTS
+    fv.fm._jkeep 1
+    __fvmc_fin=1 __FV_FM_JR[cur]='' __FV_FM_JR[pcur]='' __FV_FM_JR[say]=Placing$__FV_FM_DOTS
     for __fvm_k in ${__fvmc_ok[@]+"${__fvmc_ok[@]}"}; do if [[ ${__fvmc_rt[__fvm_k]-} == r ]]; then fv.fm._mvRen "$__fvm_k" || return 1; fi; done
     fv.fm._cfWalk f || return 1
     fv.fm._cpMode u+w __fvm_m
@@ -8453,9 +8650,10 @@ fv.fm._lgRun() {
     for __fvm_k in "${__fvm_q[@]}"; do
         __fvm_s=${__fvml_p[__fvm_k]}
         fv.fm._lgCmd __fvml_c src "${__fvm_s%/*}/" "${__fvm_s##*/}" "$__fvmc_t" "${__fvmc_nm[__fvm_k]}" "$__fvmc_s" "l$__fvm_k" || :
-        __fvml_b[__fvm_k]=${#__FV_FM_JO[@]}
+        fv.fm._jcount
+        __fvml_b[__fvm_k]=$REPLY
         fv.fm._nm "${__fvm_s##*/}" 44
-        __FV_FM_JSY[${#__FV_FM_JO[@]}]=$REPLY
+        __FV_FM_JSY[__fvml_b[__fvm_k]]=$REPLY
         fv.fm.jobAdd "${__fvml_c[@]}" || :
     done
     fv.fm.jobRun || { if (( $? == 1 )); then __fvm_cx=1; fi; }
@@ -8488,9 +8686,10 @@ fv.fm._lgDel() {
             continue
         fi
         if ! fv.fm._lgCmd __fvml_c del "${__fvmd_kd[__fvm_k]:-f}" "${__fvm_p%/*}/" "${__fvm_p##*/}"; then fv.fm.errAdd "$__fvm_p" "$__FV_FM_LONGNM"; continue; fi
-        __fvml_b[__fvm_k]=${#__FV_FM_JO[@]}
+        fv.fm._jcount
+        __fvml_b[__fvm_k]=$REPLY
         fv.fm._nm "${__fvm_p##*/}" 44
-        __FV_FM_JSY[${#__FV_FM_JO[@]}]=$REPLY
+        __FV_FM_JSY[__fvml_b[__fvm_k]]=$REPLY
         fv.fm.jobAdd "${__fvml_c[@]}" || :
     done
     fv.fm._lgRun deleted || __fvm_r=1
@@ -8531,9 +8730,10 @@ fv.fm._lgCp() {
             fv.fm.errAdd "$__fvm_p" "$REPLY"
             continue
         fi
-        __fvml_b[__fvm_k]=${#__FV_FM_JO[@]}
+        fv.fm._jcount
+        __fvml_b[__fvm_k]=$REPLY
         fv.fm._nm "${__fvm_p##*/}" 44
-        __FV_FM_JSY[${#__FV_FM_JO[@]}]=$REPLY
+        __FV_FM_JSY[__fvml_b[__fvm_k]]=$REPLY
         fv.fm.jobAdd "${__fvml_c[@]}" || :
     done
     fv.fm._lgRun "$__fvm_v" || __fvm_r=3
@@ -8553,8 +8753,8 @@ fv.fm._lgView() {
     local -a __fvml_c=()
     if ! [[ $__fvm_t == /* && -d $__fvm_t ]]; then __fvm_t=/tmp; fi
     if [[ $2 != *.* || -z $__fvm_x || $__fvm_x == *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789]* ]] || (( ${#__fvm_x} > 10 )); then __fvm_x=''; else __fvm_x=.$__fvm_x; fi
-    __FV_FM_JK=$(( __FV_FM_JK + 1 ))
-    __fvm_t=${__fvm_t%/}/.kfm-vw-$BASHPID-$__FV_FM_JK
+    __FV_FM_NK=$(( __FV_FM_NK + 1 ))
+    __fvm_t=${__fvm_t%/}/.kfm-vw-$BASHPID-$__FV_FM_NK
     # (mkdir -m fails on Git-bash's mounts without ACLs)
     if ( umask 077; fv.fm._jtool /dev/null mkdir -- "$__fvm_t" ); then
         if fv.fm._lgCmd __fvml_c get "$1" "$2" "$__fvm_t" "long-name$__fvm_x" && fv.fm.jobNew View; then
@@ -8708,7 +8908,7 @@ fv.fm._cfWalk() {
 # the source too was not there to be copied: told only where T's was to be replaced
 fv.fm._cfGone() {
     local __fvm_q=0 __fvm_k __fvm_r __fvm_p __fvm_a
-    __FV_FM_JR[wn]=$__fvmw_i __FV_FM_JR[wm]=${#__fvmc_ek[@]}
+    fv.fm._jprog "$__fvmw_i" "${#__fvmc_ek[@]}"
     for (( ; __fvmw_i < ${#__fvmc_ek[@]} && __fvm_q < 256; __fvmw_i++, __fvm_q++ )); do
         __fvm_k=${__fvmc_ek[__fvmw_i]} __fvm_r=${__fvmc_er[__fvmw_i]}
         if [[ -z $__fvm_k || -z $__fvm_r || -z ${__fvmw_mk[__fvm_k]-} ]]; then continue; fi
@@ -8736,7 +8936,7 @@ fv.fm._cfGone() {
 fv.fm._cfW() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
     local __fvm_q=0 __fvm_k __fvm_r __fvm_p __fvm_d __fvm_s __fvm_w __fvm_a __fvm_n
-    __FV_FM_JR[wn]=$__fvmw_i __FV_FM_JR[wm]=${#__fvmw_ei[@]}
+    fv.fm._jprog "$__fvmw_i" "${#__fvmw_ei[@]}"
     if (( ${#__fvmw_gl[@]} )); then
         for (( ; __fvmw_g < ${#__fvmw_gl[@]} && __fvm_q < 1024; __fvmw_g++, __fvm_q++ )); do
             __fvm_n=${__fvmw_gl[__fvmw_g]##*/}
@@ -8904,7 +9104,7 @@ fv.fm._cfStat() {
     __fvms_p=(${__fvms_a[@]+"${__fvms_a[@]}"}) __fvms_x=(${__fvms_a[@]+"${!__fvms_a[@]}"})
     __fvms_o=()
     if [[ -z $__FV_FM_JIF ]]; then fv.fm._cfPr || return 0; fi
-    if [ "${__FV_FM_JR[st]}" = cancel ] && [[ -n ${__FV_FM_JR[fin]-} ]]; then __fvm_d=1; fi
+    if fv.fm._jcut && (( ${__fvmc_fin:-0} )); then __fvm_d=1; fi
     for __fvm_n in 1 2; do
         if (( ! ${#__fvms_p[@]} )); then break; fi
         fv.fm.jobSplit __fvms_p
@@ -8913,10 +9113,7 @@ fv.fm._cfStat() {
             fv.fm._cfCmd "${__fvms_p[@]:__fvmw_sx[__fvm_j]:__fvmw_sx[__fvm_j + 1] - __fvmw_sx[__fvm_j]}" && fv.fm._jsink || break
             __fvmw_sk+=("$REPLY")
             if (( __fvm_d )); then env LC_ALL=C "${__fvm_cc[@]}" </dev/null > "$REPLY" 2>/dev/null || :
-            else
-                __FV_FM_JOF[${#__FV_FM_JO[@]}]=$REPLY
-                fv.fm._jadd 2 0 "${__fvm_cc[@]}"
-            fi
+            else fv.fm.jobAdd -i -w 0 -o "$REPLY" -- "${__fvm_cc[@]}" || :; fi
         done
         if (( ! __fvm_d )); then fv.fm.jobRun || return 1; fi
         fv.fm._jwork fv.fm._cfSt || return 1
@@ -8929,7 +9126,7 @@ fv.fm._cfStat() {
 fv.fm._cfSt() {
     local __fvm_i __fvm_a
     local -a __fvm_l=()
-    __FV_FM_JR[wn]=$__fvmw_i __FV_FM_JR[wm]=${#__fvmw_sk[@]}
+    fv.fm._jprog "$__fvmw_i" "${#__fvmw_sk[@]}"
     if (( __fvmw_i >= ${#__fvmw_sk[@]} )); then return 1; fi
     __fvm_a=${__fvmw_sx[__fvmw_i]}
     { mapfile -t __fvm_l < "${__fvmw_sk[__fvmw_i]}"; } 2>/dev/null || :
@@ -9027,8 +9224,12 @@ fv.fm._cfAsk() {
         if (( __fvm_n == 1 )); then __fvm_w=exists; fi
         # (`of N`: where the scan told the folders apart, find's -printf)
         __fvm_t="$__fvm_n files"
-        if [ "${__FV_FM_JR[sm]}" = 1 ]; then
-            __fvm_a=$(( ${__FV_FM_JR[ents]:-0} - ${__FV_FM_JR[dirs]:-0} ))
+        fv.fm._jget sm
+        if [ "$REPLY" = 1 ]; then
+            fv.fm._jget ents
+            __fvm_a=${REPLY:-0}
+            fv.fm._jget dirs
+            __fvm_a=$(( __fvm_a - ${REPLY:-0} ))
             if (( __fvm_a < __fvm_n )); then __fvm_a=$__fvm_n; fi
             if (( __fvm_a > 1 )); then __fvm_t="$__fvm_n of $__fvm_a files"; fi
         fi
@@ -9097,7 +9298,7 @@ fv.fm._cfDlg() {
     local __fvm_sw __fvm_sh
     fv.fm._jbox0
     fv.fm._scr
-    local __fvm_t=$1 __fvm_f=$2 __fvm_w=$__fvm_sw __fvm_h=$__fvm_sh __fvm_x __fvm_y __fvm_d __fvm_k __fvm_n __fvm_b __fvm_r __fvm_l=3 __fvm_o=2
+    local __fvm_t=$1 __fvm_f=$2 __fvm_w=$__fvm_sw __fvm_h=$__fvm_sh __fvm_x __fvm_y __fvm_d __fvm_k __fvm_n __fvm_b __fvm_r __fvm_l=3 __fvm_o=2 __fvm_ti
     local -a __fvm_bx=() __fvm_by=() __fvm_bw=()
     shift 2
     if (( __fvm_w > 64 )); then __fvm_w=64; fi
@@ -9122,10 +9323,11 @@ fv.fm._cfDlg() {
         if (( __fvm_r > __fvm_n )); then fv.fm._cfCut "$__fvm_t" "$__fvm_n" "$(( __fvm_w - 5 ))"; __fvm_t=$REPLY __fvm_r=$__fvm_n; fi
         __fvm_h=$(( __fvm_r + __fvm_y + 3 ))
     fi
-    REPLY=''
+    fv.fm._jget title
+    __fvm_ti=$REPLY REPLY=''
     __fvm_x=$(( (__fvm_sw - __fvm_w) / 2 )) __fvm_n=$(( (__fvm_sh - __fvm_h) / 2 ))
     if (( __fvm_n < 0 )); then __fvm_n=0; fi
-    fv.views._newReserved "$FV_DESKTOP" fmconf TFmConflict "$__fvm_x" "$__fvm_n" "$(( __fvm_x + __fvm_w ))" "$(( __fvm_n + __fvm_h ))" "${__FV_FM_JR[title]}" || return 0
+    fv.views._newReserved "$FV_DESKTOP" fmconf TFmConflict "$__fvm_x" "$__fvm_n" "$(( __fvm_x + __fvm_w ))" "$(( __fvm_n + __fvm_h ))" "$__fvm_ti" || return 0
     __fvm_d=$RESULT __fvm_h=$(( __fvm_h - __fvm_y - __fvm_b - 1 ))
     fv.views._newReserved "$__fvm_d" text TStaticText 3 "$__fvm_o" "$(( __fvm_w - 2 ))" "$__fvm_h" "$__fvm_t" || :
     fv.views.insert "$__fvm_d" "$RESULT" || :
@@ -9187,7 +9389,7 @@ fv.fm._cfEvent() {
 fv.fm._cfB() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
     local -
-    local __fvm_q=0 __fvm_i __fvm_p __fvm_g __fvm_u __fvm_z=0 __fvm_b=${#__FV_FM_JO[@]} __fvm_f='' __fvm_d __fvm_s='' __fvm_n=./ __fvm_mv=0 IFS=' '
+    local __fvm_q=0 __fvm_i __fvm_p __fvm_g __fvm_u __fvm_z=0 __fvm_b __fvm_f='' __fvm_d __fvm_s='' __fvm_n=./ __fvm_mv=0 IFS=' '
     local -a __fvm_a=() __fvm_ix=()
     set -f
     if (( ! __fvmw_ph )); then
@@ -9228,11 +9430,12 @@ fv.fm._cfB() {
         __fvm_f=${__fvmc_s##*/}${REPLY#"$__fvmc_s"}
         __fvmw_bf+=("$REPLY") __fvmw_bd+=("$__fvm_d")
     fi
+    fv.fm._jcount
+    __fvm_b=$REPLY
     if (( __fvm_mv )) || [[ $__fvm_g == f* ]]; then for __fvm_i in "${__fvm_ix[@]}"; do __fvmw_bb[__fvm_i]=$__fvm_b; done; fi
-    if (( __fvm_mv )); then fv.fm._mvAdd "${__fvm_g:0:1}" "$__fvm_d" "$__fvm_f" "$__fvm_s" "$__fvm_n" "${__fvm_a[@]}"; return 0; fi
-    if [[ -z $__fvmc_fd ]]; then fv.fm._jadd 0 0 mv -n -- "${__fvm_a[@]}" "$__fvmc_d"; return 0; fi
-    fv.fm._jadd 0 0 mv "-${__fvm_g:0:1}" -- "${__fvm_a[@]}" ./
-    __FV_FM_JCD[__fvm_b]=$__fvmc_t __FV_FM_JCH[__fvm_b]=$__fvmc_fd __FV_FM_JCK[__fvm_b]=1
+    if (( __fvm_mv )); then fv.fm._mvAdd "${__fvm_g:0:1}" "$__fvm_d" "$__fvm_f" "$__fvm_s" "$__fvm_n" "${__fvm_a[@]}" || return 1; return 0; fi
+    if [[ -z $__fvmc_fd ]]; then fv.fm.jobAdd -w 0 -- mv -n -- "${__fvm_a[@]}" "$__fvmc_d" || return 1; return 0; fi
+    fv.fm.jobAdd -w 0 -c "$__fvmc_t" "$__fvmc_fd" -k -- mv "-${__fvm_g:0:1}" -- "${__fvm_a[@]}" ./ || return 1
     __FV_FM_JCR[__fvm_b]=${__fvm_g:1} __FV_FM_JCF[__fvm_b]=$__fvm_f
 }
 
@@ -9260,9 +9463,11 @@ fv.fm._jcdin() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
     local -n __fvm_ia=$2
     local __fvm_u=. __fvm_c __fvm_x __fvm_l __fvm_n __fvm_s=${__FV_FM_JR[stage]##*/} __fvm_ok=1
-    local __fvm_r=${__FV_FM_JCR[${__FV_FM_JR[b]}]} __fvm_f=${__FV_FM_JCF[${__FV_FM_JR[b]}]-} __fvm_h=${__FV_FM_HP[$1]-$__FV_FM_FDP/$1}
+    local __fvm_r=${__FV_FM_JCR[${__FV_FM_JR[b]}]} __fvm_f=${__FV_FM_JCF[${__FV_FM_JR[b]}]-} __fvm_h
     local __fvm_o=0 __fvm_to=${__fvm_ia[${#__fvm_ia[@]} - 1]}
     local -a __fvm_op=() __fvm_ck=() __fvm_ls=() __fvm_cc=() __fvm_dr=()
+    fv.fm._heldAt "$1"
+    __fvm_h=$REPLY
     if [[ -n $__fvm_r$__fvm_sp ]] && [[ ! -d ./$__fvm_s || -L ./$__fvm_s ]]; then __fvm_ok=0; fi
     if (( __fvm_ok )) && [[ -n $__fvm_r ]] && { ! { cd -P -- "./$__fvm_r"; } 2>/dev/null || ! fv.fm._jup "$__fvm_r"; }; then __fvm_ok=0; fi
     if (( ! __fvm_ok )) || ! [[ $__fvm_u -ef $__fvm_h ]]; then
@@ -9584,8 +9789,8 @@ fv.fm._mvProbe() {
     local __fvm_f __fvm_p __fvm_r=1
     local -a __fvmw_x=() __fvmw_o=() __fvmw_q=()
     fv.fm._jmfd || return 1
-    __FV_FM_JK=$(( __FV_FM_JK + 1 ))
-    __fvm_p=$REPLY/p-$__FV_FM_JK __fvm_f=${1%/}/.kfm-mv-$BASHPID-$__FV_FM_JK
+    __FV_FM_NK=$(( __FV_FM_NK + 1 ))
+    __fvm_p=$REPLY/p-$__FV_FM_NK __fvm_f=${1%/}/.kfm-mv-$BASHPID-$__FV_FM_NK
     set -C
     if [[ -e $__fvm_f || -L $__fvm_f ]] || ! { : > "$__fvm_f"; } 2>/dev/null; then return 1; fi
     __fvmw_x=("$__fvm_f")
@@ -9641,7 +9846,7 @@ fv.fm._mvRoute() {
                 __fvm_pr[k$__fvm_d]=c
                 if [[ $OSTYPE == cygwin* || $OSTYPE == msys* || $__fvm_d -ef $__fvmc_t ]]; then __fvm_pr[k$__fvm_d]=s
                 elif fv.fm._mvProbe "$__fvm_d"; then __fvm_pr[k$__fvm_d]=s __fvmc_in[k$__fvm_d]=1
-                elif [ "${__FV_FM_JR[st]}" = cancel ]; then return 1; fi
+                elif fv.fm._jcut; then return 1; fi
             fi
             __fvmc_rt[__fvm_k]=${__fvm_pr[k$__fvm_d]}
             # (a new name that is a link now: `mv FILE LINK` may go through it, the copy's `mv S/LINK ./` does not)
@@ -9685,14 +9890,15 @@ fv.fm._mvMnt() {
 # entries NAME of the source folder SRC into the folder D of T by `mv -n|-f`; DEST `./`, or
 # `./NEW` with one NAME. FILE as fv.fm._cfB's JCF
 fv.fm._mvAdd() {
-    local __fvm_rt __fvm_rl __fvm_b=${#__FV_FM_JO[@]}
+    local __fvm_rt __fvm_rl __fvm_b
     local -a __fvm_a=()
     __fvm_a=(mv "-$1")
     if [ "$__FV_FM_MVN" = 1 ]; then __fvm_a+=(--no-copy); fi
     if [[ $__FV_FM_MVT == -* ]] && ! [ "$5" = ./ ]; then __fvm_a+=("$__FV_FM_MVT"); fi
     fv.fm._mvRoot "$4"
-    fv.fm._jadd 0 0 "${__fvm_a[@]}" -- "${@:6}" "$5"
-    __FV_FM_JCD[__fvm_b]=$__fvmc_t __FV_FM_JCH[__fvm_b]=$__fvmc_fd __FV_FM_JCK[__fvm_b]=1
+    fv.fm._jcount
+    __fvm_b=$REPLY
+    fv.fm.jobAdd -w 0 -c "$__fvmc_t" "$__fvmc_fd" -k -- "${__fvm_a[@]}" -- "${@:6}" "$5" || return 1
     __FV_FM_JCR[__fvm_b]=$2 __FV_FM_JCF[__fvm_b]=$3 __FV_FM_JCS[__fvm_b]=$__fvm_rt __FV_FM_JCU[__fvm_b]=$__fvm_rl
 }
 
@@ -9705,7 +9911,7 @@ fv.fm._jmsrc() {
     if [[ -z $__fvm_d ]]; then return 0; fi
     __fvm_h=${__fvmc_sh[k$__fvm_d]-}
     if [[ -n $__fvm_h ]] && { cd -P -- "$__fvm_d" && fv.fm._jcdok "$__fvm_h" && { [[ -z $__fvm_l ]] || cd -P -- "./$__fvm_l"; }; } 2>/dev/null \
-        && fv.fm._jup "$__fvm_l" && [[ $__fvm_u -ef ${__FV_FM_HP[$__fvm_h]-$__FV_FM_FDP/$__fvm_h} ]]; then return 0; fi
+        && fv.fm._jup "$__fvm_l" && fv.fm._heldAt "$__fvm_h" && [[ $__fvm_u -ef $REPLY ]]; then return 0; fi
     printf '%s\n' 'kfm: the source folder is no longer the one it was: nothing run'
     return 1
 }
@@ -9795,15 +10001,15 @@ fv.fm._mvNew() {
 fv.fm._mvRen() {
     local __fvm_o=${__fvmc_it[$1]##*/} __fvm_n=${__fvmc_nm[$1]} __fvm_t __fvm_x __fvm_r=0
     local -a __fvm_a=()
-    __FV_FM_JK=$(( __FV_FM_JK + 1 ))
-    __fvm_t=.kfm-ren-$BASHPID-$__FV_FM_JK
+    __FV_FM_NK=$(( __FV_FM_NK + 1 ))
+    __fvm_t=.kfm-ren-$BASHPID-$__FV_FM_NK
     __fvmc_bad[$1]='could not be renamed'
     if [[ -e $__fvmc_d$__fvm_t || -L $__fvmc_d$__fvm_t ]]; then return 0; fi
-    fv.fm._mvAdd n '' '' "${__fvmc_it[$1]%/*}" "./$__fvm_t" "./$__fvm_o"
+    fv.fm._mvAdd n '' '' "${__fvmc_it[$1]%/*}" "./$__fvm_t" "./$__fvm_o" || :
     fv.fm.jobRun || __fvm_r=1
     if [[ -e $__fvmc_d$__fvm_t || -L $__fvmc_d$__fvm_t ]]; then
         if (( ! __fvm_r )); then
-            fv.fm._mvAdd n '' '' "${__fvmc_it[$1]%/*}" "./$__fvm_n" "./$__fvm_t"
+            fv.fm._mvAdd n '' '' "${__fvmc_it[$1]%/*}" "./$__fvm_n" "./$__fvm_t" || :
             fv.fm.jobRun || __fvm_r=1
         fi
         if [[ -e $__fvmc_d$__fvm_t || -L $__fvmc_d$__fvm_t ]] && fv.fm._cpHere && ! [[ -e $__fvmc_d$__fvm_o || -L $__fvmc_d$__fvm_o ]]; then
@@ -9928,7 +10134,7 @@ fv.fm._mvFw() {
 fv.fm._mvBw() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
     local __fvm_q=0 __fvm_p __fvm_l __fvm_n __fvm_k
-    __FV_FM_JR[wn]=$__fvmw_i __FV_FM_JR[wm]=${#fmmv_am_i[@]}
+    fv.fm._jprog "$__fvmw_i" "${#fmmv_am_i[@]}"
     for (( ; __fvmw_i < ${#fmmv_am_i[@]} && __fvm_q < 256; __fvmw_i++, __fvm_q++ )); do
         if (( __fvmw_ph )); then
             __fvm_p=${__fvmw_x[__fvmw_i]-} __fvm_l=${__fvmw_o[__fvmw_i]-}
@@ -9961,7 +10167,7 @@ fv.fm._mvBw() {
 # fv.fm._mvDel CANCELLED — 5.: after the finish: the sources of the c items
 # deleted, or why not into _kp. rc 1 cancelled
 fv.fm._mvDel() {
-    local __fvm_k __fvm_j __fvm_r=0 __fvm_w __fvm_g='' __FV_FM_VAC=-1 __fvmw_i=0 __fvmw_ph=0 __fvmw_g=0
+    local __fvm_k __fvm_j __fvm_r=0 __fvm_w __fvm_g='' __fvmw_i=0 __fvmw_ph=0 __fvmw_g=0
     local -a __fvm_ix=() fmmv_b=() fmmv_p_i=() fmmv_p_p=() __fvmw_go=() __fvmw_gl=() __fvmw_dl=() \
         fmmv_bm_r=() fmmv_bm_x=() fmmv_bm_i=() fmmv_bm_p=() fmmv_bm_k=() fmmv_bm_z=()
     local -A __fvmw_gr=() __fvmw_tp=()
@@ -9983,7 +10189,7 @@ fv.fm._mvDel() {
         __FV_FM_JR[say]="Deleting the source$__FV_FM_DOTS"
         fv.fm.jobManifest fmmv_b fmmv_bm || __fvm_r=$?
         if (( ! __fvm_r )); then fv.fm._mvFold || __fvm_r=1; fi
-        if (( ! __fvm_r )); then fv.fm.mfCompare fmmv_am fmmv_bm fmmv_p || __fvm_r=$?; fi
+        if (( ! __fvm_r )); then fv.fm.mfCompare -a -1 fmmv_am fmmv_bm fmmv_p || __fvm_r=$?; fi
         if (( ! __fvm_r )); then
             for __fvm_j in "${__fvm_ix[@]}"; do if [[ -n ${__FV_FM_VR[__fvm_j]-} && ${__fvmc_kp[__fvmc_mk[__fvm_j]]} == 'its copy'* ]]; then fv.fm.mfWhy "$__fvm_j" || :; __fvmc_kp[__fvmc_mk[__fvm_j]]=$REPLY; fi; done
             __fvmw_dl=(${__FV_FM_VD[@]+"${__FV_FM_VD[@]}"})
@@ -10013,9 +10219,10 @@ fv.fm._mvDel() {
 # fv.fm._mvCpOk B — rc 0: cp's batch B found no fault but links made since
 # (_tl), or bash lost its status and it said nothing (the compare saw both whole)
 fv.fm._mvCpOk() {
-    local __fvm_j __fvm_n=0 __fvm_s=${__FV_FM_JRC[$1]-}
+    local __fvm_j __fvm_n=0 __fvm_s=${__FV_FM_JRC[$1]-} REPLY=''
     if [ "$__fvm_s" = 0 ]; then return 0; fi
-    if (( __FV_FM_JR[lost] )) || [[ $__fvm_s != 1 && $__fvm_s != 254 ]]; then return 1; fi
+    fv.fm._jget lost
+    if (( REPLY )) || [[ $__fvm_s != 1 && $__fvm_s != 254 ]]; then return 1; fi
     for __fvm_j in ${__FV_FM_JLB[@]+"${!__FV_FM_JLB[@]}"}; do
         if ! [ "${__FV_FM_JLB[__fvm_j]}" = "$1" ]; then continue; fi
         if [[ -z ${__fvmc_tl[k$__fvm_j]+x} ]]; then return 1; fi
@@ -10028,7 +10235,7 @@ fv.fm._mvCpOk() {
 # files (VF) by folder, 256 a call, then a batch of `rm` a call
 fv.fm._mvDw() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
-    local __fvm_q=0 __fvm_g __fvm_p __fvm_o __fvm_z=0 __fvm_rt __fvm_rl __fvm_b=${#__FV_FM_JO[@]} IFS=' '
+    local __fvm_q=0 __fvm_g __fvm_p __fvm_o __fvm_z=0 __fvm_rt __fvm_rl __fvm_b __fvm_f IFS=' '
     local -a __fvm_a=()
     if (( ! __fvmw_ph )); then
         for (( ; __fvmw_i < ${#__FV_FM_VF[@]} && __fvm_q < 256; __fvmw_i++, __fvm_q++ )); do
@@ -10052,15 +10259,16 @@ fv.fm._mvDw() {
     if (( __fvmw_g >= ${#__fvmw_gl[@]} )); then __fvmw_i=$(( __fvmw_i + 1 )) __fvmw_gl=(); fi
     # (no file for the identities: nothing more is deleted)
     fv.fm._jsink || return 1
-    __FV_FM_JCF[__fvm_b]=$REPLY
+    __fvm_f=$REPLY
     # (where the copies of what is in this folder are)
     __fvm_p=${__fvm_g:1} __fvm_g=''
     while [[ -z ${__fvmw_tp[k$__fvm_p]-} && $__fvm_p == */* ]]; do __fvm_g=/${__fvm_p##*/}$__fvm_g __fvm_p=${__fvm_p%/*}; done
     __fvm_p=${__fvmw_tp[k$__fvm_p]-}
-    __FV_FM_JCR[__fvm_b]=${__fvm_p:+$__fvm_p$__fvm_g}
     fv.fm._mvRoot "$__fvm_o"
-    fv.fm._jadd 0 0 rm -f -- "${__fvm_a[@]}"
-    __FV_FM_JCS[__fvm_b]=$__fvm_rt __FV_FM_JCU[__fvm_b]=$__fvm_rl
+    fv.fm._jcount
+    __fvm_b=$REPLY
+    fv.fm.jobAdd -w 0 -- rm -f -- "${__fvm_a[@]}" || return 1
+    __FV_FM_JCR[__fvm_b]=${__fvm_p:+$__fvm_p$__fvm_g} __FV_FM_JCF[__fvm_b]=$__fvm_f __FV_FM_JCS[__fvm_b]=$__fvm_rt __FV_FM_JCU[__fvm_b]=$__fvm_rl
 }
 
 # fv.fm._mvRmd — the source folders of the caller's __fvmw_dl (the deepest first)
@@ -10074,7 +10282,7 @@ fv.fm._mvRmd() {
 # fv.fm._mvRw — fv.fm._mvRmd's work (fv.fm._jwork's contract): a batch a call
 fv.fm._mvRw() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
-    local __fvm_rt __fvm_rl __fvm_s='' __fvm_z=0 __fvm_p __fvm_b=${#__FV_FM_JO[@]}
+    local __fvm_rt __fvm_rl __fvm_s='' __fvm_z=0 __fvm_p __fvm_b
     local -a __fvm_a=()
     for (( ; __fvmw_i < ${#__fvmw_dl[@]} && ${#__fvm_a[@]} < __FV_FM_JMN; __fvmw_i++ )); do
         __fvm_p=${__fvmw_dl[__fvmw_i]}
@@ -10085,7 +10293,9 @@ fv.fm._mvRw() {
         __fvm_s=$__fvm_rt __fvm_a+=("$__fvm_p")
     done
     if (( ! ${#__fvm_a[@]} )); then return 1; fi
-    fv.fm._jadd 0 0 rmdir -- "${__fvm_a[@]}"
+    fv.fm._jcount
+    __fvm_b=$REPLY
+    fv.fm.jobAdd -w 0 -- rmdir -- "${__fvm_a[@]}" || return 1
     __FV_FM_JCS[__fvm_b]=$__fvm_s __FV_FM_JCU[__fvm_b]=''
     (( __fvmw_i < ${#__fvmw_dl[@]} ))
 }

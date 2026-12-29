@@ -276,10 +276,15 @@ chmod +x "$TMP/norm/rm"
 fx f:d/a=1 f:d/trunc=0123456789 f:b=1
 all; fbon half; PATH=$TMP/norm:$PATH; cpy IT "$T"; fboff
 ok "a cut file in a folder that cannot be removed: that folder not placed" '[[ ${#EP[@]} == 1 && ${EP[0]} == "$S/d" && ${EM[0]} == *"could not be removed" ]] && tis b && clean' "$WHY"
-VAC0=$__FV_FM_VAC; __FV_FM_VAC=10
+# (the compare of a copy looks for no alias among its items, however many: -a 0)
+MFA=''
+eval "t_mf_$(declare -f fv.fm.mfCompare)"
+fv.fm.mfCompare() { MFA+="$1 $2|"; t_mf_fv.fm.mfCompare "$@"; }
 fx; for x in {1..30}; do printf x > "$S/f$x"; done; fmt_manifest "$S" SB
-all; fbon quiet1; cpy IT "$T"; fboff; __FV_FM_VAC=$VAC0
+all; fbon quiet1; cpy IT "$T"; fboff
+unset -f fv.fm.mfCompare; eval "$(declare -f t_mf_fv.fm.mfCompare | sed '1s/t_mf_//')"
 ok "a cp that fails over 30 files of one size, all whole: all placed" '[[ ${#EP[@]} == 0 ]] && same && clean' "$WHY"
+ok "… compared once, with no check of its items against one another (-a 0)" '[[ $MFA == "-a 0|" ]]' "[$MFA]"
 eval "t_al_$(declare -f fv.fm._alias)"
 fv.fm._alias() { return 0; }
 fx f:a=1 f:b=1; all; fbon quiet1; cpy IT "$T"; fboff
