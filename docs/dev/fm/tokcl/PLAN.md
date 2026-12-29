@@ -129,9 +129,9 @@ Each: a commit, the targeted tests on the laptop, CI on `perf`. C: a core stage,
 | **N5a** | **done 2026-12-29** (kcl a653c2e, full CI 52416075435 green on 16 rows) ([N5A_CARD.md](N5A_CARD.md); critic: ledger FM-N43): **inside** `fv.fm.sh`, runner and compare: what the engines do by writing into the runner's arrays becomes calls (`keep`, `moved`, `hold`, `sink`, `work`, `-o`, `-i`, `-l`, the options of scan and compare) | yes |
 | **N5b** | **done 2026-12-29** (kcl 15b16c2, full CI 52441323984 green on 16 rows) ([N5B_CARD.md](N5B_CARD.md); critic: ledger FM-N44): inside `fv.fm.sh`: the three hooks, `onWait`, `onRemove`; the jail and the box out of the core. After it nothing outside touches a private array: a test looks for it | yes |
 | **N6a** | **done 2026-12-29** (kcl 3d6c2f1, CI 52467861819, the kfm set, green on 16 rows) ([N6A_CARD.md](N6A_CARD.md); critic: ledger FM-N45): `kcl/tjob`: the cut part moves out as it is, by a script; a machine compares the bodies | yes |
-| **N6b** | ([N6B_CARD.md](N6B_CARD.md)) `tjob` meets the rules of the library: answers in `RESULT`, `-m MARK`, malformed calls, a hook that exits, `add` tells the number | yes |
-| **N6c** | ([N6C_CARD.md](N6C_CARD.md)) test 021's core part moves to `tjob/tests`; the manual; the bench | — |
-| **N7** | ([N7_CARD.md](N7_CARD.md)) `kcl/ttreecmp` in the same way, two commits: N7a the place, N7b the contract, the tests (022's part) and the manual | yes |
+| **N6b** | **done 2026-12-30** (kcl 8faca2b, f46e338, 30e8ac9, 1c699e9; CI 52609857134, the kfm set, green on all rows) ([N6B_CARD.md](N6B_CARD.md); critic: ledger FM-N46): `tjob` meets the rules of the library: answers in `RESULT`, `-m MARK`, malformed calls, a hook that exits, `add` tells the number | yes |
+| **N6c** | **done 2026-12-30** but for the bench, which goes with N8 (kcl e37ce1f, the same run) ([N6C_CARD.md](N6C_CARD.md)): test 021's core part moves to `tjob/tests`; the manual; the bench | — |
+| **N7** | ([N7_CARD.md](N7_CARD.md)) `kcl/ttreecmp` in the same way, two commits: N7a the place (**done**, kcl b8aafb5), N7b the contract, the tests (022's part) and the manual | yes |
 | **N8** | READMEs, CHANGELOG, kfm's Internals, the bench rows; full CI; report to the owner | — |
 
 Before N5a: ledger FM-N33 (021 hung once on MSYS2, a batch without its process, cause not known).
