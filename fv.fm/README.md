@@ -1083,59 +1083,18 @@ a staging folder that `rm` could not remove whole). Every other call of the runn
 [tjob's README](../tjob/README.md). kfm uses only its public calls and reads only its `TJOB_…` variables
 (`tests/001_Contract.sh` looks); `JOB` below is the runner's own record of the job (`__TJ_JOB`).
 
-Each batch is one tool run, `exec env __TJOB=TAG LC_ALL=C
-MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict [stdbuf -oL]
-TOOL ARG… 2>&1 </dev/null` in a process substitution that first closes
-every fd of kfm's but 0–2 (`stdbuf -oL` for a tool's batch where `type -P`
-finds it, not on macOS: GNU cp's `-v` line then comes before the copy, not
-after it). Its output is read in the C locale in 4 KiB slices that cut
-their own lines (an LF is stored before a timeout is seen; bash < 5.3 rules
-on every bash); the bulk of it — the records of a scan and the lines of
-`cp -v` — does not come through the pipe where the job has a staging folder
-(below); at the pipe's end the tool is waited for **by pid** — never a bare
-`wait`, and again when a trapped signal cut the wait short — once it is
-gone (a tool that closed its output and runs on is looked at again by the
-next polls, never waited for in one), and the next batch starts in the same
-poll. bash can lose the status of a process that ends in the moment bash
-notes it, and its `wait` then never returns while another child lives: the
-watchdog is told of each wait and its pid, and ends the wait with USR1
-(trapped while a job is open, the caller's own trap set again after it) once that process has been gone for two looks,
-0.2 s apart. It never signals while the tool runs or just ends: a trapped
-signal that comes as `wait` takes a status makes bash throw that status away.
-A status that a second `wait` does not give either is 254, really unknown,
-and a failure like any other (a copy is then compared). A batch whose status is not 0 is recorded (`TJOB_STATUS[b]`; the tool's lines
-that are not progress lines, sanitized, in `TJOB_LINES`, their batches in `TJOB_LINES_BATCH`)
-and the job goes on (`-s`: it stops; `jobRun` again goes on from the next
-batch). A tool that cannot be found (`type -P`, before anything is started) is
-status 127 with the message `TOOL: command not found` on every platform
-(env and stdbuf word it each their own way, some without the name or with
-status 2).
-
-The scan's batches are `find -P ITEMS… -printf '%d %D %y%s\n'`: one record
-per entry, no name in it, so a name with a newline is safe; where find has
-no `-printf` (macOS) `-print`, and there a name with a newline counts as
-more than one entry. The counts are display only.
-
-**Live output files.** bash reads a pipe a byte a system call (about 15 KB/s
-on the Windows runtimes; on Linux too 10,000 long `cp -v` lines took
-seconds), a file in blocks. So in a job with a staging folder the stdout of
-the scan's find batches and of a `cp -v` goes to a file in the job's own
-folder there (made as a manifest's), which every poll reads on from where it
-stopped, `mapfile` 256 lines at a time within the poll's 30 ms (its elements
-joined and cut again at the LFs: a line written while it reads comes in two
-of them, anywhere in the array); a line not
-ended yet waits for its rest, and what the tool wrote last is read after it
-has been waited for. The file is emptied when its batch is done. Its stderr
-still comes through the pipe, and the pipe's end is still the tool's end; a
-message may so be listed before a line written earlier to stdout. A job
-without a staging folder (a delete), or a file that cannot be made or
-opened: all of it through the pipe, as before. A full disk can cut such a
-file. For `cp` that is a failed batch, or only a count that is short (the
-box decides nothing). A scan decides (`TJOB_MOUNTS`, the mount check), so when a find
-that wrote to a file ends with a status that is not 0, the whole scan is
-made again through the pipe. FreeBSD's find can end with 0 although a write
-failed: a find with `-printf` that does not call itself GNU's (one
-`find --version` a session) always writes to the pipe.
+How the runner runs a job is told in tjob's README, and holds here with kfm as
+"the script": [a batch](../tjob/README.md#a-batch) (the form a tool runs in, its
+statuses and messages), [what is written where](../tjob/README.md#what-is-written-where)
+(only the staging folder is ever removed), [the watchdog](../tjob/README.md#when-the-script-is-killed)
+(kfm returns, exits or is killed with a job running), and [how a job runs](../tjob/README.md#how-a-job-runs)
+(reading, a status bash lost, the live output files, the scan, the cancel, a stuck process).
+What kfm makes of it: a status 254 is a failure like any other (a copy is then
+compared); the live output files hold the records of a scan and the lines of
+`cp -v` where the job has a staging folder, not those of a delete, which has
+none; the box decides nothing, so a count cut short by a full disk costs no
+more than that; a stuck process is listed in `JOB[stuck]`, and `jobEnd` says
+`stuck`.
 
 With the application running, `jobRun` shows the modal `TFmProgress` box:
 the title, the current item (from the last `-v` line, crude and bounded:
@@ -1160,66 +1119,8 @@ When the key input ends (headless runs) the job runs on to its end without
 keys. Without an application (tests) `jobRun` polls by itself.
 
 Cancel — Esc, **Ctrl+C** (in the box it cancels; it is never SIGINT),
-Alt+C or a click on [Cancel] — first freezes the tool's tree: SIGSTOP to the
-tool, then rounds that read every process's parent (`/proc`; macOS and
-FreeBSD: `ps -A -o pid= -o ppid=`) and stop the new children, until two
-rounds find none and every one shows stopped. Each tool also runs with
-`__TJOB=TAG` in its environment (TAG: kfm's pid, the time and three
-random numbers, one per job), which everything it starts inherits. Where
-`/proc/PID/environ` can be read (Linux, Cygwin, MSYS2) a sweep of it adds
-every process with that exact entry to the tree: an orphan whose parent
-died before it was seen (now a child of 1), or a child that showed up late.
-The sweep runs once the parent rounds are quiet, and again 3 times, 0.1 s
-apart, after the whole tree is gone. It (kkore's `kproc.findEnv`) reads `/proc` without forking (on
-Cygwin and MSYS2 programs from outside the runtime's own `/usr/bin` are read in a
-child: there the `environ` of a native Windows program
-with more than 1.5 MB of memory at its environment, a php after some `putenv`
-for one, ends the process that reads it with status 129, "Hangup"; that
-program is passed over and a new child reads the rest), and
-only at a cancel and in the watchdog, never in a poll. On macOS and FreeBSD,
-or for a tool that clears its environment, only the tree of parents
-counts. Then SIGTERM and SIGCONT to the tree; 0.5 s later, rounds of: the
-tree stopped and frozen again (a tool that ignores SIGTERM and forks
-meanwhile does not get away; each round's freeze at most 0.5 s), SIGKILL,
-for up to 1.5 s more (3.5 s on the Windows runtimes). On the Windows
-runtimes a SIGSTOP that meets an exec under way can leave the new image
-stopped for good, deaf to every signal: from the second KILL round on, the
-members still alive there also get the runtime's own `kill -f -KILL`
-(TerminateProcess; their status then reads 0). The tool is waited for by
-pid, the staging folder removed, and `jobRun` returns 1. The first signal
-goes only to a pid that is still the tool (alive, kfm's child) or carries
-the mark. A process of the tree that still runs after all that (a D-state
-one) is stuck: the tool, if it is one, is not waited for (`TJOB_STATUS` empty);
-`JOB[stuck]` lists their pids (the tool first), each is told to the
-watchdog (its start time with it), and the staging folder is left to the
-watchdog (`jobEnd` says `stuck`). Only the staging folder is ever removed:
-the path the job's own `mkdir` made, named `.kfm-job-*`, a folder and not a
-link, inside T; anything else is refused and left. Every job runs a
-watchdog process (it ignores INT, TERM, HUP and the like), told of each tool
-by the tool's own process before it becomes the tool, and by kfm: when kfm ends
-with a job running — it returns, exits, or is killed, SIGKILL too — the
-watchdog's pipe closes and it kills the tool's tree, marked ones too, and
-each stuck process a cancel told it of, and removes the staging folder. A
-pid it was told of is taken only while it is still that process: where
-the start time is known (`/proc`: Linux, the Windows runtimes) it must be
-the one noted — a reused pid, even an orphan of 1 or kfm's next tool, is
-spared; elsewhere (macOS, FreeBSD) its parent must be kfm or 1. A watchdog
-still at its kills when `jobEnd` stops waiting (3 s) is waited for by the
-next job's `jobStage` / `jobRun` (up to 6 s per process it was told of)
-before anything of that job starts. A known limit: the watchdog ignores those signals from its
-first line on, so one sent to kfm's process group in the moment between
-its fork and that line (right after `jobStage` or a job's start) ends it.
-Closing that window would take the signals ignored in kfm itself around
-the fork, losing kfm's own (a resize, a TERM) instead. A group signal then
-also ends kfm, and the job's tool and staging folder are left behind.
-On the Windows runtimes an exec changes the start time: a pid with another
-one is killed only when the job's mark shows in its environment, looked for
-for 3 s at most.
-
-Reading speed: the Windows runtimes read a pipe a byte a syscall (about 15
-KB/s in a UI poll's slices), so what still comes through one (a delete's
-scan, messages) is read slower there than it is written, and a tool with a
-lot of it waits on its pipe.
+Alt+C or a click on [Cancel] — is `tjob.cancel`
+([what it does](../tjob/README.md#how-a-job-runs)); `jobRun` returns 1.
 
 How the engines call it: delete (`fv.fm.delItems`) `jobNew Delete;
 tjob.scan items DIR/.` (1: cancelled), `tjob.split items; tjob.add -w W -c DIR FD -- rm -rf

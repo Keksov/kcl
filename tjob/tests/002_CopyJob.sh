@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # CopyJob - tjob alone, no fv.* unit loaded: a tree copied through a staging folder, the
-# failures told, a cancel. The runner's own large test is kfm's
-# (kcl/fv.fm/fileops/tests/021_Jobs.sh). FM_TJOB_FILE=FILE: that copy of the unit.
+# failures told, a cancel. The runner's large tests: 010_ and later. FM_TJOB_FILE=FILE: that
+# copy of the unit.
 
 KTESTS_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../ktests" && pwd)"
 source "$KTESTS_LIB_DIR/ktest.sh"

@@ -3,7 +3,7 @@
 # it loads, and re-loads, under `set -eu`, without any fv.* unit and without a word;
 # a job runs under `set -eu` and under a readonly LC_ALL; a second load changes
 # nothing of a job that is open; a call prints nothing and keeps REPLY (its answers,
-# one by one: 003_Calls.sh). FM_TJOB_FILE=FILE (kcl/fv.fm/tests/mutants.sh): that copy
+# one by one: 003_Calls.sh). FM_TJOB_FILE=FILE (the mutant harness): that copy
 # is loaded in place of tjob.sh, whole, by every test here, but where a unit is asked
 # for by its name.
 
