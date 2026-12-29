@@ -131,7 +131,7 @@ Each: a commit, the targeted tests on the laptop, CI on `perf`. C: a core stage,
 | **N6a** | **done 2026-12-29** (kcl 3d6c2f1, CI 52467861819, the kfm set, green on 16 rows) ([N6A_CARD.md](N6A_CARD.md); critic: ledger FM-N45): `kcl/tjob`: the cut part moves out as it is, by a script; a machine compares the bodies | yes |
 | **N6b** | ([N6B_CARD.md](N6B_CARD.md)) `tjob` meets the rules of the library: answers in `RESULT`, `-m MARK`, malformed calls, a hook that exits, `add` tells the number | yes |
 | **N6c** | ([N6C_CARD.md](N6C_CARD.md)) test 021's core part moves to `tjob/tests`; the manual; the bench | — |
-| **N7** | `kcl/ttreecmp` in the same way; test 022's part moves | yes |
+| **N7** | ([N7_CARD.md](N7_CARD.md)) `kcl/ttreecmp` in the same way, two commits: N7a the place, N7b the contract, the tests (022's part) and the manual | yes |
 | **N8** | READMEs, CHANGELOG, kfm's Internals, the bench rows; full CI; report to the owner | — |
 
 Before N5a: ledger FM-N33 (021 hung once on MSYS2, a batch without its process, cause not known).
