@@ -336,8 +336,9 @@ V=$'"$w"'; t0=$EPOCHREALTIME; fv.video._rabort; r="$? "; t1=$EPOCHREALTIME
 gone "$rp" 20 && gone "$wp" 20 && r+="gone "
 [[ -z $__FV_VI_RPID$__FV_VI_RFD$__FV_VI_WPID$__FV_VI_WFD ]] && r+="clear "
 builtin kill -KILL "$h"; wait "$h" 2>/dev/null
-mapfile -t k < kills; echo "$r${#k[@]}"'
-    check "_rabort, the first KILL to the $w lost: a second one, both gone at once, no wait for one that lives" "0 fast gone clear 2" "$REPLY"
+mapfile -t k < kills; (( ${#k[@]} >= 2 )) && r+="again" || r+="${#k[@]}"; echo "$r"'
+    # (one KILL more each 50 ms: a third one on a loaded machine is right too)
+    check "_rabort, the first KILL to the $w lost: sent again, both gone at once, no wait for one that lives" "0 fast gone clear again" "$REPLY"
 done
 child "$LOSE"'
 V=$rp; : > lost; kproc.isChild() { return 1; }; fv.video._ckill "$rp"; r="$? "; mapfile -t k < kills; r+="${#k[@]} "
@@ -498,9 +499,14 @@ child '
 FV_KEY_FD=$a __FV_VI_FD=$a
 FV_TTY_READER=1 fv.video._rstart
 rp=$__FV_VI_RPID wp=$__FV_VI_WPID; pids "$rp" "$wp"
+# (how far it came, for a child that hangs: FM-N41)
+printf "started " >&2
 sleep 3 & h=$!
+printf "forked " >&2
 sleep 0.3
+printf "stopping " >&2
 t0=$EPOCHREALTIME; fv.video._rstop; rc=$?; t1=$EPOCHREALTIME
+printf "stopped " >&2
 kill "$h" 2>/dev/null
 r="$rc "
 kill -0 "$rp" 2>/dev/null || kill -0 "$wp" 2>/dev/null || r+="gone"
