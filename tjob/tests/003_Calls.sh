@@ -253,7 +253,8 @@ row 0 0 tjob.scan IT "$TMP/src"
 if [[ "${TJOB_ENTRIES[*]}" != '3 0' ]]; then bad+=" {entries [${TJOB_ENTRIES[*]}]}"; fi
 row 0 3 tjob.get ents
 row 0 0 tjob.scan NONE
-row 0 = tjob.findPrints
+r=0; find / -maxdepth 0 -printf '' </dev/null >/dev/null 2>&1 || r=1
+row "$r" = tjob.findPrints
 mkdir -p -- "$TMP/bin"
 printf '#!/bin/sh\necho "find: no" >&2\nexit 7\n' > "$TMP/bin/find"; chmod +x "$TMP/bin/find"
 P0=$PATH; PATH=$TMP/bin:$PATH; hash -r

@@ -16,7 +16,7 @@ source "$KBOOL"
 source "$UNIT"
 TMP="$(cd "$(kt_fixture_tmpdir)" && pwd)"
 mkdir -- "$TMP/d"
-exec {D}< "$TMP/d"
+tjob.hold "$TMP/d"; D=$RESULT
 
 # one OPT FUNC - a job of one batch with the function FUNC, whose tool leaves $TMP/ran: ST its
 # status, RAN 1 when the tool ran, FL the job's failed ones, MSG its lines

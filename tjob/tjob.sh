@@ -391,14 +391,15 @@ tjob.add() {
     if [[ -n $__tj_hf ]]; then __TJ_HF[__tj_b]=$__tj_hf; fi
     RESULT=$__tj_b
 }
-# tjob._dirfd FD — rc 0: FD is an fd of this shell on a folder. Where its path cannot tell
-# that (tjob._fd; a folder that was moved since has none on the Windows runtimes) it is
-# taken for one: tjob._cd, in the batch, asks whether it is the right one
+# tjob._dirfd FD — rc 0: FD is an fd of this shell on a folder. Where a path of an fd tells nothing
+# (tjob._fd: macOS) only one of tjob.hold's is: no batch could tell its folder by another. One without a
+# path (a folder that was moved since, on the Windows runtimes) is taken for one: tjob._cd, in the
+# batch, asks whether it is the right one
 tjob._dirfd() {
-    if ! tjob._num "${1-}" || [[ $1 == 0?* ]] || ! { true <&"$1"; } 2>/dev/null; then return 1; fi
+    if ! tjob._num "${1-}" || [[ $1 == 0?* ]] || ! { true <&$1; } 2>/dev/null; then return 1; fi
     if [[ -n ${__TJ_HP[$1]+x} ]]; then return 0; fi
     tjob._fd
-    if (( __TJ_FD )) && [[ -e $__TJ_FDP/$1 && ! -d $__TJ_FDP/$1 ]]; then return 1; fi
+    if (( ! __TJ_FD )) || [[ -e $__TJ_FDP/$1 && ! -d $__TJ_FDP/$1 ]]; then return 1; fi
 }
 # tjob._may — rc 0: a batch may be added now: a job is open and does not run,
 # or this is its work function (JOB[iw], which only tjob.poll sets, round the call)
