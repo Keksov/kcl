@@ -98,7 +98,7 @@ tjob.add [-w W] [-c DIR FD] [-k] [-o FILE] [-i] [-l FUNC] [-P F] [-p F] [-q F] [
 * **`-i`**: an inner batch (a scan, a stat): its failure is not counted, does not stop a `-s` job, no `stdbuf`. **`-l FUNC`**: its lines go
   to FUNC (the count). **`tjob.work FUNC`** runs FUNC in parts in the polls; it may add batches. `tjob.add` elsewhere refuses while the job runs.
 * **`-o FILE`** with `tjob.sink` (a fresh file in the staging folder) is needed today; K0 adds only a private folder.
-* **`tjob.onRemove`**, set before `stage`, because the watchdog forks there: kfm removes long names with Windows' tools first.
+* **`tjob.onRemove`**, set before `stage`, because the watchdog forks there: called when `rm` has left something, for kfm's long names (Windows' tools).
 * **The jail** is asked by kfm before `tjob.stage`, once per job as now (S8, FM-N2).
 * **Names on the disk and in messages** come from `-m` (`kfm`: `.kfm-job-PID-N`, `kfm: …`; default `kcl`). The removal guard (`_jsafe`) keeps
   all its conditions: own `mkdir`, the name, no link, the same parent folder.
