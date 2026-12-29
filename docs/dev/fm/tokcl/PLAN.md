@@ -145,8 +145,13 @@ history H1 (`trecentlist`, a new unit) may run beside it, H2 not.
 ## 5. Checks
 
 * **Mutants**: tests 019, 021 and 022 have mutants that must fail. They move with the tests and are run again on the new unit.
-* **Systems**: the hooks and `hold` on macOS and FreeBSD without fdescfs above all (`-c` works there by the kept path only): full CI after N5b, N6 and
-  N7, not only the row of the suite.
+* **Systems**: the hooks and `hold` on macOS and FreeBSD without fdescfs above all (`-c` works there by the kept path only): all 16 rows after N5b, each
+  part of N6 and N7.
+* **The order of the CI checks** (owner, 2026-12-29, by the session "Открытые вопросы текущих сессий"; from N6a on):
+  1. every fix: only the changed suites, on 5 rows (debian-13, alpine-51, macos bsd, git-bash, msys2; until ci.yml can choose rows, on all);
+  2. the end of a stage: the kfm set on all 16 rows: `kcl kcl/fv.fm kcl/fv.fm/fileops kcl/tjob kcl/tpath kcl/tdirectory kcl/tformat kcl/tlinefile
+     kcl/trecentlist kcl/fv.bookmarks` (later `kcl/ttreecmp`), with the suites of everything that uses a changed shared unit; a change in kkore or kklass: a full run;
+  3. before a push to `main`: a full run. So N8 has one.
 * **A user without kfm**: each new unit has tests that load only it; for `tjob` a script that copies a tree with progress and cancels it.
 * **No leftovers**: after N8 no function of the table in §1 is defined in `fv.fm.sh`; a contract test looks for the names.
 * **Speed**: the rows of FM-D20 (Down 7 ms, Tab 32, PgDn 15 / 18 / 27, copy.1k, copy.10k, size sort) and kfm's start, same CI run,
