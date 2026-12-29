@@ -28,10 +28,10 @@
 #     that cannot be trusted (`?`), junk records (a size not digits, a path
 #     of no item, an item's record twice) skipped, output cut (its last
 #     record dropped, the batch's items error);
-#   * the compare: an exact copy placed whole (all complete, VF every
-#     non-folder entry, VD every folder bottom-up), the same with an empty P (all
-#     kept), with `-` (all of B placed), without one (refused), -a MAX, each kind of mismatch keeping its whole item out of VF / VD,
-#     extras information only (VE), H1: a late conflict, a merge's skipped
+#   * the compare: an exact copy placed whole (all complete, TTREECMP_FILES every
+#     non-folder entry, TTREECMP_FOLDERS every folder bottom-up), the same with an empty P (all
+#     kept), with `-` (all of B placed), without one (refused), -a MAX, each kind of mismatch keeping its whole item out of TTREECMP_FILES / TTREECMP_FOLDERS,
+#     extras information only (TTREECMP_EXTRA), H1: a late conflict, a merge's skipped
 #     or kept target (placed paths, a prefix that is not a folder), case
 #     folding (README / Readme one file), the copy the source or a hard link
 #     to it, a link copied as a link; `?` and `-` never equal, counts that
@@ -188,9 +188,9 @@ set --
 TICK=''
 t_tick() { if [[ -n $TICK ]]; then eval "$TICK"; fi; }
 __FV_FM_JTICK=t_tick
-# t_clean — the pid files gone, the job closed, the knobs back (JPV as
-# probed here: no fake find meets kfm's probe; JSF probed again)
-t_clean() { rm -f -- "$R"/*; fv.fm.jobEnd >/dev/null 2>&1 || :; __FV_FM_JPV=$JPF0 __FV_FM_JSF='' __TJ_MB=65536; }
+# t_clean — the pid files gone, the job closed, the knobs back (__TC_JPV as
+# probed here: no fake find meets kfm's probe; __TC_JSF probed again)
+t_clean() { rm -f -- "$R"/*; fv.fm.jobEnd >/dev/null 2>&1 || :; __TC_JPV=$JPF0 __TC_JSF='' __TJ_MB=65536; }
 # t_stages — REPLY = the .kfm-job-* entries in T
 t_stages() { local e; REPLY=''; fmt__gl; for e in "$T"/.kfm-job-*; do REPLY+="${e##*/} "; done; fmt__gl_off; }
 # t_job — a job with a staging folder in T: S its path
@@ -364,14 +364,14 @@ kt_test_section "022: the manifest"
 for pf in 1 0; do
     t_clean
     if (( pf && ! JPF0 )); then kt_test_start "the manifest with -printf"; kt_test_pass "SKIP: ENV this find's -printf does not write kfm's format"; continue; fi
-    __FV_FM_JPV=$pf
+    __TC_JPV=$pf
     w='-printf'; (( pf )) || w='-print0, kinds by bash, sizes by stat'
     t_job
-    fv.fm.jobManifest IS MA; rc=$?; n=$REPLY
+    ttreecmp.read IS MA; rc=$?; n=$REPLY
     mset MA; got=$REPLY
     expect IS; want=$REPLY
     sdiff "$want" "$got"
-    ok "jobManifest ($w): every entry as bash's glob sees it, kinds and sizes (odd names ${#FMT_ODD[@]}, links $LNK, a FIFO $FIFO, an LF in names $NLOK), the item not there gone, REPLY the count$NLN" \
+    ok "ttreecmp.read ($w): every entry as bash's glob sees it, kinds and sizes (odd names ${#FMT_ODD[@]}, links $LNK, a FIFO $FIFO, an LF in names $NLOK), the item not there gone, REPLY the count$NLN" \
         '[[ $rc == 0 && $got == "$want" && -n $want && $n == ${#MA_i[@]} && "${MA_x[*]}" == "  gone" && "${MA_r[*]}" == "${IS[*]}" ]]' "rc $rc x [${MA_x[*]}] diff [$REPLY]"
     bad=''
     for p in ${MA_p[@]+"${MA_p[@]}"}; do
@@ -391,21 +391,21 @@ if [[ -n $RSN ]]; then
     kt_test_start "-print0 with a BSD stat"; kt_test_pass "$RSN"
 else
     t_clean
-    __FV_FM_JPV=0
+    __TC_JPV=0
     SMODE=bsd PATH="$SB:$PATH" t_job
-    SMODE=bsd PATH="$SB:$PATH" fv.fm.jobManifest IS MA; rc=$?
+    SMODE=bsd PATH="$SB:$PATH" ttreecmp.read IS MA; rc=$?
     mset MA; got=$REPLY
     expect IS; want=$REPLY
     sdiff "$want" "$got"
-    ok "-print0 with a BSD stat (only \`-f %z\`): the flavour probed (2), the sizes as GNU's" '[[ $rc == 0 && $__FV_FM_JSF == 2 && $got == "$want" ]]' "rc $rc JSF $__FV_FM_JSF diff [$REPLY]"
+    ok "-print0 with a BSD stat (only \`-f %z\`): the flavour probed (2), the sizes as GNU's" '[[ $rc == 0 && $__TC_JSF == 2 && $got == "$want" ]]' "rc $rc __TC_JSF $__TC_JSF diff [$REPLY]"
     fv.fm.jobEnd
 fi
-# (the probes, fv.fm._jprobe: once a session, by the batch's very call on a
+# (the probes, ttreecmp._probe: once a session, by the batch's very call on a
 # file of the job's, the output parsed)
 t_clean
-__FV_FM_JPV=''
+__TC_JPV=''
 t_job
-fv.fm.jobManifest IS MA; rc=$?
+ttreecmp.read IS MA; rc=$?
 mset MA; got=$REPLY
 expect IS; want=$REPLY
 sdiff "$want" "$got"
@@ -414,49 +414,49 @@ if (( ! JPF0 )); then
     sj=0
     if [ "${RSA[0]-}" = -c ]; then sj=1; elif [ "${RSA[0]-}" = -f ]; then sj=2; fi
 fi
-ok "the probes with this host's tools: JPV as this test finds -printf ($JPF0), JSF only where that is 0 (as this test finds stat: '$sj'), the manifest right" \
-    '[[ $rc == 0 && $__FV_FM_JPV == "$JPF0" && $__FV_FM_JSF == "$sj" && ( $got == "$want" || -n $RSN ) ]]' "rc $rc JPV $__FV_FM_JPV JSF $__FV_FM_JSF diff [$REPLY]"
+ok "the probes with this host's tools: __TC_JPV as this test finds -printf ($JPF0), __TC_JSF only where that is 0 (as this test finds stat: '$sj'), the manifest right" \
+    '[[ $rc == 0 && $__TC_JPV == "$JPF0" && $__TC_JSF == "$sj" && ( $got == "$want" || -n $RSN ) ]]' "rc $rc __TC_JPV $__TC_JPV __TC_JSF $__TC_JSF diff [$REPLY]"
 fv.fm.jobEnd
 t_clean
-__FV_FM_JPV=''
+__TC_JPV=''
 t_job
 set -C
-fv.fm.jobManifest IS MA; rc=$?
+ttreecmp.read IS MA; rc=$?
 set +C
-ok "… the same under the caller's noclobber (set -C)" '[[ $rc == 0 && $__FV_FM_JPV == "$JPF0" && $__FV_FM_JSF == "$sj" ]]' "rc $rc JPV $__FV_FM_JPV JSF $__FV_FM_JSF"
+ok "… the same under the caller's noclobber (set -C)" '[[ $rc == 0 && $__TC_JPV == "$JPF0" && $__TC_JSF == "$sj" ]]' "rc $rc __TC_JPV $__TC_JPV __TC_JSF $__TC_JSF"
 fv.fm.jobEnd
 for fm in FPBAD FPNUL; do
     t_clean
-    __FV_FM_JPV=''
+    __TC_JPV=''
     t_job
     declare -x "$fm=1"
-    PATH="$FB:$PATH" fv.fm.jobManifest IS MA; rc=$?
+    PATH="$FB:$PATH" ttreecmp.read IS MA; rc=$?
     unset "$fm"
     mset MA; got=$REPLY
     expect IS; want=$REPLY
     sdiff "$want" "$got"
-    ok "a find that takes -printf but writes another format ($fm; FPNUL: FreeBSD's, no NUL): JPV 0, -print0 and stat instead, the manifest right" \
-        '[[ $rc == 0 && $__FV_FM_JPV == 0 && "${MA_x[*]}" == "  gone" && ( $got == "$want" || -n $RSN ) ]]' "rc $rc JPV $__FV_FM_JPV x [${MA_x[*]}] diff [$REPLY]"
+    ok "a find that takes -printf but writes another format ($fm; FPNUL: FreeBSD's, no NUL): __TC_JPV 0, -print0 and stat instead, the manifest right" \
+        '[[ $rc == 0 && $__TC_JPV == 0 && "${MA_x[*]}" == "  gone" && ( $got == "$want" || -n $RSN ) ]]' "rc $rc __TC_JPV $__TC_JPV x [${MA_x[*]}] diff [$REPLY]"
     fv.fm.jobEnd
 done
 for sm in gnu-bad gnu-rc; do
     if [[ -n $RSN ]]; then kt_test_start "the stat probe ($sm)"; kt_test_pass "$RSN"; continue; fi
     t_clean
-    __FV_FM_JPV=0
+    __TC_JPV=0
     SMODE=$sm PATH="$SB:$PATH" t_job
-    SMODE=$sm PATH="$SB:$PATH" fv.fm.jobManifest IS MA; rc=$?
+    SMODE=$sm PATH="$SB:$PATH" ttreecmp.read IS MA; rc=$?
     zs=''
     for j in "${!MA_k[@]}"; do if [[ ${MA_k[j]} == f ]]; then zs+="${MA_z[j]} "; fi; done
-    ok "the stat probe: a stat that writes something else than the size (gnu-bad: \`12a\`) or fails (gnu-rc) is none (JSF 0): every size ?" \
-        '[[ $rc == 0 && $__FV_FM_JSF == 0 && $zs =~ ^(\?\ )+$ ]]' "rc $rc JSF $__FV_FM_JSF sizes [$zs]"
+    ok "the stat probe: a stat that writes something else than the size (gnu-bad: \`12a\`) or fails (gnu-rc) is none (__TC_JSF 0): every size ?" \
+        '[[ $rc == 0 && $__TC_JSF == 0 && $zs =~ ^(\?\ )+$ ]]' "rc $rc __TC_JSF $__TC_JSF sizes [$zs]"
     fv.fm.jobEnd
 done
 t_clean
-__FV_FM_JPV=1
-(( JPF0 )) || __FV_FM_JPV=0
+__TC_JPV=1
+(( JPF0 )) || __TC_JPV=0
 __TJ_MB=1
 t_job
-fv.fm.jobManifest IS MA; rc=$?
+ttreecmp.read IS MA; rc=$?
 mset MA; got=$REPLY
 ok "items over B bytes each: a find batch (and file) per item present, the records joined as one find's" '[[ $rc == 0 && $got == "$want" && ${#__TJ_O[@]} -ge 2 && ${__TJ_OF[0]} != "${__TJ_OF[1]}" ]]' "rc $rc batches ${#__TJ_O[@]}"
 fv.fm.jobEnd
@@ -468,22 +468,22 @@ MA_r=(stale) MA_x=(stale) MB_r=(stale) MB_i=(9)
 r=''
 for it in 'rel/x' "$SRC/d/" "$SRC/d|$SRC/d" "$SRC/d|$SRC/d/sub" "$SRC/d/sub|$SRC/d" "$SRC|$SRC/top" '/'; do
     IFS='|' read -r -a IB <<< "$it"
-    fv.fm.jobManifest IB MB; r+="$?"
+    ttreecmp.read IB MB; r+="$?"
 done
-for m in __fvm_x 1abc '' 'a-b'; do fv.fm.jobManifest IS "$m"; r+="$?"; done
-for m in __fvm_ci 1abc ''; do fv.fm.jobManifest "$m" MA; r+="$?"; done
+for m in __tc_x 1abc '' 'a-b'; do ttreecmp.read IS "$m"; r+="$?"; done
+for m in __tc_ci 1abc ''; do ttreecmp.read "$m" MA; r+="$?"; done
 ok "refused, rc 2, nothing run: a relative item, one ending in /, one twice, one inside another (either order), /, a bad M name, a bad ITEMS name; M emptied (L-c)" '[[ $r == 22222222222222 && ${#__TJ_O[@]} == "$n0" && ${#MB_r[@]}${#MB_i[@]}${#MA_r[@]}${#MA_x[@]} == 0000 ]]' "$r M [${MB_r[*]-}] [${MA_r[*]-}]"
 tjob.add -- fo '' '' 0
 mz=''
 MA_r=(stale) MA_i=(9)
-fv.fm.jobManifest IS MA; r=$?; mz+=${#MA_r[@]}${#MA_i[@]}
+ttreecmp.read IS MA; r=$?; mz+=${#MA_r[@]}${#MA_i[@]}
 fv.fm.jobRun
 fv.fm.jobEnd
 MA_r=(stale) MA_i=(9)
-fv.fm.jobManifest IS MA; r+=$?; mz+=${#MA_r[@]}${#MA_i[@]}
+ttreecmp.read IS MA; r+=$?; mz+=${#MA_r[@]}${#MA_i[@]}
 fv.fm.jobNew Verify
 MA_r=(stale) MA_i=(9)
-fv.fm.jobManifest IS MA; r+=$?; mz+=${#MA_r[@]}${#MA_i[@]}
+ttreecmp.read IS MA; r+=$?; mz+=${#MA_r[@]}${#MA_i[@]}
 fv.fm.jobEnd
 ok "rc 3: batches waiting, no open job, no staging folder; M emptied each time" '[[ $r == 333 && $mz == 000000 ]]' "$r M [$mz]"
 
@@ -501,9 +501,9 @@ else
     for pf in 1 0; do
         if (( pf && ! JPF0 )); then continue; fi
         t_clean
-        __FV_FM_JPV=$pf
+        __TC_JPV=$pf
         t_job
-        fv.fm.jobManifest IC MA; rc=$?
+        ttreecmp.read IC MA; rc=$?
         ok "a folder inside that cannot be read (__TJ_PF $pf): its item unreadable, the other items of the failed find batch error" '[[ $rc == 0 && "${MA_x[*]}" == "unreadable error error" ]]' "rc $rc x [${MA_x[*]}] TJOB_STATUS ${TJOB_STATUS[*]}"
         fv.fm.jobEnd
     done
@@ -513,7 +513,7 @@ else
         t_clean
         __TJ_MB=1
         t_job
-        fv.fm.jobManifest IC MA; rc=$?
+        ttreecmp.read IC MA; rc=$?
         ok "a folder inside with mode $md (a find batch per item): its item unreadable, the others complete" '[[ $rc == 0 && "${MA_x[*]}" == "unreadable  " ]]' "rc $rc x [${MA_x[*]}] TJOB_STATUS ${TJOB_STATUS[*]}"
         fv.fm.jobEnd
     done
@@ -521,18 +521,18 @@ else
 fi
 t_clean
 t_job
-FEXIT=1 PATH="$FB:$PATH" fv.fm.jobManifest IC MA; rc=$?
+FEXIT=1 PATH="$FB:$PATH" ttreecmp.read IC MA; rc=$?
 ok "find's status 1 with no reason the tests show: every item of its batch error" '[[ $rc == 0 && "${MA_x[*]}" == "error error error" ]]' "rc $rc x [${MA_x[*]}]"
 fv.fm.jobEnd
 t_clean
 __TJ_MB=1
 t_job
-FEXIT=1 FFAIL=$CH/b PATH="$FB:$PATH" fv.fm.jobManifest IC MA; rc=$?
-ok "… with a find batch per item: only the failed batch's item" '[[ $rc == 0 && "${MA_x[*]}" == " error " ]] && { (( ! __FV_FM_JPV )) || [[ ${#__TJ_O[@]} == 4 ]]; }' "rc $rc x [${MA_x[*]}] batches ${#__TJ_O[@]}"
+FEXIT=1 FFAIL=$CH/b PATH="$FB:$PATH" ttreecmp.read IC MA; rc=$?
+ok "… with a find batch per item: only the failed batch's item" '[[ $rc == 0 && "${MA_x[*]}" == " error " ]] && { (( ! __TC_JPV )) || [[ ${#__TJ_O[@]} == 4 ]]; }' "rc $rc x [${MA_x[*]}] batches ${#__TJ_O[@]}"
 fv.fm.jobEnd
 t_clean
 fv.fm.jobNew -s Verify; fv.fm.jobStage "$T"; S=$REPLY
-FEXIT=1 PATH="$FB:$PATH" fv.fm.jobManifest IC MA; rc=$?
+FEXIT=1 PATH="$FB:$PATH" ttreecmp.read IC MA; rc=$?
 ok "… in a -s job: a manifest's failing batch never stops it (only a tool's does) — rc 0, the batch's items error" '[[ $rc == 0 && "${MA_x[*]}" == "error error error" ]]' "rc $rc x [${MA_x[*]}]"
 fv.fm.jobEnd
 # (M1, the critic's e2: an item gone between kfm's -e and find's walk — find
@@ -541,27 +541,27 @@ fmt_tree "$T/v" f:x/a=1 f:y/b=2 >/dev/null
 IV=("$T/v/x" "$T/v/y")
 t_clean
 t_job
-VANISH=$T/v/x PATH="$FB:$PATH" fv.fm.jobManifest IV MA; rc=$?
+VANISH=$T/v/x PATH="$FB:$PATH" ttreecmp.read IV MA; rc=$?
 ok "an item gone during the walk (gone) and the next item of the same failed find batch (error, not complete)" '[[ $rc == 0 && "${MA_x[*]}" == "gone error" ]]' "rc $rc x [${MA_x[*]}] TJOB_STATUS ${TJOB_STATUS[*]} TJOB_LINES [${TJOB_LINES[*]-}]"
 fv.fm.jobEnd
 if (( JPF0 )); then
     t_clean
-    __FV_FM_JPV=1
+    __TC_JPV=1
     t_job
-    fv.fm.jobManifest IC MA; n0=$REPLY
+    ttreecmp.read IC MA; n0=$REPLY
     mset MA; want=$REPLY
     fv.fm.jobEnd
     t_clean
-    __FV_FM_JPV=1
+    __TC_JPV=1
     t_job
-    FJUNK=${IC[0]} PATH="$FB:$PATH" fv.fm.jobManifest IC MA; rc=$? n=$REPLY
+    FJUNK=${IC[0]} PATH="$FB:$PATH" ttreecmp.read IC MA; rc=$? n=$REPLY
     mset MA; got=$REPLY
     ok "junk records (a size not digits, a path of no item, the last item's own path again): skipped, the manifest as without them" '[[ $rc == 0 && $n == "$n0" && $got == "$want" && "${MA_x[*]}" == "  " ]]' "rc $rc n $n/$n0 x [${MA_x[*]}] diff [$(sdiff "$want" "$got"; printf '%s' "$REPLY")]"
     fv.fm.jobEnd
     t_clean
-    __FV_FM_JPV=1
+    __TC_JPV=1
     t_job
-    FTRUNC=1 PATH="$FB:$PATH" fv.fm.jobManifest IC MA; rc=$? n=$REPLY
+    FTRUNC=1 PATH="$FB:$PATH" ttreecmp.read IC MA; rc=$? n=$REPLY
     mset MA; got=$REPLY
     ok "output cut (a last record with no NUL, no end mark): that record dropped, the batch's items error" '[[ $rc == 0 && $n == "$n0" && $got == "$want" && "${MA_x[*]}" == "error error error" ]]' "rc $rc n $n/$n0 x [${MA_x[*]}]"
     fv.fm.jobEnd
@@ -571,18 +571,18 @@ fi
 for sm in gnu-drop:0 gnu-drop:1 gnu-bad:0 gnu-rc:0 none:0; do
     if [[ -n $RSN && $sm != none:0 ]]; then kt_test_start "stat that cannot be trusted ($sm)"; kt_test_pass "$RSN"; continue; fi
     t_clean
-    __FV_FM_JPV=0
+    __TC_JPV=0
     # (a stat that passes the flavour probe, then fails in the batch; none:
     # the probe finds no stat)
     sj=0
-    if ! [ "$sm" = none:0 ]; then __FV_FM_JSF=1 sj=1; fi
+    if ! [ "$sm" = none:0 ]; then __TC_JSF=1 sj=1; fi
     SMODE=${sm%:*} SRX=${sm#*:} PATH="$SB:$PATH" t_job
-    SMODE=${sm%:*} SRX=${sm#*:} PATH="$SB:$PATH" fv.fm.jobManifest IC MA; rc=$?
+    SMODE=${sm%:*} SRX=${sm#*:} PATH="$SB:$PATH" ttreecmp.read IC MA; rc=$?
     zs=''
     for j in "${!MA_k[@]}"; do if [[ ${MA_k[j]} == f ]]; then zs+="${MA_z[j]} "; fi; done
     w='^\? \? \? \? $'
     if [[ $sm == gnu-bad:* ]]; then w='^\? [12] 1 1 $'; fi
-    ok "stat that cannot be trusted ($sm): its batch's files sized ? (gnu-bad: the bad line's file only), never a wrong number" '[[ $rc == 0 && $zs =~ $w && $__FV_FM_JSF == "$sj" ]]' "rc $rc sizes [$zs] JSF $__FV_FM_JSF"
+    ok "stat that cannot be trusted ($sm): its batch's files sized ? (gnu-bad: the bad line's file only), never a wrong number" '[[ $rc == 0 && $zs =~ $w && $__TC_JSF == "$sj" ]]' "rc $rc sizes [$zs] __TC_JSF $__TC_JSF"
     fv.fm.jobEnd
 done
 
@@ -605,7 +605,7 @@ mf_refused() {
     t_job
     MA_r=(stale) MA_x=(stale) MA_i=(9) MA_p=(stale) MA_k=(f) MA_z=(1)
     refused "$1" "$2"
-    fv.fm.jobManifest IC MA; RC=$? N0=$REPLY
+    ttreecmp.read IC MA; RC=$? N0=$REPLY
     refused_off
     ML="${#MA_r[@]}${#MA_x[@]}${#MA_i[@]}${#MA_p[@]}${#MA_k[@]}${#MA_z[@]}"
     fv.fm.jobEnd
@@ -618,11 +618,11 @@ __TJ_MB=1
 mf_refused find 2
 ok "… the second of the find batches (one per item): rc 3, M empty" '[[ $RC == 3 && $N0 == 0 && $ML == 000000 && $TA_C == 2 ]]' "rc $RC n $N0 M $ML x [${MA_x[*]-}] seen $TA_C"
 t_clean
-__FV_FM_JPV=0 __FV_FM_JSF=1
+__TC_JPV=0 __TC_JSF=1
 mf_refused stat 1
 ok "a stat batch the runner refuses (-print0 + stat): rc 3, M empty — no manifest with sizes missing" '[[ $RC == 3 && $N0 == 0 && $ML == 000000 && $TA_C == 1 ]]' "rc $RC n $N0 M $ML z [${MA_z[*]-}] seen $TA_C"
 t_clean
-__FV_FM_JPV=0 __FV_FM_JSF=1 __TJ_MB=1
+__TC_JPV=0 __TC_JSF=1 __TJ_MB=1
 mf_refused stat 2
 ok "… the second of the stat batches (one per file), the others taken: rc 3, M empty" '[[ $RC == 3 && $N0 == 0 && $ML == 000000 && $TA_C -ge 2 ]]' "rc $RC n $N0 M $ML z [${MA_z[*]-}] seen $TA_C"
 t_clean
@@ -630,13 +630,13 @@ t_clean
 # file closed, rc 1, the staging folder gone)
 if (( JPF0 )); then
     t_clean
-    __FV_FM_JPV=1
+    __TC_JPV=1
     t_job
     fds() { local f; REPLY=''; for f in /dev/fd/*; do REPLY+="${f##*/} "; done; }
     fds; f0=$REPLY
     QS=''
-    TICK='if [[ -n ${__fvmw_fd-} ]]; then QS+="${__TJ_JOB[q]}:${__fvmw_fd} "; tjob.cancel; fi'
-    FBIG=20000 PATH="$FB:$PATH" fv.fm.jobManifest IC MC; rc=$?
+    TICK='if [[ -n ${__tcw_fd-} ]]; then QS+="${__TJ_JOB[q]}:${__tcw_fd} "; tjob.cancel; fi'
+    FBIG=20000 PATH="$FB:$PATH" ttreecmp.read IC MC; rc=$?
     TICK=''
     fds
     ok "cancel while the records are read (the file open, a work batch): rc 1, the file closed, the staging folder gone" '[[ $rc == 1 && $QS == 3:* && $REPLY == "$f0" && ! -e $S ]]' "rc $rc QS [$QS] fds [$f0] [$REPLY]"
@@ -646,7 +646,7 @@ t_clean
 t_job
 TICK='if [[ -s $R/f.pid ]]; then tjob.cancel; fi'
 MA_r=(stale) MA_i=(9)
-FSLEEP=$R/f.pid PATH="$FB:$PATH" fv.fm.jobManifest IS MA; rc=$?
+FSLEEP=$R/f.pid PATH="$FB:$PATH" ttreecmp.read IS MA; rc=$?
 TICK=''
 t_gone "$R/f.pid"; g=$?
 t_stages; st=$REPLY
@@ -676,14 +676,14 @@ ID=("$DST/d" "$DST/top" "$DST/missing")
 # (P: what the job placed — here each item whole, `.`)
 PW_i=(0 1 2) PW_p=(. . .)
 t_job
-fv.fm.jobManifest IS MA
-fv.fm.jobManifest ID MB
-fv.fm.mfCompare MA MB PW; rc=$?; n=$REPLY
+ttreecmp.read IS MA
+ttreecmp.read ID MB
+ttreecmp.compare MA MB PW; rc=$?; n=$REPLY
 nf=0 nd=0 fbad='' dbad=''
 for j in "${!MA_i[@]}"; do
     [[ ${MA_i[j]} == 2 ]] && continue
     p=${MA_r[MA_i[j]]}${MA_p[j]:+/${MA_p[j]}}
-    if [[ ${MA_k[j]} == d ]]; then nd=$(( nd + 1 )); inarr __FV_FM_VD "$p" || dbad+="[$p]"; else nf=$(( nf + 1 )); inarr __FV_FM_VF "$p" || fbad+="[$p]"; fi
+    if [[ ${MA_k[j]} == d ]]; then nd=$(( nd + 1 )); inarr TTREECMP_FOLDERS "$p" || dbad+="[$p]"; else nf=$(( nf + 1 )); inarr TTREECMP_FILES "$p" || fbad+="[$p]"; fi
 done
 # (cbad: what the copy lacks, by bash's own tests: a test-side check)
 cbad=''
@@ -692,14 +692,14 @@ for j in "${!MA_i[@]}"; do
     p=${ID[MA_i[j]]}${MA_p[j]:+/${MA_p[j]}}
     [[ -e $p || -L $p ]] || cbad+="[$p]"
 done
-ok "an exact copy (cp -R -P -p), each item placed whole: items 0 and 1 complete, the missing item gone (REPLY 2), nothing extra (VE 0 0 0)" '[[ $rc == 0 && $n == 2 && -z ${__FV_FM_VR[0]} && -z ${__FV_FM_VR[1]} && ${__FV_FM_VR[2]} == gone && "${__FV_FM_VE[*]}" == "0 0 0" ]]' "rc $rc n $n VR [${__FV_FM_VR[*]}] VE [${__FV_FM_VE[*]}] copy lacks [$cbad]"
-ok "… VF = every non-folder source entry (the LF names whole), VD = every source folder, nothing else" '[[ -z $fbad && -z $dbad && ${#__FV_FM_VF[@]} == "$nf" && ${#__FV_FM_VD[@]} == "$nd" ]]' "VF ${#__FV_FM_VF[@]}/$nf VD ${#__FV_FM_VD[@]}/$nd miss F $fbad D $dbad"
-ok "… VD bottom-up (no folder before one inside it), the item's own folder last of its item" 'bottomup __FV_FM_VD && (( ${#__FV_FM_VD[@]} )) && [[ ${__FV_FM_VD[${#__FV_FM_VD[@]}-1]} == "$SRC/d" ]]'
-bad=''; for p in "${__FV_FM_VF[@]}"; do if [[ $p != "$SRC/"* ]]; then bad+="[$p]"; fi; done
+ok "an exact copy (cp -R -P -p), each item placed whole: items 0 and 1 complete, the missing item gone (REPLY 2), nothing extra (TTREECMP_EXTRA 0 0 0)" '[[ $rc == 0 && $n == 2 && -z ${TTREECMP_VERDICT[0]} && -z ${TTREECMP_VERDICT[1]} && ${TTREECMP_VERDICT[2]} == gone && "${TTREECMP_EXTRA[*]}" == "0 0 0" ]]' "rc $rc n $n TTREECMP_VERDICT [${TTREECMP_VERDICT[*]}] TTREECMP_EXTRA [${TTREECMP_EXTRA[*]}] copy lacks [$cbad]"
+ok "… TTREECMP_FILES = every non-folder source entry (the LF names whole), TTREECMP_FOLDERS = every source folder, nothing else" '[[ -z $fbad && -z $dbad && ${#TTREECMP_FILES[@]} == "$nf" && ${#TTREECMP_FOLDERS[@]} == "$nd" ]]' "TTREECMP_FILES ${#TTREECMP_FILES[@]}/$nf TTREECMP_FOLDERS ${#TTREECMP_FOLDERS[@]}/$nd miss F $fbad D $dbad"
+ok "… TTREECMP_FOLDERS bottom-up (no folder before one inside it), the item's own folder last of its item" 'bottomup TTREECMP_FOLDERS && (( ${#TTREECMP_FOLDERS[@]} )) && [[ ${TTREECMP_FOLDERS[${#TTREECMP_FOLDERS[@]}-1]} == "$SRC/d" ]]'
+bad=''; for p in "${TTREECMP_FILES[@]}"; do if [[ $p != "$SRC/"* ]]; then bad+="[$p]"; fi; done
 ok "… only source paths" '[[ -z $bad ]]' "$bad"
 P0_i=() P0_p=()
-fv.fm.mfCompare MA MB P0; rc=$?; n=$REPLY
-ok "the same copy with no P (nothing placed by the job): nothing verified — every item kept=N (the gone one gone), VF VD empty" '[[ $rc == 0 && $n == 0 && ${__FV_FM_VR[0]} == kept=* && ${__FV_FM_VR[1]} == kept=1 && ${__FV_FM_VR[2]} == gone && ${#__FV_FM_VF[@]} == 0 && ${#__FV_FM_VD[@]} == 0 ]]' "rc $rc n $n VR [${__FV_FM_VR[*]}]"
+ttreecmp.compare MA MB P0; rc=$?; n=$REPLY
+ok "the same copy with no P (nothing placed by the job): nothing verified — every item kept=N (the gone one gone), TTREECMP_FILES TTREECMP_FOLDERS empty" '[[ $rc == 0 && $n == 0 && ${TTREECMP_VERDICT[0]} == kept=* && ${TTREECMP_VERDICT[1]} == kept=1 && ${TTREECMP_VERDICT[2]} == gone && ${#TTREECMP_FILES[@]} == 0 && ${#TTREECMP_FOLDERS[@]} == 0 ]]' "rc $rc n $n TTREECMP_VERDICT [${TTREECMP_VERDICT[*]}]"
 fv.fm.jobEnd
 # (the mismatches, one per item)
 t_clean
@@ -716,17 +716,17 @@ IA=("$M/s/i0" "$M/s/i1" "$M/s/i2" "$M/s/i3" "$M/s/i4" "$M/s/i5")
 IB=("$M/c/i0" "$M/c/i1" "$M/c/i2" "$M/c/i3" "$M/c/i4" "$M/c/i5")
 PM_i=(0 1 2 3 4 5) PM_p=(. . . . . .)
 t_job
-fv.fm.jobManifest IA MA
-fv.fm.jobManifest IB MB
-fv.fm.mfCompare MA MB PM; rc=$?; n=$REPLY
-ok "one mismatch per item: missing=1, size=1, kind=1, an extra entry (complete: VE 1, M2), complete, the copy gone (missing=2); REPLY 2" \
-    '[[ $rc == 0 && $n == 2 && "${__FV_FM_VR[*]}" == "missing=1 size=1 kind=1   missing=2" && "${__FV_FM_VE[*]}" == "0 0 0 1 0 0" ]]' "rc $rc n $n VR [${__FV_FM_VR[*]}] VE [${__FV_FM_VE[*]}]"
-ok "… VF and VD hold items 3 and 4's entries only: a mismatch anywhere keeps the whole item's source" '[[ "${__FV_FM_VF[*]}" == "$M/s/i3/a $M/s/i4/a" && "${__FV_FM_VD[*]}" == "$M/s/i4 $M/s/i3" ]]' "VF [${__FV_FM_VF[*]}] VD [${__FV_FM_VD[*]}]"
+ttreecmp.read IA MA
+ttreecmp.read IB MB
+ttreecmp.compare MA MB PM; rc=$?; n=$REPLY
+ok "one mismatch per item: missing=1, size=1, kind=1, an extra entry (complete: TTREECMP_EXTRA 1, M2), complete, the copy gone (missing=2); REPLY 2" \
+    '[[ $rc == 0 && $n == 2 && "${TTREECMP_VERDICT[*]}" == "missing=1 size=1 kind=1   missing=2" && "${TTREECMP_EXTRA[*]}" == "0 0 0 1 0 0" ]]' "rc $rc n $n TTREECMP_VERDICT [${TTREECMP_VERDICT[*]}] TTREECMP_EXTRA [${TTREECMP_EXTRA[*]}]"
+ok "… TTREECMP_FILES and TTREECMP_FOLDERS hold items 3 and 4's entries only: a mismatch anywhere keeps the whole item's source" '[[ "${TTREECMP_FILES[*]}" == "$M/s/i3/a $M/s/i4/a" && "${TTREECMP_FOLDERS[*]}" == "$M/s/i4 $M/s/i3" ]]' "TTREECMP_FILES [${TTREECMP_FILES[*]}] TTREECMP_FOLDERS [${TTREECMP_FOLDERS[*]}]"
 w=''
-for k in 0 1 2 3 4 5; do fv.fm.mfWhy "$k"; w+="$REPLY|"; done
-ok "mfWhy in words" '[[ $w == "1 missing in the copy|1 of another size in the copy|1 of another kind in the copy|||2 missing in the copy|" ]]' "$w"
-fv.fm.mfWhy x; rc=$?
-ok "mfWhy of a word that is not an item number: rc 1, REPLY ''" '[[ $rc == 1 && -z $REPLY ]]'
+for k in 0 1 2 3 4 5; do ttreecmp.why "$k"; w+="$REPLY|"; done
+ok "ttreecmp.why in words" '[[ $w == "1 missing in the copy|1 of another size in the copy|1 of another kind in the copy|||2 missing in the copy|" ]]' "$w"
+ttreecmp.why x; rc=$?
+ok "ttreecmp.why of a word that is not an item number: rc 1, REPLY ''" '[[ $rc == 1 && -z $REPLY ]]'
 fv.fm.jobEnd
 # (H1: what the job placed decides. a: a late conflict — mv -n left the
 # staged copy, the target y1 was there before, the same size; b: a merge
@@ -771,74 +771,74 @@ NA=("$H/s5/x$NFC" "$H/s6/x$NFD") NB=("$H/t4/x$NFC" "$H/t4/x$NFD")
 GA=("$H/s7/DIR" "$H/s8/dir") GB=("$H/t5/DIR" "$H/t5/dir")
 C3A=("$H/s1/README" "$H/s9/mid" "$H/s2/Readme") C3B=("$H/t2/README" "$H/t2/mid" "$H/t2/Readme")
 t_job
-for m in J K C D E U N G C3; do fv.fm.jobManifest "${m}A" "M${m}A"; fv.fm.jobManifest "${m}B" "M${m}B"; done
+for m in J K C D E U N G C3; do ttreecmp.read "${m}A" "M${m}A"; ttreecmp.read "${m}B" "M${m}B"; done
 fv.fm.jobEnd
 P1_i=(0) P1_p=(.)
-fv.fm.mfCompare MJA MJB P1; rc=$?; n=$REPLY
-ok "H1 a: a late conflict (item 1 not in P, its target there before, the same size): kept=1, its source out of VF; item 0 placed whole: complete" \
-    '[[ $rc == 0 && $n == 1 && "${__FV_FM_VR[*]}" == " kept=1" && "${__FV_FM_VF[*]}" == "$H/s/y0" ]]' "rc $rc n $n VR [${__FV_FM_VR[*]}] VF [${__FV_FM_VF[*]}]"
-fv.fm.mfWhy 1
-ok "… mfWhy: '1 in the copy not put there by this job'" '[[ $REPLY == "1 in the copy not put there by this job" ]]' "$REPLY"
+ttreecmp.compare MJA MJB P1; rc=$?; n=$REPLY
+ok "H1 a: a late conflict (item 1 not in P, its target there before, the same size): kept=1, its source out of TTREECMP_FILES; item 0 placed whole: complete" \
+    '[[ $rc == 0 && $n == 1 && "${TTREECMP_VERDICT[*]}" == " kept=1" && "${TTREECMP_FILES[*]}" == "$H/s/y0" ]]' "rc $rc n $n TTREECMP_VERDICT [${TTREECMP_VERDICT[*]}] TTREECMP_FILES [${TTREECMP_FILES[*]}]"
+ttreecmp.why 1
+ok "… ttreecmp.why: '1 in the copy not put there by this job'" '[[ $REPLY == "1 in the copy not put there by this job" ]]' "$REPLY"
 w=''
 for pp in 'b sub' 'a b sub' 'a b su' 'a b sub/c' ''; do
     P2_i=() P2_p=()
     for p in $pp; do P2_i+=(0) P2_p+=("$p"); done
-    fv.fm.mfCompare MKA MKB P2; w+="${__FV_FM_VR[0]}|"
+    ttreecmp.compare MKA MKB P2; w+="${TTREECMP_VERDICT[0]}|"
 done
 ok "H1 b: a merge, the target's a there before (the same size) — placed b and sub: a kept (kept=1); a b sub: complete; a b su (a prefix that is not a folder): sub/c and sub/cd kept; a b sub/c: sub/cd kept (a path covers what is inside it, not a longer name); nothing placed: kept=4" \
     '[[ $w == "kept=1||kept=2|kept=1|kept=4|" ]]' "$w"
 PD_i=(0 1) PD_p=(. .)
-fv.fm.mfCompare MCA MCB PD; rc=$?
+ttreecmp.compare MCA MCB PD; rc=$?
 if (( CF )); then
-    ok "H1 c: two items copied to README and Readme where the case is folded (one file): both alias, nothing in VF" '[[ $rc == 0 && "${__FV_FM_VR[*]}" == "alias alias" && ${#__FV_FM_VF[@]} == 0 ]]' "VR [${__FV_FM_VR[*]}]"
-    fv.fm.mfWhy 1
-    ok "… mfWhy names the alias" '[[ $REPLY == *"its copy is the same file as another"* ]]' "$REPLY"
+    ok "H1 c: two items copied to README and Readme where the case is folded (one file): both alias, nothing in TTREECMP_FILES" '[[ $rc == 0 && "${TTREECMP_VERDICT[*]}" == "alias alias" && ${#TTREECMP_FILES[@]} == 0 ]]' "TTREECMP_VERDICT [${TTREECMP_VERDICT[*]}]"
+    ttreecmp.why 1
+    ok "… ttreecmp.why names the alias" '[[ $REPLY == *"its copy is the same file as another"* ]]' "$REPLY"
 else
-    ok "H1 c: README and Readme two files here (the case kept): complete, no alias" '[[ $rc == 0 && "${__FV_FM_VR[*]}" == " " && ${#__FV_FM_VF[@]} == 2 ]]' "VR [${__FV_FM_VR[*]}]"
+    ok "H1 c: README and Readme two files here (the case kept): complete, no alias" '[[ $rc == 0 && "${TTREECMP_VERDICT[*]}" == " " && ${#TTREECMP_FILES[@]} == 2 ]]' "TTREECMP_VERDICT [${TTREECMP_VERDICT[*]}]"
 fi
 # (H1': the compare in the C locale — no case folding there: the groups and
 # -ef find them all the same)
 w='' want=''
 for m in C U N G; do
-    LC_ALL=C fv.fm.mfCompare "M${m}A" "M${m}B" PD
-    w+="$m:${__FV_FM_VR[*]}|"
+    LC_ALL=C ttreecmp.compare "M${m}A" "M${m}B" PD
+    w+="$m:${TTREECMP_VERDICT[*]}|"
     f=CF; case $m in U) f=CU ;; N) f=CN ;; G) f=CD ;; esac
     if (( $f )); then want+="$m:alias alias|"; else want+="$m: |"; fi
 done
 ok "H1': under LC_ALL=C, README / Readme, Été / été, NFC / NFD é, DIR / dir (files then folders): alias where the file system made each pair one (here $CF$CU$CN$CD), else complete" '[[ $w == "$want" ]]' "[$w] want [$want]"
 # (a group of three: the pair that is one file the first and the last)
 P3_i=(0 1 2) P3_p=(. . .)
-LC_ALL=C fv.fm.mfCompare MC3A MC3B P3
-w=${__FV_FM_VR[*]} want='  '
+LC_ALL=C ttreecmp.compare MC3A MC3B P3
+w=${TTREECMP_VERDICT[*]} want='  '
 (( ! CF )) || want='alias  alias'
 ok "… a group of three of one size (README, mid, Readme): every pair checked — the first and the last alias where folded, the middle complete" '[[ $w == "$want" ]]' "[$w] want [$want]"
 # (-a MAX: the checks a compare makes at most; a group past them is alike)
 PJ_i=(0 1) PJ_p=(. .)
-fv.fm.mfCompare -a 0 MJA MJB PJ; w="${__FV_FM_VR[*]}|"; fv.fm.mfWhy 0; w+="$REPLY|${#__FV_FM_VF[@]}|"
-fv.fm.mfCompare -a 1 MJA MJB PJ; w+="${__FV_FM_VR[*]}|"
-ok "-a 0: a group (two files of one size) not checked — both alike (fail-safe), mfWhy says so, VF empty; -a 1: its one check made, complete" '[[ $w == "alike alike|too many copies alike to check|0| |" ]]' "$w"
-fv.fm.mfCompare -a -1 MJA MJB PJ; w="${__FV_FM_VR[*]}|$REPLY|"; fv.fm.mfCompare MJA MJB PJ; w+="${__FV_FM_VR[*]}|$REPLY"
+ttreecmp.compare -a 0 MJA MJB PJ; w="${TTREECMP_VERDICT[*]}|"; ttreecmp.why 0; w+="$REPLY|${#TTREECMP_FILES[@]}|"
+ttreecmp.compare -a 1 MJA MJB PJ; w+="${TTREECMP_VERDICT[*]}|"
+ok "-a 0: a group (two files of one size) not checked — both alike (fail-safe), ttreecmp.why says so, TTREECMP_FILES empty; -a 1: its one check made, complete" '[[ $w == "alike alike|too many copies alike to check|0| |" ]]' "$w"
+ttreecmp.compare -a -1 MJA MJB PJ; w="${TTREECMP_VERDICT[*]}|$REPLY|"; ttreecmp.compare MJA MJB PJ; w+="${TTREECMP_VERDICT[*]}|$REPLY"
 ok "-a -1: nobody looks, no item is alike; without -a the default, enough for two" '[[ $w == " |2| |2" ]]' "$w"
 # (P has to be said: `-` all of B placed by the job)
-fv.fm.mfCompare MJA MJB -; w="$?${__FV_FM_VR[*]}|$REPLY|${#__FV_FM_VF[@]}"
-fv.fm.mfCompare -a 0 MJA MJB -; w+="/$?${__FV_FM_VR[*]}"
-fv.fm.mfCompare MJA MJB; w+="/$?${#__FV_FM_VR[@]}${#__FV_FM_VF[@]}"
-fv.fm.mfCompare MJA MJB ''; w+="/$?"
-fv.fm.mfCompare MJA MJB - PJ; w+="/$?"
-ok "P '-': every item placed whole; no P, an empty name, a word too many: rc 2, VR VF empty" '[[ $w == "0 |2|2/0alike alike/200/2/2" ]]' "$w"
+ttreecmp.compare MJA MJB -; w="$?${TTREECMP_VERDICT[*]}|$REPLY|${#TTREECMP_FILES[@]}"
+ttreecmp.compare -a 0 MJA MJB -; w+="/$?${TTREECMP_VERDICT[*]}"
+ttreecmp.compare MJA MJB; w+="/$?${#TTREECMP_VERDICT[@]}${#TTREECMP_FILES[@]}"
+ttreecmp.compare MJA MJB ''; w+="/$?"
+ttreecmp.compare MJA MJB - PJ; w+="/$?"
+ok "P '-': every item placed whole; no P, an empty name, a word too many: rc 2, TTREECMP_VERDICT TTREECMP_FILES empty" '[[ $w == "0 |2|2/0alike alike/200/2/2" ]]' "$w"
 w=''
-for x in '' x 1x +1 01 -; do fv.fm.mfCompare -a "$x" MJA MJB PJ; w+=$?; done
-fv.fm.mfCompare -a; w+=$?
-ok "mfCompare -a without a number: rc 2" '[[ $w == 2222222 ]]' "$w"
-fv.fm.mfCompare MDA MDB PD; rc=$?
+for x in '' x 1x +1 01 -; do ttreecmp.compare -a "$x" MJA MJB PJ; w+=$?; done
+ttreecmp.compare -a; w+=$?
+ok "ttreecmp.compare -a without a number: rc 2" '[[ $w == 2222222 ]]' "$w"
+ttreecmp.compare MDA MDB PD; rc=$?
 if (( HL )); then
-    ok "H1 d: the copy the source itself, the copy a hard link to the source: both alias" '[[ $rc == 0 && "${__FV_FM_VR[*]}" == "alias alias" && ${#__FV_FM_VF[@]} == 0 ]]' "VR [${__FV_FM_VR[*]}]"
+    ok "H1 d: the copy the source itself, the copy a hard link to the source: both alias" '[[ $rc == 0 && "${TTREECMP_VERDICT[*]}" == "alias alias" && ${#TTREECMP_FILES[@]} == 0 ]]' "TTREECMP_VERDICT [${TTREECMP_VERDICT[*]}]"
 else
-    ok "H1 d: the copy the source itself: alias (SKIP the hard link: ENV no ln here)" '[[ $rc == 0 && ${__FV_FM_VR[0]} == alias* ]]' "VR [${__FV_FM_VR[*]}]"
+    ok "H1 d: the copy the source itself: alias (SKIP the hard link: ENV no ln here)" '[[ $rc == 0 && ${TTREECMP_VERDICT[0]} == alias* ]]' "TTREECMP_VERDICT [${TTREECMP_VERDICT[*]}]"
 fi
 if (( AL )); then
-    fv.fm.mfCompare MEA MEB P1; rc=$?
-    ok "H1 e: a link copied as a link, both to the same file: not an alias (the link itself compared, never its target): complete" '[[ $rc == 0 && -z ${__FV_FM_VR[0]} && "${__FV_FM_VF[*]}" == "$H/s/la" ]]' "VR [${__FV_FM_VR[*]}] VF [${__FV_FM_VF[*]}]"
+    ttreecmp.compare MEA MEB P1; rc=$?
+    ok "H1 e: a link copied as a link, both to the same file: not an alias (the link itself compared, never its target): complete" '[[ $rc == 0 && -z ${TTREECMP_VERDICT[0]} && "${TTREECMP_FILES[*]}" == "$H/s/la" ]]' "TTREECMP_VERDICT [${TTREECMP_VERDICT[*]}] TTREECMP_FILES [${TTREECMP_FILES[*]}]"
 else
     kt_test_start "H1 e: a link copied as a link"; kt_test_pass "SKIP: ENV no symbolic links here"
 fi
@@ -847,20 +847,20 @@ hand() { HA_r=(/kfm-no/a /kfm-no/b /kfm-no/c /kfm-no/d /kfm-no/e) HA_x=('' '' un
     HB_r=(/kfm-no/A1 /kfm-no/B1 /kfm-no/C1 /kfm-no/D1 /kfm-no/E1) HB_x=('' '' '' '' error) HB_i=(0 1 2 3 4) HB_p=('' '' '' '' '') HB_k=(f - f f f) HB_z=('?' '' 1 1 1)
     HP_i=(0 1 2 3 4) HP_p=(. . . . .); }
 hand
-fv.fm.mfCompare HA HB HP; rc=$?
-ok "never equal: a size ? on both sides, a kind - on both; the source's flags and the copy's (copy-…) keep their items; VF empty" \
-    '[[ $rc == 0 && "${__FV_FM_VR[*]}" == "size=1 kind=1 unreadable error copy-error" && ${#__FV_FM_VF[@]} == 0 ]]' "rc $rc VR [${__FV_FM_VR[*]}] VF [${__FV_FM_VF[*]-}]"
+ttreecmp.compare HA HB HP; rc=$?
+ok "never equal: a size ? on both sides, a kind - on both; the source's flags and the copy's (copy-…) keep their items; TTREECMP_FILES empty" \
+    '[[ $rc == 0 && "${TTREECMP_VERDICT[*]}" == "size=1 kind=1 unreadable error copy-error" && ${#TTREECMP_FILES[@]} == 0 ]]' "rc $rc TTREECMP_VERDICT [${TTREECMP_VERDICT[*]}] TTREECMP_FILES [${TTREECMP_FILES[*]-}]"
 hand
 HB_r=(/A /B /C /D)
-fv.fm.mfCompare HA HB HP; r=$?
+ttreecmp.compare HA HB HP; r=$?
 hand
-fv.fm.mfCompare HA __fvm_x HP; r+=$?
-fv.fm.mfCompare '' HB HP; r+=$?
-fv.fm.mfCompare HA HB 1x; r+=$?
-ok "mfCompare refuses: item counts that differ, a bad name, a bad P name (rc 2), VR VF VD empty" '[[ $r == 2222 && ${#__FV_FM_VR[@]} == 0 && ${#__FV_FM_VF[@]} == 0 ]]' "$r"
+ttreecmp.compare HA __tc_x HP; r+=$?
+ttreecmp.compare '' HB HP; r+=$?
+ttreecmp.compare HA HB 1x; r+=$?
+ok "ttreecmp.compare refuses: item counts that differ, a bad name, a bad P name (rc 2), TTREECMP_VERDICT TTREECMP_FILES TTREECMP_FOLDERS empty" '[[ $r == 2222 && ${#TTREECMP_VERDICT[@]} == 0 && ${#TTREECMP_FILES[@]} == 0 ]]' "$r"
 # (M-a: a P that is not whole and dense, or one with a bad entry: rc 2 — never
 # read as more than it says)
-qp() { fv.fm.mfCompare HA HB Q; r+=$?; }
+qp() { ttreecmp.compare HA HB Q; r+=$?; }
 hand
 r=''
 Q_i=(0 1) Q_p=(.); qp
@@ -871,9 +871,9 @@ Q_i=(5) Q_p=(.); qp
 Q_i=(00) Q_p=(.); qp
 Q_i=(-1) Q_p=(.); qp
 for p in '' /a a/ a//b ./a a/.. .. a/./b; do Q_i=(0) Q_p=("$p"); qp; done
-n=${#__FV_FM_VR[@]}
-Q_i=(0 1) Q_p=(. a/b); fv.fm.mfCompare HA HB Q; r+=$?
-ok "a bad P: rc 2, VR empty — P_i and P_p of other lengths, either sparse, an item number out of range or not plain (00, -1), a path empty, with a / at an end, //, a . or .. part; a P in normal form: rc 0" '[[ $r == 2222222222222220 && $n == 0 ]]' "$r"
+n=${#TTREECMP_VERDICT[@]}
+Q_i=(0 1) Q_p=(. a/b); ttreecmp.compare HA HB Q; r+=$?
+ok "a bad P: rc 2, TTREECMP_VERDICT empty — P_i and P_p of other lengths, either sparse, an item number out of range or not plain (00, -1), a path empty, with a / at an end, //, a . or .. part; a P in normal form: rc 0" '[[ $r == 2222222222222220 && $n == 0 ]]' "$r"
 # (M3: a big compare in a job is a work batch: cancel between its parts)
 big() {
     local i
@@ -887,10 +887,10 @@ t_clean
 t_job
 TICK='if [[ ${__TJ_JOB[q]-} == 3 ]]; then QS+="${__TJ_JOB[wn]}/${__TJ_JOB[wm]} "; tjob.cancel; fi'
 QS=''
-fv.fm.mfCompare BA BB BP; rc=$?
+ttreecmp.compare BA BB BP; rc=$?
 TICK=''
-ok "… in a job: a work batch (__TJ_Q 3), polled in parts (its progress n of N), cancel between them: rc 1, VR VF empty, the staging folder gone" \
-    '[[ $rc == 1 && $QS =~ ^([0-9]+)/([0-9]+)\ $ ]] && (( BASH_REMATCH[1] > 0 && BASH_REMATCH[1] < BASH_REMATCH[2] )) && [[ ${#__FV_FM_VR[@]} == 0 && ${#__FV_FM_VF[@]} == 0 && ! -e $S && -z ${__TJ_JOB[wk]} ]]' "rc $rc QS [$QS] VR ${#__FV_FM_VR[@]} VF ${#__FV_FM_VF[@]}"
+ok "… in a job: a work batch (__TJ_Q 3), polled in parts (its progress n of N), cancel between them: rc 1, TTREECMP_VERDICT TTREECMP_FILES empty, the staging folder gone" \
+    '[[ $rc == 1 && $QS =~ ^([0-9]+)/([0-9]+)\ $ ]] && (( BASH_REMATCH[1] > 0 && BASH_REMATCH[1] < BASH_REMATCH[2] )) && [[ ${#TTREECMP_VERDICT[@]} == 0 && ${#TTREECMP_FILES[@]} == 0 && ! -e $S && -z ${__TJ_JOB[wk]} ]]' "rc $rc QS [$QS] TTREECMP_VERDICT ${#TTREECMP_VERDICT[@]} TTREECMP_FILES ${#TTREECMP_FILES[@]}"
 fv.fm.jobEnd
 unset BA_i BA_p BA_k BA_z BB_i BB_p BB_k BB_z
 
@@ -1088,7 +1088,7 @@ ok "25 errors: 'Copied 0 of 25; 25 failed', 25 rows, a scroll bar, Down moves th
 # the manifest's rows in the progress box
 eval "t_js_$(declare -f fv.fm._jset)"
 fv.fm._jset() { printf '%s\0' "$1$2" >> "$R/jset.log"; t_js_fv.fm._jset "$@"; }
-tman() { fv.fm.jobNew Verify; fv.fm.jobStage "$T"; fv.fm.jobManifest IS MA; printf '%s' "$?|${MA_x[*]}" > "$R/tman"; fv.fm.jobEnd; }
+tman() { fv.fm.jobNew Verify; fv.fm.jobStage "$T"; ttreecmp.read IS MA; printf '%s' "$?|${MA_x[*]}" > "$R/tman"; fv.fm.jobEnd; }
 HK[kbF12]=tman
 rm -f -- "$R/jset.log" "$R/tman"
 fva_events 'key kbF12'

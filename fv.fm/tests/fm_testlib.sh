@@ -8,14 +8,15 @@
 # fmt_same_tree fmt_jail fmt_unjail fmt_assert_untouched fmt_slow_tools
 # fmt_slow_count fmt_slow_wait fmt_mutate; mutants.sh drives the last one by
 # FM_UNIT_FILE=FILE in the environment: fm_init then loads FILE, not fv.fm.sh;
-# FM_TJOB_FILE=FILE the same for the job runner, kcl/tjob/tjob.sh):
+# FM_TJOB_FILE=FILE the same for the job runner, kcl/tjob/tjob.sh, and
+# FM_TTREECMP_FILE=FILE for the tree compare, kcl/ttreecmp/ttreecmp.sh):
 #
 #   fm_init NAME "$@"     ktest init + fv.fm (KBOOL_IMAGE=off exported, as
 #                         fvdlg_testlib's: no image in the real cache, no
 #                         background writer) + $FVW_TMP; the file's stderr is
 #                         captured as in fvw_init: anything on it fails one
 #                         test at exit. FM_UNIT, FM_TJOB (the job runner's unit),
-#                         FM_KBOOL, FM_CMD (bin/kfm)
+#                         FM_TTREECMP (the tree compare's), FM_KBOOL, FM_CMD (bin/kfm)
 #   fm_mk DIR NAME...     the fixture folder DIR (under $FVW_TMP only) with
 #                         an empty file per NAME; a NAME ending in / is a
 #                         folder. DIR is made empty first
@@ -46,7 +47,7 @@
 
 FM_TESTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FM_SUITE_DIR=${FM_SUITE_DIR:-$FM_TESTS_DIR}   # (the folder of the running suite: fileops/tests sets its own)
-FM_TJOB_HEAD='^(\[\[ |kk\.(unit|settings|uses) )'   # (the lines of tjob.sh's head, for grep -E)
+FM_TJOB_HEAD='^(\[\[ |kk\.(unit|settings|uses) )'   # (the lines of tjob.sh's head, and of ttreecmp.sh's, for grep -E)
 source "$FM_TESTS_DIR/../../fv.app/tests/fva_testlib.sh"
 source "$FM_TESTS_DIR/../../fv.video/tests/fvv_vt.sh"
 
@@ -66,6 +67,13 @@ fm_init() {
         unset -f "${fns[@]}"
         eval "$(grep -vE "$FM_TJOB_HEAD" "$FM_TJOB_FILE")" || return
     fi
+    if [[ -n ${FM_TTREECMP_FILE-} ]]; then
+        # (the same for the tree compare's unit)
+        local -a fnt
+        mapfile -t fnt < <(compgen -A function ttreecmp.)
+        unset -f "${fnt[@]}"
+        eval "$(grep -vE "$FM_TJOB_HEAD" "$FM_TTREECMP_FILE")" || return
+    fi
     kt_test_init "$name" "$FM_SUITE_DIR" "$@"
     FVW_TMP="$(cd "$(kt_fixture_tmpdir)" && pwd)"
     FVW_ERR=$FVW_TMP/stderr.txt
@@ -76,6 +84,7 @@ fm_init() {
     trap "fvw_errcheck; ${3-}" EXIT
     FM_UNIT=${FM_UNIT_FILE:-$(cd "$FM_TESTS_DIR/.." && pwd)/fv.fm.sh}
     FM_TJOB=${FM_TJOB_FILE:-$(cd "$FM_TESTS_DIR/../../tjob" && pwd)/tjob.sh}
+    FM_TTREECMP=${FM_TTREECMP_FILE:-$(cd "$FM_TESTS_DIR/../../ttreecmp" && pwd)/ttreecmp.sh}
     FM_KBOOL="$(cd "$FM_TESTS_DIR/../../.." && pwd)/kbool.sh"
     FM_CMD="$(cd "$FM_TESTS_DIR/../../.." && pwd)/bin/kfm"
 }
@@ -537,7 +546,8 @@ fmt_slow_wait() {
 # The mutant hook: a test run with FM_UNIT_FILE=OUTFILE in its environment has
 # fm_init source that file (not ../fv.fm.sh) and FM_UNIT name it, so only what
 # loads the unit in-process sees the mutant (bin/kfm children run the real one);
-# FM_TJOB_FILE and FM_TJOB are the same for the job runner's unit, tjob.sh.
+# FM_TJOB_FILE and FM_TJOB are the same for the job runner's unit, tjob.sh,
+# FM_TTREECMP_FILE and FM_TTREECMP for the tree compare's, ttreecmp.sh.
 # mutants.sh drives it
 fmt_mutate() {
     sed -e "$2" "$1" > "$3" || return 1

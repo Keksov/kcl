@@ -1128,7 +1128,7 @@ tjob.scan items DIR/.` (1: cancelled), `tjob.split items; tjob.add -w W -c DIR F
 empty folders; on the Windows runtimes one batch an operand that cannot be held) per batch, `jobRun; jobEnd`; copy (`fv.fm.copyItems`) `jobNew Copy; jobStage T` (`REPLY` = S), `tjob.scan
 items; tjob.split; tjob.add -w W -c T FD -k -- cp -R -P -p [-v] -- /SRC… ./.kfm-job-…/`
 per batch, `jobRun` (1: cancelled, the staging folder is gone), for the failed
-batches' items `jobManifest` twice and `mfCompare`, then the finish as more
+batches' items `ttreecmp.read` twice and `ttreecmp.compare`, then the finish as more
 batches of the same job (`tjob.keep`: a cancel leaves S to `jobEnd`; `tjob.add
 -c T FD -k -- mv -n -- ./.kfm-job-…/NAME… ./; jobRun`), `jobEnd`; its conflicts add a walk and
 a question after the scan, and to the finish batches of `mv -n` and `mv -f` that run in a folder
@@ -1140,13 +1140,14 @@ folder a batch starts from (`-P fv.fm._jmsrc`, `-p fv.fm._jmsrd`, `__FV_FM_BSH`,
 
 Design: [fm PLAN §6.6, §6.8](../docs/dev/fm/PLAN.md), S3, S4. What
 move's verify and the end of every engine build on; F8's
-delete uses the error list and its Retry. Contracts in `fv.fm.sh` ("verify and errors").
+delete uses the error list and its Retry. The manifest of a tree and the compare of a source's and
+its copy's are a unit of their own, [ttreecmp](../ttreecmp/README.md) (the calls, the `TTREECMP_…`
+arrays; how they work is told here until its own manual is made); kfm uses only its public calls and
+only reads those arrays (`tests/001_Contract.sh` looks). Contracts of the error list in `fv.fm.sh`
+("verify and errors").
 
 | Call | What | Status |
 |---|---|---|
-| `fv.fm.jobManifest ITEMS M` | the manifest of the absolute paths in the array ITEMS, run at once as batches of the open job (the box shows `Verifying…`; cancel works): `M_r` the items, `M_x` per item (`''`, `gone`, `unreadable`, `error`), per entry `M_i` (its item), `M_p` (its path relative to the item, `''` the item itself), `M_k` (find's `%y` letter: `f` `d` `l` `p` `s` `b` `c` …; `-` gone meanwhile), `M_z` (a file's size, `?` not known); `REPLY` the entries | 1 cancelled, 2 a bad M or ITEMS (not a name, not absolute, ending in `/`, twice, one inside another; nothing run), 3 no open job, batches waiting, no staging folder; M is emptied first, so after any status but 0 it is empty |
-| `fv.fm.mfCompare [-a MAX] A B P` | item k of manifest A (the source) against item k of B (its copy), P what this job placed (`P_i` an item number, `P_p` a path relative to it in normal form, `.` the whole item; `-` in P's place: all of B), MAX the pairs of B's items checked for being one file (20000; below 0: no check, nothing `alike`): `VR[k]` `''` complete, else its reasons; `VE[k]` the copy's entries the source lacks (information only); `VI` / `VP` / `VC` each entry that differs (its item, its relative path, `m` missing in the copy, `k` another kind, `s` another size, `u` a size not known, `x` only in the copy); `VF` the complete items' non-folder entries, `VD` their folders bottom-up; `REPLY` the complete items | 1 cancelled (in a job), 2 no P, a bad name or MAX, not the same item count, or a bad P: `P_i` and `P_p` of other lengths or sparse, an item number out of range or not plain, a path empty, with a `/` at an end, `//`, or a `.` or `..` part |
-| `fv.fm.mfWhy K` | `REPLY` = `VR[K]` in words (`2 missing in the copy; 1 of another size in the copy`) | 1 K is not a number |
 | `fv.fm.errNew` | the error list emptied, no hook | 0 |
 | `fv.fm.errRetry FN ARG…` | the Retry hook: `FN ARG… LIST` (LIST the name of the array of the failed items' paths, each once); FN's status 0: it ran every item and listed each that failed again; not 0: it did not (cancelled, stopped), and every path it did not list comes back | 2 FN is not a function |
 | `fv.fm.errAdd PATH [TEXT]` | a failed item: PATH as the engine ran it, TEXT kfm's reason; a path added again joins its row (`; ` between texts); a tool line in `TJOB_LINES` that names it adds its message (display only) | 0 |
@@ -1173,7 +1174,7 @@ was cut; its last record, which may be partial, is dropped, and the batch
 counts as failed. A record that names no item, or whose size is not
 digits, is skipped. Both tools are probed once a session, before the first
 run, by the very call a batch makes on a file of the job's own (4 bytes),
-its output parsed (`fv.fm._jprobe`: `JPV`, `JSF`): a find that takes
+its output parsed: a find that takes
 `-printf` but writes anything else than that file's one NUL-ended record
 gets `-print0`; no stat that writes exactly `4` leaves every size `?`.
 
@@ -1200,8 +1201,8 @@ a string: `su` does not cover `sub/c`), the copy is not the same file as
 the source or as another item's copy, and neither side has a flag. Its
 reasons else: the source's flag, the copy's as `copy-…`, `alias`,
 `missing=N`, `kind=N`, `size=N`, `kept=N` (entries in the copy this job did
-not put there). Extra entries in the copy (`VE`) are information only. Any
-reason keeps the item's whole source: `VF` and `VD` list nothing of it
+not put there). Extra entries in the copy (`TTREECMP_EXTRA`) are information only. Any
+reason keeps the item's whole source: `TTREECMP_FILES` and `TTREECMP_FOLDERS` list nothing of it
 (S3). What P does not name does not count as placed (empty arrays: every item is
 `kept`), and that all of B is the job's own has to be said, `-`; P is
 taken only whole — one `P_i` per `P_p`, neither sparse, each path in normal
@@ -1218,7 +1219,7 @@ when in one folder their targets are alike (both there and `-ef`, or
 neither) — two links to one target in one folder count as one (fail-safe).
 Not detected: an entry inside a copy that is another entry's alias (the
 placed set still decides), and two names of one folder walked while it
-changed. `VD` is the reverse of find's preorder, each
+changed. `TTREECMP_FOLDERS` is the reverse of find's preorder, each
 folder after everything inside it, for an `rmdir` that fails on anything
 left.
 
@@ -1230,7 +1231,7 @@ merge lists each path it placed under the item: a file it wrote, a
 folder it made whole; a file it skipped or whose older target it kept is
 not in P.
 
-**Between the compare and `rm -f` of `VF`** a folder inside the source can be
+**Between the compare and `rm -f` of `TTREECMP_FILES`** a folder inside the source can be
 replaced by a link to elsewhere; `rm -f -- PATH` would then remove the file at the
 link's target. So a move deletes a folder's files in that folder itself, gone into from
 the held source folder with every step up compared (`fv.fm._jmsrc`), and each file
@@ -1255,9 +1256,9 @@ own rows, and the hook when it set none. `errAdd` finds a path's tool message th
 `TJOB_LINES` emptied by `jobNew` and grown with `TJOB_LINES` (no rescan per call: 5000 failures
 cost what 5000 lookups do).
 
-How the engines call it: move after the finish `jobManifest SRC A;
-jobManifest PLACED B; mfCompare A B P`, then `rm -f --` batches of `VF` and
-`rmdir --` of `VD`, and per item with a reason `mfWhy K; errAdd`. Every
+How the engines call it: move after the finish `ttreecmp.read SRC A;
+ttreecmp.read PLACED B; ttreecmp.compare A B P`, then `rm -f --` batches of `TTREECMP_FILES` and
+`rmdir --` of `TTREECMP_FOLDERS`, and per item with a reason `ttreecmp.why K; errAdd`. Every
 engine: `errNew; errRetry FN ANSWERS…` before its job, `errAdd` per failed
 item, `jobEnd`, `errEnd VERB TOTAL`.
 
@@ -1467,7 +1468,7 @@ The engine (`fv.fm.copyItems`) then works in this order:
    3 to 50 s with it). The box then shows the batch's items and moves by batch.
 4. **What came out** is asked of the file system, never of cp's words. The
    items of a batch whose status is not 0, or that printed a message, are
-   compared with their staged copies (`jobManifest`, `mfCompare`). A file that is not whole (a full
+   compared with their staged copies (`ttreecmp.read`, `ttreecmp.compare`). A file that is not whole (a full
    disk, a read error) is not placed. A folder is placed without the entries
    that are missing, and listed: `copied without 2 entries: a (Permission
    denied), b`; an inner copy of another size or kind is removed from S

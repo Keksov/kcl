@@ -49,6 +49,7 @@ KCL_UNITS=(
     "tlinefile|||"
     "trecentlist|||"
     "tjob|||"
+    "ttreecmp|||"
     "tarray|||"
     "tregex|||"
     "tqueuestack|TQueueStack||"

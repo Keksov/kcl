@@ -18,7 +18,8 @@
 #     fmt_slow_count / fmt_slow_wait;
 #   * fmt_mutate and mutants.sh: a mutant that removes fv.fm.main is KILLED
 #     by 001, a no-op one SURVIVES a small test file; the real unit unchanged;
-#     the same with a mutant of the job runner's unit (-u …/tjob.sh).
+#     the same with a mutant of the job runner's unit (-u …/tjob.sh) and of the
+#     tree compare's (-u …/ttreecmp.sh).
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_testlib.sh"
 fm_init "$(basename "$0" .sh)" "$@"
@@ -266,6 +267,18 @@ out1=$("$BASH" "$FM_TESTS_DIR/mutants.sh" -u "$FM_TJOB" -t "$TMP/mini" "$TMP/jmi
 cmp -s "$FM_TJOB" "$TMP/tjob.before" && same=1 || same=0
 if [[ $r1 == 0 && $same == 1 && $out1 == *"KILLED   jbroke"*"no tjob.add"* && $out1 == *"SURVIVED jnoop"*"[no change]"* \
     && $out1 == *"SURVIVED jhead [head: not loaded]"* && $out1 == *"mutants: 3, killed 1, survived 2"* ]]; then kt_test_pass ok
+else kt_test_fail "rc $r1 same $same [$out1]"; fi
+
+kt_test_start "mutants.sh -u ttreecmp.sh: the same with the tree compare's unit"
+sed 's/tjob\.add/ttreecmp.why/g' "$TMP/mini/002_Mini.sh" > "$TMP/mini/003_Mini.sh"
+printf '%s\t%s\t%s\n' tbroke 's/^ttreecmp\.why()/ttreecmp.whyx()/' 003_Mini.sh \
+    tnoop 's/ZZZ-no-such-text//' 003_Mini.sh \
+    thead 's/^kk\.uses tjob/kk.uses tjob tpath/' 003_Mini.sh > "$TMP/tmini.list"
+cp -- "$FM_TTREECMP" "$TMP/ttreecmp.before"
+out1=$("$BASH" "$FM_TESTS_DIR/mutants.sh" -u "$FM_TTREECMP" -t "$TMP/mini" "$TMP/tmini.list" 2>&1); r1=$?
+cmp -s "$FM_TTREECMP" "$TMP/ttreecmp.before" && same=1 || same=0
+if [[ $r1 == 0 && $same == 1 && $out1 == *"KILLED   tbroke"*"no ttreecmp.why"* && $out1 == *"SURVIVED tnoop"*"[no change]"* \
+    && $out1 == *"SURVIVED thead [head: not loaded]"* && $out1 == *"mutants: 3, killed 1, survived 2"* ]]; then kt_test_pass ok
 else kt_test_fail "rc $r1 same $same [$out1]"; fi
 
 kt_test_log "007_TestLib.sh completed"

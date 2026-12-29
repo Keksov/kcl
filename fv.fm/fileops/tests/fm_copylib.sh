@@ -48,7 +48,7 @@ EOS
     done
     PATH=$TMP/mac:$PATH OSTYPE=darwin23 FM_NOUI=1
     hash -r
-    __TJ_PF='' __FV_FM_JPV='' __FV_FM_JIF='' __FV_FM_JSF='' __FV_FM_JSD='' __TJ_FD=0 __TJ_SB='' __FV_FM_MNI=/nonexistent __TJ_FDP=/nonexistent
+    __TJ_PF='' __TC_JPV='' __FV_FM_JIF='' __TC_JSF='' __FV_FM_JSD='' __TJ_FD=0 __TJ_SB='' __FV_FM_MNI=/nonexistent __TJ_FDP=/nonexistent
 fi
 
 ok() { kt_test_start "$1"; if eval "$2"; then kt_test_pass ok; else kt_test_fail "${3:-$2} [rc $RC EP ${EP[*]-} EM ${EM[*]-} ET ${ET[*]-} CPN ${CPN[*]-}]"; fi; }

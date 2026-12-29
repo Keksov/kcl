@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# mutants.sh - the mutant harness for fv.fm.sh and tjob.sh (PLAN §10; the critic runs it,
+# mutants.sh - the mutant harness for fv.fm.sh, tjob.sh and ttreecmp.sh (PLAN §10; the critic runs it,
 # the gate does not: the name has no NNN_). Not a test file.
 #
 #   mutants.sh [-u UNIT] [-t TESTSDIR] LISTFILE [NAME...]
@@ -17,12 +17,13 @@
 # instead of the real unit, so a mutant reaches the tests that load the unit
 # in-process (what bin/kfm children load is the real unit). A UNIT named tjob.sh
 # (`-u …/kcl/tjob/tjob.sh`) is the job runner's: its copy goes by FM_TJOB_FILE, and fm_init
-# loads it in place of the real one, after the real fv.fm.sh. The first test
+# loads it in place of the real one, after the real fv.fm.sh; one named ttreecmp.sh is the tree
+# compare's, by FM_TTREECMP_FILE, the same way. The first test
 # file that fails (status != 0, or MUT_TIMEOUT seconds, default 600) KILLS the
 # mutant; all passing = SURVIVED (a weak test); an expression that changes
-# nothing is marked "[no change]"; one of tjob.sh that changes only the lines of its head that
-# fm_init does not load (FM_TJOB_HEAD) "[head: not loaded]", unless a file of kcl/tjob/tests ran
-# (`-t …/kcl/tjob/tests`: those load the copy whole). One line per mutant:
+# nothing is marked "[no change]"; one of tjob.sh or ttreecmp.sh that changes only the lines of its head that
+# fm_init does not load (FM_TJOB_HEAD) "[head: not loaded]", unless a file of kcl/tjob/tests (of
+# kcl/ttreecmp/tests) ran (`-t …/kcl/tjob/tests`: those load the copy whole). One line per mutant:
 #
 #   KILLED   NAME  (FILE rc N: first [FAIL] line)
 #   SURVIVED NAME  [no change]
@@ -50,7 +51,8 @@ fi
 shift
 # (kk.unit wants the copy's name to be the unit's)
 NAME=fv.fm.sh HOOK=FM_UNIT_FILE
-if [[ ${UNIT##*/} == tjob.sh ]]; then NAME=tjob.sh HOOK=FM_TJOB_FILE; fi
+if [[ ${UNIT##*/} == tjob.sh ]]; then NAME=tjob.sh HOOK=FM_TJOB_FILE
+elif [[ ${UNIT##*/} == ttreecmp.sh ]]; then NAME=ttreecmp.sh HOOK=FM_TTREECMP_FILE; fi
 SCR=$(mktemp -d "${TMPDIR:-/tmp}/fm-mut.XXXXXX") || exit 2
 trap 'rm -rf -- "$SCR"' EXIT
 cp -- "$UNIT" "$SCR/orig.sh" || exit 2
@@ -70,14 +72,14 @@ while IFS=$'\t' read -r name expr files; do
     cp=$SCR/m$n/$NAME
     fmt_mutate "$UNIT" "$expr" "$cp"
     case $? in 0) note='' ;; 3) note=' [no change]' ;; *) echo "ERROR    $name  (sed failed)"; continue ;; esac
-    if [[ -z $note && $NAME == tjob.sh ]] && cmp -s <(grep -vE "$FM_TJOB_HEAD" "$UNIT") <(grep -vE "$FM_TJOB_HEAD" "$cp"); then note=' [head: not loaded]'; fi
+    if [[ -z $note && $NAME != fv.fm.sh ]] && cmp -s <(grep -vE "$FM_TJOB_HEAD" "$UNIT") <(grep -vE "$FM_TJOB_HEAD" "$cp"); then note=' [head: not loaded]'; fi
     verdict=SURVIVED why=''
     for f in $files; do
         f=$TESTS/$f
         [[ -f $f ]] || f=$HERE/../fileops/tests/${f##*/}
         env -u KK_OUTPUT_COUNTS "$HOOK=$cp" ${TMO[@]+"${TMO[@]}"} bash "$f" > "$SCR/m$n/out" 2>&1 < /dev/null
         rc=$?
-        if [[ $note == *head:* && $(cd "${f%/*}" && pwd) == */tjob/tests ]]; then note=''; fi
+        if [[ $note == *head:* && $(cd "${f%/*}" && pwd) == */"${NAME%.sh}"/tests ]]; then note=''; fi
         if (( rc )); then
             l=$(grep -a -m1 -F '[FAIL]' "$SCR/m$n/out")
             verdict=KILLED why="  (${f##*/} rc $rc: ${l:0:100})" note=''

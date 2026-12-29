@@ -35,7 +35,7 @@
 # and `stat` run as the runner's batches (their stdout into a file of the
 # job's, made by noclobber, no fork, in the job's manifest folder: the plain
 # `mkdir` of tjob.folder, once a job), its parse and the compare as work
-# batches in the polls (no fork), plus fv.fm._jprobe's `find` / `stat`
+# batches in the polls (no fork), plus ttreecmp._probe's `find` / `stat`
 # probes (once a session, before the run, output to a file of the job's);
 # stage 17 adds one: the subshell of tjob.tool, which runs fv.fm._delRx's
 # probe tools (mkdir, rm: once a session, before the batches; env, the fds
@@ -53,7 +53,8 @@
 # missing: once);
 # the job runner is a unit of its own, kcl/tjob: fv.fm.sh names none of its private
 # functions and variables and writes none of the public ones, tjob.sh names nothing of
-# fv.*, and no function or variable of the runner is kfm's any more;
+# fv.*, and no function or variable of the runner is kfm's any more; the same of the
+# manifest and the compare, kcl/ttreecmp, which the static scans read too;
 # fv.fm._abs (the logical absolute path; the Windows runtimes' drive and UNC
 # paths with OSTYPE set as theirs, on every runtime).
 
@@ -63,6 +64,7 @@ fm_init "$(basename "$0" .sh)" "$@"
 TMP=$FVW_TMP
 UNIT=$FM_UNIT
 TJOB=$FM_TJOB
+TREECMP=$FM_TTREECMP
 KBOOL=$FM_KBOOL
 fm_mk "$TMP/fix" a.txt b/ c
 fm_keys "$TMP/main.keys" tab ctrlc tab f10
@@ -170,7 +172,7 @@ kt_test_start "loading and using the unit leaves only its names behind (__FV_FM_
 out="$(bash -c "
 export LC_ALL=C.UTF-8
 source '$KBOOL'
-kk.uses fv.app fv.msgbox tdirectory tformat tjob
+kk.uses fv.app fv.msgbox tdirectory tformat tjob ttreecmp
 compgen -v | LC_ALL=C sort > '$TMP/v0'
 compgen -A function | LC_ALL=C sort > '$TMP/f0'
 source '$UNIT'
@@ -220,10 +222,10 @@ $MAIN
 printf done" 2>&1)"
 if [[ $out == done ]]; then kt_test_pass ok; else kt_test_fail "out='$out'"; fi
 
-kt_test_start "the static scan: no forking construct (but the one line of fv.fm._sortz, §5.3, the one of fv.fm._mkd: F7's mkdir, and the job runner's: one in tjob._start, one in tjob._wdon, one in tjob._frz, the empty subshell of tjob._reap, tjob._fg's find --version; the one subshell of tjob.tool, the rm probe's tool runner, stage 17, and the one of fv.fm._cfgSave, the settings folder's mkdir, stage 21; the texts of the count's df, sh and awk, from SZL's line to SZ's, and LGS, the sh text for Windows' own programs, are no bash of kfm's; for these names, FM-N31, fv.fm._lgCmd's look for cygpath and the one subshell of fv.fm._lgView, F3's folder), no stty and no trap on a code line of fv.fm.sh and tjob.sh (but two in the watchdog process tjob._dog, and the USR1 of a job: set and, without a watchdog, off again in tjob._wdon, off in tjob._wdoff; PIPE for one write in tjob._tell; EXIT round a function of tjob.add's in tjob._hook); FV_VIDEO_CTRLC=key set once, in fv.fm._main (FM-D14)"
+kt_test_start "the static scan: no forking construct (but the one line of fv.fm._sortz, §5.3, the one of fv.fm._mkd: F7's mkdir, and the job runner's: one in tjob._start, one in tjob._wdon, one in tjob._frz, the empty subshell of tjob._reap, tjob._fg's find --version; the one subshell of tjob.tool, the rm probe's tool runner, stage 17, and the one of fv.fm._cfgSave, the settings folder's mkdir, stage 21; the texts of the count's df, sh and awk, from SZL's line to SZ's, and LGS, the sh text for Windows' own programs, are no bash of kfm's; for these names, FM-N31, fv.fm._lgCmd's look for cygpath and the one subshell of fv.fm._lgView, F3's folder), no stty and no trap on a code line of fv.fm.sh, tjob.sh and ttreecmp.sh (but two in the watchdog process tjob._dog, and the USR1 of a job: set and, without a watchdog, off again in tjob._wdon, off in tjob._wdoff; PIPE for one write in tjob._tell; EXIT round a function of tjob.add's in tjob._hook); FV_VIDEO_CTRLC=key set once, in fv.fm._main (FM-D14)"
 bad='' ln=0 cc='' nz=0 nm=0 tx=0 nt=0 lx=0 nl=0
 declare -A jt=([tjob._usr]=0 [tjob._dog]=0 [tjob._wdon]=0 [tjob._wdoff]=0 [tjob._tell]=0 [tjob._hook]=0) jf=([tjob._usr]=0 [tjob._start]=0 [tjob._wdon]=0 [tjob._frz]=0 [tjob.tool]=0 [tjob._reap]=0 [fv.fm._cfgSave]=0 [tjob._fg]=0 [fv.fm._lgCmd]=0 [fv.fm._lgView]=0)
-for F in "$UNIT" "$TJOB"; do
+for F in "$UNIT" "$TJOB" "$TREECMP"; do
 n=0 fn=''
 while IFS= read -r l || [[ -n $l ]]; do
     n=$(( n + 1 )) ln=$(( ln + 1 ))
@@ -247,7 +249,7 @@ if [[ -z $bad && $cc == "$want" && $nz == 1 && $nm == 1 && $jw == '1 1 1 1 1 1 1
 
 # (bash 5.3 of Git-bash and MSYS2 drops a CR from the words of a compound assignment
 # that is an argument of local / declare: a file's name would become another's)
-bad=$(grep -nE '^[^#]*(local|declare)( -[A-Za-z]+)* [^;]*=\([^)]*[$]' "$UNIT" "$TJOB" | grep -vE 'local -n [^;]*; ' | head -n 3)
+bad=$(grep -nE '^[^#]*(local|declare)( -[A-Za-z]+)* [^;]*=\([^)]*[$]' "$UNIT" "$TJOB" "$TREECMP" | grep -vE 'local -n [^;]*; ' | head -n 3)
 kt_test_start "no 'local -a x=(\$...)': the array declared first, then assigned (a CR in a name)"
 if [[ -z $bad ]]; then kt_test_pass ok; else kt_test_fail "$bad"; fi
 
@@ -255,7 +257,7 @@ if [[ -z $bad ]]; then kt_test_pass ok; else kt_test_fail "$bad"; fi
 # process that would be a line among the tool's messages)
 bad='' k=0
 re='tpath\.get(Runtime|Physical)Path(.*)' rq='^ "[^"]*" >/dev/null([ ;]|$)'
-for F in "$UNIT" "$TJOB"; do
+for F in "$UNIT" "$TJOB" "$TREECMP"; do
 n=0
 while IFS= read -r l || [[ -n $l ]]; do
     n=$(( n + 1 ))
@@ -267,7 +269,7 @@ while IFS= read -r l || [[ -n $l ]]; do
     done
 done < "$F"
 done
-kt_test_start "every call of tpath.getRuntimePath and tpath.getPhysicalPath in fv.fm.sh and tjob.sh has its >/dev/null"
+kt_test_start "every call of tpath.getRuntimePath and tpath.getPhysicalPath in fv.fm.sh, tjob.sh and ttreecmp.sh has its >/dev/null"
 if [[ -z $bad ]] && (( k > 5 )); then kt_test_pass "$k calls"; else kt_test_fail "$k calls, without it:$bad"; fi
 
 bad=''
@@ -288,7 +290,7 @@ while IFS= read -r l || [[ -n $l ]]; do
     if [[ $l =~ $rc ]]; then k=$(( k + 1 )); fi
 done < "$UNIT"
 kt_test_start "fv.fm.sh names no private function or variable of the job runner (tjob._…, __TJ_…), and only reads TJOB_…"
-if [[ -z $bad ]] && (( n > 10000 && k > 100 )); then kt_test_pass "$n lines, $k with a call of tjob's"; else kt_test_fail "$n lines, $k with a call of tjob's:$bad"; fi
+if [[ -z $bad ]] && (( n > 9000 && k > 100 )); then kt_test_pass "$n lines, $k with a call of tjob's"; else kt_test_fail "$n lines, $k with a call of tjob's:$bad"; fi
 # (the runner answers in RESULT, which kfm keeps alive over its own functions: each one that asks has a RESULT
 # of its own by then; _appRead saves it by hand, _jdlg runs only as tjob.onWait's function, under the runner's)
 bad='' n=0 k=0 fn='' own=0
@@ -326,6 +328,38 @@ for f in JR JA JO JN JQ JW JST JEN JOF JLV JLF JCD JCH JCK JHO JHC JHF JI JIP JS
     JRC JL JLB JSP JE JZ JX JMN JMB JLMAX JPF JFG JSB JPS FDP; do n=$(( n + 1 )); if declare -p "__FV_FM_$f" >/dev/null 2>&1; then bad+=" __FV_FM_$f"; fi; done
 kt_test_start "… and none of the runner's functions and variables is kfm's any more, no copy of one either"
 if [[ -z $bad ]]; then kt_test_pass "$n names"; else kt_test_fail "defined:$bad"; fi
+
+# (the manifest and the compare are kcl/ttreecmp: the same rules)
+bad='' n=0 k=0 c=0
+re='(__TC_[A-Za-z0-9_]*|__tcw?_[A-Za-z0-9_]*|ttreecmp\._[A-Za-z0-9_]*)' rw='(TTREECMP_[A-Z_]+(\[[^]]*\])?[+]?=|(^|[^A-Za-z0-9_.])(unset|read|mapfile|declare|local|printf -v)[ ]([^;|&]*[^A-Za-z0-9_$\{#!])?TTREECMP_[A-Z_]+)'
+rc='(^|[^A-Za-z0-9_.])ttreecmp\.(read|compare|why|findPrints)([^A-Za-z0-9_]|$)' r2='ttreecmp\.'
+while IFS= read -r l || [[ -n $l ]]; do
+    n=$(( n + 1 ))
+    if [[ $l =~ $re ]]; then bad+=" $n:[${BASH_REMATCH[1]}]"; fi
+    [[ $l =~ ^[[:space:]]*(#|$) ]] && continue
+    if [[ $l =~ $rw ]]; then bad+=" $n:[${BASH_REMATCH[0]}]"; fi
+    if [[ $l =~ $rc ]]; then k=$(( k + 1 )); fi
+    if [[ $l =~ $r2 ]]; then c=$(( c + 1 )); fi
+done < "$UNIT"
+kt_test_start "fv.fm.sh names no private function or variable of the tree compare (ttreecmp._…, __TC_…), calls only its public ones, and only reads TTREECMP_…"
+if [[ -z $bad ]] && (( n > 9000 && k >= 10 && k == c )); then kt_test_pass "$n lines, $k with a call of ttreecmp's"; else kt_test_fail "$n lines, $k of $c with a public call of ttreecmp's:$bad"; fi
+bad='' n=0 k=0
+re='(^|[^A-Za-z0-9_])(fv\.[a-z]+[A-Za-z0-9_.]*|FV_[A-Z]+[A-Z_]*|__FV_[A-Za-z0-9_]*|__FMFV_[A-Za-z0-9_]*|__fv[A-Za-z0-9_]*|TF[mv][A-Za-z]+|TFilePanel[A-Za-z.]*|__TJ_[A-Za-z0-9_]*|__tj[A-Za-z0-9_]*|tjob\._[A-Za-z0-9_]*)'
+rw='(TJOB_[A-Z_]+(\[[^]]*\])?[+]?=|(^|[^A-Za-z0-9_.])(unset|read|mapfile|declare|local|printf -v)[ ]([^;|&]*[^A-Za-z0-9_$\{#!])?TJOB_[A-Z_]+)'
+while IFS= read -r l || [[ -n $l ]]; do
+    n=$(( n + 1 ))
+    [[ $l =~ ^[[:space:]]*(#|$) ]] && continue
+    k=$(( k + 1 ))
+    if [[ $l =~ $re ]]; then bad+=" $n:[${BASH_REMATCH[2]}]"; elif [[ $l =~ $rw ]]; then bad+=" $n:[${BASH_REMATCH[0]}]"; fi
+done < "$TREECMP"
+kt_test_start "… and ttreecmp.sh names nothing of kfm's, nor of any fv.* unit, nothing private of tjob's, and only reads TJOB_…"
+if [[ -z $bad ]] && (( k > 300 )); then kt_test_pass "$k lines"; else kt_test_fail "$n lines, $k of code:$bad"; fi
+bad='' n=0
+# (what was kfm's before kcl/ttreecmp)
+for f in jobManifest mfCompare mfWhy _jpv _mfw _mcw _alias _jprobe; do n=$(( n + 1 )); if declare -F "fv.fm.$f" >/dev/null; then bad+=" fv.fm.$f"; fi; done
+for f in VR VE VF VD VI VP VC JPV JSF; do n=$(( n + 1 )); if declare -p "__FV_FM_$f" >/dev/null 2>&1; then bad+=" __FV_FM_$f"; fi; done
+kt_test_start "… and none of the compare's functions and variables is kfm's any more, no copy of one either"
+if [[ -z $bad ]] && declare -F ttreecmp.read ttreecmp.compare >/dev/null; then kt_test_pass "$n names"; else kt_test_fail "defined:$bad"; fi
 
 bad=''
 for f in fv.fm.jobFolds fv.fm._mvCase fv.fm._cfEnt; do if declare -F "$f" >/dev/null; then bad+=" $f"; fi; done

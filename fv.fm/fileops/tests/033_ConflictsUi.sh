@@ -52,10 +52,10 @@ TICK='if [[ ${__TJ_JOB[q]} == 1 ]]; then tjob.cancel; fi'; pol all; TICK=''
 ok "cancelled in the scan: T as it was" '[[ $RC == 1 && ${#EP[@]} == ${#IT[@]} ]] && was && clean' "$WHY"
 hold cp 3; pol all; TICK=''; fboff
 ok "… in cp" '[[ $RC == 3 && ${#EP[@]} == ${#IT[@]} && ${EM[0]} == "not copied (cancelled)" ]] && was && clean' "$WHY"
-eval "t_jm_$(declare -f fv.fm.jobManifest)"
-fv.fm.jobManifest() { if [[ ${__fvmw_md-} == f ]]; then tjob.cancel; return 1; fi; t_jm_fv.fm.jobManifest "$@"; }
+eval "t_jm_$(declare -f ttreecmp.read)"
+ttreecmp.read() { if [[ ${__fvmw_md-} == f ]]; then tjob.cancel; return 1; fi; t_jm_ttreecmp.read "$@"; }
 pol all
-unset -f fv.fm.jobManifest; eval "$(declare -f t_jm_fv.fm.jobManifest | sed '1s/t_jm_//')"
+unset -f ttreecmp.read; eval "$(declare -f t_jm_ttreecmp.read | sed '1s/t_jm_//')"
 ok "… in the finish's own look at the staging folder" '[[ $RC == 3 && ${#EP[@]} == ${#IT[@]} ]] && was && clean' "$WHY"
 for k in 1 2 3; do
     chmod -R u+rwx "$T"; rm -rf -- "$T"; mkdir "$T"; fxt f:a1=old f:a2=old f:a3=old f:m/x=old

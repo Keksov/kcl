@@ -278,17 +278,17 @@ all; fbon half; PATH=$TMP/norm:$PATH; cpy IT "$T"; fboff
 ok "a cut file in a folder that cannot be removed: that folder not placed" '[[ ${#EP[@]} == 1 && ${EP[0]} == "$S/d" && ${EM[0]} == *"could not be removed" ]] && tis b && clean' "$WHY"
 # (the compare of a copy looks for no alias among its items, however many: -a 0)
 MFA=''
-eval "t_mf_$(declare -f fv.fm.mfCompare)"
-fv.fm.mfCompare() { MFA+="$1 $2|"; t_mf_fv.fm.mfCompare "$@"; }
+eval "t_mf_$(declare -f ttreecmp.compare)"
+ttreecmp.compare() { MFA+="$1 $2|"; t_mf_ttreecmp.compare "$@"; }
 fx; for x in {1..30}; do printf x > "$S/f$x"; done; fmt_manifest "$S" SB
 all; fbon quiet1; cpy IT "$T"; fboff
-unset -f fv.fm.mfCompare; eval "$(declare -f t_mf_fv.fm.mfCompare | sed '1s/t_mf_//')"
+unset -f ttreecmp.compare; eval "$(declare -f t_mf_ttreecmp.compare | sed '1s/t_mf_//')"
 ok "a cp that fails over 30 files of one size, all whole: all placed" '[[ ${#EP[@]} == 0 ]] && same && clean' "$WHY"
 ok "… compared once, with no check of its items against one another (-a 0)" '[[ $MFA == "-a 0|" ]]' "[$MFA]"
-eval "t_al_$(declare -f fv.fm._alias)"
-fv.fm._alias() { return 0; }
+eval "t_al_$(declare -f ttreecmp._alias)"
+ttreecmp._alias() { return 0; }
 fx f:a=1 f:b=1; all; fbon quiet1; cpy IT "$T"; fboff
-unset -f fv.fm._alias; eval "$(declare -f t_al_fv.fm._alias | sed '1s/t_al_//')"
+unset -f ttreecmp._alias; eval "$(declare -f t_al_ttreecmp._alias | sed '1s/t_al_//')"
 ok "staged copies that are their sources themselves: not placed" '[[ ${#EP[@]} == 2 && ${EM[0]} == *"same file"* ]] && tis && clean' "$WHY"
 fx f:a=1 f:b=2
 all; fbon warn; cpy IT "$T"; fboff
@@ -306,25 +306,25 @@ IT=("$S/d"); fbon extra; cpy IT "$T"; fboff
 ok "a file only in the copy (its source went meanwhile: not known to be whole): removed, listed" '[[ ${#EP[@]} == 1 && ${EM[0]} == *"onlyincopy"* && ! -e $T/d/onlyincopy ]] && cont "$T/d/a" 1 && clean' "$WHY"
 fx f:a=1 f:trunc=0123456789
 all
-eval "t_mf_$(declare -f fv.fm.jobManifest)"
-fv.fm.jobManifest() { t_mf_fv.fm.jobManifest "$@" || return; if [[ $2 == *_bm ]]; then fmcp_bm_x[0]=$MFX; fi; }
+eval "t_mf_$(declare -f ttreecmp.read)"
+ttreecmp.read() { t_mf_ttreecmp.read "$@" || return; if [[ $2 == *_bm ]]; then fmcp_bm_x[0]=$MFX; fi; }
 MFX=unreadable; fbon half; cpy IT "$T"; r1=$RC p1="${EP[*]-}" m1=${EM[0]-}
 rm -f -- "$T"/*; MFX=error; cpy IT "$T"; fboff
-unset -f fv.fm.jobManifest; eval "$(declare -f t_mf_fv.fm.jobManifest | sed '1s/t_mf_//')"
+unset -f ttreecmp.read; eval "$(declare -f t_mf_ttreecmp.read | sed '1s/t_mf_//')"
 ok "a copy that could not be read whole: not placed (unreadable; error, asked again alone too)" '[[ $r1 == 0 && $p1 == "$S/a $S/trunc" && $m1 == "not copied"* && ${#EP[@]} == 2 && ${EM[0]} == *"could not be checked" ]] && tis && clean' "$p1 $m1 $WHY"
 
 fx f:d/a=1
-eval "t_mf_$(declare -f fv.fm.jobManifest)"
-fv.fm.jobManifest() { t_mf_fv.fm.jobManifest "$@" || return; if [[ $2 == *_am ]]; then fmcp_am_x[0]=unreadable; fi; }
+eval "t_mf_$(declare -f ttreecmp.read)"
+ttreecmp.read() { t_mf_ttreecmp.read "$@" || return; if [[ $2 == *_am ]]; then fmcp_am_x[0]=unreadable; fi; }
 IT=("$S/d"); fbon quiet1; cpy IT "$T"; fboff
-unset -f fv.fm.jobManifest; eval "$(declare -f t_mf_fv.fm.jobManifest | sed '1s/t_mf_//')"
+unset -f ttreecmp.read; eval "$(declare -f t_mf_ttreecmp.read | sed '1s/t_mf_//')"
 ok "a source folder the compare could not read whole: placed as cp made it, and listed" '[[ $RC == 0 && ${#EP[@]} == 1 && ${EM[0]} == *"cannot be read" ]] && cont "$T/d/a" 1 && clean' "$WHY"
 
 fx f:d/a=1 f:b=2
-eval "t_mf_$(declare -f fv.fm.jobManifest)"
-fv.fm.jobManifest() { local i; t_mf_fv.fm.jobManifest "$@" || return; if [[ $2 == *_bm ]]; then for i in "${!fmcp_bm_p[@]}"; do if [[ ${fmcp_bm_p[i]} == a ]]; then fmcp_bm_z[i]='?'; fi; done; fi; }
+eval "t_mf_$(declare -f ttreecmp.read)"
+ttreecmp.read() { local i; t_mf_ttreecmp.read "$@" || return; if [[ $2 == *_bm ]]; then for i in "${!fmcp_bm_p[@]}"; do if [[ ${fmcp_bm_p[i]} == a ]]; then fmcp_bm_z[i]='?'; fi; done; fi; }
 all; fbon quiet1; cpy IT "$T"; fboff
-unset -f fv.fm.jobManifest; eval "$(declare -f t_mf_fv.fm.jobManifest | sed '1s/t_mf_//')"
+unset -f ttreecmp.read; eval "$(declare -f t_mf_ttreecmp.read | sed '1s/t_mf_//')"
 ok "a file in a folder whose copy's size cannot be read: that folder not placed" '[[ ${#EP[@]} == 1 && ${EP[0]} == "$S/d" && ${EM[0]} == *"size of its copy cannot be read" ]] && tis b && clean' "$WHY"
 
 kt_test_section "024: names the target folds, a cp that is not GNU's"

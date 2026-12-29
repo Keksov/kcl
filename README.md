@@ -4,7 +4,7 @@
 
 kcl is a set of bash ports of Free Pascal RTL/FCL units, built on the
 [kklass](https://github.com/Keksov/kklass/tree/main) OOP framework and the [kkore](https://github.com/Keksov/kkore/tree/main) helpers. Every
-file is a kbool **unit** (section 1.10): 48 units in 45 folders — each folder
+file is a kbool **unit** (section 1.10): 49 units in 46 folders — each folder
 `kcl/<unit>/` holds `<unit>.sh`, except the thttpserver package, whose folder
 holds four (`thttpmessage`, `thttprouter`, `thttpserver`, `thttpapplication`).
 Each folder has its own test suite (`kcl/<unit>/tests/tests.sh`); development
@@ -450,7 +450,7 @@ for every unit by `kcl/tests` (section 3):
 
 ## 2. Units
 
-Forty-eight units in forty-five folders are implemented — one row per folder
+Forty-nine units in forty-six folders are implemented — one row per folder
 below; the thttpserver row is a package of four units — and `fpjson` is
 planned. **Kind** is how the unit is called: a *static* unit has one class
 whose members are called on the class (`tpath.getFileName x`), an *instance*
@@ -497,6 +497,7 @@ and the rules they share.
 | [tformat](tformat/README.md) | numbers for people (a kcl unit, no FPC class): `thousands`, `fileSize`, `fileSizeFull` | static | §1 in full |
 | [tinifile](tinifile/README.md) | `TIniFile`, `TMemIniFile` | instance | §1; deviations: `\` in a path is normalised to `/` for **every** file operation, not only for the directory calculation (cygwin's bash does not translate it); write-side validation is hybrid — the loader stays FPC-verbatim, the writer rejects what an FPC reader would re-interpret |
 | [tjob](tjob/README.md) | external tools run one after the other in the background of the script (a kcl unit without a screen, no FPC class; moved out of kfm): `new`, `stage` (a private staging folder), `add`, `scan`, `run`, `poll`, `cancel`, `end`, `get`, `state` …; a cancel kills the tool with all it started, a watchdog does so when the script is killed; on tpath and kkore's kproc | functions | §1; `REPLY` kept by every call; one job at a time; the names on the disk and the messages have the caller's MARK (`tjob.new -m`, `kcl`); starts external tools |
+| [ttreecmp](ttreecmp/README.md) | is the copy of a tree whole, may its source be deleted (a kcl unit without a screen, no FPC class; moved out of kfm): `read` (what is in a list of files and folders), `compare` (a verdict per item, what differs, the source files and folders of the complete ones), `why`; copies and deletes nothing itself; on tjob | functions | §1; every doubt answers "not complete"; does not see contents that differ in one size, times, rights; starts `find` and `stat` |
 | [tlinefile](tlinefile/README.md) | a line of a small file and a file replaced safely (a kcl unit without a screen, no FPC class): `encode`, `decode`, `replace FILE TEXT [FUNC]` (behind links, a new file beside it, mode kept, read back, the caller's last look, rename) | static | §1 in full; `replace` starts external tools and answers a refusal with `REPLY` = the reason word |
 | [tlist](tlist/README.md) | `TList` | instance | §1 in full. Known limitation: `BatchInsert`/`BatchDelete` report only an rc; `RESULT` is not set (read `count` instead) |
 | [tobjectlist](tobjectlist/README.md) | `TObjectList` | instance | §1 in full. Known limitation, inherited from tlist: `BatchInsert`/`BatchDelete` report only an rc; `RESULT` is not set |
@@ -578,7 +579,7 @@ FreeBSD and Windows, bash 5.1 to 5.3 — is [the CI in the kbool repo](https://g
 bash kcl/tests/tests.sh                           # 208 tests, ~75 s threaded
 ```
 
-One kcl-level suite checks section 1.10 for all 48 units, so the unit suites
+One kcl-level suite checks section 1.10 for all 49 units, so the unit suites
 keep their own concerns and totals:
 
 * `kcl_units.sh` — the table `KCL_UNITS`, one row per unit

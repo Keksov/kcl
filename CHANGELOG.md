@@ -8,6 +8,12 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### ttreecmp: is the copy of a tree whole (2026-12-30)
+
+* New unit **ttreecmp**: what is in a list of files and folders and in their copy, compared: a verdict per item, what
+  differs, and of the complete items the files and folders of the source, which may be deleted then. Moved out of kfm,
+  which behaves as before.
+
 ### tjob: kfm's job runner is a unit of its own (2026-12-29)
 
 * New unit **tjob**: external tools run one after the other in the background of the script, with a private staging
