@@ -240,6 +240,9 @@ unset -f t_tjob._kill
 row 1 '' tjob.end
 row 0 stuck tjob.get why
 { wait "$V"; } 2>/dev/null
+# (it removes the folder after the kill: up to 10 s for a loaded machine)
+e=$(( ${EPOCHREALTIME//[!0123456789]/} + 10000000 ))
+while [[ -e $S ]] && (( ${EPOCHREALTIME//[!0123456789]/} < e )); do sleep 0.05; done
 if [[ -e $S ]]; then bad+=" {the watchdog left [$S]}"; fi
 tjob.new
 row 0 '' tjob.get why

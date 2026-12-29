@@ -275,7 +275,7 @@ tj_stage "$T"; S=$REPLY
 jb p:'a -> b\nc -> d\n' exit:4
 tjob.live 0
 LF=${__TJ_OF[0]-}
-chmod a-w -- "$LF"
+chmod a-w "$LF"
 if [[ -w $LF ]]; then
     kt_test_start "a live file that cannot be written"; kt_test_pass "SKIP: ENV chmod a-w left the file writable here (root)"
 else
@@ -283,7 +283,7 @@ else
     ok "a live file that cannot be written: the tool run all the same (its status 4), its lines through the pipe" \
         '[[ $RC == 0 && "${TJOB_STATUS[*]}" == 4 && ${__TJ_JOB[n]} == 2 ]]' "rc $RC TJOB_STATUS ${TJOB_STATUS[*]} n ${__TJ_JOB[n]} TJOB_LINES [${TJOB_LINES[*]-}]"
 fi
-chmod u+w -- "$LF" 2>/dev/null
+chmod u+w "$LF" 2>/dev/null
 tj_end
 t_clean
 # (a record of a scan that was cut short, among whole ones: it is a message, not an entry)
