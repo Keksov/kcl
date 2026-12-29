@@ -51,7 +51,10 @@ from its start. The entry of the environment by which the sweep finds the tools 
 * `stage T`: a relative T is a DIR like any other **if** everything below holds it by an absolute path; else rc 2. Find out which is true today, and test it with a `cd`
   between `stage` and `end` and with the shell killed after a `cd`: nothing may be removed elsewhere, nothing may stay.
 * `add -c DIR FD`: an FD that is not open, or not on a folder. `-w` too long for a number. `-o FILE` in a folder that is not there may stay the batch's failure.
-* A call in a wrong state keeps its rc.
+* A call in a wrong state keeps its rc. **`cancel`, `poll`, `progress`, `progressBase` and every other call without an open job** do nothing: rc 0 for `cancel`
+  (a clean-up may call it at any time), and no phantom job (critic of N6a: `cancel` before the first job ends a shell under `set -u`,
+  and without `-u` it leaves the state `cancel`, so that the next `new` says 1). A test calls each public call with no job yet and after `end`, with and without `set -u`.
+* `poll` without its argument is `poll 0`; another word than 0 or 1: rc 2.
 * Names with LF, a leading `-`, `*`, spaces, a CR, and no UTF-8: they are data everywhere; a test for each of `stage`, `scan`, `add -c`, `add -o`, `sink`.
 
 ## 4. A hook that does not return (FM-N44 d)
@@ -69,6 +72,8 @@ kfm's engines take it from there: what they note of a batch (BTF, BLF, BSP, BMN 
   The core of 021 stays where it is until N6c; it is only fitted to the new answers.
 * kfm: names on the disk and messages as before; every file of `fv.fm/fileops/tests`, and of `fv.fm/tests` 001, 007, 031, 034, 037.
 * Random jobs, the old unit's kfm against the new one's, as in N5b: the harness of that stage is in the scratch folder if it is still there; the same trees, rcs, messages.
+* First the harness (critic of N6a): `tjob/tests/001`, `002` and the new files read `FM_TJOB_FILE`, else every mutant of `tjob.sh` "survives" there; they load the copy whole
+  (`kbool.sh` first, then the copy as the unit: a mutant of its head counts too). In `fm_testlib.sh` the head's lines stay dropped: `mutants.sh` says `[head: not loaded]` for a mutant that changes only those.
 * Mutants: at least each guard of §2, each row of §3, the trap of §4, and one `RESULT` / `REPLY` slip in each engine (delete, copy, conflicts, move across, compare).
 * ShellCheck as CI does it. Git-bash all of the above; MSYS2 and Cygwin 021 and `tjob/tests`. Only the files named; no timings.
 

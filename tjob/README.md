@@ -16,12 +16,16 @@ A copy that is whole or not there:
 source /path/to/kbool/kbool.sh
 kk.uses tjob
 
-tjob.new
-tjob.stage /backup                  # REPLY=/backup/.kfm-job-PID-K, on the target's own file system
-S=$REPLY
+if [[ -e /backup/tree || -L /backup/tree ]]; then echo "/backup/tree is there" >&2; exit 1; fi
+tjob.new || exit
+if ! tjob.stage /backup; then echo "no staging folder: $REPLY" >&2; tjob.end; exit 1; fi
+S=$REPLY                            # /backup/.kfm-job-PID-K, on the target's own file system
 tjob.add -- cp -R -- /data/tree "$S/"
-if tjob.run && (( REPLY == 0 )); then mv -- "$S/tree" /backup/; fi
+r=1
+if tjob.run && (( REPLY == 0 )); then mv -- "$S/tree" /backup/ && r=0; fi
+if (( ${#TJOB_LINES[@]} )); then printf '%s\n' "${TJOB_LINES[@]}" >&2; fi
 tjob.end                            # the staging folder removed
+exit "$r"
 ```
 
 ## Calls
@@ -45,7 +49,7 @@ One job at a time, open from `tjob.new` to `tjob.end`. Every call returns, none 
 | `tjob.run` | the batches not run yet | 0 all ran (`REPLY` the failed ones), 1 cancelled, 2 stopped (`-s`), 3 no open job |
 | `tjob.cancel` | the running tool and its tree killed, the staging folder removed | |
 | `tjob.end` | the staging folder removed, the watchdog stopped | 1 the folder is still there (`REPLY` kept / refused / stuck) |
-| `tjob.onWait [FUNC]` | FUNC is called when a run's first batch runs, polls the job (`tjob.poll`) and returns when it is over; without one, or when it returns early, the runner polls by itself | 2 no such function, no job, one that runs |
+| `tjob.onWait [FUNC]` | FUNC is called when a run's first batch runs, polls the job (`tjob.poll 0`, again and again) and returns when it is over; without one, or when it returns early, the runner polls by itself | 2 no such function, no job, one that runs |
 | `tjob.onRemove [FUNC]` | `FUNC PATH` is called, by the watchdog too, for a staging folder that `rm` could not remove whole | 2 as `onWait`; the staging folder is there already |
 
 Also called by kfm, described in the comments of `tjob.sh`: `poll`, `work`, `workAdd`, `progress`,

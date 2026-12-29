@@ -8,6 +8,12 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### tjob: kfm's job runner is a unit of its own (2026-12-29)
+
+* New unit **tjob**: external tools run one after the other in the background of the script, with a private staging
+  folder, a cancel that kills the tool with all it started, and a watchdog that does so when the script is killed.
+  Moved out of kfm, which behaves as before. Its contract is still being made: do not build on it yet.
+
 ### TPipe.stop on Windows; fv.video, kfm and tpipe on kproc (2026-12-29)
 
 * **tpipe**: on Git-bash, MSYS2 and Cygwin `TPipe.stop` could last as long as the producer: a signal sent to a process
