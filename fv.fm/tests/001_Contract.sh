@@ -243,7 +243,7 @@ done < "$F"
 done
 want="fv.fm._main:[[ \${FV_VIDEO_CTRLC[@]@a} == *r* ]] || local FV_VIDEO_CTRLC=key|"
 jw="${jf[fv.fm._cfgSave]} ${jf[tjob._start]} ${jf[tjob._wdon]} ${jf[tjob._frz]} ${jf[tjob.tool]} ${jf[tjob._reap]} ${jf[tjob._fg]} ${jf[fv.fm._lgCmd]} ${jf[fv.fm._lgView]} trap ${jt[tjob._dog]} ${jt[tjob._wdon]} ${jt[tjob._wdoff]} ${jt[tjob._tell]} ${jt[tjob._hook]}"
-if [[ -z $bad && $cc == "$want" && $nz == 1 && $nm == 1 && $jw == '1 1 1 1 1 1 1 1 1 trap 2 2 1 2 2' && ${jf[tjob._usr]}${jt[tjob._usr]} == 33 ]] && (( ln > 200 && nt > 5 && nt < 12 && lx == 0 && nl > 100 && nl < 300 )); then kt_test_pass "$ln lines clean"; else kt_test_fail "${bad:-only $ln lines} ctrlc [$cc] sortz forks $nz mkdir forks $nm job [$jw] _usr [${jf[tjob._usr]} ${jt[tjob._usr]}] LGS $nl lines, open $lx"; fi
+if [[ -z $bad && $cc == "$want" && $nz == 1 && $nm == 1 && $jw == '1 1 1 1 1 1 1 1 1 trap 2 2 1 3 2' && ${jf[tjob._usr]}${jt[tjob._usr]} == 33 ]] && (( ln > 200 && nt > 5 && nt < 12 && lx == 0 && nl > 100 && nl < 300 )); then kt_test_pass "$ln lines clean"; else kt_test_fail "${bad:-only $ln lines} ctrlc [$cc] sortz forks $nz mkdir forks $nm job [$jw] _usr [${jf[tjob._usr]} ${jt[tjob._usr]}] LGS $nl lines, open $lx"; fi
 
 # (bash 5.3 of Git-bash and MSYS2 drops a CR from the words of a compound assignment
 # that is an argument of local / declare: a file's name would become another's)

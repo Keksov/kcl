@@ -19,8 +19,14 @@ mkdir -- "$TMP/d"
 tjob.hold "$TMP/d"; D=$RESULT
 
 # one OPT FUNC - a job of one batch with the function FUNC, whose tool leaves $TMP/ran: ST its
-# status, RAN 1 when the tool ran, FL the job's failed ones, MSG its lines
-one() {
+# status, RAN 1 when the tool ran, FL the job's failed ones, MSG its lines. Once more, up to 3 times, when
+# bash has lost the status of so short a process (254: README.md, "A lost status")
+one() { local i; for i in 1 2 3; do one_ "$@"; if [[ $ST != 254 ]]; then return; fi; done; }
+# again FN - FN, which sets `out`, the same way
+again() { local i; for i in 1 2 3; do "$1"; if [[ " $out " != *' 254 '* ]]; then return; fi; done; }
+# lost - the statuses of the job here hold a 254
+lost() { [[ " ${TJOB_STATUS[*]} " == *' 254 '* ]]; }
+one_() {
     rm -f -- "$TMP/ran"
     tjob.new
     tjob.add "$1" "$2" -c "$TMP/d" "$D" -- sh -c ': > "$1"' sh "$TMP/ran" || { ST="add $?"; tjob.end; return; }
@@ -58,9 +64,12 @@ done
 kt_test_start "no word left: nothing is run in the tool's place either (env alone would say 0, stdbuf alone 125 by itself)"
 SB=$__TJ_SB
 __TJ_SB=0
-tjob.new
-tjob.add -P emptied -- true; tjob.add -p emptied -- true; tjob.add -q emptied -c "$TMP/d" "$D" -- true
-tjob.run; tjob.end
+for i in 1 2 3; do
+    tjob.new
+    tjob.add -P emptied -- true; tjob.add -p emptied -- true; tjob.add -q emptied -c "$TMP/d" "$D" -- true
+    tjob.run; tjob.end
+    lost || break
+done
 __TJ_SB=$SB
 if [[ "${TJOB_STATUS[*]}" == '125 125 125' && ${#TJOB_LINES[@]} == 0 ]]; then kt_test_pass ok; else kt_test_fail "[${TJOB_STATUS[*]}] ${#TJOB_LINES[@]} lines"; fi
 
@@ -68,17 +77,20 @@ kt_test_start "the trap ends with the function: an output file that cannot be op
 : > "$TMP/ro"; chmod 444 "$TMP/ro"
 if [[ -w $TMP/ro ]]; then kt_test_pass "SKIP: ENV a read-only file stays writable here (root)"
 else
-    tjob.new; tjob.add -P ok0 -p ok0 -o "$TMP/ro" -- true; tjob.run; tjob.end
+    for i in 1 2 3; do tjob.new; tjob.add -P ok0 -p ok0 -o "$TMP/ro" -- true; tjob.run; tjob.end; lost || break; done
     if [[ ${TJOB_STATUS[0]} == 126 ]]; then kt_test_pass ok; else kt_test_fail "status ${TJOB_STATUS[0]}"; fi
 fi
 chmod 644 "$TMP/ro"
 
 kt_test_start "the tool's own status stays its own: nothing of the runner's trap is left for it"
-tjob.new
-tjob.add -P ok0 -p ok0 -c "$TMP/d" "$D" -q ok0 -- sh -c 'exit 7'
-tjob.add -P ok0 -- sh -c 'exit 0'
-tjob.add -P ok0 -- no-such-tool-here
-tjob.run; tjob.end
+for i in 1 2 3; do
+    tjob.new
+    tjob.add -P ok0 -p ok0 -c "$TMP/d" "$D" -q ok0 -- sh -c 'exit 7'
+    tjob.add -P ok0 -- sh -c 'exit 0'
+    tjob.add -P ok0 -- no-such-tool-here
+    tjob.run; tjob.end
+    lost || break
+done
 if [[ "${TJOB_STATUS[*]}" == '7 0 127' ]]; then kt_test_pass ok; else kt_test_fail "[${TJOB_STATUS[*]}]"; fi
 
 kt_test_start "the order: -P, -p, -q, the tool; the arguments; an operand taken out; the folder entered for -q"
@@ -91,6 +103,8 @@ printf -v x '%s|' "${TJOB_LINES[@]}"
 if [[ $x == "P 0 2 ${TMP##*/}|p 4|q ONE d|same fd|T ONE|" ]]; then kt_test_pass ok; else kt_test_fail "[$x]"; fi
 
 kt_test_start "the caller's EXIT trap does not run in a batch's process, and is there for the caller as before"
+run1() {
+: > "$TMP/traps"
 out=$(bash -c "
 source '$KBOOL'
 source '$UNIT'
@@ -100,9 +114,12 @@ trap 'printf \"exit %s\n\" \"\$BASHPID\" >> \"$TMP/traps\"' EXIT
 printf '%s\n' \"\$BASHPID\" > '$TMP/pid'
 tjob.new; tjob.add -P h -p h -- true; tjob.add -P x -- true; tjob.add -- true; tjob.run
 echo \"\${TJOB_STATUS[*]}\"; tjob.end" 2>&1 </dev/null)
+}
+again run1
 if [[ $out == '0 125 0' && $(<"$TMP/traps") == "exit $(<"$TMP/pid")" ]]; then kt_test_pass ok; else kt_test_fail "[$out] [$(<"$TMP/traps")] pid $(<"$TMP/pid")"; fi
 
 kt_test_start "the caller's ERR, DEBUG and RETURN traps do not run for what a function does (set -E, set -T)"
+run2() {
 out=$(bash -c "
 source '$KBOOL'
 source '$UNIT'
@@ -116,9 +133,12 @@ trap 'mine E' ERR; trap 'mine D' DEBUG; trap 'mine R' RETURN
 tjob.new; tjob.add -P h -p h -q h -c '$TMP/d' \"\$D\" -- true; tjob.run
 trap - ERR DEBUG RETURN
 echo \"\${TJOB_STATUS[*]}\"; tjob.end" 2>&1 </dev/null)
+}
+again run2
 if [[ $out == 0 && ! -s $TMP/traps2 ]]; then kt_test_pass ok; else kt_test_fail "[$out] [$(sort "$TMP/traps2" | uniq -c)]"; fi
 
 kt_test_start "under the caller's set -eu a function that returns 0 is one, one with a failing command in it is not"
+run3() {
 out=$(bash -c "
 source '$KBOOL'
 source '$UNIT'
@@ -127,5 +147,7 @@ h() { return 0; }
 x() { false; return 0; }
 tjob.new; tjob.add -P h -p h -- true; tjob.add -P x -- true; tjob.add -p x -- true; tjob.run
 echo \"\${TJOB_STATUS[*]}\"; tjob.end" 2>&1 </dev/null)
+}
+again run3
 if [[ $out == '0 125 125' ]]; then kt_test_pass ok; else kt_test_fail "[$out]"; fi
 exec {D}<&-

@@ -202,10 +202,8 @@ tjob._arr() {
     if [ "${__tj_at%%"$2"*}" != "$__tj_at" ]; then [[ $2 != A || $__tj_at != *r* ]]; return; fi
     if (( BASH_VERSINFO[0] > 5 || BASH_VERSINFO[1] > 1 || ${#__tj_ar[@]} )) || [[ -n $__tj_at ]] || ! declare -p "$1" >/dev/null 2>&1; then return 1; fi
     if [ "$2" = a ]; then return 0; fi
-    # (a readonly one, empty: a write to it would end the caller's function too)
-    __tj_at=$(declare -p "$1") __tj_at=${__tj_at#declare -}
-    if [[ ${__tj_at%% *} == *r* ]]; then return 1; fi
-    __tj_ar[__tj_ax]=1
+    # (by printf -v: to a readonly one, empty, it is only a status, where an assignment ends the caller's function too)
+    printf -v '__tj_ar[__tj_ax]' %s 1 2>/dev/null || return 1
     __tj_at=${!__tj_ar[*]}
     unset '__tj_ar[__tj_ax]'
     [[ $__tj_at == __tj_ax ]]
@@ -786,13 +784,14 @@ tjob._wd() {
 }
 
 # tjob._tell — in the process substitution of a batch, the first thing it
-# does: `p` with its own pid (the tool's to be) to the watchdog. kfm's own
+# does: the caller's ERR, DEBUG and RETURN traps off (there under `set -E` / `set -T`), then `p` with its own pid (the tool's to be) to the watchdog. kfm's own
 # message comes after the fork, on a loaded machine almost a second after,
 # and a kfm killed in between would leave the tool running. Until this one
 # is sent the substitution holds the watchdog's pipe open itself, so the
 # watchdog cannot see kfm's end before it. A watchdog gone: SIGPIPE ignored
 # for this write only (the tool must not start with it ignored)
 tjob._tell() {
+    trap - ERR DEBUG RETURN
     local __tj_f=${__TJ_JOB[wfd]} IFS=' '
     if [[ -z $__tj_f || $__tj_f == *[!0123456789]* ]]; then return 0; fi
     trap '' PIPE
@@ -1158,7 +1157,7 @@ tjob._start() {
         else __tj_x='' __tj_t=''; fi
     fi
     if [[ -n $__tj_x ]] && { [[ -L $__tj_x ]] || ! [[ -f $__tj_x ]]; }; then tjob._line "${__TJ_JOB[tool]}: no output file"; tjob._tend; return 126; fi
-    { exec {__tj_f}< <(trap - ERR DEBUG RETURN; tjob._tell; if [[ -n $__tj_ho ]]; then tjob._hook "$__tj_ho" "$__tj_b" __tj_a </dev/null 2>&1; fi; kproc.closeFds "$__tj_ch"; exec 2>&1 </dev/null; if [[ -n $__tj_hc ]]; then tjob._hook "$__tj_hc" "$__tj_b" __tj_a; fi; if [[ -n $__tj_cd ]]; then tjob._cd "$__tj_cd" "$__tj_ch" __tj_a || exit 125; fi; if [[ -n $__tj_hf ]]; then tjob._hook "$__tj_hf" "$__tj_b" __tj_a "$__tj_ch"; fi; if [[ -n $__tj_x ]]; then exec >|"$__tj_x" || [[ -n $__tj_t ]] || exit 126; fi; exec env "__TJOB=${__TJ_JOB[mark]}" LC_ALL=C MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict ${__tj_s[@]+"${__tj_s[@]}"} "${__tj_a[@]}"); } 2>/dev/null || __tj_f=''
+    { exec {__tj_f}< <(tjob._tell; if [[ -n $__tj_ho ]]; then tjob._hook "$__tj_ho" "$__tj_b" __tj_a </dev/null 2>&1; fi; kproc.closeFds "$__tj_ch"; exec 2>&1 </dev/null; if [[ -n $__tj_hc ]]; then tjob._hook "$__tj_hc" "$__tj_b" __tj_a; fi; if [[ -n $__tj_cd ]]; then tjob._cd "$__tj_cd" "$__tj_ch" __tj_a || exit 125; fi; if [[ -n $__tj_hf ]]; then tjob._hook "$__tj_hf" "$__tj_b" __tj_a "$__tj_ch"; fi; if [[ -n $__tj_x ]]; then exec >|"$__tj_x" || [[ -n $__tj_t ]] || exit 126; fi; exec env "__TJOB=${__TJ_JOB[mark]}" LC_ALL=C MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict ${__tj_s[@]+"${__tj_s[@]}"} "${__tj_a[@]}"); } 2>/dev/null || __tj_f=''
     if [[ -z $__tj_f ]]; then tjob._tend; return 126; fi
     __TJ_JOB[fd]=$__tj_f __TJ_JOB[pid]=$! __TJ_JOB[rp]='' __TJ_JOB[act]=${EPOCHREALTIME//[!0123456789]/}
     tjob._wd "p $!"
@@ -1170,7 +1169,7 @@ tjob._start() {
 # `exit 0`, `set -e` or `${x?}`: the EXIT trap has the last say, and is taken off before anything else
 # runs. The process is a subshell: the caller's EXIT trap is not in force in it, nor comes back when
 # this one goes; its ERR, DEBUG and RETURN traps would be under `set -E` / `set -T`, so
-# tjob._start takes them off (a clean-up in an ERR trap must not run here, in the middle of the job). FUNC is called in no `||` or `if`, so that a `set -e` counts in it
+# tjob._tell takes them off (a clean-up in an ERR trap must not run here, in the middle of the job). FUNC is called in no `||` or `if`, so that a `set -e` counts in it
 tjob._hook() {
     trap 'exit 125' EXIT
     "$@"
