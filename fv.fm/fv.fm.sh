@@ -673,6 +673,10 @@ fv.fm._appEvent() {
         fi
     fi
     if ! [ "$FV_EV_WHAT" = evNothing ]; then fv.app._appEvent "$1"; fi
+    # (the gate: a refused command is cleared before the `case` below)
+    if [ "$FV_EV_WHAT" = evCommand ] && [[ ${FV_EV_COMMAND-} == cmMenu || ${FV_EV_COMMAND-} == cmFm* ]] && ! fv.fm._cmdGate "$FV_EV_COMMAND"; then
+        fv.views.clearEvent "$1"
+    fi
     if [ "$FV_EV_WHAT" = evCommand ]; then
         # (stage 12: the key bar's commands the status line made of F3 / F4 / Shift+F4, stage 14: F7 / F8, stage 18: F5, stage 20: F6 / Shift+F6; or a click on it)
         case ${FV_EV_COMMAND-} in
@@ -2810,6 +2814,99 @@ fv.fm._plClose() {
     RESULT=$__fvm_r REPLY=$__fvm_y
 }
 
+# ---- the gate (stage P2a, plan docs/dev/fm/plugins/PLAN.md §3.4) ------------------------
+# In a plugin's panel kfm's own code for view, edit, new file, new folder,
+# delete, rename, count, copy, move and names on the command line never runs.
+# GATE: what an event can turn into -> the action word, `skip` for what is no
+# action. p: fv.fm._pAct's words, l: fv.fm._clRoute's, c: the commands (cut at
+# the first `_`), a: the keys TFmApp.HandleEvent and fv.fm._qs take themselves
+# (never asked; 057_Gate.sh). A new key, command or menu item needs its row: an
+# event without one is refused in a plugin's panel
+declare -gA __FV_FM_GATE=(
+    [p:enter]=enter [p:into]=enter [p:dbl]=enter [p:up]=up
+    [p:sel0]=mark [p:sel1]=mark [p:inv]=mark [p:space]=mark [p:rclick]=mark
+    [p:reread]=list [p:swap]=list [p:dot]=list
+    [p:drive0]=go [p:drive1]=go [p:book]=go [p:places]=go
+    [p:stat]=count [p:drop]=skip
+    [l:key]=line [l:paste]=line [l:clip]=line [l:cx]=line [l:old]=line [l:new]=line [l:list]=line [l:run]=line
+    [l:p]=names [l:t]=names [l:P]=names [l:T]=names [l:drop]=skip [l:bad]=skip
+    [c:cmFmView]=view [c:cmFmEdit]=edit [c:cmFmNew]=new [c:cmFmMkdir]=mkdir [c:cmFmDelete]=delete
+    [c:cmFmCopy]=copyout [c:cmFmRenMov]=moveout [c:cmFmRename]=rename [c:cmFmStat]=count
+    [c:cmFmNamesp]=names [c:cmFmNamest]=names [c:cmFmOtherp]=names [c:cmFmOthert]=names
+    [c:cmFmSel0]=mark [c:cmFmSel1]=mark [c:cmFmSeli]=mark
+    [c:cmFmSet0]=list [c:cmFmSet1]=list [c:cmFmRead0]=list [c:cmFmRead1]=list [c:cmFmSwap]=list [c:cmFmSearch]=list
+    [c:cmFmDrive0]=go [c:cmFmDrive1]=go [c:cmFmPlaces]=go [c:cmFmBook]=go [c:cmFmHist]=line
+    [c:cmMenu]=app [c:cmFmHelp]=app [c:cmFmAbout]=app [c:cmFmOpt]=app [c:cmFmUserMenu]=app [c:cmFmScreen]=app
+    [c:cmFmMenuOff]=skip [c:cmFmNext]=skip
+    [c:cmFmConf1]=skip [c:cmFmConf2]=skip [c:cmFmConf3]=skip [c:cmFmConf4]=skip [c:cmFmConf5]=skip
+    [c:cmQuit]=skip [c:cmResizeApp]=skip [c:cmPasteText]=skip
+    [a:kbTab]=move [a:kbCtrlC]=line [a:kbCtrlO]=app [a:kbCtrlS]=list [a:kbAlt]=list
+)
+
+# fv.fm._can N WORD — rc 0: kfm's own code may do WORD in panel N. In a folder's
+# panel always; in a plugin's the words that only move, mark, sort, search or go
+# somewhere. Else rc 1, REPLY = why. The plugin is asked (`Can`) about its own
+# actions; its yes is a refusal too, for no action has a member yet. No box.
+# RESULT kept
+fv.fm._can() {
+    [[ -n ${__FV_FM_PL[$1]-} ]] || return 0
+    # (lists in a text, not `case` patterns: 001's scan takes a `|` for a pipe)
+    [[ ' move enter up mark list go line app skip ' != *" $2 "* ]] || return 0
+    if [ "$2" = names ]; then REPLY='its names are no files'
+    elif [[ ' view edit new mkdir delete rename count copyout moveout copyin movein ' == *" $2 "* ]]; then
+        local RESULT=''
+        if fv.fm._plCall "${__FV_FM_PO[$1]}" Can "$2" "${__FV_FM_PD[$1]-}"; then REPLY='kfm cannot do this in a plugin yet'
+        else REPLY=${RESULT:-the plugin cannot do this}; fi
+    else REPLY='kfm does not know this action'; fi
+    return 1
+}
+
+# fv.fm._gate N KEY — rc 0: the event KEY (a row of GATE) may go on in panel N;
+# rc 1: it may not, and a box has said why. F3 (view) on `..`, a folder or a link
+# to one is `enter`. RESULT and REPLY kept
+fv.fm._gate() {
+    [[ -n ${__FV_FM_PL[0]-}${__FV_FM_PL[1]-} ]] || return 0
+    local __fvm_gw=${__FV_FM_GATE[$2]-} __fvm_gp='do this in' RESULT='' REPLY=''
+    if [ "$__fvm_gw" = view ]; then
+        local -n __fvm_go=__FMFV_${1}_ord __fvm_gk=__FMFV_${1}_kind __fvm_gl=__FMFV_${1}_ld
+        fv.fm._pull "$1"
+        local __fvm_ge=${__fvm_go[${__FV_FM_FOC[$1]:-0}]-}
+        if [[ -n $__fvm_ge ]] && { [ "${__fvm_gk[__fvm_ge]-}" = d ] || [ "${__fvm_gl[__fvm_ge]-}" = 1 ]; }; then __fvm_gw=enter; fi
+    fi
+    if fv.fm._can "$1" "$__fvm_gw"; then return 0; fi
+    case $__fvm_gw in
+        view) __fvm_gp='view in' ;;
+        edit) __fvm_gp='edit in' ;;
+        new) __fvm_gp='make a file in' ;;
+        mkdir) __fvm_gp='make a folder in' ;;
+        delete) __fvm_gp='delete in' ;;
+        rename) __fvm_gp='rename in' ;;
+        count) __fvm_gp='count in' ;;
+        copyout) __fvm_gp='copy from' ;;
+        moveout) __fvm_gp='move from' ;;
+        names) __fvm_gp='insert names from' ;;
+    esac
+    fv.fm._msg 'Cannot %s %s: %s' "$__fvm_gp" "${__FV_FM_PL[$1]}" "$REPLY"
+    return 1
+}
+
+# fv.fm._cmdGate CMD — fv.fm._gate for a command of TFmApp.HandleEvent: the
+# panel it works on is told by its name, else it is the active one. No active one
+# (a dialog is open): not asked, the functions do nothing then
+fv.fm._cmdGate() {
+    [[ -n ${__FV_FM_PL[0]-}${__FV_FM_PL[1]-} ]] || return 0
+    local __fvm_an __fvm_gc=${1%%_*}
+    fv.fm._act
+    [[ -n $__fvm_an ]] || return 0
+    case $__fvm_gc in
+        cmFmSet[01]) __fvm_an=${__fvm_gc: -1} ;;
+        cmFmRead[01]) __fvm_an=${__fvm_gc: -1} ;;
+        cmFmDrive[01]) __fvm_an=${__fvm_gc: -1} ;;
+        cmFmOther[pt]) __fvm_an=$(( 1 - __fvm_an )) ;;
+    esac
+    fv.fm._gate "$__fvm_an" "c:$__fvm_gc"
+}
+
 # fv.fm._xchg A B — the arrays named A and B (both indexed, sparse or not, or
 # both associative) exchanged
 fv.fm._xchg() {
@@ -2919,6 +3016,8 @@ fv.fm._pAct() {
         elif [ "${FV_EV_MOUSE_DOUBLE:-0}" = 1 ]; then __fvm_a=dbl; fi
     fi
     if [[ -z $__fvm_a ]]; then return 1; fi
+    # (the gate: a press before it focuses or marks, then every action)
+    if [[ $__fvm_a == dbl || $__fvm_a == rclick ]] && ! fv.fm._gate "$__fvm_n" "p:$__fvm_a"; then fv.views.clearEvent "$1"; return 2; fi
     if [ "$__fvm_a" = dbl ] || [ "$__fvm_a" = rclick ]; then
         # (FV's mouse-down on the item under the mouse, TListViewer's SelectItem
         # without its mark toggle; a click past the last row only focuses. A right
@@ -2949,6 +3048,7 @@ fv.fm._pAct() {
     else
         fv.views.clearEvent "$1"
     fi
+    if ! fv.fm._gate "$__fvm_n" "p:$__fvm_a"; then fv.views.clearEvent "$1"; return 2; fi
     case $__fvm_a in
         enter) fv.fm._enter "$__fvm_n" 1 ;;
         into) fv.fm._enter "$__fvm_n" 0 ;;
@@ -3135,7 +3235,7 @@ fv.fm._space() {
     if ! fv.fm._markAt "$1" "$3" t; then return 0; fi
     fv.fm._did "$1"
     fv.views._lvRows "$2" "$3" "$3"
-    if ! [ "${__fvm_mk[$3]-}" = 1 ] || ! [ "${__fvm_kd[__fvm_e]-}" = d ] || ! fv.fm._epath "$1" "$__fvm_e"; then return 0; fi
+    if ! [ "${__fvm_mk[$3]-}" = 1 ] || ! [ "${__fvm_kd[__fvm_e]-}" = d ] || ! fv.fm._can "$1" count || ! fv.fm._epath "$1" "$__fvm_e"; then return 0; fi
     fmsp_it=("$REPLY")
     if [[ -n $__fvm_s && -n ${__FV_VW_LIVE[$__fvm_s]-} ]]; then fv.views.drawView "$__fvm_s" || :; fi
     fv.views._showNow
@@ -3461,6 +3561,12 @@ fv.fm._clRoute() {
                 fi ;;
             *) if (( __fvm_e )) && [[ ' kbLeft kbRight kbHome kbEnd kbBack kbDel kbCtrlLeft kbCtrlRight kbCtrlY ' == *" $__fvm_k "* ]]; then __fvm_a=key; fi ;;
         esac
+    fi
+    # (the gate; `P` and `T` take the other panel's names)
+    if [[ -n $__fvm_a ]]; then
+        local __fvm_n=$__fvm_an
+        if [ "$__fvm_a" = P ] || [ "$__fvm_a" = T ]; then __fvm_n=$(( 1 - __fvm_an )); fi
+        if ! fv.fm._gate "$__fvm_n" "l:$__fvm_a"; then fv.views.clearEvent "$1"; return 0; fi
     fi
     case $__fvm_a in
         '')
@@ -6688,7 +6794,14 @@ fv.fm._cpKey() {
             return 0
         fi
     else
-        fv.fm._cpDlg "${__fvm_v^} $REPLY to:" "${__FV_FM_D[1 - __fvm_an]-}" "${__fvm_v^}" || return 0
+        local __fvm_lb="${__fvm_v^} $REPLY to:" __fvm_o=$(( 1 - __fvm_an )) __fvm_nt=''
+        local __fvm_to=${__FV_FM_D[__fvm_o]-}
+        # (into a plugin: its place when kfm can do that, else no target and why. After the label: fv.fm._can answers in REPLY)
+        if [[ -n ${__FV_FM_PL[__fvm_o]-} ]]; then
+            if fv.fm._can "$__fvm_o" "${__fvm_v}in"; then fv.fm._place "$__fvm_o"; __fvm_to=$REPLY
+            else __fvm_to='' __fvm_nt="Not into ${__FV_FM_PL[__fvm_o]}: $REPLY"; fi
+        fi
+        fv.fm._cpDlg "$__fvm_lb" "$__fvm_to" "${__fvm_v^}" "$__fvm_nt" || return 0
         __fvm_x=$REPLY
         if ! fv.fm._cpTo "$__fvm_an" "$__fvm_x" "${#fmcp_it[@]}"; then
             fv.fm._msg "Cannot $__fvm_v to %s: %s" "$__fvm_x" "$REPLY"
@@ -6731,10 +6844,12 @@ fv.fm._rnTo() {
 # folder, `..` textually (fv.fm._abs: as kfm's cd). An existing folder, a link
 # to one too: into it. Else, one item and no `/`, `.` or `..` at the end:
 # that name in its folder, which must exist (a name taken is the engine's to
-# list). rc 1, REPLY why not
+# list). A plugin's place (`NAME:...`, the text as it came) is never a file
+# name: `./NAME:...` is one. rc 1, REPLY why not
 fv.fm._cpTo() {
     local __fvm_p=$2 __fvm_d __fvm_c __fvm_l=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz __fvm_a=0
     __fvmc_to='' __fvmc_as=''
+    if fv.fm._plName "$2"; then REPLY='kfm cannot copy or move into a plugin yet'; return 1; fi
     if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then
         __fvm_p=${__fvm_p//\\//}
         if [[ $__fvm_p == ["$__fvm_l"]: || $__fvm_p == ["$__fvm_l"]:/* ]]; then __fvm_a=1
@@ -6756,14 +6871,16 @@ fv.fm._cpTo() {
     return 1
 }
 
-# fv.fm._cpDlg LABEL DIR [TITLE] — F5's box (TITLE Copy; F6's; Shift+F6's
+# fv.fm._cpDlg LABEL DIR [TITLE [NOTE]] — F5's box (TITLE Copy; F6's; Shift+F6's
 # Rename: no history) (64 wide at most, 9 high; fv.fm._msg's
 # frame): LABEL over an input line that holds DIR, all selected, with a
 # history (list HLC: Down on the line; OK records it), [OK] (the default) and
 # [Cancel]. rc 0, REPLY = the text; 1: Cancel, Esc, Ctrl+C, nothing in the
 # line, no box. The line shows no control character and has an end: left as
 # it came it is DIR itself (then without a history: it would keep the path
-# shown, not the real one). A plain name, not a reserved one: as fvfmhist
+# shown, not the real one). NOTE: a row under the line, cut with `…` to less
+# than the row (a full one would be wrapped, and the rest not seen). A plain
+# name, not a reserved one: as fvfmhist
 fv.fm._cpDlg() {
     local __fvm_w __fvm_x __fvm_y __fvm_d=fvfmcopy __fvm_i __fvm_s __fvm_r __fvm_t='' __fvm_sw __fvm_sh
     fv.fm._scr
@@ -6784,6 +6901,12 @@ fv.fm._cpDlg() {
     if [ "$__fvm_s" = "$2" ] && ! [ "${3-}" = Rename ]; then
         fv.views._newReserved "$__fvm_d" hist THistory "$(( __fvm_w - 6 ))" 3 "$(( __fvm_w - 3 ))" 4 "$__fvm_i" "$__FV_FM_HLC" || :
         fv.views.insert "$__fvm_d" "$RESULT" || :
+    fi
+    if [[ -n ${4-} ]]; then
+        fv.fm._nm "$4" "$(( __fvm_w - 6 ))"
+        fv.views._newReserved "$__fvm_d" note TStaticText 3 4 "$(( __fvm_w - 2 ))" 5 "$REPLY" || :
+        fv.views.insert "$__fvm_d" "$RESULT" || :
+        REPLY=''
     fi
     __fvm_x=$(( (__fvm_w - 22) / 2 ))
     fv.views._newReserved "$__fvm_d" ok TButton "$__fvm_x" 5 "$(( __fvm_x + 10 ))" 7 'O~K~' cmOK "$FV_BF_DEFAULT" || :

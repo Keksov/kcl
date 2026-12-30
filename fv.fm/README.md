@@ -990,6 +990,13 @@ gone to by `fv.fm._goPlace N TEXT` and by a typed `cd NAME:DATA`; `cd ./NAME:x`
 is the folder of that name. When the panel's own object serves DATA (`Has`), it
 only reads.
 
+In a plugin's panel kfm's own view, edit, new file, new folder, delete, rename,
+count, copy, move and names on the command line never run; a box says why
+(`fv.fm._gate`, `fv.fm._can`). What an event can turn into has a row in the
+table `__FV_FM_GATE`: **a new key, command or menu item needs its row**, else
+`057_Gate.sh` fails and a plugin's panel refuses it. The box of F5 / F6 takes no
+text that begins with a plugin's `NAME:` as a file name.
+
 | Setting | Values | Default |
 |---|---|---|
 | sort | `name`, `ext`, `size`, `mtime`, `unsorted` (= the read's order, the same as `name` here) | `name` |

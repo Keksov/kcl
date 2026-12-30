@@ -12,6 +12,8 @@
 #     entry rc 1); set: that status, T_ENTER the RESULT
 #   T_UP_RC unset: the tree (Up A/B is A, REPLY B; Up of a place without a `/`
 #     is rc 1, REPLY zq_notes); set: that status, T_UP the RESULT, T_UPR the REPLY
+#   T_CAN_RC 1, T_CAN `the plugin cannot do this`; T_CAN_BAD: set, `Can` makes an
+#     error of bash's own
 #   T_OPEN_DO, T_READ_DO, T_TITLE_DO, T_CLOSE_DO, T_PICK_DO: run by the member
 kk.unit fm_tstplug || return $__kk_unit_rc
 kk.uses kklass_pascal || return
@@ -24,6 +26,7 @@ class TTstPlugin : TFmPlugin
         nofields override func Has
         nofields override func Enter
         nofields override func Up
+        nofields override func Can
         nofields override proc Close
         nofields override proc Pick
 end
@@ -77,6 +80,12 @@ TTstPlugin.Up() {
     REPLY=zq_notes
     kk._return ''
     return 1
+}
+TTstPlugin.Can() {
+    tst_log Can "$this" "$1 ${2-}"
+    if [[ -n ${T_CAN_BAD-} ]]; then local v=08 x; x=$(( v + 1 )); fi
+    kk._return "${T_CAN-the plugin cannot do this}"
+    return "${T_CAN_RC-1}"
 }
 TTstPlugin.Close() { tst_log Close "$this"; eval "${T_CLOSE_DO-}"; }
 TTstPlugin.Pick() { eval "${T_PICK_DO-}"; }

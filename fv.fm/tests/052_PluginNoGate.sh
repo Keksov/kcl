@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 052_PluginNoGate.sh - the second protection of a plugin's panel (stage P1a;
-# plan docs/dev/fm/plugins/PLAN.md, fact F5): no gate at all, every key that
+# plan docs/dev/fm/plugins/PLAN.md, fact F5): the gate (stage P2a, 057_Gate.sh)
+# stubbed to yes, every key that
 # works on a file, on a panel that shows a plugin (fm_pluglib.sh: its folder
 # is /dev/null/tst, its entries are named like real files of the base folder).
 # Each key script runs twice: on the base folder shown as files, where it must
@@ -21,6 +22,11 @@ printf '%s\n' '#!/usr/bin/env bash' 'printf edited >> "$1"' > "$TMP/ed.sh"
 chmod +x "$TMP/pg.sh" "$TMP/ed.sh"
 export PAGER=$TMP/pg.sh VISUAL=$TMP/ed.sh
 L=$P R=$D2 S=''
+
+# (no gate: every event goes on, and Space counts)
+fv.fm._gate() { :; }
+eval "t_can_$(declare -f fv.fm._can)"
+fv.fm._can() { if [[ $2 == count ]]; then return 0; fi; t_can_fv.fm._can "$@"; }
 
 # both TITLE ROW CHANGE SAYS STEP... — the focus on ROW of the left panel, then
 # the STEPs. CHANGE: what the control must change (`tree`, or the folder the
@@ -72,10 +78,13 @@ both 'Shift+F4, a name' zq_notes tree "$NODIR" 'key kbShiftF4' 'type zq_new' 'ke
 kt_test_section "052: copy and move, out of the panel and into it"
 both 'F5 out of the panel' zq_notes tree "$GONE" 'key kbF5' 'key kbEnter' 'wait x'
 both 'F6 out of the panel' zq_notes tree "$GONE" 'key kbF6' 'key kbEnter' 'wait x'
+# (into the plugin's panel the box offers nothing: its folder is typed; on files
+# the offered folder is taken)
+INTO='run if [[ $mode == plug ]]; then TQ=/dev/null/tst; fi'
 both 'F5 into the panel' zq_notes tree '[[ $Q == "msg Cannot copy to /dev/null/tst: no such folder"* ]]' \
-    'key kbTab' 'run fv.fm._focus 1 zq_other' 'key kbF5' 'key kbEnter' 'wait x'
+    'key kbTab' 'run fv.fm._focus 1 zq_other' 'key kbF5' "$INTO" 'key kbEnter' 'wait x'
 both 'F6 into the panel' zq_notes tree '[[ $Q == "msg Cannot move to /dev/null/tst: no such folder"* ]]' \
-    'key kbTab' 'run fv.fm._focus 1 zq_other' 'key kbF6' 'key kbEnter' 'wait x'
+    'key kbTab' 'run fv.fm._focus 1 zq_other' 'key kbF6' "$INTO" 'key kbEnter' 'wait x'
 
 kt_test_section "052: new folder, delete, rename, count"
 both 'F7, a name' zq_notes tree '[[ $Q == "msg Cannot create folder zq_new: "* ]]' 'key kbF7' 'type zq_new' 'key kbEnter' 'wait x'

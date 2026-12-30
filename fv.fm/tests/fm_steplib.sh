@@ -53,6 +53,9 @@ fv.drivers.getEvent() {
                 return 0 ;;
             rsz) FV_EV_WHAT=evCommand FV_EV_COMMAND=cmResizeApp FV_EV_ID=${a% *} FV_EV_INFO=${a#* } RESULT=evCommand
                 return 0 ;;
+            cmd) FV_EV_WHAT=evCommand FV_EV_COMMAND=${a%% *} RESULT=evCommand   # a command, as the menu puts it
+                if [[ $a == *' '* ]]; then FV_EV_INFO=${a#* }; fi   # (`cmd cmPasteText TEXT`)
+                return 0 ;;
         esac
     done
     t_ge_fv.drivers.getEvent "$@"
