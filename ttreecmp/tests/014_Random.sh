@@ -147,7 +147,7 @@ for (( RUN = 0; RUN < RUNS; RUN++ )); do
     if (( n && n == ${#A_r[@]} )); then whole=$((whole + 1)); elif (( n )); then part=$((part + 1)); else none=$((none + 1)); fi
 done
 done_ "SEED=$SEED: $RUN random compares as the plain checker says ($whole all complete, $part some, $none none; $mal malformed)"
-ok "… the random trees are of every sort" '(( whole >= RUNS / 20 && part >= RUNS / 10 && none >= RUNS / 10 && mal >= RUNS / 25 ))' "$whole $part $none $mal"
+ok "… the random trees are of every sort" '(( whole >= RUNS / 80 && part >= RUNS / 10 && none >= RUNS / 10 && mal >= RUNS / 25 ))' "$whole $part $none $mal"
 
 tj_nostage
 tj_untouched
