@@ -1,6 +1,7 @@
 # Plugins in kfm: the contract, and the history of places (Alt+Down)
 
-Status: **draft, revision 3, 2026-12-28, after critic's round 2 (§12); the owner's answers in §9. Built: H0 to H3. The contract
+Status: **draft, revision 5, 2026-12-30: the contract brought up to the code after H3 and through critic's round 3 (§13); before that rounds 1 and 2
+(§11, §12); the owner's answers in §9. Built: H0 to H3. The contract
 (§3, §4, stages P1a–P3) is not approved yet: the owner does that in stage PA (§8), before P1a.**
 The owner's request (2026-12-27): a history of places and commands as in Total Commander by Alt+Down, made as a service class
 that plugins use for a history of their own. Plugins to come: archives, files on a remote host (sftp / ssh), a mysql / postgres
@@ -21,7 +22,7 @@ The first version has no Alt+Left / Alt+Right (back and forth) and leaves the ta
 
 ## 2. Facts
 
-Read in fv.fm.sh at kcl d6ff6c0 and compared with d1c4a35 on 2026-12-28, or measured on the laptop, single runs. "C1", "C2" = found
+Read in fv.fm.sh at kcl d6ff6c0, compared with d1c4a35 on 2026-12-28 and with c3bda84 (after FM-N24, H2 and H3) on 2026-12-30, or measured on the laptop, single runs. "C1", "C2" = found
 by the critic of that round and repeated by the supervisor, "A" = from the archives session. MSYS2, Linux, macOS and FreeBSD are
 **not** measured.
 
@@ -41,11 +42,20 @@ by the critic of that round and repeated by the supervisor, "A" = from the archi
 | F12 | Alt+Down, Alt+Left and Alt+Right arrive in conhost, Windows Terminal and mintty, on Git-bash, MSYS2 and Cygwin (termcheck, 16 runs). VS Code, Linux and macOS terminals: no run | an F9 item for each; termcheck items |
 | F13 | `_qs` looks at every `kbAlt*` key first, but takes only those with a character | Alt+Down passes; a search that runs is ended by it |
 | F14 | C1: a closed window (SIGHUP) runs no code of kfm | what must not be lost is written at once |
-| F15 | The Command box has 11 rows with its frame, 12 with the separator, and 8 on a screen of 12 rows, where the four `Insert ...` items are a submenu (B4) | with `Places` in it both limits in `_mlist` go up by one: `>= 13`, `< 12` |
+| F15 | The Command box has 12 rows with its frame, 13 with the separator; where fewer fit, the four `Insert ...` items are a submenu (done in H3) | one more item moves both limits in `_mlist` again (`>= 13`, `< 12`) |
 | F16 | `kk.uses` inside a kfm started from an image loads a unit with a class derived from one of fv.fm's (11 ms). When it fails it prints to stderr, over the screen. `_books` shows the pattern | §3.5 |
 | F17 | C2: one function runs programs, `_exec`, and three call it: `_run` (the typed line), `_enter` (`./NAME`), `_open` (F3 / F4, the **bare name**). With `_exec` in the base folder, F4 on an entry `notes.txt` changed the real `notes.txt` there | §3.2 |
 | F18 | C2: `_push` (title, prompt), `_clShow` (cwd file, prompt), `_read` (`OLD`), `_goPlace` and `_cfgEnd` ask "is it another place" by comparing `D[N]`, which is the same for all places of a plugin | §3.2 |
 | F19 | C2: the end of a session takes every row of the settings table from the file again. A list's name kept as such a row was paired with the wrong folder after a swap in another kfm | §6.1 |
+| F20 | `tjob.run` is rc 0 when a tool has failed; how many have is in `RESULT` (run: `unzip` on a file that is not there: status 9, rc 0, `RESULT` 1). There is one job at a time: `tjob.new` in an open one is rc 1 | §3.6; revision 3's sketch took a failed listing for a good one |
+| F21 | `_rcWay` tells the way between two places by comparing their texts as paths | right for folders only: in a plugin the caller says it (§6.2) |
+| F22 | On the Windows runtimes `_goPlace` turns each `\` of its text into `/` and then wants a full path | a plugin's place is looked for first, on the text as it came (§4) |
+| F23 | A row's label is the place's text: `_rcAdd` gives none, and the place held for the first row has none. The window reads no plugin | the title is recorded with the place (§3.2), the held place gets a variable for it (`RCL[N]`). A label from the file counts only for a value that begins with `NAME:`, else a damaged file could show `/work` and go to `/other` |
+| F24 | `_exec` and `_shell` take the folder from `D[N]` themselves, in four spots (the test, `dosShell -C`, the message, `PWD` from `OLD[N]`) | the folder becomes their argument (§3.2) |
+| F25 | A line of SQL on kfm's command line is a shell command: `delete from t where id > notes` said `delete: command not found` and left the real file `notes` with 0 bytes | nothing of a plugin's goes on that line |
+| F26 | A member of a class that does `RESULT=TEXT; return 1` leaves the caller the old `RESULT` (func and proc); `kk._return TEXT; return 1` brings it; `REPLY` comes with any status | how a reason is given (§3.3) |
+| F27 | `tjob.onWait` before `tjob.new` is rc 2; after `tjob.end` `tjob.isCancelled` says no. `fv.fm.jobNew` opens kfm's jobs, with the box's state | §3.6 |
+| F28 | `_cdw` joins `cd NAME:x` to the panel's folder, and `_run` hands the answer to `_go`, never to `_goPlace` | §4 |
 
 ## 3. The contract
 
@@ -55,7 +65,7 @@ by the critic of that round and repeated by the supervisor, "A" = from the archi
   databases and tables of a server.
 * **A view plugin** gives a view that stands in the panel's window instead of the list. The command line panel, the rows of a table.
 
-**Stages P1 to P3 build list plugins only.** Of view plugins only the word `view` in the registry's column *kind* is settled. Open, for the plan
+**Stages P1 to P3 build list plugins only.** Nothing of view plugins is settled; the registry gets a column for them with the first one. Open, for the plan
 of the first one: how a list turns into a view (`Enter` on a table), what `_swap` does with views, which today stay where they are, and what a
 panel without a place means for the history, for Ctrl+D and for `_place`.
 
@@ -67,17 +77,19 @@ The file system stays what it is, not a plugin: its code is tested, its speed is
 |---|---|---|
 | `PL[N]`, `PO[N]` | empty | the plugin's name; its object |
 | `PD[N]` | empty | the PLACE: the whole text after `NAME:` (§4), which only the plugin understands |
+| `PT[N]` | empty | the title: `Title` asked once after each good `Read`, before the panel is taken over. The window's title, the row's label in the history and the comparison in `_push` take it from here: at the moment they need it the object may be closed already |
 | `D[N]` and `__FMFV_N_dir` | the folder | **`/dev/null/NAME`** |
-| `BASE[N]` | empty | a real folder that belongs to the place: what `Open` gives (an archive: the folder that holds it), else the folder the panel was in before |
+| `BASE[N]` | empty | a real folder that belongs to the place: what `Open` gives (an archive: the folder that holds it), else `_base N` of before: the folder the panel was in, or the old plugin's base |
 
 `D[N]` is a path that cannot exist (F5): a place in the code that was overlooked fails, and does not work on a real file that has
 the same name as an entry of the plugin. The gate (§3.4) is the first protection, this is the second.
 
-`fv.fm._base N` gives the real folder in both cases. **The list of its users is closed**; anything else keeps `D[N]`:
+`fv.fm._base N` gives the real folder in both cases. **The list of its users is closed**; anything else keeps `D[N]` (30 functions name it today;
+those not named here are behind the gate, or read a listing):
 
 | user | what it takes from `_base` |
 |---|---|
-| `_run`, the typed command line | the folder, which it hands to `_exec` as an argument. **`_exec` and `_shell` never ask `_base` themselves**, and `_enter` and `_open` hand them `D[N]` (F17) |
+| `_run`, the typed command line | the folder, which it hands to `_exec` as an argument. **`_exec` and `_shell` never ask `_base` themselves**: the folder becomes an argument of both (F24), and `_enter` and `_open` hand them `D[N]` (F17) |
 | `cd` with a relative path; `OLD[N]` (`cd -` and the child's OLDPWD) | the folder |
 | the prompt, `--cwd-file`, the settings' `folder` (`_cfgSave`, `_cfgEnd`) | the folder; so after a restart the panel shows the base folder |
 | a relative target typed in the box of F5 / F6 (`_cpTo`) | the folder it is joined to (F5) |
@@ -85,10 +97,10 @@ the same name as an entry of the plugin. The gate (§3.4) is the first protectio
 **Where the code climbs** or compares, each with a mutant test:
 
 * `_reread` and `_up` test `PL[N]` first. When the base folder itself is gone, leaving the plugin goes to its nearest parent, as `_reread` does for files.
-* "Is it another place" (F18): `_push` compares the title's text, `_goPlace` the text of `_place N`, `_clShow`, `_read` and `_cfgEnd`
+* "Is it another place" (F18): `_push` compares the title's text (`PT[N]`), `_goPlace` the text of `_place N`, `_clShow`, `_read` and `_cfgEnd`
   `_base N`.
 
-A plugin's listing is never a quick one: `LZ`, `LZS` 0, `LNG` 1, `INC` 0, `FOLD` 0, `KK` empty. `_swap` exchanges everything a panel
+A plugin's listing is never a quick one: `LZ`, `LZS` 0, `LNG` 1, `INC` 0, `FOLD` 0, `KK` empty. `_main` empties the new variables where it does the others. `_swap` exchanges everything a panel
 has: today's list, the variables above, and those of §6.
 
 ### 3.3 The class
@@ -97,29 +109,42 @@ has: today's list, the variables above, and those of §6.
 open (a connection, a listing read once), **not** where the panel is: the place is an argument, `PD[N]` is kfm's. Members of the first
 version, only what archives and sftp are known to need, and the two for a history of the plugin's own, which the owner asked for:
 
+**How a member answers**: `RESULT` by `kk._return TEXT`, at rc 1 too: a plain `RESULT=TEXT; return 1` is lost on the way (F26). The test plugin's suite sets `RESULT=old`
+before each call that fails. **rc 2 of `Open` and `Read`: the user pressed Esc**: no reason, no error box.
+
 | member | does |
 |---|---|
 | `Open DATA` | connects, prepares; changes nothing at the other end. rc 0, `RESULT` = the place to read first (DATA itself, or its full form: `me@host` gives `me@host:/home/me`), `REPLY` = the base folder, or empty; rc 1 and `RESULT` = the reason |
 | `Has PLACE` | rc 0: this open object serves the place, so `_goPlace` only reads (from `sftp:h:/srv` to `sftp:h:/etc` without a new connection); default rc 1 |
-| `Read PLACE PREFIX` | the entries into the arrays `PREFIX_name _kind _size _mtime _mode`, as `tdirectory` fills them, and `_ld` (1 a link to a folder, 2 to nothing); an unknown size, time or mode is empty. rc 1 and `RESULT` = the reason |
+| `Read PLACE PREFIX [fresh]` | the entries into the arrays `PREFIX_name`, `_kind` (`f` file, `d` folder, `l` link, `o` other), `_size` (bytes), `_mtime` (seconds since 1970), `_mode` (octal digits) and `_ld` (1 a link to a folder, 2 to nothing); an unknown size, time or mode is empty. No `..`: kfm adds it. The word `fresh`: what the object keeps of an earlier read counts no more; it comes with Ctrl+R, after the plugin's own action and when the panel was an action's target. rc 1 and `RESULT` = the reason |
+| `Job [TITLE]` | **of `TFmPlugin` itself, not to be overridden**: opens a job for `Open` and `Read` through `fv.fm.jobNew`, so with kfm's box and Esc; rc 1: one is open. A plugin never calls `tjob.new` |
 | `Enter PLACE NAME` | rc 0 and `RESULT` = the new place; rc 1: nothing to enter |
 | `Up PLACE` | rc 0 and `RESULT` = the place above; rc 1: this is the top, `..` leaves for the base folder. In both cases `REPLY` = the entry to focus there (`a.zip`) |
-| `Title PLACE` | `RESULT` = the text of the panel's title and of its rows in the history; without a password |
+| `Title PLACE` | `RESULT` = the text of the panel's title and of its row in the history, where it is recorded as the label (F23): the window of places never calls a plugin; without a password |
 | `Source` | `RESULT` = the real file the plugin stands on, or empty (§3.4) |
 | `Can ACTION PLACE` | rc 0: it can; rc 1 and `RESULT` = the reason. The place counts: a table can be copied into a schema, not into the list of servers |
-| `Lists ARRAY` | its own history lists, two elements each: the name shown (`SQL`), the `TRecentList` object. The first one is what Alt+Down opens; none (the default): the panel's places |
-| `Pick LIST VALUE` | Enter on a row of such a list, the window already closed. The plugin decides what it does; a stored query is put into a line, never run |
-| `Close` | the panel leaves it, or kfm ends |
+| `Lists ARRAY` | its own history lists, two elements each: the name shown (`SQL`), the `TRecentList` object. The first one is what Alt+Down opens, Tab goes on to the places and the commands; none (the default): the panel's places. The window is `_rbox` of H3 as it is; Del is the object's `Remove`, done by kfm |
+| `Pick LIST VALUE` | Enter on a row of such a list, the window already closed. LIST is the name shown, VALUE the record's value. The plugin decides what it does, and **never touches kfm's command line**: that is a shell's (F25). A stored query goes into a box or a view of the plugin's own, which the plan of the databases settles; it is never run by the choice. Until then the test plugin only notes the call |
+| `Close` | the panel leaves it, or kfm ends; called once for each good `Open`, never after a failed one |
 
 * **Names** are unique, not empty, without `/`, in byte order: marks go by name, and "sort by name" is the order of the read. They are
-  foreign data: kfm refuses the whole listing, in one place, when a name is empty, `.`, `..` or has a `/`. Order and
+  foreign data: kfm refuses the whole listing, in one place, when a name is empty, `.`, `..` or has a `/`, or a size, time or mode is no number. Order and
   uniqueness are the plugin's duty; a helper for the plugins' suites checks them.
 * **`Read` fills arrays of its own**; kfm takes them over after rc 0 only. After a failure or a cancel the panel keeps its rows and its place,
   and says so once.
 * **No reading again behind the user's back**: a plugin's panel is read again by Ctrl+R, by its own actions, and by an action whose target it
   was. Not after a command or a job elsewhere (F6): each `ls` would cost a call over the network.
-* **Changing**: the new plugin opens before the old one closes, so for a moment there are two objects. Two panels on one server have two
+* **The order of a change**, the same for a new plugin, a plugin in place of another and the way out:
+  1. a new object, `Open`. It fails: the object is deleted, without `Close`; the panel stays as it was;
+  2. `Read`, then the names are looked at, then `Title`. One of them fails: `Close`, the object deleted; the panel stays;
+  3. the place that is left is recorded (P2c), the arrays and the variables of §3.2 are taken over;
+  4. the old object's `Close`, and it is deleted.
+
+  Out to a folder: the folder is read first, then step 4. Inside one object (`Enter`, `Up`, `Has`): steps 2 and 3, and a failure closes nothing. At the end
+  of kfm `Close` comes after the history and the settings are written, for both ask for the place, the title and the base.
+* Between steps 1 and 4 there are two objects. Two panels on one server have two
   objects; whether they share the connection is the plugin's business.
+* **After a plugin's own action** kfm reads the panel again once the action's job has ended (`tjob.end`): `Read` opens a job of its own (F20).
 * `Close` does not run when the window is closed (F14): a plugin that keeps a process gives it a time limit of its own.
 
 What F3, F5, F6, F7, F8 call is added by the stage that builds the first use (archives K2, K3, K5, K6). A signature without a
@@ -129,9 +154,15 @@ user would be a guess.
 
 One function, `fv.fm._may N ACTION`, N the panel the action works on: the active one, the other one, or the one that a command names
 (`cmFmSet1_...`, `cmFmRead0`, Alt+F2). Asked in the four ways an action starts: the panel's keys and its double click (`_pAct`), the
-command line's keys (`_clRoute`), the F keys (`_appEvent`), the menu (`_mcmd`).
+command line's keys (`_clRoute`), the F keys (`_appEvent`), the menu (`_mcmd`). Three more take keys but only mark, search or move
+(`_pSel`, `_qs`, the list viewer): they are rows of the table, always yes. **And asked again where a function turns one action into another**: `_space`
+(marks, then counts), `_open` (F3 on a folder is `enter`), the box of F5 / F6 (only its target tells `copyin` from an ordinary copy).
 
-**Closed by default, and complete**: every key and every `cmFm*` command has a row here and in the code's table. One without a row is refused in a
+What is no action stands in a second list, so that the test makes everybody who adds a key or a command choose one of the two: the commands inside a box
+(`cmFmNext`, `cmFmConf...`, `cmFmMenuOff`), those of Free Vision (`cmQuit`, `cmMenu`, `cmResizeApp`, `cmPasteText`, `cmTile`, `cmCascade`, `cmDosShell`), the keys the panel
+drops (Ctrl+E, A, F, G, V), Esc and `kbUnknown`.
+
+**Closed by default, and complete**: every key and every command that is not in that second list has a row here and in the code's table. One without a row is refused in a
 plugin's panel, and a test that reads the keys and commands out of the four dispatchers fails on it.
 
 **In a plugin's panel kfm's own code for view, edit, new, mkdir, delete, rename, count, copy and move never runs**, whatever `Can` says.
@@ -143,10 +174,10 @@ A yes for an action that has no member yet is a refusal.
 | `enter` | Enter, double click, Ctrl+PgDn; F3 on a folder | the plugin's `Enter`; rc 1: nothing happens, nothing is ever run |
 | `up` | `..`, Backspace, Ctrl+PgUp | the plugin's `Up` |
 | `mark` | Ins, Space, right click, `+ - *`, the menu's three | kfm, always yes. Space on a folder marks it, the size only after `count` |
-| `list` | sort, reverse, folders first, dot files (Alt+.), columns, quick search (Ctrl+S, Alt+letter), Ctrl+R, Ctrl+U | kfm, always yes |
-| `go` | Alt+Down, Ctrl+D, Alt+F1 / F2, `cd` | kfm, always yes |
+| `list` | sort, reverse, folders first, dot files (Alt+.), columns, quick search (Ctrl+S, Alt+letter or digit), Ctrl+R, Ctrl+U | kfm, always yes |
+| `go` | Alt+Down and its menu item, Ctrl+D, Alt+F1 / F2, `cd` | kfm, always yes |
 | `line` | typing, paste, the editing keys, Ctrl+C, Ctrl+X, Alt+P / N / H; Enter on a typed line: a command in the base folder | kfm, always yes |
-| `app` | F1, F2, F9, F10, Alt+X, Ctrl+O, the menus Options and Help | kfm, always yes |
+| `app` | F1, F2 (the user menu, empty today), F9, F10, Alt+X, Ctrl+O, the menus Options and Help | kfm, always yes |
 | `view`, `edit`, `new`, `mkdir`, `delete`, `rename`, `count` | F3, F4, Shift+F4, F7, F8, Shift+F6, Ctrl+L | the panel's plugin |
 | `copyout`, `moveout` | F5, F6 | the source panel's plugin |
 | `copyin`, `movein` | F5, F6 | the other panel's plugin, only when the target is its place. The box offers that place when it can, else an empty line and the reason; a real folder typed there is an ordinary copy. From plugin to plugin: refused in the first version |
@@ -155,17 +186,21 @@ A yes for an action that has no member yet is a refusal.
 **What the box of F5 / F6 takes for a place**: a text that begins with `NAME:` of a plugin in the registry is a place or is refused, never
 a new file of that name; `./db:shop` is the file.
 
-**`Source` is protected** in the other panel and in this one (F7). While a plugin with a `Source` is open: each conflict that a copy or a move meets is
-compared with it (`-ef`), at the target line and **inside the engine** (`_cfQ`), so also in a folder as the target and in a merge; F6, F8 and
-Shift+F6 refuse the file and every folder above it. A typed `rm` is the user's own: the plugin's next `Read` fails with a reason.
+**`Source` is protected** in the other panel and in this one (F7); it is one file in the first version. While a plugin with a `Source` is open, each conflict that a
+copy or a move meets is compared with it (`-ef`) **inside the engine** (`_cfQ`), which sees every way a file is replaced: overwrite all, a merge, a folder as the target, the
+retry of the error box. F6, F8 and Shift+F6 refuse the file and every folder above it, each compared by `-ef`, above the path as given **and** above the
+physical file (an archive opened through a link); `_keep` knows only the panel's own folder, so this is new code. F4 on it from the other panel is allowed, and so is a typed `rm`: the
+user's own doing, and the plugin's next `Read` with `fresh` fails with a reason.
 
-A test goes over every row of the table with the test plugin in the active and in the other panel, its entries named like
-real files of the base folder, and compares the whole fixture tree before and after. It runs twice: with a `Can` that always says no, and
-with one that **always says yes**.
+**The tests of the gate.** A test goes over every row of the table with the test plugin in the active and in the other panel, its entries named like
+real files of the base folder, once with a `Can` that always says no, and once with one that **always says yes**. It wants three things: the fixture tree is the
+same as before; **nothing was started** (counters on `_exec`, `_shell`, `jobNew`, `tjob.add`, `_mkd`, the viewer and the editor; the command line unchanged for
+`names`); the refusal was shown. The tree alone proves nothing: with the gate taken out it stays the same, for the second protection holds. That one, `/dev/null/NAME`, has
+its own run, with the gate stubbed to yes.
 
 ### 3.5 Finding and loading
 
-A table in fv.fm, a row per plugin: name, kind (`list`, `view`), unit, class, what starts it (a file's kind, a menu item). The unit is loaded with
+A table in fv.fm, a row per plugin: name, unit, class, what starts it (a file's kind, a menu item). The unit is loaded with
 `kk.uses` at the first use: who never opens a database does not pay for it at the start. Its stderr is kept off the screen (F16); a unit
 that cannot be loaded is a message box that names it. Only plugins of kcl; files from the user's folder later, the table does not stand in
 their way.
@@ -173,28 +208,34 @@ their way.
 ### 3.6 Slow plugins
 
 `Open` and `Read` run their tool as a job, with progress and Esc, never in a plain `$(...)`. The runner is `tjob`
-([../tokcl/PLAN.md §3](../tokcl/PLAN.md), FM-N24 stage N6). What is needed, and where it comes from:
+([../../../../tjob/README.md](../../../../tjob/README.md), done). What is needed, and where it comes from:
 
 | need | from |
 |---|---|
 | the output in a file, read by `mapfile` (through the pipe 52 KB took 0.9 s) | `tjob.sink`, `tjob.add -o` |
-| a private folder that needs neither a writable panel folder nor `KFM_JAIL` | `tjob.stage "$TMPDIR"`, once the jail is asked by kfm |
+| a private folder that needs neither a writable panel folder nor `KFM_JAIL` | `tjob.stage "$TMPDIR"`: `tjob` knows no jail, kfm asks it for its own jobs |
 | the tool's own locale (in `LC_ALL=C` `unzip` spoils Cyrillic names) | `env LC_ALL=...` as the tool |
 | a second folder; no question on the terminal (ssh asks on `/dev/tty`, over the screen; until sftp has a box: `BatchMode=yes`) | archives K0 |
 
-**Who shows the box**: kfm. It sets `tjob.onWait` before it calls `Open` or `Read`; the plugin only says what to run. A sketch, not run, the names are
-those of the tokcl plan's revision 2:
+**Who shows the box**: kfm. The plugin opens its job by the member `Job`, which calls `fv.fm.jobNew` (the box, Esc, the name on the disk); so nobody can forget the box, and
+a plugin written against P1b's class does not change when P3 gives `Job` its box. The body of the sketch was run as a plain function with `tjob.new`, on Git-bash, with a good and a
+missing archive; the member `Job` does not exist yet:
 
 ```bash
-arc.Read() {   # PLACE PREFIX; _zip: the archive
-    local out rc=0
-    tjob.new && tjob.stage "${TMPDIR:-/tmp}" && tjob.sink || { RESULT='no temporary folder'; return 1; }
-    out=$RESULT
-    tjob.add -o "$out" -- env LC_ALL=C.UTF-8 unzip -Z "$_zip"
-    tjob.run || rc=1                       # Esc, or the tool failed
-    if (( ! rc )); then mapfile -t _raw < "$out"; fi
-    tjob.end
-    (( ! rc )) && arc._parse "$1" "$2"     # PREFIX_name, _kind ...
+arc.Read() {   # PLACE PREFIX [fresh]; _zip: the archive
+    local out rc=1
+    $this.Job 'Reading the archive' || { kk._return 'another job is open'; return 1; }
+    if tjob.stage "${TMPDIR:-/tmp}" && tjob.sink; then
+        out=$RESULT
+        tjob.add -o "$out" -- env LC_ALL=C.UTF-8 unzip -Z "$_zip"
+        # RESULT: how many tools have failed (F20)
+        if tjob.run && (( RESULT == 0 )); then rc=0; mapfile -t _raw < "$out"; fi
+        if tjob.isCancelled; then rc=2; fi      # before tjob.end, which forgets it (F27)
+    fi
+    tjob.end || :                               # the results stay
+    if (( rc == 1 )); then arc._why; kk._return "$REPLY"; fi   # from TJOB_STATUS and TJOB_LINES
+    if (( rc )); then return "$rc"; fi
+    arc._parse "$1" "$2"                        # PREFIX_name, _kind ...
 }
 ```
 
@@ -210,10 +251,17 @@ One line of text names a place, in the history and wherever else it is stored:
   **DATA, the PLACE of §3.3 and `PD[N]` are one and the same text.**
 
 `fv.fm._place N` gives it, `fv.fm._goPlace N TEXT [ENTRY]` goes there: a folder through `_go`; a plugin through `Has` and `Read`, or `Open`
-and `Read`. Both exist since bookmarks B4, for folders and without ENTRY. H2 adds:
+and `Read`. For folders both are built (B4, H2):
 
 * ENTRY gets the focus, also when the panel shows the place already;
-* rc 1 comes with a word in `REPLY`: `gone` (does not exist), `denied`, `text` (no place), `plugin` (not there, or its `Open` or `Read` failed).
+* rc 1 comes with a word in `REPLY`: `gone` (does not exist), `denied`, `text` (no place). P1b adds `plugin` (not there, or its `Open` or `Read`
+  failed). Only `gone` is asked about in the window of places, so a host that is down never costs a row.
+
+**The order of the tests** (F22): first `NAME:` of a plugin in the registry, on the text as it came, no `\` turned; then a full path. `NAME:` that no
+plugin has is `text`.
+
+**A typed `cd NAME:DATA`** goes the same way (F28): one word whose beginning is a plugin of the registry is tested before `_cdw` and given to `_goPlace`; with any other
+beginning, and as `cd ./db:shop`, it is a folder as today.
 
 Bookmarks ([../bookmarks/PLAN.md](../bookmarks/PLAN.md)) keep a value that the class does not look into; with this text a bookmark can
 be a plugin's place at no cost.
@@ -223,7 +271,7 @@ Rules for every plugin, each with a test in its own suite:
 * **No secret in a place**: no password, no key; a connection's name or `user@host`.
 * **A place is foreign data**: it comes from a file. It is never `eval`ed or expanded, and a host or a name that begins with `-` never
   reaches a tool as an option (`ssh -oProxyCommand=...`).
-* **Going to a place changes nothing** there. A stored query is put into a line, never run.
+* **Going to a place changes nothing** there. A stored query is never run by its choice, and never put on kfm's command line (F25).
 
 ## 5. The class `TRecentList`
 
@@ -241,7 +289,7 @@ does. A record is a **value** (compared byte for byte, one record per value), a 
 | `Remove VALUE`, `Clear` | gone from memory and from the file | as `Add`; `Remove` of what is not there: 0 |
 | `Load` | reads the file; called by the first `Count`, `Get`, `List`, `Remove`, `Clear` | as `Add` |
 | `Close` | compacts the file when this session has added to it | as `Add` |
-| `Max` | records kept, 50; kfm's commands: 500, set before the first call that reads the file, which is cut to it | |
+| `Max` | records kept, 50; kfm's commands: 200, set before the first call that reads the file, which is cut to it | |
 | `reason` | why the file is not used or the last record is not in it: `none`, `foreign`, `unreadable`, `readonly` (as root also: not root's), `notfile`, `folder`, `write`, `toolong` | |
 
 **Nothing is printed and nobody is asked.** The caller tells the user, once, when `reason` is no longer `none`; `toolong` belongs to one
@@ -322,8 +370,8 @@ came by `jump`, and the place held for the first row stays the same.
 
 **Thinning** (Total Commander does it as well). *Done* is: a mark set, a command run, a file opened by F3 / F4, a job of F5 to F8 that was
 started; for the other panel too when the target of F5 / F6 is the place it shows. A cancelled box is nothing done. The *way* is told by the two paths, however
-the user went (`cd ..` is `up`, as Backspace): the new place lies below the old one: `down`; above: `up`; else, and at the start: `jump`. In a plugin:
-`Enter` is `down`, `Up` is `up`, all else `jump`.
+the user went (`cd ..` is `up`, as Backspace): the new place lies below the old one: `down`; above: `up`; else, and at the start: `jump`. In a plugin
+the texts say nothing (F21), the caller gives the word: `Enter` is `down`, `Up` with rc 0 is `up`, all else `jump`, into a plugin and out of it too.
 
 | something done | came | leaves | kept |
 |---|---|---|---|
@@ -390,18 +438,21 @@ As [../PLAN.md §11](../PLAN.md): one concern each, own tests, CI, a critic afte
 | **H2** | **done** 2026-12-30 ([H2_CARD.md](H2_CARD.md)). fv.fm: recording, the way, done, thinning, the rows; ENTRY and the reasons of `_goPlace`; `left.places`, `fv.fm.recentFile` | 220 | — |
 | **H3** | **done** 2026-12-30 ([H3_CARD.md](H3_CARD.md)); typed text filters the rows, not only finds one. fv.fm: `TFmRecent`, Alt+Down, Alt+H, Alt+P / N on the new class, the menu (F15), F1, README, `--help`, termcheck and live items | 250 | — |
 | **PA** | **the owner approves the contract**; no code. (1) §3, §4 and the stages P1a–P3 are brought up to the code of that day. (2) A critic checks the contract as a whole, not only the changes. (3) The owner gets a short description in Russian with concrete examples: what a plugin must be able to do, how kfm protects files while a plugin is open in a panel, what is left out. (4) P1a starts only after the owner's "yes", given in the tab of the session that has this plan | — | — |
-| **P1a** | fv.fm: the panel's state of §3.2, `_base` and its closed list of users, the climbs and the comparisons, the re-read rule. No plugin yet: the tests set the variables | 200 | yes |
-| **P1b** | fv.fm: `TFmPlugin`, the registry, loading; open, read, enter, up, title, close, swap, with a synchronous test plugin | 250 | yes |
-| **P2a** | fv.fm: the gate and its table; the box of F5 / F6 and a place | 250 | yes |
-| **P2b** | fv.fm: `Source`, in the engine and for the folders above it | 120 | yes |
-| **P2c** | fv.fm: places of plugins in the history and in Ctrl+D; `Lists` and `Pick` with the test plugin | 120 | — |
-| **K0** | archives' stage, with what §3.6 leaves to it; ledger FM-N23 looked at first | — | yes |
-| **P3** | fv.fm: `Open` and `Read` as jobs: `onWait`, progress, cancel, a failure after a good `Open` | 150 | yes |
+| **P1a** | fv.fm: the panel's state of §3.2, `_base` and its closed list of users, the folder as an argument of `_exec` and `_shell`, the climbs and the comparisons, the re-read rule. No plugin yet: the tests set the variables | 200 | yes |
+| **P1b** | fv.fm: `TFmPlugin` with `Job`, the registry, loading; the order of a change (§3.3) with each of its failures, a good `Open` with a bad `Read` among them; title, close, the end of kfm; with a synchronous test plugin | 200 | yes |
+| **P1c** | fv.fm: enter, up, swap, `fresh`, `_goPlace` with the order of its tests and the word `plugin`, `cd NAME:...`. Places of plugins are not recorded yet | 200 | yes |
+| **P2a** | fv.fm: the gate, its table and its second list; the box of F5 / F6 and a place | 300 | yes |
+| **P2b** | fv.fm: `Source`, in the engine and for the folders above it | 150 | yes |
+| **P2c** | fv.fm: places of plugins in the history (the title as the label, the held one's too; the way as a word) and in Ctrl+D (the title as the name proposed); `Lists` and `Pick` with the test plugin | 120 | — |
+| **K0** | archives' stage, with what §3.6 leaves to it | — | yes |
+| **P3** | fv.fm: `Open` and `Read` as jobs: the box of `Job`, progress, Esc (rc 2), a tool that fails after a good `Open` | 150 | yes |
 | **H4** | later: Alt+Left / Alt+Right; the targets of F5 / F6 (needs a `THistory` that takes a `TRecentList`) | 150 | — |
+
+The line counts are low guesses: H2 took 272 for 220, H3 330 for 250.
 
 Until P2b is done only the test plugin is in the registry, so no user can get into a panel whose protection is not there yet.
 
-**Order** (PL-D8, PL-D9): 25a, 25b, S0 and bookmarks B4 are done. FM-N24 → H0 → H1 → H2 → H3 → PA → P1a → P1b → P2a → P2b → P2c → K0 →
+**Order** (PL-D8, PL-D9): 25a, 25b, S0 and bookmarks B4 are done. FM-N24 → H0 → H1 → H2 → H3 → PA → P1a → P1b → P1c → P2a → P2b → P2c → K0 →
 P3 → `tarchive` A0–A4 → archives K1–K8 → sftp → the others. The history comes first within the block: it needs nothing of the plugins,
 and P2c records places of plugins in it. H0 and H1 do not touch `fv.fm.sh` and could run beside FM-N24; from N2 to N8 everything else waits.
 FM-N24 moves `_root`, `_canon`, `_walk`, `_fold` and the runner: the card of each stage from H2 on compares the names here with the code of that day.
@@ -472,3 +523,26 @@ target and by a merge (F7), the cut record, the cut and the doubled first line, 
 Not checked by anyone: ssh and databases themselves, view plugins, the log on MSYS2, Linux, macOS and FreeBSD, a disk that is really full, an append
 during a real compaction, a network share that does not answer, the speed of taking over large arrays from `Read`. Revision 3 has not been before a critic
 as a whole; the card of each core stage gets one.
+
+## 13. Critic's round 3 (2026-12-30, stage PA: the contract as a whole, on kcl c3bda84; read only, Git-bash and Cygwin)
+
+Before it (revision 4) every name of §3, §4 and of the stages was looked up in the code after FM-N24, H2 and H3; that gave F20 to F24. The sketch of §3.6 had taken a
+tool that failed for a success.
+
+Verdict of the critic: P1a, P2a, P2b, P3 ready after fixes; P1b and P2c not ready, in the text only, no redesign. 1 finding S1, 8 S2, 8 S3. No way was found by which kfm's own
+actions reach a real file while a plugin is open. The S1: a stored query on kfm's command line would have been a shell command that empties files (F25).
+
+All are taken over:
+
+* S2: how a reason is given (F26); `fresh`; the tests of the gate want that nothing was started; `cd NAME:...` (F28); `PT[N]`; `Job`, so that no job is without its box (F27);
+  rc 2 for Esc; the order of a change.
+* S3: where the gate is asked again; its second list; the folders above a `Source` by `-ef`, twice; labels of folders from the file do not count; the letters of the kinds; nothing recorded
+  before P2c; P1b cut in two; the column *kind* gone. `Lists` and `Pick` stay, for the owner asked for them.
+
+Repeated by the supervisor: F20, F25, F26, F27. Not repeated: the replaced files that `_cfQ` sees, `/dev/null/NAME` in every test of a file.
+
+Not checked by anyone: `/dev/null/NAME` on Linux, macOS, FreeBSD and MSYS2 (P1a's tests run there), ssh and databases, very large listings from `Read`. Revision 5 has not been before a critic
+as a whole; the card of each core stage gets one.
+
+Seen by the way, for the archives' plan: Git-bash's `unzip -Z` spoils a Cyrillic name with `LC_ALL=C.UTF-8` too (one archive written by python's
+zipfile, flag UTF-8).
