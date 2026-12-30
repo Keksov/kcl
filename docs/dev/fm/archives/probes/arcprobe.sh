@@ -3,7 +3,7 @@
 # tools of each CI row do with the calls `tarchive` is going to make. `arc: `
 # lines for the CI log; a diagnostic: never fails (exit 0), every tool call
 # bounded, fixtures only in a mktemp folder, removed at the end. Sections
-# (ARCPROBE_ONLY="V T Z U S" picks some):
+# (ARCPROBE_ONLY="V T Z U W S" picks some):
 #   V  which tools there are, their versions; the UTF-8 locale found
 #   T  tar: listing, `--null -T`, a name `-C…`, delete / append as filters,
 #      a prefix by --transform, unsafe names, a link out of the folder, zstd
@@ -11,8 +11,11 @@
 #      case, add / rename / delete into a new file, links, modes, times,
 #      encrypted archives, unsafe names, code pages
 #   U  unzip: the same reading calls
+#   W  what the first runs left open: names, links, changes in place, unzip's patterns,
+#      the zip's own directory read by od and awk
 #   S  speed: a listing of many entries through awk into a file
 (( BASH_VERSINFO[0] >= 5 )) || { echo "arc: bash $BASH_VERSION: older than 5, skipped"; exit 0; }
+set -u
 base=${RUNNER_TEMP:-${TMPDIR:-/tmp}}
 if [[ $base == [A-Za-z]:[/\\]* ]]; then base=$(cygpath -u "$base"); fi
 T=$(mktemp -d "$base/arcprobe.XXXXXX") || { echo "arc: no temp dir under $base"; exit 0; }
@@ -42,7 +45,7 @@ rs() {
 r() { rs "$@" </dev/null; }
 # names DIR -- everything below DIR, one %q word a line, sorted
 names() { ( cd -- "$1" && find . -mindepth 1 -print0 | LC_ALL=C sort -z | while IFS= read -r -d '' f; do LC_ALL=C; printf 'arc:     %q%s\n' "${f#./}" "$( [[ -d $f && ! -L $f ]] && echo / )"; done ); }
-fresh() { rm -rf -- "$T/$1"; mkdir -p -- "$T/$1"; }
+fresh() { rm -rf -- "${T:?}/${1:?}"; mkdir -p -- "${T:?}/$1"; }
 
 U8=''
 for l in C.UTF-8 C.utf8 en_US.UTF-8 en_US.utf8; do
@@ -116,6 +119,9 @@ sec_T() {
     cp a.tar c.tar; printf '%s\0' n.txt d ln > l0
     r 20 "$tar" -rf c.tar -C add --transform 's,^,docs/,S' --null -T l0 2>&1 | shq 4; say "T append under docs/: rc=${PIPESTATUS[0]}"; "$tar" -tvf c.tar 2>&1 | grep docs/ | shq 8
     rs 20 "$tar" -rf - -C add n.txt < a.tar > d.tar 2>e1; say "T append as a filter: rc=$? $(head -c 160 e1 | tr '\n' ' ')"
+    # a colon in the archive's path: a remote host for tar
+    cp a.tar 'a:b.tar'; for k in 'a:b.tar' './a:b.tar' "$T/a:b.tar"; do for f in '' --force-local; do r 10 "$tar" ${f:+"$f"} -tf "$k" > o 2> e1; say "T archive ${k/#"$T"/T} ${f:--}: rc=$? lines $(wc -l < o) $(head -1 e1)"; done; done; rm -f 'a:b.tar'
+    if [[ -n $WIN ]]; then k=$(cygpath -m "$T"); for f in '' --force-local; do r 10 "$tar" ${f:+"$f"} -tf "$k/a.tar" > o 2> e1; rc=$?; fresh x; r 10 "$tar" ${f:+"$f"} -xf "$k/a.tar" -C "$k/x" > e2 2>&1; say "T C:/ form ${f:--}: list rc=$rc $(head -1 e1), unpack rc=$? $(head -1 e2)"; done; fi
     # an entry twice
     cp a.tar c.tar; echo second > add/plain.txt; r 20 "$tar" -rf c.tar -C add ./plain.txt; fresh x; r 20 "$tar" -xf c.tar -C x ./plain.txt; say "T an entry twice: rc=$? unpacked: $(cat x/plain.txt)"
     # unsafe names; a link out, then a file through it
@@ -178,9 +184,22 @@ sec_Z() {
     (cd add && r 20 "$z" u ../a.zip -spd -ssc -bso0 -bsp0 -bse1 -u- '-up1q1r2x1y2z1w2!../n.zip' docs 2>&1) | shq 4; say "Z add docs/ into a new file: rc=${PIPESTATUS[0]}"; r 20 "$z" l -slt -ba n.zip 2>/dev/null | tr -d '\r' | grep '^Path = docs' | shq 6
     cp a.zip c.zip; r 20 "$z" rn -spd -ssc -bso0 -bsp0 -bse1 c.zip sub sub2 a1.txt a2.txt 2>&1 | shq 4; say "Z rename a folder and a file: rc=${PIPESTATUS[0]}"; r 20 "$z" l -slt -ba c.zip | tr -d '\r' | grep -E '^Path = (sub|a[12])' | shq 6
     cp a.zip c.zip; rm -f n.zip; r 20 "$z" rn -spd -ssc -bso0 -bsp0 -u- '-u!n.zip' c.zip a1.txt a2.txt >/dev/null 2>&1; say "Z rename into a new file: rc=$? $([[ -s n.zip ]] && echo made || echo 'not made'); the old one $(cmp -s a.zip c.zip && echo untouched || echo changed)"
+    printf '"plain.txt"\n' > l0
+    for l in "$T" "$( [[ -n $WIN ]] && cygpath -m "$T")"; do
+        [[ -n $l ]] || continue
+        fresh x; r 20 "$z" x -y -spd -ssc -scsUTF-8 -bso0 -bsp0 -bse1 "-o$l/x" "$l/a.zip" "@$l/l0" > e1 2>&1; rc=$?; rm -f n.zip
+        r 20 "$z" d -spd -ssc -scsUTF-8 -bso0 -bsp0 -bse1 -u- "-u!$l/n.zip" "$l/a.zip" "@$l/l0" > e2 2>&1; say "Z absolute paths ${l:0:3}..: unpack rc=$rc $(names x | tr '\n' ' ') $(tr -d '\r' < e1 | tr '\n' ' ' | head -c 200); new file rc=$? $([[ -s n.zip ]] && echo made || echo 'not made') $(tr -d '\r' < e2 | tr '\n' ' ' | head -c 200)"
+    done
+    # (the same with the runtime's own rewriting of arguments off, and with relative names)
+    if [[ -n $WIN ]]; then
+        for l in "$T" "$(cygpath -m "$T")"; do rm -f n.zip; MSYS2_ARG_CONV_EXCL='*' r 20 "$z" d -spd -ssc -scsUTF-8 -bso0 -bsp0 -bse1 -u- "-u!$l/n.zip" "$l/a.zip" "@$l/l0" > e2 2>&1; say "Z no rewriting of arguments, ${l:0:3}..: rc=$? $([[ -s n.zip ]] && echo made || echo 'not made') $(tr -d '\r' < e2 | tr '\n' ' ' | head -c 160)"; done
+    fi
+    fresh w; rm -f n.zip; (cd w && r 20 "$z" d -spd -ssc -scsUTF-8 -bso0 -bsp0 -bse1 -u- '-u!../n.zip' "$T/a.zip" @../l0 > ../e2 2>&1); say "Z the new file by a relative name: rc=$? $([[ -s n.zip ]] && echo made || echo 'not made')"
+    # solid or not; the technical head of an archive
+    for f in zip 7z; do say "Z head of a.$f: $(r 20 "$z" l -slt "a.$f" | tr -d '\r' | sed -n '/^--$/,/^------/p' | grep ' = ' | tr '\n' ';')"; done
     # unsafe names
-    cp a.zip c.zip; r 20 "$z" rn -bso0 -bsp0 c.zip a1.txt ../up.txt run.sh /abs.txt >/dev/null 2>&1; say "Z made unsafe names: rc=$?"; r 20 "$z" l -slt -ba c.zip | tr -d '\r' | grep -E 'up\.txt|abs\.txt' | shq 4
-    fresh x; (cd x && r 20 "$z" x -y -bso0 -bsp0 -bse1 ../c.zip 2>&1) | shq 4; say "Z unpack them: rc=${PIPESTATUS[0]}: $(find x -name 'up.txt' -o -name 'abs.txt' | tr '\n' ' ')"; [[ -e $T/up.txt || -e /abs.txt ]] && say "Z !! wrote outside"
+    cp a.zip c.zip; r 20 "$z" rn -bso0 -bsp0 c.zip a1.txt ../up.txt run.sh "$T/abs.txt" >/dev/null 2>&1; say "Z made unsafe names: rc=$?"; r 20 "$z" l -slt -ba c.zip | tr -d '\r' | grep -E 'up\.txt|abs\.txt' | shq 4
+    fresh x; (cd x && r 20 "$z" x -y -bso0 -bsp0 -bse1 ../c.zip 2>&1) | shq 4; say "Z unpack them: rc=${PIPESTATUS[0]}: $(find x -name 'up.txt' -o -name 'abs.txt' | tr '\n' ' ')"; [[ -e $T/up.txt || -e $T/abs.txt ]] && say "Z !! wrote outside"
     if [[ -f esc.tar ]]; then rm -rf outside; mkdir outside; fresh x; (cd x && r 20 "$z" x -y -bso0 -bsp0 -bse1 ../esc.tar 2>&1) | shq 4; say "Z through a link out (tar): rc=${PIPESTATUS[0]} outside: $(ls outside | tr '\n' ' ')"; fi
     # encrypted
     rm -f enc.zip enc.7z enh.7z
@@ -197,6 +216,8 @@ sec_Z() {
 }
 
 # ---- U ---------------------------------------------------------------------------------
+DOSZIP='UEsDBBQAAAgAAABg4VyDFtyMAQAAAAEAAAAIAAAA0J/RgC50eHR4UEsDBBQAAAgAAABg4VyDFtyMAQAAAAEAAAAJAAAAY2Fmw6kudHh0eFBLAwQUAAAAAAAAYOFcgxbcjAEAAAABAAAACAAAAGFbMV0udHh0eFBLAwQUAAAIAAAAYOFcgxbcjAEAAAABAAAACgAAAOaXpeacrC50eHR4UEsBAhQAFAAACAAAAGDhXIMW3IwBAAAAAQAAAAgAAAAAAAAAAAAAAIABAAAAANCf0YAudHh0UEsBAhQAFAAACAAAAGDhXIMW3IwBAAAAAQAAAAkAAAAAAAAAAAAAAIABJwAAAGNhZsOpLnR4dFBLAQIUABQAAAAAAABg4VyDFtyMAQAAAAEAAAAIAAAAAAAAAAAAAACAAU8AAABhWzFdLnR4dFBLAQIUABQAAAgAAABg4VyDFtyMAQAAAAEAAAAKAAAAAAAAAAAAAACAAXYAAADml6XmnKwudHh0UEsFBgAAAAAEAAQA2wAAAJ8AAAAAAA=='
+UNXZIP='UEsDBBQAAAgAAABg4VyDFtyMAQAAAAEAAAAIAAAA0J/RgC50eHR4UEsDBBQAAAgAAABg4VyDFtyMAQAAAAEAAAAJAAAAY2Fmw6kudHh0eFBLAwQUAAAAAAAAYOFcgxbcjAEAAAABAAAACAAAAGFbMV0udHh0eFBLAwQUAAAIAAAAYOFcgxbcjAEAAAABAAAACgAAAOaXpeacrC50eHR4UEsBAhQDFAAACAAAAGDhXIMW3IwBAAAAAQAAAAgAAAAAAAAAAAAAAIABAAAAANCf0YAudHh0UEsBAhQDFAAACAAAAGDhXIMW3IwBAAAAAQAAAAkAAAAAAAAAAAAAAIABJwAAAGNhZsOpLnR4dFBLAQIUAxQAAAAAAABg4VyDFtyMAQAAAAEAAAAIAAAAAAAAAAAAAACAAU8AAABhWzFdLnR4dFBLAQIUAxQAAAgAAABg4VyDFtyMAQAAAAEAAAAKAAAAAAAAAAAAAACAAXYAAADml6XmnKwudHh0UEsFBgAAAAAEAAQA2wAAAJ8AAAAAAA=='
 sec_U() {
     local loc rc f a=a.zip
     say "U ==== $UZ"
@@ -210,8 +231,63 @@ sec_U() {
         fresh x; (cd x && LC_ALL=$loc r 20 "$UZ" -qq -o ../$a 'a[[]1[]].txt' $'\320\237\321\200.txt' 'star[*]q[?].txt' '[-]dash' 'sub/*' link 2>&1) | shq 5; say "U unpack by patterns, LC_ALL=$loc: rc=${PIPESTATUS[0]}"; names x
         [[ -s o866.zip ]] && { say "U cp866 names:"; LC_ALL=$loc r 20 "$UZ" -Z1 o866.zip 2>&1 | shq 2; }
     done
+    for loc in C ${U8:+"$U8"} en_US.UTF-8; do for l in -Z1 -Z1U -Z1UU -l -lU -lUU -lv '-O UTF-8 -l' '-O UTF-8 -Z1'; do
+        # shellcheck disable=SC2086
+        say "U names by $l, LC_ALL=$loc: $(LC_ALL=$loc r 10 "$UZ" $l $a 2>&1 | grep -aE -m1 $'\320|#U04|\\?\\?\\?\\.txt|^[^a-z]*\\.txt$|error|invalid|unknown' | LC_ALL=C od -An -c | tr -s ' \n' ' ' | head -c 170)"
+    done; done
+    # names flagged UTF-8 in the header itself (what python's zipfile and most tools write)
+    if (( ${#SZS[@]} )); then
+        rm -f u8.zip; (cd src && LC_ALL=${U8:-C} r 20 "${SZS[0]}" a -tzip -mcu=on -bso0 -bsp0 ../u8.zip $'\320\237\321\200.txt') >/dev/null 2>&1; say "U a zip with the UTF-8 flag: rc=$?"
+        for loc in C ${U8:+"$U8"}; do for l in -Z1 -l; do say "U u8.zip by $l, LC_ALL=$loc:"; LC_ALL=$loc r 10 "$UZ" $l u8.zip 2>&1 | grep txt | shq 2; done
+            fresh x; (cd x && LC_ALL=$loc r 10 "$UZ" -qq -o ../u8.zip) 2>&1 | shq 2; say "U u8.zip unpacked, LC_ALL=$loc:"; names x; done
+    fi
+    # made by python's zipfile, the names flagged UTF-8, no extra field: "made on DOS/Windows", then "on Unix"
+    printf '%s' "$DOSZIP" | base64 -d > dos.zip; printf '%s' "$UNXZIP" | base64 -d > unx.zip
+    for f in dos unx; do for loc in C ${U8:+"$U8"}; do
+        say "U $f.zip by -Z1, LC_ALL=$loc:"; LC_ALL=$loc r 10 "$UZ" -Z1 $f.zip 2>&1 | shq 6
+        fresh x; (cd x && LC_ALL=$loc r 10 "$UZ" -qq -o ../$f.zip) 2>&1 | shq 2; say "U $f.zip unpacked, LC_ALL=$loc:"; names x
+    done; done
     if [[ -s enc.zip ]]; then fresh x; (cd x && r 10 "$UZ" -qq -o -P '' ../enc.zip > ../e1 2>&1); rc=$?; say "U encrypted, -P '': rc=$rc $(head -1 e1) left: $(ls -s x | tail -n +2 | tr '\n' ' ')"; fi
     if [[ -s c.zip ]]; then fresh x; cp a.zip c2.zip; for f in "${SZS[@]}"; do "$f" rn -bso0 -bsp0 c2.zip a1.txt ../up.txt >/dev/null 2>&1; break; done; (cd x && LC_ALL=${U8:-C} r 10 "$UZ" -qq -o ../c2.zip > ../e1 2>&1); rc=$?; rm -rf x/sub; say "U a name ../up.txt: rc=$rc $(head -1 e1): $(find x -name up.txt) $([[ -e $T/up.txt ]] && echo '!! wrote outside')"; rm -f "$T/up.txt"; fi
+}
+
+# ---- W: what the first two runs left open ----------------------------------------------
+sec_W() {
+    local z=${SZS[0]-} f l rc k
+    say "W ==== 7z=${z:--} unzip=${UZ:--}"
+    if [[ -n $z ]]; then
+        rm -f w.zip; (cd src && LC_ALL=${U8:-C} r 30 "$z" a -tzip -ssc -bso0 -bsp0 ../w.zip . >/dev/null 2>&1)
+        # the names 7z gives back, those that are UTF-8, each in double quotes
+        LC_ALL=${U8:-C} r 20 "$z" l -slt -ba -sccUTF-8 w.zip | tr -d '\r' | LC_ALL=C sed -n 's/^Path = //p' | LC_ALL=C grep -v $'\377' | LC_ALL=C sed 's/.*/"&"/' > l2
+        for l in C ${U8:+"$U8"}; do
+            fresh x; (cd x && LC_ALL=$l r 20 "$z" x -y -spd -ssc -scsUTF-8 -bso0 -bsp0 -bse1 ../w.zip @../l2 2>&1) | shq 5; rc=${PIPESTATUS[0]}
+            (cd src && find . -mindepth 1 -print0 | LC_ALL=C sort -z | tr '\n\0' '\001\n') > n1; (cd x && find . -mindepth 1 -print0 | LC_ALL=C sort -z | tr '\n\0' '\001\n') > n2
+            say "W by the listed names without the one that is no UTF-8, LC_ALL=$l: rc=$rc, not unpacked:"; LC_ALL=C comm -23 n1 n2 | shq 12; LC_ALL=C comm -13 n1 n2 | sed 's/^/new: /' | shq 6
+        done
+        # names 7z changes or cannot take from a list, as arguments
+        fresh x; (cd x && LC_ALL=${U8:-C} r 20 "$z" x -y -spd -ssc -bso0 -bsp0 -bse1 ../w.zip -- $'bad\377' $'new\nline' ' lead' 2>&1) | shq 4; say "W odd names as arguments: rc=${PIPESTATUS[0]}"; names x
+        # links: stored as links with -snl ?
+        for l in '' -snl; do for f in zip 7z tar; do rm -f "w1.$f"; (cd src && LC_ALL=${U8:-C} r 20 "$z" a "-t$f" ${l:+"$l"} -bso0 -bsp0 "../w1.$f" link run.sh >/dev/null 2>&1); rc=$?
+            fresh x; (cd x && r 20 "$z" x -y -bso0 -bsp0 "../w1.$f" >/dev/null 2>&1); say "W links ${l:-plain} $f: rc=$rc size $(r 20 "$z" l -slt -ba "w1.$f" link | tr -d '\r' | sed -n 's/^Size = //p') attr $(r 20 "$z" l -slt -ba "w1.$f" link | tr -d '\r' | sed -n 's/^Attributes = //p') unpacked: $( [[ -L x/link ]] && echo "link to $(readlink x/link)" || echo file) run.sh $(ls -l x/run.sh 2>/dev/null | cut -c1-10)"; done; done
+        # a link out of the folder in a zip, then a file through it
+        rm -f w2.zip; (cd s1 2>/dev/null && r 20 "$z" a -tzip -snl -bso0 -bsp0 ../w2.zip esc) >/dev/null 2>&1; (cd s2 2>/dev/null && r 20 "$z" a -tzip -bso0 -bsp0 ../w2.zip esc/evil.txt) >/dev/null 2>&1
+        rm -rf outside; mkdir outside; fresh x; (cd x && r 20 "$z" x -y -bso0 -bsp0 -bse1 ../w2.zip 2>&1) | shq 3; say "W 7z, zip with a link out: rc=${PIPESTATUS[0]} outside: $(ls outside | tr '\n' ' ') esc: $(readlink x/esc || echo no link)"
+        if [[ -n $UZ ]]; then rm -rf outside; mkdir outside; fresh x; (cd x && r 20 "$UZ" -qq -o ../w2.zip 2>&1) | shq 3; say "W unzip, zip with a link out: rc=${PIPESTATUS[0]} outside: $(ls outside | tr '\n' ' ') esc: $(readlink x/esc || echo no link)"; fi
+        # the changes on a copy, in place
+        for l in d rn u; do cp w.zip w3.zip; case $l in d) set -- a1.txt ;; rn) set -- a1.txt a2.txt ;; u) echo more > a9.txt; set -- a9.txt ;; esac
+            r 20 "$z" $l -spd -ssc -bso0 -bsp0 w3.zip "$@" >/dev/null 2>&1; say "W in place on a copy, $l: rc=$? $(r 20 "$z" l -slt -ba w3.zip | tr -d '\r' | grep -E '^Path = a[0-9]' | tr '\n' ' ') others: $(find . -maxdepth 1 -name 'w3.zip*' | wc -l | tr -d ' ')"; done
+    fi
+    if [[ -n $UZ && -s w.zip ]]; then
+        for f in 'a\[1\].txt' 'a\[1].txt' 'a[[]1].txt' 'a?1?.txt' 'a[1].txt' 'star\*q\?.txt' 'back\\slash' 'back\slash' '-dash' './-dash' ' lead' '@at' 'q"q' $'bad\377' $'\320\237\321\200.txt' $'tab\there' $'new\nline'; do
+            fresh x; (cd x && LC_ALL=${U8:-C} r 10 "$UZ" -qq -o ../w.zip "$f" >/dev/null 2>&1); rc=$?; say "W unzip pattern $(printf %q "$f"): rc=$rc $(names x | sed 's/^arc: *//' | tr '\n' ' ')"
+        done
+        [[ -s dos.zip ]] || { printf '%s' "$DOSZIP" | base64 -d > dos.zip; printf '%s' "$UNXZIP" | base64 -d > unx.zip; }
+        for k in $(locale -a 2>/dev/null | grep -iE '^(C|en_US|ru_RU)\.utf-?8$') en_US.UTF-8 ru_RU.UTF-8 UTF-8; do for f in w unx dos; do say "W -Z1 $f.zip LC_ALL=$k: $(LC_ALL=$k r 10 "$UZ" -Z1 $f.zip 2>&1 | LC_ALL=C grep '[^ -~]' | tr -d '\r' | while IFS= read -r l; do LC_ALL=C; printf '%q ' "$l"; done | head -c 200)"; done; done
+        # the raw central directory: exact names on every system
+        for f in w dos; do say "W the central directory of $f.zip by od and awk:"; od -An -v -tu1 "$f.zip" | LC_ALL=C awk '{ for (i = 1; i <= NF; i++) b[n++] = $i } function u2(o) { return b[o] + 256 * b[o + 1] } function u4(o) { return u2(o) + 65536 * u2(o + 2) }
+            END { for (e = n - 22; e >= 0; e--) if (b[e] == 80 && b[e+1] == 75 && b[e+2] == 5 && b[e+3] == 6) break; c = u2(e + 10); o = u4(e + 16)
+                for (k = 0; k < c; k++) { nl = u2(o + 28); s = ""; for (i = 0; i < nl; i++) s = s sprintf("%c", b[o + 46 + i]); print "host " b[o + 5] " flags " u2(o + 8) " size " u4(o + 24) " mode " u2(o + 40) " " s; o += 46 + nl + u2(o + 30) + u2(o + 32) } }' 2>&1 | shq 24; done
+    fi
 }
 
 # ---- S ---------------------------------------------------------------------------------
@@ -235,6 +311,7 @@ sec_S() {
 if want T; then if [[ -n $GT ]]; then ( sec_T "$GT" ); else say "T no GNU tar"; fi; fi
 if want Z; then if (( ${#SZS[@]} )); then ( sec_Z "${SZS[0]}" ); else say "Z no 7-Zip"; fi; fi
 if want U; then if [[ -n $UZ ]]; then ( sec_U ); else say "U no unzip"; fi; fi
+if want W; then ( sec_W ); fi
 if want S; then ( sec_S ); fi
 say "done in $SECONDS s"
 exit 0

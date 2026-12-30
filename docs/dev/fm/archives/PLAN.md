@@ -1,8 +1,8 @@
 # Archives in kfm, and `tarchive`, the kcl unit under them
 
-Status: **revision 2, 2026-12-26, after critic round 1 (§8); answered by the owner 2026-12-27 (§7).
-ON HOLD since 2026-12-27: no stage, A0–A4 included, starts before kfm's plugin contract is ready
-(AR-D5).** The owner's request (2026-12-26): work with archive files in kfm as in Total
+Status: **revision 3, 2026-12-30: stage A0 done (§2.2), A1 next. The hold of AR-D5 is over for `tarchive`
+(A0–A4): the owner approved the plugin contract and "tarchive at once" (AR-D7; [../plugins/PLAN.md](../plugins/PLAN.md) PL-D11, PL-D12).
+K0–K8 still wait for the plugin stages.** The owner's request (2026-12-26): work with archive files in kfm as in Total
 Commander, probably over a wrapper in kcl. This is the "own plan" that row 10 of
 [../PLAN.md §2.4](../PLAN.md) asks for.
 
@@ -30,7 +30,9 @@ menu items in the same stage as the action.
 Git-bash, the laptop, 2026-12-26: 7-Zip 23.01, GNU tar 1.35, unzip 6.00. Single runs, small archives
 of odd names and one tree of 100 folders with 100 empty files each. "C" = found by the critic, "C+" =
 found by the critic and repeated by the supervisor. Linux, macOS, FreeBSD, MSYS2 and Cygwin are
-**not** measured: stage A0.
+in §2.2: stage A0, 2026-12-30.
+
+### 2.1 The laptop
 
 | # | fact |
 |---|---|
@@ -52,30 +54,60 @@ found by the critic and repeated by the supervisor. Linux, macOS, FreeBSD, MSYS2
 | F16 | (2026-12-27) GNU tar cannot append as a filter (`-r` with `-f -` is refused), so adding to a compressed tar needs an uncompressed temporary one; F11 holds for deleting only |
 | F17 | (2026-12-27) `unzip` takes patterns, not names: `a[1].txt` and `star*q?.txt`, escaped with brackets, were not found, in a UTF-8 locale too |
 
+### 2.2 Every CI row (stage A0, 2026-12-30)
+
+[probes/arcprobe.sh](probes/arcprobe.sh), 13 rows (8 Linux, macOS, FreeBSD, Git-bash, MSYS2, Cygwin; runs 52733771166, 52734011197,
+52734422616). GNU tar 1.34 / 1.35 everywhere (macOS, FreeBSD: `gtar` from the packages). 7-Zip 21.07 to 26.06, and the old **p7zip**:
+15.14 Cygwin, 17.05 MSYS2, 16.02 as `7z` on Ubuntu 22.04 beside a `7zz`. F1, F3 to F12 and F16 hold on every row that has the tool.
+
+| # | fact |
+|---|---|
+| F18 | **7z: one name in the list file that is no UTF-8 fails the whole call**, status 7, nothing unpacked. As an argument the name works on Linux and FreeBSD (Ubuntu's new `env` and `timeout`, uutils, refuse such an argument) |
+| F19 | p7zip (MSYS2, Cygwin) needs a UTF-8 locale to **write** names: in the C locale `Пр.txt` became `??.txt`. 7-Zip itself does not care |
+| F20 | Git-bash rewrites the arguments of native programs: `-u!/c/dir/new.zip` gave **status 0 and no file**. Works: a relative name, or `MSYS2_ARG_CONV_EXCL='*'` with every path as `C:/…`. MSYS2's and Cygwin's own 7z take `/c/…`, and refuse `D:/…` for `-o` |
+| F21 | GNU tar takes `C:/x.tar` and a bare `a:b.tar` for a remote host (status 128); `--force-local` cures it |
+| F22 | tar: a hard link asked for alone fails (status 2) when its first name is not there; the listing says it: `h`, `NAME link to FIRST` |
+| F23 | 7z packs a link as **a copy of the file** unless `-snl` is given; p7zip packed a link named as an argument as a text file, with `-snl` too |
+| F24 | A line feed in a name: 7-Zip shows `_`, p7zip writes it as it is, so the block gets a foreign line. Native 7z on Windows shows the characters Windows cannot have (`"`, `*`, `?`, tab, line feed) as U+F000 + code, and the runtime shows them right on the disk |
+| F25 | `7z rn` with `-u- -u!NEW` changes the **original** on MSYS2's p7zip. `d`, `u` and `rn` on a copy, in place: right on every row |
+| F26 | Times: 7z honours `TZ=UTC0` but not the native one on Windows (local time) |
+| F27 | **`unzip` is four programs**: Info-ZIP, Debian's / Ubuntu's, Apple's, FreeBSD's own (no `-Z`). A name flagged UTF-8 in an archive "made on DOS/Windows" is garbled, **on the disk too**, by all but Fedora's, FreeBSD's and the newest Ubuntu's; Apple's cannot create it. "Made on Unix": right everywhere, with a UTF-8 locale |
+| F28 | `unzip` drops control characters and bytes that are no UTF-8 from the names it writes (`tab<TAB>here` becomes `tabhere`, status 0); MSYS2's writes `*`, `?`, `"` as `_`; FreeBSD's makes a folder of a `\` |
+| F29 | **`unzip a.zip 'a[1].txt'` unpacks `a1.txt`**, status 0: a name is a pattern. `\[ \] \* \? \\` work everywhere; `-dash` is the option `-d ash`, `[-]dash` is the name |
+| F30 | The zip's own directory (its last part), read by `od` and `awk`, gives the exact names, sizes, modes, flags and the system it was made on, on every row |
+| F31 | A link that leads out of the folder: 7-Zip does not make it, native 7z on Windows and `unzip` do; no tool wrote through it in the same call |
+
 Listing the tree (10 101 entries), without the runner: the tools alone 0.05–0.16 s; 7z's blocks read
 by a bash loop 7.1 s; tar's lines by a bash loop 3.7 s; 7z → `awk` → `mapfile` 1.1 s. The parsing
-belongs in `awk`, and its output in a file, not in the runner's pipe (F13).
+belongs in `awk`, and its output in a file, not in the runner's pipe (F13). On CI, 5051 entries (1516 on Windows): tar 8 to 81 ms,
+7z 18 to 227 ms.
 
 ## 3. The unit `kcl/tarchive`
 
 General, usable without kfm. It follows `tdirectory.getStatistics`: a direct call for scripts, and
 the command's words for a caller that must stay responsive.
 
-| member (names provisional) | does |
+| member | does |
 |---|---|
-| `tarchive.kindOf FILE` | the format: the name proposes, the first bytes confirm (`.gz` and `.tgz` begin alike, so do `.zip`, `.docx` and `.jar`) |
-| `tarchive.can KIND ACTION` | whether list / extract / create / update is possible here; if not, the reason with the package to install |
-| `tarchive.list FILE PREFIX` | arrays as `getEntriesInfo`'s (name, kind, size, mtime in seconds, mode), plus the raw name(s) of each entry and a flag: unsafe, encrypted, cannot be named |
-| `tarchive.listCommand` / `listRead` | the same in two halves |
-| `extractCommand`, `createCommand`, `updateCommand`, `deleteCommand`, `testCommand` | the words for the other actions; the names go into a list file in a folder the **caller** gives and removes |
+| `kindOf FILE` | the format: the name proposes, the first bytes confirm (`.gz` and `.tgz` begin alike, so do `.zip`, `.docx` and `.jar`) |
+| `can KIND ACTION` | rc 0: ACTION (`list`, `extract`, `test`, `create`, `add`, `delete`, `rename`) works here; rc 1 and the reason with the package to install |
+| `list FILE PREFIX` | the whole archive into the arrays `PREFIX_name _kind _size _mtime _mode _ld` of the contract's `Read` ([../plugins/PLAN.md](../plugins/PLAN.md) §3.3), names with their folders, plus `_raw`, `_link` and `_flag` (`u` unsafe, `e` encrypted, `n` cannot be named) |
+| `listJob`, `listRead` | the same in two halves for a caller with a job of [tjob](../../../../tjob/README.md): the words that write the parsed listing to a file, and the reading of that file |
+| `folder PREFIX DIR OUT` | what one folder of a listing holds, without a tool: what a panel shows |
+| `extractJob`, `testJob`, `createJob`, `addJob`, `deleteJob`, `renameJob` | the words of the other actions; name lists go into a folder the **caller** gives and removes |
 
 Rules, each with a test that fails on a mutant:
 
 * **Tools**: `ktool` gets a `tar` family (GNU, as its others; `gtar` on macOS and FreeBSD). The rest
   through 7-Zip (`7zz`, `7z`, `7za`), a zip without it through `unzip` (AR-D3). Windows' `tar.exe` is passed over.
+* **Paths**: `--force-local` in every tar call (F21); 7z's by F20, through one helper.
+* **unzip never lists** (F27): a zip without 7-Zip is listed from its own directory (F30). It unpacks a name only when it is plain: no
+  control character, no `\`, on Windows none of `"*?<>|:`, and beyond ASCII only "made on Unix" and valid UTF-8 (F27, F28). Any other
+  entry is shown with its right name, flagged `n`, and the reason names 7-Zip.
 * **Case**: `-ssc` in every 7z call (F9). **Lists**: tar only `--null -T` (F10); wildcards off;
   nothing through `eval`.
 * **Locale**: the words carry a UTF-8 locale for the tools that need one (F2), whatever the caller's is.
+* **A hard link** is asked for with its first name (F22).
 * **Raw names**: `./a` is shown as `a`, the tool gets what the archive holds; a folder may stand for
   several raw prefixes. An entry 7z cannot be asked for by name (F4) is listed and refused.
 * Folders without an entry of their own are added; an entry stored twice in a tar is shown once, the
@@ -171,7 +203,7 @@ after the core ones.
 
 | stage | content | core |
 |---|---|---|
-| **A0** | probes on all CI rows in the runner's environment: tools, options, F1–F14, links, old zips with non-UTF-8 names; the packages (7-Zip, unzip, zip, GNU tar) added to CI, with a table of the rows where each format must run and may not skip | — |
+| **A0** done | probes on all CI rows in the runner's environment: tools, options, F1–F14, links, old zips with non-UTF-8 names; the packages (7-Zip, unzip, zip, GNU tar) added to CI, with a table of the rows where each format must run and may not skip | — |
 | **A1** | `ktool`'s `tar` family (done, kkore c811ebd); `tarchive`: kind, the abstract driver and the three drivers' `can` and listing (§3.1) | yes |
 | **A2** | `tarchive`: extract, test, the comparison with the listing | yes |
 | **A3** | `tarchive` with tar: create, add, delete | yes |
@@ -186,9 +218,8 @@ after the core ones.
 | **K7** | F6 in and out | yes |
 | **K8** | key list, manual, speed rows, the live check list | — |
 
-**On hold (AR-D5).** Archives become kfm's first plugin, so §4.1, §4.2, K1 and maybe K0 are to be
-rewritten for the contract before the first stage starts. A0 has a probe script, but no CI row has
-run it yet.
+**K0–K8 are on hold (AR-D5, AR-D7).** Archives become kfm's first plugin, so §4.1, §4.2, K1 and maybe K0 are to be
+rewritten for the contract before K0 starts. FM-N24 is done: `tjob`, `ttreecmp` and `tlinefile` are units of kcl.
 
 A0–A4 do not touch kfm. The K stages build on the runner and the tree compare that ledger FM-N24 moves
 to kcl, and each has a cancel, so FM-N23 (kfm's shell ended by a Hangup near a cancel, cause not known)
@@ -213,6 +244,7 @@ is to be looked at before K0.
 | AR-D4 | **Conflicts at unpacking** are asked after unpacking to the staging folder, before anything is placed | asked before, from the listing |
 | AR-D5 | **Order** (2026-12-27, later than AR-D1): 25a → 25b → FM-N24 → the plugin contract together with the Alt+Down history → archives, `tarchive` (A0–A4) included | the CI probes and `tarchive` now, in parallel with the contract |
 | AR-D6 | **Drivers** (2026-12-28): behind the static class `tarchive` one driver class per program, over an abstract `TArchiveDriver` (§3.1) | one flat class; a class per format |
+| AR-D7 | `tarchive` (A0–A4) at once, 2026-12-30, with the approval of the plugin contract (PL-D11, PL-D12); replaces AR-D5 for these stages | it waits for the plugin stages |
 
 ## 8. Critic round 1 (2026-12-26, read only, Git-bash)
 
