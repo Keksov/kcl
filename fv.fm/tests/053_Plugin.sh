@@ -15,6 +15,7 @@ kt_test_section "053: a panel given to a plugin"
 fresh
 runp 'run po 0 tst x' 'snap 1' 'run dump x' 'run plo 1'
 load 1
+s1=$TXT
 loadd x
 rd PLO1 "$TMP/plo.1"
 ok 'Open, Read, Title, and Close at the end; the object is open' '[[ $RCS == 0 && $CALLS == "Open1 x|Read1 x|Title1 x|Close1|" && $PLO1 == "1:tst " && -z $Q ]]'
@@ -77,6 +78,21 @@ tst_noarrays() { unset "${1}_name" "${1}_kind" "${1}_size" "${1}_mtime" "${1}_mo
 runp 'run set -u; T_LIST=tst_noarrays po 0 tst x; set +u' 'run dump x'
 loadd x
 ok 'a plugin that unsets the arrays: a listing without entries, also under set -u' '[[ $RCS == 0 && ${A0[I_ROWS]} == .. && ${A0[I_PL]} == tst ]]'
+
+# (a panel of files, one of them marked and seen, whose names the plugin has too)
+fresh
+L=$P
+runp 'run fv.fm._focus 0 zq_notes' 'key kbIns' 'run fv.fm._focus 0 zq_run.sh; po 0 tst x zq_notes' 'snap 1' 'run dump x'
+L=$D2
+load 1
+loadd x
+r1= r2=
+while IFS= read -r a; do if [[ $a == *zq_dir* ]]; then r1=${a:0:39}; fi; done <<< "$TXT"
+while IFS= read -r a; do if [[ $a == *zq_dir* ]]; then r2=${a:0:39}; fi; done <<< "$s1"
+ok 'nothing of the files: no mark, and the sizes and dates are the entries'"'"' own' \
+    '[[ -z ${A0[I_MARKS]} && -n $r1 && $r1 == "$r2" && $r1 == *2023-11-1[45]* ]]'
+places a
+ok 'the folder left is recorded with the entry that was focused there' '[[ $PL == *"fx/base:zq_run.sh|" ]]'
 
 kt_test_section "053: every failure leaves the panel as it was"
 # try LABEL NAME DATA — one opening, with the panel written down before and after
@@ -226,6 +242,67 @@ runp 'run T_READ_DO="l=\$(\$this.Title in); \$this.Source; printf \"[%s][%s]\" \
 rd a "$TMP/state"
 ok 'a member reads another func by $( ) and by RESULT' '[[ $RCS == 0 && $a == "[Tst in][]" ]]'
 
+kt_test_section "053: an error of bash's own in a plugin"
+# (in the main shell of a bash of its own: in a subshell no eval holds such an
+# error. frames: a frame below, as when kfm's own handler calls)
+cat > "$TMP/raw.sh" <<'EOT'
+source "$FM_KBOOL"
+source "$FM_UNIT"
+kk.uses "$TU"
+fv.fm._msg() { local f=$1; shift; printf "box $f;" "$@"; }
+# st — the state that has to stay
+st() { local l=0; if shopt -q localvar_unset; then l=1; fi; printf '%s,%s,%q,%s' "${#__KLIB_FRAME_STACK[@]}" "$-" "$IFS" "$l"; }
+b=$(st)
+call() { local r=0; RESULT=old REPLY=old; fv.fm._plCall "$@" || r=$?; printf '%s:%s:%s;' "$r" "$RESULT" "$REPLY"; }
+TTstRaw.new p
+for T_RAW in arith ro; do call p Read x __FMPL; if [[ $(st) != "$b" ]]; then printf 'state %s, was %s;' "$(st)" "$b"; fi; done
+T_RAW=''
+call p Read x __FMPL
+printf '%s entries;' "${#__FMPL_name[@]}"
+class TOuter
+    public
+        proc Go
+end
+TOuter.Go() { local k=${#__KLIB_FRAME_STACK[@]}; T_RAW=arith; call p Read x __FMPL; if (( k && ${#__KLIB_FRAME_STACK[@]} == k )); then printf 'frames;'; fi; }
+build TOuter
+TOuter.new q
+q.Go
+if [[ $(st) == "$b" ]]; then printf 'state;'; fi
+T_RAWIN=Destroy
+fv.fm._plDo p.delete || printf 'destroy %s;' "$?"
+T_RAWIN=Create
+r=0
+fv.fm._plDo TTstRaw.new z || r=$?
+printf 'create %s;end' "$r"
+EOT
+export TU TMP FM_KBOOL FM_UNIT
+b=$(timeout 60 bash "$TMP/raw.sh" 2>&1)
+ok 'in a member, a destructor and a constructor: rc 1 and a reason; options, IFS, frames as before; the next call is good' \
+    '[[ $b == "1:an error in the plugin:;1:an error in the plugin:;0::;3 entries;1:an error in the plugin:;frames;state;destroy 1;create 1;end" ]]'
+__FV_FM_PLU[raw]=$TU __FV_FM_PLC[raw]=TTstRaw
+for a in Create Destroy; do
+    rm -f -- "$TMP/raw" "$TMP/state"
+    runp "run T_RAW=opts T_RAWIN=$a; f=\$-; po 0 raw x; fv.fm._leave 0; [[ \$- == \$f ]] && printf kept > \"\$TMP/state\"" 'key kbDown' 'run dump x'
+    rd a "$TMP/state"
+    rd b "$TMP/raw"
+    loadd x
+    ok 'a constructor and a destructor: their options and IFS are their own, no stdin' '[[ $RCS == 0 && $a == kept && $b == "in[]"* && ${A0[I_FOC]} == 1 ]]'
+done
+# (a unit that fails after its class is there)
+cat > "$TMP/half.sh" <<'EOT'
+kk.unit half || return $__kk_unit_rc
+class THalf : TFmPlugin
+end
+build THalf
+return 1
+EOT
+__FV_FM_PLU[half]=$TMP/half.sh __FV_FM_PLC[half]=THalf
+MSG0=1
+runp 'run po 0 half x; po 0 half x'
+MSG0=''
+a="msg Cannot load the plugin half ($TMP/half.sh)|"
+ok 'a unit that fails after its class: refused each time' '[[ $RCS == 11 && $Q == "$a$a" ]]'
+
 kt_test_section "053: a member's job"
 # (TJ: what Read does; jb writes what is left of a job after it)
 jb() {
@@ -265,10 +342,13 @@ kt_test_section "053: an unknown size, time and mode"
 tst_unknown() { tst_files "$1"; eval "${1}_size=(4096 '' 40) ${1}_mtime=('' -5 17) ${1}_mode=('' '' 755)"; }
 runp 'run T_LIST=tst_unknown; po 0 tst x' 'run fv.fm._set 0 sort size' 'run dump a' 'run fv.fm._set 0 sort mtime' 'run dump b' 'key kbIns' 'key kbIns' \
     'run fv.fm._set 0 mode brief' 'snap 1' 'run fv.fm._set 0 mode full' 'snap 2' 'run fv.fm._set 0 sort name'
-loadd a
-loadd b
 load 2
-ok 'sorted by size and by time, marked, brief and full: nothing on stderr' '[[ $RCS == 0 && $TXT == *zq_notes* && ${A0[I_ROWS]} == ".."* ]]'
+loadd a
+a=${A0[I_ROWS]}
+loadd b
+b=${A0[I_ROWS]}
+ok 'sorted by size and by time, the unknown one last; marked, brief and full: nothing on stderr' \
+    '[[ $RCS == 0 && $TXT == *zq_notes* && $a == ".. zq_dir zq_run.sh zq_notes" && $b == ".. zq_dir zq_notes zq_run.sh" ]]'
 
 kt_test_section "053: fv.fm._plBad"
 P_=__FMPL

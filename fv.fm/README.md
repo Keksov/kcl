@@ -975,7 +975,8 @@ prompt, the settings, a relative copy target) asks `fv.fm._base N`, and
 A plugin is a class derived from `TFmPlugin` (the contract of each member is in
 the comment above it). kfm calls a member through `fv.fm._plCall` only: stdin,
 stdout and stderr are `/dev/null`, so a member answers by `kk._return`, not by
-what it prints; a job it leaves open is ended. `fv.fm._plOpen N NAME DATA` gives a panel to a
+what it prints; a job it leaves open is ended. An expansion error in a member is
+its rc 1; `exit` and `${X:?}` would end kfm. `fv.fm._plOpen N NAME DATA` gives a panel to a
 plugin: `Open`, `Read`, a look at the listing (`fv.fm._plBad`), `Title`, and only
 then is the panel changed; a failure leaves it as it was. An object is closed
 when its panel goes to a folder or to another object, and at the end of kfm,

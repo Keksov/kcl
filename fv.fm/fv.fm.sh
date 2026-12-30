@@ -536,6 +536,11 @@ build TFmSettings
 # a member once per action, through fv.fm._plCall only. A member answers by
 # `kk._return TEXT`, also with rc 1 (a plain `RESULT=TEXT; return 1` is lost); rc 2
 # of Open and Read: the user pressed Esc. Stdin, stdout and stderr are /dev/null.
+# An error of bash's own (`$(( 08 ))`, a readonly variable set) ends the member with
+# rc 1, not kfm. But never `exit`, `${X:?}` or a variable not set under a `set -u`
+# of its own: they end the shell. IFS and `set` options are put back after a
+# member; `shopt`, LC_ALL, traps and the folder it puts back itself. The same holds
+# for a constructor and a destructor; what can fail belongs in Open.
 #   Open DATA    prepares, changes nothing at the other end. RESULT = the place to
 #                read first ('': DATA), REPLY = the base folder or ''; rc 1 and a
 #                reason. Default: DATA, ''
@@ -2458,21 +2463,35 @@ fv.fm._reread() {
 # which every way to a folder goes). A failure on the way leaves the panel as it
 # was and nothing open behind.
 
-# fv.fm._plCall OBJECT MEMBER ARG... — the only way kfm calls a member: RESULT
-# and REPLY emptied before, IFS as at the start, its `set` options its own,
-# stdin, stdout and stderr /dev/null (kfm reads and draws by descriptors of its
-# own). rc the member's 0 or 2, else 1; its RESULT and REPLY. A member may read
-# another func by `$( )` as well as by $RESULT (__kk_return_silent=0, whatever
-# the callers have set). When no job was open before, what the member has left of
+# fv.fm._plDo CMD ARG... — a plugin's code run: IFS as at the start, its `set`
+# options its own, stdin, stdout and stderr /dev/null (kfm reads and draws by
+# descriptors of its own), a func read by `$( )` as well as by $RESULT
+# (__kk_return_silent=0, whatever the callers have set). rc, RESULT and REPLY are
+# CMD's. An expansion error or a readonly variable set makes bash leave every
+# function up to the nearest eval, which is here (without it: up to the top level,
+# the end of kfm): rc 1, RESULT says so, the frames of the members left are taken
+# off kklass's stack
+fv.fm._plDo() {
+    local -
+    local __fvm_ds='' __fvm_df=${#__KLIB_FRAME_STACK[@]} IFS=$' \t\n' __kk_return_silent=0
+    eval '"$@" </dev/null >/dev/null 2>&1 && __fvm_ds=0 || __fvm_ds=$?' || :
+    if [[ -n $__fvm_ds ]]; then return "$__fvm_ds"; fi
+    if (( ! __fvm_df )); then kk.frameReset; fi
+    while (( ${#__KLIB_FRAME_STACK[@]} > __fvm_df )); do kv.framePop >/dev/null; done
+    RESULT='an error in the plugin' REPLY=''
+    return 1
+}
+
+# fv.fm._plCall OBJECT MEMBER ARG... — the only way kfm calls a member
+# (fv.fm._plDo): RESULT and REPLY emptied before. rc the member's 0 or 2, else 1;
+# its RESULT and REPLY. When no job was open before, what the member has left of
 # one is ended, its box too
 fv.fm._plCall() {
-    local -
     local __fvm_o=$1 __fvm_m=$2 __fvm_s=0 __fvm_j=0 __fvm_r __fvm_y IFS=$' \t\n'
-    local __kk_return_silent=0
     shift 2
     if ! tjob.isOpen; then __fvm_j=1; fi
     RESULT='' REPLY=''
-    "$__fvm_o.$__fvm_m" "$@" </dev/null >/dev/null 2>&1 || __fvm_s=$?
+    fv.fm._plDo "$__fvm_o.$__fvm_m" "$@" || __fvm_s=$?
     if (( __fvm_j )); then
         __fvm_r=${RESULT-} __fvm_y=${REPLY-}
         fv.fm.jobEnd || :
@@ -2487,12 +2506,12 @@ fv.fm._plCall() {
 
 # fv.fm._plLoad NAME — rc 0: the class of the plugin NAME is there, its unit
 # loaded now when it was not (the loader's messages kept off the screen); rc 1: a
-# message box
+# message box. The loader is asked each time: the class alone may be what a unit
+# left that failed after it
 fv.fm._plLoad() {
     local __fvm_u=${__FV_FM_PLU[$1]-} __fvm_c=${__FV_FM_PLC[$1]-} IFS=$' \t\n'
     local __kk_return_silent=1
-    if [[ -n $__fvm_c ]] && declare -F -- "$__fvm_c.new" >/dev/null; then return 0; fi
-    if [[ -n $__fvm_u && -n $__fvm_c ]] && kk.uses "$__fvm_u" >/dev/null 2>&1 && declare -F -- "$__fvm_c.new" >/dev/null; then return 0; fi
+    if [[ -n $__fvm_u && -n $__fvm_c ]] && fv.fm._plDo kk.uses "$__fvm_u" && declare -F -- "$__fvm_c.new" >/dev/null; then return 0; fi
     fv.fm._msg 'Cannot load the plugin %s (%s)' "$1" "$__fvm_u"
     return 1
 }
@@ -2521,7 +2540,7 @@ fv.fm._plOpen() {
     # (K only grows: there are two objects of a panel for a while, Ctrl+U moves
     # them, and a name used twice would take the first one's place)
     __FV_FM_PLK=$(( __FV_FM_PLK + 1 ))
-    if ! fv.views._newReserved '' "fmplug$__FV_FM_PLK" "${__FV_FM_PLC[$__fvm_g]}" >/dev/null 2>&1; then
+    if ! fv.fm._plDo fv.views._newReserved '' "fmplug$__FV_FM_PLK" "${__FV_FM_PLC[$__fvm_g]}"; then
         fv.fm._msg 'Cannot open %s:%s: %s' "$__fvm_g" "$__fvm_dt" 'the plugin cannot be made'
         return 1
     fi
@@ -2529,8 +2548,9 @@ fv.fm._plOpen() {
     fv.fm._plCall "$__fvm_o" Open "$__fvm_dt" || __fvm_s=$?
     if (( __fvm_s )); then
         # (never opened: no Close)
-        "$__fvm_o.delete" >/dev/null 2>&1 || :
-        if (( __fvm_s == 1 )); then fv.fm._msg 'Cannot open %s:%s: %s' "$__fvm_g" "$__fvm_dt" "${RESULT:-no reason given}"; fi
+        __fvm_b=$RESULT
+        fv.fm._plDo "$__fvm_o.delete" || :
+        if (( __fvm_s == 1 )); then fv.fm._msg 'Cannot open %s:%s: %s' "$__fvm_g" "$__fvm_dt" "${__fvm_b:-no reason given}"; fi
         return "$__fvm_s"
     fi
     __fvm_pl=${RESULT:-$__fvm_dt} __fvm_b=$REPLY
@@ -2691,7 +2711,7 @@ fv.fm._plClose() {
     local __kk_return_silent=1
     fv.fm._plCall "$__fvm_o" Close || :
     unset '__FV_FM_PLO[$__fvm_o]'
-    "$__fvm_o.delete" >/dev/null 2>&1 || :
+    fv.fm._plDo "$__fvm_o.delete" || :
     RESULT=$__fvm_r REPLY=$__fvm_y
 }
 

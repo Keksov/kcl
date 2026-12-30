@@ -105,7 +105,7 @@ ok 'two sessions in one shell: nothing left from the first' '[[ $a == 0.....0 &&
 
 kt_test_section "054: without a plugin"
 n=0
-for f in fv.fm._plCall fv.fm._plLoad fv.fm._plLine fv.fm._plOpen fv.fm._plShow fv.fm._plBad fv.fm._plClose; do
+for f in fv.fm._plDo fv.fm._plCall fv.fm._plLoad fv.fm._plLine fv.fm._plOpen fv.fm._plShow fv.fm._plBad fv.fm._plClose; do
     n=$(( n + 1 ))
     eval "t_pl_$(declare -f "$f")"
     eval "$f() { printf '%s|' $f >> \"\$TMP/pl\"; t_pl_$f \"\$@\"; }"
@@ -115,4 +115,4 @@ L=$P
 run 'run fv.fm._focus 0 zq_dir' "$ENTER" 'key kbBack' 'key kbIns' "type cd $FX" "$ENTER" 'key kbCtrlU' 'run fv.fm._goPlace 0 "$P"' 'run dump x'
 loadd x
 rd a "$TMP/pl"
-ok 'no function of the plugins is called' '[[ ${A0[I_D]} == "$P" && -z $a && $n == 7 ]]'
+ok 'no function of the plugins is called' '[[ ${A0[I_D]} == "$P" && -z $a && $n == 8 ]]'

@@ -58,6 +58,31 @@ TTstPlugin.Close() { tst_log Close "$this"; eval "${T_CLOSE_DO-}"; }
 TTstPlugin.Pick() { eval "${T_PICK_DO-}"; }
 build TTstPlugin
 
+# (members without an eval around their text, as a real plugin's are: T_RAW says
+# what goes wrong, T_RAWIN in which member; its class has both of its own)
+class TTstRaw : TFmPlugin
+    public
+        constructor Create
+        destructor Destroy
+        nofields override func Read
+        nofields override proc Close
+end
+tst_raw() {
+    local v=08 x
+    if [[ ${T_RAWIN-Read} != "$1" ]]; then return 0; fi
+    case ${T_RAW-} in
+        arith) x=$(( v + 1 )) ;;
+        ro) BASH_VERSINFO=5 ;;
+        opts) set -f; IFS=:; IFS= read -r x; printf '%s' "in[$x]" >> "$TMP/raw" ;;
+    esac
+    printf '%s.' "$1" >> "$TMP/raw"
+}
+TTstRaw.Create() { tst_raw Create; }
+TTstRaw.Destroy() { tst_raw Destroy; }
+TTstRaw.Close() { tst_log Close "$this"; tst_raw Close; }
+TTstRaw.Read() { tst_raw Read; tst_files "$2"; }
+build TTstRaw
+
 # (a plugin whose object cannot be made)
 class TTstBroken : TFmPlugin
     public
