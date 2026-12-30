@@ -1,6 +1,6 @@
 # Archives in kfm, and `tarchive`, the kcl unit under them
 
-Status: **revision 3, 2026-12-30: stage A0 done (§2.2), A1 next. The hold of AR-D5 is over for `tarchive`
+Status: **revision 3, 2026-12-30: stages A0 (§2.2) and A1 (§2.3) done, A2 in work ([A2_CARD.md](A2_CARD.md)). The hold of AR-D5 is over for `tarchive`
 (A0–A4): the owner approved the plugin contract and "tarchive at once" (AR-D7; [../plugins/PLAN.md](../plugins/PLAN.md) PL-D11, PL-D12).
 K0–K8 still wait for the plugin stages.** The owner's request (2026-12-26): work with archive files in kfm as in Total
 Commander, probably over a wrapper in kcl. This is the "own plan" that row 10 of
@@ -81,6 +81,18 @@ Listing the tree (10 101 entries), without the runner: the tools alone 0.05–0.
 by a bash loop 7.1 s; tar's lines by a bash loop 3.7 s; 7z → `awk` → `mapfile` 1.1 s. The parsing
 belongs in `awk`, and its output in a file, not in the runner's pipe (F13). On CI, 5051 entries (1516 on Windows): tar 8 to 81 ms,
 7z 18 to 227 ms.
+
+### 2.3 From stage A1 (CI runs 52792830423, 52799193521, 52800629144, 52804020402)
+
+| # | fact |
+|---|---|
+| F32 | One name of many folders costs its length squared: a `.tar.gz` of 145 bytes listed as 4 MB. So `list` has limits (4096 bytes a name, 64 MiB of names, 1 000 000 entries) and refuses beyond them |
+| F33 | 7-Zip 21.07 and p7zip 16, 17 write a bare `UT` in `Characteristics`, newer ones `UT:M…`; p7zip 15.14 has no such line in a zip, so it does not say which times are exact |
+| F34 | Bytes behind a zip: `Warnings: 1` stands behind the sum of `7z l`, status 0. Two zips one behind the other: 7-Zip lists the first, a reader of the last directory the second |
+| F35 | Names that are no UTF-8: 7-Zip shows U+EF80 and on, macOS' also U+FFFD, p7zip takes the bytes for Latin letters (`ÿ`) |
+| F36 | `%z` of macOS' `strftime` is wrong for some years (Lord Howe 1980, Casablanca 1984); the clock's fields are right |
+| F37 | Native 7-Zip renames when it unpacks, status 0: `aux.txt` to `_aux.txt`, `e.` to `e_`, a control character to `_` |
+| F38 | Six shells side by side on five systems, over 20 000 listings: none incomplete. 10 101 entries: 0.2 to 1.9 s with all; 101 001: Linux 2 to 4 s, macOS 8 to 23 s |
 
 ## 3. The unit `kcl/tarchive`
 
@@ -204,7 +216,7 @@ after the core ones.
 | stage | content | core |
 |---|---|---|
 | **A0** done | probes on all CI rows in the runner's environment: tools, options, F1–F14, links, old zips with non-UTF-8 names; the packages (7-Zip, unzip, zip, GNU tar) added to CI, with a table of the rows where each format must run and may not skip | — |
-| **A1** | `ktool`'s `tar` family (done, kkore c811ebd); `tarchive`: kind, the abstract driver and the three drivers' `can` and listing (§3.1) | yes |
+| **A1** done | `ktool`'s `tar` family (done, kkore c811ebd); `tarchive`: kind, the abstract driver and the three drivers' `can` and listing (§3.1) | yes |
 | **A2** | `tarchive`: extract, test, the comparison with the listing | yes |
 | **A3** | `tarchive` with tar: create, add, delete | yes |
 | **A4** | `tarchive` with 7-Zip : create, add, delete, rename | yes |
