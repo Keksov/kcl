@@ -1,0 +1,81 @@
+# Card A3: `kcl/tarchive` — a tar created, added to, deleted from
+
+Read first: [PLAN.md](PLAN.md) §2 (F10, F11, F16, F21, F22, F32), §3, §3.1, §4.4, §4.5; `kcl/tarchive` as it is (unit, README, tests: what A2 built and what its critic changed);
+[A2_CARD.md](A2_CARD.md) ("Checks and limits" there holds here word for word); [ttreecmp](../../../../ttreecmp/README.md) (the manifest); [tjob](../../../../tjob/README.md).
+
+GNU tar and the programs of the compressions only. 7-Zip is stage A4: the members must fit it, but its driver answers "not there yet". Two parts, each reviewed and committed by the
+supervisor before the next one starts:
+
+* **A3a** `createJob`, `deleteJob`, `verify`.
+* **A3b** `addJob`; README.
+
+## The rule over all
+
+**The archive that is there is never written to.** Each command writes a **new** file OUT; the caller compares, and only then puts it in the place of the old one (kfm's stage, not this one).
+What may not happen, worst first: an entry that was not asked for is lost or changed; a source is reported as packed and is not in OUT whole; OUT looks good and is not.
+
+## The members
+
+All static, answering as the others do (`RESULT`, rc 1 with the reason, rc 2 malformed). None starts the tool. KIND, PREFIX, SEL, LISTS, WORDS as in A2. OUT: an absolute path, nothing is there yet, its folder is.
+
+| member | answer |
+|---|---|
+| `createJob KIND DIR NAMES LISTS OUT WORDS` | WORDS = the words of one command that packs NAMES (an array: names in DIR, plain ones without a `/`) with all that is below them into the new archive OUT |
+| `deleteJob FILE PREFIX SEL LISTS OUT WORDS` | the same for FILE without the entries of SEL (indexes into the arrays PREFIX of `list`; a folder stands for all that is below it) |
+| `addJob FILE PREFIX DIR NAMES INTO LISTS OUT WORDS` | the same for FILE with NAMES of DIR put into its folder INTO (`''`: its top). An entry of FILE that has the name of a new one is replaced, not stored twice |
+| `verify OLD GONE NEW ADDED INTO` | rc 0: the listing NEW is the listing OLD without the entries GONE (indexes, as SEL) and with ADDED, a manifest of `ttreecmp` of the sources (`''`: none), below INTO. rc 1: RESULT names the first difference. No process |
+
+`can KIND create`, `add`, `delete` must be true now for the kinds of tar.
+
+**Complete** is: the command's status is 0, **and** `testJob` of OUT has status 0, **and** `verify` has rc 0. The README says so, with an example as the one of "Unpacking".
+
+## Reading and packing
+
+* Names by `--null -T` with `--verbatim-files-from --no-unquote`, never as arguments; `--force-local`; no options out of the environment; `LC_ALL=C`; stdin left alone; no question.
+* **A link is packed as a link** (no `-h`), a folder with all that is in it, an empty one too. Name the format (`--format=gnu`) and say in the README what it loses.
+* A source that cannot be read, is gone, or changes while it is read: status not 0. **A socket is left out with status 0**: `verify` must find that; show it.
+* OUT below one of NAMES: refused before (compare folders by `-ef`, not by their names).
+* A name twice in NAMES, an empty array, a `/`, `.` or `..`: rc 2.
+* The compression runs in our sh text as in A2 (`__TAR_SH_ARC`): tar's status, the program's status and the writing of OUT all count. A full disk must be a failure: test with a small limit (`ulimit -f`, where it works) or a fake program.
+* OUT is made without overwriting anything (what appears there in the meantime is a failure, not lost). A command that fails or is ended may leave a part of OUT: the README says that the caller removes it.
+* Windows' runtimes: what do links, names with the private characters U+F0xx, and modes become in the tar? Report.
+
+## Deleting
+
+Through a filter (F11): the archive read, `tar --delete`, written; for a compressed one no file on the disk between.
+
+* **Exactly the entries of SEL and what is below them**, by their raw names; `--no-wildcards` (Fedora's tar takes patterns by default), no folder standing for more than the listing has below it. An entry stored twice: all of its copies go.
+* **A hard link whose first name is deleted would lose its data.** Where a link outside of SEL needs an entry of SEL, `deleteJob` is rc 1 with the reason and both names. No attempt to repair it.
+* An unsafe entry (`../x`, an absolute one) can be deleted. What `list` leaves out (an empty name, `.`) stays as it is.
+* All entries deleted: what is OUT then, can it be listed and tested, can one be added to it?
+* `--delete` has a history of faults: measure with entries of 0, 511, 512, 513 and 10240 bytes, long names (`././@LongLink`), pax headers before an entry, a sparse file, tars whose blocking factor is not 20, data behind the end, and an entry deleted at the front, in the middle and at the end.
+  **The kept entries must be the same bytes, headers too**: compare by `cmp` of the parts, not only by listing.
+* The time of a name list that is long: 5 000 of 10 000 names, on CI.
+
+## Adding
+
+`-r` cannot be a filter (F16): the old one uncompressed into LISTS without the names that are replaced, `-r` there, then compressed into OUT. LISTS must have room for it: say so in the README.
+
+* INTO by `--transform` or another way: whichever puts odd names (`[`, `&`, `\`, `,`, a line feed) right, and **does not touch what a link leads to**, while the first name of a hard link moves with it. INTO is a name of the listing: an unsafe one is rc 1; a raw form (`./a`) must not lead to a second folder beside the first in the listing.
+* **Replacing**: a new file over an old file, a folder over a folder (the entries below are merged: one of the same name is replaced, the others stay), a file over a folder and a folder over a file (the old one goes with all below it), a new one over the first name of a hard link: as in "Deleting", rc 1.
+  Where the file system takes `A` and `a` for one name the archive does not: they stay two; README.
+* New entries are placed at the end; what was there keeps its order.
+
+## `verify`
+
+* Of the kept entries every field of the listing must be the same (name, kind, size, time, mode, link, flags, raw name); of the added ones the name, the kind and a file's size, as ttreecmp compares them. Nothing more in NEW, nothing less.
+* A folder without an entry of its own is there only for what is below it: it may come and go with that.
+* Reads the arrays only; 100 000 entries without a fork, no loop of the square. Two listings that differ only in what a mutant of tar would do (one entry less, one byte less, another mode) are told apart: a test for each field.
+* Say in the README what it cannot see: the contents. A changed byte in a file of the right size: only `testJob` of a compressed one, and the byte comparison of our tests.
+
+## Tests
+
+* Round trip for each compression the row has: a tree of the odd names of `tar_testlib.sh`, links, hard links, modes, empty folders and files; created, tested, listed, verified; unpacked with A2's members and compared by `ttreecmp` and `cmp`. Deleted from and added to, the same.
+* Each rule above has a test that fails when the rule is taken out; name the mutants. The fake programs of A2 for the statuses (tar fails, the program fails, both, neither).
+* Archives of others: made byte by byte by `th` (ustar, gnu, pax), as in A2.
+* bash 5.1, dash and busybox `sh`, mawk and BSD awk will run it on CI: write for them.
+
+## Limits
+
+About 300 lines of code per part; stop and report above 450, when a rule here contradicts what a tool does, or when a fact of PLAN §2 does not hold. "Checks and limits" of A2_CARD: the laptop's memory, one test file at a time, no git, no files of other sessions, no process left.
+The report: what is built, what was measured, mutants, what differs from this card and why, what was not checked, what CI has to run.

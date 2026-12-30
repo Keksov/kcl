@@ -1,6 +1,6 @@
 # Archives in kfm, and `tarchive`, the kcl unit under them
 
-Status: **revision 3, 2026-12-30: stages A0 (§2.2) and A1 (§2.3) done, A2 in work ([A2_CARD.md](A2_CARD.md)). The hold of AR-D5 is over for `tarchive`
+Status: **revision 3, 2026-12-31: stages A0 (§2.2), A1 (§2.3) and A2 (§2.4) done, A3 next ([A3_CARD.md](A3_CARD.md)). The hold of AR-D5 is over for `tarchive`
 (A0–A4): the owner approved the plugin contract and "tarchive at once" (AR-D7; [../plugins/PLAN.md](../plugins/PLAN.md) PL-D11, PL-D12).
 K0–K8 still wait for the plugin stages.** The owner's request (2026-12-26): work with archive files in kfm as in Total
 Commander, probably over a wrapper in kcl. This is the "own plan" that row 10 of
@@ -93,6 +93,21 @@ belongs in `awk`, and its output in a file, not in the runner's pipe (F13). On C
 | F36 | `%z` of macOS' `strftime` is wrong for some years (Lord Howe 1980, Casablanca 1984); the clock's fields are right |
 | F37 | Native 7-Zip renames when it unpacks, status 0: `aux.txt` to `_aux.txt`, `e.` to `e_`, a control character to `_` |
 | F38 | Six shells side by side on five systems, over 20 000 listings: none incomplete. 10 101 entries: 0.2 to 1.9 s with all; 101 001: Linux 2 to 4 s, macOS 8 to 23 s |
+
+### 2.4 From stage A2 (CI runs 52818263743, 52820092035, 52831442247, 52840053677)
+
+[probes/arcprobe.sh](probes/arcprobe.sh) is that of A0; the one of A2 (what 7-Zip and unzip make of names, links, modes and damage) was not kept in the repository.
+
+| # | fact |
+|---|---|
+| F39 | **GNU tar lets a damaged compressed tar pass**: it stops at its end mark, and an unpacker that has more behind it never gets to its check sum (400 KB of zeros: always; less: by chance). So the unpacker runs beside tar, not under it |
+| F40 | Fedora's GNU tar takes the names of `-x` for patterns: `--no-wildcards` |
+| F41 | Info-ZIP's unzip makes its links at the end of a call; a second call (`xargs`) writes through them where two names are one file: links are asked for last |
+| F42 | FreeBSD's unzip calls a zip without its directory whole |
+| F43 | 7-Zip up to 23.01 unpacks nothing when one name in its list has a character beyond U+FFFF; 24.09 and later do |
+| F44 | 7-Zip 25.01 and later put the target folder in front of an absolute link's target; the comparison does not see that |
+| F45 | MSYS2's runtime makes no link to nothing (`nativestrict`); tar reports it, unzip only on stderr |
+| F46 | A wrong check sum leaves a file of the right size: status not 0, and nothing for the comparison |
 
 ## 3. The unit `kcl/tarchive`
 
@@ -226,7 +241,7 @@ after the core ones.
 |---|---|---|
 | **A0** done | probes on all CI rows in the runner's environment: tools, options, F1–F14, links, old zips with non-UTF-8 names; the packages (7-Zip, unzip, zip, GNU tar) added to CI, with a table of the rows where each format must run and may not skip | — |
 | **A1** done | `ktool`'s `tar` family (done, kkore c811ebd); `tarchive`: kind, the abstract driver and the three drivers' `can` and listing (§3.1) | yes |
-| **A2** | `tarchive`: extract, test, the comparison with the listing | yes |
+| **A2** done | `tarchive`: extract, test, the comparison with the listing | yes |
 | **A3** | `tarchive` with tar: create, add, delete | yes |
 | **A4** | `tarchive` with 7-Zip : create, add, delete, rename | yes |
 | **K0** | the job runner: a private temporary folder, a listing batch whose output is a file (F13), cancel | yes |

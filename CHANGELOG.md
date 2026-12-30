@@ -8,6 +8,15 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### tarchive: what is in an archive, and a part of it unpacked (2026-12-31)
+
+* New unit **tarchive**: zip, 7z, rar, tar and the compressed tars, through the programs that are there (GNU tar, 7-Zip, unzip).
+  `kindOf`, `can`, `list` (the entries as arrays, also as two halves for a job), `folder`; `pick`, `extractJob` and `manifest` to unpack a
+  part and to compare it by ttreecmp; `testJob`. A zip is listed without any of the programs. Changing an archive comes later.
+* What an archive says is not trusted: names that lead out are marked and never unpacked, limits on the size of a listing, no question
+  for a password, a damaged compressed tar is an error also where GNU tar says nothing.
+* It needs no screen, and kfm does not use it yet.
+
 ### kfm: the places shown before, Alt+Down (2026-12-30)
 
 * **kfm**: Alt+Down opens a list of the places the panel has shown, the newest first; Enter goes there, the highlight on
