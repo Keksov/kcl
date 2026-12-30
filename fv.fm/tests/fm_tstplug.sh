@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# fm_tstplug.sh - the plugin of 053_Plugin.sh and 054_PluginOut.sh: a unit of
+# fm_tstplug.sh - the plugin of 053_Plugin.sh to 056_PluginPlace.sh: a unit of
 # its own, without fv.fm (a mutant's copy of kfm's unit is loaded from another
 # folder), which kfm brings by kk.uses at the first use. Not a test file.
 # Every call is written to $TLOG as `Member<K> ARG|`, K the object's number.
@@ -7,6 +7,11 @@
 #   T_OPEN_RC 0, T_OPEN_WHY none, T_PLACE '' (the place), T_BASE '' (the base)
 #   T_READ_RC 0, T_READ_WHY none, T_LIST tst_files (PREFIX: fills the arrays)
 #   T_TITLE_RC 0, T_TITLE_WHY none, T_TITLE `Tst PLACE`
+#   T_HAS_RC 1
+#   T_ENTER_RC unset: the tree (Enter PLACE zq_dir is PLACE/zq_dir, any other
+#     entry rc 1); set: that status, T_ENTER the RESULT
+#   T_UP_RC unset: the tree (Up A/B is A, REPLY B; Up of a place without a `/`
+#     is rc 1, REPLY zq_notes); set: that status, T_UP the RESULT, T_UPR the REPLY
 #   T_OPEN_DO, T_READ_DO, T_TITLE_DO, T_CLOSE_DO, T_PICK_DO: run by the member
 kk.unit fm_tstplug || return $__kk_unit_rc
 kk.uses kklass_pascal || return
@@ -16,6 +21,9 @@ class TTstPlugin : TFmPlugin
         nofields override func Open
         nofields override func Read
         nofields override func Title
+        nofields override func Has
+        nofields override func Enter
+        nofields override func Up
         nofields override proc Close
         nofields override proc Pick
 end
@@ -37,7 +45,7 @@ TTstPlugin.Open() {
     kk._return "${T_PLACE-}"
 }
 TTstPlugin.Read() {
-    tst_log Read "$this" "$1"
+    tst_log Read "$this" "$1${3+ $3}"
     eval "${T_READ_DO-}"
     if (( ${T_READ_RC-0} )); then
         if [[ -n ${T_READ_WHY-} ]]; then kk._return "$T_READ_WHY"; fi
@@ -53,6 +61,22 @@ TTstPlugin.Title() {
         return "$T_TITLE_RC"
     fi
     kk._return "${T_TITLE-Tst $1}"
+}
+TTstPlugin.Has() { tst_log Has "$this" "$1"; kk._return ''; return "${T_HAS_RC-1}"; }
+TTstPlugin.Enter() {
+    tst_log Enter "$this" "$1 $2"
+    if [[ -n ${T_ENTER_RC+x} ]]; then kk._return "${T_ENTER-}"; return "$T_ENTER_RC"; fi
+    if [ "$2" = zq_dir ]; then kk._return "$1/zq_dir"; return 0; fi
+    kk._return ''
+    return 1
+}
+TTstPlugin.Up() {
+    tst_log Up "$this" "$1"
+    if [[ -n ${T_UP_RC+x} ]]; then REPLY=${T_UPR-}; kk._return "${T_UP-}"; return "$T_UP_RC"; fi
+    if [[ $1 == */* ]]; then REPLY=${1##*/}; kk._return "${1%/*}"; return 0; fi
+    REPLY=zq_notes
+    kk._return ''
+    return 1
 }
 TTstPlugin.Close() { tst_log Close "$this"; eval "${T_CLOSE_DO-}"; }
 TTstPlugin.Pick() { eval "${T_PICK_DO-}"; }

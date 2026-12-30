@@ -5,8 +5,9 @@
 # hand: fm_pluglib.sh, for no plugin exists yet):
 #   * what needs a real folder takes the base folder: the prompt, the cwd file,
 #     the settings, a typed command, `cd`, a relative copy target;
-#   * Ctrl+U, leaving (`cd`, a list of places, fv.fm._leave), no reading and no
-#     going up in a plugin's panel, nothing of its place in the history.
+#   * Ctrl+U, leaving (`cd`, a list of places, fv.fm._leave), no reading behind
+#     the user's back, what `..` and Ctrl+R do without an object, nothing of the
+#     plugin's place in the history.
 # The keys that work on files: 052_PluginNoGate.sh.
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_testlib.sh"
@@ -213,16 +214,23 @@ run 'run : > "$TMP/reads"; r=0; fv.fm._leave 1 || r=$?; printf %s "$r" > "$TMP/r
 a=$(< "$TMP/rc") b=$(< "$TMP/reads")
 ok 'a panel that shows files: nothing' '[[ $a == 0 && -z $b && ${ST[1]} == "$D2" ]]'
 
-kt_test_section "051: no going up, no reading"
-# (MSG0: a box would be in Q; none is wanted)
+kt_test_section "051: \`..\` and Ctrl+R without an object (the plugin's members: 055)"
+# (MSG0: a box would be in Q)
 MSG0=1
-for k in kbBack kbCtrlPgUp kbEnter kbCtrlPgDn kbCtrlR; do
+for k in kbBack kbCtrlPgUp kbEnter; do
+    run 'run plug 0' 'run fv.fm._focus 0 ..' "key $k" 'run dump b'
+    loadd b
+    ok "$k on \`..\`: out to the base folder, no box" '[[ -z $Q && ${A0[I_D]} == "$P" ]] && is_files A0'
+done
+for k in kbCtrlPgDn kbCtrlR; do
     run 'run plug 0' 'run fv.fm._focus 0 ..' 'run dump a' 'run : > "$TMP/reads"' "key $k" 'snap 1' 'run dump b'
     r=$(< "$TMP/reads") a=1
     cmp -s "$TMP/d.a" "$TMP/d.b" || a=0
     load 1
     loadd b
-    ok "$k on \`..\`: nothing, no box" '[[ $a == 1 && -z $Q$r && $TXT != *"[■]"* ]] && is_plugin A0'
+    w=''
+    if [[ $k == kbCtrlR ]]; then w='msg Cannot read tst:x: no reason given|'; fi
+    ok "$k on \`..\`: the panel stays as it is" '[[ $a == 1 && -z $r && $Q == "$w" && $TXT != *"[■]"* ]] && is_plugin A0'
 done
 MSG0=''
 

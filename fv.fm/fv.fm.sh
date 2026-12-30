@@ -2379,13 +2379,31 @@ fv.fm._go() {
 # is entered (the path joined as §5.4 says: `/` + NAME at the root); `..` goes
 # up when IN is 1 (Enter), else nothing (Ctrl+PgDn); a link to nothing: a
 # message box; with IN 1 an executable file (an x bit): `./NAME` run as a
-# command (fv.fm._exec, stage 11); another file: nothing
+# command (fv.fm._exec, stage 11); another file: nothing.
+# A plugin's panel: `..` as above, any other row, whatever its kind, is asked of
+# the plugin (Enter, with the entry's own name): rc 0 it shows the place of
+# RESULT (fv.fm._plGo); rc 1 with a RESULT: a box says it; else nothing. Nothing
+# is ever run there
 fv.fm._enter() {
     local -n __fvm_or=__FMFV_${1}_ord __fvm_nm=__FMFV_${1}_name __fvm_kd=__FMFV_${1}_kind __fvm_ld=__FMFV_${1}_ld __fvm_md=__FMFV_${1}_mode
     local __fvm_e __fvm_x __fvm_d
     fv.fm._pull "$1"
     __fvm_e=${__fvm_or[${__FV_FM_FOC[$1]:-0}]-}
     if [[ -z $__fvm_e ]]; then return 0; fi   # (a root whose entries are all hidden: no row, and kd[] would read entry 0)
+    if [[ -n ${__FV_FM_PL[$1]-} ]]; then
+        # (before anything that stats a name or looks at a kind)
+        if fv.fm._isUp "$1" "$__fvm_e"; then
+            if [ "$2" = 1 ]; then fv.fm._up "$1"; fi
+            return 0
+        fi
+        local __fvm_s=0 RESULT REPLY
+        __fvm_x=${__fvm_nm[__fvm_e]-}
+        fv.fm._plCall "${__FV_FM_PO[$1]}" Enter "${__FV_FM_PD[$1]-}" "$__fvm_x" || __fvm_s=$?
+        __fvm_d=$RESULT
+        if (( ! __fvm_s )); then fv.fm._plGo "$1" "$__fvm_d" || :
+        elif (( __fvm_s == 1 )) && [[ -n $__fvm_d ]]; then fv.fm._msg 'Cannot enter %s: %s' "$__fvm_x" "$__fvm_d"; fi
+        return 0
+    fi
     if [ "$2" = 1 ] && [ "${__fvm_kd[__fvm_e]-}" = f ]; then fv.fm._det "$1" "$__fvm_e"; fi
     __fvm_x=${__fvm_md[__fvm_e]-}
     if fv.fm._isUp "$1" "$__fvm_e"; then
@@ -2407,10 +2425,22 @@ fv.fm._enter() {
 
 # fv.fm._up N — panel N one folder up (in the path: a link's parent is the
 # folder that holds the link), the focus on the folder we came from; nothing
-# in a root, nor in a plugin's panel (P1c)
+# in a root. A plugin's panel: the plugin's Up says where: rc 0 the place of
+# RESULT (fv.fm._plGo); rc 1 out to the base folder (fv.fm._leave), after a box
+# when there is a RESULT; in both the focus on the entry of REPLY; rc 2: nothing
 fv.fm._up() {
     local __fvm_d=${__FV_FM_D[$1]} __fvm_n
-    if [[ -n ${__FV_FM_PL[$1]-} ]]; then return 0; fi
+    if [[ -n ${__FV_FM_PL[$1]-} ]]; then
+        local __fvm_s=0 RESULT REPLY
+        fv.fm._plCall "${__FV_FM_PO[$1]}" Up "${__FV_FM_PD[$1]-}" || __fvm_s=$?
+        __fvm_d=$RESULT __fvm_n=$REPLY
+        if (( ! __fvm_s )); then fv.fm._plGo "$1" "$__fvm_d" "$__fvm_n" || :
+        elif (( __fvm_s == 1 )); then
+            if [[ -n $__fvm_d ]]; then fv.fm._msg 'Cannot go up: %s' "$__fvm_d"; fi
+            fv.fm._leave "$1" "$__fvm_n" || :
+        fi
+        return 0
+    fi
     if tpath.isRoot "$__fvm_d"; then return 0; fi
     __fvm_n=${__fvm_d##*/}
     __fvm_d=${__fvm_d%/*}
@@ -2450,12 +2480,20 @@ fv.fm._leave() {
 
 # fv.fm._reread N — Ctrl+R: fv.fm._refresh; the folder cannot be read now
 # (gone, or no permission): fv.fm._climb. A plugin's panel is not read (no
-# reading behind the user's back): rows, focus and marks stay, the mini status
-# is drawn (it may hold a command's status)
+# reading behind the user's back: a command, F5 to F8 and the end of a job call
+# this; what the user asks for is fv.fm._again): rows, focus and marks stay, the
+# mini status is drawn (it may hold a command's status)
 fv.fm._reread() {
     if [[ -n ${__FV_FM_PL[$1]-} ]]; then fv.fm._qsBar "$1"; return 0; fi
     if fv.fm._refresh "$1"; then return 0; fi
     fv.fm._climb "$1" "${__FV_FM_D[$1]}" || :
+}
+
+# fv.fm._again N — the user asks for panel N to be read again (Ctrl+R, the
+# menu's Read again): a plugin's panel by fv.fm._plFresh, else fv.fm._reread
+fv.fm._again() {
+    if [[ -n ${__FV_FM_PL[$1]-} ]]; then fv.fm._plFresh "$1"
+    else fv.fm._reread "$1"; fi
 }
 
 # ---- plugins (stage P1b, plan docs/dev/fm/plugins/PLAN.md §3.3, §3.5) -----------------
@@ -2575,18 +2613,23 @@ fv.fm._plOpen() {
     return 0
 }
 
-# fv.fm._plShow N OBJECT PLACE BASE [ENTRY] — panel N shows PLACE of the open
-# OBJECT, BASE its real folder: Read into arrays of kfm's own, the look at them,
-# Title, and only then is the panel taken over. Closes nothing. rc 1 and REPLY =
-# the reason, 2 the user's Esc: the panel as it was
+# fv.fm._plShow N OBJECT PLACE BASE [ENTRY [fresh]] — panel N shows PLACE of the
+# open OBJECT, BASE its real folder: Read into arrays of kfm's own, the look at
+# them, Title, and only then is the panel taken over. Closes nothing. rc 1 and
+# REPLY = the reason, 2 the user's Esc: the panel as it was. `fresh` (ENTRY is
+# not looked at): the same place read again, Read is told so; as fv.fm._refresh
+# does, the marks stay on the names still shown, the focus on its name (gone:
+# the same row, clamped), the top row at the same distance above it
 fv.fm._plShow() {
     local -
     set +u   # (a plugin may unset an array it does not fill)
     local __fvm_n=$1 __fvm_o=$2 __fvm_pl=$3 __fvm_b=$4 __fvm_en=${5-} __fvm_g __fvm_t='' __fvm_why='' __fvm_s=0 __fvm_i IFS=$' \t\n'
+    local __fvm_fr=''
+    if [ "${6-}" = fresh ]; then __fvm_fr=fresh; fi
     __fvm_g=${__FV_FM_PLO[$__fvm_o]-}
     unset __FMPL_name __FMPL_kind __FMPL_size __FMPL_mtime __FMPL_mode __FMPL_ld
     declare -ga __FMPL_name=() __FMPL_kind=() __FMPL_size=() __FMPL_mtime=() __FMPL_mode=() __FMPL_ld=()
-    fv.fm._plCall "$__fvm_o" Read "$__fvm_pl" __FMPL || __fvm_s=$?
+    fv.fm._plCall "$__fvm_o" Read "$__fvm_pl" __FMPL $__fvm_fr || __fvm_s=$?
     if (( __fvm_s == 1 )); then __fvm_why=$RESULT
     elif (( ! __fvm_s )) && fv.fm._plBad __FMPL; then __fvm_s=1 __fvm_why=$REPLY; fi
     if (( ! __fvm_s )); then
@@ -2602,13 +2645,18 @@ fv.fm._plShow() {
     local -n __fvm_nm=${__fvm_p}_name __fvm_kd=${__fvm_p}_kind __fvm_sz=${__fvm_p}_size __fvm_tm=${__fvm_p}_mtime \
         __fvm_md=${__fvm_p}_mode __fvm_ld=${__fvm_p}_ld __fvm_or=${__fvm_p}_ord __fvm_dn=${__fvm_p}_dn __fvm_mk=${__fvm_p}_mk \
         __fvm_fs=${__fvm_p}_fsz __fvm_fd=${__fvm_p}_fdt __fvm_fn=${__fvm_p}_fnm __fvm_ds=${__fvm_p}_dsz __fvm_ma=${__fvm_p}_marks
+    if [[ -n $__fvm_fr ]]; then
+        # (the focused name, before the rows go)
+        fv.fm._pull "$__fvm_n"
+        __fvm_en=${__fvm_dn[${__FV_FM_FOC[__fvm_n]:-0}]-}
+    fi
     __fvm_nm=("${__FMPL_name[@]}") __fvm_kd=("${__FMPL_kind[@]}") __fvm_sz=("${__FMPL_size[@]}") __fvm_tm=("${__FMPL_mtime[@]}")
     __fvm_md=("${__FMPL_mode[@]}") __fvm_ld=()
     for __fvm_i in "${!__FMPL_ld[@]}"; do __fvm_ld[__fvm_i]=${__FMPL_ld[__fvm_i]}; done
     unset __FMPL_name __FMPL_kind __FMPL_size __FMPL_mtime __FMPL_mode __FMPL_ld
     __FV_FM_UP[__fvm_n]=${#__fvm_nm[@]}
     __fvm_nm+=(..) __fvm_kd+=(d) __fvm_sz+=('') __fvm_tm+=('') __fvm_md+=('')
-    __fvm_or=() __fvm_dn=() __fvm_mk=() __fvm_fs=() __fvm_fd=() __fvm_fn=() __fvm_ds=() __fvm_ma=()
+    __fvm_or=() __fvm_dn=() __fvm_mk=() __fvm_fs=() __fvm_fd=() __fvm_fn=() __fvm_ds=()
     fv.fm._base "$__fvm_n"
     if [[ -n ${__FV_FM_D[__fvm_n]-} ]] && ! [ "$REPLY" = "$__fvm_b" ]; then __FV_FM_OLD[__fvm_n]=$REPLY; fi
     __FV_FM_PL[__fvm_n]=$__fvm_g __FV_FM_PO[__fvm_n]=$__fvm_o __FV_FM_PD[__fvm_n]=$__fvm_pl __FV_FM_PT[__fvm_n]=$__fvm_t
@@ -2617,10 +2665,57 @@ fv.fm._plShow() {
     # (never a quick listing, nothing of a folder's)
     __FV_FM_LZ[__fvm_n]=0 __FV_FM_LZK[__fvm_n]='' __FV_FM_LZS[__fvm_n]=0 __FV_FM_LNG[__fvm_n]=1
     __FV_FM_INC[__fvm_n]=0 __FV_FM_FOLD[__fvm_n]=0 __FV_FM_KK[__fvm_n]=''
-    __FV_FM_FOC[__fvm_n]=0 __FV_FM_TOP[__fvm_n]=0
+    if [[ -z $__fvm_fr ]]; then __fvm_ma=(); __FV_FM_FOC[__fvm_n]=0 __FV_FM_TOP[__fvm_n]=0; fi
     fv.fm._view "$__fvm_n" "$__fvm_en"
-    if [[ -n $__fvm_en ]]; then fv.fm._center "$__fvm_n"; fi
+    if [[ -z $__fvm_fr && -n $__fvm_en ]]; then fv.fm._center "$__fvm_n"; fi
     fv.fm._push "$__fvm_n"
+}
+
+# fv.fm._plGo N PLACE [ENTRY] — panel N, a plugin's, shows another PLACE of the
+# object it has, the focus on ENTRY (fv.fm._plShow; the base folder stays). rc 0;
+# 1 (a box said why), 2 (the user's Esc, no box): the panel as it was. Nothing is
+# closed in either case
+fv.fm._plGo() {
+    local __fvm_n=$1 __fvm_pl=$2 __fvm_en=${3-} __fvm_g __fvm_ow __fvm_oe __fvm_s=0 REPLY IFS=$' \t\n'
+    local __kk_return_silent=1
+    __fvm_g=${__FV_FM_PL[__fvm_n]}
+    if ! fv.fm._plLine "$__fvm_pl"; then
+        fv.fm._msg 'Cannot read %s: its place is not one line of text' "$__fvm_g"
+        return 1
+    fi
+    fv.fm._place "$__fvm_n"
+    __fvm_ow=$REPLY
+    fv.fm._rcAt "$__fvm_n"
+    __fvm_oe=$REPLY
+    fv.fm._plShow "$__fvm_n" "${__FV_FM_PO[__fvm_n]}" "$__fvm_pl" "${__FV_FM_BASE[__fvm_n]}" "$__fvm_en" || __fvm_s=$?
+    if (( __fvm_s )); then
+        if (( __fvm_s == 1 )); then fv.fm._msg 'Cannot read %s:%s: %s' "$__fvm_g" "$__fvm_pl" "${REPLY:-no reason given}"; fi
+        return "$__fvm_s"
+    fi
+    fv.fm._place "$__fvm_n"
+    if ! [ "$__fvm_ow" = "$REPLY" ]; then fv.fm._rcLeft "$__fvm_n" "$__fvm_ow" "$__fvm_oe" "$__fvm_g"; fi
+    return 0
+}
+
+# fv.fm._plFresh N — panel N, a plugin's, reads its place again (`fresh`:
+# fv.fm._plShow). It cannot: a box; the user's Esc: none; in both the rows, the
+# focus and the marks stay. The place is the same: nothing for "places"
+fv.fm._plFresh() {
+    local __fvm_s=0 REPLY IFS=$' \t\n'
+    local __kk_return_silent=1
+    fv.fm._plShow "$1" "${__FV_FM_PO[$1]}" "${__FV_FM_PD[$1]-}" "${__FV_FM_BASE[$1]}" '' fresh || __fvm_s=$?
+    if (( __fvm_s == 1 )); then fv.fm._msg 'Cannot read %s:%s: %s' "${__FV_FM_PL[$1]}" "${__FV_FM_PD[$1]-}" "${REPLY:-no reason given}"; fi
+    return 0
+}
+
+# fv.fm._plName TEXT — rc 0 and REPLY = NAME: TEXT begins with `NAME:` and NAME
+# is a plugin of the registry. Else rc 1, REPLY as it was
+fv.fm._plName() {
+    local __fvm_g=${1%%:*}
+    [[ $1 == *:* ]] || return 1
+    # (only a name of the right shape becomes a subscript)
+    fv.fm._nameOk "$__fvm_g" && [[ -n ${__FV_FM_PLC[$__fvm_g]-} ]] || return 1
+    REPLY=$__fvm_g
 }
 
 # fv.fm._plBad PREFIX — rc 0: the listing in PREFIX_name ... PREFIX_ld is
@@ -2858,7 +2953,7 @@ fv.fm._pAct() {
         enter) fv.fm._enter "$__fvm_n" 1 ;;
         into) fv.fm._enter "$__fvm_n" 0 ;;
         up) fv.fm._up "$__fvm_n" ;;
-        reread) fv.fm._reread "$__fvm_n" ;;
+        reread) fv.fm._again "$__fvm_n" ;;
         swap) fv.fm._swap ;;
         dot) fv.fm._set "$__fvm_n" hid "$(( ${__FV_FM_HID[$__fvm_n]:-1} == 1 ? 0 : 1 ))" ;;
         drive?) fv.fm._drive "${__fvm_a#drive}" || : ;;
@@ -3450,15 +3545,19 @@ fv.fm._hist() {
 
 # fv.fm._run N — Enter with text: the text into the history, the line
 # emptied; a lone `cd` (fv.fm._cdw) moves panel N (fv.fm._go: a folder that
-# cannot be read is the message box), anything else runs (fv.fm._exec)
+# cannot be read is the message box; a plugin's `NAME:DATA`: fv.fm._goPlace),
+# anything else runs (fv.fm._exec)
 fv.fm._run() {
-    local __fvm_t
+    local __fvm_t __fvm_d
     fv.dialogs.getText "$__FV_FM_CMD"
     __fvm_t=$RESULT __FV_FM_HI=-1
     fv.fm._cmAdd "$__fvm_t"
     fv.fm._clSet ''
     if fv.fm._cdw "$1" "$__fvm_t"; then
-        if [[ -n $REPLY ]]; then fv.fm._go "$1" "$REPLY" || :; fi
+        __fvm_d=$REPLY   # (fv.fm._plName answers in REPLY too)
+        if [[ -z $__fvm_d ]]; then return 0; fi
+        if fv.fm._plName "$__fvm_d"; then fv.fm._goPlace "$1" "$__fvm_d" || :
+        else fv.fm._go "$1" "$__fvm_d" || :; fi
         return 0
     fi
     fv.fm._base "$1"
@@ -5344,7 +5443,9 @@ fv.fm._delRx() {
 # fv.fm._cdw N TEXT — rc 0 when TEXT (blanks around it ignored) is a lone
 # `cd` (Q2: it moves the panel, a child's cd would not): REPLY = the folder
 # for panel N, absolute (fv.fm._abs), or '' (`cd -` before any change:
-# nothing). The words after `cd` are split and quote-removed first (as bash
+# nothing), or the word itself, as it is, when it begins with a plugin's `NAME:`
+# (fv.fm._plName: a place, not a folder; `./NAME:x` is the folder). The words
+# after `cd` are split and quote-removed first (as bash
 # reads them: blanks between words; 'single quoted', "double quoted" with
 # \" \\ \$ \` escaped, \X for X outside quotes), then bash's cd rules apply
 # to the values: a first word `--` is skipped; no word: $HOME; `-` (quoted
@@ -5415,6 +5516,8 @@ fv.fm._cdw() {
         __fvm_w=${__fvm_a[0]}
         if [ "$__fvm_w" = - ]; then REPLY=${__FV_FM_OLD[$1]-}; return 0; fi
         if [[ -z $__fvm_w ]] || { (( ! __fvm_o )) && [[ $__fvm_w == -* ]]; }; then return 1; fi
+        # (before `\` is turned, CDPATH and the panel's folder)
+        if fv.fm._plName "$__fvm_w"; then REPLY=$__fvm_w; return 0; fi
     fi
     if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then
         __fvm_wr=1
@@ -8990,7 +9093,7 @@ fv.fm._mcmd() {
     case $2 in
         cmFmSet[01]_*) __fvm_x=${2#cmFmSet?_}
             fv.fm._set "${2:7:1}" "${__fvm_x%_*}" "${__fvm_x#*_}" ;;
-        cmFmRead[01]) fv.fm._reread "${2: -1}" ;;
+        cmFmRead[01]) fv.fm._again "${2: -1}" ;;
         cmFmDrive[01]) fv.fm._drive "${2: -1}" || : ;;
         cmFmSel[01i]) fv.fm._sel "$__fvm_an" "${2: -1}" ;;
         cmFmStat) fv.fm._stats "$__fvm_an" ;;
@@ -9726,13 +9829,37 @@ fv.fm._place() {
 }
 
 # fv.fm._goPlace N TEXT [ENTRY] — panel N goes to a place, the focus on ENTRY
-# when it is shown there (also where the panel is already). An absolute path only
-# (on the Windows runtimes `\` counts as `/`), any other text is a message. rc 1:
-# the panel stays as it was, REPLY = why: `text` no full path, `gone` no folder
-# there and its nearest parent that exists can be listed, `denied` every other
-# case
+# when it is shown there (also where the panel is already). `NAME:DATA` of a
+# plugin in the registry (fv.fm._plName, on TEXT as it came): the panel's own
+# object shows DATA when it serves it (Has, fv.fm._plGo), else a new one is
+# opened (fv.fm._plOpen). Else an absolute path only (on the Windows runtimes
+# `\` counts as `/`), any other text is a message. rc 1: the panel stays as it
+# was, REPLY = why: `text` no full path, or DATA not one line of text, `plugin`
+# the plugin did not come there (it said why; also the user's Esc), `gone` no
+# folder there and its nearest parent that exists can be listed, `denied` every
+# other case
 fv.fm._goPlace() {
     local __fvm_p=$2 __fvm_e=${3-} __fvm_d __fvm_w=denied
+    if fv.fm._plName "$2"; then
+        __fvm_w=$REPLY __fvm_d=${2#*:}
+        if ! fv.fm._plLine "$__fvm_d"; then
+            fv.fm._msg 'Cannot go to %s: its place is not one line of text' "$__fvm_w"
+            REPLY=text
+            return 1
+        fi
+        fv.fm._place "$1"
+        if [ "$2" = "$REPLY" ]; then
+            if [[ -n $__fvm_e ]]; then fv.fm._pull "$1"; fv.fm._focus "$1" "$__fvm_e" || :; fi
+            return 0
+        fi
+        if [ "${__FV_FM_PL[$1]-}" = "$__fvm_w" ] && fv.fm._plCall "${__FV_FM_PO[$1]}" Has "$__fvm_d"; then
+            fv.fm._plGo "$1" "$__fvm_d" "$__fvm_e" && return 0
+        else
+            fv.fm._plOpen "$1" "$__fvm_w" "$__fvm_d" "$__fvm_e" && return 0
+        fi
+        REPLY=plugin
+        return 1
+    fi
     if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __fvm_p=${__fvm_p//\\//}; fi
     if ! fv.fm._isAbs "$__fvm_p"; then
         fv.fm._msg 'Cannot go to %s: this is not the full path of a folder' "$2"

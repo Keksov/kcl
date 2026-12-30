@@ -203,7 +203,7 @@ runp 'run po 0 tst x' 'run T_READ_RC=1 T_READ_WHY=why; one Read x __FMPL' 'run T
     'run one Title x' 'run one Open d'
 rd a "$TMP/state"
 ok 'a member that fails with a reason, without one, a good one that sets neither: never `old`' \
-    '[[ $a == "Read:1:why:;Read:1::;Read:2::;Read:1::;Read:0::;Pick:0::;Has:1::;Enter:1::;Up:1::;Source:0::;Can:1:the plugin cannot do this:;Lists:0::;Title:0:Tst x:;Open:0::;" ]]'
+    '[[ $a == "Read:1:why:;Read:1::;Read:2::;Read:1::;Read:0::;Pick:0::;Has:1::;Enter:1::;Up:1::zq_notes;Source:0::;Can:1:the plugin cannot do this:;Lists:0::;Title:0:Tst x:;Open:0::;" ]]'
 # (the defaults of TFmPlugin itself)
 (
     TFmPlugin.new p

@@ -982,6 +982,14 @@ then is the panel changed; a failure leaves it as it was. An object is closed
 when its panel goes to a folder or to another object, and at the end of kfm,
 after the settings and the places are written.
 
+In a plugin's panel Enter, `..`, Backspace and Ctrl+PgUp / PgDn ask the plugin
+(`Enter`, `Up`), and Ctrl+R and the menu's Read again read its place anew
+(`Read` gets the word `fresh`; marks, focus and top row stay). A command, F5 to
+F8 and the end of a job never read a plugin. A place written `NAME:DATA` can be
+gone to by `fv.fm._goPlace N TEXT` and by a typed `cd NAME:DATA`; `cd ./NAME:x`
+is the folder of that name. When the panel's own object serves DATA (`Has`), it
+only reads.
+
 | Setting | Values | Default |
 |---|---|---|
 | sort | `name`, `ext`, `size`, `mtime`, `unsorted` (= the read's order, the same as `name` here) | `name` |
