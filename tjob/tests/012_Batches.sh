@@ -283,8 +283,9 @@ t_go
 eval "$(declare -f t_g0_tjob.guard | sed '1s/t_g0_//')"
 unset -f t_g0_tjob.guard
 __TJ_NG=$GN
+# (the one that is left is tjob.run's own, after the function of tjob.onWait)
 a=${GW//0.25 . /}
-ok "tjob.poll: tjob.guard with the timeout before each timed read, and without one after it" '[[ $RC == 0 && -n $GW && -z $a ]]' "rc $RC [$GW]"
+ok "tjob.poll: tjob.guard with the timeout before each timed read, and without one after it" '[[ $RC == 0 && $GW == "0.25 "* && $a == ". " ]]' "rc $RC [$GW]"
 tj_end
 # (without a start time to tell by — macOS, FreeBSD, the Windows runtimes — a pid that
 # answers may be a zombie: gone once 5 s are over, and not before)
