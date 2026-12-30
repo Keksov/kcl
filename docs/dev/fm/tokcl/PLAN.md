@@ -130,9 +130,9 @@ Each: a commit, the targeted tests on the laptop, CI on `perf`. C: a core stage,
 | **N5b** | **done 2026-12-29** (kcl 15b16c2, full CI 52441323984 green on 16 rows) ([N5B_CARD.md](N5B_CARD.md); critic: ledger FM-N44): inside `fv.fm.sh`: the three hooks, `onWait`, `onRemove`; the jail and the box out of the core. After it nothing outside touches a private array: a test looks for it | yes |
 | **N6a** | **done 2026-12-29** (kcl 3d6c2f1, CI 52467861819, the kfm set, green on 16 rows) ([N6A_CARD.md](N6A_CARD.md); critic: ledger FM-N45): `kcl/tjob`: the cut part moves out as it is, by a script; a machine compares the bodies | yes |
 | **N6b** | **done 2026-12-30** (kcl 8faca2b, f46e338, 30e8ac9, 1c699e9; CI 52609857134, the kfm set, green on all rows) ([N6B_CARD.md](N6B_CARD.md); critic: ledger FM-N46): `tjob` meets the rules of the library: answers in `RESULT`, `-m MARK`, malformed calls, a hook that exits, `add` tells the number | yes |
-| **N6c** | **done 2026-12-30** but for the bench, which goes with N8 (kcl e37ce1f, the same run) ([N6C_CARD.md](N6C_CARD.md)): test 021's core part moves to `tjob/tests`; the manual; the bench | — |
-| **N7** | ([N7_CARD.md](N7_CARD.md)) `kcl/ttreecmp` in the same way, two commits: N7a the place (**done**, kcl b8aafb5), N7b the contract, the tests (022's part) and the manual (**written 2026-12-30**, kcl 2b75ffa, a06df07; critic: ledger FM-N47; FM-N48 on the way); closed by the full run of N8 | yes |
-| **N8** | READMEs, CHANGELOG, kfm's Internals, the bench rows; full CI; report to the owner | — |
+| **N6c** | **done 2026-12-30** (kcl e37ce1f, the same run; the bench: §5) ([N6C_CARD.md](N6C_CARD.md)): test 021's core part moves to `tjob/tests`; the manual; the bench | — |
+| **N7** | **done 2026-12-30** (full CI 52695414957 green on 16 rows) ([N7_CARD.md](N7_CARD.md)) `kcl/ttreecmp` in the same way, two commits: N7a the place (**done**, kcl b8aafb5), N7b the contract, the tests (022's part) and the manual (**done**, kcl 2b75ffa, a06df07; critic: ledger FM-N47; FM-N48 on the way) | yes |
+| **N8** | **done 2026-12-30** (kbool 21af6e9, kcl e59606b; full CI 52695414957 green on 16 rows, the second tries: ledger FM-N55): READMEs, CHANGELOG, kfm's Internals, the bench (§5). On the way, found by the bench: a job stood still on bash 5.1, `tjob.guard` (ledger FM-N52); the common record of `ttreecmp` in place (FM-N49) | — |
 
 Before N5a: ledger FM-N33 (021 hung once on MSYS2, a batch without its process, cause not known).
 
@@ -158,6 +158,9 @@ history H1 (`trecentlist`, a new unit) may run beside it, H2 not.
   before and after. More than 5 % and more than the row's noise: the stage is not done.
   **N2 to N4, measured 2026-12-29** (bench 52397314846, kcl b53d6dd against 92b8d67, 11 rows): `fv` 0.97 to 1.05 but for macOS' noise, kfm's start 0.98 to 1.07
   (median 1.01), its loading 1.03, opens and sorting 1.0, copies 0.93 to 1.02; Down, Tab, PgDn 1.00 to 1.05 on Windows, not measured elsewhere (ledger FM-N40).
+  **N5a to N7, measured 2026-12-30** (bench 52665657925, kcl 4a9de65 against 27124b5): kfm's start, opens, sorting about 1.00; copy.10k 1.00 to 1.04;
+  copy.1k 1.01 to 1.04, but alpine with bash 5.1 1.07 and Cygwin 1.07. Alpine 5.1 (its keys too: Down 5.5 to 7.0 ms) is musl's allocator, gone with
+  another one (ledger FM-N50); Cygwin's ranges overlap. `tjob.guard` came after the bench: it does nothing on bash 5.2 and later.
 * **Load**: `tjob` and `ttreecmp` are loaded by kfm at the first job if that is not slower there by more than 50 ms; else at the start.
   A unit that cannot be loaded in the middle of a session must be a message box, not a dead key.
 * **Size of the suites**: kfm's shrinks by the moved parts; it stood at up to 1753 of 2100 s on Git-bash.
