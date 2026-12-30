@@ -183,6 +183,15 @@ inside one device. The copy's finish cannot be used as it is: it asks its questi
 and from real source files. So the conflict questions come after unpacking (AR-D4). A hard link is
 unpacked with its first name.
 
+From A2's critic (2026-12-30):
+
+* An entry is complete only with status 0 of the command **and** no word against it from the comparison: that
+  one does not see contents (a wrong check sum: a status, and yet `whole`). With another status nothing is
+  deleted from the archive, whatever the comparison says.
+* To decide in K3: a hard link and its first name, both marked, are always `alias` for `ttreecmp`, so never
+  complete, though both files are right (`gzip` and `gunzip` in one folder). Either `ttreecmp` takes pairs that the
+  caller names as hard links, or kfm unpacks them and does not delete them on a move.
+
 ### 4.4 Changing an archive
 
 The original is not touched until the end:
