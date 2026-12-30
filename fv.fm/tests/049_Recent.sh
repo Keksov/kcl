@@ -24,15 +24,16 @@ run "$(g "$TMP/r/held")" "$(g "$RB")" 'run rmdir -- "$TMP/r/held"' "$AD" "$ENTER
 brows 2
 ok '... Yes on a gone place: gone for the session, the file untouched' '[[ $ROWS_ != */held\|* && $(< "$S.places.a") == "$(< "$TMP/foreign")" ]]'
 MSG0=''
-if (( EUID != 0 )); then
-    fresh
-    seed a "$RA" ''
-    chmod a-w "$S.places.a"
+fresh
+seed a "$RA" ''
+chmod a-w "$S.places.a"
+# (root, and an administrator on Cygwin, write to it all the same)
+if ! { : >> "$S.places.a"; } 2>/dev/null; then
     run "$(g "$RB")" 'key kbIns' "$AD" 'snap 1' "$ESC"
-    chmod u+w "$S.places.a"
     box 1
-    ok 'a file that is read only (the first Ctrl+... before the list is read): its note' '[[ ${BR[-1]} == "Not saved: the file is read only" ]]'
+    ok 'a file that is read only (an add before the list is read): its note' '[[ ${BR[-1]} == "Not saved: the file is read only" ]]'
 fi
+chmod u+w "$S.places.a"
 fresh
 RO=1
 run "$(g "$RA")" 'key kbIns' "$AD" 'snap 1' "$ESC"
