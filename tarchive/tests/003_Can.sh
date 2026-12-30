@@ -40,7 +40,21 @@ KCL_GNU_TAR=/nowhere/tar call can tar.gz list
 kt_test_start "... in the shell itself too, by RESULT"
 if [[ $R == "1 no GNU tar: "* ]]; then kt_test_pass "$R"; else kt_test_fail "$R"; fi
 
-for k in zip 7z rar; do call can $k list; is "$k: no driver so far" "$R" "1 no driver for $k yet"; done
+# 7-Zip and unzip: 011_Fake7z.sh. What to install, where one name does not do for all
+while read -r os want; do
+    OSTYPE_=$OSTYPE; OSTYPE=$os
+    tarchive._pkg 7-Zip
+    OSTYPE=$OSTYPE_
+    kt_test_start "7-Zip on $os"
+    if [[ $REPLY == "7-Zip is not on PATH; "*"$want"* ]]; then kt_test_pass "$REPLY"; else kt_test_fail "$REPLY"; fi
+done <<'LIST'
+freebsd14.1 pkg install 7-zip
+darwin23 brew install sevenzip
+linux-musl apk add 7zip
+linux-gnu apt install 7zip; Fedora: dnf install 7zip
+msys pacman -S p7zip; Cygwin: the package p7zip of its setup; Git-bash: the setup of 7-zip.org
+LIST
+R=$(KCL_7Z=/none; tarchive.can zip list; echo "$?"); is "a zip can be listed without any program" "$R" 0
 
 for a in "" "tar" "tar list more" "nope list" "tar nope" "tar LIST" "TAR list" "tar.gz2 list"; do
     # shellcheck disable=SC2086 # words

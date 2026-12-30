@@ -11,6 +11,11 @@
 #                         a tar entry to stdout, by printf: any name on every system. TYPE as in
 #                         the header: 0 file, 1 hard link, 2 link, 3 device (1,3), 5 folder, 6 FIFO
 #   tend                  the two zero blocks at a tar's end
+#   zinit, ze, zend       a zip, the same way: see there
+#   seven WHAT            rc 1, the skip said: no 7-Zip here
+#   listing WHAT FILE WANT FIELD...
+#                         a test: the listing of FILE, the name first
+#   b64 NAME              a small archive of 7-Zip or rar
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../ktests" && pwd)/ktest.sh"
 UNIT=${TARCHIVE_FILE:-"$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tarchive.sh"}
@@ -81,4 +86,117 @@ gnutar() {
     ktool.lastError
     skip "$1" "$RESULT"
     return 1
+}
+
+# ---- zips, byte by byte -----------------------------------------------------
+#   zinit; ze NAME [KEY=VALUE...] ...; zend [KEY=VALUE...] > FILE
+# an entry's keys (numbers, or text as printf's format has it):
+#   d data   os the system it was made on (0 DOS, 3 Unix, 19 macOS)   mode octal, with the kind
+#   a the attributes of DOS   fl flags   t, y the time and the day of DOS   x extra fields
+#   c comment   u the size it says it has   raw=1: NAME is such a format, too
+# the end's: c comment, n the number of entries it says, len the directory's length, disk, z64=1
+# (oct TEXT: R = TEXT as such a format; le N VALUE: R = VALUE as N bytes, the lowest first)
+oct() {
+    local LC_ALL=C i c
+    R=''
+    for (( i = 0; i < ${#1}; i++ )); do printf -v c '%d' "'${1:i:1}"; printf -v c '\\%03o' $(( c & 255 )); R+=$c; done
+}
+le() {
+    local i c v=$2
+    R=''
+    for (( i = 0; i < $1; i++ )); do printf -v c '\\%03o' $(( v & 255 )); R+=$c; v=$(( v >> 8 )); done
+}
+# les N VALUE N VALUE ... : the same of several
+les() { local r=''; while (( $# )); do le "$1" "$2"; r+=$R; shift 2; done; R=$r; }
+# flen FORMAT: LEN = how many bytes it makes
+flen() { local LC_ALL=C s=$1 o='\\[0-7][0-7][0-7]'; s=${s//$o/x}; LEN=${#s}; }
+zinit() { ZL='' ZC='' ZN=0 ZO=0; }
+ze() {
+    local n=$1 d='' os=0 mode=0 a=0 fl=0 t=$(( 12 << 11 )) y=$(( 46 << 9 | 7 << 5 | 1 )) x='' c='' u='' raw='' nl dl xl cl k
+    shift
+    for k; do local "$k"; done
+    if [[ -z $raw ]]; then oct "$n"; n=$R; fi
+    flen "$n"; nl=$LEN; flen "$d"; dl=$LEN; flen "$x"; xl=$LEN; flen "$c"; cl=$LEN
+    les 4 $(( 0x04034b50 )) 2 20 2 "$fl" 2 0 2 "$t" 2 "$y" 4 0 4 "$dl" 4 "${u:-$dl}" 2 "$nl" 2 0
+    ZL+=$R$n$d
+    les 4 $(( 0x02014b50 )) 2 $(( os << 8 | 20 )) 2 20 2 "$fl" 2 0 2 "$t" 2 "$y" 4 0 4 "$dl" 4 "${u:-$dl}" 2 "$nl" 2 "$xl" 2 "$cl" 2 0 2 0 4 $(( 8#$mode << 16 | a )) 4 "$ZO"
+    ZC+=$R$n$x$c
+    ZO=$(( ZO + 30 + nl + dl )) ZN=$(( ZN + 1 ))
+}
+zend() {
+    local c='' n=$ZN len='' disk=0 z64='' k r=''
+    for k; do local "$k"; done
+    flen "$ZC"; len=${len:-$LEN}
+    if [[ -n $z64 ]]; then
+        les 4 $(( 0x06064b50 )) 8 44 2 45 2 45 4 "$disk" 4 0 8 "$n" 8 "$n" 8 "$len" 8 "$ZO"; r=$R
+        les 4 $(( 0x07064b50 )) 4 0 8 $(( ZO + len )) 4 1; r+=$R
+        n=65535 len=$(( 0xffffffff ))
+    fi
+    flen "$c"
+    les 4 $(( 0x06054b50 )) 2 "$disk" 2 0 2 "$n" 2 "$n" 4 "$len" 4 "$ZO" 2 "$LEN"
+    # shellcheck disable=SC2059 # formats
+    printf "$ZL$ZC$r$R$c"
+}
+# the extra fields of a time: UT, NTFS and the old one of Unix; UP NAME CRC the UTF-8 name
+xut() { les 2 $(( 0x5455 )) 2 5 1 1 4 "$1"; }
+xnt() { les 2 10 2 32 4 0 2 1 2 24 8 $(( ($1 + 11644473600) * 10000000 )) 8 0 8 0; }
+xux() { les 2 $(( 0x5855 )) 2 8 4 5 4 "$1"; }
+xup() { local n; oct "$1"; n=$R; flen "$n"; les 2 $(( 0x7075 )) 2 $(( LEN + 5 )) 1 1 4 "$2"; R+=$n; }
+
+# seven WHAT [PREFIX] - rc 1, the skip said: no 7-Zip here
+seven() {
+    if call can zip create; [[ $R == '0 '* ]]; then return 0; fi
+    skip "$1" "${R#* }"
+    return 1
+}
+# listing WHAT FILE WANT FIELD... : the listing of FILE, the name first
+listing() {
+    local w=$1 f=$2 want=$3
+    shift 3
+    unset -v ${!A_*}
+    call list "$f" A
+    if [[ $R != "0 ${#A_name[@]}" ]]; then is "$w" "$R" "rc 0"; return; fi
+    rows A name "$@"
+    is "$w" "$R" "$want"
+}
+
+# b64 NAME: a small archive to stdout. odd.7z: names of all sorts, every entry empty, of
+# 2026-07-01 12:00 UTC; 5.rar, 4.rar: the new and the old rar (made by hand from the format's
+# description); e.7z, e.zip: encrypted files; eh.7z: encrypted names
+b64() {
+    local t
+    case $1 in
+        odd.7z)
+            t="N3q8ryccAARIxT9AAAAAAAAAAAAQAgAAAAAAAPCG7jcBBRYOA////A8D+//8EYDtAG4ACgBsAAAAdAAJAGIAAABjAA0AcgAAAHEAIgAqAD8AAABiAFwAcwAA\
+AGQAAABkAC8AeAAAAGwAbgAAAB8EQAQAAHAACgBQAGEAdABoACAAPQAgAGYAbwByAGcAZQBkAAoAUwBpAHoAZQAgAD0AIAA1AAoACgBFACAAMAAAAC4ALgAv\
+AHUAcAAAAC8AYQBiAHMAAABDADoALwB4AAAACvBxAAAAYQBfAGIAAAAgAGwAZQBhAGQAIAAAAGUAbgBkAC4AAABhAHUAeAAuAHQAeAB0AAAAAQBjAAAAANhz\
+AAAAZQABAw4gAAB3AAAAFICyAQAAoHokUQndAQCgeiRRCd0BAKB6JFEJ3QEAoHokUQndAQCgeiRRCd0BAKB6JFEJ3QEAoHokUQndAQCgeiRRCd0BAKB6JFEJ\
+3QEAoHokUQndAQCgeiRRCd0BAKB6JFEJ3QEAoHokUQndAQCgeiRRCd0BAKB6JFEJ3QEAoHokUQndAQCgeiRRCd0BAKB6JFEJ3QEAoHokUQndAQCgeiRRCd0B\
+AKB6JFEJ3QEAoHokUQndARVaAQAggKSBIIDtiSAAAAAgAAAAAICkgRCA7UEBAAAAIID/oSAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAAAAAgAAAAIAAAACAA\
+AAAgAAAAIAAAACAAAAAQBAAAAAA=" ;;
+        5.rar)
+            t="UmFyIRoHAQDFGjMyAwEAAEAbQesQAgIAAwDtgwFAAUVqAAEBZBLZD0kbAgIEBgSggwJAAUVqY/PzrQABCGQv0J8udHh0ZGF0YaF6d28eAgMIAAYA/8MCQAFF\
+agAAAAAAAQJsbgcFAQADZC94ry/RTyMCAw0ABgCggwJAAUVqAAAAAAABAmhsDAUEAAhkL9CfLnR4dKdjVvMYAgIFBgUgQAFFahw69csAAAd3aW4udHh0MTIz\
+NDUZsjo1AwUAAA==" ;;
+        4.rar)
+            t="UmFyIRoHAM+QcwAADQAAAAAAAACDnnTggCEAAAAAAAAAAAADAAAAAABg4VwUMAEA7UEAAGTthHQAgCcAAwAAAAMAAAACwkEkNQBg4VwUMAcAIAAAAGRceC50\
+eHRhYmNUgXQAgCEAAAAAAAAAAAADAAAAAABg4VwUMAEAgIEAAHXEPXsAQAcA" ;;
+        e.7z)
+            t="N3q8ryccAATeJ4vyiwAAAAAAAAAhAAAAAAAAAOdmY5crKwQKwfEMtI4e5S6L83uvAACBMweuD87ysgwHsMPa919FiphISvieIOL8YweQMQhwDc9E3zM57C7e\
+9VRMvp+5rfUpZ4RRbvdtjWfpzoXU/v+ghBKBRCRkoeIbZ5l9vmuKRDhSC1DJ3kNSJf6T0gVUDygj7w7On5jA4E/YTwOTRe6aIdx+htnlvQAAFwYQAQl7AAcL\
+AQABIwMBAQVdABAAAAyAogoBa9ETcgAA" ;;
+        e.zip)
+            t="UEsDBBQAAQAAAO50nl0AAAAADAAAAAAAAAAFAAAAZW1wdHnlVkmua7BGU6Z4oD9QSwMEFAAAAAAA7nSeXQAAAAAAAAAAAAAAAAQAAABzdWIvUEsDBBQAAAAA\
+AO50nl0AAAAAAAAAAAAAAAAJAAAAc3ViL2RlZXAvUEsDBBQAAQAAAO50nl1CVZ2gDgAAAAIAAAAKAAAAc3ViL2RlZXAvZvsP8TBxGh8SkfhuVvYOUEsBAj8A\
+FAABAAAA7nSeXQAAAAAMAAAAAAAAAAUAJAAAAAAAAAAgAAAAAAAAAGVtcHR5CgAgAAAAAAABABgALle2bFKY3QEAAAAAAAAAAAAAAAAAAAAAUEsBAj8AFAAA\
+AAAA7nSeXQAAAAAAAAAAAAAAAAQAJAAAAAAAAAAQAAAALwAAAHN1Yi8KACAAAAAAAAEAGADjx7VsUpjdAQAAAAAAAAAAAAAAAAAAAABQSwECPwAUAAAAAADu\
+dJ5dAAAAAAAAAAAAAAAACQAkAAAAAAAAABAAAABRAAAAc3ViL2RlZXAvCgAgAAAAAAABABgAoEK2bFKY3QEAAAAAAAAAAAAAAAAAAAAAUEsBAj8AFAABAAAA\
+7nSeXUJVnaAOAAAAAgAAAAoAJAAAAAAAAAAgAAAAeAAAAHN1Yi9kZWVwL2YKACAAAAAAAAEAGAAuV7ZsUpjdAQAAAAAAAAAAAAAAAAAAAABQSwUGAAAAAAQA\
+BABkAQAArgAAAAAA" ;;
+        eh.7z)
+            t="N3q8ryccAARqAZljkAAAAAAAAAA9AAAAAAAAAPDpFB3KOQfomMcPOMWCgKaLFXEn7AcGW9oBUjqB4AOOKz5CWPjz6CI3quhecyogq6IAujirkg+iGTxbk0VM\
+n3vCn+QDDRl5SmeULBuGvbn+ihHAY7Pz4cbkJXn0s9wC7G3r7iCRKPYy8j2kOp8dHoA5ppnqxTEopAL5wZz6wLkviuAn7ui/o1F4Pp3TRK+4vXbjgtwXBhAB\
+CYCAAAcLAQACJAbxBwESUw9NaKVPBBLUcuMmqTf3nmgvIwMBAQVdABAAAAEADHuAogoBRGa/YgAA" ;;
+    esac
+    printf %s "$t" | base64 -d
 }

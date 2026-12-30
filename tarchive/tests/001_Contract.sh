@@ -65,7 +65,7 @@ call listRead nope L; is "... and with a reason" "$R $REPLY" "1 the listing is n
 out="$(tarchive.kindOf z.docx; printf .)"; is "\$( ) prints the kind once" "$out" zip.
 out="$(tarchive.kindOf nope; printf .)"; is "... nothing when there is none" "$out" .
 out="$(tarchive.listRead listing L; printf .)"; is "... the number of entries once" "$out" 1.
-out="$(tarchive.can zip list; printf .)"; is "... the reason once" "$out" "no driver for zip yet."
+out="$(KCL_7Z=/none; tarchive.can 7z list; printf .)"; is "... the reason once" "$out" "KCL_7Z names no 7-Zip: /none."
 if gnutar "\$( ) and list"; then out="$(tarchive.list t.tar L; printf .)"; is "... of a tar, the driver made in the subshell" "$out" 5.; fi
 
 for w in kindOf 'kindOf a b' listJob 'listJob a' 'list a' 'list a b c' 'listRead a' 'folder a b' can; do
