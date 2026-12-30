@@ -266,11 +266,13 @@ if [[ $OSTYPE == linux* ]]; then
     OW=$h
     ok "… none once the read is over, none to a shell in a \`wait\` of its own as a tool ends (its status 0), none on a later bash" \
         '[[ "$a $c $OW $b" == "0 0 0 0" && $__TJ_NG == $(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 502 )) ]]' "over $a own $c (wait $OW) later $b here $__TJ_NG"
-    # (a process that does not catch USR1 would die of it)
+    # (a process that does not catch USR1 would die of it: a program started in the shell's place)
     a=0 b=0
     trap : USR1; tjob._hears "$BASHPID" || a=$?
-    trap - USR1; tjob._hears "$BASHPID" || b=$?
-    ok "tjob._hears: a shell with a trap for USR1, not one without" '[[ "$a $b" == "0 1" ]]' "$a $b"
+    trap - USR1
+    sleep 5 & sleep 0.5; tjob._hears "$!" || b=$?
+    kill "$!"; wait "$!" 2>/dev/null
+    ok "tjob._hears: a shell with a trap for USR1, not a program that has none" '[[ "$a $b" == "0 1" ]]' "$a $b"
 else kt_test_start "tjob.guard: the watchdog ends an overdue read"; kt_test_pass "SKIP: ENV not Linux (bash 5.1 on Linux is what it is for)"; fi
 # (tjob.poll's own timed reads: each between the two calls)
 eval "t_g0_$(declare -f tjob.guard)"
@@ -282,7 +284,7 @@ eval "$(declare -f t_g0_tjob.guard | sed '1s/t_g0_//')"
 unset -f t_g0_tjob.guard
 __TJ_NG=$GN
 a=${GW//0.25 . /}
-ok "tjob.poll: tjob.guard with the timeout before each timed read, and without one after it" '[[ $RC == 0 && -n $GW && -z ${a//[. ]/} ]]' "rc $RC [$GW]"
+ok "tjob.poll: tjob.guard with the timeout before each timed read, and without one after it" '[[ $RC == 0 && -n $GW && -z $a ]]' "rc $RC [$GW]"
 tj_end
 # (without a start time to tell by — macOS, FreeBSD, the Windows runtimes — a pid that
 # answers may be a zombie: gone once 5 s are over, and not before)
