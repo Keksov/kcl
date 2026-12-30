@@ -88,7 +88,7 @@ declare -g __TC_JPV='' __TC_JSF=''
 # ambiguous, and the records come in the items' order. What makes an item
 # not complete comes from the file system only: a folder in it that bash
 # cannot read and enter (-r -x) marks it `unreadable`; an item with no
-# record is `gone`; one with an entry listed twice (a folder changed under
+# record is `gone` (`error` when its batch failed and it is still there); one with an entry listed twice (a folder changed under
 # find) and every other item of a find batch that failed (its status
 # not 0, or its output cut) is `error` (conservative: the source is kept).
 # No tool message is parsed for a decision.
@@ -98,7 +98,7 @@ declare -g __TC_JPV='' __TC_JSF=''
 # path (kind; size for a file). TTREECMP_VERDICT[k] '' complete, else its reasons — A's
 # flag (gone, unreadable, error; gone too: no entry of its own), B's as copy-unreadable /
 # copy-error (copy-gone: gone, and yet it has entries), alias
-# (B's item is A's, or another of B's: the same file — `-ef`; a link: the
+# (B's item is A's, or a folder that A's lies in, or another of B's: the same file — `-ef`; a link: the
 # same folder and name, or for two of B's any name and their targets alike;
 # no locale: B's items grouped by what one file has once — kind, size, a
 # folder's entries and bytes — and `-ef` within each group), alike (a group
@@ -140,7 +140,7 @@ declare -g __TC_JPV='' __TC_JSF=''
 #                file (20000; below 0: no look at all). rc 1 cancelled; 2 no P, a bad name or MAX, A and
 #                B without the same number of items, a manifest or a P that is not one: an array
 #                missing or with a hole, of another length than its fellows, an M_r that is '',
-#                another word in M_x, an item number out of range, a kind that is not one character,
+#                an item twice or in another of the same manifest, another word in M_x, an item number out of range, a kind that is not one character,
 #                a path not in normal form ('' in a manifest: the item itself), an entry twice.
 #                The arrays are empty each time the status is not 0
 #   ttreecmp.why K              RESULT = TTREECMP_VERDICT[K] in words ("2 missing in the
@@ -151,7 +151,7 @@ declare -g __TC_JPV='' __TC_JSF=''
 
 # ttreecmp._probe — the manifest's tools, probed once a session (__TC_JPV, then __TC_JSF
 # where __TC_JPV is not 1; '' until then), before the run, never in a poll: each by
-# the very call a batch makes, on a file of the job's own (tjob.sink: F,
+# the very call a batch makes (`command`: a function of that name is not asked, as env asks none), on a file of the job's own (tjob.sink: F,
 # 4 bytes written; each probe's output to a new file of its own, all made
 # first), its output parsed (`1<>`: a new empty file opened as it is, no
 # truncation, so a caller's noclobber does not refuse it; no `>|`, which
@@ -171,8 +171,8 @@ ttreecmp._probe() {
     { printf 'kfmx' 1<> "$__tc_f"; } 2>/dev/null || :
     if [[ -z $__TC_JPV ]]; then
         __TC_JPV=0 __tc_v='' __tc_w=''
-        if find -P "$__tc_f" -printf '%y%s %p\0' </dev/null 1<> "${__tc_o[1]}" 2>/dev/null \
-            && { IFS= read -r -d '' __tc_v && ! IFS= read -r -d '' __tc_w; } < "${__tc_o[1]}" \
+        if command find -P "$__tc_f" -printf '%y%s %p\0' 2>/dev/null </dev/null 1<> "${__tc_o[1]}" \
+            && { IFS= read -r -d '' __tc_v && ! IFS= read -r -d '' __tc_w; } 2>/dev/null < "${__tc_o[1]}" \
             && [[ $__tc_v == "f4 $__tc_f" && -z $__tc_w ]]; then __TC_JPV=1; fi
     fi
     if ! [ "$__TC_JPV" = 1 ] && [[ -z $__TC_JSF ]]; then
@@ -180,8 +180,8 @@ ttreecmp._probe() {
         for __tc_j in 1 2; do
             __tc_a=(-c %s) __tc_v='' __tc_w=''
             if (( __tc_j == 2 )); then __tc_a=(-f %z); fi
-            if stat "${__tc_a[@]}" -- "$__tc_f" </dev/null 1<> "${__tc_o[__tc_j + 1]}" 2>/dev/null \
-                && { IFS= read -r __tc_v && ! IFS= read -r -d '' __tc_w; } < "${__tc_o[__tc_j + 1]}" \
+            if command stat "${__tc_a[@]}" -- "$__tc_f" 2>/dev/null </dev/null 1<> "${__tc_o[__tc_j + 1]}" \
+                && { IFS= read -r __tc_v && ! IFS= read -r -d '' __tc_w; } 2>/dev/null < "${__tc_o[__tc_j + 1]}" \
                 && [[ $__tc_v == 4 && -z $__tc_w ]]; then __TC_JSF=$__tc_j; break; fi
         done
     fi
@@ -234,6 +234,24 @@ ttreecmp._out() {
     return 1
 }
 
+# ttreecmp._apart NAME — rc 0: of the paths in the list NAME none is there twice and none lies in another, by their text
+ttreecmp._apart() {
+    local -n __tc_lr=$1
+    local -A __tc_s=()
+    local __tc_p
+    for __tc_p in ${__tc_lr[@]+"${__tc_lr[@]}"}; do
+        if [[ -n ${__tc_s[/$__tc_p]+x} ]]; then return 1; fi
+        __tc_s[/$__tc_p]=1
+    done
+    for __tc_p in ${__tc_lr[@]+"${__tc_lr[@]}"}; do
+        while [[ $__tc_p == */* ]]; do
+            __tc_p=${__tc_p%/*}
+            if [[ -n $__tc_p && -n ${__tc_s[/$__tc_p]+x} ]]; then return 1; fi
+        done
+    done
+    return 0
+}
+
 # ttreecmp.findPrints — rc 0: a find of this session writes NUL-ended names by -printf (__TC_JPV 1:
 # ttreecmp._probe, which has to run first where __TC_JPV is '': an open job with a staging folder).
 # REPLY and RESULT kept
@@ -278,15 +296,10 @@ ttreecmp._read() {
     for (( __tc_k = 0; __tc_k < ${#__tcw_r[@]}; __tc_k++ )); do
         __tc_p=${__tcw_r[__tc_k]}
         if ! [[ $__tc_p == /?* || ( ( $OSTYPE == cygwin* || $OSTYPE == msys* ) && $__tc_p == [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]:/?* ) ]] \
-            || [[ $__tc_p == */ || -n ${__tcw_pos[$__tc_p]+x} ]]; then return 2; fi
+            || [[ $__tc_p == */ ]]; then return 2; fi
         __tcw_pos[$__tc_p]=$__tc_k
     done
-    for __tc_p in ${__tcw_r[@]+"${__tcw_r[@]}"}; do
-        while [[ $__tc_p == */* ]]; do
-            __tc_p=${__tc_p%/*}
-            if [[ -n $__tc_p && -n ${__tcw_pos[$__tc_p]+x} ]]; then return 2; fi
-        done
-    done
+    if ! ttreecmp._apart __tcw_r; then return 2; fi
     if ! tjob.isReady; then return 3; fi
     tjob.get stage
     if [[ -z $RESULT ]]; then return 3; fi
@@ -341,7 +354,7 @@ ttreecmp._read() {
 # phases (__tcw_ph): 1 the find batches' files, read a part a call (`mapfile
 # -n` from the file kept open between calls; ttreecmp._read closes one a cancel
 # left open; the progress the items reached; an item's first record is its
-# own path; anything else is skipped; a path the item had already: dropped, the item `error`); 2 (-print0)
+# own path; anything else is dropped and the batch counts as cut; a path the item had already: dropped, the item `error`); 2 (-print0)
 # the kinds by bash's tests, then the stat batches added with a work batch
 # after them (rc 1 here: this one is done); 3 (-print0) their files, a batch
 # a call; 4 the folders' -r -x, then the failed or cut find batches; done
@@ -369,7 +382,7 @@ ttreecmp._mfw() {
             # (64 records from the open file, the last one held back: at the
             # file's end it must be the end mark — else the output was cut,
             # and that record is dropped)
-            __tcw_rs=()
+            __tcw_rs=() __tc_b=$__tcw_j
             if (( __tcw_hv )); then __tcw_rs=("$__tcw_hd"); fi
             mapfile -d '' -n 64 -O "$__tcw_hv" -u "$__tcw_fd" -t __tcw_rs 2>/dev/null || :
             __tc_q=$(( ${#__tcw_rs[@]} - __tcw_hv )) __tcw_hv=0
@@ -384,17 +397,17 @@ ttreecmp._mfw() {
             for __tc_v in ${__tcw_rs[@]+"${__tcw_rs[@]}"}; do
                 __tc_k='' __tc_z='' __tc_p=$__tc_v
                 if [ "$__TC_JPV" = 1 ]; then
-                    if [[ $__tc_v != *' '* ]]; then continue; fi
+                    if [[ $__tc_v != *' '* ]]; then __tcw_tr[__tc_b]=1; continue; fi
                     __tc_z=${__tc_v%%' '*} __tc_p=${__tc_v#*' '}
                     __tc_k=${__tc_z:0:1} __tc_z=${__tc_z:1}
-                    if [[ -z $__tc_k || $__tc_z == *[!0123456789]* ]]; then continue; fi
+                    if [[ -z $__tc_k || $__tc_z == *[!0123456789]* ]]; then __tcw_tr[__tc_b]=1; continue; fi
                     if ! [ "$__tc_k" = f ]; then __tc_z=''; fi
                 fi
-                if [[ -z $__tc_p ]]; then continue; fi
+                if [[ -z $__tc_p ]]; then __tcw_tr[__tc_b]=1; continue; fi
                 __tc_t=${__tcw_pos[$__tc_p]--1}
                 if (( __tc_t > __tcw_c )); then __tcw_c=$__tc_t __tc_e='' __tcw_x[__tc_t]='' __tcw_sn=() __tc_n=$(( __tc_n + 1 ))
                 elif (( __tcw_c >= 0 )) && [[ $__tc_p == "${__tcw_r[__tcw_c]}"/?* ]]; then __tc_e=${__tc_p:${#__tcw_r[__tcw_c]}+1}
-                else continue; fi
+                else __tcw_tr[__tc_b]=1; continue; fi
                 if [[ -n ${__tcw_sn[/$__tc_e]+x} ]]; then __tcw_x[__tcw_c]=error; continue; fi
                 __tcw_sn[/$__tc_e]=1
                 __tcw_ei+=("$__tcw_c") __tcw_ep+=("$__tc_e") __tcw_ek+=("$__tc_k") __tcw_ez+=("$__tc_z")
@@ -444,7 +457,7 @@ ttreecmp._mfw() {
         3)
             if (( __tcw_j + 1 < ${#__tcw_bs[@]} )); then
                 __tc_b=${__tcw_bn[__tcw_j]} __tc_e=0
-                mapfile -t __tc_rs < "${__tcw_ss[__tcw_j]}" 2>/dev/null || :
+                mapfile -t __tc_rs 2>/dev/null < "${__tcw_ss[__tcw_j]}" || :
                 if [ "${TJOB_STATUS[__tc_b]-}" = 0 ] && (( ${#__tc_rs[@]} == __tcw_bs[__tcw_j + 1] - __tcw_bs[__tcw_j] )); then __tc_e=1; fi
                 for (( __tc_k = __tcw_bs[__tcw_j]; __tc_k < __tcw_bs[__tcw_j + 1]; __tc_k++ )); do
                     __tc_v=${__tc_rs[__tc_k - __tcw_bs[__tcw_j]]-} __tc_v=${__tc_v%$'\r'}
@@ -470,11 +483,13 @@ ttreecmp._mfw() {
             done
             tjob.progress "+$__tc_q"
             if (( __tcw_i < ${#__tcw_ei[@]} )); then return 0; fi
-            # (a find batch that failed or was cut: each of its items with no reason yet `error`)
+            # (a find batch that failed or was cut: each of its items with no reason yet `error`; so one with no
+            # record that is still there)
             for (( __tc_j = 0; __tc_j + 1 < ${#__tcw_fb[@]}; __tc_j++ )); do
                 if [ "${TJOB_STATUS[__tcw_fn[__tc_j]]-}" = 0 ] && [[ -z ${__tcw_tr[__tc_j]-} ]]; then continue; fi
                 for (( __tc_k = __tcw_fb[__tc_j]; __tc_k < __tcw_fb[__tc_j + 1]; __tc_k++ )); do
-                    if [[ -z ${__tcw_x[__tcw_pi[__tc_k]]} ]]; then __tcw_x[__tcw_pi[__tc_k]]=error; fi
+                    __tc_v=${__tcw_x[__tcw_pi[__tc_k]]} __tc_p=${__tcw_pp[__tc_k]}
+                    if [[ -z $__tc_v ]] || { [ "$__tc_v" = gone ] && [[ -e $__tc_p || -L $__tc_p ]]; }; then __tcw_x[__tcw_pi[__tc_k]]=error; fi
                 done
             done
             __tcw_ph=5
@@ -487,18 +502,32 @@ ttreecmp._mfw() {
 # neither is a link (both there). Where one is (a link's target is never
 # taken for it): the same folder (`-ef`) and the same name — F 1: any name,
 # and then their targets alike (both there and `-ef`, or neither there):
-# two links in one folder whose names a file system folds into one
+# two links in one folder whose names a file system folds into one. Without F two names that differ
+# in their case only are looked at in the same way
 ttreecmp._alias() {
     local __tc_a=${1%/*} __tc_b=${2%/*}
     # (a caller's own manifest may have a relative path)
     if [[ $1 != */* ]]; then __tc_a=.; fi
     if [[ $2 != */* ]]; then __tc_b=.; fi
     if [[ -L $1 || -L $2 ]]; then
-        if [ "${3-}" = 1 ]; then
+        local __tc_c=${1##*/} __tc_d=${2##*/}
+        if [ "${3-}" = 1 ] || ! [ "$__tc_c" = "$__tc_d" ]; then
+            if ! [ "${3-}" = 1 ] && ! [ "${__tc_c,,}" = "${__tc_d,,}" ]; then return 1; fi
             [[ -e $1 && -e $2 && $1 -ef $2 ]] || [[ ! -e $1 && ! -e $2 ]] || return 1
-        elif ! [ "${1##*/}" = "${2##*/}" ]; then return 1; fi
+        fi
         [[ ${__tc_a:-/} -ef ${__tc_b:-/} ]]
     else [[ -e $1 && -e $2 && $1 -ef $2 ]]; fi
+}
+
+# ttreecmp._holds D P — rc 0: P lies in D: D is a folder, no link, and one of the folders above P, as P is written, is D
+ttreecmp._holds() {
+    if [[ ! -d $1 || -L $1 ]]; then return 1; fi
+    local __tc_p=$2
+    while [[ $__tc_p == */* ]]; do
+        __tc_p=${__tc_p%/*}
+        if [[ ${__tc_p:-/} -ef $1 ]]; then return 0; fi
+    done
+    [[ $2 != /* && $2 != [[:alpha:]]:/* && $1 -ef . ]]
 }
 
 # ttreecmp.compare [-a MAX] A B P — see above
@@ -534,7 +563,8 @@ ttreecmp._compare() {
     local __tc_k __tc_m
     local -a __tcw_ar=() __tcw_ax=() __tcw_ai=() __tcw_ap=() __tcw_ak=() __tcw_az=() __tcw_br=() __tcw_bx=() \
         __tcw_bi=() __tcw_bp=() __tcw_bk=() __tcw_bz=() __tcw_pi=() __tcw_pp=() __tcw_bt=() __tcw_bu=() __tcw_ow=() \
-        __tcw_nb=() __tcw_nm=() __tcw_ms=() __tcw_kd=() __tcw_sz=() __tcw_kp=() __tcw_al=() __tcw_gl=() __tcw_gm=()
+        __tcw_nb=() __tcw_nm=() __tcw_ms=() __tcw_kd=() __tcw_sz=() __tcw_kp=() __tcw_al=() __tcw_gl=() \
+        __tcw_rv=() __tcw_re=() __tcw_rf=() __tcw_rd=() __tcw_ri=() __tcw_rp=() __tcw_rk=()
     local -A __tcw_h=() __tcw_u=() __tcw_cv=() __tcw_gk=()
     local __tcw_ph=0 __tcw_i=0 __tcw_n=0 __tcw_bad=0 __tcw_gx=0 __tcw_gy=1 __tcw_va=20000 __tcw_pa=0
     if [ "${1-}" = -a ]; then
@@ -542,7 +572,8 @@ ttreecmp._compare() {
         if ! ttreecmp._plain "${__tc_k#-}" 18; then return 2; fi
         __tcw_va=$__tc_k; shift 2
     fi
-    if (( $# != 3 )); then return 2; fi
+    # (IFS readonly: the lists of numbers in the work could not be cut)
+    if (( $# != 3 )) || [[ ${IFS[@]@a} == *r* ]]; then return 2; fi
     if [ "$3" = - ]; then __tcw_pa=1; elif ! ttreecmp._mname "$3" || ! ttreecmp._list "${3}_i" || ! ttreecmp._list "${3}_p"; then return 2; fi
     for __tc_m in "$1" "$2"; do
         if ! ttreecmp._mname "$__tc_m"; then return 2; fi
@@ -550,6 +581,7 @@ ttreecmp._compare() {
     done
     local -n __tc_ar=${1}_r __tc_ax=${1}_x __tc_ai=${1}_i __tc_ap=${1}_p __tc_ak=${1}_k __tc_az=${1}_z \
         __tc_br=${2}_r __tc_bx=${2}_x __tc_bi=${2}_i __tc_bp=${2}_p __tc_bk=${2}_k __tc_bz=${2}_z
+    if ! ttreecmp._apart "${1}_r" || ! ttreecmp._apart "${2}_r"; then return 2; fi
     if (( ${#__tc_ar[@]} != ${#__tc_br[@]} || ${#__tc_ax[@]} != ${#__tc_ar[@]} || ${#__tc_bx[@]} != ${#__tc_br[@]} )); then return 2; fi
     if (( ${#__tc_ap[@]} != ${#__tc_ai[@]} || ${#__tc_ak[@]} != ${#__tc_ai[@]} || ${#__tc_az[@]} != ${#__tc_ai[@]} )); then return 2; fi
     if (( ${#__tc_bp[@]} != ${#__tc_bi[@]} || ${#__tc_bk[@]} != ${#__tc_bi[@]} || ${#__tc_bz[@]} != ${#__tc_bi[@]} )); then return 2; fi
@@ -566,6 +598,10 @@ ttreecmp._compare() {
     # (cancelled; or the work did not come to its end)
     if ! tjob.work ttreecmp._mcw || (( __tcw_ph != 8 && ! __tcw_bad )); then return 1; fi
     if (( __tcw_bad )); then return 2; fi
+    # (the answers only now: a function that waits for the job may have compared something of its own meanwhile)
+    TTREECMP_VERDICT=(${__tcw_rv[@]+"${__tcw_rv[@]}"}) TTREECMP_EXTRA=(${__tcw_re[@]+"${__tcw_re[@]}"})
+    TTREECMP_FILES=(${__tcw_rf[@]+"${__tcw_rf[@]}"}) TTREECMP_FOLDERS=(${__tcw_rd[@]+"${__tcw_rd[@]}"})
+    TTREECMP_DIFF_ITEM=(${__tcw_ri[@]+"${__tcw_ri[@]}"}) TTREECMP_DIFF_PATH=(${__tcw_rp[@]+"${__tcw_rp[@]}"}) TTREECMP_DIFF_KIND=(${__tcw_rk[@]+"${__tcw_rk[@]}"})
     __tc_rn=$__tcw_n
 }
 
@@ -580,16 +616,17 @@ ttreecmp._entry() { ttreecmp._plain "$1" 9 && (( $1 < ${#__tcw_ar[@]} )) && { [[
 # and size, BT; a folder's entries and bytes, NB BU) and P's paths into
 # theirs (each checked: an item number in range, `.` or a relative path in
 # normal form — no `.` `..` or empty part, no `/` at an end); one thing that is not so:
-# BAD, done; 2 per item: is B's item A's (ttreecmp._alias), its group (GK);
+# BAD, done; 2 per item: is B's item A's (ttreecmp._alias) or does it hold it (ttreecmp._holds), its group (GK);
 # the groups of two or more into GL, as MAX allows (the rest `alike`, AL
 # 2); 3 the checks within each group (GX GY the pair); 4 A's entries against
 # B's (a non-folder entry is placed when P holds its path, a folder above
-# it, or the item: `K/` — kept=N else), those that differ into TTREECMP_DIFF_ITEM TTREECMP_DIFF_PATH TTREECMP_DIFF_KIND; 9
-# (only when the copy has more) B's entries A lacks into them; 5 the verdicts (TTREECMP_VERDICT, TTREECMP_EXTRA, the
-# count); 6 TTREECMP_FILES in A's order; 7 TTREECMP_FOLDERS in its reverse; 8 done
+# it, or the item: `K/` — kept=N else), those that differ into RI RP RK; 9
+# (only when the copy has more) B's entries A lacks into them; 5 the verdicts (RV, RE, the
+# count); 6 RF, the files, in A's order; 7 RD, the folders, in its reverse; 8 done. (R…: what ttreecmp._compare
+# puts into the TTREECMP_ arrays at the end)
 ttreecmp._mcw() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
-    local __tc_q=0 __tc_i __tc_v __tc_w __tc_e __tc_k __tc_j IFS=' '
+    local __tc_q=0 __tc_n=0 __tc_i __tc_v __tc_w __tc_e __tc_k __tc_j IFS=' '
     local -a __tc_m=()
     case $__tcw_ph in
         0)
@@ -644,6 +681,11 @@ ttreecmp._mcw() {
                 if ttreecmp._alias "${__tcw_br[__tcw_i]}" "${__tcw_ar[__tcw_i]}"; then __tcw_al[__tcw_i]=1; fi
                 __tc_v=${__tcw_bt[__tcw_i]-}
                 if [[ -z $__tc_v ]]; then continue; fi
+                # (the source in its own copy: what the copy has there is the source's. A test a level: they count)
+                if [ "${__tc_v%% *}" = d ]; then
+                    __tc_q=$(( __tc_q + 7 )) __tc_n=$(( __tc_n + 7 ))
+                    if ttreecmp._holds "${__tcw_br[__tcw_i]}" "${__tcw_ar[__tcw_i]}"; then __tcw_al[__tcw_i]=1; fi
+                fi
                 case ${__tc_v%% *} in
                     f) __tc_v="f ${__tc_v#* }" ;;
                     d) __tc_v="d ${__tcw_nb[__tcw_i]} ${__tcw_bu[__tcw_i]}" ;;
@@ -651,7 +693,7 @@ ttreecmp._mcw() {
                 esac
                 __tcw_gk[k$__tc_v]+=" $__tcw_i"
             done
-            tjob.progress "+$__tc_q"
+            tjob.progress "+$(( __tc_q - __tc_n ))"
             if (( __tcw_i < ${#__tcw_ar[@]} )); then return 0; fi
             __tc_w=$__tcw_va
             for __tc_v in ${__tcw_gk[@]+"${__tcw_gk[@]}"}; do
@@ -692,14 +734,14 @@ ttreecmp._mcw() {
             for (( ; __tcw_i < ${#__tcw_ai[@]} && __tc_q < 256; __tcw_i++, __tc_q++ )); do
                 __tc_i=${__tcw_ai[__tcw_i]} __tc_e=${__tcw_ap[__tcw_i]} __tc_k=${__tcw_ak[__tcw_i]}
                 __tc_v=$__tc_i/$__tc_e
-                if [[ -z ${__tcw_h[$__tc_v]+x} ]]; then __tcw_ms[__tc_i]=$(( __tcw_ms[__tc_i] + 1 )) TTREECMP_DIFF_ITEM+=("$__tc_i") TTREECMP_DIFF_PATH+=("$__tc_e") TTREECMP_DIFF_KIND+=(m); continue; fi
+                if [[ -z ${__tcw_h[$__tc_v]+x} ]]; then __tcw_ms[__tc_i]=$(( __tcw_ms[__tc_i] + 1 )) __tcw_ri+=("$__tc_i") __tcw_rp+=("$__tc_e") __tcw_rk+=(m); continue; fi
                 __tcw_nm[__tc_i]=$(( __tcw_nm[__tc_i] + 1 )) __tc_w=${__tcw_h[$__tc_v]}
                 __tcw_h[$__tc_v]=''
                 if ! [ "${__tc_w%% *}" = "$__tc_k" ] || [ "${__tc_k#[-?Uo]}" != "$__tc_k" ]; then
-                    __tcw_kd[__tc_i]=$(( __tcw_kd[__tc_i] + 1 )) TTREECMP_DIFF_ITEM+=("$__tc_i") TTREECMP_DIFF_PATH+=("$__tc_e") TTREECMP_DIFF_KIND+=(k)
+                    __tcw_kd[__tc_i]=$(( __tcw_kd[__tc_i] + 1 )) __tcw_ri+=("$__tc_i") __tcw_rp+=("$__tc_e") __tcw_rk+=(k)
                 elif [ "$__tc_k" = f ] && { [ "${__tcw_az[__tcw_i]}" = '?' ] || ! [ "${__tc_w#* }" = "${__tcw_az[__tcw_i]}" ]; }; then
-                    __tcw_sz[__tc_i]=$(( __tcw_sz[__tc_i] + 1 )) TTREECMP_DIFF_ITEM+=("$__tc_i") TTREECMP_DIFF_PATH+=("$__tc_e")
-                    if [[ ${__tcw_az[__tcw_i]} == '?' || ${__tc_w#* } == '?' ]]; then TTREECMP_DIFF_KIND+=(u); else TTREECMP_DIFF_KIND+=(s); fi
+                    __tcw_sz[__tc_i]=$(( __tcw_sz[__tc_i] + 1 )) __tcw_ri+=("$__tc_i") __tcw_rp+=("$__tc_e")
+                    if [[ ${__tcw_az[__tcw_i]} == '?' || ${__tc_w#* } == '?' ]]; then __tcw_rk+=(u); else __tcw_rk+=(s); fi
                 fi
                 if [ "$__tc_k" = d ]; then continue; fi
                 while :; do
@@ -717,7 +759,7 @@ ttreecmp._mcw() {
             # (the copy's entries the source lacks: those phase 4 did not meet)
             for (( ; __tcw_i < ${#__tcw_bi[@]} && __tc_q < 256; __tcw_i++, __tc_q++ )); do
                 __tc_v=${__tcw_bi[__tcw_i]}/${__tcw_bp[__tcw_i]}
-                if [[ -n ${__tcw_h[$__tc_v]} ]]; then TTREECMP_DIFF_ITEM+=("${__tcw_bi[__tcw_i]}") TTREECMP_DIFF_PATH+=("${__tcw_bp[__tcw_i]}") TTREECMP_DIFF_KIND+=(x); fi
+                if [[ -n ${__tcw_h[$__tc_v]} ]]; then __tcw_ri+=("${__tcw_bi[__tcw_i]}") __tcw_rp+=("${__tcw_bp[__tcw_i]}") __tcw_rk+=(x); fi
             done
             if (( __tcw_i < ${#__tcw_bi[@]} )); then return 0; fi
             __tcw_ph=5 __tcw_i=0
@@ -733,9 +775,9 @@ ttreecmp._mcw() {
                 if (( __tcw_kd[__tc_k] )); then __tc_v+=" kind=${__tcw_kd[__tc_k]}"; fi
                 if (( __tcw_sz[__tc_k] )); then __tc_v+=" size=${__tcw_sz[__tc_k]}"; fi
                 if (( __tcw_kp[__tc_k] )); then __tc_v+=" kept=${__tcw_kp[__tc_k]}"; fi
-                TTREECMP_EXTRA[__tc_k]=$(( __tcw_nb[__tc_k] - __tcw_nm[__tc_k] ))
-                TTREECMP_VERDICT[__tc_k]=${__tc_v# }
-                if [[ -z ${TTREECMP_VERDICT[__tc_k]} ]]; then __tcw_n=$(( __tcw_n + 1 )); fi
+                __tcw_re[__tc_k]=$(( __tcw_nb[__tc_k] - __tcw_nm[__tc_k] ))
+                __tcw_rv[__tc_k]=${__tc_v# }
+                if [[ -z ${__tcw_rv[__tc_k]} ]]; then __tcw_n=$(( __tcw_n + 1 )); fi
             done
             if (( __tcw_i < ${#__tcw_ar[@]} )); then return 0; fi
             __tcw_ph=6 __tcw_i=0
@@ -744,8 +786,8 @@ ttreecmp._mcw() {
             # (the complete items' entries: the files in A's order, the folders in its reverse)
             for (( ; __tcw_i < ${#__tcw_ai[@]} && __tc_q < 256; __tcw_i++, __tc_q++ )); do
                 __tc_i=${__tcw_ai[__tcw_i]}
-                if [[ -n ${TTREECMP_VERDICT[__tc_i]} ]] || [ "${__tcw_ak[__tcw_i]}" = d ]; then continue; fi
-                TTREECMP_FILES+=("${__tcw_ar[__tc_i]}${__tcw_ap[__tcw_i]:+/${__tcw_ap[__tcw_i]}}")
+                if [[ -n ${__tcw_rv[__tc_i]} ]] || [ "${__tcw_ak[__tcw_i]}" = d ]; then continue; fi
+                __tcw_rf+=("${__tcw_ar[__tc_i]}${__tcw_ap[__tcw_i]:+/${__tcw_ap[__tcw_i]}}")
             done
             tjob.progress "+$__tc_q"
             if (( __tcw_i < ${#__tcw_ai[@]} )); then return 0; fi
@@ -754,8 +796,8 @@ ttreecmp._mcw() {
         7)
             for (( ; __tcw_i >= 0 && __tc_q < 256; __tcw_i--, __tc_q++ )); do
                 __tc_i=${__tcw_ai[__tcw_i]}
-                if [[ -n ${TTREECMP_VERDICT[__tc_i]} ]] || ! [ "${__tcw_ak[__tcw_i]}" = d ]; then continue; fi
-                TTREECMP_FOLDERS+=("${__tcw_ar[__tc_i]}${__tcw_ap[__tcw_i]:+/${__tcw_ap[__tcw_i]}}")
+                if [[ -n ${__tcw_rv[__tc_i]} ]] || ! [ "${__tcw_ak[__tcw_i]}" = d ]; then continue; fi
+                __tcw_rd+=("${__tcw_ar[__tc_i]}${__tcw_ap[__tcw_i]:+/${__tcw_ap[__tcw_i]}}")
             done
             tjob.progress "+$__tc_q"
             if (( __tcw_i >= 0 )); then return 0; fi
@@ -768,8 +810,9 @@ ttreecmp._mcw() {
 # ttreecmp.why K — RESULT = the last compare's TTREECMP_VERDICT[K] in words, '; ' between
 # them ('' complete). rc 2: K is no item of the last compare (one that failed has none)
 ttreecmp.why() {
-    local __tc_w __tc_n __tc_s='' IFS=' '
     RESULT=''
+    if [[ ${IFS[@]@a} == *r* ]]; then return 2; fi
+    local __tc_w __tc_n __tc_s='' IFS=' '
     if (( $# != 1 )) || ! ttreecmp._plain "$1" 9 || (( $1 >= ${#TTREECMP_VERDICT[@]} )); then return 2; fi
     for __tc_w in ${TTREECMP_VERDICT[$1]}; do
         __tc_n=${__tc_w#*=}

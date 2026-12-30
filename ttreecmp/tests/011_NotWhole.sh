@@ -2,7 +2,7 @@
 # NotWhole - ttreecmp.read: what makes an item not complete comes from the file system: a folder
 # that cannot be read or entered (000, 644, 311: unreadable), a find batch that fails (every other
 # item of it error, a gone one among them too), stat answers that cannot be trusted (`?`), junk
-# records (a size not digits, a path of no item, an item's record twice) skipped, a path of an item
+# records (a size not digits, a path of no item, an item's record twice): the batch's items error, a path of an item
 # listed twice (error), output cut (its last record dropped, the batch's items error), a status that
 # bash lost (read again); a batch the job runner refuses (rc 3, M empty); a cancel during find and
 # during the parse (its open file closed). FM_TTREECMP_FILE=FILE: that copy of the unit.
@@ -80,7 +80,7 @@ if (( JPF0 )); then
     t_job
     FJUNK=${IC[0]} PATH="$FB:$PATH" tc_read IC MA; rc=$? n=$RESULT
     mset MA; got=$REPLY
-    ok "junk records (a size not digits, a path of no item, the last item's own path again): skipped, the manifest as without them" '[[ $rc == 0 && $n == "$n0" && $got == "$want" && "${MA_x[*]}" == "  " ]]' "rc $rc n $n/$n0 x [${MA_x[*]}] diff [$(sdiff "$want" "$got"; printf '%s' "$REPLY")]"
+    ok "junk records (a size not digits, a path of no item, the last item's own path again): in no entry, and the batch's items error" '[[ $rc == 0 && $n == "$n0" && $got == "$want" && "${MA_x[*]}" == "error error error" ]]' "rc $rc n $n/$n0 x [${MA_x[*]}] diff [$(sdiff "$want" "$got"; printf '%s' "$REPLY")]"
     tj_end
     tc_clean
     __TC_JPV=1
@@ -249,7 +249,7 @@ for pf in 1 0; do
     __TC_JPV=$pf
     t_job
     FPRE=${IC[2]}/ghost PATH="$FB:$PATH" tc_read IC MA; rc=$? n=$RESULT
-    ok "a record of an item before that item's own (JPV $pf): not taken" '[[ $rc == 0 && "${MA_x[*]}" == "  " && $n == 8 && "${MA_i[*]}" != *-* ]] && ! inarr MA_p ghost' "rc $rc n $n x [${MA_x[*]}] i [${MA_i[*]}]"
+    ok "a record of an item before that item's own (JPV $pf): not taken, the batch's items error" '[[ $rc == 0 && "${MA_x[*]}" == "error error error" && $n == 8 && "${MA_i[*]}" != *-* ]] && ! inarr MA_p ghost' "rc $rc n $n x [${MA_x[*]}] i [${MA_i[*]}]"
     tj_end
 done
 # (an entry gone between find's look at it and bash's)

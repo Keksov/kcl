@@ -87,7 +87,7 @@ al alias f e/f / e/../e/f
 al '' f f / g
 al '' f f / e/f
 al ',' f f g / e/f nothere
-al 'alias,alias' f f f / g ./g
+al 'alias,alias' f f ./f / g ./g
 al '' f nothere / nothere2
 done_ "files: the copy is its source, two copies are one file (told by the file, not by the name)"
 # (-a: pairs in all, not per group; a copy known to be the source stays that)

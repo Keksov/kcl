@@ -76,9 +76,9 @@ Every call returns, none exits, none prints anything. A value is in `RESULT`, wi
 
 | Call | What | `RESULT` | Else |
 |---|---|---|---|
-| `ttreecmp.read ITEMS M` | the manifest of the absolute paths in the array ITEMS, into the six arrays of M (below); wants an open job with a staging folder and nothing waiting, and runs at once | how many entries | 1 cancelled; 2 a name that cannot be, ITEMS no list, a path that is not absolute, ends in `/`, is there twice or lies in another, one of M's arrays that cannot be written as it is (readonly, associative, `declare -i -l -u`): nothing was run; 3 no open job, one cancelled before, batches waiting, no staging folder, or a batch that could not be made. M is empty each time |
-| `ttreecmp.compare [-a MAX] A B P` | item k of the manifest A (the source) against item k of B (its copy); P what was placed (below), `-` all of B; the answers are in the arrays `TTREECMP_…`. In the open job, when it has nothing waiting, else at once | how many items are complete | 1 cancelled, or the job took no more work; 2 no P, a name, a MAX, a manifest or a P that is not one (below). The arrays are empty each time |
-| `ttreecmp.why K` | item K's verdict in words: `2 missing in the copy; 1 of another size in the copy` | the words, `''` for a complete item | 2 K is no item of the last compare (one that failed has none) |
+| `ttreecmp.read ITEMS M` | the manifest of the absolute paths in the array ITEMS, into the six arrays of M (below); wants an open job with a staging folder and nothing waiting, and runs at once | how many entries | 1 cancelled; 2 a name that cannot be, ITEMS no list, a path that is not absolute, ends in `/`, is there twice or lies in another (as they are written), one of M's arrays that cannot be written as it is (readonly, associative, `declare -i -l -u`): nothing was run; 3 no open job, one cancelled before, batches waiting, no staging folder, or a batch that could not be made. M is empty each time (but for an array of it that is readonly, and where its name is refused) |
+| `ttreecmp.compare [-a MAX] A B P` | item k of the manifest A (the source) against item k of B (its copy); P what was placed (below), `-` all of B; the answers are in the arrays `TTREECMP_…`. In the open job, when it has nothing waiting, else at once | how many items are complete | 1 cancelled, or the job took no more work; 2 no P, a name, a MAX, a manifest or a P that is not one (below), a readonly `IFS`. The arrays are empty each time |
+| `ttreecmp.why K` | item K's verdict in words: `2 missing in the copy; 1 of another size in the copy` | the words, `''` for a complete item | 2 K is no item of the last compare (one that failed has none), a readonly `IFS` |
 | `ttreecmp.findPrints` | does a `find` here write NUL-ended names by `-printf` (asked once a session) | — | 1 no, or it cannot be asked now: it takes an open job with a staging folder |
 
 **Names given** (ITEMS, M, A, B, P) are names of variables that do not begin with `__tc`, `__TC_`, `TTREECMP_`, `__tj`,
@@ -105,7 +105,8 @@ before what is in it, as `find` lists them: `TTREECMP_FOLDERS` is their reverse.
 
 `ttreecmp.compare` checks all of it, and P, before it compares: the arrays are there, indexed, without a hole and as
 long as their fellows; A and B have the same number of items; item numbers are plain and in range; paths and kinds as
-above; no word in `M_x` but those; no entry twice. One thing that is not so is status 2 and no answer. Nothing of A, B
+above; no word in `M_x` but those; no entry twice; in one manifest no item twice and none in another one, as they are
+written. One thing that is not so is status 2 and no answer. Nothing of A, B
 and P is changed.
 
 **P** is what the script put there itself, as two arrays: `P_i[n]` an item's number, `P_p[n]` a path relative to that
@@ -139,7 +140,7 @@ The reasons:
 | `error` | it could not be read whole: its `find` failed or was cut, or listed a path twice |
 | `copy-unreadable`, `copy-error` | the same of its copy |
 | `copy-gone` | its copy is flagged as gone and yet has entries. (A copy that is simply not there is `missing=N`) |
-| `alias` | its copy is the source itself (or a hard link to it), or one file with another item's copy: a file system that takes `README` and `Readme` for one name made one of two |
+| `alias` | its copy is the source itself (or a hard link to it) or a folder the source lies in, or one file with another item's copy: a file system that takes `README` and `Readme` for one name made one of two |
 | `alike` | more pairs of copies than MAX |
 | `missing=N` | N entries are not in the copy |
 | `kind=N` | N entries are of another kind there, or of one nobody knows (`-` `?` `U` `o`), which is equal to nothing |
@@ -152,19 +153,21 @@ An item with any reason is not complete, and none of its entries is in `TTREECMP
 
 Each batch is `find -P ITEM… FILE -printf '%y%s %p\0'`, its output in a file of the job's own (`tjob.sink`): NUL-ended
 records, so that a name may hold anything. FILE is that file itself, the last path given: a record that is not there at
-the end means the output was cut, and the batch counts as failed. A record that belongs to no item or has no plain size
-is passed over.
+the end means the output was cut, and the batch counts as failed; so it does with a record that belongs to no item or has
+no plain size.
 
 Where `find` cannot do that (macOS; FreeBSD's ends the format at `\0`) it is `-print0`: the kinds come from bash's own
 tests, the sizes from `stat` batches (GNU's `-c %s`, BSD's `-f %z`), whose output is digits only. Which way works is
 tried once a session on a file of four bytes. Without a `stat` that works every size is `?`, and no item with a file in
 it is complete.
 
-A failed `find` batch makes each of its items `error` that has no other reason; a batch holds many items, so one folder
+A failed `find` batch makes each of its items `error` that has no other reason, and one it did not list too if that is
+there; a batch holds many items, so one folder
 that cannot be read costs its neighbours their verdict. When bash has lost the status of a batch (254, see tjob) all is
 read once more.
 
-A link is never followed. A copy that is a link is the source itself only with the same name in the same folder; two
+A link is never followed. A copy that is a link is the source itself only with the same name in the same folder (or
+one that differs in the case of ASCII letters, when both lead to the same); two
 copies that are links count as one when they stand in one folder and lead to the same (or both to nothing).
 
 **The cost.** The reading of the records and the compare are cut into parts, 64 to 256 entries each, one or more a poll
@@ -176,6 +179,11 @@ about 9 s to read and 6 s to compare; Linux is several times faster.
 
 * **A copy that is the source of another item** is not noticed (item 0 copied over item 1's source): B's item k is
   looked at against A's item k and B's other items.
+* Items are told apart by their paths as written. One folder in two spellings (`/x/s` and `/x/./s`, through a link, in
+  another letter case), given as two items or as an item and a folder over it, is not refused. That two copies are one
+  file is noticed only when both were read whole.
+* A function that waits for a job (`tjob.onWait`) may compare something else, but only while the job runs
+  (`tjob.isRunning`): after its last batch the job is free, and the compare would wait for itself.
 * An entry inside a copy that is another entry's file (a hard link) is not noticed. (Two names the file system takes for
   one are: the copy has one of them, the other is missing.)
 * A tree that changes while it is read or compared: the answer is of what was seen.

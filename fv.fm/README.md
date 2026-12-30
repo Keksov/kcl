@@ -1160,13 +1160,10 @@ whatever it moves or lists from S (`tjob.get mfd` names it; it goes with S at `j
 comparing run in the job's polls: the box shows `Verifying…` with `n of N`, cancel works. An item with any reason
 keeps its whole source: `TTREECMP_FILES` and `TTREECMP_FOLDERS` list nothing of it (S3).
 
-**What the engines pass as P.** Copy and move: a top-level item
-moved whole by `mv -n` from S to T and confirmed there (the staged copy no
-longer in S) is `P_i=K P_p=.`; one that `mv -n` left in S (a late
-conflict: T/name appeared meanwhile) is not in P, whatever T/name holds. A
-merge lists each path it placed under the item: a file it wrote, a
-folder it made whole; a file it skipped or whose older target it kept is
-not in P.
+**What the engines pass as P.** Copy and move pass each item they compare as placed whole (`P_i=K P_p=.`):
+what is compared is the staged copy, or what they know to have placed. An item that was not (left in S by `mv -n`
+because T/name appeared meanwhile, a file skipped or kept in a merge) is not compared, or is marked `error` in the
+source's manifest before the compare, and keeps its source.
 
 **Between the compare and `rm -f` of `TTREECMP_FILES`** a folder inside the source can be
 replaced by a link to elsewhere; `rm -f -- PATH` would then remove the file at the

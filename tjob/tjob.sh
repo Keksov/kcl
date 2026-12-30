@@ -653,7 +653,7 @@ tjob._rec() {
 # tjob.findPrints — rc 0: find takes -printf (__TJ_PF: one probe `find` a session). REPLY and RESULT kept
 tjob.findPrints() {
     if [[ -z $__TJ_PF ]]; then
-        if find / -maxdepth 0 -printf '' </dev/null >/dev/null 2>&1; then __TJ_PF=1; else __TJ_PF=0; fi
+        if command find / -maxdepth 0 -printf '' </dev/null >/dev/null 2>&1; then __TJ_PF=1; else __TJ_PF=0; fi
     fi
     (( __TJ_PF ))
 }
@@ -661,7 +661,7 @@ tjob.findPrints() {
 # tjob._fg — rc 0: find is GNU's (__TJ_FG: one `find --version` a session)
 tjob._fg() {
     if [[ -z $__TJ_FG ]]; then
-        if [[ $(find --version 2>/dev/null </dev/null) == *GNU* ]]; then __TJ_FG=1; else __TJ_FG=0; fi
+        if [[ $(command find --version 2>/dev/null </dev/null) == *GNU* ]]; then __TJ_FG=1; else __TJ_FG=0; fi
     fi
     (( __TJ_FG ))
 }

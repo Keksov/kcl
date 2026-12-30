@@ -14,6 +14,7 @@ Commit hashes in parentheses point at the change for readers who want the diff.
   differs, and of the complete items the files and folders of the source, which may be deleted then. Moved out of kfm,
   which behaves as before. Answers in `RESULT`, `REPLY` is kept; a malformed call, list or manifest is rc 2 and leaves
   no older answer. A manifest is six plain arrays that a script may fill itself, from an archive's listing for one.
+* **kfm**: a file that `find` failed to list is no longer reported as gone: it is looked at again on its own.
 * **kfm**: when bash loses the status of a `stat` (254) while a copy is checked, the check is made once more; before, the
   sizes counted as not known and the source was kept.
 
