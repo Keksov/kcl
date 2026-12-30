@@ -23,6 +23,8 @@ Commit hashes in parentheses point at the change for readers who want the diff.
   folder, a cancel that kills the tool with all it started, and a watchdog that does so when the script is killed.
   Moved out of kfm, which behaves as before. Answers in `RESULT`; `tjob.new -m MARK` names the staging folder and the
   messages; a malformed call is rc 2 and changes nothing.
+* On macOS, in a script with `set -C` (noclobber), the watchdog was not reached and removed the staging folder at once:
+  fixed. (kfm sets no noclobber.)
 
 ### TPipe.stop on Windows; fv.video, kfm and tpipe on kproc (2026-12-29)
 

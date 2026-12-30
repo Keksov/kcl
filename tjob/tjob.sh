@@ -805,7 +805,8 @@ tjob._tell() {
 # kproc.closeFds). One that does not start: the job runs without it. A
 # last job's watchdog still at work (__TJ_WP: its kills after a stuck cancel)
 # is waited for first, up to __TJ_WE (a fork-free spin): no tool of this job
-# starts while one may still signal a pid
+# starts while one may still signal a pid (`>|`: under a noclobber of the
+# caller's bash refuses `> >(…)` on macOS, and the watchdog, its pipe closed, would remove the staging folder)
 tjob._wdon() {
     local __tj_w=''
     if [[ -n ${__TJ_JOB[wfd]} ]]; then return 0; fi
@@ -817,7 +818,7 @@ tjob._wdon() {
     __TJ_JOB[own]=$BASHPID
     tjob._usr
     trap '__TJ_WK=1' USR1
-    { exec {__tj_w}> >(tjob._dog); } 2>/dev/null || __tj_w=''
+    { exec {__tj_w}>| >(tjob._dog); } 2>/dev/null || __tj_w=''
     if [[ -n $__tj_w ]]; then __TJ_JOB[wfd]=$__tj_w __TJ_JOB[wpid]=$!; else trap - USR1; eval "${__TJ_JOB[usr]}"; fi
 }
 

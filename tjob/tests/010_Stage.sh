@@ -48,6 +48,15 @@ tj_end; rc=$?
 kt_test_start "tjob.end: the staging folder removed, the watchdog (one 0.5 s slow to end) ended by the time it returns (no wait for it after), the job idle"
 if [[ $rc == 0 && ! -e $S && -z ${__TJ_JOB[stage]} && ${__TJ_JOB[st]} == idle ]] && ! t_alive "$WP"; then kt_test_pass ok
 else kt_test_fail "rc $rc exists $([[ -e $S ]] && echo yes) st ${__TJ_JOB[st]} wd alive $(t_alive "$WP" && echo yes)"; rm -rf -- "$S"; fi
+# the caller's noclobber: on macOS `> >(…)` is refused then, and a watchdog whose pipe was
+# never opened here takes this shell for gone and removes the folder
+set -C
+tj_new
+tj_stage "$T"; rc=$?; S=$REPLY
+set +C
+sleep 0.5
+ok "under the caller's noclobber: the watchdog holds on, the staging folder stays" '[[ $rc == 0 && -n ${__TJ_JOB[wfd]} && -d $S ]] && t_alive "${__TJ_JOB[wpid]}"' "rc $rc wfd [${__TJ_JOB[wfd]}] $([[ -d $S ]] || echo gone)"
+tj_end
 # a read-only folder inside (only where chmod a-w takes: NTFS ignores it on folders, root writes anyway)
 tj_new
 tj_stage "$T"; S=$REPLY

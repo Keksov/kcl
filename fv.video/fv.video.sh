@@ -354,7 +354,7 @@ fv.video._rstart() {
     elif kill -0 "$__FV_VI_RPID" 2>/dev/null; then
         __fvv_why="reader's watchdog"
         fv.video._tholder
-        { exec {__FV_VI_WFD}> >(fv.video._watchdog "$__fvv_p" "$__FV_VI_RPID" "$__fvv_w" "$__FV_VI_TPID" "${FV_TTY:-/dev/tty}"); } 2>/dev/null || __FV_VI_WFD=''
+        { exec {__FV_VI_WFD}>| >(fv.video._watchdog "$__fvv_p" "$__FV_VI_RPID" "$__fvv_w" "$__FV_VI_TPID" "${FV_TTY:-/dev/tty}"); } 2>/dev/null || __FV_VI_WFD=''
         __FV_VI_WPID=${!:-}
         if [[ -z $__FV_VI_WFD || -z $__FV_VI_WPID || $__FV_VI_WPID == *[!0-9]* || $__FV_VI_WPID == "$__FV_VI_RPID" ]]; then
             __FV_VI_WPID=''
