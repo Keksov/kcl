@@ -6,7 +6,7 @@
 # TInputLine with its own GetPalette, FM-O3; TFmRecent : TDialog,
 # TFmProgress : TDialog, TFmErrors : TDialog — stage 16; TFmConflict :
 # TDialog — stage 19; TFmSettings : TDialog, the settings box — stage
-# 25b), fv.app,
+# 25b), TFmPlugin (no view: no parent; stage P1b), fv.app,
 # fv.dialogs, fv.histlist and tdirectory loaded by name; the elision
 # (each override's body in fv.views' __FV_VW_IMPL, owned by its class; a
 # lost registration back with the next start); the unit loads under set -eu
@@ -76,7 +76,7 @@ if err="$(bash -n "$UNIT" 2>&1)"; then kt_test_pass "bash -n clean"; else kt_tes
 
 kt_test_start "the API and the classes; fv.app and tdirectory loaded"
 miss=''
-for f in fv.fm.main TFmApp.new TFmWindow.new TFilePanel.new TFmBar.new TFmPrompt.new TCmdLine.new TFmRecent.new TFmProgress.new TFmErrors.new TFmConflict.new TFmSettings.new TApplication.new TInputLine.new TListViewer.new TStatusLine.new tdirectory.getEntriesInfo; do
+for f in fv.fm.main TFmApp.new TFmWindow.new TFilePanel.new TFmBar.new TFmPrompt.new TCmdLine.new TFmRecent.new TFmProgress.new TFmErrors.new TFmConflict.new TFmSettings.new TFmPlugin.new TApplication.new TInputLine.new TListViewer.new TStatusLine.new tdirectory.getEntriesInfo; do
     declare -F "$f" >/dev/null || miss+=" $f"
 done
 s="${TFmApp_parent_class-} ${TFmWindow_parent_class-} ${TFilePanel_parent_class-} ${TFmBar_parent_class-} ${TFmPrompt_parent_class-} ${TCmdLine_parent_class-} ${TFmRecent_parent_class-} ${TFmProgress_parent_class-} ${TFmErrors_parent_class-} ${TFmConflict_parent_class-} ${TFmSettings_parent_class-}"
@@ -182,8 +182,8 @@ compgen -A function | LC_ALL=C sort > '$TMP/f1'
 printf '%s|%s|%s|%s|%s|%s|%s|' \"\${GLOBSORT-unset}\" \"\$__FV_FM_APP\" \"\$__FV_FM_CMD\" \"\${#__FV_FM_W[@]}\" \"\${#__FV_FM_P[@]}\" \"\${#__FV_FM_H[@]}\" \"\${#__FV_FM_S[@]}\"
 for v in \"\${!__FV_VW_LIVE[@]}\"; do [[ \$v == *__fvfm* ]] && printf '%s ' \"\$v\"; done
 " 2>&1)"
-newv="$(comm -13 "$TMP/v0" "$TMP/v1" | grep -vE '^(__FV_FM_[A-Z]+|__FMFV_(drv|err|keys|rb)|__FMFV_[01]_(name|kind|size|mtime|mode|dir|ord|dn|mk|marks|fsz|fdt|fnm|dsz|ld|kc)|T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmRecent|FmProgress|FmErrors|FmConflict|FmSettings)_[A-Za-z_]+|GLOBSORT|BASH_REMATCH|RESULT|REPLY|KK_UNIT_DIR|__FV_(VW|VS|VI|DR|KB|KL|MS|UN|UC|HL|DG|AP|MN)_[A-Za-z0-9_]+|FV_[A-Z0-9_]+|__KK_SITE_[A-Z0-9]+|__TD_[A-Z_]+|__kk_ft|__kk_[a-z_]+)$' | tr '\n' ' ')"
-newf="$(comm -13 "$TMP/f0" "$TMP/f1" | grep -vE '^(fv\.fm\..*|T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmRecent|FmProgress|FmErrors|FmConflict|FmSettings)\..*|__kk[cm]\.T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmRecent|FmProgress|FmErrors|FmConflict|FmSettings).*)$' | tr '\n' ' ')"
+newv="$(comm -13 "$TMP/v0" "$TMP/v1" | grep -vE '^(__FV_FM_[A-Z]+|__FMFV_(drv|err|keys|rb)|__FMFV_[01]_(name|kind|size|mtime|mode|dir|ord|dn|mk|marks|fsz|fdt|fnm|dsz|ld|kc)|T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmRecent|FmProgress|FmErrors|FmConflict|FmSettings|FmPlugin)_[A-Za-z_]+|GLOBSORT|BASH_REMATCH|RESULT|REPLY|KK_UNIT_DIR|__FV_(VW|VS|VI|DR|KB|KL|MS|UN|UC|HL|DG|AP|MN)_[A-Za-z0-9_]+|FV_[A-Z0-9_]+|__KK_SITE_[A-Z0-9]+|__TD_[A-Z_]+|__kk_ft|__kk_[a-z_]+)$' | tr '\n' ' ')"
+newf="$(comm -13 "$TMP/f0" "$TMP/f1" | grep -vE '^(fv\.fm\..*|T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmRecent|FmProgress|FmErrors|FmConflict|FmSettings|FmPlugin)\..*|__kk[cm]\.T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmRecent|FmProgress|FmErrors|FmConflict|FmSettings|FmPlugin).*)$' | tr '\n' ' ')"
 if [[ $out == '|||0|0|0|0|' && -z $newv && -z $newf ]]; then kt_test_pass ok; else kt_test_fail "stray vars: [$newv] functions: [$newf] output: [$out]"; fi
 
 kt_test_section "001: GLOBSORT (§5.3)"

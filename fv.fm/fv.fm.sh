@@ -374,6 +374,11 @@ declare -gA __FV_FM_RCO=([a]='' [b]='')
 # the real folder, never '' when PL is not. D[N] is then /dev/null/NAME, a path
 # that cannot exist)
 declare -ga __FV_FM_PL=('' '') __FV_FM_PO=('' '') __FV_FM_PD=('' '') __FV_FM_PT=('' '') __FV_FM_BASE=('' '')
+# ("plugins" below) the registry: PLU[NAME] the unit that brings a plugin, PLC[NAME]
+# its class, NAME `[a-z][a-z0-9]+` (both empty: kfm has no plugin yet); PLO[OBJECT]
+# = NAME, the open objects: from a good Open to its Close; PLK counts the objects made
+declare -gA __FV_FM_PLU=() __FV_FM_PLC=() __FV_FM_PLO=()
+declare -g __FV_FM_PLK=0
 # (the last mouse press, fv.fm._press: PRV the modal view it came to, PRC its cell
 # and buttons, PRW the microseconds kfm has waited for input since, '' too many)
 declare -g __FV_FM_PRV='' __FV_FM_PRC='' __FV_FM_PRW=''
@@ -524,6 +529,60 @@ class TFmSettings : TDialog
 end
 TFmSettings.Valid() { fv.fm._sbValid "$this" "$@" || return; }
 build TFmSettings
+
+# TFmPlugin — what a plugin derives its class from (stage P1b; plan
+# docs/dev/fm/plugins/PLAN.md §3.3, which gives the reasons). No view. The object
+# holds what is open, not where the panel is: the place is an argument. kfm calls
+# a member once per action, through fv.fm._plCall only. A member answers by
+# `kk._return TEXT`, also with rc 1 (a plain `RESULT=TEXT; return 1` is lost); rc 2
+# of Open and Read: the user pressed Esc. Stdin, stdout and stderr are /dev/null.
+#   Open DATA    prepares, changes nothing at the other end. RESULT = the place to
+#                read first ('': DATA), REPLY = the base folder or ''; rc 1 and a
+#                reason. Default: DATA, ''
+#   Has PLACE    rc 0: this object serves PLACE. Default: rc 1
+#   Read PLACE PREFIX [fresh]  the entries into the arrays PREFIX_name, _kind (f d
+#                l o), _size, _mtime, _mode (octal), '' when unknown, and _ld (1 a
+#                link to a folder, 2 to nothing); no `..`. rc 1 and a reason.
+#                Default: rc 1
+#   Enter PLACE NAME  RESULT = the new place; rc 1: nothing to enter (the default)
+#   Up PLACE     RESULT = the place above; rc 1: the top (the default). REPLY =
+#                the entry to focus there
+#   Title PLACE  RESULT = the panel's title, without a password. Default: PLACE
+#   Source       RESULT = the real file the plugin stands on, or '' (the default)
+#   Can ACTION PLACE  rc 0: it can; rc 1 and a reason (the default)
+#   Lists ARRAY  its own history lists, two elements each. Default: none
+#   Pick LIST VALUE   a row of such a list chosen. Default: nothing
+#   Close        the panel leaves it, or kfm ends; once for each good Open
+#   Job [TITLE]  not to be overridden: a job of kfm's for Open and Read, with its
+#                box; rc 1: one is open. The plugin ends it with tjob.end
+class TFmPlugin
+    public
+        nofields func Open
+        nofields func Has
+        nofields func Enter
+        nofields func Up
+        nofields func Read
+        nofields func Title
+        nofields func Source
+        nofields func Can
+        nofields proc Lists
+        nofields proc Pick
+        nofields proc Close
+        nofields proc Job
+end
+TFmPlugin.Open() { kk._return "${1-}"; REPLY=''; }
+TFmPlugin.Has() { REPLY=''; kk._return ''; return 1; }
+TFmPlugin.Enter() { REPLY=''; kk._return ''; return 1; }
+TFmPlugin.Up() { REPLY=''; kk._return ''; return 1; }
+TFmPlugin.Read() { kk._return 'the plugin cannot read a place'; return 1; }
+TFmPlugin.Title() { kk._return "${1-}"; }
+TFmPlugin.Source() { kk._return ''; }
+TFmPlugin.Can() { kk._return 'the plugin cannot do this'; return 1; }
+TFmPlugin.Lists() { local -n __fvmpl_a=$1; __fvmpl_a=(); }
+TFmPlugin.Pick() { :; }
+TFmPlugin.Close() { :; }
+TFmPlugin.Job() { fv.fm.jobNew "${1-}" || return 1; }
+build TFmPlugin
 
 # fv.fm._register — the bodies (IMPL: CLASS.METHOD -> body) into fv.views'
 # elision table (at load, and again by fv.fm.main when any entry is not
@@ -1411,19 +1470,22 @@ fv.fm._focus() {
     fv.fm._push "$1"
 }
 
-# fv.fm._load N DIR [0 [NAME]] — panel N on DIR, fresh: fv.fm._read (0: DIR
+# fv.fm._load N DIR [0 [NAME]] — panel N on DIR, fresh (a plugin's panel: the
+# plugin's object is closed afterwards, fv.fm._plClose): fv.fm._read (0: DIR
 # not listed, `..` only), then no marks, the focus on row 0 (on NAME's row
 # when NAME is given and shown, the page centred on it: fv.fm._center),
 # fv.fm._view, fv.fm._push. RESULT = the entries. rc 1, the panel as it was:
 # DIR cannot be listed (fv.fm._read's rc 1)
 fv.fm._load() {
     local -n __fvm_ma=__FMFV_${1}_marks
-    local __fvm_c
+    local __fvm_c __fvm_po=${__FV_FM_PO[$1]-}   # (asked now: a good read empties it)
     fv.fm._read "$1" "$2" "${3-}" || return 1
     __fvm_c=$RESULT __fvm_ma=() __FV_FM_FOC[$1]=0 __FV_FM_TOP[$1]=0
     fv.fm._view "$1" "${4-}"
     if [[ -n ${4-} ]]; then fv.fm._center "$1"; fi
     fv.fm._push "$1"
+    # (out of a plugin: its object is closed once the folder is shown)
+    if [[ -n $__fvm_po ]]; then fv.fm._plClose "$__fvm_po"; fi
     RESULT=$__fvm_c
 }
 
@@ -2389,6 +2451,248 @@ fv.fm._reread() {
     if [[ -n ${__FV_FM_PL[$1]-} ]]; then fv.fm._qsBar "$1"; return 0; fi
     if fv.fm._refresh "$1"; then return 0; fi
     fv.fm._climb "$1" "${__FV_FM_D[$1]}" || :
+}
+
+# ---- plugins (stage P1b, plan docs/dev/fm/plugins/PLAN.md §3.3, §3.5) -----------------
+# A panel is given to a plugin (fv.fm._plOpen) and taken back (fv.fm._load, by
+# which every way to a folder goes). A failure on the way leaves the panel as it
+# was and nothing open behind.
+
+# fv.fm._plCall OBJECT MEMBER ARG... — the only way kfm calls a member: RESULT
+# and REPLY emptied before, IFS as at the start, its `set` options its own,
+# stdin, stdout and stderr /dev/null (kfm reads and draws by descriptors of its
+# own). rc the member's 0 or 2, else 1; its RESULT and REPLY. A member may read
+# another func by `$( )` as well as by $RESULT (__kk_return_silent=0, whatever
+# the callers have set). When no job was open before, what the member has left of
+# one is ended, its box too
+fv.fm._plCall() {
+    local -
+    local __fvm_o=$1 __fvm_m=$2 __fvm_s=0 __fvm_j=0 __fvm_r __fvm_y IFS=$' \t\n'
+    local __kk_return_silent=0
+    shift 2
+    if ! tjob.isOpen; then __fvm_j=1; fi
+    RESULT='' REPLY=''
+    "$__fvm_o.$__fvm_m" "$@" </dev/null >/dev/null 2>&1 || __fvm_s=$?
+    if (( __fvm_j )); then
+        __fvm_r=${RESULT-} __fvm_y=${REPLY-}
+        fv.fm.jobEnd || :
+        # (the member's own tjob.end leaves the box on the desktop, where it takes
+        # the keys; jobEnd does nothing then)
+        fv.fm._jbox0
+        RESULT=$__fvm_r REPLY=$__fvm_y
+    fi
+    if (( __fvm_s && __fvm_s != 2 )); then __fvm_s=1; fi
+    return "$__fvm_s"
+}
+
+# fv.fm._plLoad NAME — rc 0: the class of the plugin NAME is there, its unit
+# loaded now when it was not (the loader's messages kept off the screen); rc 1: a
+# message box
+fv.fm._plLoad() {
+    local __fvm_u=${__FV_FM_PLU[$1]-} __fvm_c=${__FV_FM_PLC[$1]-} IFS=$' \t\n'
+    local __kk_return_silent=1
+    if [[ -n $__fvm_c ]] && declare -F -- "$__fvm_c.new" >/dev/null; then return 0; fi
+    if [[ -n $__fvm_u && -n $__fvm_c ]] && kk.uses "$__fvm_u" >/dev/null 2>&1 && declare -F -- "$__fvm_c.new" >/dev/null; then return 0; fi
+    fv.fm._msg 'Cannot load the plugin %s (%s)' "$1" "$__fvm_u"
+    return 1
+}
+
+# fv.fm._plLine TEXT — rc 0: TEXT holds no control character
+fv.fm._plLine() {
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    [[ $1 != *[[:cntrl:]]* ]]
+}
+
+# fv.fm._plOpen N NAME DATA [ENTRY] — panel N shows what the plugin NAME gives
+# for DATA, the focus on ENTRY: a new object, Open, fv.fm._plShow; then the
+# folder left is recorded and the panel's old object closed. rc 0; 1 (a message
+# box said why), 2 (the user's Esc): the panel as it was, the new object gone
+fv.fm._plOpen() {
+    local __fvm_n=$1 __fvm_g=$2 __fvm_dt=$3 __fvm_en=${4-} __fvm_o __fvm_oo __fvm_op __fvm_ow __fvm_oe __fvm_pl __fvm_b \
+        __fvm_s=0 REPLY IFS=$' \t\n'
+    local __kk_return_silent=1
+    # (what the panel shows, asked before anything changes it)
+    __fvm_oo=${__FV_FM_PO[__fvm_n]-} __fvm_op=${__FV_FM_PL[__fvm_n]-}
+    fv.fm._place "$__fvm_n"
+    __fvm_ow=$REPLY
+    fv.fm._rcAt "$__fvm_n"
+    __fvm_oe=$REPLY
+    fv.fm._plLoad "$__fvm_g" || return 1
+    # (K only grows: there are two objects of a panel for a while, Ctrl+U moves
+    # them, and a name used twice would take the first one's place)
+    __FV_FM_PLK=$(( __FV_FM_PLK + 1 ))
+    if ! fv.views._newReserved '' "fmplug$__FV_FM_PLK" "${__FV_FM_PLC[$__fvm_g]}" >/dev/null 2>&1; then
+        fv.fm._msg 'Cannot open %s:%s: %s' "$__fvm_g" "$__fvm_dt" 'the plugin cannot be made'
+        return 1
+    fi
+    __fvm_o=$RESULT
+    fv.fm._plCall "$__fvm_o" Open "$__fvm_dt" || __fvm_s=$?
+    if (( __fvm_s )); then
+        # (never opened: no Close)
+        "$__fvm_o.delete" >/dev/null 2>&1 || :
+        if (( __fvm_s == 1 )); then fv.fm._msg 'Cannot open %s:%s: %s' "$__fvm_g" "$__fvm_dt" "${RESULT:-no reason given}"; fi
+        return "$__fvm_s"
+    fi
+    __fvm_pl=${RESULT:-$__fvm_dt} __fvm_b=$REPLY
+    __FV_FM_PLO[$__fvm_o]=$__fvm_g
+    if ! fv.fm._plLine "$__fvm_pl"; then
+        fv.fm._plClose "$__fvm_o"
+        fv.fm._msg 'Cannot open %s:%s: its place is not one line of text' "$__fvm_g" "$__fvm_dt"
+        return 1
+    fi
+    if fv.fm._isAbs "$__fvm_b" && [[ -d $__fvm_b ]]; then fv.fm._abs "$__fvm_b"
+    else fv.fm._base "$__fvm_n"; fi
+    __fvm_b=$REPLY
+    fv.fm._plShow "$__fvm_n" "$__fvm_o" "$__fvm_pl" "$__fvm_b" "$__fvm_en" || __fvm_s=$?
+    if (( __fvm_s )); then
+        fv.fm._plClose "$__fvm_o"
+        if (( __fvm_s == 1 )); then fv.fm._msg 'Cannot read %s:%s: %s' "$__fvm_g" "$__fvm_pl" "${REPLY:-no reason given}"; fi
+        return "$__fvm_s"
+    fi
+    fv.fm._place "$__fvm_n"
+    if [[ -n $__fvm_ow ]] && ! [ "$__fvm_ow" = "$REPLY" ]; then fv.fm._rcLeft "$__fvm_n" "$__fvm_ow" "$__fvm_oe" "$__fvm_op"; fi
+    if [[ -n $__fvm_oo ]]; then fv.fm._plClose "$__fvm_oo"; fi
+    return 0
+}
+
+# fv.fm._plShow N OBJECT PLACE BASE [ENTRY] — panel N shows PLACE of the open
+# OBJECT, BASE its real folder: Read into arrays of kfm's own, the look at them,
+# Title, and only then is the panel taken over. Closes nothing. rc 1 and REPLY =
+# the reason, 2 the user's Esc: the panel as it was
+fv.fm._plShow() {
+    local -
+    set +u   # (a plugin may unset an array it does not fill)
+    local __fvm_n=$1 __fvm_o=$2 __fvm_pl=$3 __fvm_b=$4 __fvm_en=${5-} __fvm_g __fvm_t='' __fvm_why='' __fvm_s=0 __fvm_i IFS=$' \t\n'
+    __fvm_g=${__FV_FM_PLO[$__fvm_o]-}
+    unset __FMPL_name __FMPL_kind __FMPL_size __FMPL_mtime __FMPL_mode __FMPL_ld
+    declare -ga __FMPL_name=() __FMPL_kind=() __FMPL_size=() __FMPL_mtime=() __FMPL_mode=() __FMPL_ld=()
+    fv.fm._plCall "$__fvm_o" Read "$__fvm_pl" __FMPL || __fvm_s=$?
+    if (( __fvm_s == 1 )); then __fvm_why=$RESULT
+    elif (( ! __fvm_s )) && fv.fm._plBad __FMPL; then __fvm_s=1 __fvm_why=$REPLY; fi
+    if (( ! __fvm_s )); then
+        fv.fm._plCall "$__fvm_o" Title "$__fvm_pl" || __fvm_s=$?
+        if (( __fvm_s )); then __fvm_why=$RESULT; else __fvm_t=${RESULT:-$__fvm_g:$__fvm_pl}; fi
+    fi
+    if (( __fvm_s )); then
+        unset __FMPL_name __FMPL_kind __FMPL_size __FMPL_mtime __FMPL_mode __FMPL_ld
+        REPLY=$__fvm_why
+        return "$__fvm_s"
+    fi
+    local __fvm_p=__FMFV_$__fvm_n
+    local -n __fvm_nm=${__fvm_p}_name __fvm_kd=${__fvm_p}_kind __fvm_sz=${__fvm_p}_size __fvm_tm=${__fvm_p}_mtime \
+        __fvm_md=${__fvm_p}_mode __fvm_ld=${__fvm_p}_ld __fvm_or=${__fvm_p}_ord __fvm_dn=${__fvm_p}_dn __fvm_mk=${__fvm_p}_mk \
+        __fvm_fs=${__fvm_p}_fsz __fvm_fd=${__fvm_p}_fdt __fvm_fn=${__fvm_p}_fnm __fvm_ds=${__fvm_p}_dsz __fvm_ma=${__fvm_p}_marks
+    __fvm_nm=("${__FMPL_name[@]}") __fvm_kd=("${__FMPL_kind[@]}") __fvm_sz=("${__FMPL_size[@]}") __fvm_tm=("${__FMPL_mtime[@]}")
+    __fvm_md=("${__FMPL_mode[@]}") __fvm_ld=()
+    for __fvm_i in "${!__FMPL_ld[@]}"; do __fvm_ld[__fvm_i]=${__FMPL_ld[__fvm_i]}; done
+    unset __FMPL_name __FMPL_kind __FMPL_size __FMPL_mtime __FMPL_mode __FMPL_ld
+    __FV_FM_UP[__fvm_n]=${#__fvm_nm[@]}
+    __fvm_nm+=(..) __fvm_kd+=(d) __fvm_sz+=('') __fvm_tm+=('') __fvm_md+=('')
+    __fvm_or=() __fvm_dn=() __fvm_mk=() __fvm_fs=() __fvm_fd=() __fvm_fn=() __fvm_ds=() __fvm_ma=()
+    fv.fm._base "$__fvm_n"
+    if [[ -n ${__FV_FM_D[__fvm_n]-} ]] && ! [ "$REPLY" = "$__fvm_b" ]; then __FV_FM_OLD[__fvm_n]=$REPLY; fi
+    __FV_FM_PL[__fvm_n]=$__fvm_g __FV_FM_PO[__fvm_n]=$__fvm_o __FV_FM_PD[__fvm_n]=$__fvm_pl __FV_FM_PT[__fvm_n]=$__fvm_t
+    __FV_FM_BASE[__fvm_n]=$__fvm_b __FV_FM_D[__fvm_n]=/dev/null/$__fvm_g
+    printf -v "${__fvm_p}_dir" '%s' "/dev/null/$__fvm_g"
+    # (never a quick listing, nothing of a folder's)
+    __FV_FM_LZ[__fvm_n]=0 __FV_FM_LZK[__fvm_n]='' __FV_FM_LZS[__fvm_n]=0 __FV_FM_LNG[__fvm_n]=1
+    __FV_FM_INC[__fvm_n]=0 __FV_FM_FOLD[__fvm_n]=0 __FV_FM_KK[__fvm_n]=''
+    __FV_FM_FOC[__fvm_n]=0 __FV_FM_TOP[__fvm_n]=0
+    fv.fm._view "$__fvm_n" "$__fvm_en"
+    if [[ -n $__fvm_en ]]; then fv.fm._center "$__fvm_n"; fi
+    fv.fm._push "$__fvm_n"
+}
+
+# fv.fm._plBad PREFIX — rc 0: the listing in PREFIX_name ... PREFIX_ld is
+# refused, REPLY = why (the first kind of fault, never a name); rc 1: it is right.
+# name kind size mtime mode: as many, without holes. A name is not '', `.` or
+# `..` and has no `/`; a kind is f d l o; a size is '' or up to 18 digits without
+# a leading 0, a time the same with a `-` in front allowed; a mode is '' or 1 to 6
+# octal digits; ld: '', 1 or 2, set for links only. No loop over the entries: the
+# elements joined are tested as one text (one walk over the links, for ld); no
+# `${x//...}` over such a text, which takes seconds for 20000 entries
+fv.fm._plBad() {
+    # (a `[[ == ]]` under the caller's nocasematch would take F for f)
+    if shopt -q nocasematch; then
+        local __fvm_c=0
+        shopt -u nocasematch
+        fv.fm._plBad "$1" || __fvm_c=$?
+        shopt -s nocasematch
+        return "$__fvm_c"
+    fi
+    local -
+    set +u
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local -n __fvm_nm=${1}_name __fvm_kd=${1}_kind __fvm_sz=${1}_size __fvm_tm=${1}_mtime __fvm_md=${1}_mode __fvm_ld=${1}_ld
+    local __fvm_n=${#__fvm_nm[@]} __fvm_k __fvm_j __fvm_i __fvm_x IFS=' '
+    local __fvm_d='[0123456789]'
+    __fvm_k=${!__fvm_nm[*]}
+    REPLY='the lists of its entries do not fit each other'
+    if (( __fvm_n )) && [[ ${__fvm_k##* } != "$(( __fvm_n - 1 ))" ]]; then return 0; fi
+    [[ ${!__fvm_kd[*]} == "$__fvm_k" && ${!__fvm_sz[*]} == "$__fvm_k" && ${!__fvm_tm[*]} == "$__fvm_k" && ${!__fvm_md[*]} == "$__fvm_k" ]] || return 0
+    __fvm_x=${!__fvm_ld[*]}
+    if [[ -n $__fvm_x ]] && (( ${__fvm_x##* } >= __fvm_n )); then return 0; fi
+    REPLY=''
+    (( __fvm_n )) || return 1
+    IFS=''
+    if [[ ${__fvm_nm[*]} == */* ]]; then REPLY="an entry's name has a /"; return 0; fi
+    IFS=/
+    __fvm_j="/${__fvm_nm[*]}/"
+    if [[ $__fvm_j == *//* ]]; then REPLY='an entry has no name'; return 0; fi
+    if [[ $__fvm_j == */./* || $__fvm_j == */../* ]]; then REPLY='an entry is called . or ..'; return 0; fi
+    # (one letter each: as long as that, and no two `/` side by side)
+    __fvm_j="/${__fvm_kd[*]}/"
+    if (( ${#__fvm_j} != 2 * __fvm_n + 1 )) || [[ $__fvm_j == *[!/fdlo]* || $__fvm_j == *//* ]]; then
+        REPLY="an entry's kind is not f, d, l or o"
+        return 0
+    fi
+    printf -v __fvm_x '%19s' ''
+    __fvm_x=${__fvm_x// /$__fvm_d}   # (19 digits in a row)
+    IFS=''
+    __fvm_j=${__fvm_sz[*]}
+    IFS=/
+    __fvm_k="/${__fvm_sz[*]}/"
+    if [[ $__fvm_j == *[!0123456789]* || $__fvm_k == */0[0123456789]* || $__fvm_k == *$__fvm_x* ]]; then
+        REPLY="an entry's size is not a number"
+        return 0
+    fi
+    IFS=''
+    __fvm_j=${__fvm_tm[*]}
+    IFS=/
+    __fvm_k="/${__fvm_tm[*]}/"
+    # (a `-` only in front, and a digit behind it)
+    if [[ $__fvm_j == *[!-0123456789]* || $__fvm_k == *[!/]-* || $__fvm_k == *-/* || $__fvm_k == */0[0123456789]* \
+        || $__fvm_k == */-0[0123456789]* || $__fvm_k == *$__fvm_x* ]]; then
+        REPLY="an entry's time is not a number"
+        return 0
+    fi
+    IFS=''
+    __fvm_j=${__fvm_md[*]}
+    IFS=/
+    __fvm_k="/${__fvm_md[*]}/"
+    if [[ $__fvm_j == *[!01234567]* || $__fvm_k == *[!/][!/][!/][!/][!/][!/][!/]* ]]; then
+        REPLY="an entry's mode is not octal"
+        return 0
+    fi
+    for __fvm_i in "${!__fvm_ld[@]}"; do
+        __fvm_j=${__fvm_ld[__fvm_i]}
+        if [[ -z $__fvm_j ]] || { [[ $__fvm_j == [12] && ${__fvm_kd[__fvm_i]} == l ]]; }; then continue; fi
+        REPLY="an entry's link mark is wrong"
+        return 0
+    done
+    return 1
+}
+
+# fv.fm._plClose OBJECT — Close of an open object, which is then forgotten and
+# deleted; any other OBJECT: nothing. RESULT and REPLY kept
+fv.fm._plClose() {
+    [[ -n ${1-} && -n ${__FV_FM_PLO[$1]+x} ]] || return 0
+    local __fvm_o=$1 __fvm_r=${RESULT-} __fvm_y=${REPLY-} IFS=$' \t\n'
+    local __kk_return_silent=1
+    fv.fm._plCall "$__fvm_o" Close || :
+    unset '__FV_FM_PLO[$__fvm_o]'
+    "$__fvm_o.delete" >/dev/null 2>&1 || :
+    RESULT=$__fvm_r REPLY=$__fvm_y
 }
 
 # fv.fm._xchg A B — the arrays named A and B (both indexed, sparse or not, or
@@ -10268,6 +10572,9 @@ fv.fm._main() {
             fv.fm._say 'cannot build the panels'
             __fvm_rc=255
         fi
+        # (the plugins' objects, after the places and the settings are written: both
+        # ask for what a panel shows)
+        for __fvm_t in ${__FV_FM_PLO[@]+"${!__FV_FM_PLO[@]}"}; do fv.fm._plClose "$__fvm_t"; done
         if [[ -n $__FV_FM_BK ]]; then local IFS=$' \t\n'; "$__FV_FM_BK.delete" || :; fi
         if [[ -n $__FV_FM_CH ]]; then local IFS=$' \t\n'; "$__FV_FM_CH.delete" || :; fi
         for __fvm_t in a b; do

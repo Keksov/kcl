@@ -966,11 +966,20 @@ the focus and the marks on their names across a sort, the hidden filter
 and a re-read. Navigation and marking are on keys.
 
 A panel may show a plugin's entries, not files (`__FV_FM_PL[N]` set; no
-plugin exists yet). Its folder `D[N]` is then `/dev/null/NAME`, a path that
+plugin exists yet: the registry `__FV_FM_PLU` / `__FV_FM_PLC` is empty). Its folder `D[N]` is then `/dev/null/NAME`, a path that
 cannot exist, so code that joins a name to it fails instead of working on a
 real file of that name; what needs a real folder (a typed command, `cd`, the
 prompt, the settings, a relative copy target) asks `fv.fm._base N`, and
 `fv.fm._leave` goes back there.
+
+A plugin is a class derived from `TFmPlugin` (the contract of each member is in
+the comment above it). kfm calls a member through `fv.fm._plCall` only: stdin,
+stdout and stderr are `/dev/null`, so a member answers by `kk._return`, not by
+what it prints; a job it leaves open is ended. `fv.fm._plOpen N NAME DATA` gives a panel to a
+plugin: `Open`, `Read`, a look at the listing (`fv.fm._plBad`), `Title`, and only
+then is the panel changed; a failure leaves it as it was. An object is closed
+when its panel goes to a folder or to another object, and at the end of kfm,
+after the settings and the places are written.
 
 | Setting | Values | Default |
 |---|---|---|
