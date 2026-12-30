@@ -71,6 +71,10 @@ ok 'no plugin in the other panel' 'is_files A1 && [[ ${A1[I_TITLE]} == "$D2" && 
 runc 'run plug 0 "$D2"' 'run dump x'
 loadd x
 ok "a title that is the folder's own text: the panel Dir follows all the same" '[[ ${A0[I_TITLE]} == "$D2" && ${A0[I_PDIR]} == /dev/null/tst ]]'
+runc 'run plug 0' 'run __FV_FM_PT[0]="Test: y"; fv.fm._push 0' 'snap 1' 'run dump x'
+load 1
+loadd x
+ok 'another title, the same Dir (from place to place in a plugin): drawn' '[[ ${ROW[0]} == *" Test: y "* && ${A0[I_TITLE]} == "Test: y" ]]'
 fresh
 run 'run plug 0' 'run fv.fm._place 0; printf %s "$REPLY" > "$TMP/place"'
 a=$(< "$S") b=$(< "$TMP/place")
@@ -86,6 +90,12 @@ run 'run plug 0'
 a=$(< "$S")
 ok 'a settings file that says the base folders, the letters and the side stays byte for byte' '[[ $a == "$before" ]]'
 fresh
+printf '%s\n' left.places=a right.places=b "left.folder=$D2" "right.folder=$P" active=left > "$S"
+before=$(< "$S")
+run 'run plug 1'
+a=$(< "$S")
+ok '... the plugin in the right panel' '[[ $a == "$before" ]]'
+fresh
 run 'run plug 0' 'run REPLY=keep; __FV_FM_PK=; fv.fm._clShow; printf "%s|" "$REPLY" > "$TMP/reply"; fv.fm._prompt 0 80; printf "%s|" "$REPLY" >> "$TMP/reply"'
 a=$(< "$TMP/reply")
 ok "_clShow and _prompt keep the caller's REPLY" '[[ $a == "keep|keep|" ]]'
@@ -97,6 +107,11 @@ load 1
 loadd x
 ok 'a typed command runs in the base folder; the panel stays a plugin' '[[ $a == "$P" && -z $Q ]] && is_plugin A0'
 ok "its status shows in the plugin's panel" '[[ $TXT == *"Exit status 3"* ]]'
+MSG0=1
+run 'run plug 0 "Test: x" "$P/gone"' 'type true' "$ENTER" 'run dump x'
+MSG0=''
+loadd x
+ok 'the base folder is gone: the box names it, the panel stays a plugin' '[[ $Q == "msg Cannot read folder $P/gone: "* && ${A0[I_PL]} == tst && ${A0[I_D]} == /dev/null/tst ]]'
 mkdir -p -- "$TMP/alt/zq_dir"
 # cdto TITLE TEXT WANT — `TEXT` typed in the plugin's panel: the folder WANT
 cdto() {
@@ -173,6 +188,13 @@ focused A0
 a=$REPLY
 ok 'the base folder, the focus on the entry, no marks, the way is a jump' \
     '[[ ${A0[I_D]} == "$P" && $a == zq_run.sh && -z ${A0[I_MARKS]} && ${A0[I_RC]} == "jump||||a" && -z $Q ]] && is_files A0'
+# (UPW: the panel came to the base folder by `up`, and something is done)
+UPW=('run fv.fm._go 0 "$P/zq_dir"' 'run fv.fm._go 0 "$P"' 'run dump w' 'run plug 0' 'run __FV_FM_RCD[0]=1')
+run "${UPW[@]}" 'run fv.fm._leave 0' 'run dump x'
+loadd w
+a=${A0[I_RC]}
+loadd x
+ok '... also when the panel came there by `up`, and something was done' '[[ $a == "up|"* && ${A0[I_RC]} == "jump||"* && ${A0[I_D]} == "$P" ]]'
 run 'run plug 0 "Test: x" "$P/zq_dir/gone"' 'run fv.fm._leave 0' 'run dump x'
 loadd x
 ok 'the base folder is gone: its nearest parent' '[[ ${A0[I_D]} == "$P/zq_dir" && -z $Q ]] && is_files A0'
@@ -233,6 +255,11 @@ loadd x
 places a
 ok '... nor after cd: the held place stays, the way is a jump' \
     '[[ $a$PL != *tst* && $b != *tst* && ${A0[I_RC]} == "jump||$D2||a" && $b == *fx/other* && ${A0[I_D]} == "$FX" ]]'
+run "${UPW[@]}" 'type cd zq_dir' "$ENTER" 'run dump x'
+loadd w
+a=${A0[I_RC]}
+loadd x
+ok '... the way is a jump, nothing done, also after `up`' '[[ $a == "up|"* && ${A0[I_RC]} == "jump||"* && ${A0[I_D]} == "$P/zq_dir" ]]'
 
 kt_test_section "051: two sessions in one shell"
 ten='printf "%s." "${__FV_FM_PL[@]}" "${__FV_FM_PO[@]}" "${__FV_FM_PD[@]}" "${__FV_FM_PT[@]}" "${__FV_FM_BASE[@]}" > "$TMP/after"'
