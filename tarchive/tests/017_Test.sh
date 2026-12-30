@@ -3,7 +3,7 @@
 # compression, what tar says; the words.
 source "$(dirname "${BASH_SOURCE[0]}")/tar_testlib.sh"
 t_init Test "$0" "$@"
-source "$(dirname "${BASH_SOURCE[0]}")/../../tjob/tjob.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../../ttreecmp/ttreecmp.sh"
 # (all of the file, not indented)
 if gnutar "testing a tar"; then
 cd "$TMP" || exit 1
@@ -27,7 +27,7 @@ bad() {
 END='tar: the archive has no end: it is cut off between two entries'
 
 kt_test_section "017: the end of a tar"
-{ th a 0 '' data; th d/ 5; th $'l\nf' 0 '' "$(printf '%0900d' 0)"; } > c.tar
+{ th a 0 '' data; th d/ 5 '' '' 755; th $'l\nf' 0 '' "$(printf '%0900d' 0)"; } > c.tar
 { cat c.tar; tend; } > t.tar
 tst t.tar; is "a whole one: a line per entry" "$R $(tr '\n' '|' < told)" '0 3 0 a|d/|l\nf|'
 tst c.tar; is "cut off between two entries: tar has nothing against it" "$R $(<told.err)" "3 3 1 $END"
@@ -71,6 +71,7 @@ for k in "tgz gzip 6" "tbz2 bzip2 5" "txz xz 14" "tzst zstd 2"; do
     bad "$f with one byte changed in what checks it" "x.$f"
     got "x.$f"; is "$f: ... unpacking it fails" "${R%% *} ${R##* }" "2 xx"
     [[ -s told.err ]]; is "$f: ... and says why" "$?" 0
+    IN=$TMP/got/in ST=0; compared; is "$f: ... and nothing else does: by the comparison all is there" "$R" "0 whole whole whole"
     { "$p" -c < c.tar; "$p" -c < /dev/null; head -c $(( s - 1 )) "t.$f"; } > "x.$f"; bad "$f of parts, the last one damaged" "x.$f"
     # (so little that all of it is read before tar fails)
     { head -c 1024 t.tar; printf 'no header at all'; tail -c +1041 t.tar; } | "$p" -c > "x.$f"; bad "$f: a damaged header in it" "x.$f"

@@ -128,6 +128,34 @@ sel d; call pick A tar S P; sel f; call manifest A P S /r M; is "malformed: a P 
 none; ent d d; ent d/u f u; sel d/u; call pick A tar S P; call manifest A P S /r M
 is "an unsafe name as an item" "$R" "1 an entry with an unsafe name has no place there"
 
+kt_test_section "014: where A and a are one file"
+# fo NAME...: R = the flag of each item
+FOLD=$__TAR_FOLD
+fo() { local x; sel "$@"; call pick A tar S P; call manifest A P S /r M; for x in "${M_x[@]}"; do R+=" ${x:--}"; done; }
+__TAR_FOLD=1
+none; ent A f; ent X f; ent a f; ent b f; ent d d; ent x f; ent e/h f h x; ent g f h e/h; ent d/h f h x; ent d/y f
+fo A a b; is "two items" "$R" "0 3 error error -"
+fo A b; is "the other one is not unpacked" "$R" "0 2 - -"
+fo X d b; is "what a hard link brings, and the item with that link" "$R" "0 5 error error -"
+fo X g b; is "... over two links" "$R" "0 3 error error -"
+fo d g; is "... none there" "$R" "0 4 - -"
+none; ent D d; ent E f; ent P d; ent d d; ent e d v; ent p f; ent q f h P/z; ent D/a f; ent D/x f; ent P/z f; ent d/a f; ent d/y f; ent e/k d; ent e/k/x f
+fo D/a d; is "a file, and a folder with one" "$R" "0 4 error error"
+fo D/x d/y; is "two folders with different files: nothing is lost" "$R" "0 2 - -"
+fo E e/k; is "a file and a folder over an item" "$R" "0 3 error error"
+fo e/k/x E; is "... far over it" "$R" "0 2 error error"
+fo p q; is "... over what a hard link brings" "$R" "0 2 error error"
+none; ent A/T d; ent A/t f; ent B d; ent C f; ent B/h f h A/t
+sel A/T A/t; fo A/T A/t; is "a file and a folder" "$R" "0 2 error error"
+none; ent t d; ent u f h t/a; ent z f; ent t/A f; ent t/a f
+fo t z; is "both in one item: that is for the comparison" "$R" "0 4 - -"
+fo t u z; is "... but not for a hard link elsewhere" "$R" "0 5 - error -"
+none; ent A f h A; ent a f; ent b f h b; S=(0 1 2); P_take=(0 1 2) P_help=(); call manifest A P S /r M; is "rings in a P made by hand end" "$R ${M_x[*]}" "0 3 error error "
+none; ent Z d; ent w f h z; ent z f; fo Z w; is "what a hard link brings and a folder" "$R" "0 2 error error"
+__TAR_FOLD=0
+none; ent A f; ent a f; fo A a; is "where they are two" "$R" "0 2 - -"
+__TAR_FOLD=$FOLD
+
 kt_test_section "014: with ttreecmp"
 none; ent d d; ent f f; ent l l '' d; ent d/x f '' '' 0
 sel d f l; call pick A tar S P; call manifest A P S /r M; call manifest A P S /q N

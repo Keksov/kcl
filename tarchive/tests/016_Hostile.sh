@@ -82,12 +82,19 @@ room; unpack r.tar; is "a folder, then a file" "$R $(<"$IN/x")" "0 whole two"
 room; mkdir "$TMP/low"; if [[ -e $TMP/LOW ]]; then fold=1; else fold=0; fi
 unpack r.tar CASE case; r=$R; unset -v 'A_name'; room; unpack r.tar D d
 if (( fold )); then
-    is "one file of two names: not complete" "$r" "0 alias alias"
+    is "one file of two names: not complete" "$r" "0 error alias error alias"
     is "... one folder" "$R" "0 alias alias +D/b"
 else is "two files whose names fold elsewhere" "$r|$R" "0 whole whole|0 whole whole"; fi
 { th d/ 5 '' '' 755; th d/CASE 0 '' one; th d/case 0 '' one; tend; } > r.tar
 room; unpack r.tar
 if (( fold )); then is "... inside an item" "$R" "0 missing=1"; else is "... inside an item" "$R" "0 whole"; fi
+
+if (( fold )); then
+    { th X 0 '' AAAAA; th x 0 '' BBBBB; th d/ 5 '' '' 755; th d/h 1 x; th ok 0 '' 1; tend; } > r.tar
+    room; unpack r.tar X d ok; is "one that a hard link brings is another's file here: not complete" "$R $(<"$IN/X")" "0 error error whole BBBBB"
+    { th D/ 5 '' '' 755; th D/a 0 '' AAAAA; th d/ 5 '' '' 755; th d/a 0 '' BBBBB; th D/b 0 '' 1; tend; } > r.tar
+    room; unpack r.tar D/a d D/b; is "... nor a file of a folder that is another one's too" "$R $(<"$IN/D/a")" "0 error error whole BBBBB"
+fi
 
 kt_test_section "016: less than it says"
 # (the listing of one tar, the data of another: as if it had changed, or lied)

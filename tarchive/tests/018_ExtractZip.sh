@@ -148,6 +148,16 @@ checks() {
     zinit; ze a os=3 mode=100644 d=12345 crc=7; ze b os=3 mode=100644 d=123; zend > r.zip
     room; unpack r.zip b; is "$HOW: beside a damaged file" "$R" "0 whole"
     room; unpack r.zip; is "$HOW: a damaged file: the status and stderr say so" "$(( ST > 0 )) $(grep -q CRC told.err; echo $?)" "1 0"
+    # (that of FreeBSD ends there)
+    if (( ! QUIET )); then is "$HOW: ... and nothing else does: by the comparison all is there" "${R#* }" "whole whole"; fi
+    # (the places in it are those of the whole file, or of the zip alone: a warning of unzip's; 7-Zip takes no such one)
+    for i in 10 0; do
+        if [[ $i == 0 && $HOW != unzip ]]; then continue; fi
+        zinit; ZO=$i; ze a os=3 mode=100644 d=12345; { printf '#!/bin/sh\n'; zend; } > r.zip
+        room; unpack r.zip; r=$R; call testJob r.zip W; ST=0; "${W[@]}" > told 2>&1 || ST=$?
+        if (( QUIET )); then w="$r $ST"; else w="0 whole 0"; fi
+        is "$HOW: something in front of it is no error: $i" "$r $ST" "$w"
+    done
     zinit; ze a os=3 mode=100644 d=1; zend > r.zip; room; call list r.zip A; S=(0); call pick A zip S P; { printf X; zend; } > s.zip
     call extractJob s.zip A P "$IN" "$TMP/u/w/l" W; is "$HOW: no zip any more" "$R" "1 not an archive that is known here"
 

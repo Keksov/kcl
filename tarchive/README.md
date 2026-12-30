@@ -76,8 +76,9 @@ name), or when there are more than 1 000 000 entries: a small file can hold more
 
 ## Unpacking
 
-The unit says what to run and what must be there afterwards; the caller runs it. **The status of the
-command proves nothing**: a tool can leave an entry out and report 0. Only the comparison does. With
+The unit says what to run and what must be there afterwards; the caller runs it. **An item is complete only when
+the status of the command is 0 and the comparison finds nothing.** Neither is enough alone: a tool can leave an entry
+out and report 0; and a file with a wrong check sum has its right size, so only the status tells. With
 [tjob](../tjob/README.md) and [ttreecmp](../ttreecmp/README.md), into a private folder in `$dir`:
 
 ```bash
@@ -88,10 +89,13 @@ for i in "${!P_skip[@]}"; do printf '%s: %s\n' "${P_why[i]}" "${A_name[P_skip[i]
 tjob.new && tjob.stage "$dir" && stage=$RESULT && tjob.folder && lists=$RESULT
 mkdir "$stage/new"
 tarchive.extractJob "$file" A P "$stage/new" "$lists" W || echo "$RESULT"
-tjob.add -- "${W[@]}" && tjob.run                  # a line per name on stdout
+tjob.add -- "${W[@]}" && tjob.run && failed=$RESULT # a line per name on stdout; 0: the command ended with 0
 tarchive.manifest A P sel "$file" M                # what must be there
 copy=(); for i in "${sel[@]}"; do copy+=("$stage/new/${A_name[i]}"); done
-ttreecmp.read copy C && ttreecmp.compare M C -     # TTREECMP_VERDICT[k]: '' - sel[k] is complete
+ttreecmp.read copy C && ttreecmp.compare M C -     # (into TTREECMP_VERDICT)
+for k in "${!sel[@]}"; do
+    if (( failed == 0 )) && [[ -z ${TTREECMP_VERDICT[k]} ]]; then echo "${A_name[sel[k]]}: complete"; fi
+done
 ```
 
 **`pick`**: SEL is an array of indexes into the arrays PREFIX; an index twice, or an entry and a folder
@@ -122,7 +126,11 @@ environment (`TAR_OPTIONS`, `XZ_DEFAULTS`) do not count.
 ROOT stands for the archive as the *source* of the comparison: its own path is good for it. Do not take
 the folder it was unpacked into: ttreecmp would then find every item to be its own copy. An item of
 which nothing is taken has no entry, and is never complete (`gone`); an entry left out of a folder is not in
-the manifest: look into `P_skip` for these. rc 2: an entry twice in SEL, or in another one of SEL, or a P that was
+the manifest: look into `P_skip` for these. On Windows and macOS an item is marked (`M_x`: `error`), and so never
+complete, when it may hold what is another entry's: two names of what is unpacked differ only in their letters (`D/a` and
+`d/a`; A to Z), one of them in the item, over it, or what a hard link in it leads to. Two folders are none the worse, and
+of two in one item the comparison finds that one is missing.
+rc 2: an entry twice in SEL, or in another one of SEL, or a P that was
 picked for another SEL; rc 1: an unsafe name as an item, which has no path below ROOT.
 
 **`testJob`**: status 0: the archive is whole; else the reason is on stderr. The names go to stdout, a line for
@@ -173,6 +181,12 @@ each (as the tool writes them: that is for a progress, not to be read back).
   Without it 7-Zip for Windows leaves an empty file and unzip nothing, never a copy; both are not complete.
   The runtime of MSYS2 makes no link to nothing, for unzip and p7zip.
 * An encrypted entry is left out (`e`), and no program asks for a password; in `testJob` it is an error.
+* Links are asked for last, for unzip may be called more than once, and each call would write through the links of
+  those before it, where another name is the same file.
+* Status 1 of Info-ZIP's unzip is a warning (something in front of the zip): it counts as 0. In `testJob` only when the last
+  line says that no errors were detected, or that the zip is empty. That of FreeBSD's is an error. macOS' unzip ends with 1,
+  too, when it has refused a link: only the comparison tells.
+* FreeBSD's unzip does not miss the directory at a zip's end: `testJob` reads that first, and fails when it is not there.
 * `testJob` with FreeBSD's unzip stops at the first error, and its unpacking prints no names.
 * unzip compares each name asked for with each entry: 4 000 names out of 4 000 took 4.5 s, 7-Zip 0.2 s (measured
   on Windows, all in one folder); twice as many names take four times as long.
@@ -244,7 +258,9 @@ they were.
 * An entry below a link or a file (flag `u`) is in the arrays, but `folder` never leads to it:
   what it is in is no folder. An absolute name is below the folder `/`, one with `..` below `..`.
 * An entry whose name is empty or only `.` is left out.
-* That `l/x` is below the link `L` is seen for the letters A to Z only, not for others (`é`, `É`).
+* That `l/x` is below the link `L` is seen for the letters A to Z only: not for others (`é`, `É`), and not for the short
+  name that Windows gives a file beside its own (`LONGLI~1` for `longlinkname`). Such an entry has no `u`. What the tools
+  then do was tried with unzip on Windows: nothing outside of DIR changes.
 * An archive whose own name has a `*` or `?` may be refused by 7-Zip, or its entries get the flag `n`,
   because of other files beside it that the name fits as a pattern.
 * `kindOf` wants a tar for a compressed file with a name that says tar: a plain compressed file
@@ -254,10 +270,13 @@ they were.
   of a zip are exact: with it they can be wrong by the hour of the summer time.
   7-Zip 21.07 and p7zip 16 and 17 only say that there is a field of Unix times (`UT`): in the rare zip
   where that has no time of the last change, a local time is taken for an exact one.
-* Two names that the file system takes for one (`CASE`, `case`) are not told apart by `pick`; the comparison finds it.
+* Two names that the file system takes for one (`CASE`, `case`) are not told apart by `pick`; `manifest` marks them.
+  For letters beyond ASCII (`É`, `é`) and short names nothing does: when the two have one size, an item can hold what is
+  the other one's and look complete.
   On Windows and macOS a name that is no UTF-8 is written under a like one, or not at all.
 * ttreecmp takes two links in one folder that both lead to nothing for one: as two items of one SEL they are not
   complete (`alias`); inside a folder they are.
+* So are a hard link and its first name as two items of one SEL: they are one file, and ttreecmp says `alias` of both.
 * A `tar` that is ended from outside and yet reports status 0 (seen of bash on the Windows runtimes
   under heavy load, not of tar) would leave a shorter listing that looks whole.
 

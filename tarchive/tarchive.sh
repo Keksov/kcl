@@ -75,8 +75,8 @@ end
 #   testCommand KIND FILE   the same
 #   extractCommand KIND FILE DIR LIST
 #                           the same, REPLY = how many names are asked for. What to unpack: the caller's
-#                           __tar_t, indexes into its __tar_n (names), __tar_q (raw ones) and
-#                           __tar_g (flags); LIST: a file that is not there yet, for the names
+#                           __tar_t, indexes into its __tar_n (names), __tar_q (raw ones), __tar_h (kinds)
+#                           and __tar_g (flags); LIST: a file that is not there yet, for the names
 class TArchiveDriver
     public
         abstract proc can
@@ -336,19 +336,29 @@ exec 4>&1
 r=$({ { { "$@" <"$i" 3>&- 4>&-; printf "\nE %s\n" "$?" 2>/dev/null; } | awk -v how="$h" "$a" >&4 3>&-; echo "$?" >&3; } 2>&1 | tr -d "\015" >&2; } 3>&1)
 exit "${r:-2}"
 '
-# A line per name. HOW: `7z`; `unzip`; `test`, which has what is wrong on stdout (it goes to stderr), and
-# calls an empty zip a failure
+# The sh text of a test with FreeBSD's unzip, which reads entry after entry and does not miss the directory: SH ARG...
+# TOOL ARG... , where SH is __TAR_SH_ZIP with its 5 ARGs. The directory is read first
+__TAR_SH_LISTED='
+x=$(sh -c "$1" sh "$2" "$3" "$4" "$5" "$6" </dev/null | sed -n 1p)
+shift 6
+case $x in "TARCHIVE 1 0 "*) exec "$@" ;; esac
+echo "unzip: the directory of the zip is not there or damaged" >&2
+exit 2
+'
+# A line per name. HOW: `7z`; `unzip`; `test`, which has what is wrong on stdout (it goes to stderr);
+# `infotest`, Info-ZIP's: its status 1 is a warning (something in front of the zip, an empty one), and the zip is whole
+# when its last line, or its only one, says so. (The remark of the zip is shown too, in front of that)
 __TAR_AWK_TOLD='
 function say(s) { print s; fflush() }
 /^E [0-9]+$/ { st = $2; next }
 how == "7z" { if (sub(/^[-T] /, "")) { sub(/\015$/, ""); say($0) }; next }
 how == "unzip" { if ($1 ~ /^[A-Za-z]+ing:$/) { sub(/^ *[A-Za-z]+: +/, ""); sub(/ +(-> .*)?$/, ""); say($0) }; next }
+/^ *testing: / { some = 1 }
 /^ *testing: .*OK *$/ { sub(/^ *testing: +/, ""); sub(/[ \t]+OK *$/, ""); say($0); next }
-/zipfile is empty/ { empty = 1 }
-NF && !/^Archive: / && m < 100 { M[++m] = $0 }
+NF && !/^Archive: / { last = $0; if (m < 100) M[++m] = $0 }
 END {
     if (st == "") st = 2
-    if (st == 1 && empty) st = 0
+    if (st == 1 && how == "infotest" && (last ~ /^No errors detected in / || !some && last ~ /^warning \[.*\]:  zipfile is empty$/)) st = 0
     if (st) for (i = 1; i <= m; i++) print M[i] | "cat >&2"
     exit st
 }
@@ -1193,7 +1203,7 @@ tarchive._extractJob() {
     local __tar_d __tar_f __tar_i
     local -a __tar_s __tar_t __tar_w
     tarchive._entries "$2" && tarchive._names "$3" && kk._outName "$6" __tar_ __TAR_ && tarchive._plain "$6" || return 2
-    local -n __tar_n=${2}_name __tar_q=${2}_raw __tar_g=${2}_flag
+    local -n __tar_n=${2}_name __tar_q=${2}_raw __tar_g=${2}_flag __tar_h=${2}_kind
     tarchive._index "${3}_take" "${#__tar_n[@]}" || return 2
     __tar_t=("${__tar_s[@]}")
     tarchive._index "${3}_help" "${#__tar_n[@]}" || return 2
@@ -1250,10 +1260,71 @@ tarchive._testJob() {
     __tar_r=("${__tar_w[@]}")
 }
 
+# _folded PREFIX P — for _manifest, where the file system takes `A` and `a` for one name: the caller's __tar_f[k] = 1
+# for each item k that may hold what is another entry's: a name in it, over it, or that a hard link of it leads to,
+# is that of another entry too. (Two folders are none the worse; of two in one item the comparison misses one)
+tarchive._folded() {
+    local __tar_i __tar_j __tar_k __tar_x __tar_y
+    local -a __tar_e __tar_m=() __tar_v __tar_o
+    # __tar_first: the first one of a name; __tar_two: names that two have, 2 when not both are of one item
+    local -A __tar_first=() __tar_two=() __tar_up=()
+    local -n __tar_l=${1}_link
+    # the names: of take, of help, of the folders over SEL and help; __tar_o their kinds
+    __tar_e=("${__tar_s[@]}") __tar_o=("${__tar_mk[@]}")
+    tarchive._index "${2}_help" "${#__tar_n[@]}" || return 1
+    __tar_e+=("${__tar_s[@]}") __tar_o+=("${__tar_s[@]/*/f}")
+    for __tar_i in "${__tar_e[@]}"; do __tar_m+=("${__tar_n[__tar_i]}"); done
+    for __tar_i in "${!__tar_own[@]}" "${__tar_s[@]}"; do
+        __tar_x=${__tar_n[__tar_i]}
+        while [[ $__tar_x == */* ]]; do
+            __tar_x=${__tar_x%/*}
+            if [[ -n ${__tar_up["/$__tar_x"]-} ]]; then break; fi
+            __tar_up["/$__tar_x"]=1 __tar_m+=("$__tar_x")
+        done
+    done
+    __tar_v=("${__tar_m[@],,}")
+    if [[ "${__tar_v[*]}" == "${__tar_m[*]}" ]]; then return 0; fi
+    for __tar_i in "${!__tar_v[@]}"; do
+        __tar_x=/${__tar_v[__tar_i]}
+        __tar_j=${__tar_first["$__tar_x"]-}
+        if [[ -z $__tar_j ]]; then __tar_first["$__tar_x"]=$__tar_i
+        elif [[ ${__tar_m[__tar_i]} == "${__tar_m[__tar_j]}" || ${__tar_o[__tar_i]-d}${__tar_o[__tar_j]-d} == dd ]]; then continue
+        elif [[ -n ${__tar_mi[__tar_i]-} && ${__tar_mi[__tar_i]} == "${__tar_mi[__tar_j]-}" ]]; then : "${__tar_two["$__tar_x"]:=1}"
+        else __tar_two["$__tar_x"]=2; fi
+    done
+    if (( ! ${#__tar_two[@]} )); then return 0; fi
+    for __tar_i in "${!__tar_own[@]}"; do
+        __tar_x=/${__tar_n[__tar_i]}
+        if tarchive._two "${__tar_x%/*}"; then __tar_f[__tar_own[__tar_i]]=1; fi
+    done
+    for __tar_i in "${!__tar_mi[@]}"; do
+        if [[ -n ${__tar_f[__tar_mi[__tar_i]]-} ]]; then continue; fi
+        __tar_y=${__tar_two["/${__tar_v[__tar_i]}"]-} __tar_j=$__tar_i
+        # (`pick` takes no longer chain)
+        for (( __tar_k = 0; __tar_k < 17; __tar_k++ )); do
+            if [[ $__tar_y == 2 || -z ${__tar_e[__tar_j]-} || ${__tar_g[__tar_e[__tar_j]]} != *h* ]]; then break; fi
+            __tar_x=/${__tar_l[__tar_e[__tar_j]]}
+            if tarchive._two "$__tar_x"; then __tar_y=2; fi
+            __tar_j=${__tar_first["${__tar_x,,}"]-${#__tar_e[@]}}
+        done
+        if [[ $__tar_y == 2 ]]; then __tar_f[__tar_mi[__tar_i]]=1; fi
+    done
+}
+# _two /NAME — rc 0: it, or a folder over it, is in the caller's __tar_two
+tarchive._two() {
+    local __tar_x=${1,,}
+    while [[ -n $__tar_x ]]; do
+        if [[ -n ${__tar_two["$__tar_x"]-} ]]; then return 0; fi
+        __tar_x=${__tar_x%/*}
+    done
+    return 1
+}
+
 # _manifest PREFIX P SEL ROOT M. (ROOT/NAME are the paths of the source, for ttreecmp: with those of the
 # copy each item would be its own copy, and none complete)
 tarchive._manifest() {
     local __tar_i __tar_k __tar_x __tar_y __tar_c='' __tar_len __tar_d=$4
+    local -a __tar_f=()
     local -a __tar_s __tar_own=() __tar_a=() __tar_mi=() __tar_mp=() __tar_mk=() __tar_mz=()
     # __tar_at: of a folder its item's number and how long that one's name is
     local -A __tar_top=() __tar_at=()
@@ -1300,7 +1371,10 @@ tarchive._manifest() {
         __tar_mi+=("$__tar_k") __tar_mp+=("${__tar_x:__tar_len + 1}") __tar_mk+=("${__tar_t[__tar_i]}") __tar_mz+=("$__tar_y")
     done
     local -n __tar_r=${5}_r; __tar_r=("${__tar_a[@]}")
-    local -n __tar_r=${5}_x; __tar_r=("${__tar_a[@]/*/}")
+    if (( __TAR_FOLD )); then tarchive._folded "$1" "$2" || return 2; fi
+    __tar_a=("${__tar_a[@]/*/}")
+    for __tar_k in "${!__tar_f[@]}"; do __tar_a[__tar_k]=error; done
+    local -n __tar_r=${5}_x; __tar_r=("${__tar_a[@]}")
     local -n __tar_r=${5}_i; __tar_r=("${__tar_mi[@]}")
     local -n __tar_r=${5}_p; __tar_r=("${__tar_mp[@]}")
     local -n __tar_r=${5}_k; __tar_r=("${__tar_mk[@]}")
@@ -1449,12 +1523,12 @@ TUnzipDriver.listCommand() {
     tarchive._awk "$__TAR_AWK_NUM$__TAR_AWK_ZIP"
     __tar_w=(env LC_ALL=C sh -c "$__TAR_SH_ZIP" sh "$__TAR_AWK_NUM$__TAR_AWK_END" "$REPLY" "$__TAR_WIN" "$__tar_z" "$2")
 }
-# _zipPath FILE — REPLY = its path for unzip. Info-ZIP's takes it for a pattern of files when there is a sign
-# of one in its last part
+# _zipPath FILE — REPLY = its path for unzip. When there is a sign of a pattern anywhere in it Info-ZIP's takes
+# the last part, and only that, for one
 tarchive._zipPath() {
     local __tar_x=${1##*/}
     REPLY=$1
-    if [[ -z ${__TAR_UNZIP[info]} || $__tar_x != *[[*?]* ]]; then return; fi
+    if [[ -z ${__TAR_UNZIP[info]} || $1 != *[[*?]* ]]; then return; fi
     __tar_x=${__tar_x//\[/$'\001'}
     __tar_x=${__tar_x//\\/[\\\\]}
     __tar_x=${__tar_x//\*/[*]}
@@ -1463,12 +1537,23 @@ tarchive._zipPath() {
 }
 # A name is a pattern: each sign in it gets a backslash, and a `-` in front is `[-]`, else it would be an
 # option. FreeBSD's unzip knows a folder without the / behind it only. As many calls as the names need (xargs).
-# -P: any password, so that it never asks for one
+# -P: any password, so that it never asks for one.
+# Each call makes its links at its end, and the next one would write through them: `é/x` through the link `É`, or
+# `LONGLI~1/x` through `longlinkname`, where these are one name. So links come behind all others, and the deepest
+# first: what is below a name is there before the name can be a link.
+# Status 1 of Info-ZIP's is a warning, and xargs would make 123 of it; that of FreeBSD's is any error
 TUnzipDriver.extractCommand() {
-    local __tar_i __tar_p
-    local -a __tar_x=() __tar_y=() __tar_e
+    local __tar_i __tar_p __tar_k
+    local -a __tar_x=() __tar_y=() __tar_e __tar_o=()
     tarchive._asked && tarchive._unzip || return 1
     for __tar_i in "${__tar_x[@]}"; do
+        # (a name has at most 4096 bytes)
+        __tar_p=${__tar_n[__tar_i]//[!\/]} __tar_k=$(( 4096 - ${#__tar_p} ))
+        if [[ ${__tar_h[__tar_i]} == l ]]; then __tar_k=$(( __tar_k + 5000 )); fi
+        __tar_o[__tar_k]+=" $__tar_i"
+    done
+    __tar_k=${__tar_o[*]}
+    for __tar_i in $__tar_k; do
         __tar_p=${__tar_q[__tar_i]}
         # (none of these is in take when unzip's own driver has listed it)
         if [[ $__tar_p == *[[:cntrl:]\\]* ]]; then REPLY='the listing is one of 7-Zip, which is not here now: list it again'; return 1; fi
@@ -1481,16 +1566,23 @@ TUnzipDriver.extractCommand() {
     { printf '%s\0' "${__tar_y[@]}" > "$4"; } 2>/dev/null || return 1
     tarchive._zipPath "$2"
     tarchive._toolEnv xargs
+    __tar_o=()
+    if [[ -n ${__TAR_UNZIP[info]} ]]; then __tar_o=(sh -c '"$@" || { r=$?; [ "$r" = 1 ] || exit "$r"; }' sh); fi
     __tar_w=(env LC_ALL=C sh -c "$__TAR_SH_TOLD" sh "$__TAR_AWK_TOLD" unzip "$3" "$4"
-        "${__tar_e[@]}" -0 "${__TAR_UNZIP[path]}" -o -P x "$REPLY")
+        "${__tar_e[@]}" -0 "${__tar_o[@]}" "${__TAR_UNZIP[path]}" -o -P x "$REPLY")
     REPLY=${#__tar_x[@]}
 }
 TUnzipDriver.testCommand() {
-    local -a __tar_e
+    local -a __tar_e __tar_x=()
     tarchive._unzip || return 1
+    if [[ -z ${__TAR_UNZIP[info]} ]]; then
+        $this.listCommand "$@"
+        # (its words: env LC_ALL=C sh -c TEXT sh ARG...)
+        __tar_x=(sh -c "$__TAR_SH_LISTED" sh "${__tar_w[4]}" "${__tar_w[@]:6}")
+    fi
     tarchive._zipPath "$2"
     tarchive._toolEnv "${__TAR_UNZIP[path]}"
-    __tar_w=(env LC_ALL=C sh -c "$__TAR_SH_TOLD" sh "$__TAR_AWK_TOLD" test / /dev/null "${__tar_e[@]}" -t -P x "$REPLY")
+    __tar_w=(env LC_ALL=C "${__tar_x[@]}" sh -c "$__TAR_SH_TOLD" sh "$__TAR_AWK_TOLD" "${__TAR_UNZIP[info]:+info}test" / /dev/null "${__tar_e[@]}" -t -P x "$REPLY")
     REPLY=${#__tar_w[@]}
 }
 
