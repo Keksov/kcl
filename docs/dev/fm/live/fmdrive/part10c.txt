@@ -1,0 +1,52 @@
+# LIVE_FM part 10, 10.1 to 10.5 alone, for the other terminals
+cmd . kcl/docs/dev/fm/live/fmdrive/part10_prep.sh
+file prep.txt 30
+cmd bin/kfm "$T/prog" "$T/right"; echo "rc=$?" > "$R/rc1.txt"
+wait 4000
+line cd ../places/alpha
+wait 800
+line true
+wait 1500
+line cd ../beta
+wait 800
+line true
+wait 1500
+line cd ../gone
+wait 800
+line true
+wait 1500
+line cd ../../prog
+wait 1000
+key Alt+Down
+shot 10.2_window
+type bet
+shot 10.2_bet
+key Backspace*3
+shot 10.2_all
+key Down Enter
+shot 10.3_second
+key Alt+Down
+shot 10.3_list
+key Enter
+shot 10.3_back
+key Alt+Down Tab
+shot 10.4_commands
+key Tab
+shot 10.4_places
+key Tab Enter
+shot 10.4_line
+key Ctrl+C
+shot 10.5_prog
+key Alt+Down
+wait 700
+click 7 4 dbl
+shot 10.5_double
+key Tab Alt+Down
+shot 10.5_right
+key Esc Tab
+key Alt+H
+shot 10.5_alth
+key Esc F10
+file rc1.txt 15
+cmd ran ran1.txt
+file ran1.txt 5

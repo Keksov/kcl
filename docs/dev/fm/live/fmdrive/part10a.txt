@@ -1,0 +1,89 @@
+# LIVE_FM part 10 (places and commands), 10.1 to 10.6 and 10.8
+cmd . kcl/docs/dev/fm/live/fmdrive/part10_prep.sh
+file prep.txt 30
+cmd bin/kfm "$T/prog" "$T/right"; echo "rc=$?" > "$R/rc1.txt"
+wait 4000
+line cd ../places/alpha
+wait 800
+line true
+wait 1500
+line cd ../beta
+wait 800
+line true
+wait 1500
+line cd ../gone
+wait 800
+line true
+wait 1500
+line cd ../../prog
+wait 1000
+key Alt+Down
+shot 10.2_window
+type bet
+shot 10.2_bet
+key Backspace*3
+shot 10.2_all
+key Down Enter
+shot 10.3_second
+key Alt+Down
+shot 10.3_list
+key Enter
+shot 10.3_back
+key Alt+Down Tab
+shot 10.4_commands
+key Tab
+shot 10.4_places
+key Tab Enter
+shot 10.4_line
+key Ctrl+C
+shot 10.5_prog
+key Alt+Down
+wait 700
+click 7 4 dbl
+shot 10.5_double
+key Tab Alt+Down
+shot 10.5_right
+key Esc Tab
+line rmdir $T/places/gone
+wait 1500
+shot 10.6_rmdir
+key Alt+Down
+type gone
+key Enter
+shot 10.6_message
+key Enter
+shot 10.6_question
+key Enter
+shot 10.6_no
+key Alt+Down
+shot 10.6_still
+type gone
+key Enter
+wait 500
+key Enter
+wait 500
+key y
+shot 10.6_yes
+key Alt+Down
+shot 10.6_list
+type alpha
+key Del
+shot 10.6_del
+key Backspace*5
+shot 10.6_del_all
+key Esc Alt+Down
+shot 10.6_again
+key Esc F10
+file rc1.txt 15
+cmd ran ran1.txt
+file ran1.txt 5
+cmd cat "$KFM_SETTINGS".* > "$R/kept.txt"
+file kept.txt 5
+cmd bin/kfm "$T/prog" "$T/right"; echo "rc=$?" > "$R/rc2.txt"
+wait 4000
+key Alt+Down
+shot 10.8_places
+key Esc Alt+H
+shot 10.8_commands
+key Esc F10
+file rc2.txt 15

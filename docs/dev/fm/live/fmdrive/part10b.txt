@@ -1,0 +1,30 @@
+# LIVE_FM part 10, 10.7: a small window (from 120x30)
+cmd . kcl/docs/dev/fm/live/fmdrive/part10_prep.sh
+file prep.txt 30
+cmd bin/kfm "$T/prog" "$T/right"; echo "rc=$?" > "$R/rc1.txt"
+wait 4000
+line cd ../places/alpha
+wait 800
+line true
+wait 1500
+line cd ../beta
+wait 800
+line true
+wait 1500
+line cd ../gone
+wait 800
+line true
+wait 1500
+line cd ../../prog
+wait 1000
+resize -80 -17
+shot 10.7_small
+key Alt+Down
+shot 10.7_window
+resize 50 10
+shot 10.7_larger
+key Esc
+shot 10.7_closed
+key F10
+file rc1.txt 15
+size0

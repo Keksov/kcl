@@ -383,23 +383,24 @@ command menu?** `Esc`, `F10`. Then `rm -f "$T/settings.part9"`.
 
 ## Part 10 — Places and commands: Alt+Down, Alt+H (WT; 10.2 to 10.5 in conhost and mintty too)
 
-**Not run yet.** Paste the session block, then this:
+**Done on 2026-12-30** by the script, in WT, conhost and mintty (`RESULTS_2026-12-30.md`). Left for a person: 10.A to 10.C at
+the end of this part. To repeat it by hand, paste the session block, then this:
 
 ```
 mkdir -p "$T/places/alpha" "$T/places/beta" "$T/places/gone"
-export KFM_SETTINGS="$T/settings.part10"
+export T KFM_SETTINGS="$T/settings.part10"
 bin/kfm "$T/left" "$T/right"
 ```
 
 10.1. Type `cd ../places/alpha`, `Enter`, press `Ins` or type `true`, `Enter` (something done there). Type `cd ../beta`,
-`Enter`, type `true`, `Enter`, `cd ../gone`, `Enter`, `true`, `Enter`, `cd $T/left`, `Enter`.
+`Enter`, type `true`, `Enter`, `cd ../gone`, `Enter`, `true`, `Enter`, `cd ../../left`, `Enter`.
 10.2. Press `Alt+Down` (in Windows Terminal it may move between panes: then `F9`, `c`, `p`, and note that). **A window
 `Places` under the left panel's title, `gone`, `beta`, `alpha` newest first?** Type `bet`. **Only `beta`, the title
 `Places: bet`?** `Backspace` three times: **all rows back?**
 10.3. Press `Down`, `Enter`. **The panel shows `beta`?** `Alt+Down`, `Enter`: **back in `left`?**
 10.4. Press `Alt+Down`, then `Tab`. **The window `Commands` with `true` and the `cd` lines?** `Tab`: **the places again?**
 Press `Enter` on a command after `Tab`: **it is on the command line, not run?** `Ctrl+C`.
-10.5. Press `Alt+Down` and **double-click** a row over the other panel's files. **The panel goes there and nothing else
+10.5. Press `Alt+Down` and **double-click** a row that has a file of the panel behind it. **The panel goes there and nothing else
 happens?**
 10.6. Type `rmdir $T/places/gone`, `Enter`. `Alt+Down`, choose `gone`. **A message, then `Remove … from the list?` with
 `No` as the default?** `Enter`; `Alt+Down`: **`gone` is still there?** Choose it again, press `y`. `Alt+Down`: **it is
@@ -408,4 +409,8 @@ gone?** Highlight `alpha`, press `Del`. **The row goes, the window stays?** `Esc
 rows?** Make it larger while it is open: **the window in the middle, its rows kept?** `Esc`.
 10.8. `F10`, start kfm again with the same command. `Alt+Down`: **the places of the last session?** `Alt+H`:
 **`No commands yet`?** `Esc`, `F10`.
+10.A. In `left`, press `Alt+Down`. **Is the title `Places` easy to read? Does the window open without a wait you notice?** `Esc`.
+10.B. Press `Alt+Down`, then drag the terminal window's corner to make it smaller and larger. **Does the list stay whole, with
+nothing left behind on the panels?** `Esc`.
+10.C. Press `Alt+Down`, hold `Down`, then turn the mouse wheel over the list. **Does the highlighted row follow smoothly?** `Esc`.
 10.9. Remove what this part has made: `rm -rf "${T:?}/places" "${T:?}"/settings.part10*; unset KFM_SETTINGS`.
