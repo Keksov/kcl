@@ -47,7 +47,9 @@ if [[ $m != -rw-r-----* ]]; then skip "the modes" "this file system keeps none";
 
 kt_test_section "021: links"
 if links "links"; then
-    mkdir -p lk/d; echo in > lk/d/f; ln -s d lk/ld; ln -s ../../x lk/out; ln -s f lk/d/lf
+    # (for the ln of Windows, as in links; it may want a target that is there)
+    export MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:native
+    mkdir -p lk/d; echo in > lk/d/f; ln -s d lk/ld; ln -s ../out lk/out; ln -s f lk/d/lf
     if (( GONE )); then ln -s nothing lk/gone; fi
     n=(ld out d); if (( GONE )); then n+=(gone); fi
     w=''; for i in "${n[@]}"; do w+=" $TMP/lk/$i"; done
@@ -55,7 +57,7 @@ if links "links"; then
     man M $w
     goes createJob tar "$TMP/lk" n "$TMP/l" "$TMP/out/lk.tar"; whole out/lk.tar '' '' M ''
     is "a link is packed as a link" "$R $(rows B name kind link; grep -c . <<< "$R")" "0 0 ${#M_p[@]} ${#M_p[@]}"
-    listing "... wherever it leads" out/lk.tar "$(if (( GONE )); then echo 'd|d|'; echo 'gone|l|nothing'; else echo 'd|d|'; fi; printf '%s\n' 'ld|l|d' 'out|l|../../x' 'd/f|f|' 'd/lf|l|f')" kind link
+    listing "... wherever it leads" out/lk.tar "$(if (( GONE )); then echo 'd|d|'; echo 'gone|l|nothing'; else echo 'd|d|'; fi; printf '%s\n' 'ld|l|d' 'out|l|../out' 'd/f|f|' 'd/lf|l|f')" kind link
     mkdir -p lk/d/sub; ln -s lk/d/sub to; n=(d)
     call createJob tar "$TMP/lk" n "$TMP/l" "$TMP/to/x.tar" W; is "OUT over a link into what is packed" "$R" "1 the new archive would lie in what is packed"
     ln -s "$TMP/out" lk/lo; n=(lo)

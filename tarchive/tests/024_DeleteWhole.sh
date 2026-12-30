@@ -26,7 +26,8 @@ for k in "tar" "tar.gz gzip" "tar.bz2 bzip2" "tar.xz xz" "tar.zst zstd"; do
         goes deleteJob "t.$k" A S "$L" "$f"; r=$R; whole "$f" A S '' ''
         { for x in ${n#* }; do cat "p.$x"; done; } > want
         "${u[@]}" < "$f" > got; x=$(wc -c < got)
-        cmp -n "$(wc -c < want | tr -d ' ')" want got > told 2>&1; r+=" $?"
+        # (no cmp -n: that of the BSDs says 1 when one of the two is longer)
+        head -c "$(wc -c < want | tr -d ' ')" got | cmp want - > told 2>&1; r+=" $?"
         is "$k without ${n%% *}: status, bytes, blocks, testJob, verify" "$r $(( x % 10240 )) $R $(<told.err)" "0 0 0 0 0 ${#B_name[@]} "
     done
     if [[ $p == cat ]]; then continue; fi
@@ -61,7 +62,7 @@ is "the archive is another one now" "$R $(<told.err)" "2 tar: an entry that is t
 s=$(dd if=p.big bs=1 skip=148 count=6 2>/dev/null); printf -v s '%06o' $(( 8#$s + 190 ))
 printf %s "$s" | dd of=p.big bs=1 seek=148 conv=notrunc 2>/dev/null; printf '\002\274' | dd of=p.big bs=1 seek=134 conv=notrunc 2>/dev/null
 { cat p.a p.big p.c; tend; } > x.tar; call list x.tar A; sel a; rm -f "$O"; goes deleteJob x.tar A S "$L" "$O"; r=$R; whole "$O" A S '' ''
-is "a size that is no octal number: tar's counts" "$r $R $(cat p.big p.c | cmp -n 2560 - "$O" 2>&1)" "0 0 0 2 "
+is "a size that is no octal number: tar's counts" "$r $R $(head -c 3072 "$O" > got; cat p.big p.c | cmp - got 2>&1)" "0 0 0 2 "
 sel big; rm -f "$O"; goes deleteJob x.tar A S "$L" "$O"; r=$R; whole "$O" A S '' ''; is "... it goes" "$r $R" "0 0 0 2"
 if type -P gzip >/dev/null; then
     call list t.tar.gz A; sel a
@@ -143,7 +144,7 @@ call deleteJob t.tar A S "$L" "$O" W; x=$(LC_ALL=C cksum < t.tar)
 { ( cd else && export TAR_OPTIONS='--exclude=* -h' LC_ALL=C.UTF-8 GZIP=-t; exec "${W[@]}" ) > told 2>&1; IFS= read -r y; } < in; whole "$O" A S '' ''
 is "run elsewhere, with options in the environment; stdin is left alone" "$R $(<told) $(ls -A else) $y" "0 0 3   rest"
 is "the archive is as it was" "$(LC_ALL=C cksum < t.tar)" "$x"
-cut() { rm -f "$O"; goes deleteJob t.tar A S "$L" "$O"; R="$R $(cat p.d p.c | cmp -n 602624 - "$O" 2>&1)"; }
+cut() { rm -f "$O"; goes deleteJob t.tar A S "$L" "$O"; R="$R $(head -c 602624 "$O" > got; cat p.d p.c | cmp - got 2>&1)"; }
 eachAwk "deleting" cut "0 "
 tjob.new && tjob.stage "$TMP/out" && tjob.folder; l=$RESULT s=${l%/*}
 call deleteJob t.tar A S "$l" "$s/new.tar" W; r=$R
