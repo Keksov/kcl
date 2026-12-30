@@ -3971,6 +3971,7 @@ fv.fm._jsrc() {
 # then a running job's poll (fv.fm._jtick) while its dialog runs, or with no
 # job the details a quick listing still lacks (fv.fm._lzTick)
 fv.fm._appIdle() {
+    tjob.guard
     if (( ! __FV_FM_IDL || FV_COMMANDSETCHANGED )) || tjob.isRunning; then fv.app._progIdle "$1" || :; fi
     if tjob.isRunning; then
         if [[ -n ${__FV_FM_JB[dlg]-} ]]; then fv.fm._jtick; fi
@@ -4066,6 +4067,8 @@ fv.fm._appRead() {
     # (no answer: the last poll stopped on its budget, there may be more at once)
     tjob.silent || :
     __fvm_y=$RESULT RESULT=$__fvm_z
+    # (bash 5.1: a read whose timeout is lost as a tool ends is ended by the watchdog; over again at the idle tick)
+    tjob.guard "${2:-${FV_IDLE_TIMEOUT:-1}}" || tjob.guard 1
     if [[ -z $__fvm_y ]]; then fv.app._progGetEvent "$1" 0 || __fvm_r=$?
     else
         __fvm_y=$(( __fvm_y / 4 ))
@@ -4075,6 +4078,7 @@ fv.fm._appRead() {
             fv.app._progGetEvent "$1" "$__fvm_z" || __fvm_r=$?
         fi
     fi
+    tjob.guard
     if (( __fvm_r )); then return "$__fvm_r"; fi
     if [ "${FV_EV_WHAT:-evNothing}" = evNothing ] || ! tjob.isRunning; then return 0; fi
     if ! fv.fm._late "${__FV_FM_JB[last]}" 100000; then return 0; fi

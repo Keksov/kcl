@@ -11,8 +11,10 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 ### tjob, kfm: a job no longer stands still on bash 5.1 (2026-12-30)
 
 * **kfm** on bash 5.1 (Ubuntu 22.04): the box of a copy, a move or a delete could now and then stand still when a tool had
-  ended, until a key was pressed: bash 5.1's timed read can lose its timeout when a child ends at that moment. The
-  watchdog of **tjob** now wakes the shell. No file was at risk. bash 5.2 and later never had it.
+  ended, until a key was pressed: bash 5.1's timed read can lose its timeout when a child ends at that moment. No
+  file was at risk. bash 5.2 and later never had it.
+* **tjob**: `tjob.guard SECONDS` before a timed read of your own and `tjob.guard` after it: on bash 5.1 the watchdog ends
+  a read that has lost its timeout.
 
 ### ttreecmp: is the copy of a tree whole (2026-12-30)
 

@@ -131,6 +131,7 @@ no 2 0 tjob.workAdd no.such.function
 done_ "tjob.add, workAdd: a weight, an fd (none, closed, a file's), a DIR, a FILE, a FUNC, a TOOL that cannot be; a sum of weights past a number"
 for a in 9 10 -1 x '' 1234567890123456789; do no 2 1 tjob.live "$a"; done
 for a in 2 '' x 00; do no 2 1 tjob.poll "$a"; no 2 1 tjob.keep "$a"; done
+for a in "" x . -1 1x 1.2.3 "1 2" 1e3; do no 2 1 tjob.guard "$a"; done
 for a in x -1 '' + 1x +-1 1234567890123456789; do no 2 1 tjob.progress "$a"; no 2 1 tjob.progress 1 "$a"; done
 no 2 1 tjob.progress
 no 2 1 tjob.onWait no.such.function

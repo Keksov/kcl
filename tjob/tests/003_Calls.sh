@@ -57,6 +57,8 @@ idle() {   # COUNT WHY: the number of batches of the last job, the word of its e
     row 0 = tjob.cancel
     row 0 = tjob.poll
     row 0 = tjob.poll 1
+    row 0 = tjob.guard 0.05
+    row 0 = tjob.guard
     row 0 = tjob.progress 1 2
     row 0 = tjob.progressBase
     row 0 = tjob.end
@@ -178,6 +180,8 @@ row 0 1 tjob.get fail
 row 0 done tjob.get state
 if [[ "${TJOB_STATUS[*]}" != '0 3 0 0' || "${TJOB_LINES[*]}" != 'a b c' ]]; then bad+=" {statuses [${TJOB_STATUS[*]}] lines [${TJOB_LINES[*]}]}"; fi
 row 0 '~[0-9]*' tjob.silent
+row 0 = tjob.guard .5
+row 0 = tjob.guard
 row 0 = tjob.state ST
 row 0 = tjob.progressBase
 row 0 = tjob.poll 0

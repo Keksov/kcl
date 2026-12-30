@@ -219,42 +219,40 @@ t_dog() {
 t_dog 1; a=$UW
 t_dog 100; b=$UW
 ok "the watchdog ends a wait only after its pid was gone two looks in a row (one look alone: no USR1; gone for good: USR1)" '(( a == 0 && b > 0 ))' "once $a, ever $b"
-# (bash before 5.2: a timed read can lose its alarm at the end of a child; the watchdog wakes a shell that says
-# nothing after its tool is gone. t_nudge NG [gone]: the watchdog told of a tool that is killed after 1 s (gone: that
-# has ended before it is told), the shell silent for 4 s then: UW the USR1 while the tool ran, UX those after)
-t_nudge() {
-    local w='' d t=$__TJ_NG p e s
+# (bash before 5.2: a timed read can lose its timeout at the end of a child; tjob.guard tells the watchdog of
+# one. t_guard NG CMD…: with __TJ_NG NG and a watchdog, CMD…, then the shell does nothing for 5 s: UW the USR1
+# it got, UF the ms from CMD to the first)
+t_guard() {
+    local t=$__TJ_NG b e
     __TJ_NG=$1
-    UW=0
-    trap 'UW=$(( UW + 1 ))' USR1
-    __TJ_JOB[own]=$BASHPID
-    sleep 60 & p=$!
-    if [[ -n ${2-} ]]; then { kill -KILL "$p"; wait "$p"; } 2>/dev/null; fi
-    exec {w}> >(tjob._dog)
-    d=$!
-    printf 'p %s\0' "$p" >&"$w"
-    e=$(( ${EPOCHREALTIME//[!0123456789]/} + 1000000 ))
-    if [[ -z ${2-} ]]; then
-        while (( ${EPOCHREALTIME//[!0123456789]/} < e )); do :; done
-        s=$UW
-        { kill -KILL "$p"; wait "$p"; } 2>/dev/null
-    else s=0; fi
-    e=$(( ${EPOCHREALTIME//[!0123456789]/} + 4000000 ))
+    shift
+    tj_new
+    tjob._wdon
+    UW=0 UF=''
+    b=${EPOCHREALTIME//[!0123456789]/}
+    trap 'UW=$(( UW + 1 )); if [[ -z $UF ]]; then UF=$(( (${EPOCHREALTIME//[!0123456789]/} - b) / 1000 )); fi' USR1
+    "$@"
+    e=$(( b + 5000000 ))
     while (( ${EPOCHREALTIME//[!0123456789]/} < e )); do :; done
-    UX=$(( UW - s )) UW=$s
-    printf 'p 0\0' >&"$w"
-    exec {w}>&-
-    wait "$d" 2>/dev/null
-    trap - USR1
+    trap '__TJ_WK=1' USR1
+    tj_end
     __TJ_NG=$t
 }
+t_onoff() { tjob.guard 0.05; tjob.guard; }
+# (what the shell does of its own while a tool ends: its `wait` is not cut short)
+t_own() { sleep 0.3 & tjob._wd "p $!"; sleep 2 & wait "$!"; OW=$?; }
 if [[ $OSTYPE == linux* ]]; then
-    t_nudge 1; a="$UW $UX"
-    t_nudge 1 gone; c="$UW $UX"
-    t_nudge 0; b="$UW $UX"
-    ok "bash before 5.2: the shell silent after its tool has ended gets USR1 from the watchdog (none while it runs, 5 at most), also one gone before the watchdog heard of it; on a later bash none" \
-        '[[ $a == "0 "[12345] && $c == "0 "[12345] && $b == "0 0" && $__TJ_NG == $(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 502 )) ]]' "before 5.2 [$a] gone [$c] later [$b] here [$__TJ_NG]"
-else kt_test_start "the watchdog wakes a silent shell"; kt_test_pass "SKIP: ENV not Linux (bash 5.1 on Linux is what it is for)"; fi
+    t_guard 1 tjob.guard 0.05; a=$UW f=$UF
+    t_guard 1 tjob.guard 2; c=$UW h=$UF
+    ok "tjob.guard (as on bash before 5.2): a timed read 1 to 2 s over its time gets USR1 from the watchdog, 5 at most; not before" \
+        '(( a > 0 && a <= 5 && f >= 1900 && c > 0 && c <= 5 && h >= 3900 ))' "0.05: $a, the first after $f ms; 2: $c, $h ms"
+    OW=''
+    t_guard 1 t_onoff; a=$UW
+    t_guard 1 t_own; c=$UW
+    t_guard 0 tjob.guard 0.05; b=$UW
+    ok "… none once the read is over, none to a shell in a \`wait\` of its own as a tool ends (its status 0), none on a later bash" \
+        '[[ "$a $c $OW $b" == "0 0 0 0" && $__TJ_NG == $(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 502 )) ]]' "over $a own $c (wait $OW) later $b here $__TJ_NG"
+else kt_test_start "tjob.guard: the watchdog ends an overdue read"; kt_test_pass "SKIP: ENV not Linux (bash 5.1 on Linux is what it is for)"; fi
 # (without a start time to tell by — macOS, FreeBSD, the Windows runtimes — a pid that
 # answers may be a zombie: gone once 5 s are over, and not before)
 t_gone5() {
