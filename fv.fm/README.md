@@ -21,6 +21,7 @@ Manual:
 * [Selection](#selection)
 * [Statistics: Ctrl+L](#statistics-ctrll)
 * [Bookmarks: Ctrl+D](#bookmarks-ctrld)
+* [Places and commands: Alt+Down, Alt+H](#places-and-commands-altdown-alth)
 * [Quick search](#quick-search)
 * [The command line](#the-command-line)
 * [View and edit: F3, F4, Shift+F4](#view-and-edit-f3-f4-shiftf4)
@@ -115,6 +116,7 @@ F1 lists every key. F9 opens the menu. A key your terminal swallows has a menu i
 | Ctrl+R | read the folder of the active panel again (highlight, marks and settings kept; a folder that is gone: the nearest parent that exists) |
 | Ctrl+U | swap the panels: folders, listings, settings, marks and highlight; the active side stays |
 | Ctrl+D | go to a [bookmark](#bookmarks-ctrld), or make one |
+| Alt+Down | go to a place the panel has shown: [Places and commands](#places-and-commands-altdown-alth) |
 | Alt+. | show / hide the dot names of the active panel |
 | Alt+F1 / Alt+F2 | the drive list of the left / right panel (Git-bash, MSYS2, Cygwin) |
 | Ins, Space, a right click, `+` `-` `*` | marking: [Selection](#selection) |
@@ -155,7 +157,7 @@ there is no menu.
 |---|---|
 | Left, Right (that panel, whichever is active) | Full list, Brief list; Name, Extension, Size, Time order; Reverse order, Folders first, Show dot files (`* ` marks what is on); Read again; Drive... (Git-bash, MSYS2, Cygwin) |
 | File | View, Edit, New file, Copy, Rename or move, Rename, New folder, Delete; Select group, Unselect group, Invert selection, Statistics (these work with text on the command line too); Quit |
-| Command | Swap panels, Quick search, Main screen, Command history, Bookmarks; Insert name, Insert marked names, Insert other panel's name, Insert its marked names |
+| Command | Swap panels, Quick search, Main screen, Places shown before, Command history, Bookmarks; Insert name, Insert marked names, Insert other panel's name, Insert its marked names |
 | Options | Viewer and editor... (the [programs of F3 and F4](#programs-set-in-kfm), in a box) |
 | Help | Keys, About |
 
@@ -303,6 +305,32 @@ All the keys, the boxes and what happens when two kfm change the list at once:
 * A double click on a bookmark is the same as one click: the second one never comes to the panel under it.
 * The list is kept in a file beside the [settings](#settings).
 
+## Places and commands: Alt+Down, Alt+H
+
+Alt+Down, or F9, Command, Places shown before, opens a list of the places the active panel has shown, the newest
+first, under the panel's title. Alt+H opens the commands typed in this session in the same window; Tab goes from one
+list to the other. (In Windows Terminal Alt+Down may move between split panes: use the menu there.)
+
+| In the window | Does |
+|---|---|
+| a character, Space too | only the rows that hold the typed text stay, case apart, looked for anywhere in the row's whole text, also in the part that is cut out; the title shows the text. A character that would leave no row is not taken |
+| Backspace | takes the last character back |
+| Enter, a double click on a row | that row |
+| Tab | the other list, with nothing typed |
+| Up, Down, PgUp, PgDn, Home, End, the wheel, a click | move in the list |
+| Esc, Ctrl+C, the close mark | close, nothing chosen |
+
+* **A place**: the panel goes there, the highlight on the entry it had when you left it. A place that does not exist
+  any more is told, and then you are asked whether to remove it from the list (No is the default). A place that
+  cannot be entered for another reason (no rights, a share that does not answer) stays in the list without a question.
+* **The first row** is the place shown just before, also one that was only passed through: Alt+Down, Enter goes
+  back. The place shown now is never a row. Which folders are kept, and where: [Settings](#settings).
+* **A note under the rows** (`Not saved: …`) says why the places are not kept in their file: it is not a list of kfm,
+  it cannot be read or written, it is no regular file, or its folder cannot be made.
+* **A command** is put on the command line, not run; Enter runs it, as typed. The commands are kept for the session
+  only, the last 200, and are never written to a file: one may hold a password.
+* The window has 1 to 16 rows, as many as fit, is as wide as the panel and at least 38 cells.
+
 ## Quick search
 
 Ctrl+S, or Alt plus a typable character (a letter, a digit, punctuation,
@@ -346,7 +374,7 @@ the keys (E = the line holds text):
 | Ctrl+X p / Ctrl+X t | the focused name / the marked names (none marked: the focused one) inserted at the cursor, each quoted by `printf %q` and followed by a blank (MC); names that do not fit in the line's room are refused whole (a message box), never cut. Ctrl+X Ctrl+P / Ctrl+X Ctrl+T: the other panel's. Ctrl+X and any other key: nothing; a click, a paste, a resize or a quick search after Ctrl+X ends it |
 | Alt+Enter | the focused name, as Ctrl+X p (where the terminal passes it: Windows Terminal and conhost take it for full screen) |
 | Alt+P / Alt+N | the history: the previous / next command on the line; after the newest the line's own text comes back |
-| Alt+H | the history list (the newest first): Enter or a double click puts that command on the line, Esc or Ctrl+C nothing |
+| Alt+H | the [list of commands](#places-and-commands-altdown-alth) (the newest first): Enter or a double click puts that command on the line, Esc or Ctrl+C nothing; Tab: the places |
 | Ctrl+C | empties the line; never quits. During a quick search it only ends the search |
 
 The terminal cursor stays at the line's edit position while a panel has the focus (as in mc).
@@ -584,7 +612,7 @@ mark, no command typed.
 * A kept folder on a network drive that does not answer can delay the start;
   `kfm .` does not look at it.
 * **The places each panel has shown are in two more files beside it**, `FILE.places.a` and `FILE.places.b`
-  (nothing shows them yet). `left.places=a` and `right.places=b` say which panel has which; Ctrl+U
+  (Alt+Down [shows them](#places-and-commands-altdown-alth)). `left.places=a` and `right.places=b` say which panel has which; Ctrl+U
   exchanges the two, so the places go with the folder. A file is a list of [trecentlist](../trecentlist/README.md):
   a folder's full path a record, with the name that had the highlight there, the last 50. A folder is
   recorded when you leave it (not one that you only passed through), at the first thing you do in it (a mark, a
@@ -778,8 +806,8 @@ a panel's column titles or its mini status), `TFmPrompt` (TView, the
 prompt), `TCmdLine` (TInputLine, the command line: its own palette, entry 8
 of the app palette for all five colours, as kfm's panel colours own
 entries 16-23; its HandleEvent is TInputLine's with `sfSelected` on for the
-call only), `TFmHist` (THistoryWindow: the history list in a gray dialog's
-colours, Ctrl+C closes it), `TFmProgress` (TDialog: a job's progress box,
+call only), `TFmRecent` (TDialog: the window of the places and of the
+commands, its HandleEvent has the keys), `TFmProgress` (TDialog: a job's progress box,
 Ctrl+C cancels, Enter does nothing; `TFmApp`'s Idle and GetEvent poll the job behind it: "The
 job runner"), `TFmErrors` (TDialog: the end-of-job error list, Ctrl+C closes
 it: "Verify and errors"), `TFmConflict` (TDialog: a copy's questions, "Conflicts"),
@@ -801,8 +829,14 @@ know nothing of bookmarks and serve any list of places; the last two give a plug
 
 **Places.** A panel's places are a `TRecentList` (`fv.fm._rcObj`, made at the first need), recorded by `fv.fm._go`
 (`_rcLeft`, thinned), by `fv.fm._did` at the first thing done in a folder and by `fv.fm._rcEnd` at the session's end.
-`fv.fm._rcRows N ARRAY` gives the rows a list of them would show (the place shown just before first, the present one
+`fv.fm._rcRows N ARRAY` gives the rows the window shows (the place shown just before first, the present one
 never) and `fv.fm._goPlace` goes to one.
+
+**The window of the places and commands.** `fv.fm._recents N places|cmds` is the loop over the two lists (Tab: the
+other one); `fv.fm._rbox N TITLE EMPTY ROWS [NOTE]` shows one (a `TFmRecent` with a `TListBox`) and returns the
+chosen record's index (rc 1: nothing, 3: Tab). ROWS is value, label, extra a record, so a list of a plugin's own can
+use the same window; the caller's `__fvm_rcut` cuts a label to the row (`fv.fm._nm`, or `fv.fm._nmid` for paths).
+The note under the places comes from `fv.fm._rcWhy`.
 
 **Double clicks.** `TFmApp.GetEvent` gives every mouse press to `fv.fm._press`, which drops the second and
 third press of a double or triple click whose first one came to another window (the modal view that runs, or the
@@ -895,12 +929,12 @@ only when the match is off it; no search key forks. The search is on while `__FV
 Design: [fm PLAN §7.1-§7.3, §7.5](../docs/dev/fm/PLAN.md). Row H-2 holds the prompt (a
 `TFmPrompt`: a long folder cut by cells to two thirds of the row, a control or invalid byte in it
 as `?`) and, from the blank after `$`, the `TCmdLine` (a `TInputLine`: FV's editing keys, wide
-characters, a paste). The history list is a `TFmHist` (fv.dialogs' `THistoryWindow` in a gray
-dialog's colours). The terminal cursor is kept at the line's edit position by naming the line
+characters, a paste). The list of commands is the window above. The terminal cursor is kept at the line's edit position by naming the line
 fv.views' cursor view (`fv.views.cursorView`), whose cursor shows while the focused view asks for
 none and no dialog runs.
 
-A command is run by `fv.app.dosShell -C DIR -- TEXT`; the history is fv.histlist's list 250. F3,
+A command is run by `fv.app.dosShell -C DIR -- TEXT`; the history is a `TRecentList` without a file,
+200 commands, made at the first one (`fv.fm._cmAdd`; F5's target line has fv.histlist's list 251). F3,
 F4 and Shift+F4 run their program the same way ([fm PLAN §7.4](../docs/dev/fm/PLAN.md)); the
 fallback viewer is a separate `bin/fvdlg` process, so fv.dlg is not loaded into kfm.
 

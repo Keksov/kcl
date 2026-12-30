@@ -65,7 +65,7 @@ fmn_init() {
     fv.fm._panels() { fmn_pn_fv.fm._panels "$@" || return; if [[ -n $POST ]]; then eval "$POST"; fi; }
     eval "fmn_ge_$(declare -f fv.drivers.getEvent)"
     fv.drivers.getEvent() {
-        if [[ -n $SNAP && ( ${__FV_VW_TOPVIEW-} == *__fvmsgbox* || ${__FV_VW_TOPVIEW-} == *__fvfmdrive* || ${__FV_VW_TOPVIEW-} == *fvfmask* || ${__FV_VW_TOPVIEW-} == *fvfmhist* ) ]]; then
+        if [[ -n $SNAP && ( ${__FV_VW_TOPVIEW-} == *__fvmsgbox* || ${__FV_VW_TOPVIEW-} == *__fvfmdrive* || ${__FV_VW_TOPVIEW-} == *fvfmask* || ${__FV_VW_TOPVIEW-} == *fvfmrec* ) ]]; then
             if [[ $__FV_VW_TOPVIEW != "${fmn_seen-}" ]]; then
                 fmn_seen=$__FV_VW_TOPVIEW fmn_n=$(( ${fmn_n:-0} + 1 ))
                 cp -- "$FVW_TMP/fm.out" "$SNAP.$fmn_n"

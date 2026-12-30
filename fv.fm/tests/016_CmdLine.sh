@@ -90,8 +90,10 @@ cdump() {
     fv.dialogs.getText "$__FV_FM_CMD"; t=$RESULT
     local -n c=${__FV_FM_CMD}_data
     fv.fm._act
-    fv.histlist.historyCount "$__FV_FM_HLI"
-    printf '%s\0' "$t" "${c[CurPos]}" "$__fvm_an" "$__FV_FM_ST" "$__FV_FM_SN" "$__FV_FM_NCC" "$RESULT" "$(( (${c[State]:-0} & FV_SF_SELECTED) != 0 ))" > "$TMP/c.$CN"
+    # (the commands of the session; none yet: 0)
+    local hn=0
+    if [[ -n $__FV_FM_CH ]]; then "$__FV_FM_CH.Count"; hn=$RESULT; fi
+    printf '%s\0' "$t" "${c[CurPos]}" "$__fvm_an" "$__FV_FM_ST" "$__FV_FM_SN" "$__FV_FM_NCC" "$hn" "$(( (${c[State]:-0} & FV_SF_SELECTED) != 0 ))" > "$TMP/c.$CN"
     dump "$TMP/d.$CN"
     cp -- "$TMP/fm.out" "$TMP/f.$CN"
 }
@@ -443,7 +445,7 @@ else
     else kt_test_fail "rc [$FM_RC] first [${e1[*]-}] second [${e2[*]-}] err [$FM_ERR]"; fi
 fi
 
-kt_test_section "016: the history list (TFmHist): dialog colours, Ctrl+C closes it"
+kt_test_section "016: the history list (TFmRecent): dialog colours, Ctrl+C closes it"
 KEYS=(); typ 'echo 1 > h1.txt'; KEYS+=(enter); typ 'echo 2 > h2.txt'; KEYS+=(enter "$ALTH" ctrlc f12)
 SNAP=$TMP/snap
 run "${KEYS[@]}"
@@ -457,10 +459,10 @@ for (( y = 0; y < 24; y++ )); do
     if [[ ${FM_ROW[y]} == *'echo 2 > h2.txt'* ]]; then fy=$y; fx=${FM_ROW[y]%%echo 2*}; fx=${#fx}; fi
     if [[ ${FM_ROW[y]} == *'echo 1 > h1.txt'* ]]; then ny=$y; fi
 done
-fa='' na='' pc=' 7/4/0 15/4/1 10/4/1 11/4/1 0/6/0 11/6/1 9/4/0 '
+fa='' na=''
 if [[ -n $fy && -n $ny ]]; then fa=${VT_A[fy * 80 + fx]} na=${VT_A[ny * 80 + fx]}; fi
-kt_test_start "the list: a focus bar unlike the other rows, neither in the panel colours"
-if [[ -n $fa && $fa != "$na" && $pc != *" $fa "* && $pc != *" $na "* ]]; then kt_test_pass "focus $fa, rows $na"
+kt_test_start "the list: a gray dialog's list box, its focus bar unlike the other rows"
+if [[ $fa == 15/2/0 && $na == 0/6/0 ]]; then kt_test_pass "focus $fa, rows $na"
 else kt_test_fail "rows $fy/$ny [${FM_ROW[fy]-}] focus $fa rows $na"; fi
 
 kt_test_section "016: the line selected only for its own calls"

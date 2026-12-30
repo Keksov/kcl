@@ -184,3 +184,47 @@ places_tree() {
     printf '%s\n' '#!/usr/bin/env bash' 'cp -- "$PF" "$PO" 2>/dev/null || printf none > "$PO"' > "$TMP/pg.sh"
     chmod +x "$TMP/pg.sh"
 }
+
+# ---- the window of the places and commands (048, 049) --------------------------
+# seed a|b VALUE ENTRY... — that file of places written by hand, the last pair
+# the newest (VALUE and ENTRY without TAB, LF, CR, `%`, `#` at the start)
+seed() {
+    local k=$1
+    shift
+    printf '%s\n' '# kbool recent list 1' > "$S.places.$k"
+    while (( $# )); do printf '\n%s\t\t%s\n' "$1" "$2" >> "$S.places.$k"; shift 2; done
+}
+# box NAME — the dialog with a close mark on snapshot NAME: BX BY BW BH its
+# place (BW 0: none), BT its title, BR[] its inner rows, blanks trimmed
+box() {
+    local y r i
+    BX=0 BY=0 BW=0 BH=0 BT='' BR=()
+    load "$1" || return 1
+    for (( y = 0; y < ${#ROW[@]}; y++ )); do
+        [[ ${ROW[y]} == *'╔═[■]'* ]] || continue
+        r=${ROW[y]%%'╔═[■]'*}
+        BX=${#r} BY=$y
+        r=${ROW[y]:BX}
+        r=${r%%╗*}
+        BW=$(( ${#r} + 1 ))
+        BT=${r:5}
+        BT=${BT//═/} BT=${BT# } BT=${BT% }
+        break
+    done
+    (( BW )) || return 1
+    for (( y = BY + 1; y < ${#ROW[@]}; y++ )); do
+        if [[ ${ROW[y]:BX:1} == ╚ ]]; then break; fi
+        r=${ROW[y]:BX+1:BW-2}
+        r=${r# } r=${r%"${r##*[! ]}"}
+        BR+=("$r")
+    done
+    BH=$(( y - BY + 1 ))
+}
+# brows NAME — ROWS_: the box's rows that are not empty, each with a `|`
+brows() {
+    local i
+    box "$1" || :
+    ROWS_=''
+    for (( i = 0; i < ${#BR[@]}; i++ )); do if [[ -n ${BR[i]} ]]; then ROWS_+="${BR[i]}|"; fi; done
+}
+AD='key kbAltDown' AH='key kbAltH' TAB_K='key kbTab' BS_K='key kbBack'

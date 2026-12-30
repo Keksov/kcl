@@ -220,6 +220,7 @@ Preparation for the history keys: type `echo one`, `Enter`, `echo two`, `Enter`.
 | `Ctrl+O` | the main screen, any key returns | Command > Main screen |
 | `Ctrl+U` | the two panels change places (press again) | Command > Swap panels |
 | `Ctrl+D` | a small menu at the panel's upper left corner (`Esc`) | Command > Bookmarks |
+| `Alt+Down` | a window `Places` under the panel's title (`Esc`) | Command > Places shown before |
 | `Ctrl+R` | a file made outside kfm appears (see below) | Left or Right > Read again |
 | `Ctrl+X`, then `p` | the highlighted name on the command line | Command > Insert name |
 | `Ctrl+X`, then `t` | the marked names (mark two with `Ins` first) | Command > Insert marked names |
@@ -248,6 +249,7 @@ Results (one row per key, one column per terminal):
 | Ctrl+O | | | | | | |
 | Ctrl+U | | | | | | |
 | Ctrl+D | | | | | | |
+| Alt+Down | | | | | | |
 | Ctrl+R | | | | | | |
 | Ctrl+X p | | | | | | |
 | Ctrl+X t | | | | | | |
@@ -378,3 +380,32 @@ bin/kfm "$T/left" "$T/right"
 larger. **The box in the middle, its text kept, the command line's prompt whole?** `Esc`, `F10`.
 9.11. Make the window about 41 columns by 13 rows, start kfm, press `F9`. **`Cmd` in the bar instead of `Command`?** `c`: **the
 command menu?** `Esc`, `F10`. Then `rm -f "$T/settings.part9"`.
+
+## Part 10 — Places and commands: Alt+Down, Alt+H (WT; 10.2 to 10.5 in conhost and mintty too)
+
+**Not run yet.** Paste the session block, then this:
+
+```
+mkdir -p "$T/places/alpha" "$T/places/beta" "$T/places/gone"
+export KFM_SETTINGS="$T/settings.part10"
+bin/kfm "$T/left" "$T/right"
+```
+
+10.1. Type `cd ../places/alpha`, `Enter`, press `Ins` or type `true`, `Enter` (something done there). Type `cd ../beta`,
+`Enter`, type `true`, `Enter`, `cd ../gone`, `Enter`, `true`, `Enter`, `cd $T/left`, `Enter`.
+10.2. Press `Alt+Down` (in Windows Terminal it may move between panes: then `F9`, `c`, `p`, and note that). **A window
+`Places` under the left panel's title, `gone`, `beta`, `alpha` newest first?** Type `bet`. **Only `beta`, the title
+`Places: bet`?** `Backspace` three times: **all rows back?**
+10.3. Press `Down`, `Enter`. **The panel shows `beta`?** `Alt+Down`, `Enter`: **back in `left`?**
+10.4. Press `Alt+Down`, then `Tab`. **The window `Commands` with `true` and the `cd` lines?** `Tab`: **the places again?**
+Press `Enter` on a command after `Tab`: **it is on the command line, not run?** `Ctrl+C`.
+10.5. Press `Alt+Down` and **double-click** a row over the other panel's files. **The panel goes there and nothing else
+happens?**
+10.6. Type `rmdir $T/places/gone`, `Enter`. `Alt+Down`, choose `gone`. **A message, then `Remove … from the list?` with
+`No` as the default?** `Enter`; `Alt+Down`: **`gone` is still there?** Choose it again, press `y`. `Alt+Down`: **it is
+gone?** `Esc`.
+10.7. Make the window about 40 columns by 12 rows. `Alt+Down`: **the whole window over the panels, the close mark and the
+rows?** Make it larger while it is open: **the window in the middle, its rows kept?** `Esc`.
+10.8. `F10`, start kfm again with the same command. `Alt+Down`: **the places of the last session?** `Alt+H`:
+**`No commands yet`?** `Esc`, `F10`.
+10.9. Remove what this part has made: `rm -rf "${T:?}/places" "${T:?}"/settings.part10*; unset KFM_SETTINGS`.

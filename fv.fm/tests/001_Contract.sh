@@ -3,7 +3,7 @@
 # (kcl/docs/dev/fm/PLAN.md §11): the source parses; the API (fv.fm.main),
 # the classes (TFmApp : TApplication, TFmWindow : TWindow, TFilePanel :
 # TListViewer with Dir and Num, TFmBar : TView, TFmPrompt : TView, TCmdLine :
-# TInputLine with its own GetPalette, FM-O3; TFmHist : THistoryWindow,
+# TInputLine with its own GetPalette, FM-O3; TFmRecent : TDialog,
 # TFmProgress : TDialog, TFmErrors : TDialog — stage 16; TFmConflict :
 # TDialog — stage 19; TFmSettings : TDialog, the settings box — stage
 # 25b), fv.app,
@@ -76,11 +76,11 @@ if err="$(bash -n "$UNIT" 2>&1)"; then kt_test_pass "bash -n clean"; else kt_tes
 
 kt_test_start "the API and the classes; fv.app and tdirectory loaded"
 miss=''
-for f in fv.fm.main TFmApp.new TFmWindow.new TFilePanel.new TFmBar.new TFmPrompt.new TCmdLine.new TFmHist.new TFmProgress.new TFmErrors.new TFmConflict.new TFmSettings.new TApplication.new TInputLine.new TListViewer.new TStatusLine.new tdirectory.getEntriesInfo; do
+for f in fv.fm.main TFmApp.new TFmWindow.new TFilePanel.new TFmBar.new TFmPrompt.new TCmdLine.new TFmRecent.new TFmProgress.new TFmErrors.new TFmConflict.new TFmSettings.new TApplication.new TInputLine.new TListViewer.new TStatusLine.new tdirectory.getEntriesInfo; do
     declare -F "$f" >/dev/null || miss+=" $f"
 done
-s="${TFmApp_parent_class-} ${TFmWindow_parent_class-} ${TFilePanel_parent_class-} ${TFmBar_parent_class-} ${TFmPrompt_parent_class-} ${TCmdLine_parent_class-} ${TFmHist_parent_class-} ${TFmProgress_parent_class-} ${TFmErrors_parent_class-} ${TFmConflict_parent_class-} ${TFmSettings_parent_class-}"
-[[ $s == 'TApplication TWindow TListViewer TView TView TInputLine THistoryWindow TDialog TDialog TDialog TDialog' ]] || miss+=" parents[$s]"
+s="${TFmApp_parent_class-} ${TFmWindow_parent_class-} ${TFilePanel_parent_class-} ${TFmBar_parent_class-} ${TFmPrompt_parent_class-} ${TCmdLine_parent_class-} ${TFmRecent_parent_class-} ${TFmProgress_parent_class-} ${TFmErrors_parent_class-} ${TFmConflict_parent_class-} ${TFmSettings_parent_class-}"
+[[ $s == 'TApplication TWindow TListViewer TView TView TInputLine TDialog TDialog TDialog TDialog TDialog' ]] || miss+=" parents[$s]"
 if [[ -z $miss ]]; then kt_test_pass ok; else kt_test_fail "missing / wrong:$miss"; fi
 
 kt_test_start "the elision: each override's body registered in fv.views' __FV_VW_IMPL, each override owned by its class, the panel's broadcast row TListViewer's"
@@ -89,7 +89,7 @@ declare -A impl=([TFmApp.InitStatusLine]=fv.fm._initStatus [TFmApp.InitDesktop]=
     [TFmApp.HandleEvent]=fv.fm._appEvent [TFmPrompt.Draw]=fv.fm._clDraw [TFmWindow.GetPalette]=fv.fm._wPal
     [TFmWindow.GetTitle]=fv.fm._wTitle [TFilePanel.GetPalette]=fv.fm._pPal [TFilePanel.HandleEvent]=fv.fm._pEvent
     [TFmBar.Draw]=fv.fm._barDraw [TFmBar.GetPalette]=fv.fm._pPal
-    [TCmdLine.GetPalette]=fv.fm._clPal [TCmdLine.HandleEvent]=fv.fm._clEvent [TFmHist.GetPalette]=fv.fm._hPal [TFmHist.HandleEvent]=fv.fm._hEvent
+    [TCmdLine.GetPalette]=fv.fm._clPal [TCmdLine.HandleEvent]=fv.fm._clEvent [TFmRecent.HandleEvent]=fv.fm._rbEvent
     [TFmApp.Idle]=fv.fm._appIdle [TFmApp.GetEvent]=fv.fm._appGetEvent [TFmProgress.HandleEvent]=fv.fm._jEvent
     [TFmErrors.HandleEvent]=fv.fm._eEvent [TFmConflict.HandleEvent]=fv.fm._cfEvent [TFmSettings.Valid]=fv.fm._sbValid)
 for k in "${!impl[@]}"; do
@@ -182,8 +182,8 @@ compgen -A function | LC_ALL=C sort > '$TMP/f1'
 printf '%s|%s|%s|%s|%s|%s|%s|' \"\${GLOBSORT-unset}\" \"\$__FV_FM_APP\" \"\$__FV_FM_CMD\" \"\${#__FV_FM_W[@]}\" \"\${#__FV_FM_P[@]}\" \"\${#__FV_FM_H[@]}\" \"\${#__FV_FM_S[@]}\"
 for v in \"\${!__FV_VW_LIVE[@]}\"; do [[ \$v == *__fvfm* ]] && printf '%s ' \"\$v\"; done
 " 2>&1)"
-newv="$(comm -13 "$TMP/v0" "$TMP/v1" | grep -vE '^(__FV_FM_[A-Z]+|__FMFV_(drv|err|keys)|__FMFV_[01]_(name|kind|size|mtime|mode|dir|ord|dn|mk|marks|fsz|fdt|fnm|dsz|ld|kc)|T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmHist|FmProgress|FmErrors|FmConflict|FmSettings)_[A-Za-z_]+|GLOBSORT|BASH_REMATCH|RESULT|REPLY|KK_UNIT_DIR|__FV_(VW|VS|VI|DR|KB|KL|MS|UN|UC|HL|DG|AP|MN)_[A-Za-z0-9_]+|FV_[A-Z0-9_]+|__KK_SITE_[A-Z0-9]+|__TD_[A-Z_]+|__kk_ft|__kk_[a-z_]+)$' | tr '\n' ' ')"
-newf="$(comm -13 "$TMP/f0" "$TMP/f1" | grep -vE '^(fv\.fm\..*|T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmHist|FmProgress|FmErrors|FmConflict|FmSettings)\..*|__kk[cm]\.T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmHist|FmProgress|FmErrors|FmConflict|FmSettings).*)$' | tr '\n' ' ')"
+newv="$(comm -13 "$TMP/v0" "$TMP/v1" | grep -vE '^(__FV_FM_[A-Z]+|__FMFV_(drv|err|keys|rb)|__FMFV_[01]_(name|kind|size|mtime|mode|dir|ord|dn|mk|marks|fsz|fdt|fnm|dsz|ld|kc)|T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmRecent|FmProgress|FmErrors|FmConflict|FmSettings)_[A-Za-z_]+|GLOBSORT|BASH_REMATCH|RESULT|REPLY|KK_UNIT_DIR|__FV_(VW|VS|VI|DR|KB|KL|MS|UN|UC|HL|DG|AP|MN)_[A-Za-z0-9_]+|FV_[A-Z0-9_]+|__KK_SITE_[A-Z0-9]+|__TD_[A-Z_]+|__kk_ft|__kk_[a-z_]+)$' | tr '\n' ' ')"
+newf="$(comm -13 "$TMP/f0" "$TMP/f1" | grep -vE '^(fv\.fm\..*|T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmRecent|FmProgress|FmErrors|FmConflict|FmSettings)\..*|__kk[cm]\.T(FmApp|FmWindow|FilePanel|FmBar|FmPrompt|CmdLine|FmRecent|FmProgress|FmErrors|FmConflict|FmSettings).*)$' | tr '\n' ' ')"
 if [[ $out == '|||0|0|0|0|' && -z $newv && -z $newf ]]; then kt_test_pass ok; else kt_test_fail "stray vars: [$newv] functions: [$newf] output: [$out]"; fi
 
 kt_test_section "001: GLOBSORT (§5.3)"

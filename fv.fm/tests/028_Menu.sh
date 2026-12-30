@@ -164,7 +164,8 @@ CSX=$'\e[' TAB_=(
     "cw|$(printf '\x15')|_swap "
     "cq|$(printf '\x13')|_qs search"
     "cm|$(printf '\x0f')|screen "
-    "ch|$(printf '\eh')|_hlist "
+    "ch|$(printf '\eh')|_recents 0 cmds"
+    "cp|${CSX}1;3B|_recents 0 places"
     "cb|$(printf '\x04')|_books 0"
     "cn|$(printf '\x18p')|_names 0 p"
     "ck|$(printf '\x18t')|_names 0 t"
@@ -178,7 +179,7 @@ CSX=$'\e[' TAB_=(
     "rg|-|_reread 1"
 )
 if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then TAB_+=("lv|${CSX}1;3P|_drive 0" "rv|-|_drive 1"); fi
-STUBS=(_open _copy _mkdir _delete _sel _stats _swap _hlist _names _keys _about _set _reread _drive _qs _sbox _books)
+STUBS=(_open _copy _mkdir _delete _sel _stats _swap _recents _names _keys _about _set _reread _drive _qs _sbox _books)
 for f in "${STUBS[@]}"; do eval "t028_o_$(declare -f "fv.fm.$f")"; eval "fv.fm.$f() { printf '%s %s\n' $f \"\$*\" >> \"\$TMP/log\"; }"; done
 eval "t028_o_$(declare -f fv.app.showMainScreen)"
 fv.app.showMainScreen() { printf 'screen %s\n' "$*" >> "$TMP/log"; }

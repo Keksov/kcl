@@ -143,7 +143,7 @@ boxsteps() {
         'key kbF2' 'snap f2' 'key kbEsc'
         'key kbF9' 'key kbChar h' 'key kbChar a' 'snap about' 'key kbEsc'
         'key kbF9' 'key kbChar o' 'key kbChar v' 'snap settings' 'key kbEsc'
-        'run fv.histlist.historyAdd "$__FV_FM_HLI" "echo a very long command that is wider than the screen" || :' 'key kbAltH' 'snap hist' 'key kbEsc'
+        'run fv.fm._cmAdd "echo a very long command that is wider than the screen"' 'key kbAltH' 'snap hist' 'key kbEsc'
         'key kbCtrlD' 'key kbIns' 'snap bkadd' 'key kbEsc' 'key kbCtrlD' 'key kbF4' 'snap bklist' 'key kbEsc'
         'key kbDown' 'key kbF5' 'key kbEnter' 'until Overwrite' 'snap conflict' 'key kbChar a' 'until Target:' 'snap each' 'key kbEsc'
         'run KFM_JAIL=$FVW_TMP/r; export KFM_JAIL' 'key kbF8' 'key kbChar y' 'until Close' 'snap errors' 'key kbEsc'
@@ -298,7 +298,7 @@ run 80x24 'key kbF7' 'type newdir' 'rsz 100 30' 'snap mkdir' 'rsz 72 20' 'rsz 90
     'key kbF1' 'key kbPgDn' 'snap h1' 'rsz 100 24' 'snap help' 'key kbEsc' \
     'key kbF2' 'rsz 120 40' 'snap f2' 'key kbEsc' \
     'rsz 80 24' 'key kbCtrlD' 'key kbIns' 'rsz 40 12' 'snap bkadd' 'key kbEsc' 'key kbCtrlD' 'key kbF4' 'rsz 100 30' 'snap bklist' 'rsz 40 12' 'snap bksmall' 'key kbEsc' 'rsz 120 40' \
-    'run fv.histlist.historyAdd "$__FV_FM_HLI" "echo one" || :' 'key kbAltH' 'rsz 80 24' 'snap hist' 'key kbEsc' \
+    'run fv.fm._cmAdd "echo one"' 'key kbAltH' 'rsz 80 24' 'snap hist' 'key kbEsc' \
     'key kbF5' 'key kbEnter' 'until Overwrite' 'rsz 100 30' 'snap conflict' 'key kbEsc' 'wait' 'key kbEsc'
 bad=''
 centred mkdir 100 30 || bad+=" mkdir:$BAD"; [[ $TXT == *newdir* ]] || bad+=' text lost'
