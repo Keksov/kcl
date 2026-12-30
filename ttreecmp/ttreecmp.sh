@@ -543,7 +543,7 @@ ttreecmp.compare() {
 }
 
 # ttreecmp._norm P — rc 0: P is a relative path in normal form: not empty, no empty, `.` or `..` part, no `/` at an end
-ttreecmp._norm() { ! [[ -z $1 || $1 == /* || $1 == */ || $1 == *//* || /$1/ == */./* || /$1/ == */../* ]]; }
+ttreecmp._norm() { [[ /$1/ != *//* && /$1/ != */./* && /$1/ != */../* ]]; }
 
 # ttreecmp._compare [-a MAX] A B P — ttreecmp.compare; the answer into its caller's __tc_rn. A, B and P: their arrays
 # are there, without a hole and as long as they have to be (else rc 2), and copied into the __tcw_* locals
@@ -644,10 +644,14 @@ ttreecmp._mcw() {
             for (( ; __tcw_i >= __tc_j && __tcw_i < __tc_j + ${#__tcw_ai[@]} && __tc_q < 256; __tcw_i++, __tc_q++ )); do
                 __tc_k=$(( __tcw_i - __tc_j ))
                 __tc_i=${__tcw_ai[__tc_k]} __tc_e=${__tcw_ap[__tc_k]}
-                if ! ttreecmp._entry "$__tc_i" "$__tc_e" "${__tcw_ak[__tc_k]}" || [[ -n ${__tcw_u[$__tc_i/$__tc_e]+x} ]]; then __tcw_bad=1; return 1; fi
+                # (the common entry in one test: a call for each costs more than the test. All else, a name with a dot
+                # first too: ttreecmp._entry decides)
+                __tc_v=${__tcw_ak[__tc_k]}
+                if ! { { [[ ${#__tc_i} -le 9 && ( $__tc_i == 0 || $__tc_i == [123456789]* ) && $__tc_i != *[!0123456789]* && ( -z $__tc_e || /$__tc_e/ != *//* && /$__tc_e/ != */.* ) && ${#__tc_v} == 1 ]] && (( __tc_i < ${#__tcw_ar[@]} )); } || ttreecmp._entry "$__tc_i" "$__tc_e" "$__tc_v"; } || [[ -n ${__tcw_u[$__tc_i/$__tc_e]+x} ]]; then __tcw_bad=1; return 1; fi
                 __tcw_u[$__tc_i/$__tc_e]=1
                 if [[ -z $__tc_e ]]; then __tcw_ow[__tc_i]=1; fi
-                if ! ttreecmp._plain "${__tcw_az[__tc_k]}" 18; then __tcw_az[__tc_k]='?'; fi
+                __tc_v=${__tcw_az[__tc_k]}
+                if ! { [[ $__tc_v == [123456789]* && $__tc_v != *[!0123456789]* && ${#__tc_v} -le 18 ]] || ttreecmp._plain "$__tc_v" 18; }; then __tcw_az[__tc_k]='?'; fi
             done
             tjob.progress "+$__tc_q"
             if (( __tcw_i < __tc_j + ${#__tcw_ai[@]} )); then return 0; fi
@@ -656,8 +660,8 @@ ttreecmp._mcw() {
         1)
             for (( ; __tcw_i < ${#__tcw_bi[@]} && __tc_q < 256; __tcw_i++, __tc_q++ )); do
                 __tc_i=${__tcw_bi[__tcw_i]} __tc_e=${__tcw_bp[__tcw_i]} __tc_k=${__tcw_bk[__tcw_i]} __tc_v=${__tcw_bz[__tcw_i]}
-                if ! ttreecmp._entry "$__tc_i" "$__tc_e" "$__tc_k" || [[ -n ${__tcw_h[$__tc_i/$__tc_e]+x} ]]; then __tcw_bad=1; return 1; fi
-                if ! [ "$__tc_k" = f ]; then __tc_v=''; elif ! ttreecmp._plain "$__tc_v" 18; then __tc_v='?'; fi
+                if ! { { [[ ${#__tc_i} -le 9 && ( $__tc_i == 0 || $__tc_i == [123456789]* ) && $__tc_i != *[!0123456789]* && ( -z $__tc_e || /$__tc_e/ != *//* && /$__tc_e/ != */.* ) && ${#__tc_k} == 1 ]] && (( __tc_i < ${#__tcw_ar[@]} )); } || ttreecmp._entry "$__tc_i" "$__tc_e" "$__tc_k"; } || [[ -n ${__tcw_h[$__tc_i/$__tc_e]+x} ]]; then __tcw_bad=1; return 1; fi
+                if ! [ "$__tc_k" = f ]; then __tc_v=''; elif ! { [[ $__tc_v == [123456789]* && $__tc_v != *[!0123456789]* && ${#__tc_v} -le 18 ]] || ttreecmp._plain "$__tc_v" 18; }; then __tc_v='?'; fi
                 __tcw_h[$__tc_i/$__tc_e]="$__tc_k $__tc_v"
                 __tcw_nb[__tc_i]=$(( __tcw_nb[__tc_i] + 1 ))
                 if [[ -z $__tc_e ]]; then __tcw_bt[__tc_i]="$__tc_k $__tc_v"
