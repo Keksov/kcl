@@ -442,7 +442,7 @@ As [../PLAN.md §11](../PLAN.md): one concern each, own tests, CI, a critic afte
 | **P1a** | **built** 2026-12-30 ([P1A_CARD.md](P1A_CARD.md)), its critic too (no S1, no S2; five gaps in the tests closed). fv.fm: the panel's state of §3.2, `_base` and its closed list of users, the folder as an argument of `_exec` and `_shell`, the climbs and the comparisons, the re-read rule. No plugin yet: the tests set the variables | 200 | yes |
 | **P1b** | **built** 2026-12-30 ([P1B_CARD.md](P1B_CARD.md)), its critic too (one S1: an error of bash's own in a member ended kfm; fixed, the call is inside an `eval` now). fv.fm: `TFmPlugin` with `Job`, the registry, loading; the order of a change (§3.3) with each of its failures, a good `Open` with a bad `Read` among them; title, close, the end of kfm; with a synchronous test plugin | 200 | yes |
 | **P1c** | **built** 2026-12-30 ([P1C_CARD.md](P1C_CARD.md)). fv.fm: enter, up, swap, `fresh`, `_goPlace` with the order of its tests and the word `plugin`, `cd NAME:...`. Places of plugins are not recorded yet | 200 | yes |
-| **P2a** | fv.fm: the gate, its table and its second list; the box of F5 / F6 and a place | 300 | yes |
+| **P2a** | [P2A_CARD.md](P2A_CARD.md). fv.fm: the gate, its table and its second list; the box of F5 / F6 and a place | 300 | yes |
 | **P2b** | fv.fm: `Source`, in the engine and for the folders above it | 150 | yes |
 | **P2c** | fv.fm: places of plugins in the history (the title as the label, the held one's too; the way as a word) and in Ctrl+D (the title as the name proposed); `Lists` and `Pick` with the test plugin | 120 | — |
 | **K0** | archives' stage, with what §3.6 leaves to it | — | yes |
