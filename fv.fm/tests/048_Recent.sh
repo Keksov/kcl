@@ -179,4 +179,34 @@ brows 2
 ok '... denied: no question' '[[ $b != *fromthelist* && $Q == "msg Cannot read folder"* && $ROWS_ == */x\|* ]]'
 MSG0=''
 
+kt_test_section "048: Del"
+fresh
+K=$TMP/s
+seed a "$K/kbool" one "$K/a b" '' "$K/axb" two "$K/plain" ''
+run "$AD" 'type s/a' 'key kbDown' 'key kbDel' 'snap 1' 'run peek 1' 'key kbDel' 'snap 2' 'run peek 2' "$ENTER" 'st 1'
+box 1; a=$BT:${BR[0]}:${BR[1]}
+loadp 1; b=$PA
+box 2; c=$BT:${BR[0]}:${BR[1]}
+loadp 2
+state 1
+ok 'Del: the row of the focus goes, from the file too; the text stays while a row holds it, then the others come back' \
+    '[[ $a == "Places: s/a:"*"/axb:" && $b != *"/a b"* && $b == *kbool*axb*plain* && $c == Places:*/plain:*/kbool && $PA != *axb* && $PA == *kbool*plain* && ${ST[0]} == "$K/plain" ]]'
+fresh
+seed a "$RA" sub
+run "$(g "$RB")" "$AD" 'key kbEnd' 'key kbDel' 'snap 1' 'key kbDel' 'snap 2' 'key kbDel' 'type q' 'snap 3' "$ENTER" 'st 1' "$AD" 'snap 4' "$ESC"
+brows 1; a=$ROWS_
+brows 2; b=$ROWS_
+brows 3; c=$BT:$ROWS_
+brows 4
+state 1
+ok '... the last row, the place held for the first row, then none: No places yet' \
+    '[[ $a == *"/one|" && $a != *alpha* && $b == "No places yet|" && $c == "Places:No places yet|" && $ROWS_ == "No places yet|" && ${ST[0]} == "$RB" ]]'
+many=()
+for (( i = 10; i < 40; i++ )); do many+=("$TMP/r/n$i" ''); done
+seed a "${many[@]}"
+run "$AD" 'key kbEnd' 'key kbDel' 'key kbDel' 'snap 1' 'run peek 1' "$ESC"
+box 1
+loadp 1
+ok '... at the end of a long list: the list stays full, the focus on the last row' '[[ ${#BR[@]} == 16 && ${BR[15]} == */n12 && $PA != *n11* && $PA != *n10* && $PA == *n12* ]]'
+
 kt_test_log "048_Recent.sh completed"

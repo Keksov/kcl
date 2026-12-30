@@ -403,7 +403,7 @@ Press `Enter` on a command after `Tab`: **it is on the command line, not run?** 
 happens?**
 10.6. Type `rmdir $T/places/gone`, `Enter`. `Alt+Down`, choose `gone`. **A message, then `Remove … from the list?` with
 `No` as the default?** `Enter`; `Alt+Down`: **`gone` is still there?** Choose it again, press `y`. `Alt+Down`: **it is
-gone?** `Esc`.
+gone?** Highlight `alpha`, press `Del`. **The row goes, the window stays?** `Esc`, `Alt+Down`: **still gone?** `Esc`.
 10.7. Make the window about 40 columns by 12 rows. `Alt+Down`: **the whole window over the panels, the close mark and the
 rows?** Make it larger while it is open: **the window in the middle, its rows kept?** `Esc`.
 10.8. `F10`, start kfm again with the same command. `Alt+Down`: **the places of the last session?** `Alt+H`:

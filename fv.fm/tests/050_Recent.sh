@@ -28,7 +28,7 @@ run 'type abc' "$AH" 'snap 1' "$ENTER" 'snap 2' 'st 1'
 brows 1
 state 1
 ok 'no commands: one line; Enter closes, the line kept' '[[ $ROWS_ == "No commands yet|" && ${ST[2]} == abc && -z $Q ]] && nobox 2'
-run "$AH" 'key kbChar q' 'key kbBack' 'snap 1' "$ESC"
+run "$AH" 'key kbChar q' 'snap 1' 'key kbBack' "$ESC"
 brows 1
 ok '... a character is not taken there' '[[ $ROWS_ == "No commands yet|" && $BT == Commands ]]'
 
@@ -52,10 +52,10 @@ done
 run "$AD" 'at [■]' 'run MX=$(( MX + 1 ))' 'down 1' 'up' 'snap 1' 'st 1'
 state 1
 ok 'a click on the close mark: the same' '[[ ${ST[0]} == "$A" ]] && nobox 1'
-run "$AD" "$AD" "$AD" 'key kbIns' 'key kbDel' 'key kbF3' 'key kbF5' 'key kbCtrlU' "$AH" 'key kbShiftTab' 'snap 1' 'st 1' "$ESC" 'snap 2'
+run "$AD" "$AD" "$AD" 'key kbIns' 'key kbF3' 'key kbF5' 'key kbCtrlU' "$AH" 'key kbShiftTab' 'snap 1' 'st 1' "$ESC" 'snap 2'
 brows 1; a=$BT:${#BR[@]}
 state 1
-ok 'Alt+Down held down, Ins, Del, F keys ...: taken, nothing; one Esc closes all' '[[ $a == Places:2 && ${ST[0]} == "$A" && ${ST[1]} == "$B" && -z $LOG$Q ]] && nobox 2'
+ok 'Alt+Down held down, Ins, F keys ...: taken, nothing; one Esc closes all' '[[ $a == Places:2 && ${ST[0]} == "$A" && ${ST[1]} == "$B" && -z $LOG$Q ]] && nobox 2'
 many=()
 for (( i = 10; i < 40; i++ )); do many+=("$TMP/r/n$i" ''); done
 seed a "${many[@]}"
@@ -119,6 +119,14 @@ ok '201 commands: 200 kept, the oldest is the second' '[[ $a == c2 && ${ST[2]} =
 run 'run fv.fm._cmAdd $'"'"'a\tb'"'"'' "$AH" 'snap 1' "$ESC"
 brows 1
 ok 'control characters are shown as in the panels' '[[ $ROWS_ == "a?b|" ]]'
+run "${two[@]}" 'run fv.fm._cmAdd zz3' "$AH" 'key kbDown' 'key kbDel' 'snap 1' "$ESC" 'key kbAltP' 'st 1' 'key kbAltP' 'st 2' "$AH" 'key kbDel' 'key kbDel' 'snap 3' 'key kbDel' "$ENTER" 'key kbAltP' 'st 3'
+brows 1; a=$ROWS_
+brows 3
+state 1; b=${ST[2]}
+state 2; c=${ST[2]}
+state 3
+ok 'Del: the command is gone, for Alt+P too; the last one: No commands yet' \
+    '[[ $a == "zz3|zz1|" && $b == zz3 && $c == zz1 && $ROWS_ == "No commands yet|" && ${ST[2]} == zz1 && -z $Q ]]'
 mkdir -p -- "$TMP/conf"
 SS=$S S=$TMP/conf/settings
 run 'type : s3cr3t-w0rd' "$ENTER" 'type cd beta' "$ENTER" "$AH" "$ENTER" "$AD" "$ESC"

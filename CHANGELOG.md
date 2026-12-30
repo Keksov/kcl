@@ -11,7 +11,7 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 ### kfm: the places shown before, Alt+Down (2026-12-30)
 
 * **kfm**: Alt+Down opens a list of the places the panel has shown, the newest first; Enter goes there, the highlight on
-  the entry it was left on. Typed text leaves only the rows that hold it. Each panel has its own list, the last 50, kept
+  the entry it was left on. Typed text leaves only the rows that hold it, Del forgets one. Each panel has its own list, the last 50, kept
   between sessions beside the settings (`left.places`, `right.places`); a folder that was only passed through is not kept.
 * **kfm**: Alt+H, the commands typed, has the same window with the same search; Tab goes from one list to the other. The
   commands are still for the session only, never in a file.

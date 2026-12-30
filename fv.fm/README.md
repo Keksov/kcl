@@ -316,6 +316,7 @@ list to the other. (In Windows Terminal Alt+Down may move between split panes: u
 | a character, Space too | only the rows that hold the typed text stay, case apart, looked for anywhere in the row's whole text, also in the part that is cut out; the title shows the text. A character that would leave no row is not taken |
 | Backspace | takes the last character back |
 | Enter, a double click on a row | that row |
+| Del | the row is forgotten, without a question: a place in its file too |
 | Tab | the other list, with nothing typed |
 | Up, Down, PgUp, PgDn, Home, End, the wheel, a click | move in the list |
 | Esc, Ctrl+C, the close mark | close, nothing chosen |

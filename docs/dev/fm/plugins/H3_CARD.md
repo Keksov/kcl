@@ -35,7 +35,8 @@ Not in the eager hint of the image.
 | Tab | the next list, the text is dropped |
 | Esc, Ctrl+C, a click on the close mark | nothing chosen; also with a text typed |
 | Up, Down, PgUp, PgDn, Home, End, wheel, click | the list box's own |
-| anything else (Alt+Down held down, Ins, Del, F-keys) | taken, nothing |
+| Del | the row's record is forgotten, in the file too, no question; the next row gets the focus. No row left that holds the text: the text goes (added at the review: PLAN §1 has it, this card had left it out) |
+| anything else (Alt+Down held down, Ins, F-keys) | taken, nothing |
 
 After each change of the text the focus is on the first row, and only the box is drawn again. A double click: the second press must not reach the panel (`fv.fm._press`), a test like 044's.
 

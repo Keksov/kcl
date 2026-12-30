@@ -9635,12 +9635,22 @@ fv.fm._rcForget() {
     "$REPLY.Remove" "$2" >/dev/null 2>&1 || :
 }
 
+# fv.fm._cmForget TEXT — TEXT goes out of the commands (Alt+P starts again at
+# the newest: the numbers have moved)
+fv.fm._cmForget() {
+    local RESULT='' REPLY='' IFS=$' \t\n' __kk_return_silent=1
+    __FV_FM_HI=-1
+    [[ -n $__FV_FM_CH ]] || return 0
+    "$__FV_FM_CH.Remove" "$1" >/dev/null 2>&1 || :
+}
+
 # fv.fm._recents N WHAT — the window over panel N with its places (WHAT
 # `places`) or the commands (`cmds`); Tab: the other list, round. A place is
 # gone to, the focus on the entry it was left on; one that is gone can be taken
 # out of the list. A command is put on the line, not run
 fv.fm._recents() {
     local __fvm_n=$1 __fvm_wh=$2 __fvm_s __fvm_v __fvm_e __fvm_rcut __fvm_sw __fvm_sh RESULT='' REPLY=''
+    local -a __fvm_rdel=()
     local -a __fvm_rw=()
     while :; do
         __fvm_s=0
@@ -9648,11 +9658,11 @@ fv.fm._recents() {
             fv.fm._rcWhy "$__fvm_n"
             __fvm_e=$REPLY
             fv.fm._rcRows "$__fvm_n" __fvm_rw
-            __fvm_rcut=fv.fm._nmid
+            __fvm_rcut=fv.fm._nmid __fvm_rdel=(fv.fm._rcForget "$__fvm_n")
             fv.fm._rbox "$__fvm_n" Places 'No places yet' __fvm_rw "$__fvm_e" || __fvm_s=$?
         else
             fv.fm._cmRows __fvm_rw
-            __fvm_rcut=fv.fm._nm
+            __fvm_rcut=fv.fm._nm __fvm_rdel=(fv.fm._cmForget)
             fv.fm._rbox "$__fvm_n" Commands 'No commands yet' __fvm_rw || __fvm_s=$?
         fi
         if (( __fvm_s != 3 )); then break; fi
@@ -9677,8 +9687,9 @@ fv.fm._recents() {
 # under its window's title row, as wide as it (38 cells at least, moved left
 # where that does not fit), 1 to 16 rows. ROWS: an array of value, label, extra;
 # a row shows the label, cut by the function __fvm_rcut of the caller (unset:
-# fv.fm._nm). Typed text: only the rows whose label holds it, case apart. NOTE:
-# one row under the list. rc 0: RESULT = the chosen record's index; 1: nothing
+# fv.fm._nm). Typed text: only the rows whose label holds it, case apart. Del:
+# the row goes, its value given to the caller's command __fvm_rdel[] (unset or
+# empty: Del does nothing). NOTE: one row under the list. rc 0: RESULT = the chosen record's index; 1: nothing
 # chosen; 3: Tab, the next list
 fv.fm._rbox() {
     local -n __fvm_rx=$4
@@ -9741,13 +9752,13 @@ fv.fm._rbox() {
 fv.fm._rbFill() {
     local __fvm_i __fvm_q=${__fvm_rq,,}
     local -a __fvm_a=() __fvm_m=()
-    for (( __fvm_i = 0; __fvm_i < ${#__fvm_rs[@]}; __fvm_i++ )); do
+    for __fvm_i in ${__fvm_rs[@]+"${!__fvm_rs[@]}"}; do
         [[ ${__fvm_rk[__fvm_i]} == *"$__fvm_q"* ]] || continue
         __fvm_a+=("${__fvm_rs[__fvm_i]}")
         __fvm_m+=("$__fvm_i")
     done
     if (( ! ${#__fvm_m[@]} )); then
-        if (( ${#__fvm_rs[@]} )); then return 1; fi
+        if (( ${#__fvm_rs[@]} )) || [[ -n $__fvm_q ]]; then return 1; fi
         __fvm_a=("$__fvm_re")
     fi
     __FMFV_rb=(${__fvm_a[@]+"${__fvm_a[@]}"})
@@ -9755,24 +9766,46 @@ fv.fm._rbFill() {
 }
 
 # fv.fm._rbText D TEXT — the typed text becomes TEXT, unless no row holds it:
-# the focus on the first row, the title `Places: TEXT` (too long: its end), the
-# box drawn again
+# the focus on the first row
 fv.fm._rbText() {
-    local __fvm_o=$__fvm_rq __fvm_t=$__fvm_rt
+    local __fvm_o=$__fvm_rq
     __fvm_rq=$2
     if ! fv.fm._rbFill; then __fvm_rq=$__fvm_o; return 0; fi
+    fv.fm._rbShow "$1" 0 0
+}
+
+# fv.fm._rbDel D — Del: the record of the row goes, the focus on the next one
+# (the last row: the one before). No row left that holds the typed text: the
+# text goes too, the other rows come back
+fv.fm._rbDel() {
+    local -n __fvm_ld=${__fvm_rv}_data
+    local __fvm_f=${__fvm_ld[Focused]:-0} __fvm_p=${__fvm_ld[TopItem]:-0} __fvm_o
+    if (( ! ${#__fvm_rm[@]} )) || [[ -z ${__fvm_rdel[*]-} ]]; then return 0; fi
+    __fvm_o=${__fvm_rm[__fvm_f]}
+    "${__fvm_rdel[@]}" "${__fvm_rx[3 * __fvm_o]}"
+    unset "__fvm_rs[$__fvm_o]" "__fvm_rk[$__fvm_o]"
+    if (( ! ${#__fvm_rs[@]} )); then __fvm_rq=''; fi
+    if ! fv.fm._rbFill; then __fvm_rq='' __fvm_f=0 __fvm_p=0; fv.fm._rbFill || :; fi
+    if (( __fvm_f >= ${#__FMFV_rb[@]} )); then __fvm_f=$(( ${#__FMFV_rb[@]} - 1 )); fi
+    fv.fm._rbShow "$1" "$__fvm_f" "$__fvm_p"
+}
+
+# fv.fm._rbShow D FOCUSED TOP — the box drawn with the list as it is now; the
+# title `Places: TEXT` (too long: its end)
+fv.fm._rbShow() {
+    local __fvm_t=$__fvm_rt
     local -n __fvm_dd=${1}_data __fvm_ld=${__fvm_rv}_data
     if [[ -n $__fvm_rq ]]; then __fvm_t+=": $__fvm_rq"; fi
     fv.fm._lcut "$__fvm_t" "$(( ${__fvm_dd[SizeX]:-0} - 16 ))"
     __fvm_dd[Title]=$REPLY
-    __fvm_ld[Focused]=0 __fvm_ld[TopItem]=0
+    __fvm_ld[Focused]=$2 __fvm_ld[TopItem]=$3
     fv.views._lvSetRange "$__fvm_rv" "${#__FMFV_rb[@]}"
     fv.views.drawView "$1" || :
 }
 
 # TFmRecent.HandleEvent — the window's keys before its list gets them: a
 # character and Backspace change the typed text, Enter and a double click take
-# the row, Tab the next list, Esc and Ctrl+C nothing; the cursor keys are the
+# the row, Del forgets it, Tab the next list, Esc and Ctrl+C nothing; the cursor keys are the
 # list's, every other key does nothing
 fv.fm._rbEvent() {
     local __fvm_c=''
@@ -9791,6 +9824,7 @@ fv.fm._rbEvent() {
             kbCtrlC) __fvm_c=cmCancel ;;
             kbChar) fv.fm._rbText "$1" "$__fvm_rq$FV_EV_CHAR" ;;
             kbBack) if [[ -n $__fvm_rq ]]; then fv.fm._rbText "$1" "${__fvm_rq%?}"; fi ;;
+            kbDel) fv.fm._rbDel "$1" ;;
         esac
         fv.views.clearEvent "$1"
     elif [ "$FV_EV_WHAT" = evBroadcast ] && [ "${FV_EV_COMMAND-}" = cmListItemSelected ]; then
