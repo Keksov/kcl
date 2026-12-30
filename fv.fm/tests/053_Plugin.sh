@@ -276,9 +276,11 @@ fv.fm._plDo TTstRaw.new z || r=$?
 printf 'create %s;end' "$r"
 EOT
 export TU TMP FM_KBOOL FM_UNIT
-b=$(timeout 60 bash "$TMP/raw.sh" 2>&1)
-ok 'in a member, a destructor and a constructor: rc 1 and a reason; options, IFS, frames as before; the next call is good' \
-    '[[ $b == "1:an error in the plugin:;1:an error in the plugin:;0::;3 entries;1:an error in the plugin:;frames;state;destroy 1;create 1;end" ]]'
+# (no timeout(1), as on macOS without coreutils: run plainly)
+b=$(${KT_TIMEOUT:+"$KT_TIMEOUT" 60} bash "$TMP/raw.sh" 2>&1)
+kt_test_start 'in a member, a destructor and a constructor: rc 1 and a reason; options, IFS, frames as before; the next call is good'
+if [[ $b == '1:an error in the plugin:;1:an error in the plugin:;0::;3 entries;1:an error in the plugin:;frames;state;destroy 1;create 1;end' ]]; then kt_test_pass ok
+else kt_test_fail "out [$b]"; fi
 __FV_FM_PLU[raw]=$TU __FV_FM_PLC[raw]=TTstRaw
 for a in Create Destroy; do
     rm -f -- "$TMP/raw" "$TMP/state"
