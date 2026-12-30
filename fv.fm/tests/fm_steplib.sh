@@ -41,6 +41,7 @@ fv.drivers.getEvent() {
             run) eval "$a" ;;
             type) TQ=$a ;;
             at) at_ "$a" ;;   # the mouse on the first cell of this text
+            wait) if [ "${__TJ_JOB[st]-}" = run ]; then SI=$(( SI - 1 )) RESULT=evNothing; return 0; fi ;;   # until the job ends
             key) b=''; if [[ $a == *' '* ]]; then b=${a#* }; fi
                 FV_EV_WHAT=evKeyDown FV_EV_KEY=${a%% *} FV_EV_CHAR=$b RESULT=evKeyDown
                 return 0 ;;
@@ -140,3 +141,46 @@ infile() { FILE=''; { IFS= read -r -d '' FILE < "$BM" || :; } 2>/dev/null; }
 CD='key kbCtrlD' ENTER='key kbEnter' ESC='key kbEsc'
 add=("$CD" 'key kbIns' "$ENTER")
 dbl=('down 1' 'up' 'down 2' 'up')
+
+# ---- the places (046, 047) -----------------------------------------------------
+# fresh — no settings, no files of places
+fresh() { rm -f -- "$S" "$S".places.* "$TMP"/p.* "$TMP"/r.*; }
+# places a|b — PL = the records of that file of places in file order (a record a
+# line that was appended), `VALUE:ENTRY|` each, without $TMP/; none: no file
+places() {
+    local l v
+    local -a r=()
+    PL=none
+    [[ -f $S.places.$1 ]] || return 0
+    PL=''
+    mapfile -t r < "$S.places.$1"
+    for l in "${r[@]}"; do
+        if [[ -z $l || $l == '#'* ]]; then continue; fi
+        v=${l%%$'\t'*}
+        PL+="${v#"$TMP"/}:${l##*$'\t'}|"
+    done
+}
+# peek NAME — a step's: both files as they are now; loadp NAME: PA, PB
+peek() { { places a; printf '%s\n' "$PL"; places b; printf '%s\n' "$PL"; } > "$TMP/p.$1"; }
+loadp() { PA=- PB=-; { IFS= read -r PA; IFS= read -r PB; } 2>/dev/null < "$TMP/p.$1" || :; }
+# rows N NAME — a step's: what fv.fm._rcRows says of panel N; loadr NAME: ROWS_,
+# `COUNT: VALUE>LABEL>ENTRY;...` without $TMP/
+rows() {
+    local -a a=()
+    local i s rc=0 keep=$RESULT
+    fv.fm._rcRows "$1" a || rc=$?
+    s="$rc/$RESULT:"
+    for (( i = 0; i < ${#a[@]}; i += 3 )); do s+=" ${a[i]#"$TMP"/}>${a[i+1]#"$TMP"/}>${a[i+2]};"; done
+    printf '%s\n' "$s" > "$TMP/r.$2"
+    RESULT=$keep
+}
+loadr() { ROWS_=-; { IFS= read -r ROWS_ < "$TMP/r.$1"; } 2>/dev/null || :; }
+# (the tree of the places' tests: w/src/lib/core with a file in src, p/sub, q, t)
+places_tree() {
+    W=$TMP/w P=$TMP/p Q_=$TMP/q T=$TMP/t
+    fmt_tree "$W" d:src/lib/core f:src/x.txt >/dev/null
+    fmt_tree "$P" d:sub >/dev/null
+    mkdir -p -- "$Q_" "$T"
+    printf '%s\n' '#!/usr/bin/env bash' 'cp -- "$PF" "$PO" 2>/dev/null || printf none > "$PO"' > "$TMP/pg.sh"
+    chmod +x "$TMP/pg.sh"
+}

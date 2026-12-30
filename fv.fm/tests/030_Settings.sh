@@ -41,13 +41,13 @@ run() {
 }
 # sets: the two panels' list/sort/reverse/dirs first/dot names (from DUMP)
 sets() { REPLY="${DUMP[16]}/${DUMP[10]}/${DUMP[12]}/${DUMP[20]}/${DUMP[14]} ${DUMP[17]}/${DUMP[11]}/${DUMP[13]}/${DUMP[21]}/${DUMP[15]}"; }
-# body FILE: its setting lines (no comment, folder, side or program), joined
+# body FILE: its setting lines (no comment, folder, list's letter, side or program), joined
 body() {
     local -a a=() b=()
     local l
     mapfile -t a < "$1" 2>/dev/null || :
     for l in ${a[@]+"${a[@]}"}; do
-        case $l in '#'*|*.folder=*|active=*|programs.*) ;; *) b+=("$l") ;; esac
+        case $l in '#'*|*.folder=*|*.places=*|active=*|programs.*) ;; *) b+=("$l") ;; esac
     done
     REPLY=${b[*]-}
 }
@@ -63,7 +63,7 @@ kt_test_start "the right panel by the menu and Alt+.: written at once (the folde
 if [[ $FM_RC == 0 && -z $FM_ERR && $a == 'full/name/0/1/1 brief/size/1/0/0' && $b == 'left.list=full left.sort=name left.reverse=0 left.foldersfirst=1 left.dotfiles=1 right.list=brief right.sort=size right.reverse=1 right.foldersfirst=0 right.dotfiles=0' ]]; then kt_test_pass ok
 else kt_test_fail "rc $FM_RC [$FM_ERR] [$a] [$b]"; fi
 kt_test_start "... the folders and the active side go with that write"
-if [[ $c == *$'\n'"left.folder=$FIX"$'\n'*$'\n'"right.folder=$OTHER"$'\n'"active=right" ]]; then kt_test_pass ok; else kt_test_fail "[$c]"; fi
+if [[ $c == *$'\n'"left.folder=$FIX"$'\n'*$'\n'"right.folder=$OTHER"$'\n'"right.places=b"$'\n'"active=right" ]]; then kt_test_pass ok; else kt_test_fail "[$c]"; fi
 run "$S"
 sets; a=$REPLY
 kt_test_start "the next session starts with them"
@@ -215,7 +215,7 @@ at() { local c=''; { IFS= read -r -d '' c < "$TMP/cwd"; } 2>/dev/null || :; REPL
 run "$K" down enter tab
 a=$(< "$K")
 kt_test_start "the session's end writes the folders and the active side (no setting changed)"
-if [[ $FM_RC == 0 && $a == *"left.folder=$FIX/sub"$'\n'* && $a == *"right.folder=$OTHER"$'\n'"active=right" ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$a]"; fi
+if [[ $FM_RC == 0 && $a == *"left.folder=$FIX/sub"$'\n'* && $a == *"right.folder=$OTHER"$'\n'"right.places=b"$'\n'"active=right" ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$a]"; fi
 again "$TMP" "$K"
 at
 kt_test_start "without a DIR: both panels in them, the right side active (its prompt, the --cwd-file)"

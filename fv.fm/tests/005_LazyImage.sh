@@ -57,12 +57,12 @@ if [[ $r == '0 0 0 255' ]]; then kt_test_pass ok; else kt_test_fail "[$r]"; fi
 kt_test_section "005: the eager hint, the sourced face under caller options"
 lzi_src on none hint "$K/none.in" "${H[@]}" --fv-keys "$K/tab-quit.keys" "$FIX" "$OTHER"
 lzi_info hint on
-# (HINT: fv.fm's hint and the parents; tdirectory, tformat and tpath, the static
-# classes of fv.fm's kk.uses, keep a lazy text in the image but are loaded by
-# the start all the same — kkore README: a v2 start loads the classes of the
-# instances the units made)
+# (HINT: fv.fm's hint and the parents; tdirectory, tformat, tpath and tlinefile
+# (trecentlist's), the static classes of fv.fm's kk.uses and of its units, keep a lazy
+# text in the image but are loaded by the start all the same — kkore README: a v2
+# start loads the classes of the instances the units made)
 HINT="TApplication TBackground TCmdLine TDesktop TFilePanel TFmApp TFmBar TFmPrompt TFmWindow TFrame TGroup TInputLine TListViewer TProgram TStatusLine TView TWindow"
-WANT_EAGER="$HINT tdirectory tformat tpath"
+WANT_EAGER="$HINT tdirectory tformat tlinefile tpath"
 NLZ=0 BADLZ="" LZN="" LZE=0
 while IFS= read -r l; do
     case $l in
@@ -70,10 +70,10 @@ while IFS= read -r l; do
             c=${l#declare -g __kk_lz_} c=${c%%=*}
             NLZ=$(( NLZ + 1 )) LZN+=" $c"
             [[ " $HINT " != *" $c "* ]] || BADLZ+=" $c"
-            [[ " tdirectory tformat tpath " != *" $c "* ]] || LZE=$(( LZE + 1 )) ;;
+            [[ " tdirectory tformat tlinefile tpath " != *" $c "* ]] || LZE=$(( LZE + 1 )) ;;
     esac
 done < <(LC_ALL=C grep -a '^declare -g __kk_lz_' "$LZI_IMG_on")
-kt_test_start "the eager hint: the v2 start loads exactly $WANT_EAGER; the image has no __kk_lz_ text for the hint's; the others ($LZN) are lazy but tdirectory tformat tpath (pending $LZI_PEND); start + Tab + Down + Alt+X loads none"
+kt_test_start "the eager hint: the v2 start loads exactly $WANT_EAGER; the image has no __kk_lz_ text for the hint's; the others ($LZN) are lazy but tdirectory tformat tlinefile tpath (pending $LZI_PEND); start + Tab + Down + Alt+X loads none"
 if [[ $LZI_HIT == 1 && $LZI_EAGER == "$WANT_EAGER" && -z $BADLZ && $LZI_PEND == $(( NLZ - LZE )) && -z $LZI_LOADED && $(<"$K/hint.on.rc") == 0 ]] && (( NLZ - LZE >= 5 )); then kt_test_pass ok
 else kt_test_fail "hit=[$LZI_HIT] eager=[$LZI_EAGER] pending=[$LZI_PEND] lz texts=$NLZ [$LZN] bad=[$BADLZ] loaded=[$LZI_LOADED] rc=[$(<"$K/hint.on.rc")] err=[$(head -c 300 "$K/hint.on.err")]"; fi
 

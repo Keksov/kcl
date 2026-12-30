@@ -236,8 +236,8 @@ ses; save; slurp; two=$REPLY
 save; slurp; three=$REPLY
 ok 'three writes, the same bytes' '[[ -n $one && $one == "$two" && $two == "$three" ]]'
 w=$'# kfm settings (written by kfm): one key=value per line\nprograms.viewer=v1\nprograms.editor=e1 -w\nleft.list=full\nleft.sort=size\n'
-w+=$'left.reverse=0\nleft.foldersfirst=1\nleft.dotfiles=1\nleft.folder=/a\nright.list=full\nright.sort=name\nright.reverse=0\n'
-w+=$'right.foldersfirst=1\nright.dotfiles=1\nright.folder=/b\nx.new=50%25 %0A off\ny=\xff\xc3\nleft.colour=red\nfuture-key=a=b\nactive=left\n'
+w+=$'left.reverse=0\nleft.foldersfirst=1\nleft.dotfiles=1\nleft.folder=/a\nleft.places=a\nright.list=full\nright.sort=name\nright.reverse=0\n'
+w+=$'right.foldersfirst=1\nright.dotfiles=1\nright.folder=/b\nright.places=b\nx.new=50%25 %0A off\ny=\xff\xc3\nleft.colour=red\nfuture-key=a=b\nactive=left\n'
 ok 'order: header, programs, panels, the unknown lines as they were, active=; comments and a too long line gone' '[[ $one == "$w" ]]'
 # (A has read the file; then it is damaged: A's next write is the whole one)
 bad=''
@@ -301,7 +301,7 @@ else chmod 600 "$S"; kt_test_start 'SKIP: ENV every file can be read here'; kt_t
 ses; save
 mapfile -t L < "$S"
 ok '300 unknown lines: 256 lines written, every known key and active= among them' \
-    '[[ ${#L[@]} == 256 && ${L[255]} == active=left && ${L[1]} == programs.viewer=v1 && ${L[14]} == right.folder=/b && ${L[15]} == u1=1 && ${L[254]} == u240=240 ]]'
+    '[[ ${#L[@]} == 256 && ${L[255]} == active=left && ${L[1]} == programs.viewer=v1 && ${L[15]} == right.folder=/b && ${L[16]} == right.places=b && ${L[17]} == u1=1 && ${L[254]} == u238=238 ]]'
 
 kt_test_section "041: the setter and what a write tells"
 cfg 'programs.editor=e1'

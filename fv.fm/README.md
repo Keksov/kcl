@@ -547,8 +547,8 @@ mark, no command typed.
   file is read, never written.
 * Text, one `key=value` per line (`left.sort=size`, `right.dotfiles=0`; per
   side the keys `list`, `sort`, `reverse`, `foldersfirst`, `dotfiles`,
-  `folder`; then `programs.viewer`, `programs.editor` and `active=left` /
-  `right`). It is read as data, never as a script: known keys with known
+  `folder` and `places`; then `programs.viewer`, `programs.editor` and
+  `active=left` / `right`). It is read as data, never as a script: known keys with known
   values count, in the first 256 lines; of a key given twice the last. In a
   folder's name and in a program's text `%`, a line feed and a carriage return
   are written `%25`, `%0A`, `%0D`. Only an absolute folder counts.
@@ -583,7 +583,16 @@ mark, no command typed.
   the other settings still apply.
 * A kept folder on a network drive that does not answer can delay the start;
   `kfm .` does not look at it.
-* **The [bookmarks](#bookmarks-ctrld) are in a second file beside it**, named after it:
+* **The places each panel has shown are in two more files beside it**, `FILE.places.a` and `FILE.places.b`
+  (nothing shows them yet). `left.places=a` and `right.places=b` say which panel has which; Ctrl+U
+  exchanges the two, so the places go with the folder. A file is a list of [trecentlist](../trecentlist/README.md):
+  a folder's full path a record, with the name that had the highlight there, the last 50. A folder is
+  recorded when you leave it (not one that you only passed through), at the first thing you do in it (a mark, a
+  command, F3 / F4, a copy, move, delete or new folder), and both at the end. The files are read only when
+  needed, never at the start. With the settings off, or with a settings file that is not a regular file, the
+  places are remembered for the session only; with read only settings the files are read, never written. A
+  file at one of these names that is not such a list is left as it is.
+* **The [bookmarks](#bookmarks-ctrld) are in one more file beside it**, named after it:
   `~/.config/kfm/settings.bookmarks`, or `FILE.bookmarks` with `KFM_SETTINGS=FILE`. It is read at each
   Ctrl+D and written when you change the list, never at the start or the end. With the settings off, or with a
   settings file that is not a regular file (`/dev/null`), the bookmarks hold for this session only. As
@@ -781,13 +790,19 @@ fv.fm`) with the start set eager (`kk.lazy --eager`).
 
 **Bookmarks.** Ctrl+D (`fv.fm._books`) loads the unit [fv.bookmarks](../fv.bookmarks/README.md) at its first use in a
 session and makes one `TBookmarks`, which lives until the session ends. The first two of these functions
-know nothing of bookmarks and serve any list of places; the third gives a plugin a file for its own list:
+know nothing of bookmarks and serve any list of places; the last two give a plugin a file for its own list:
 
 | Function | Does |
 |---|---|
 | `fv.fm._place N` | `REPLY` = panel N's place as text, today its folder |
-| `fv.fm._goPlace N TEXT` | panel N goes there; anything but an absolute path is a message; where the panel is already, nothing happens (but a folder that is gone is told). rc 1: the panel stayed |
+| `fv.fm._goPlace N TEXT [ENTRY]` | panel N goes there, the highlight on ENTRY when it is shown; anything but an absolute path is a message; where the panel is already, only the highlight moves (but a folder that is gone is told). rc 1: the panel stayed, `REPLY` = `text` (no full path), `gone` (no folder there) or `denied` |
 | `fv.fm.bookmarkFile [NAME]` | `RESULT` = the file of kfm's bookmarks, with NAME (`[a-z][a-z0-9]+`) of a list of its own beside it, `settings.bookmarks.NAME`; empty: no session runs, or it keeps nothing. rc 2: another NAME |
+| `fv.fm.recentFile NAME` | `RESULT` = the file of a plugin's own list of recent things, `settings.recent.NAME`; NAME is needed; empty and rc 2 as above |
+
+**Places.** A panel's places are a `TRecentList` (`fv.fm._rcObj`, made at the first need), recorded by `fv.fm._go`
+(`_rcLeft`, thinned), by `fv.fm._did` at the first thing done in a folder and by `fv.fm._rcEnd` at the session's end.
+`fv.fm._rcRows N ARRAY` gives the rows a list of them would show (the place shown just before first, the present one
+never) and `fv.fm._goPlace` goes to one.
 
 **Double clicks.** `TFmApp.GetEvent` gives every mouse press to `fv.fm._press`, which drops the second and
 third press of a double or triple click whose first one came to another window (the modal view that runs, or the
