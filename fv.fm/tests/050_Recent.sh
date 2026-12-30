@@ -86,10 +86,11 @@ run "$AD" 'type /beta' 'at …/beta' 'run MY=$(( MY + 1 ))' "${dbl[@]}" 'snap 1'
 brows 1
 state 1
 ok 'a double click below the last row: nothing' '[[ $BT == "Places: /beta" && ${ST[0]} == "$A" ]]'
-run "$AD" 'type /a' 'rsz 100 30' 'snap 1' "$ENTER" 'st 1'
+# (not `/a` alone: the runner's own folder is /d/a/... on Windows)
+run "$AD" 'type r/a' 'rsz 100 30' 'snap 1' "$ENTER" 'st 1'
 box 1
 state 1
-ok 'a resize: centred, the same rows and text; then Enter' '[[ $BT == "Places: /a" && $BX == 30 && $BW == 40 && ${ST[0]} == "$RA" ]]'
+ok 'a resize: centred, the same rows and text; then Enter' '[[ $BT == "Places: r/a" && $BX == 30 && $BW == 40 && ${ST[0]} == "$RA" ]]'
 run "$AD" 'rsz 30 10' 'snap 1' "$ESC" 'snap 2' 'rsz 80 24' 'snap 3' 'st 1'
 load 1; a=$TXT
 state 1
