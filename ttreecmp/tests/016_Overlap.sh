@@ -47,11 +47,15 @@ ok "an item twice or in another one, in either manifest: rc 2; one whose name on
 kt_test_section "016: a link and its own name in another letter case"
 mkdir -p -- "$T/l"; printf t > "$T/l/t"
 if [[ -e $T/l/T ]] && tc_link t "$T/l/Link" && [[ -L $T/l/Link ]]; then
-    tc_link nothere "$T/l/Dang"
     A_r=("$T/l/Link" "$T/l/Dang") B_r=("$T/l/LINK" "$T/l/DANG") A_x=('' '') B_x=('' '')
     A_i=(0 1) A_p=('' '') A_k=(l l) A_z=('' '') B_i=(0 1) B_p=('' '') B_k=(l l) B_z=('' '')
+    # (MSYS2 makes no link to nothing)
+    w='alias alias'
+    if ! tc_link nothere "$T/l/Dang"; then
+        w=alias A_r=("$T/l/Link") B_r=("$T/l/LINK") A_x=('') B_x=('') A_i=(0) A_p=('') A_k=(l) A_z=('') B_i=(0) B_p=('') B_k=(l) B_z=('')
+    fi
     ttreecmp.compare A B -
-    ok "a link and itself in another letter case, one to nothing too: alias" '[[ "${TTREECMP_VERDICT[*]}" == "alias alias" && ${#TTREECMP_FILES[@]} == 0 ]]' "[${TTREECMP_VERDICT[*]-}]"
+    ok "a link and itself in another letter case, one to nothing too: alias" '[[ "${TTREECMP_VERDICT[*]}" == "$w" && ${#TTREECMP_FILES[@]} == 0 ]]' "[${TTREECMP_VERDICT[*]-}]"
 else
     kt_test_start "a link in another letter case"; kt_test_pass "SKIP: ENV no links here, or a file system that tells cases apart"
 fi

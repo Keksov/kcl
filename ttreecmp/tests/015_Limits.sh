@@ -145,9 +145,9 @@ if (( LNK )); then
     al '' l e/l / l
     al alias l dang / ./dang
     al '' l dang / e/dang
-    al 'alias,alias' l e/l e/l / l ./l
+    al 'alias,alias' l e/l e/./l / l ./l
     al ',' l e/l e/dang / l dang
-    al 'alias,alias' l e/dang e/dang / dang ./dang
+    al 'alias,alias' l e/dang e/./dang / dang ./dang
     al ',' l l dang / e/l e/dang
     done_ "links: the source's by their folder and name, never by what they lead to; two copies in one folder by that too; with no folder in the path the current one"
 else kt_test_start "links by relative paths"; kt_test_pass "SKIP: ENV no symbolic links here"; fi

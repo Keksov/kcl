@@ -576,7 +576,7 @@ FreeBSD and Windows, bash 5.1 to 5.3 — is [the CI in the kbool repo](https://g
 ### `kcl/tests` — the unit shape of every unit
 
 ```bash
-bash kcl/tests/tests.sh                           # 208 tests, ~75 s threaded
+bash kcl/tests/tests.sh                           # 768 tests, 5 to 8 minutes on the CI
 ```
 
 One kcl-level suite checks section 1.10 for all 49 units, so the unit suites
