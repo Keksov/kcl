@@ -42,13 +42,14 @@ All static, answering as the others do (`RESULT`, rc 1 with the reason, rc 2 mal
 
 ## Deleting
 
-Through a filter (F11): the archive read, `tar --delete`, written; for a compressed one no file on the disk between.
+Not by `tar --delete` (changed 2026-12-31, F47): our own reading of the tar's blocks finds where each entry begins and ends, `tar -tR` must agree on every one of them, and the kept parts
+are copied byte for byte. For a compressed one no file on the disk between, where the system can read an exact number of bytes from a pipe.
 
-* **Exactly the entries of SEL and what is below them**, by their raw names; `--no-wildcards` (Fedora's tar takes patterns by default), no folder standing for more than the listing has below it. An entry stored twice: all of its copies go.
+* **Exactly the entries of SEL and what is below them**; `./a` and `a`, one in the listing, both go; no folder standing for more than the listing has below it. An entry stored twice: all of its copies go.
 * **A hard link whose first name is deleted would lose its data.** Where a link outside of SEL needs an entry of SEL, `deleteJob` is rc 1 with the reason and both names. No attempt to repair it.
 * An unsafe entry (`../x`, an absolute one) can be deleted. What `list` leaves out (an empty name, `.`) stays as it is.
 * All entries deleted: what is OUT then, can it be listed and tested, can one be added to it?
-* `--delete` has a history of faults: measure with entries of 0, 511, 512, 513 and 10240 bytes, long names (`././@LongLink`), pax headers before an entry, a sparse file, tars whose blocking factor is not 20, data behind the end, and an entry deleted at the front, in the middle and at the end.
+* Test with entries of 0, 511, 512, 513 and 10240 bytes, long names (`././@LongLink`), pax headers before an entry, a sparse file, global headers (kept), tars whose blocking factor is not 20, data behind the end (dropped), cut-off and damaged ones (refused), and an entry deleted at the front, in the middle and at the end.
   **The kept entries must be the same bytes, headers too**: compare by `cmp` of the parts, not only by listing.
 * The time of a name list that is long: 5 000 of 10 000 names, on CI.
 

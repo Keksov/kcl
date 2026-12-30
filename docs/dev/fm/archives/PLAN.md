@@ -108,6 +108,7 @@ belongs in `awk`, and its output in a file, not in the runner's pipe (F13). On C
 | F44 | 7-Zip 25.01 and later put the target folder in front of an absolute link's target; the comparison does not see that |
 | F45 | MSYS2's runtime makes no link to nothing (`nativestrict`); tar reports it, unzip only on stderr |
 | F46 | A wrong check sum leaves a file of the right size: status not 0, and nothing for the comparison |
+| F47 | (A3, GNU tar 1.35 of Git-bash and Cygwin) **`tar --delete` as a filter is not safe**: with pax sparse files it crashes or loses entries with status 0; it always drops a pax global header (the commit id of `git archive`); of a folder with a size it takes the next entry too; a cut-off or damaged archive comes out as a whole one. F11 holds only without these. So `deleteJob` copies the kept parts itself |
 
 ## 3. The unit `kcl/tarchive`
 
