@@ -22,7 +22,7 @@ All static, answering as the others do (`RESULT`, rc 1 with the reason, rc 2 mal
 |---|---|
 | `createJob KIND DIR NAMES LISTS OUT WORDS` | WORDS = the words of one command that packs NAMES (an array: names in DIR, plain ones without a `/`) with all that is below them into the new archive OUT |
 | `deleteJob FILE PREFIX SEL LISTS OUT WORDS` | the same for FILE without the entries of SEL (indexes into the arrays PREFIX of `list`; a folder stands for all that is below it) |
-| `addJob FILE PREFIX DIR NAMES INTO LISTS OUT WORDS` | the same for FILE with NAMES of DIR put into its folder INTO (`''`: its top). An entry of FILE that has the name of a new one is replaced, not stored twice |
+| `addJob FILE PREFIX DIR NAMES INTO M LISTS OUT WORDS` | the same for FILE with NAMES of DIR put into its folder INTO (`''`: its top); M: the manifest (`ttreecmp.read`) of these sources, in the order of NAMES. An entry of FILE that has the name of a new one is replaced, not stored twice |
 | `verify OLD GONE NEW ADDED INTO` | rc 0: the listing NEW is the listing OLD without the entries GONE (indexes, as SEL) and with ADDED, a manifest of `ttreecmp` of the sources (`''`: none), below INTO. rc 1: RESULT names the first difference. No process |
 
 `can KIND create`, `add`, `delete` must be true now for the kinds of tar.
@@ -55,9 +55,16 @@ are copied byte for byte. For a compressed one no file on the disk between, wher
 
 ## Adding
 
-`-r` cannot be a filter (F16): the old one uncompressed into LISTS without the names that are replaced, `-r` there, then compressed into OUT. LISTS must have room for it: say so in the README.
+(Changed 2026-12-31, after A3a.) No `-r`, and no uncompressed copy on the disk: **the parts that stay, copied as in `deleteJob` but without an end, and right behind them what
+`tar -c` writes** (the format, the list and the words of `createJob`), all through one program of the compression into OUT. Each status counts: the map, the copying, `tar -c`, the program, the writing.
 
-* INTO by `--transform` or another way: whichever puts odd names (`[`, `&`, `\`, `,`, a line feed) right, and **does not touch what a link leads to**, while the first name of a hard link moves with it. INTO is a name of the listing: an unsafe one is rc 1; a raw form (`./a`) must not lead to a second folder beside the first in the listing.
+* What is replaced is worked out from M, not from the disk: `addJob` starts no process for it, and `verify` must expect the same. One function for both. What appears in a source after M was read
+  is then found by `verify`; show it. M that does not fit NAMES (another number, other last parts of the paths), or that says a source is gone or was not read whole: rc 2, rc 1.
+* INTO by `--transform` (flags: names and targets of hard links, not those of links), or another way: whichever puts odd names (`[`, `&`, `\`, `,`, `|`, a line feed) right. INTO is a folder in the
+  listing, with an entry of its own or without one; anything else, and an unsafe one: rc 1. `./d` in the archive: the listing must show one folder `d` afterwards.
+* A global header of pax in the old part holds for what comes behind it, so also for new entries. Measure what GNU tar and 7-Zip make of a `mtime`, `path` or `uid` in one; where it changes a new
+  entry, the command refuses (a `comment`, as of `git archive`, is harmless and must work).
+* An empty archive (only its end) can be added to; nothing replaced is the common case, and then no list of 10 000 names is searched.
 * **Replacing**: a new file over an old file, a folder over a folder (the entries below are merged: one of the same name is replaced, the others stay), a file over a folder and a folder over a file (the old one goes with all below it), a new one over the first name of a hard link: as in "Deleting", rc 1.
   Where the file system takes `A` and `a` for one name the archive does not: they stay two; README.
 * New entries are placed at the end; what was there keeps its order.
