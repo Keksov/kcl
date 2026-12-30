@@ -4,7 +4,8 @@
 # each name can be tried on each system.
 source "$(dirname "${BASH_SOURCE[0]}")/tar_testlib.sh"
 t_init Tar "$0" "$@"
-gnutar "the listing of a tar" || { kt_test_log "005_Tar.sh completed"; exit 0; }
+# (all of the file, not indented)
+if gnutar "the listing of a tar"; then
 cd "$TMP" || exit 1
 U8=$'\320\237\321\200.txt'
 
@@ -33,6 +34,24 @@ done
 { for m in $s; do th "$m" 0 '' '' 644 "$(( 10#$m ))"; done; tend; } > t.tar
 lst "times" "${w%$'\n'}" mtime
 TZ=America/New_York lst "... whatever the zone" "${w%$'\n'}" mtime
+
+kt_test_section "005: too much"
+BIG="1 its names are too long or too many to be listed"
+printf -v n '%4096s' ''; n=${n// /x}
+long() { th ././@LongLink L '' "$1"; th "${1:0:100}" 0; }
+{ long "$n"; tend; } > t.tar; call list t.tar A; is "a name of 4096 bytes" "$R" "0 1"
+{ th ok 0; long "x$n"; tend; } > t.tar; call list t.tar A; is "of 4097" "$R" "$BIG"
+{ th ././@LongLink K '' "x$n"; th l 2 "${n:0:100}"; tend; } > t.tar; call list t.tar A; is "a link's target of 4097" "$R" "$BIG"
+{ th ././@LongLink K '' "x$n"; th h 1 "${n:0:100}"; tend; } > t.tar; call list t.tar A; is "a hard link's" "$R" "$BIG"
+{ th a/b/c/d 0; th l 2 xy; tend; } > t.tar
+MAX=("${__TAR_MAX[@]}")
+# (1 + 3 + 5 + 7 and the raw name's 7; 1, 1 and the target's 2)
+__TAR_MAX[1]=27; call list t.tar A; is "all names together" "$R" "0 5"
+__TAR_MAX[1]=26; call list t.tar A; is "... one byte more" "$R" "$BIG"
+__TAR_MAX=("${MAX[@]}"); __TAR_MAX[2]=5; call list t.tar A; is "as many entries as may be" "$R" "0 5"
+__TAR_MAX[2]=4; call list t.tar A; is "... one more" "$R" "$BIG"
+__TAR_MAX=("${MAX[@]}")
+{ th ./s 0; th s 0; tend; } > t.tar; lst "./s and s are one file" 's|' flag
 
 kt_test_section "005: names"
 # (Git-bash's bash drops a CR written inside the brackets)
@@ -132,4 +151,5 @@ said "a hard link without its words" 0 "h${L#-} a"$'\n' "1 the tool listed somet
 said "killed" 137 "$L a"$'\n' "1 the tool failed, status 137"
 fake 0 "-rw-r--r-- 0/0 1     99999999999999 far"$'\n'"-rw-r--r-- 0/0 1 -0005-01-01 00:00:00 old"$'\n'"-rw-r--r-- 0/0 1 1969-12-31 23:59:55.25 neg"
 is "times: a number, a year before 1, a part of a second" "$R" $'far|99999999999999\nneg|-5\nold|'
+fi
 kt_test_log "005_Tar.sh completed"

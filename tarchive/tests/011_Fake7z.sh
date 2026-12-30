@@ -49,7 +49,7 @@ done
 if (( WIN )); then
     mkdir -p pf; fake pf/7-Zip 7z.exe
     kt_test_start "on Windows last the folder of its setup"
-    R=$(PROGRAMFILES="$(cygpath -w "$TMP/pf")" PATH=/usr/bin; if type -aP 7zz 7z 7za >/dev/null; then echo there; else tarchive.can 7z list && printf '%s' "${__TAR_7Z[path]}"; fi)
+    R=$(PROGRAMFILES="$(cygpath -w "$TMP/pf")" PATH=/usr/bin; if [[ -n $(type -aP 7zz 7z 7za) ]]; then echo there; else tarchive.can 7z list && printf '%s' "${__TAR_7Z[path]}"; fi)
     if [[ $R == there ]]; then kt_test_pass "SKIP: a 7-Zip in /usr/bin"; elif [[ $R == */pf/7-Zip/7z.exe ]]; then kt_test_pass "$R"; else kt_test_fail "$R"; fi
 fi
 export KCL_7Z=$TMP/z/7zz
@@ -59,6 +59,11 @@ KCL_7Z=$TMP/p/7z; is_7z "another one, in the same shell"; is "... it is asked ag
 
 KCL_7Z=$TMP/late/7z; call can 7z list; is "one that is not there yet" "$R" "1 KCL_7Z names no 7-Zip: $TMP/late/7z"
 fake late; is_7z "... it is found when it is"
+
+fake x=y 7z; echo '' > x=y/calls; e in > x=y/slt
+KCL_7Z=$TMP/x=y/7z; is_7z "in a folder with a = in its name"
+call list a.zip L; is "... it lists" "$R ${L_name[*]}" "0 1 in"
+call list a.7z L; is "... a 7z too" "$R ${L_name[*]}" "0 1 in"
 
 kt_test_section "011: what it can"
 for a in list extract test create add delete rename; do call can zip $a; is "zip $a" "$R" "0 "; call can 7z $a; is "7z $a" "$R" "0 "; done
@@ -74,10 +79,15 @@ call list a.rar L; kt_test_start "without the format: list"; if [[ $R == "1 this
 kt_test_section "011: the calls"
 b7=$TMP/n KCL_7Z=$TMP/n/7z
 { printf 'Path = n_l\nSize = 0\n\n'; } > n/lf
-{ e n_l; e 'a b' 7; e ut 0 '' UT:M:1; } > n/slt
+{ e n_l; e 'a b' 7; e ut 0 '' UT:M:1; e ut2 0 '' UT; e ut3 0 '' 'UT NTFS'; e ut4 0 '' 'UT Encrypt'; e ua 0 '' UT:A:1; e ux 0 '' UX; } > n/slt
 listing "the names of the first call are n; local and exact times" a.zip 'a b|7|1782907200|
 n_l|0|1782907200|n
-ut|0|1782892800|' size mtime flag
+ua|0|1782907200|
+ut|0|1782892800|
+ut2|0|1782892800|
+ut3|0|1782892800|
+ut4|0|1782892800|
+ux|0|1782892800|' size mtime flag
 L=C.UTF-8
 if [[ $OSTYPE == darwin* ]]; then L=en_US.UTF-8; fi
 is "the words of both calls" "$(< n/calls)" "$L|UTC0|l|-sccUTF-8|-p|-slt|-ba|-ir!*"$'\n'"*|--|$TMP/a.zip|"$'\n'"$L|UTC0|l|-sccUTF-8|-p|-slt|-ba|--|$TMP/a.zip|"
@@ -93,6 +103,29 @@ echo 1 > n/rc; e x > n/slt; call list a.zip A; is "status 1" "$R" "1 the tool fa
 echo 2 > n/rc; echo 'ERROR: a.7z : Can not open encrypted archive. Wrong password?' > n/lf; call list a.7z A; is "status 2, encrypted names" "$R" "1 the names in it are encrypted"
 echo 255 > n/rc; call list a.7z A; is "status 255" "$R" "1 the tool failed, status 255"
 
+kt_test_section "011: too much, and two shown as one"
+echo 0 > n/rc; : > n/lf
+BIG="1 its names are too long or too many to be listed"
+printf -v x '%4096s' ''; x=${x// /x}
+# rarlink NAME TARGET [HARD]: a link as one of a rar is shown
+rarlink() { e "$1" | sed '/^Comment/,$d'; printf '%s\n' "Symbolic Link = $2" "Hard Link = ${3-}" ''; }
+e "$x" > n/slt; call list a.zip A; is "a name of 4096 bytes" "$R" "0 1"
+e "x$x" > n/slt; call list a.zip A; is "of 4097, the last entry" "$R" "$BIG"
+{ e "x$x"; e b; } > n/slt; call list a.zip A; is "... the first" "$R" "$BIG"
+rarlink l "x$x" > n/slt; call list a.rar A; is "a link's target of 4097" "$R" "$BIG"
+rarlink l '' "x$x" > n/slt; call list a.rar A; is "a hard link's" "$R" "$BIG"
+{ e a/b/c/d; e e; } > n/slt; MAX=("${__TAR_MAX[@]}")
+__TAR_MAX[1]=25; call list a.zip A; is "all names together" "$R" "0 5"
+__TAR_MAX[1]=24; call list a.zip A; is "... one byte more" "$R" "$BIG"
+echo 'Path = 123' > n/lf; __TAR_MAX[1]=27; call list a.zip A; is "... those of the first call too" "$R" "$BIG"; : > n/lf
+__TAR_MAX=("${MAX[@]}"); __TAR_MAX[2]=5; call list a.zip A; is "as many entries as may be" "$R" "0 5"
+__TAR_MAX[2]=4; call list a.zip A; is "... one more" "$R" "$BIG"
+__TAR_MAX=("${MAX[@]}")
+{ e ./s; e s; e t; e t; } > n/slt; call list a.zip A; is "two names shown as one" "$R[${A_flag[*]}]" "0 2[n ]"
+# a hard link to a folder that is only a part of names
+{ e d/x; rarlink h '' d; } > n/slt
+call list a.rar A; rows A name kind flag; is "a hard link to a folder without an entry" "$R" $'d|d|v\nh|f|h\nd/x|f|'
+
 kt_test_section "011: p7zip"
 KCL_7Z=$TMP/p/7z
 # p7 WHAT WANT COUNTED: the listing of p/slt
@@ -104,6 +137,12 @@ p7 "a line feed in names" $'a|f|1|\nn<L><L>E 0|f|3|n\nn<L>l|f|2|n\nt<T>b<L>x = y
 p7 "files and folders are counted" $'b|f|2|\nd|d||' "1 files, 1 folders"
 p7 "more counted than listed" "$ODD" "3 files"
 p7 "fewer" "$ODD" "1 files"
+p7 "warnings behind it" $'b|f|2|\nd|d||' $'1 files, 1 folders\n\nWarnings: 1'
+# (p7 has a line of dashes in front of the first line)
+e $'x\n-------\n 9 files' > p/slt
+p7 "a forged sum in a name" "x<L>-------<L> 9 files|f|0|n" $'x\n-------\n 9 files\n------- ----\n 2026-07-01 08:00:00  0  0  1 files\n\nWarnings: 1'
+p7 "... and no true one" "$ODD" $'x\n 1 files\n-------'
+{ e $'\357\277\275s'; e $'\357\277\274s'; e $'\356\276\200'; } > p/slt; p7 "a character that stands for none" $'\356\276\200|f|0|n\n\357\277\274s|f|0|\n\357\277\275s|f|0|n' "3 files"
 p7 "nothing counted" "$ODD" "nothing"
 { e a; e $'x\nFolder = -\nSize = 0\nModified = \n\nPath = forged'; } > p/slt
 p7 "a whole forged entry" "$ODD" "2 files"

@@ -10,11 +10,11 @@ U8=$'\320\237\321\200.txt'
 
 zinit
 ze f d='some data' os=3 mode=100640; ze d/ os=3 mode=40755; ze d/x os=3 mode=100755 d=x; ze l os=3 mode=120777 d=../f; ze p os=3 mode=10644; ze c os=3 mode=20644
-ze s os=3 mode=106755; ze none os=3; ze nokind os=3 mode=644; ze m os=19 mode=100600; ze D a=16; ze dos a=32; ze E/ ; ze 'F\g' ; ze bare/ os=3 mode=100644
+ze s os=3 mode=106755; ze none os=3; ze nokind os=3 mode=644; ze m os=19 mode=100600; ze D a=16; ze dos a=32; ze E/ ; ze 'H\g' ; ze bare/ os=3 mode=100644
 zend > t.zip
 listing "kinds, sizes, modes" t.zip 'D|d|||D||
 E|d|||E/||
-F|d|||||v
+H|d|||||v
 bare|d||644|bare/||
 c|o||644|c||
 d|d||755|d/||
@@ -26,7 +26,7 @@ nokind|f|0|644|nokind||
 none|f|0||none||
 p|o||644|p||
 s|f|0|6755|s||
-F/g|f|0||F\g||n
+H/g|f|0||H\g||n
 d/x|f|1|755|d/x||' kind size mode raw link flag
 [[ ${A_mtime[*]} == "$D $D  $D"* ]]; is "times of DOS" "$?" 0
 [[ ${A_name[8]}${A_ld[8]} == l ]]; is "where a link of a zip leads is not known" "$?" 0
@@ -35,11 +35,12 @@ zinit
 xut 1000000000; ut=$R; xnt 1100000000; nt=$R; xux 1200000000; ux=$R; xnt -86400; old=$R
 les 2 $(( 0x5455 )) 2 5 1 2 4 5; atime=$R; les 2 1 2 8 8 5000000000; big=$R; les 2 4919 2 3 1 1 1 2 1 3; other=$R; les 2 $(( 0x5455 )) 2 200 1 1 4 7; long=$R
 ze ut x="$ut"; ze nt x="$nt"; ze ux x="$ux"; ze ut+nt x="$ut$nt"; ze ux+ut x="$ux$ut"; ze old x="$old"; ze atime x="$atime"; ze other x="$other$ut"
-ze long x="$long"; ze rest x="$ut\\001"; ze big u=4294967295 x="$big"; ze 'big?' u=4294967295 x="$ut"; ze late x="${ut%"${ut: -16}"}\\000\\000\\000\\220"
+ze long x="$long"; ze rest x="$ut\\001"; ze big u=4294967295 x="$big"; ze 'big?' u=4294967295 x="$ut"; xnt 300000000000; ze far x="$R"; ze late x="${ut%"${ut: -16}"}\\000\\000\\000\\220"
 zend > t.zip
 listing "the extra fields: the times that are exact, the first is NTFS; a size of more than 4 GB" t.zip "atime|$D|0
 big|$D|5000000000
 big?|1000000000|4294967295
+far|$D|0
 late|2415919104|0
 long|$D|0
 nt|1100000000|0
@@ -118,6 +119,45 @@ v\\*/x|${q}n
 y<T>/plain|n
 $U8.d/z|" flag
 
+zinit
+ze $'\303\251' os=3; ze $'\337\277' os=3; ze $'\340\240\200' os=3; ze $'\355\237\277' os=3; ze $'\356\200\200' os=3; ze $'\360\220\200\200' os=3; ze $'\364\217\277\277' os=3
+zend > t.zip; call list t.zip A; is "what is UTF-8" "$R[${A_flag[*]}]" "0 7[      ]"
+zinit
+ze $'\301\277' os=3; ze $'\340\237\277' os=3; ze $'\355\240\200' os=3; ze $'\355\277\277' os=3; ze $'\360\217\277\277' os=3; ze $'\364\220\200\200' os=3; ze $'\365\200\200\200' os=3
+zend > t.zip; call list t.zip A; is "what is none: too long, half a pair, behind the last character" "$R[${A_flag[*]}]" "0 7[n n n n n n n]"
+
+zinit
+for i in 0 3 5 16 19 30; do ze "l$i" os="$i" mode=120777 d=x; ze "l$i/x" os=3; done; zend > t.zip; call list t.zip A
+is "a link is one from every system, and what is below it unsafe" "${A_kind[*]} ${A_flag[*]}" "l l l l l l f f f f f f       u u u u u u"
+
+# (two names shown as one: which one would the tool take)
+zinit
+ze 'a\000b' raw=1 os=3 d=1; ze 'a?b' os=3 d=22; ze ./s os=3; ze s os=3; ze t os=3; ze t os=3 d=1; ze v os=3; ze .//v os=3; ze .//v os=3; zend > t.zip
+call list t.zip A; is "two names shown as one" "$R[${A_name[*]}][${A_size[*]}][${A_flag[*]}]" "0 4[a?b s t v][2 0 1 0][n n  n]"
+
+zinit
+ze Link os=3 mode=120777 d=/; ze link/x os=3; ze LINK/s/y os=3; ze File os=3; ze file/z os=3; ze other/x os=3; zend > t.zip
+call list t.zip A; r=''
+for i in "${!A_name[@]}"; do case ${A_name[i]} in link/x|LINK/s|LINK/s/y|file/z|other/x) r+="${A_name[i]}:${A_flag[i]} " ;; esac; done
+if (( __TAR_FOLD )); then is "below a link or a file written in other letters" "$r" "LINK/s:uv LINK/s/y:u file/z:u link/x:u other/x: "
+else is "other letters are another name" "$r" "LINK/s:v LINK/s/y: file/z: link/x: other/x: "; fi
+(( ! __TAR_FOLD )) || { __TAR_FOLD=0; call list t.zip A; __TAR_FOLD=1; is "... (as elsewhere)" "${A_flag[*]//v/}" "          "; }
+
+kt_test_section "008: too much"
+BIG="its names are too long or too many to be listed"
+printf -v n '%4096s' ''; n=${n// /x}
+zinit; ze "$n"; zend > t.zip; call list t.zip A; is "a name of 4096 bytes" "$R" "0 1"
+zinit; ze ok; ze "x$n"; zend > t.zip; A_name=(kept); call list t.zip A; is "of 4097" "$R ${A_name[*]}" "1 $BIG kept"
+MAX=("${__TAR_MAX[@]}")
+zinit; ze a/b/c/d; ze e; zend > t.zip
+# (its folders count: 1 + 3 + 5 + 7 bytes, 7 for the raw name; 2 for e)
+__TAR_MAX[1]=25; call list t.zip A; is "all names together" "$R" "0 5"
+__TAR_MAX[1]=24; call list t.zip A; is "... one byte more" "$R" "1 $BIG"
+__TAR_MAX=("${MAX[@]}"); __TAR_MAX[2]=5; call list t.zip A; is "as many entries as may be" "$R" "0 5"
+__TAR_MAX[2]=4; call list t.zip A; is "... one more" "$R" "1 $BIG"
+tarchive.listJob t.zip W > /dev/null; is "... nothing on stderr" "$("${W[@]}" 2>&1)" $'TARCHIVE 1 big 0 0\nEND'
+__TAR_MAX=("${MAX[@]}")
+
 # the UTF-8 name of a field of its own; its check is the CRC-32 of the other one
 zinit
 crc=$(printf '\217\340.txt' | gzip -c 2>/dev/null | tail -c 8 | od -An -tu4 -N4)
@@ -164,7 +204,9 @@ zend c='any text' > c.zip; listing "a comment" c.zip "$W" size flag
 { zend; zeros 700; } > e.zip; listing "something behind" e.zip "$W" size flag
 { zend z64=1; } > 64.zip; listing "zip64" 64.zip "$W" size flag
 { printf MZ; zeros 300; zend z64=1 c=xyz; } > 64p.zip; listing "zip64, in front and a comment" 64p.zip "$W" size flag
-{ zend; zend n=0 len=0 | tail -c 22; } > two.zip; call list two.zip A; is "the last record counts" "$R" "0 0"
+{ zend; zend n=0 len=0 | tail -c 22; } > two.zip; call list two.zip A; is "two zips, one behind the other: 7-Zip would take the first" "$R" "1 it is several zips one behind the other"
+{ printf X; cat two.zip; } > x2.zip; call kindOf x2.zip; is "... (with anything else in front it is none)" "$R" "1 "
+{ printf MZ; zend; } > mz.zip; listing "a start that is not where the record says, behind a program" mz.zip "$W" size flag
 # (its two last bytes say 65535 more)
 zend c='PK\005\006\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\377\377' > fake.zip; listing "a last record that does not fit is none" fake.zip "$W" size flag
 { zend | head -c 60000; } > "./-x ' \$(id) é.zip"; listing "a file's odd name" "-x ' \$(id) é.zip" "$W" size flag
@@ -199,8 +241,10 @@ for i in n=1 n=3 n=0 len=10 len=0 len=99 len=101 len=5000 len=4294967294; do zen
 zend z64=1 n=3 > t.zip; no "zip64, a lie: n=3" t.zip "$B"
 zend z64=1 len=1152921504606846975 > t.zip; no "zip64, a lie: a huge length" t.zip "$B"
 zend z64=1 len=-1 > t.zip; no "zip64, the hugest one" t.zip "$B"
-zend disk=1 > t.zip; no "in several parts" t.zip "it is one part of an archive in several"
-zend z64=1 disk=1 > t.zip; no "zip64 in several parts" t.zip "it is one part of an archive in several"
+for i in disk=1 cdisk=1 here=1; do
+    zend "$i" > t.zip; no "in several parts: $i" t.zip "it is one part of an archive in several"
+    zend z64=1 "$i" > t.zip; no "zip64 in several parts: $i" t.zip "it is one part of an archive in several"
+done
 zend z64=1 > t.zip; R=''; les 8 45; n=$R; les 8 44; o=$R
 # (the length of the zip64 record itself, 98 bytes before the end, after its sign)
 { head -c $(( $(wc -c < t.zip) - 94 )) t.zip; printf "$n"; tail -c 86 t.zip; } > u.zip; no "zip64 of another form" u.zip "its zip64 directory has a form that is not known here"

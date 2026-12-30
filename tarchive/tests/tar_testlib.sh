@@ -16,6 +16,8 @@
 #   listing WHAT FILE WANT FIELD...
 #                         a test: the listing of FILE, the name first
 #   b64 NAME              a small archive of 7-Zip or rar
+#   eachAwk WHAT FUNCTION WANT
+#                         a test for each awk that is here: with it as `awk` FUNCTION sets R to WANT
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../ktests" && pwd)/ktest.sh"
 UNIT=${TARCHIVE_FILE:-"$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tarchive.sh"}
@@ -88,13 +90,27 @@ gnutar() {
     return 1
 }
 
+eachAwk() {
+    local a p r
+    mkdir -p "$TMP/bin"
+    for a in "gawk --posix" "gawk --traditional" mawk "busybox awk" original-awk nawk bwk; do
+        p=$(type -P "${a%% *}")
+        # shellcheck disable=SC2086 # words
+        if [[ -z $p ]] || ! "$p" ${a#"${a%% *}"} 'BEGIN { exit 0 }' </dev/null >/dev/null 2>&1; then skip "$1: $a" "not here"; continue; fi
+        printf '#!/bin/sh\nexec "%s"%s "$@"\n' "$p" "${a#"${a%% *}"}" > "$TMP/bin/awk"; chmod +x "$TMP/bin/awk"
+        r=$(PATH=$TMP/bin:$PATH; hash -r; "$2"; printf '%s.' "$R")
+        is "$1: $a" "${r%.}" "$3"
+    done
+}
+
 # ---- zips, byte by byte -----------------------------------------------------
 #   zinit; ze NAME [KEY=VALUE...] ...; zend [KEY=VALUE...] > FILE
 # an entry's keys (numbers, or text as printf's format has it):
 #   d data   os the system it was made on (0 DOS, 3 Unix, 19 macOS)   mode octal, with the kind
 #   a the attributes of DOS   fl flags   t, y the time and the day of DOS   x extra fields
 #   c comment   u the size it says it has   raw=1: NAME is such a format, too
-# the end's: c comment, n the number of entries it says, len the directory's length, disk, z64=1
+# the end's: c comment, n the number of entries it says, here those of this part, len the directory's
+# length, disk the part, cdisk that of the directory; z64=1: a zip64 record says all that but c
 # (oct TEXT: R = TEXT as such a format; le N VALUE: R = VALUE as N bytes, the lowest first)
 oct() {
     local LC_ALL=C i c
@@ -124,16 +140,16 @@ ze() {
     ZO=$(( ZO + 30 + nl + dl )) ZN=$(( ZN + 1 ))
 }
 zend() {
-    local c='' n=$ZN len='' disk=0 z64='' k r=''
+    local c='' n=$ZN here='' len='' disk=0 cdisk=0 z64='' at=$ZO k r=''
     for k; do local "$k"; done
-    flen "$ZC"; len=${len:-$LEN}
+    flen "$ZC"; len=${len:-$LEN} here=${here:-$n}
     if [[ -n $z64 ]]; then
-        les 4 $(( 0x06064b50 )) 8 44 2 45 2 45 4 "$disk" 4 0 8 "$n" 8 "$n" 8 "$len" 8 "$ZO"; r=$R
+        les 4 $(( 0x06064b50 )) 8 44 2 45 2 45 4 "$disk" 4 "$cdisk" 8 "$here" 8 "$n" 8 "$len" 8 "$ZO"; r=$R
         les 4 $(( 0x07064b50 )) 4 0 8 $(( ZO + len )) 4 1; r+=$R
-        n=65535 len=$(( 0xffffffff ))
+        n=65535 here=65535 disk=0 cdisk=0 len=$(( 0xffffffff )) at=$len
     fi
     flen "$c"
-    les 4 $(( 0x06054b50 )) 2 "$disk" 2 0 2 "$n" 2 "$n" 4 "$len" 4 "$ZO" 2 "$LEN"
+    les 4 $(( 0x06054b50 )) 2 "$disk" 2 "$cdisk" 2 "$here" 2 "$n" 4 "$len" 4 "$at" 2 "$LEN"
     # shellcheck disable=SC2059 # formats
     printf "$ZL$ZC$r$R$c"
 }

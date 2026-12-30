@@ -56,8 +56,8 @@ out 0 0 'a[$(echo ran >&2)]\bb\b'
 for p in '' '1a' 'a b' 'a-b' 'a[0]' __tar_x __TAR_x __kk_x RESULT REPLY this 'x$(echo)'; do
     call listRead "$OUT" "$p"; is "refused: [$p]" "$R" "2 "
 done
-declare -ai I_name=(); declare -A S_kind=(); declare -r C_flag=x; declare -al L_raw=()
-for p in I S C L; do call listRead "$OUT" "$p"; is "refused: ${p}_ has an integer, associative, readonly or lower-case one" "$R" "2 "; done
+declare -ai I_name=(); declare -A S_kind=(); declare -r C_flag=x; declare -al L_raw=(); declare -ac U_name=()
+for p in I S C L U; do call listRead "$OUT" "$p"; is "refused: ${p}_ has an integer, associative, readonly, lower-case or capitals one" "$R" "2 "; done
 f() { local -a X_name; call listRead "$OUT" X; R+=" ${X_name[1]}"; }
 f; is "arrays local to the caller" "$R ${X_name+left}" "0 2 b "
 call listRead "$OUT"; is "one word" "$R" "2 "

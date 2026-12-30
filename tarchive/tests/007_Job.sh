@@ -4,7 +4,8 @@
 # that tar itself made of a real tree.
 source "$(dirname "${BASH_SOURCE[0]}")/tar_testlib.sh"
 t_init Job "$0" "$@"
-gnutar "the listing's command" || { kt_test_log "007_Job.sh completed"; exit 0; }
+# (all of the file, not indented)
+if gnutar "the listing's command"; then
 source "$(dirname "${BASH_SOURCE[0]}")/../../tjob/tjob.sh"
 cd "$TMP" || exit 1
 ALL=(kind size mtime mode ld raw link flag)
@@ -35,15 +36,8 @@ for w in "t.tar" "t.tar a-b" "t.tar __tar_w" "t.tar HASH" "t.tar W x"; do
 done
 
 kt_test_section "007: each awk"
-mkdir bin
-for a in "gawk --posix" "gawk --traditional" mawk "busybox awk" original-awk nawk bwk; do
-    p=$(type -P "${a%% *}")
-    if [[ -z $p ]] || ! "$p" ${a#"${a%% *}"} 'BEGIN { exit 0 }' </dev/null >/dev/null 2>&1; then skip "$a" "not here"; continue; fi
-    printf '#!/bin/sh\nexec "%s"%s "$@"\n' "$p" "${a#"${a%% *}"}" > bin/awk; chmod +x bin/awk
-    ( PATH=$PWD/bin:$PATH; hash -r; call list t.tar B; rows B "${ALL[@]}"; printf '%s.' "$R" ) > got
-    printf '%s.' "$WANT" > want
-    kt_test_start "$a"; if cmp got want >/dev/null 2>&1; then kt_test_pass ok; else kt_test_fail "$(cat -v got)"; fi
-done
+tarred() { call list t.tar B; rows B "${ALL[@]}"; }
+eachAwk "the tar" tarred "$WANT"
 
 kt_test_section "007: the archive's path"
 for f in -x.tar 'a b.tar' $'\320\237\321\200.tar' 'a[1].tar' "q'q.tar"; do
@@ -77,4 +71,5 @@ r=0; tjob.new && tjob.stage "$TMP" && tjob.sink && sink=$RESULT && tjob.add -o "
 is "tjob runs it" "$r $RESULT" "0 0"
 call listRead "$sink" B; rows B "${ALL[@]}"; is "... and its file is the listing" "$R" "$WANT"
 tjob.end
+fi
 kt_test_log "007_Job.sh completed"

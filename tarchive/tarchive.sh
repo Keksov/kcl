@@ -101,6 +101,12 @@ declare -gA __TAR_7Z=() __TAR_ZONE=()
 # 1 on the Windows runtimes
 declare -g __TAR_WIN=0
 if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __TAR_WIN=1; fi
+# 1 where the file system takes `A` and `a` for one name
+declare -g __TAR_FOLD=$__TAR_WIN
+if [[ $OSTYPE == darwin* ]]; then __TAR_FOLD=1; fi
+# what is listed at most: bytes of one name, bytes of all names, entries. A small archive can hold
+# names that take more memory than there is: each folder of a name is a name of its own
+declare -ga __TAR_MAX=( 4096 67108864 1000000 )
 declare -ga __TAR_ARRAYS=( name kind size mtime mode ld raw link flag )
 
 # ---- the parsed listing -----------------------------------------------------
@@ -118,21 +124,31 @@ declare -gA __TAR_SAYS=(
     [locked]='the names in it are encrypted'
     [bad]='the directory at its end is cut off or damaged'
     [volumes]='it is one part of an archive in several'
+    [two]='it is several zips one behind the other'
+    [big]='its names are too long or too many to be listed'
     [zip64]='its zip64 directory has a form that is not known here'
 )
 # The awk text all drivers share. Any awk, in the C locale. A driver's own rules
 # call add() per entry and set st; `win`: 1 on the Windows runtimes; `zone`: the
-# words of tarchive._zone, where times are local ones.
+# words of tarchive._zone, where times are local ones; `apart`: two raw names shown
+# as one are two entries; MAX and `fold`: __TAR_MAX and __TAR_FOLD, see tarchive._awk.
 __TAR_AWK='
 # Every name is a number, folders without an entry too: ID, NAME; P the folder it is in
 # (a smaller number; 0 the top), U it is unsafe, B it is, or was, no folder
 BEGIN { ID[""] = 0; NAME[0] = ""; K[0] = "d"; ZN = split(zone, Z, " ") }
+# too much: the listing ends here, with that status and without entries. (Not left to END: this
+# may be called from there)
+function big() { print "TARCHIVE 1 big 0 0"; print "END"; done = 1; exit }
+# K more bytes of names
+function room(k) { total += k; if (total > MAX[2] + 0) big() }
 # the name of the part B in the folder D
 function join(d, b) { return d (d == "" || d == "/" ? "" : "/") b }
 # -> the number of the part B in the folder with the number D
 function child(d, b,   x) {
     x = join(NAME[d], b)
     if (!(x in ID)) {
+        room(length(x))
+        if (n >= MAX[3] + 0) big()
         ID[x] = ++n; NAME[n] = x; P[n] = d; NEXT[n] = FIRST[d]; FIRST[d] = n
         if ((d in U) || b == ".." || b == "/" || win && (index(b, "\\") || !d && b ~ /^[A-Za-z]:/)) U[n] = 1
     }
@@ -140,17 +156,22 @@ function child(d, b,   x) {
 }
 # an entry; RAW: its name as the archive has it
 function add(name, raw, kind, size, time, bits, link, flag,   a, i, m, d) {
+    if (length(name) > MAX[1] + 0 || length(link) > MAX[1] + 0) big()
+    room(length(raw) + length(link))
     d = substr(name, 1, 1) == "/" ? child(0, "/") : 0
     m = split(name, a, "/")
     for (i = 1; i <= m; i++) if (a[i] != "" && a[i] != ".") d = child(d, a[i])
     if (!d) return
     if (kind != "d") B[d] = 1
+    # (which of the two would the tool take)
+    if (apart && (d in K) && flag !~ /n/ && (R[d] != raw || F[d] ~ /n/)) flag = flag "n"
     # (a folder without an entry shares the doubt when its name is more than letters)
     if (flag ~ /n/) for (i = P[d]; i; i = P[i]) if (NAME[i] ~ "[^-A-Za-z0-9 ./]") Q[i] = 1
     K[d] = kind; S[d] = size; M[d] = time; O[d] = bits; L[d] = link; F[d] = flag; R[d] = raw
 }
 # RAW as a name
 function clean(raw,   a, i, m, x) {
+    if (length(raw) > MAX[1] + 0) big()
     x = substr(raw, 1, 1) == "/" ? "/" : ""
     m = split(raw, a, "/")
     for (i = 1; i <= m; i++) if (a[i] != "" && a[i] != ".") x = join(x, a[i])
@@ -228,10 +249,12 @@ function put(a,   i) {
     print ""
 }
 END {
+    if (done) exit
     m = 0
+    if (fold) for (i in B) LOW[tolower(NAME[i])] = 1
     for (i = 1; i <= n; i++) {
         if (!(i in K)) { K[i] = "d"; F[i] = (i in Q ? "n" : "") "v" }
-        if (P[i] in B) B[i] = U[i] = 1
+        if ((P[i] in B) || (tolower(NAME[P[i]]) in LOW)) B[i] = U[i] = 1
         if (i in U) F[i] = "u" F[i]
         if (index(NAME[i] R[i] L[i], "\007")) coded = 1
         if (i in FIRST) A[++m] = NAME[i]
@@ -258,7 +281,7 @@ __TAR_SH='
 a=$1 w=$2
 shift 2
 unset TAR_OPTIONS
-{ "$@" </dev/null; printf "\nE %s\n" "$?"; } | awk -v win="$w" "$a"
+{ "$@" </dev/null; printf "\nE %s\n" "$?" 2>/dev/null; } | awk -v win="$w" "$a"
 '
 
 # ---- GNU tar ----------------------------------------------------------------
@@ -284,6 +307,8 @@ $0 == "" { next }
 # (the label of the archive, no entry)
 /^V/ { next }
 {
+    # (a byte is at most 4 here, and there are two names)
+    if (length($0) > 10 * MAX[1]) big()
     if (index($0, "\\")) { gsub(/\\\\/, "\033B"); gsub(/\\ /, "\033S"); gsub(/\\/, "\033") }
     f = 6; time = ""; k = substr($1, 1, 1); size = link = flag = ""
     if ($4 ~ /^-?[0-9]+-[0-9][0-9]-[0-9][0-9]$/ && $5 ~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]/) {
@@ -328,7 +353,7 @@ case $f in *[*?]*) spd=-spd ;; *) spd= ;; esac
     } 2>&1 | sed "s/^/ /"
     echo L
     "$@" -slt -ba $spd -- "$f"
-    printf "\nE %s\n" "$?"
+    printf "\nE %s\n" "$?" 2>/dev/null
 } </dev/null | awk -v win="$w" -v zone="$z" -v how="$how" -v bias="$bias" "$a"
 '
 # With -slt an entry is lines `Key = value` from `Path` on, the same keys in each. Path and Comment
@@ -363,22 +388,23 @@ function entry(   a, m, t, kind, size, time, link, flag, i) {
     # In a zip and in the old rar most times are local ones, as they are shown. Others, and all of
     # a 7z (no Folder) and of a new rar (Symbolic Link), are shown with BIAS
     if (split(V["Modified"], a, /[-: .]/) >= 6) {
-        if (V["Folder"] != "" && !("Symbolic Link" in V) && V["Characteristics"] !~ /NTFS|UT:[A-Z]*M|UX/) time = here(a[1], a[2], a[3], a[4], a[5], a[6])
+        if (V["Folder"] != "" && !("Symbolic Link" in V) && V["Characteristics"] !~ /NTFS|UX|UT( |$|:[A-Z]*M)/) time = here(a[1], a[2], a[3], a[4], a[5], a[6])
         else time = sprintf("%.0f", secs(a[1], a[2], a[3], a[4], a[5], a[6]) - bias)
     }
     link = plain(code(V["Symbolic Link"]))
     if (V["Encrypted"] == "+") flag = "e"
-    # (7-Zip shows a byte that is no UTF-8 as U+EF80 and on)
-    if (lf || (raw in LF) || !utf8(raw) || raw ~ /\356[\276\277]/) flag = flag "n"
+    # (7-Zip shows a byte that is no UTF-8 as U+EF80 and on, half a pair on macOS as U+FFFD)
+    if (lf || (raw in LF) || !utf8(raw) || raw ~ /\356[\276\277]|\357\277\275/) flag = flag "n"
     if (V["Hard Link"] != "") {
         link = clean(plain(code(V["Hard Link"]))); flag = flag "h"
-        if ((link in ID) && K[ID[link]] == "f") size = S[ID[link]]
+        if (link in ID) { i = ID[link]; if ((i in K) && K[i] == "f") size = S[i] }
     }
     add(plain(raw), raw, kind, size, time, t == "" || t == "0---------" ? "" : mode(t), link, flag)
 }
 BEGIN {
     m = split("Folder Size Modified Attributes Encrypted Comment", a, " ")
     for (i = 1; i <= m; i++) KEY[a[i]] = 1
+    apart = 1
     KEY["Symbolic Link"] = KEY["Hard Link"] = KEY["Host OS"] = 1
     # (not U+F000 and the slash: neither can be in a name)
     for (i = 1; i < 128; i++) if (i != 47) F0[i < 64 ? "\200" sprintf("%c", 128 + i) : "\201" sprintf("%c", 64 + i)] = i == 10 ? "\007" 4 : code(sprintf("%c", i))
@@ -386,13 +412,20 @@ BEGIN {
 how == "native" { sub(/\015$/, "") }
 !main && /^L/ { main = 1; next }
 !main {
-    if (sub(/^ Path = /, "") && how != "p7zip") LF[code($0)] = 1
-    else if (NF) { count = last; last = $0; if (/encrypted archive/) locked = 1 }
+    if (sub(/^ Path = /, "") && how != "p7zip") { room(length($0)); LF[code($0)] = 1 }
+    else if (NF) {
+        last = $0
+        # (the sum is behind the last line of dashes, where no name can be, and warnings behind it)
+        if (/^ -------/) count = ""
+        else if (/^ [-: 0-9]* [0-9]+ files(, [0-9]+ folders)?$/) count = $0
+        if (/encrypted archive/) locked = 1
+    }
     next
 }
 /^E [0-9]+$/ { st = $2; at = NR }
 /^Path = / {
     entry()
+    if (length($0) > 10 * MAX[1]) big()
     raw = code(substr($0, 8)); inside = naming = 1; seen++; lf = remark = 0
     split("", V)
     next
@@ -402,7 +435,7 @@ how == "native" { sub(/\015$/, "") }
     key = i ? substr($0, 1, i - 1) : ""
     if (naming) {
         if (key == "Folder" || key == "Size") naming = 0
-        else { if (key in KEY) odd = 1; raw = raw "\007" 4 code($0); lf = 1; next }
+        else { if (key in KEY) odd = 1; raw = raw "\007" 4 code($0); lf = 1; if (length(raw) > 10 * MAX[1]) big(); next }
     }
     if (remark) { if (key == "Characteristics" || key == "Host OS") V[key] = substr($0, i + 3) }
     else if (key in KEY) {
@@ -412,6 +445,7 @@ how == "native" { sub(/\015$/, "") }
     }
 }
 END {
+    if (done) exit
     entry()
     if (at != NR) st = "cut"
     else if (st == 2 && locked) st = "locked"
@@ -435,6 +469,10 @@ set -- $(tail -c 65633 < "$f" 2>/dev/null | od -An -v -tu1 | awk -v all="$s" "$e
 if [ "$1" = 0 ] && [ "$3" -gt 0 ]; then
     case $(tail -c "$2" < "$f" 2>/dev/null | od -An -tx1 -N4 | tr -d " \n") in 504b0102) ;; *) set -- bad ;; esac
 fi
+# (7-Zip would list the first of several zips)
+if [ "$1" = 0 ] && [ "$5" != 0 ]; then
+    case $(od -An -tx1 -N4 < "$f" | tr -d " \n") in 504b0304) set -- two ;; esac
+fi
 if [ -z "$a" ]; then [ "$1" = 0 ]; exit; fi
 {
     if [ "$1" = 0 ] && [ "$3" -gt 0 ]; then tail -c "$2" < "$f" | od -An -v -tu1 -N "$3"; fi
@@ -449,14 +487,15 @@ function num(p, k,   v) {
 }
 '
 # The last record that fits. Out: 0, how many bytes from the directory`s start to the file`s end, how
-# long it is, the number of entries; or a word of __TAR_SAYS. `all`: the size of the file
+# long it is, the number of entries, how far its start is from where the record says; or a word of
+# __TAR_SAYS. `all`: the size of the file
 __TAR_AWK_END='
 function sign(p, c, d) { return p > 0 && Y[p] == 80 && Y[p + 1] == 75 && Y[p + 2] == c && Y[p + 3] == d }
 { for (i = 1; i <= NF; i++) Y[++n] = $i }
 END {
     for (e = n - 21; e > 0; e--) if (sign(e, 5, 6) && e + 21 + num(e + 20, 2) <= n) break
     if (e < 1) { print "bad"; exit }
-    count = num(e + 10, 2); size = num(e + 12, 4); s = 0
+    count = num(e + 10, 2); size = num(e + 12, 4); start = num(e + 16, 4); s = 0
     part = num(e + 4, 2) % 65535 + num(e + 6, 2) % 65535 || num(e + 8, 2) != count
     # Zip64: a second record of 56 bytes, and 20 bytes that say where it is, in front of the first one
     if (sign(e - 20, 6, 7)) {
@@ -464,13 +503,13 @@ END {
         if (!sign(e, 6, 6) || num(e + 4, 8) != 44) s = "zip64"
         if (num(e + 16, 4) || num(e + 20, 4) || num(e + 24, 8) != num(e + 32, 8)) part = 1
         if (count != 65535 && count != num(e + 32, 8) || size != 4294967295 && size != num(e + 40, 8)) s = "bad"
-        count = num(e + 32, 8); size = num(e + 40, 8)
+        count = num(e + 32, 8); size = num(e + 40, 8); start = num(e + 48, 8)
     }
     from = n - e + 1 + size
     if (s == 0 && part) s = "volumes"
-    if (s == 0 && from > all + 0) s = "bad"
+    if (s == 0 && (from > all + 0 || size < 46 * count)) s = "bad"
     if (s != 0) print s
-    else printf "0 %.0f %.0f %.0f\n", from, size, count
+    else printf "0 %.0f %.0f %.0f %.0f\n", from, size, count, all - from - start
 }
 '
 # The directory, byte by byte, an entry at a time in Y. For the names that unzip can be asked for see
@@ -536,16 +575,18 @@ function entry(   raw, name, flag, kind, size, time, ut, ux, unix, p, e, k, id, 
     else if (win && raw ~ /["*?<>|:]/ || raw ~ /[\200-\377]/ && (Y[6] != 3 || !utf8(raw))) flag = flag "n"
     if (!unix) gsub(/\\/, "/", name)
     k = int(num(41, 2) / 4096); m = num(41, 2) % 4096
-    if (name ~ /\/$/ || (unix ? k == 4 : int(Y[39] / 16) % 2)) kind = "d"
+    # (a link is one from every system: unzip makes it)
+    if (k == 10) kind = "l"
+    else if (name ~ /\/$/ || (unix ? k == 4 : int(Y[39] / 16) % 2)) kind = "d"
     else if (!unix || k == 0 || k == 8) kind = "f"
-    else kind = k == 10 ? "l" : "o"
+    else kind = "o"
     add(name, raw, kind, kind == "f" ? sprintf("%.0f", size) : "", time, unix && k + m ? sprintf("%o", m) : "", "", flag)
 }
 BEGIN {
     for (i = 1; i < 256; i++) C[i] = sprintf("%c", i)
     # (a name with a NUL is shown with a `?`, and nobody can be asked for it)
     C[0] = "?"; C[7] = "\007" 1; C[8] = "\007" 2; C[9] = "\007" 3; C[10] = "\007" 4
-    want = 46
+    want = 46; apart = 1
 }
 $1 == "E" { st = $2; if (st == 0 && (have || seen % 65536 != count % 65536)) st = "bad"; next }
 {
@@ -654,10 +695,20 @@ tarchive._7z() {
     return 1
 }
 
-# _offset TIME — REPLY = what the zone adds to UTC then, in seconds
+# _awk TEXT — REPLY = the program of a driver: TEXT and what all share
+tarchive._awk() {
+    REPLY="BEGIN { fold = $__TAR_FOLD; split(\"${__TAR_MAX[*]}\", MAX, \" \") }"$'\n'"$1$__TAR_AWK"
+}
+
+# _offset TIME [FIELDS] — REPLY = what the zone adds to UTC then, in seconds. FIELDS: the local
+# time, as year, day of the year, hour, minute. (Not %z: that of macOS is wrong for some years)
 tarchive._offset() {
-    printf -v REPLY '%(%z)T' "$1"
-    REPLY=$(( ${REPLY:0:1}(10#${REPLY:1:2} * 60 + 10#${REPLY:3:2}) * 60 ))
+    printf -v REPLY '%(%Y %j %H %M)T' "$1"
+    # shellcheck disable=SC2086 # words
+    set -- "$1" ${2:-$REPLY}
+    # (477 leap days before 1970)
+    REPLY=$(( (($2 - 1970) * 365 + ($2 - 1) / 4 - ($2 - 1) / 100 + ($2 - 1) / 400 - 477 + 10#$3 - 1) * 86400
+        + 10#$4 * 3600 + 10#$5 * 60 - $1 / 60 * 60 ))
 }
 # _zone — REPLY = the words that make UTC of a local time, for the function here()
 # of __TAR_AWK: the offset of 1980, then for each change until 2040 the local time
@@ -766,7 +817,7 @@ tarchive._names() {
 # compute what is written to it: names of the archive)
 tarchive._plain() {
     local -n __tar_r=$1
-    [[ ${__tar_r@a} != *[Ailru]* ]]
+    [[ ${__tar_r@a} != *[Acilru]* ]]
 }
 
 # _put ARRAY TEXT — TEXT of a listing's line into ARRAY; __tar_c: some are coded
@@ -886,8 +937,9 @@ TTarDriver.can() {
 TTarDriver.listCommand() {
     local RESULT
     ktool.gnu tar || return 1
+    tarchive._awk "$__TAR_AWK_TAR"
     # (-P: else tar talks about each unsafe name; the listing is the same)
-    __tar_w=(env LC_ALL=C TZ=UTC0 sh -c "$__TAR_SH" sh "$__TAR_AWK_TAR$__TAR_AWK" "$__TAR_WIN"
+    __tar_w=(env LC_ALL=C TZ=UTC0 sh -c "$__TAR_SH" sh "$REPLY" "$__TAR_WIN"
         "$RESULT" --force-local --full-time --numeric-owner --quoting-style=escape "--quote-chars= " -P -tvf "$2")
 }
 
@@ -913,14 +965,18 @@ TSevenZipDriver.listCommand() {
         # of Windows, and by the offset of today for every time)
         __tar_f=$(command env LC_ALL=C.UTF-8 cygpath -m -- "$2") || { REPLY='no path for Windows'; return 1; }
         __tar_e=("LC_ALL=$__tar_u" MSYS2_ARG_CONV_EXCL='*')
-        __tar_b=$(unset -v TZ; tarchive._offset -1; printf '%s' "$REPLY")
-        if [[ -z $__tar_b ]]; then REPLY='no zone of Windows'; return 1; fi
+        __tar_b=$(command env -u TZ date '+%s %Y %j %H %M')
+        if [[ $__tar_b != +([0-9])*(\ +([0-9])) ]]; then REPLY='no zone of Windows'; return 1; fi
+        tarchive._offset "${__tar_b%% *}" "${__tar_b#* }"; __tar_b=$REPLY
     elif [[ -n ${__TAR_7Z[old]} && $1 == zip ]]; then
         # (it does not say which times are local ones: all are made so)
         __tar_e=("LC_ALL=$__tar_u")
     fi
+    # (env takes a path with a `=` for one more variable)
+    if [[ ${__TAR_7Z[path]} == *=* ]]; then __tar_e+=(sh -c 'exec "$@"' sh); fi
     if [[ $1 != 7z ]]; then tarchive._zone; __tar_z=$REPLY; fi
-    __tar_w=(env LC_ALL=C sh -c "$__TAR_SH_7Z" sh "$__TAR_AWK_7Z$__TAR_AWK" "$__TAR_WIN" "$__tar_z" "${__TAR_7Z[how]}" "$__tar_b" "$__tar_f"
+    tarchive._awk "$__TAR_AWK_7Z"
+    __tar_w=(env LC_ALL=C sh -c "$__TAR_SH_7Z" sh "$REPLY" "$__TAR_WIN" "$__tar_z" "${__TAR_7Z[how]}" "$__tar_b" "$__tar_f"
         env "${__tar_e[@]}" "${__TAR_7Z[path]}" l -sccUTF-8 -p)
 }
 TUnzipDriver.can() {
@@ -937,8 +993,11 @@ TUnzipDriver.can() {
     return 1
 }
 TUnzipDriver.listCommand() {
+    local __tar_z
     tarchive._zone
-    __tar_w=(env LC_ALL=C sh -c "$__TAR_SH_ZIP" sh "$__TAR_AWK_NUM$__TAR_AWK_END" "$__TAR_AWK_NUM$__TAR_AWK_ZIP$__TAR_AWK" "$__TAR_WIN" "$REPLY" "$2")
+    __tar_z=$REPLY
+    tarchive._awk "$__TAR_AWK_NUM$__TAR_AWK_ZIP"
+    __tar_w=(env LC_ALL=C sh -c "$__TAR_SH_ZIP" sh "$__TAR_AWK_NUM$__TAR_AWK_END" "$REPLY" "$__TAR_WIN" "$__tar_z" "$2")
 }
 
 # ---- the members ------------------------------------------------------------

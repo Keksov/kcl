@@ -3,7 +3,8 @@
 # without the folder, what is no folder; against a plain search through all entries.
 source "$(dirname "${BASH_SOURCE[0]}")/tar_testlib.sh"
 t_init Folder "$0" "$@"
-gnutar "the folders of a tar" || { kt_test_log "006_Folder.sh completed"; exit 0; }
+# (all of the file, not indented)
+if gnutar "the folders of a tar"; then
 cd "$TMP" || exit 1
 
 {
@@ -60,4 +61,5 @@ call folder A b; is "two words" "$R" "2 "
 SC_name=text; call folder SC b O; is "refused: PREFIX_name is no array" "$R" "2 "
 tend > t.tar; call list t.tar E; call folder E '' O; is "the top of an empty archive" "$R ${#O_name[@]}" "0 0 0"
 call folder E x O; is "... has no folder" "$R" "1 no folder of this archive"
+fi
 kt_test_log "006_Folder.sh completed"
