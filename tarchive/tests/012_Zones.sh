@@ -12,8 +12,9 @@ off() {
     O=$(( (10#$h * 60 + 10#$m - $1 / 60 % 1440 + 2040) % 1440 - 600 ))
 }
 
-SEVEN=''
-if seven "the zones through 7-Zip"; then SEVEN=${KCL_7Z-}; else SEVEN=none; fi
+SEVEN='' OLD=''
+# (OLD is kept: a call with another KCL_7Z forgets it)
+if seven "the zones through 7-Zip"; then SEVEN=${KCL_7Z-} OLD=${__TAR_7Z[old]}; else SEVEN=none; fi
 for TZ in UTC0 EST5EDT,M3.2.0,M11.1.0 NZST-12NZDT,M9.5.0,M4.1.0/3 '<+0545>-5:45' '<-0930>9:30' Europe/Berlin America/New_York Australia/Lord_Howe Africa/Casablanca; do
     # moments of 1980 to 2039; at each change of the offset the hours around it
     zinit; w='' n=0
@@ -42,7 +43,7 @@ for TZ in UTC0 EST5EDT,M3.2.0,M11.1.0 NZST-12NZDT,M9.5.0,M4.1.0/3 '<+0545>-5:45'
     zend > t.zip
     KCL_7Z=/nowhere/7z listing "$TZ, the zip's directory" t.zip "${w}exact|1000000001" mtime
     if [[ $SEVEN == none ]]; then continue; fi
-    if [[ -z ${__TAR_7Z[old]} ]]; then listing "$TZ, 7-Zip" t.zip "${w}exact|1000000001" mtime
+    if [[ -z $OLD ]]; then listing "$TZ, 7-Zip" t.zip "${w}exact|1000000001" mtime
     else
         # (it does not say that a time is exact)
         call list t.zip A; rows A name mtime; is "$TZ, 7-Zip" "${R%exact|*}" "$w"
@@ -66,7 +67,7 @@ if [[ $R == "2026-07-01 12:00:00" ]]; then kt_test_pass "${A_mtime[0]}"; else kt
 if [[ $SEVEN != none ]]; then
     zinit; ze x; xut 1000000001; ze y x="$R"; zend > t.zip
     call list t.zip B; is "... through 7-Zip" "${B_mtime[0]}" "${A_mtime[0]}"
-    if [[ -z ${__TAR_7Z[old]} ]]; then is "... an exact time too" "${B_mtime[1]}" 1000000001; fi
+    if [[ -z $OLD ]]; then is "... an exact time too" "${B_mtime[1]}" 1000000001; fi
 fi
 if [[ $SEVEN != none ]]; then
     # native 7-Zip goes by the zone of Windows, whatever TZ says

@@ -7,7 +7,8 @@ t_init SevenZip "$0" "$@"
 if seven "the listing of 7-Zip"; then
 cd "$TMP" || exit 1
 P=$'\320\237.txt'
-HOW=${__TAR_7Z[how]}
+HOW=${__TAR_7Z[how]} OLD=${__TAR_7Z[old]}
+# (kept: a call with another KCL_7Z forgets it)
 kt_test_log "7-Zip: ${__TAR_7Z[path]} ${HOW:-7-Zip}"
 U8=$'\320\237\321\200.txt'
 export TZ=EST5EDT,M3.2.0,M11.1.0
@@ -31,7 +32,7 @@ for f in t.zip t.sh e.zip; do
     A_flag=("${A_flag[@]//n/}") B_flag=("${B_flag[@]//n/}")
     for v in name kind size mtime mode ld link flag; do
         rows A name $v; a=$R; rows B name $v
-        if [[ $v == mtime && -n ${__TAR_7Z[old]} ]]; then
+        if [[ $v == mtime && -n $OLD ]]; then
             # (it does not say which times are exact, so those are wrong by an hour, or that of UX is not seen)
             a=$(grep -Ev '^(d/x|l|p|s|dos)\|' <<< "$a"); R=$(grep -Ev '^(d/x|l|p|s|dos)\|' <<< "$R")
         fi
