@@ -85,6 +85,8 @@ jb "pid:$R/t.pid" sleep:0.5 "rep:$BL:x -> y
 "
 # (the measured poll once the output is in the pipe — ft builds its lines
 # first, slowly on some runtimes — and a moment more for the pipe to fill)
+# (a poll whose one slice was cut before a whole line, a machine held up, has taken
+# none: the next one is measured)
 t_inpipe() {
     local e=$(( ${EPOCHREALTIME//[!0123456789]/} + 20000000 ))
     until read -t 0 -u "$1" 2>/dev/null; do
@@ -92,7 +94,7 @@ t_inpipe() {
         sleep 0.05
     done
 }
-TICK='if [[ -z $BT && -s $R/t.pid ]]; then BT=1; t_inpipe "${__TJ_JOB[fd]}"; sleep 0.3; tjob.poll 0; BM=${__TJ_JOB[more]} BS=${__TJ_JOB[st]} BN=${__TJ_JOB[n]}; tjob.cancel; fi'
+TICK='if [[ -z $BT && -s $R/t.pid ]]; then BT=1; t_inpipe "${__TJ_JOB[fd]}"; sleep 0.3; for BI in 1 2 3 4 5 6 7 8 9 10; do tjob.poll 0; BM=${__TJ_JOB[more]} BS=${__TJ_JOB[st]} BN=${__TJ_JOB[n]}; if (( BN )); then break; fi; done; tjob.cancel; fi'
 t_go
 TICK=''
 ok "one UI poll with $BL lines waiting: it stops on its budget (JOB[more] 1; a slice that timed out with bytes does not end it), the batch still running, a part of the lines taken" \

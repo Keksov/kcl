@@ -36,11 +36,12 @@ export TJ_KBOOL TJ_UNIT R T MK BIN NONCE
 WD='eval "t_wd_$(declare -f tjob._wdon)"; tjob._wdon() { t_wd_tjob._wdon; printf "%s" "${__TJ_JOB[wpid]}" > "$R/wd.pid"; }'
 # left TITLE - one test once the shell is gone: nothing left
 left() {
-    t_gone "$R/t.pid" "$R/g.pid" "$R/o.pid" "$R/wd.pid"; local g=$? i st nz
+    t_gone "$R/t.pid" "$R/g.pid" "$R/o.pid" "$R/wd.pid"; local g=$? i st nz gs=''
+    if (( g )); then gs=$(set -- $GONE; while (( $# > 1 )); do t_desc "$2"; shift 2; done); fi
     for (( i = 0; i < 100; i++ )); do t_stages; [[ -z $REPLY ]] && break; sleep 0.05; done
     st=$REPLY
     t_clear; nz=$REPLY
-    ok "$1" '[[ $g == 0 && -s $R/wd.pid && -z $st && -z $nz ]]' "gone $g [$GONE] stages [$st] nonce [$nz] $(t_desc $nz) log [$(<"$TMP/bg.log")]"
+    ok "$1" '[[ $g == 0 && -s $R/wd.pid && -z $st && -z $nz ]]' "gone $g [$GONE] $gs stages [$st] nonce [$nz] $(t_desc $nz) log [$(<"$TMP/bg.log")]"
     t_reap
 }
 for staged in 1 0; do

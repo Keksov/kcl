@@ -21,12 +21,13 @@ if (( WIN )); then
     t_pid "$R/d.pid"; dp=$REPLY
     g=0
     if [[ -n $dp ]]; then t_gone "$R/d.pid"; g=$?; fi
+    ds=''; if (( g )); then ds=$(t_desc "$dp"); fi
     t_reap
     tj_end
     t_clear; nz=$REPLY
     if [[ -z $dp ]]; then kt_test_pass "SKIP: no deaf child in 40 tries (rc $RC TJOB_STATUS [$jrc])"
     elif [[ $RC == 1 && -n $jrc ]] && (( jrc > 128 )) && [[ -z $stk && $g == 0 && -z $nz ]]; then kt_test_pass "TJOB_STATUS $jrc"
-    else kt_test_fail "rc $RC TJOB_STATUS [$jrc] stuck [$stk] child $dp gone $g left [$nz]"; fi
+    else kt_test_fail "rc $RC TJOB_STATUS [$jrc] stuck [$stk] child $dp gone $g $ds left [$nz]"; fi
 else kt_test_pass "SKIP: ENV not a Windows runtime (no STOP lost in an exec)"; fi
 # a tool the cancel cannot kill (L2: a D-state one; here the runner's own kill made a no-op)
 t_clean
