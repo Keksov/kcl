@@ -42,6 +42,9 @@ tarchive.listRead listing L; tarchive.folder L "" O; [ "$RESULT${O_size[0]}" = 1
 S=(0); tarchive.pick L tar S P; tarchive.manifest L P S t.tar M; [ "$RESULT${M_k[0]}" = 1f ]
 mkdir -p in lists; tarchive.extractJob t.tar L P "$PWD/in" "$PWD/lists" W || [ "$?" = 1 ]
 tarchive.testJob t.tar W || [ "$?" = 1 ]
+N=(t.tar); tarchive.createJob tar "$PWD" N "$PWD/lists" "$PWD/new.tar" W || [ "$?" = 1 ]
+tarchive.deleteJob t.tar L S "$PWD/lists" "$PWD/new.tar" W || [ "$?" = 1 ]
+G=(); tarchive.verify L G L "" ""; [ "$RESULT" = 1 ]; tarchive.verify L S L "" "" || [ "$?" = 1 ]
 S=(); tarchive.pick L tar S P; tarchive.manifest L P S t.tar M; [ "$RESULT${#M_r[@]}${#P_why[@]}" = 000 ]'
 expect_clean "a failing call returns to the caller under set -e" '
 tarchive.kindOf nope || [ "$?" = 1 ]
@@ -54,7 +57,10 @@ tarchive.folder nope "" W || [ "$?" = 2 ]
 tarchive.pick nope tar S P || [ "$?" = 2 ]
 tarchive.manifest nope P S / M || [ "$?" = 2 ]
 tarchive.extractJob nope A P /in /l W || [ "$?" = 2 ]
-tarchive.testJob nope W || [ "$?" = 1 ]'
+tarchive.testJob nope W || [ "$?" = 1 ]
+tarchive.createJob tar /nope W /l /o W || [ "$?" = 2 ]
+tarchive.deleteJob nope A S /l /o W || [ "$?" = 2 ]
+tarchive.verify nope S nope "" "" || [ "$?" = 2 ]'
 
 kt_test_start "it loads no fv.* unit"
 out="$("$BASH" -c "source '$UNIT'; printf '%s ' \"\${!__KK_UNITS[@]}\"" 2>&1)"
@@ -78,12 +84,14 @@ if gnutar "\$( ) and list"; then out="$(tarchive.list t.tar L; printf .)"; is ".
 
 S=(0)
 out="$(tarchive.pick L tar S P; printf .)"; is "... how many can be unpacked, once" "$out" 1.
-for w in kindOf 'kindOf a b' listJob 'listJob a' 'list a' 'list a b c' 'listRead a' 'folder a b' can; do
+for w in kindOf 'kindOf a b' listJob 'listJob a' 'list a' 'list a b c' 'listRead a' 'folder a b' can 'createJob tar / a / /a' 'deleteJob a A S / /a' 'verify L S L a'; do
     # shellcheck disable=SC2086 # words
     call $w; is "malformed: $w" "$R" "2 "
 done
 call kindOf ''; is "malformed: kindOf of an empty name" "$R$REPLY" "2 "
 call list '' A; is "malformed: list of an empty name" "$R" "2 "
+N=(); out="$(tarchive.verify L N L '' ''; printf .)"; is "... how many entries are as they must be, once" "$out" 1.
+out="$(tarchive.verify L S L '' '' || printf .)"; is "... what is not, once" "$out" "a?b: it should not be there."
 
 class TCaller
     public
@@ -104,8 +112,8 @@ kt_test_section "001: the caller's shell"
 cat > "$TMP/body.sh" <<'BODY'
 state() { ST="[$IFS] $- $BASHOPTS $SHELLOPTS [${LC_ALL-unset}] ${LC_ALL[@]@a} $(umask) [$PWD] [$(trap)]"; }
 out='' n=0 v0='' v1='' f0='' f1='' i=0 a=''
-declare -a W=() S=(0)
-for a in {A,O}_{name,kind,size,mtime,mode,ld,raw,link,flag} P_{take,skip,why,help} M_{r,x,i,p,k,z}; do declare -a "$a=()"; done
+declare -a W=() S=(0) D=(3 4) N=('*' $'t\tb')
+for a in {A,O,B}_{name,kind,size,mtime,mode,ld,raw,link,flag} P_{take,skip,why,help} M_{r,x,i,p,k,z}; do declare -a "$a=()"; done
 one() {   # MEMBER ARG...
     local r=0
     n=$(( n + 1 ))
@@ -139,7 +147,14 @@ if [ "$HAVE" ]; then one list t.tar A; all A; one folder A d O; all O; one listJ
 one pick A tar S P; out+="<${P_take[0]-};${P_skip[0]-}>"
 one manifest A P S t.tar M; out+="<${M_r[0]-};${M_k[0]-};${M_z[0]-}>"
 one pick A tar W P
-if [ "$HAVE" ]; then mkdir in l; one extractJob t.tar A P "$PWD/in" "$PWD/l" W; out+=${#W[@]}; one extractJob t.tar A P "$PWD" "$PWD/l" W; fi
+if [ "$HAVE" ]; then mkdir in l; one extractJob t.tar A P "$PWD/in" "$PWD/l" W; out+=${#W[@]}; one extractJob t.tar A P "$PWD" "$PWD/l" W
+    one deleteJob t.tar A D "$PWD/l" "$PWD/n.tar" W; out+="${#W[@]}<$(<l/tarchive.2)>"
+    "${W[@]}" || out+="no command"
+    one list n.tar B; all B; one verify A D B '' ''; one deleteJob t.tar A D "$PWD/l" "$PWD/n.tar" W
+    one createJob tar "$PWD/in" N "$PWD/l" "$PWD/c.tar" W; out+="${#W[@]}<$(tr '\0' '|' < l/tarchive.3)>"
+    one createJob tar "$PWD/in" N "$PWD/l" "$PWD/n.tar" W; one createJob zip in N l c W
+fi
+one verify A S A '' ''; one verify A S A nope_ ''
 one folder A nix O
 v=$(compgen -v | command grep '^__tar_' | command grep -v '^__tar_o_' || :); out+=$v
 printf '%s\n' "$out"
@@ -158,7 +173,9 @@ kt_test_start "the body itself"
 a=$(<"$TMP/base.out")
 w=$'1:0:tar:name|2:0:zip:content|3:1::no regular file|4:2::|5:1:tar cannot rename an entry of an archive:|6:2::|7:0:1:|<a\tb;f;1;a\tb;>8:1:the listing is not there or not readable:|9:2::|10:1:no regular file:|'
 if [[ -n $TAR ]]; then w+=$'11:0:5:|<*;f;0;*;><d;d;;./d/;><l;l;;l;><t\tb;f;0;t\tb;><d/\303\251 \377x;f;3;./d/\303\251 \377x;>12:0:1:|<\303\251 \377x;f;3;./d/\303\251 \377x;>13:0:'; fi
-if [ "${a:0:${#w}}" = "$w" ] && [[ $a == *':0:1:|<0;>'*':0:1:|<t.tar/'*';f;'*'no folder of this archive:|' && ( -z $TAR || $a == *'is not there or not empty:|'* ) && $a != *STATE* && $a != *NAMES* && ! -s $TMP/base.err ]]; then kt_test_pass ok; else kt_test_fail "$(cat -v "$TMP/base.out") [$(<"$TMP/base.err")]"; fi
+# (what is left of the tar and its verify, an OUT that is there, the names to pack)
+x=$'x>21:0:3:|<*;f;0;*;><d;d;;./d/;><l;l;;l;>22:0:3:|23:1:something is there already under the name of the new archive:|24:0:2:|24<*|t\tb|>25:1:something'
+if [ "${a:0:${#w}}" = "$w" ] && [[ $a == *':0:1:|<0;>'*':0:1:|<t.tar/'*';f;'*'no folder of this archive:|' && ( -z $TAR || $a == *'is not there or not empty:|'* ) && ( -z $TAR || $a == *"$x"* ) && $a == *": it should not be there:|"* && $a != *STATE* && $a != *NAMES* && ! -s $TMP/base.err ]]; then kt_test_pass ok; else kt_test_fail "$(cat -v "$TMP/base.out") [$(<"$TMP/base.err")]"; fi
 
 m=0
 # st WHAT PRE [VAR=VALUE...]

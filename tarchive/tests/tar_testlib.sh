@@ -17,6 +17,8 @@
 #   tool 7z|unzip WHAT    the next calls about a zip go to that one; HOW = which 7-Zip it is, or unzip; rc 1, the
 #                         skip said: it is not here
 #   sel, room, unpack     unpacking, for the files that load tjob and ttreecmp too: see there
+#   hd, dat, px, goes, whole ...
+#                         changing, for the same: see there
 #   listing WHAT FILE WANT FIELD...
 #                         a test: the listing of FILE, the name first
 #   b64 NAME              a small archive of 7-Zip or rar
@@ -327,4 +329,93 @@ n3vCn+QDDRl5SmeULBuGvbn+ihHAY7Pz4cbkJXn0s9wC7G3r7iCRKPYy8j2kOp8dHoA5ppnqxTEopAL5
 CYCAAAcLAQACJAbxBwESUw9NaKVPBBLUcuMmqTf3nmgvIwMBAQVdABAAAAEADHuAogoBRGa/YgAA" ;;
     esac
     printf %s "$t" | base64 -d
+}
+
+# ---- changing ---------------------------------------------------------------
+#   hd NAME TYPE SIZE LINK [OFFSET TEXT]...
+#                         a header with any field: SIZE a number, or the field as it is; more texts by their places
+#                         in it, in order (257: the mark; none given: that of ustar)
+#   dat N [CHAR]          N bytes of data and what fills the block
+#   px RECORD...          a header of pax with these records `KEY=VALUE`; TYPE=g: a global one
+#   lk K|L TEXT           GNU's header for a long target or name
+#   sp NAME N             GNU's old sparse file with N parts
+#   goes MEMBER ARG...    createJob or deleteJob with these and W, then the command, from /: R = its status, what it
+#                         said is in $TMP/told and told.err; or R = `MEMBER: rc RESULT`
+#   whole OUT OLD GONE M INTO
+#                         R = testJob's status for OUT, then the answer of verify; its listing is B
+#   man M PATH...         M = the manifest of these sources, by ttreecmp
+hd() {
+    local LC_ALL=C s=0 i c z=$3 at=0 f='' m
+    local -a a
+    a=("${@:5}")
+    if [[ $z != *[!0-9]* ]]; then printf -v z '%011o' "$z"; fi
+    if [[ " ${a[*]} " != *" 257 "* ]]; then a=(257 ustar 263 00 "${a[@]}"); fi
+    # (a folder that can be entered)
+    m=0000644; if [[ $2 == 5 ]]; then m=0000755; fi
+    a=(0 "$1" 100 "$m" 108 0000000 116 0000000 124 "$z" 136 07346545000 148 '        ' 156 "$2" 157 "$4" "${a[@]}")
+    for (( i = 1; i < ${#a[@]}; i += 2 )); do f+=${a[i]}; done
+    for (( i = 0; i < ${#f}; i++ )); do printf -v c %d "'${f:i:1}"; s=$(( s + (c & 255) )); done
+    printf -v s '%06o' "$s"
+    for (( i = 0; i < ${#a[@]}; i += 2 )); do
+        c=${a[i + 1]}
+        if (( a[i] > at )); then zeros $(( a[i] - at )); fi
+        if (( a[i] == 148 )); then printf '%s\0 ' "$s"; else printf %s "$c"; fi
+        at=$(( a[i] + ${#c} ))
+    done
+    if (( at < 512 )); then zeros $(( 512 - at )); fi
+}
+txt() { local LC_ALL=C; printf %s "$1"; if (( ${#1} % 512 )); then zeros $(( 512 - ${#1} % 512 )); fi; }
+dat() { local s; printf -v s '%*s' "$1" ''; txt "${s// /${2:-x}}"; }
+px() {
+    local LC_ALL=C r='' k n
+    for k; do
+        n=$(( ${#k} + 3 )); n=$(( n + ${#n} ))
+        if (( ${#n} + ${#k} + 2 != n )); then n=$(( ${#n} + ${#k} + 2 )); fi
+        r+="$n $k"$'\n'
+    done
+    hd PaxHeaders/x "${TYPE:-x}" ${#r} ''; txt "$r"
+}
+lk() {
+    local LC_ALL=C
+    hd ././@LongLink "$1" $(( ${#2} + 1 )) '' 257 'ustar  '
+    printf '%s\0' "$2"; if (( (${#2} + 1) % 512 )); then zeros $(( 512 - (${#2} + 1) % 512 )); fi
+}
+sp() {
+    local n=$2 i a at=386 m
+    local -a f=(257 'ustar  ')
+    for (( i = 0; i < n && i < 4; i++ )); do printf -v a '%011o' $(( i * 4096 )); f+=("$at" "$a" $(( at + 12 )) 00000001000); at=$(( at + 24 )); done
+    if (( n > 4 )); then f+=(482 $'\001'); fi
+    printf -v a '%011o' $(( n * 4096 ))
+    hd "$1" S $(( n * 512 )) '' "${f[@]}" 483 "$a"
+    while (( i < n )); do
+        for (( m = 0; m < 21; m++, i++ )); do
+            if (( i < n )); then printf '%011o\0%011o\0' $(( i * 4096 )) 512; else zeros 24; fi
+        done
+        if (( i < n )); then printf '\001'; else zeros 1; fi
+        zeros 7
+    done
+    dat $(( n * 512 )) s
+}
+goes() {
+    W=(false)
+    call "$@" W
+    if [[ $R != '0 '* ]]; then R="$1: $R"; return; fi
+    ASKED=$RESULT ST=0
+    ( cd / && exec "${W[@]}" ) > "$TMP/told" 2> "$TMP/told.err" < /dev/null || ST=$?
+    R=$ST
+}
+whole() {
+    local r=0
+    call testJob "$1" W
+    "${W[@]}" > "$TMP/tested" 2>&1 < /dev/null || r=$?
+    unset -v ${!B_*}
+    call list "$1" B
+    if [[ $R == '0 '* ]]; then call verify "$2" "$3" B "$4" "$5"; fi
+    R="$r $R"
+}
+man() {
+    local -a c
+    c=("${@:2}")
+    if ! { tjob.new && tjob.stage "$TMP" && ttreecmp.read c "$1"; }; then kt_test_log "no manifest of $2"; fi
+    tjob.end
 }
