@@ -219,6 +219,42 @@ t_dog() {
 t_dog 1; a=$UW
 t_dog 100; b=$UW
 ok "the watchdog ends a wait only after its pid was gone two looks in a row (one look alone: no USR1; gone for good: USR1)" '(( a == 0 && b > 0 ))' "once $a, ever $b"
+# (bash before 5.2: a timed read can lose its alarm at the end of a child; the watchdog wakes a shell that says
+# nothing after its tool is gone. t_nudge NG [gone]: the watchdog told of a tool that is killed after 1 s (gone: that
+# has ended before it is told), the shell silent for 4 s then: UW the USR1 while the tool ran, UX those after)
+t_nudge() {
+    local w='' d t=$__TJ_NG p e s
+    __TJ_NG=$1
+    UW=0
+    trap 'UW=$(( UW + 1 ))' USR1
+    __TJ_JOB[own]=$BASHPID
+    sleep 60 & p=$!
+    if [[ -n ${2-} ]]; then { kill -KILL "$p"; wait "$p"; } 2>/dev/null; fi
+    exec {w}> >(tjob._dog)
+    d=$!
+    printf 'p %s\0' "$p" >&"$w"
+    e=$(( ${EPOCHREALTIME//[!0123456789]/} + 1000000 ))
+    if [[ -z ${2-} ]]; then
+        while (( ${EPOCHREALTIME//[!0123456789]/} < e )); do :; done
+        s=$UW
+        { kill -KILL "$p"; wait "$p"; } 2>/dev/null
+    else s=0; fi
+    e=$(( ${EPOCHREALTIME//[!0123456789]/} + 4000000 ))
+    while (( ${EPOCHREALTIME//[!0123456789]/} < e )); do :; done
+    UX=$(( UW - s )) UW=$s
+    printf 'p 0\0' >&"$w"
+    exec {w}>&-
+    wait "$d" 2>/dev/null
+    trap - USR1
+    __TJ_NG=$t
+}
+if [[ $OSTYPE == linux* ]]; then
+    t_nudge 1; a="$UW $UX"
+    t_nudge 1 gone; c="$UW $UX"
+    t_nudge 0; b="$UW $UX"
+    ok "bash before 5.2: the shell silent after its tool has ended gets USR1 from the watchdog (none while it runs, 5 at most), also one gone before the watchdog heard of it; on a later bash none" \
+        '[[ $a == "0 "[12345] && $c == "0 "[12345] && $b == "0 0" && $__TJ_NG == $(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 502 )) ]]' "before 5.2 [$a] gone [$c] later [$b] here [$__TJ_NG]"
+else kt_test_start "the watchdog wakes a silent shell"; kt_test_pass "SKIP: ENV not Linux (bash 5.1 on Linux is what it is for)"; fi
 # (without a start time to tell by — macOS, FreeBSD, the Windows runtimes — a pid that
 # answers may be a zombie: gone once 5 s are over, and not before)
 t_gone5() {

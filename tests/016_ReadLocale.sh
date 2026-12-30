@@ -113,6 +113,7 @@ declare -A ALLOW=(
     ['tpipe/tpipe.sh tpipe._ptScan']="/proc files of the process table (numbers; comm sits mid-line, never before the LF)"
     ['tpipe/tpipe.sh tpipe._stClaim']="tpipe's own status lines (__TPST PID RC)"
     ['tpipe/tpipe.sh tpipe._stOpen']="the builtin names printed by enable (ASCII)"
+    ['tjob/tjob.sh tjob._hears']="called only from tjob._dog, under its local LC_ALL=C; /proc/PID/status"
     ['tpipe/tpipe.sh TPipe.each']="the plain loop runs on bash 5.3 (no bug 1, no timeout) or where tpipe._rdc refuses the prefix (not UTF-8, a readonly or rejected LC_ALL)"
     ['tpipe/tpipe.sh TPipe.toList']="as TPipe.each"
     ['tpipe/tpipe.sh TPipe.first']="as TPipe.each"

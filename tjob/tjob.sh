@@ -72,6 +72,8 @@ declare -ga __TJ_A __TJ_O __TJ_N __TJ_W __TJ_Q __TJ_ST __TJ_EN \
 declare -g __TJ_K=0 __TJ_SB='' __TJ_PF='' __TJ_FG='' __TJ_MN=200 __TJ_MB=65536 __TJ_LMAX=1000 __TJ_PS='' __TJ_FD='' __TJ_WP='' __TJ_WE=0
 __TJ_A+=() __TJ_O+=() __TJ_N+=() __TJ_W+=() __TJ_Q+=() __TJ_ST+=() __TJ_EN+=()
 declare -g __TJ_WK=0
+# 1: bash before 5.2 (on Linux: tjob._hears), whose timed read can lose its alarm: the watchdog wakes the shell (tjob._dog)
+declare -g __TJ_NG=$(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 502 )); if [[ $OSTYPE != linux* ]]; then __TJ_NG=0; fi
 __TJ_I+=() __TJ_IP+=()
 __TJ_OF+=()
 __TJ_CD+=() __TJ_CH+=() __TJ_SI+=() __TJ_SN+=() __TJ_ZC+=() __TJ_LV+=() __TJ_LF+=()
@@ -871,20 +873,25 @@ tjob._wdoff() {
 # tool's tree (tjob._kill: the same start time where it is known, else
 # its parent kfm or 1) and each process a cancel left alive in it (`z PID
 # STIME`, the same check)
-# and removes the staging folder (tjob._rm), the last it was told of
+# and removes the staging folder (tjob._rm), the last it was told of.
+# bash before 5.2 (__TJ_NG): its `read -t` is an alarm, and one that comes while bash takes note of a child's
+# end is lost: the read then waits for ever (a user interface: until a key). The child is the job's tool, so
+# after `p PID` the pid is looked at every 0.2 s; once it is gone two looks in a row and the shell has still not said
+# `w PID` (it does before its wait), USR1 (trapped) ends such a read, up to 5 times. Only to a shell that
+# has the trap (tjob._hears). A tool gone before its start time was noted is gone as well
 tjob._dog() {
     set +efuvx +o pipefail; trap - ERR DEBUG RETURN
     trap '' INT TERM HUP QUIT TSTP WINCH PIPE
     exec 1>/dev/null 2>/dev/null
     kproc.closeFds
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
-    local __tj_l __tj_p=0 __tj_t='' __tj_r __tj_w __tj_s __tj_e __tj_g RESULT=''
+    local __tj_l __tj_p=0 __tj_t='' __tj_r __tj_w __tj_s __tj_e __tj_g __tj_n=5 RESULT=''
     local -a __tj_z=()
     while IFS= read -r -d '' __tj_l; do
         if [[ $__tj_l == 'w '* ]]; then
             # (looked at by `read -t 0`, its end is input too: 0.1 s at once — a wait is mostly over by then —, then every 0.2 s)
             __tj_w=${__tj_l#w } __tj_s='' __tj_r=$(( ${EPOCHREALTIME//[!0123456789]/} + 100000 ))
-            if [ "$__tj_w" = "$__tj_p" ]; then __tj_s=$__tj_t; fi
+            if [ "$__tj_w" = "$__tj_p" ]; then __tj_s=$__tj_t __tj_n=5; fi
             __tj_e=$(( __tj_r + 5000000 )) __tj_g=0
             while ! read -t 0 -u 0; do
                 if (( ${EPOCHREALTIME//[!0123456789]/} < __tj_r )); then continue; fi
@@ -898,13 +905,32 @@ tjob._dog() {
             continue
         fi
         if [[ $__tj_l == 'p '* ]]; then __tj_p=${__tj_l#p }; kproc.startTime "$__tj_p" || :; __tj_t=$RESULT
+            __tj_n=0
         elif [[ $__tj_l == 's '* ]]; then __TJ_JOB[stage]=${__tj_l#s } __TJ_JOB[T]=${__tj_l#s }; __TJ_JOB[T]=${__TJ_JOB[T]%/*}; __TJ_JOB[T]=${__TJ_JOB[T]:-/}
         elif [[ $__tj_l == 'z '* ]]; then __tj_z+=("${__tj_l#z }"); fi
+        __tj_g=0
+        while (( __TJ_NG && __tj_n < 5 )) && [[ $__tj_p != 0 ]] && ! read -t 0 -u 0; do
+            { type -P sleep >/dev/null && sleep 0.2; } 2>/dev/null || break
+            if read -t 0 -u 0; then break; fi
+            if kproc.alive "$__tj_p" && { [[ -z $__tj_t ]] || { kproc.startTime "$__tj_p"; [ "$RESULT" = "$__tj_t" ]; }; }; then __tj_g=0; continue; fi
+            __tj_g=$(( __tj_g + 1 ))
+            if (( __tj_g > 1 )); then __tj_n=$(( __tj_n + 1 )); if tjob._hears "${__TJ_JOB[own]}"; then kill -USR1 "${__TJ_JOB[own]}" 2>/dev/null || :; fi; fi
+        done
     done
     if [[ -n $__tj_p && $__tj_p != 0 ]]; then tjob._kill "$__tj_p" "${__TJ_JOB[own]}" "$__tj_t" || :; fi
     for __tj_l in ${__tj_z[@]+"${__tj_z[@]}"}; do tjob._kill "${__tj_l%% *}" "${__TJ_JOB[own]}" "${__tj_l#* }" || :; done
     tjob._rm || :
     exit 0
+}
+
+# tjob._hears PID — rc 0: PID catches USR1 (Linux' /proc; the signal's number there is 10). A shell that has
+# replaced itself (`exec`) with a job open has its pid still and no trap: USR1 would end the program
+tjob._hears() {
+    local __tj_l
+    while IFS= read -r __tj_l; do
+        if [[ $__tj_l == SigCgt:* ]]; then __tj_l=${__tj_l: -3}; [[ $__tj_l != *[!0123456789abcdef]* ]] && (( 16#$__tj_l & 0x200 )); return; fi
+    done 2>/dev/null < "/proc/$1/status"
+    return 1
 }
 
 # tjob._gone PID STIME — in the watchdog, during a wait for PID: rc 0 when

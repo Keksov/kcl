@@ -270,6 +270,12 @@ that process has been gone for two looks, 0.2 s apart. It never signals while th
 signal that comes as `wait` takes a status makes bash throw that status away. A status that a second `wait` does not
 give either is 254, really unknown, and a failure like any other.
 
+**A lost timeout.** On bash before 5.2 a `read -t` can lose its timeout when a child ends in that moment (measured on
+5.1.16: about 1 in 700 when the two fall together), and then waits for ever: your `tjob.onWait` function that reads keys
+with a timeout would stand still until a key. So there the watchdog looks at the running tool every 0.2 s, on Linux, and
+when the tool has been gone for two looks and the script has not moved on, it sends USR1 (up to 5 times), which ends
+such a read as its timeout would. bash 5.2 and later are not touched: no look, no signal.
+
 **Live output files.** bash reads a pipe a byte a system call (about 15 KB/s on the Windows runtimes; on Linux too
 10,000 long `cp -v` lines take seconds), a file in blocks. So in a job with a staging folder the stdout of a scan's
 `find` batches (GNU's `-printf`, or `-print`), and of a batch given to `tjob.live`, goes to a file in the job's own folder there, which every poll
