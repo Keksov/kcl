@@ -2,7 +2,7 @@
 
 Status: **draft, revision 5, 2026-12-30: the contract brought up to the code after H3 and through critic's round 3 (§13); before that rounds 1 and 2
 (§11, §12); the owner's answers in §9. Built: H0 to H3. The contract
-(§3, §4, stages P1a–P3) is not approved yet: the owner does that in stage PA (§8), before P1a.**
+(§3, §4, stages P1a–P3) is approved by the owner, 2026-12-30 (PL-D11).**
 The owner's request (2026-12-27): a history of places and commands as in Total Commander by Alt+Down, made as a service class
 that plugins use for a history of their own. Plugins to come: archives, files on a remote host (sftp / ssh), a mysql / postgres
 browser, a command line in place of a panel.
@@ -437,8 +437,8 @@ As [../PLAN.md §11](../PLAN.md): one concern each, own tests, CI, a critic afte
 | **H1** | **done** 2026-12-28 ([H1_CARD.md](H1_CARD.md)), its critic too (no S1, one S2: a long file was read in the square of its length). `trecentlist`: the list, the log, compacting, foreign and broken files, two processes | 220 | yes |
 | **H2** | **done** 2026-12-30 ([H2_CARD.md](H2_CARD.md)). fv.fm: recording, the way, done, thinning, the rows; ENTRY and the reasons of `_goPlace`; `left.places`, `fv.fm.recentFile` | 220 | — |
 | **H3** | **done** 2026-12-30 ([H3_CARD.md](H3_CARD.md)); typed text filters the rows, not only finds one. fv.fm: `TFmRecent`, Alt+Down, Alt+H, Alt+P / N on the new class, the menu (F15), F1, README, `--help`, termcheck and live items | 250 | — |
-| **PA** | **the owner approves the contract**; no code. (1) §3, §4 and the stages P1a–P3 are brought up to the code of that day. (2) A critic checks the contract as a whole, not only the changes. (3) The owner gets a short description in Russian with concrete examples: what a plugin must be able to do, how kfm protects files while a plugin is open in a panel, what is left out. (4) P1a starts only after the owner's "yes", given in the tab of the session that has this plan | — | — |
-| **P1a** | fv.fm: the panel's state of §3.2, `_base` and its closed list of users, the folder as an argument of `_exec` and `_shell`, the climbs and the comparisons, the re-read rule. No plugin yet: the tests set the variables | 200 | yes |
+| ~~PA~~ | **done** 2026-12-30: the owner has approved the contract (PL-D11); no code. (1) §3, §4 and the stages P1a–P3 are brought up to the code of that day. (2) A critic checks the contract as a whole, not only the changes. (3) The owner gets a short description in Russian with concrete examples: what a plugin must be able to do, how kfm protects files while a plugin is open in a panel, what is left out. (4) P1a starts only after the owner's "yes", given in the tab of the session that has this plan | — | — |
+| **P1a** | [P1A_CARD.md](P1A_CARD.md). fv.fm: the panel's state of §3.2, `_base` and its closed list of users, the folder as an argument of `_exec` and `_shell`, the climbs and the comparisons, the re-read rule. No plugin yet: the tests set the variables | 200 | yes |
 | **P1b** | fv.fm: `TFmPlugin` with `Job`, the registry, loading; the order of a change (§3.3) with each of its failures, a good `Open` with a bad `Read` among them; title, close, the end of kfm; with a synchronous test plugin | 200 | yes |
 | **P1c** | fv.fm: enter, up, swap, `fresh`, `_goPlace` with the order of its tests and the word `plugin`, `cd NAME:...`. Places of plugins are not recorded yet | 200 | yes |
 | **P2a** | fv.fm: the gate, its table and its second list; the box of F5 / F6 and a place | 300 | yes |
@@ -453,11 +453,11 @@ The line counts are low guesses: H2 took 272 for 220, H3 330 for 250.
 Until P2b is done only the test plugin is in the registry, so no user can get into a panel whose protection is not there yet.
 
 **Order** (PL-D8, PL-D9): 25a, 25b, S0 and bookmarks B4 are done. FM-N24 → H0 → H1 → H2 → H3 → PA → P1a → P1b → P1c → P2a → P2b → P2c → K0 →
-P3 → `tarchive` A0–A4 → archives K1–K8 → sftp → the others. The history comes first within the block: it needs nothing of the plugins,
+P3 → archives K1–K8 → sftp → the others. The history comes first within the block: it needs nothing of the plugins,
 and P2c records places of plugins in it. H0 and H1 do not touch `fv.fm.sh` and could run beside FM-N24; from N2 to N8 everything else waits.
 FM-N24 moves `_root`, `_canon`, `_walk`, `_fold` and the runner: the card of each stage from H2 on compares the names here with the code of that day.
-PA (owner, 2026-12-29) comes after H3, because FM-N24, H2 and H3 still change functions the contract stands on. Open, for the owner:
-whether `tarchive` A0–A4 may start right after PA or only after P3, as the order says now.
+PA (owner, 2026-12-29) came after H3, because FM-N24, H2 and H3 still changed functions the contract stands on. `tarchive` A0–A4 no longer waits (PL-D12):
+it does not touch kfm. K0 to K8 keep their place.
 
 **What changes in other plans**
 
@@ -491,6 +491,13 @@ target of F5; F5 into the folder that holds the `Source`, a merge, F8 one folder
 | PL-D10 | Places of plugins go into kfm's one Ctrl+D menu; a plugin's own list is for what is no place (SQL queries) | a menu per plugin only |
 
 PL-D8 to D10: answered 2026-12-27 in another session and passed on by it.
+
+2026-12-30, in the session of this plan, after critic's round 3 and a description with examples:
+
+| # | decision | not chosen |
+|---|---|---|
+| PL-D11 | The contract, revision 5, is approved; P1a starts | — |
+| PL-D12 | `tarchive` A0–A4 starts at once, beside the stages of the contract (instead of PL-D9) | after P3 |
 
 ## 10. Defaults (the owner may change any)
 
