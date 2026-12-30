@@ -50,6 +50,7 @@ KCL_UNITS=(
     "trecentlist|||"
     "tjob|||"
     "ttreecmp|||"
+    "tarchive|||"
     "tarray|||"
     "tregex|||"
     "tqueuestack|TQueueStack||"
