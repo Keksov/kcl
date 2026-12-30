@@ -16,7 +16,7 @@ All static, answering as the others do (`RESULT`, rc 1 with the reason, rc 2 mal
 |---|---|
 | `pick PREFIX KIND SEL P` | which entries can be unpacked. PREFIX: the arrays of `list`; SEL: an array of indexes into them, a folder stands for all that is below it; KIND: the archive's. Into `P_take` the indexes to unpack, `P_skip` those left out, `P_why` a letter for each of these, `P_help` the entries that are needed beside them (hard links, below). `RESULT` = how many in `P_take`. No process |
 | `extractJob FILE PREFIX P DIR LISTS WORDS` | WORDS = the words of one command that unpacks `P_take` and `P_help` into DIR, with their folders. DIR: an existing **empty** folder, absolute. LISTS: an existing private folder of the caller's, absolute, not in DIR; the name lists are written there, the caller removes them |
-| `manifest PREFIX P SEL ROOT M` | the manifest of `ttreecmp` of what must be in ROOT afterwards: item k = SEL[k], `M_r[k]` = ROOT/name, its entries those of `P_take` below it. The caller then runs `ttreecmp.read` over the same paths and `ttreecmp.compare`. No process |
+| `manifest PREFIX P SEL ROOT M` | the manifest of `ttreecmp` of what must be in ROOT afterwards: item k = SEL[k], `M_r[k]` = ROOT/name, its entries those of `P_take` below it. The caller then runs `ttreecmp.read` over DIR/name of each and `ttreecmp.compare`. (Changed in A2a: ROOT stands for the archive as the source, its own path is good for it; with DIR ttreecmp takes each item for its own copy.) No process |
 | `testJob FILE WORDS` | WORDS = the words of one command that reads the whole archive and writes nothing. Status 0: whole; else the tool's words are on stderr |
 
 `can KIND extract` / `can KIND test` already answer; they must be true now.

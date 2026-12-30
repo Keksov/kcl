@@ -28,6 +28,13 @@ kk.uses ktool || return
 #     tarchive.listJob FILE WORDS     # the array WORDS = the words of one command
 #     tarchive.listRead OUT PREFIX    # OUT = the file with that command's stdout
 #
+# Unpacking a part, from those arrays; again the caller runs the command:
+#     tarchive.pick PREFIX KIND SEL P                    # what of SEL can be unpacked, into P_take ...
+#     tarchive.extractJob FILE PREFIX P DIR LISTS WORDS  # WORDS = the command that unpacks it into DIR
+#     tarchive.manifest PREFIX P SEL ROOT M              # what must be there then, for kcl/ttreecmp;
+#                                                        # ROOT: a path for the archive as its source
+#     tarchive.testJob FILE WORDS                        # WORDS = the command that reads all of it
+#
 # The arrays, one element per entry:
 #   _name   the name: no `./` in front, no `/` at the end, no part empty or `.`
 #   _kind   f file, d folder, l link, o other
@@ -55,32 +62,49 @@ class tarchive
         static proc listRead
         static proc list
         static proc folder
+        static proc pick
+        static proc extractJob
+        static proc manifest
+        static proc testJob
 end
 
 # A driver: one per program. Not for callers of the unit. Both answer in REPLY,
 # the reason with rc 1:
 #   can KIND ACTION         does ACTION work here
 #   listCommand KIND FILE   the caller's array __tar_w = the words of the command
+#   testCommand KIND FILE   the same
+#   extractCommand KIND FILE DIR LIST
+#                           the same, REPLY = how many names are asked for. What to unpack: the caller's
+#                           __tar_t, indexes into its __tar_n (names), __tar_q (raw ones) and __tar_g
+#                           (flags); LIST: a file that is not there yet, for the names
 class TArchiveDriver
     public
         abstract proc can
         abstract proc listCommand
+        abstract proc extractCommand
+        abstract proc testCommand
 end
 class TTarDriver : TArchiveDriver
     public
         override proc can
         override proc listCommand
+        override proc extractCommand
+        override proc testCommand
 end
 class TSevenZipDriver : TArchiveDriver
     public
         override proc can
         override proc listCommand
+        override proc extractCommand
+        override proc testCommand
 end
 # (unzip unpacks; the listing is read out of the zip itself)
 class TUnzipDriver : TArchiveDriver
     public
         override proc can
         override proc listCommand
+        override proc extractCommand
+        override proc testCommand
 end
 
 # the drivers of a kind: the first that can do an action does it
@@ -284,6 +308,12 @@ unset TAR_OPTIONS
 { "$@" </dev/null; printf "\nE %s\n" "$?" 2>/dev/null; } | awk -v win="$w" "$a"
 '
 
+# The sh text of a call without a parser: TOOL ARG... . No options out of the environment, for tar and for
+# what it starts
+__TAR_SH_ENV='unset TAR_OPTIONS GZIP BZIP BZIP2 XZ_OPT XZ_DEFAULTS
+'
+__TAR_SH_RUN=$__TAR_SH_ENV'exec "$@" </dev/null'
+
 # ---- GNU tar ----------------------------------------------------------------
 # A line of tar -tv: `drwxr-xr-x UID/GID SIZE DATE TIME NAME`, behind it
 # ` -> TARGET` or ` link to FIRST`. In names a blank is `\ `, so blanks part the
@@ -332,6 +362,25 @@ $0 == "" { next }
     add(name, name, k, size, time, mode($1), link, flag)
 }
 END { if (at != NR) st = "cut"; else if (odd && st == 0) st = "odd" }
+'
+
+# Is a tar whole. The sh text: AWK TOOL ARG... . With -R each line of tar -t has `block N: ` in front, and
+# the last one says how the archive ended: at its blocks of zeros, or where the file did; then it is cut
+# off between two entries, and tar has nothing against that. (An entry of such a name is never the last line)
+__TAR_SH_TEST=$__TAR_SH_ENV'
+a=$1
+shift
+{ "$@" </dev/null; printf "\nE %s\n" "$?" 2>/dev/null; } | awk "$a"
+r=$?
+if [ "$r" = 3 ]; then echo "tar: the archive has no end: it is cut off between two entries" >&2; fi
+exit "$r"
+'
+# (the names go out one by one, for a progress)
+__TAR_AWK_TEST='
+/^E / { st = $2; next }
+$0 == "" { next }
+{ if (some) { print last; fflush() }; some = 1; last = $0; sub(/^block [0-9]+: /, "", last) }
+END { if (st == "") exit 2; if (st != 0) exit st; if (last != "** Block of NULs **") exit 3 }
 '
 
 # ---- 7-Zip ------------------------------------------------------------------
@@ -793,23 +842,32 @@ tarchive._kind() {
     if [[ $__tar_k == "$n" ]]; then REPLY=name; fi
 }
 
-# _words FILE — the caller's __tar_w = the listing command's words; rc 1: REPLY
-# = the reason
+# _path PATH — REPLY = PATH, on Windows with / for each backslash; rc 1: it is not absolute
+tarchive._path() {
+    REPLY=$1
+    if (( __TAR_WIN )); then REPLY=${REPLY//\\//}; fi
+    [[ $REPLY == /* ]] || { (( __TAR_WIN )) && [[ $REPLY == [A-Za-z]:/* ]]; }
+}
+
+# _words FILE ACTION [ARG...] — the caller's __tar_w = the words of the command for ACTION (list,
+# extract, test), ARG: what the driver wants to know beside the kind and the file; rc 1: REPLY = the reason
 tarchive._words() {
-    local __tar_k __tar_o __tar_f=$1
-    tarchive._kind "$__tar_f" || return 1
-    if (( __TAR_WIN )); then __tar_f=${__tar_f//\\//}; fi
-    if [[ $__tar_f != /* ]] && ! { (( __TAR_WIN )) && [[ $__tar_f == [A-Za-z]:/* ]]; }; then __tar_f=${PWD%/}/$__tar_f; fi
-    tarchive._driver "$__tar_k" list || return 1
-    "$__tar_o.listCommand" "$__tar_k" "$__tar_f"
+    local __tar_k __tar_o __tar_f
+    tarchive._kind "$1" || return 1
+    tarchive._path "$1" || REPLY=${PWD%/}/$REPLY
+    __tar_f=$REPLY
+    tarchive._driver "$__tar_k" "$2" || return 1
+    "$__tar_o.$2Command" "$__tar_k" "$__tar_f" "${@:3}"
 }
 
 # _names P [WRITE] — rc 2: P is no name for the arrays P_name ..., or (with WRITE)
 # one of them is there and takes no text as it is
-tarchive._names() {
+tarchive._names() { tarchive._outs "${1-}" ${2:+"${__TAR_ARRAYS[@]}"}; }
+# _outs P SUFFIX... — the same of the arrays P_SUFFIX ...
+tarchive._outs() {
     local __tar_a
     kk._outName "${1:-0}" __tar_ __TAR_ || return 2
-    for __tar_a in ${2:+"${__TAR_ARRAYS[@]}"}; do
+    for __tar_a in "${@:2}"; do
         tarchive._plain "${1}_$__tar_a" || return 2
     done
 }
@@ -860,7 +918,7 @@ tarchive._read() {
 tarchive._listJob() {
     local -a __tar_w
     kk._outName "$2" __tar_ __TAR_ && tarchive._plain "$2" || return 2
-    tarchive._words "$1" || return 1
+    tarchive._words "$1" list || return 1
     local -n __tar_r=$2
     __tar_r=("${__tar_w[@]}")
     REPLY=${#__tar_w[@]}
@@ -877,7 +935,7 @@ tarchive._list() {
     local __tar_x
     local -a __tar_w
     tarchive._names "$2" write || return 2
-    tarchive._words "$1" || return 1
+    tarchive._words "$1" list || return 1
     { __tar_x=$(command "${__tar_w[@]}" </dev/null); } 2>/dev/null
     tarchive._read "$__tar_x" "$2"
 }
@@ -926,6 +984,225 @@ tarchive._folder() {
     REPLY=$(( __tar_e - __tar_s ))
 }
 
+# ---- unpacking --------------------------------------------------------------
+# _entries PREFIX — rc 2: it does not name the arrays of a listing, all of one length
+tarchive._entries() {
+    local __tar_a
+    tarchive._names "$1" && tarchive._isList "${1}_name" || return 2
+    local -n __tar_r=${1}_name
+    for __tar_a in "${__TAR_ARRAYS[@]}"; do
+        local -n __tar_y=${1}_$__tar_a
+        (( ${#__tar_y[@]} == ${#__tar_r[@]} )) || return 2
+    done
+}
+# _isList NAME — rc 1: it is no indexed array. (An empty one tells its kind but on bash 5.1: there
+# any variable without a value passes)
+tarchive._isList() {
+    local -n __tar_r=$1
+    local __tar_y=${__tar_r@a}${__tar_r[*]@a}
+    if [[ -z $__tar_y ]] && (( ! ${#__tar_r[@]} )); then declare -p "$1" >/dev/null 2>&1; return; fi
+    [[ $__tar_y == *a* && $__tar_y != *A* ]]
+}
+# _index NAME N — the caller's __tar_s = what is in the array NAME; rc 2: not all of it are indexes below N
+tarchive._index() {
+    local __tar_x
+    kk._outName "$1" __tar_ __TAR_ && tarchive._isList "$1" || return 2
+    local -n __tar_r=$1
+    __tar_s=("${__tar_r[@]}")
+    for __tar_x in "${__tar_s[@]}"; do
+        [[ -n $__tar_x && $__tar_x != *[!0123456789]* && ( $__tar_x == 0 || $__tar_x != 0* ) && ${#__tar_x} -lt 10 ]] || return 2
+        (( __tar_x < $2 )) || return 2
+    done
+}
+
+# _pick PREFIX KIND SEL P — the letters: README. What is below a folder stands behind it, so whether an
+# entry is asked for is known from the folder it is in; whether something of a folder is taken, only
+# after all of them. In the hashes a name has a / in front
+tarchive._pick() {
+    local __tar_i __tar_k __tar_x __tar_p __tar_y __tar_c='' __tar_in='' __tar_tar='' __tar_hard=''
+    local -a __tar_s __tar_own=() __tar_go=() __tar_no=() __tar_help=() __tar_dirs=() __tar_doubt=() __tar_links=() __tar_need=()
+    # __tar_ix: a name's index. __tar_deep: what is in it is asked for. __tar_full: a folder with something in it, 1 when
+    # some of that is taken
+    local -A __tar_ix=() __tar_deep=() __tar_full=()
+    [[ -n $2 && -n ${__TAR_DRIVERS[$2]+x} ]] && tarchive._entries "$1" && tarchive._outs "$4" take skip why help || return 2
+    local -n __tar_n=${1}_name __tar_t=${1}_kind __tar_z=${1}_size __tar_l=${1}_link __tar_g=${1}_flag
+    tarchive._index "$3" "${#__tar_n[@]}" || return 2
+    # (tar can be asked for a folder alone; the others would unpack all that is in it)
+    if [[ ${__TAR_DRIVERS[$2]} == TTarDriver ]]; then __tar_tar=1; fi
+    if [[ ${__tar_g[*]} == *h* ]]; then __tar_hard=1; fi
+    for __tar_i in "${__tar_s[@]}"; do __tar_own[__tar_i]=1; done
+
+    for __tar_i in "${!__tar_n[@]}"; do
+        __tar_x=${__tar_n[__tar_i]}
+        if [[ -n $__tar_hard ]]; then __tar_ix["/$__tar_x"]=$__tar_i; fi
+        # (_up, without a call per entry)
+        case $__tar_x in
+            /) __tar_p='' ;;
+            */*) __tar_p=${__tar_x%/*}; __tar_p=${__tar_p:-/} ;;
+            *) __tar_p='' ;;
+        esac
+        if [[ $__tar_p != "$__tar_c" ]]; then
+            __tar_c=$__tar_p __tar_in=${__tar_deep["/$__tar_p"]-}
+            if [[ -n $__tar_in ]]; then __tar_full["/$__tar_c"]=0; fi
+        fi
+        if [[ -z $__tar_in${__tar_own[__tar_i]-} ]]; then continue; fi
+        # (inside, a link or a file too: what a hostile archive has below one)
+        if [[ -n $__tar_in || ${__tar_t[__tar_i]} == d ]]; then __tar_deep["/$__tar_x"]=1; fi
+        case ${__tar_g[__tar_i]} in *u*) __tar_y=u ;; *e*) __tar_y=e ;; *n*) __tar_y=n ;; *) __tar_y='' ;; esac
+        if [[ ${__tar_t[__tar_i]} == d && $__tar_y != u ]]; then
+            __tar_dirs+=("$__tar_i") __tar_doubt+=("$__tar_y") __tar_go[__tar_i]=1
+        elif [[ -n $__tar_y ]]; then __tar_no[__tar_i]=$__tar_y
+        elif [[ ${__tar_g[__tar_i]} == *h* ]]; then __tar_links+=("$__tar_i")
+        elif [[ ${__tar_t[__tar_i]} == o ]]; then __tar_no[__tar_i]=o
+        else __tar_go[__tar_i]=1 __tar_full["/$__tar_c"]=1; fi
+    done
+    for __tar_i in "${__tar_links[@]}"; do tarchive._first "$__tar_i"; done
+    for __tar_i in "${!__tar_need[@]}"; do
+        if [[ -z ${__tar_go[__tar_i]-} ]]; then __tar_help+=("$__tar_i"); fi
+    done
+    # the folders, what is inside before its folder
+    for (( __tar_k = ${#__tar_dirs[@]} - 1; __tar_k >= 0; __tar_k-- )); do
+        __tar_i=${__tar_dirs[__tar_k]}
+        __tar_x=${__tar_n[__tar_i]} __tar_y=${__tar_doubt[__tar_k]}
+        case ${__tar_full["/$__tar_x"]-} in
+            1) __tar_y='' ;;
+            0) if [[ -z $__tar_tar || ${__tar_g[__tar_i]} == *v* ]]; then __tar_y=${__tar_y:-b}; fi ;;
+        esac
+        if [[ -n $__tar_y ]]; then unset -v '__tar_go[__tar_i]'; __tar_no[__tar_i]=$__tar_y; continue; fi
+        tarchive._up "$__tar_x"
+        __tar_full["/$__tar_p"]=1
+    done
+    local -n __tar_r=${4}_take; __tar_r=("${!__tar_go[@]}")
+    local -n __tar_r=${4}_skip; __tar_r=("${!__tar_no[@]}")
+    local -n __tar_r=${4}_why;  __tar_r=("${__tar_no[@]}")
+    local -n __tar_r=${4}_help; __tar_r=("${__tar_help[@]}")
+    REPLY=${#__tar_go[@]}
+}
+# _first I — the hard link I of _pick: taken, with the names it leads to noted in __tar_need, or not.
+# A first name may be a hard link itself, in a hostile archive in a ring
+tarchive._first() {
+    local __tar_j=$1 __tar_k
+    local -a __tar_a=()
+    for (( __tar_k = 0; __tar_k < 16; __tar_k++ )); do
+        # (in a tar the size is that of a first name in front of it; tar finds no other)
+        if [[ -n $__tar_tar && -z ${__tar_z[__tar_j]} ]]; then break; fi
+        __tar_j=${__tar_ix["/${__tar_l[__tar_j]}"]-}
+        if [[ -z $__tar_j || ${__tar_t[__tar_j]} != f || ${__tar_g[__tar_j]} == *[uen]* ]]; then break; fi
+        __tar_a+=("$__tar_j")
+        if [[ ${__tar_g[__tar_j]} == *h* ]]; then continue; fi
+        for __tar_j in "${__tar_a[@]}"; do __tar_need[__tar_j]=1; done
+        tarchive._up "${__tar_n[$1]}"
+        __tar_go[$1]=1 __tar_full["/$__tar_p"]=1
+        return
+    done
+    __tar_no[$1]=h
+}
+
+# _extractJob FILE PREFIX P DIR LISTS WORDS
+tarchive._extractJob() {
+    local __tar_d __tar_f __tar_i
+    local -a __tar_s __tar_t __tar_w
+    tarchive._entries "$2" && tarchive._names "$3" && kk._outName "$6" __tar_ __TAR_ && tarchive._plain "$6" || return 2
+    local -n __tar_n=${2}_name __tar_q=${2}_raw __tar_g=${2}_flag
+    tarchive._index "${3}_take" "${#__tar_n[@]}" || return 2
+    __tar_t=("${__tar_s[@]}")
+    tarchive._index "${3}_help" "${#__tar_n[@]}" || return 2
+    __tar_t+=("${__tar_s[@]}")
+    # (pick takes none of these)
+    for __tar_i in "${__tar_t[@]}"; do if [[ ${__tar_g[__tar_i]} == *u* ]]; then return 2; fi; done
+    tarchive._path "$4" || return 2
+    __tar_d=$REPLY
+    tarchive._path "$5" || return 2
+    __tar_f=${REPLY%/}
+    REPLY='the folder to unpack into is not there or not empty'
+    [[ -d $__tar_d && -r $__tar_d && -x $__tar_d ]] && tarchive._empty "$__tar_d" || return 1
+    # (nothing is in the one, so the other is not in it)
+    REPLY='no folder of its own for the list of names'
+    [[ -d $__tar_f/ && ! $__tar_f/ -ef $__tar_d ]] || return 1
+    # (not over the list of an earlier call, whose command may still have to run)
+    __tar_i=1
+    while [[ -e $__tar_f/tarchive.$__tar_i || -L $__tar_f/tarchive.$__tar_i ]]; do __tar_i=$(( __tar_i + 1 )); done
+    tarchive._words "$1" extract "$__tar_d" "$__tar_f/tarchive.$__tar_i" || return 1
+    local -n __tar_r=$6
+    __tar_r=("${__tar_w[@]}")
+}
+# _empty DIR — rc 0: nothing is in it. (A subshell, for the options)
+tarchive._empty() (
+    unset -v GLOBIGNORE
+    set +f
+    shopt -u failglob
+    shopt -s nullglob dotglob
+    set -- "$1"/*
+    (( $# == 0 ))
+)
+
+# _testJob FILE WORDS
+tarchive._testJob() {
+    local -a __tar_w
+    kk._outName "$2" __tar_ __TAR_ && tarchive._plain "$2" || return 2
+    tarchive._words "$1" test || return 1
+    local -n __tar_r=$2
+    __tar_r=("${__tar_w[@]}")
+}
+
+# _manifest PREFIX P SEL ROOT M. (ROOT/NAME are the paths of the source, for ttreecmp: with those of the
+# copy each item would be its own copy, and none complete)
+tarchive._manifest() {
+    local __tar_i __tar_k __tar_x __tar_y __tar_c='' __tar_len __tar_d=$4
+    local -a __tar_s __tar_own=() __tar_a=() __tar_mi=() __tar_mp=() __tar_mk=() __tar_mz=()
+    # __tar_at: of a folder its item's number and how long that one's name is
+    local -A __tar_top=() __tar_at=()
+    tarchive._entries "$1" && tarchive._names "$2" && tarchive._outs "$5" r x i p k z && [[ -n $4 ]] || return 2
+    while [[ $__tar_d == */ ]]; do __tar_d=${__tar_d%/}; done
+    local -n __tar_n=${1}_name __tar_t=${1}_kind __tar_z=${1}_size __tar_g=${1}_flag
+    tarchive._index "$3" "${#__tar_n[@]}" || return 2
+    for __tar_k in "${!__tar_s[@]}"; do
+        __tar_i=${__tar_s[__tar_k]}
+        if [[ -n ${__tar_own[__tar_i]-} ]]; then return 2; fi
+        __tar_x=${__tar_n[__tar_i]}
+        __tar_own[__tar_i]=$__tar_k __tar_top["/$__tar_x"]=1 __tar_a+=("$__tar_d/$__tar_x")
+    done
+    for __tar_i in "${__tar_s[@]}"; do
+        if [[ ${__tar_g[__tar_i]} == *u* ]]; then REPLY='an entry with an unsafe name has no place there'; return 1; fi
+        # none in another. (Those of one folder stand together, mostly)
+        __tar_x=${__tar_n[__tar_i]}
+        if [[ $__tar_x != */* || ${__tar_x%/*} == "$__tar_c" ]]; then continue; fi
+        __tar_c=${__tar_x%/*}
+        while [[ $__tar_x == */* ]]; do
+            __tar_x=${__tar_x%/*}
+            if [[ -n ${__tar_top["/$__tar_x"]-} ]]; then return 2; fi
+        done
+    done
+    tarchive._index "${2}_take" "${#__tar_n[@]}" || return 2
+    __tar_c=''
+    for __tar_i in "${__tar_s[@]}"; do
+        __tar_x=${__tar_n[__tar_i]}
+        if [[ -n ${__tar_own[__tar_i]-} ]]; then
+            __tar_k=${__tar_own[__tar_i]} __tar_len=${#__tar_x} __tar_c=''
+        elif [[ $__tar_x != */* ]]; then return 2
+        elif [[ ${__tar_x%/*} != "$__tar_c" ]]; then
+            __tar_c=${__tar_x%/*}
+            __tar_y=${__tar_at["/$__tar_c"]-}
+            # (below none of SEL, or in front of its folder: this P was not picked for it)
+            if [[ -z $__tar_y ]]; then return 2; fi
+            __tar_k=${__tar_y% *} __tar_len=${__tar_y#* }
+        fi
+        __tar_y=''
+        case ${__tar_t[__tar_i]} in
+            d) __tar_at["/$__tar_x"]="$__tar_k $__tar_len" ;;
+            f) __tar_y=${__tar_z[__tar_i]:-?} ;;
+        esac
+        __tar_mi+=("$__tar_k") __tar_mp+=("${__tar_x:__tar_len + 1}") __tar_mk+=("${__tar_t[__tar_i]}") __tar_mz+=("$__tar_y")
+    done
+    local -n __tar_r=${5}_r; __tar_r=("${__tar_a[@]}")
+    local -n __tar_r=${5}_x; __tar_r=("${__tar_a[@]/*/}")
+    local -n __tar_r=${5}_i; __tar_r=("${__tar_mi[@]}")
+    local -n __tar_r=${5}_p; __tar_r=("${__tar_mp[@]}")
+    local -n __tar_r=${5}_k; __tar_r=("${__tar_mk[@]}")
+    local -n __tar_r=${5}_z; __tar_r=("${__tar_mz[@]}")
+    REPLY=${#__tar_mi[@]}
+}
+
 # ---- the drivers ------------------------------------------------------------
 TTarDriver.can() {
     local RESULT
@@ -941,6 +1218,38 @@ TTarDriver.listCommand() {
     # (-P: else tar talks about each unsafe name; the listing is the same)
     __tar_w=(env LC_ALL=C TZ=UTC0 sh -c "$__TAR_SH" sh "$REPLY" "$__TAR_WIN"
         "$RESULT" --force-local --full-time --numeric-owner --quoting-style=escape "--quote-chars= " -P -tvf "$2")
+}
+# The list holds names as they are (--null, --no-unquote), a folder does not stand for what is in it
+# (--no-recursion), and no set-uid bit or owner comes out of an archive. What is in a folder without the
+# right to write must get there first (--delay-directory-restore). No remark per entry on a time to come or on
+# a header that only another system has.
+# The runtimes of Windows: MSYS2's would write a copy where it cannot make a link, or of a file outside
+TTarDriver.extractCommand() {
+    local RESULT __tar_i
+    local -a __tar_x=() __tar_e=()
+    for __tar_i in "${__tar_t[@]}"; do
+        if [[ ${__tar_g[__tar_i]} != *v* ]]; then __tar_x+=("${__tar_q[__tar_i]}"); fi
+    done
+    # (an empty list would stand for the whole archive)
+    REPLY='nothing to unpack'
+    (( ${#__tar_x[@]} )) || return 1
+    ktool.gnu tar || return 1
+    REPLY='the list of the names cannot be written'
+    { printf '%s\0' "${__tar_x[@]}" > "$4"; } 2>/dev/null || return 1
+    if (( __TAR_WIN )); then __tar_e+=(MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:native); fi
+    __tar_w=(env LC_ALL=C "${__tar_e[@]}" sh -c "$__TAR_SH_RUN" sh "$RESULT" -x -v --force-local --quoting-style=escape
+        --no-same-owner --no-same-permissions --delay-directory-restore --warning=no-timestamp
+        --warning=no-unknown-keyword --no-recursion --null --no-unquote --verbatim-files-from
+        -C "$3" -T "$4" -f "$2")
+    REPLY=${#__tar_x[@]}
+}
+# (--no-seek: the data of the files are read too, not passed over)
+TTarDriver.testCommand() {
+    local RESULT
+    ktool.gnu tar || return 1
+    __tar_w=(env LC_ALL=C sh -c "$__TAR_SH_TEST" sh "$__TAR_AWK_TEST"
+        "$RESULT" --force-local --no-seek --quoting-style=escape -P -tRf "$2")
+    REPLY=${#__tar_w[@]}
 }
 
 TSevenZipDriver.can() {
@@ -979,6 +1288,8 @@ TSevenZipDriver.listCommand() {
     __tar_w=(env LC_ALL=C sh -c "$__TAR_SH_7Z" sh "$REPLY" "$__TAR_WIN" "$__tar_z" "${__TAR_7Z[how]}" "$__tar_b" "$__tar_f"
         env "${__tar_e[@]}" "${__TAR_7Z[path]}" l -sccUTF-8 -p)
 }
+TSevenZipDriver.extractCommand() { REPLY="unpacking a $1 is not there yet"; return 1; }
+TSevenZipDriver.testCommand() { REPLY="testing a $1 is not there yet"; return 1; }
 TUnzipDriver.can() {
     local -a __tar_l
     case $2 in
@@ -999,6 +1310,8 @@ TUnzipDriver.listCommand() {
     tarchive._awk "$__TAR_AWK_NUM$__TAR_AWK_ZIP"
     __tar_w=(env LC_ALL=C sh -c "$__TAR_SH_ZIP" sh "$__TAR_AWK_NUM$__TAR_AWK_END" "$REPLY" "$__TAR_WIN" "$__tar_z" "$2")
 }
+TUnzipDriver.extractCommand() { REPLY="unpacking a $1 is not there yet"; return 1; }
+TUnzipDriver.testCommand() { REPLY="testing a $1 is not there yet"; return 1; }
 
 # ---- the members ------------------------------------------------------------
 # _answer NAME ARG... — helper NAME: its rc, RESULT = its REPLY
@@ -1047,6 +1360,31 @@ tarchive.list() {
 tarchive.folder() {
     if (( $# != 3 )); then tarchive._ret "" 2; return; fi
     tarchive._answer _folder "$@"
+}
+
+# PREFIX KIND SEL P: which of the entries SEL (indexes) and of what is below them can be unpacked
+tarchive.pick() {
+    if (( $# != 4 )); then tarchive._ret "" 2; return; fi
+    tarchive._answer _pick "$@"
+}
+
+# FILE PREFIX P DIR LISTS WORDS: WORDS = the command that unpacks them into DIR
+tarchive.extractJob() {
+    if (( $# != 6 )) || [[ -z $1 ]]; then tarchive._ret "" 2; return; fi
+    tarchive._answer _extractJob "$@"
+}
+
+# PREFIX P SEL ROOT M: M = the entries of P below each of SEL as a manifest of kcl/ttreecmp, with ROOT/NAME for
+# the paths of the items
+tarchive.manifest() {
+    if (( $# != 5 )); then tarchive._ret "" 2; return; fi
+    tarchive._answer _manifest "$@"
+}
+
+# FILE WORDS: WORDS = the command that reads the whole archive
+tarchive.testJob() {
+    if (( $# != 2 )) || [[ -z $1 ]]; then tarchive._ret "" 2; return; fi
+    tarchive._answer _testJob "$@"
 }
 
 # Finalize: extract the bodies above into the classes and generate the static

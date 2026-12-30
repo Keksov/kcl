@@ -3,7 +3,8 @@
 A kklass **static** class without a screen: the kind of an archive, whether something can be
 done with it here, and its entries as arrays: zip, 7z, rar, tar and the compressed tars. The
 work is done by the programs that are there: GNU tar, 7-Zip; a zip is listed without any.
-A kcl unit of its own (no FPC class). So far it **reads**: unpacking and changing come later.
+A kcl unit of its own (no FPC class). So far it **lists** all of them and **unpacks and tests tars**;
+unpacking the others, and changing, come later.
 
 ```bash
 source /path/to/kbool/kbool.sh
@@ -23,6 +24,10 @@ tarchive.folder A docs D                          # what is in docs, into D_name
 | `listJob FILE WORDS` | the same for a caller that runs the command itself, first half: the array WORDS = the words of one command |
 | `listRead OUT PREFIX` | second half: OUT is the file with that command's stdout; answers as `list` |
 | `folder PREFIX DIR OUT` | what the folder DIR (`''`: the top) holds, from the arrays PREFIX into the same ones of OUT, the names without the folder; starts no process. rc 1: no such folder |
+| `pick PREFIX KIND SEL P` | which entries can be unpacked, see [Unpacking](#unpacking); `RESULT` = how many; starts no process |
+| `extractJob FILE PREFIX P DIR LISTS WORDS` | the array WORDS = the words of one command that unpacks what was picked into the folder DIR; `RESULT` = how many names it asks for; rc 1: `RESULT` = the reason |
+| `manifest PREFIX P SEL ROOT M` | the same entries as a manifest of [ttreecmp](../ttreecmp/README.md), `RESULT` = how many; starts no process |
+| `testJob FILE WORDS` | the array WORDS = the words of one command that reads the whole archive and writes nothing |
 
 rc 2 is a malformed call: a wrong number of arguments, an empty name of a file, no such KIND or
 ACTION, a PREFIX that is no name or that has arrays which take no text as it is.
@@ -69,6 +74,73 @@ An archive is refused (`its names are too long or too many to be listed`) when a
 target has more than 4096 bytes, all names together more than 64 MiB (each folder in them counts as a
 name), or when there are more than 1 000 000 entries: a small file can hold more than the memory does.
 
+## Unpacking
+
+The unit says what to run and what must be there afterwards; the caller runs it. **The status of the
+command proves nothing**: a tool can leave an entry out and report 0. Only the comparison does. With
+[tjob](../tjob/README.md) and [ttreecmp](../ttreecmp/README.md), into a private folder in `$dir`:
+
+```bash
+tarchive.list "$file" A && tarchive.kindOf "$file" && kind=$RESULT
+sel=(0 3)                                          # indexes into A_name; a folder: all that is below it
+tarchive.pick A "$kind" sel P
+for i in "${!P_skip[@]}"; do printf '%s: %s\n' "${P_why[i]}" "${A_name[P_skip[i]]}"; done
+tjob.new && tjob.stage "$dir" && stage=$RESULT && tjob.folder && lists=$RESULT
+mkdir "$stage/new"
+tarchive.extractJob "$file" A P "$stage/new" "$lists" W || echo "$RESULT"
+tjob.add -- "${W[@]}" && tjob.run                  # a line per name on stdout
+tarchive.manifest A P sel "$file" M                # what must be there
+copy=(); for i in "${sel[@]}"; do copy+=("$stage/new/${A_name[i]}"); done
+ttreecmp.read copy C && ttreecmp.compare M C -     # TTREECMP_VERDICT[k]: '' - sel[k] is complete
+```
+
+**`pick`**: SEL is an array of indexes into the arrays PREFIX; an index twice, or an entry and a folder
+over it, counts once. The answer is four arrays:
+
+| array | |
+|---|---|
+| `P_take` | the indexes to unpack, in the order of the listing |
+| `P_skip` | those that are left out |
+| `P_why` | for each of these a letter, the first that fits: |
+| | `u` an unsafe name |
+| | `e` encrypted |
+| | `n` the tool cannot be asked for it by its name |
+| | `o` a device, a pipe or the like: never made |
+| | `h` a hard link whose first name is left out, not there, no file, or (in a tar) behind it; or one over more than 16 others |
+| | `b` a folder of which nothing can be unpacked, where the tool cannot be asked for the folder without what is in it: in a tar one that has no entry of its own |
+| `P_help` | entries that were not asked for but have to be unpacked too: the first names of hard links |
+
+A folder without an entry of its own is in `P_take` as soon as something in it is.
+
+**`extractJob`**: DIR is an empty folder, LISTS another folder of the caller's, both absolute. The names
+are written into a new file `tarchive.N` in LISTS; it has to stay until the command has ended, and the
+caller removes it. What is in P is unpacked with its folders and nothing else, `P_help` too: that is the
+caller's to remove or to leave out. The words do not depend on the folder they run in, and options in the
+environment (`TAR_OPTIONS`, `XZ_DEFAULTS`) do not count.
+
+**`manifest`**: item k is SEL[k], with the path ROOT/name and those entries of `P_take` that are below it.
+ROOT stands for the archive as the *source* of the comparison: its own path is good for it. Do not take
+the folder it was unpacked into: ttreecmp would then find every item to be its own copy. An item of
+which nothing is taken has no entry, and is never complete (`gone`); an entry left out of a folder is not in
+the manifest: look into `P_skip` for these. rc 2: an entry twice in SEL, or in another one of SEL, or a P that was
+picked for another SEL; rc 1: an unsafe name as an item, which has no path below ROOT.
+
+**`testJob`**: status 0: the archive is whole; else the reason is on stderr. The names go to stdout, a line for each.
+
+## Unpacking a tar
+
+* Files get the rights of the archive less the umask, never the set-uid, set-gid and sticky bits; owners are
+  not taken over, for root neither. Times are.
+* A folder that nobody may write to (`555`) gets what is in it, and is then as in the archive: whoever
+  removes it has to `chmod` it first (`rm -r` alone fails, but for root). One that nobody may read (`000`)
+  cannot be compared either: `copy-unreadable`, not complete.
+* An entry that is there twice is unpacked twice: the last one stays.
+* A link is made as a link, wherever it leads, and nothing is written through it: what is below one is
+  unsafe. On Windows with Git-bash and MSYS2 a link needs the right to make one (Windows' developer mode), and
+  what it leads to may have to be there already; else it is missing, never a copy.
+* `testJob` finds what the listing does not: a tar that is cut off exactly between two entries. In a tar
+  that is not compressed nothing guards the data of the files: a changed byte there is not found.
+
 ## Who does it
 
 One driver per program; the first one of a kind that can do the action does it.
@@ -114,7 +186,7 @@ they were.
 ## What it does not see
 
 * A tar that is cut off exactly between two entries looks whole to GNU tar: the entries up to
-  there are listed.
+  there are listed. `testJob` finds it.
 * A name in a zip with a NUL byte: 7-Zip shows it up to there, without a flag. (The own directory
   shows `?` and the flag `n`.)
 * A name in a zip that is no UTF-8: p7zip takes its bytes for Latin letters (it shows the byte 255
@@ -135,6 +207,10 @@ they were.
   of a zip are exact: with it they can be wrong by the hour of the summer time.
   7-Zip 21.07 and p7zip 16 and 17 only say that there is a field of Unix times (`UT`): in the rare zip
   where that has no time of the last change, a local time is taken for an exact one.
+* Two names that the file system takes for one (`CASE`, `case`) are not told apart by `pick`; the comparison finds it.
+  On Windows and macOS a name that is no UTF-8 is written under a like one, or not at all.
+* ttreecmp takes two links in one folder that both lead to nothing for one: as two items of one SEL they are not
+  complete (`alias`); inside a folder they are.
 * A `tar` that is ended from outside and yet reports status 0 (seen of bash on the Windows runtimes
   under heavy load, not of tar) would leave a shorter listing that looks whole.
 
@@ -149,7 +225,8 @@ for the changes of its clock; they are kept for the next one.
 This unit follows the [kcl contract](../README.md#1-the-kcl-contract): a direct call prints
 nothing and answers in `RESULT`, inside `$( )` the value is printed once; `set -eu` clean; the
 caller's options, locale, IFS and traps neither change the result nor are changed. `kindOf` and
-`list` start processes; `listRead` and `folder` do not. The awk is any awk.
+`list` start processes, `listJob`, `extractJob` and `testJob` to look at the file and for the tools; `listRead`,
+`folder`, `pick` and `manifest` do not. The awk is any awk.
 
 ## Tests
 
@@ -167,6 +244,10 @@ caller's options, locale, IFS and traps neither change the result nor are change
 | 011_Fake7z | which program is taken; the calls; forged lines, p7zip |
 | 012_Zones | local times in several zones, over the changes of the clock |
 | 013_EachAwk | the awk texts for a zip and for the output of 7-Zip with each awk that is here (for tar: 007) |
+| 014_Pick | `pick` and `manifest` on written arrays: each letter, hard links, names of signs |
+| 015_Extract | a tar listed, a part of it unpacked and compared, in each compression; links, modes, the words |
+| 016_Hostile | names and links that lead out, entries twice, names that fold, archives that have less than they say |
+| 017_Test | whole, cut-off and damaged tars; what tar says |
 
 `TARCHIVE_FILE=FILE` runs them on another copy of the unit. The archives are written byte by byte;
 what needs a program that is missing says `SKIP`.

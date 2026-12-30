@@ -9,10 +9,12 @@
 #                         TAB LF CR BS BEL as <T> <L> <C> <B> <G>
 #   th NAME TYPE [LINK [DATA [MODE [MTIME]]]]
 #                         a tar entry to stdout, by printf: any name on every system. TYPE as in
-#                         the header: 0 file, 1 hard link, 2 link, 3 device (1,3), 5 folder, 6 FIFO
+#                         the header: 0 file, 1 hard link, 2 link, 3 device (1,3), 5 folder, 6 FIFO.
+#                         TH_UID: the owner, 7 octal digits
 #   tend                  the two zero blocks at a tar's end
 #   zinit, ze, zend       a zip, the same way: see there
 #   seven WHAT            rc 1, the skip said: no 7-Zip here
+#   sel, room, unpack     unpacking, for the files that load tjob and ttreecmp too: see there
 #   listing WHAT FILE WANT FIELD...
 #                         a test: the listing of FILE, the name first
 #   b64 NAME              a small archive of 7-Zip or rar
@@ -58,7 +60,7 @@ th() {
     local LC_ALL=C name=$1 type=$2 link=${3-} data=${4-} mode=${5:-644} time=${6:-1000000000} h sum=256 i c
     local -a f
     printf -v mode '%07o' "0$mode"; printf -v c '%011o' "${#data}"; printf -v time '%011o' "$time"
-    f=("$name" "$mode" 0000000 0000000 "$c" "$time" "$type" "$link" ustar 00 0000001 0000003)
+    f=("$name" "$mode" "${TH_UID:-0000000}" 0000000 "$c" "$time" "$type" "$link" ustar 00 0000001 0000003)
     # (the sum of all bytes, the sum field itself as 8 blanks)
     printf -v h '%s' "${f[@]}"
     for (( i = 0; i < ${#h}; i++ )); do
@@ -158,6 +160,72 @@ xut() { les 2 $(( 0x5455 )) 2 5 1 1 4 "$1"; }
 xnt() { les 2 10 2 32 4 0 2 1 2 24 8 $(( ($1 + 11644473600) * 10000000 )) 8 0 8 0; }
 xux() { les 2 $(( 0x5855 )) 2 8 4 5 4 "$1"; }
 xup() { local n; oct "$1"; n=$R; flen "$n"; les 2 $(( 0x7075 )) 2 $(( LEN + 5 )) 1 1 4 "$2"; R+=$n; }
+
+# ---- unpacking --------------------------------------------------------------
+#   sel NAME...           S = the indexes of these entries of A
+#   room                  a new folder $TMP/u/w/in to unpack into, and $TMP/u/w/l for the lists: what gets out
+#                         by one or two `..` is still in the test's own folder
+#   unpack FILE [NAME...] A = the listing of FILE; these entries (none: all at its top, but unsafe ones)
+#                         picked into P and unpacked into the room; then `compared`. What the
+#                         command said is in $TMP/told and told.err
+#   compared              what is in the room against the manifest: R = the command's status, per item
+#                         `whole` or why not, then what is there and was not asked for, as `+NAME`
+#   links WHAT            rc 1, the skip said: no links can be made here
+sel() {
+    local n i
+    S=()
+    for n; do for i in "${!A_name[@]}"; do if [ "${A_name[i]}" = "$n" ]; then S+=("$i"); fi; done; done
+}
+room() {
+    if [[ -d ${TMP:?}/u ]]; then chmod -R u+rwx "${TMP:?}/u"; rm -rf "${TMP:?}/u"; fi
+    mkdir -p "$TMP/u/w/in" "$TMP/u/w/l"
+    IN=$TMP/u/w/in
+}
+unpack() {
+    local f=$1 k i
+    shift
+    unset -v ${!A_*} ${!P_*}
+    call list "$f" A
+    if [[ $R != '0 '* ]]; then R="list: $R"; return; fi
+    call kindOf "$f"; k=$RESULT
+    sel "$@"
+    if (( ! $# )); then for i in "${!A_name[@]}"; do if [[ ${A_name[i]} != */* && ${A_flag[i]} != *u* ]]; then S+=("$i"); fi; done; fi
+    call pick A "$k" S P
+    W=(false)
+    call extractJob "$f" A P "$IN" "$TMP/u/w/l" W
+    if [[ $R != '0 '* ]]; then R="extractJob: $R"; return; fi
+    ASKED=$RESULT ST=0
+    ( cd / && exec "${W[@]}" ) > "$TMP/told" 2> "$TMP/told.err" < /dev/null || ST=$?
+    compared
+}
+compared() {
+    local v i n r
+    local -a c=()
+    local -A want=()
+    call manifest A P S "$TMP/no such/archive" M
+    if [[ $R != '0 '* ]]; then R="manifest: $R"; return; fi
+    r=$ST
+    for i in "${S[@]}"; do c+=("$IN/${A_name[i]}"); done
+    if tjob.new && tjob.stage "$TMP" && ttreecmp.read c C && ttreecmp.compare M C -; then
+        for v in "${TTREECMP_VERDICT[@]}"; do r+=" ${v:-whole}"; done
+    else r+=" no comparison"; fi
+    tjob.end || r+=" tjob.end"
+    for i in "${P_take[@]}" "${P_help[@]}"; do
+        n=${A_name[i]}
+        while want["/$n"]=1; [[ $n == */* ]]; do n=${n%/*}; done
+    done
+    while IFS= read -r -d '' n; do
+        n=${n#"$IN"}
+        if [[ -n $n && -z ${want["$n"]-} ]]; then r+=" +${n#/}"; fi
+    done < <(LC_ALL=C find "$IN" -print0 2>/dev/null)
+    R=$r
+}
+links() {
+    MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:native command ln -s "$TMP" "$TMP/link.$$" 2>/dev/null
+    if [[ -L $TMP/link.$$ ]]; then rm -f "$TMP/link.$$"; return 0; fi
+    skip "$1" "no links can be made here"
+    return 1
+}
 
 # seven WHAT [PREFIX] - rc 1, the skip said: no 7-Zip here
 seven() {
