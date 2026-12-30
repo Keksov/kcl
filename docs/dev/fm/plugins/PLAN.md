@@ -219,7 +219,8 @@ their way.
 
 **Who shows the box**: kfm. The plugin opens its job by the member `Job`, which calls `fv.fm.jobNew` (the box, Esc, the name on the disk); so nobody can forget the box, and
 a plugin written against P1b's class does not change when P3 gives `Job` its box. The body of the sketch was run as a plain function with `tjob.new`, on Git-bash, with a good and a
-missing archive; the member `Job` does not exist yet:
+missing archive; the member `Job` does not exist yet. `unzip -Z` stands for any tool here, it is **no way to list a zip** (FreeBSD's has no `-Z`, and it spoils names of zips made on
+Windows): `tarchive` has its own, [../archives/PLAN.md](../archives/PLAN.md):
 
 ```bash
 arc.Read() {   # PLACE PREFIX [fresh]; _zip: the archive
@@ -550,6 +551,3 @@ Repeated by the supervisor: F20, F25, F26, F27. Not repeated: the replaced files
 
 Not checked by anyone: `/dev/null/NAME` on Linux, macOS, FreeBSD and MSYS2 (P1a's tests run there), ssh and databases, very large listings from `Read`. Revision 5 has not been before a critic
 as a whole; the card of each core stage gets one.
-
-Seen by the way, for the archives' plan: Git-bash's `unzip -Z` spoils a Cyrillic name with `LC_ALL=C.UTF-8` too (one archive written by python's
-zipfile, flag UTF-8).
