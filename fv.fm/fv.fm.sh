@@ -573,7 +573,8 @@ fv.fm._initDesktop() {
 # (fv.fm._clShow)
 fv.fm._appEvent() {
     local __fvm_w=$FV_EV_WHAT __fvm_rs=''
-    if [[ $__fvm_w == evCommand && ${FV_EV_COMMAND-} == cmResizeApp ]]; then __fvm_rs=1; fi
+    # (from within the key read: that is over, a repaint follows)
+    if [[ $__fvm_w == evCommand && ${FV_EV_COMMAND-} == cmResizeApp ]]; then __fvm_rs=1; tjob.guard; fi
     if [[ -n $__FV_FM_QN && ( $FV_EV_WHAT == evKeyDown || $FV_EV_WHAT == evMouseDown ) ]]; then fv.fm._qs "$1"
     elif [ "$FV_EV_WHAT" = evKeyDown ] && { [ "$FV_EV_KEY" = kbCtrlS ] || [[ $FV_EV_KEY == kbAlt* ]]; }; then fv.fm._qs "$1"; fi
     if [[ -n $__FV_FM_CX ]] && { [[ $__fvm_w == evMouse* || $__fvm_w == evCommand ]] || ! [ "$FV_EV_WHAT" = "$__fvm_w" ]; }; then __FV_FM_CX=''; fi
@@ -3797,7 +3798,9 @@ fv.fm._jquiet() {
     while tjob.isRunning && ! fv.fm._late "$__fvm_0" "$(( $1 * (__fvm_k ? 4 : 1) ))"; do
         tjob.poll 0
         if (( __fvm_k )) || ! tjob.isRunning; then continue; fi
-        fv.app._progGetEvent "$FV_APP" "$__fvm_z" || return 0
+        tjob.guard "$__fvm_z"
+        fv.app._progGetEvent "$FV_APP" "$__fvm_z" || { tjob.guard; return 0; }
+        tjob.guard
         # (put back, it does not come to fv.fm._press again: here)
         if [ "$FV_EV_WHAT" = evMouseDown ]; then fv.fm._press; fi
         if [ "${FV_EV_WHAT:-evNothing}" = evNothing ]; then continue; fi

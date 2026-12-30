@@ -12,6 +12,7 @@ kt_test_init "Calls" "$(dirname "$0")" "$@"
 if [[ -n ${FM_TJOB_FILE-} ]]; then source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/kbool.sh"; fi
 source "${FM_TJOB_FILE:-"$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tjob.sh"}"
 TMP="$(cd "$(kt_fixture_tmpdir)" && pwd)"
+: "${TMP:?no folder of its own}"
 OUT=$TMP/out
 bad='' NOW=''
 

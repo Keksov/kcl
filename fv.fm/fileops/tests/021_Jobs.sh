@@ -345,6 +345,29 @@ w=$(
 )
 ok "after a key: no poll within 0.1 s of the last; one, and the rows drawn, after it, and when the last is still to come" \
     '[[ $w == "/poll draw /poll draw /" ]]' "[$w]"
+# (bash 5.1 can lose the timeout of such a read: tjob.guard around each. g_ CALL…: one read by CALL, `(` the guard
+# open, `)` closed, r the read)
+g_() {
+    __TJ_JOB=([st]=run [more]=0 [act]=${EPOCHREALTIME//[!0123456789]/}) __FV_FM_JB=([dlg]=x [last]=${EPOCHREALTIME//[!0123456789]/})
+    "$@"
+    printf '/'
+}
+w=$(
+    tjob.guard() { if (( $# )); then printf '('; else printf ')'; fi; }
+    tjob.poll() { :; }
+    fv.app._progGetEvent() { printf r; __TJ_JOB[st]=done; FV_EV_WHAT=evNothing; return "$GR"; }
+    for GR in 0 1; do g_ fv.fm._appRead app; g_ fv.fm._jquiet 9000000; done
+)
+ok "a key read of a running job, with its box and before it, lies between the two calls of tjob.guard; at the end of the keys too" \
+    '[[ $w == "(r)/(r)/(r)/(r)/" ]]' "[$w]"
+w=$(
+    tjob.guard() { if (( $# )); then printf '('; else printf ')'; fi; }
+    fv.fm._qs() { :; }; fv.fm._clRoute() { :; }; fv.fm._clShow() { :; }
+    fv.app._appEvent() { printf h; }; fv.fm._resized() { printf d; }
+    FV_EV_WHAT=evCommand FV_EV_COMMAND=cmResizeApp
+    fv.fm._appEvent app
+)
+ok "a resize within that read: the guard is closed before the repaint" '[[ $w == ")hd" ]]' "[$w]"
 t_clean
 
 kt_test_section "021: the box's rows (tjob.state, _jbsay)"

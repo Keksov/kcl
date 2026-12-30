@@ -275,7 +275,9 @@ give either is 254, really unknown, and a failure like any other.
 and then waits until there is input. A tool of the job is such a child, so a `tjob.onWait` function that reads keys with a
 timeout can stand still though the tool has ended. `tjob.guard SECONDS` before such a read and `tjob.guard` after it: on
 Linux the watchdog ends a read that is 1 to 2 s over its time with USR1. It costs a fork every 0.2 s while a read is on.
-On bash 5.2 and later, and on other systems, the two calls do nothing; without them nothing is signalled anywhere.
+Write to the terminal and `wait` only after the second call: a signal would cut either short. `tjob.poll` does the same
+around its own timed read, and `tjob.run` makes the second call when the function returns. On bash 5.2 and later, and on
+other systems, the two calls do nothing.
 
 **Live output files.** bash reads a pipe a byte a system call (about 15 KB/s on the Windows runtimes; on Linux too
 10,000 long `cp -v` lines take seconds), a file in blocks. So in a job with a staging folder the stdout of a scan's

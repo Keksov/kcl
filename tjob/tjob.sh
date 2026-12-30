@@ -885,19 +885,34 @@ tjob._wdoff() {
 # its parent kfm or 1) and each process a cancel left alive in it (`z PID
 # STIME`, the same check)
 # and removes the staging folder (tjob._rm), the last it was told of.
-# `r SECONDS` (tjob.guard; bash before 5.2): a timed read of the shell began; no other message within SECONDS + 2 s
-# (whole ones: 1 to 2 s over its time): the read has lost its timeout, and USR1 (trapped) ends it as that would,
-# up to 5 times, 0.5 s apart. A shell at anything else never gets one: a write or a `wait` of its own would be cut short
+# `r SECONDS` (tjob.guard; bash before 5.2): a timed read of the shell began; no `r` (it is over) and no `w` within
+# SECONDS + 2 s (whole ones: 1 to 2 s over its time): the read has lost its timeout, and USR1 (trapped) ends it as that
+# would, up to 5 times, 0.5 s apart. The other messages leave that time as it is: a tool's own `p` (tjob._tell) can come
+# while the shell reads. A shell at anything else never gets one: a write or a `wait` of its own would be cut short
 tjob._dog() {
     set +efuvx +o pipefail; trap - ERR DEBUG RETURN
     trap '' INT TERM HUP QUIT TSTP WINCH PIPE
     exec 1>/dev/null 2>/dev/null
     kproc.closeFds
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
-    local __tj_l __tj_p=0 __tj_t='' __tj_r __tj_w __tj_s __tj_e __tj_g RESULT=''
+    local __tj_l __tj_p=0 __tj_t='' __tj_r __tj_w __tj_s __tj_e __tj_g __tj_d=0 __tj_m=0 __tj_n=0 RESULT=''
     local -a __tj_z=()
-    while IFS= read -r -d '' __tj_l; do
+    while :; do
+        # (a read is on: looked at every 0.2 s until there is a message, or the end; __tj_d its time, 0 none, at most
+        # __tj_m us from now: further off, the clock was set back; __tj_n the USR1 sent)
+        while (( __tj_d )) && ! read -t 0 -u 0; do
+            { type -P sleep >/dev/null && sleep 0.2; } 2>/dev/null || { __tj_d=0; break; }
+            __tj_r=${EPOCHREALTIME//[!0123456789]/}
+            if (( __tj_d - __tj_r > __tj_m )); then __tj_d=$(( __tj_r + __tj_m )); fi
+            if (( __tj_r < __tj_d )); then continue; fi
+            if read -t 0 -u 0; then break; fi
+            if tjob._hears "${__TJ_JOB[own]}"; then kill -USR1 "${__TJ_JOB[own]}" 2>/dev/null || :; fi
+            __tj_n=$(( __tj_n + 1 )) __tj_m=500000
+            __tj_d=$(( __tj_n < 5 ? __tj_r + __tj_m : 0 ))
+        done
+        IFS= read -r -d '' __tj_l || break
         if [[ $__tj_l == 'w '* ]]; then
+            __tj_d=0
             # (looked at by `read -t 0`, its end is input too: 0.1 s at once — a wait is mostly over by then —, then every 0.2 s)
             __tj_w=${__tj_l#w } __tj_s='' __tj_r=$(( ${EPOCHREALTIME//[!0123456789]/} + 100000 ))
             if [ "$__tj_w" = "$__tj_p" ]; then __tj_s=$__tj_t; fi
@@ -916,16 +931,8 @@ tjob._dog() {
         if [[ $__tj_l == 'p '* ]]; then __tj_p=${__tj_l#p }; kproc.startTime "$__tj_p" || :; __tj_t=$RESULT
         elif [[ $__tj_l == 's '* ]]; then __TJ_JOB[stage]=${__tj_l#s } __TJ_JOB[T]=${__tj_l#s }; __TJ_JOB[T]=${__TJ_JOB[T]%/*}; __TJ_JOB[T]=${__TJ_JOB[T]:-/}
         elif [[ $__tj_l == 'z '* ]]; then __tj_z+=("${__tj_l#z }")
-        elif [[ $__tj_l == 'r '* ]]; then
-            __tj_g=0 __tj_r=$(( ${EPOCHREALTIME//[!0123456789]/} + (10#${__tj_l#r } + 2) * 1000000 ))
-            while (( __tj_g < 5 )) && ! read -t 0 -u 0; do
-                { type -P sleep >/dev/null && sleep 0.2; } 2>/dev/null || break
-                if (( ${EPOCHREALTIME//[!0123456789]/} < __tj_r )); then continue; fi
-                if read -t 0 -u 0; then break; fi
-                if tjob._hears "${__TJ_JOB[own]}"; then kill -USR1 "${__TJ_JOB[own]}" 2>/dev/null || :; fi
-                __tj_g=$(( __tj_g + 1 )) __tj_r=$(( ${EPOCHREALTIME//[!0123456789]/} + 500000 ))
-            done
-        fi
+        elif [[ $__tj_l == 'r '* ]]; then __tj_n=0 __tj_m=$(( (10#${__tj_l#r } + 2) * 1000000 )); __tj_d=$(( ${EPOCHREALTIME//[!0123456789]/} + __tj_m ))
+        elif [[ $__tj_l == r ]]; then __tj_d=0; fi
     done
     if [[ -n $__tj_p && $__tj_p != 0 ]]; then tjob._kill "$__tj_p" "${__TJ_JOB[own]}" "$__tj_t" || :; fi
     for __tj_l in ${__tj_z[@]+"${__tj_z[@]}"}; do tjob._kill "${__tj_l%% *}" "${__TJ_JOB[own]}" "${__tj_l#* }" || :; done
@@ -1600,7 +1607,7 @@ tjob._run() {
     tjob._wdon
     __TJ_JOB[st]=run __TJ_JOB[more]=1
     tjob._go
-    if tjob.isRunning && [[ -n ${__TJ_JOB[ow]} ]]; then "${__TJ_JOB[ow]}" || :; fi
+    if tjob.isRunning && [[ -n ${__TJ_JOB[ow]} ]]; then "${__TJ_JOB[ow]}" || :; tjob.guard; fi
     while tjob.isRunning; do tjob.poll 1; done
     case ${__TJ_JOB[st]} in done) return 0 ;; cancel) return 1 ;; *) return 2 ;; esac
 }

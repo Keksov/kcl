@@ -15,6 +15,7 @@ UNIT=${FM_TJOB_FILE:-"$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tjob.sh"}
 source "$KBOOL"
 source "$UNIT"
 TMP="$(cd "$(kt_fixture_tmpdir)" && pwd)"
+: "${TMP:?no folder of its own}"
 mkdir -- "$TMP/d"
 tjob.hold "$TMP/d"; D=$RESULT
 

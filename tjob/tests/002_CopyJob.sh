@@ -11,6 +11,7 @@ kt_test_init "CopyJob" "$(dirname "$0")" "$@"
 if [[ -n ${FM_TJOB_FILE-} ]]; then source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/kbool.sh"; fi
 source "${FM_TJOB_FILE:-"$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tjob.sh"}"
 TMP="$(cd "$(kt_fixture_tmpdir)" && pwd)"
+: "${TMP:?no folder of its own}"
 mkdir -p -- "$TMP/src/tree/deep/er" "$TMP/src/tree/empty" "$TMP/dst"
 printf 'one\n' > "$TMP/src/tree/a file"
 printf 'two\n' > "$TMP/src/tree/deep/b"

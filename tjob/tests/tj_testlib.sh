@@ -39,6 +39,7 @@ tj_init() {
     name=${file##*/} name=${name%.sh}
     kt_test_init "$name" "${TJ_SUITE_DIR:-$TJ_TESTS_DIR}" "$@"
     TMP="$(cd "$(kt_fixture_tmpdir)" && pwd)"
+    : "${TMP:?no folder of its own}"
     TJ_ERR=$TMP/stderr.txt
     exec {TJ_ERRFD}>&2 2>"$TJ_ERR"
     local t

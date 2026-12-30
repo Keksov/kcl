@@ -20,6 +20,7 @@ PRE=''
 if [[ -n ${FM_TJOB_FILE-} ]]; then PRE="source '$KBOOL'"; source "$KBOOL"; fi
 source "$UNIT"
 TMP="$(cd "$(kt_fixture_tmpdir)" && pwd)"
+: "${TMP:?no folder of its own}"
 
 kt_test_start "the unit source parses"
 if err="$(bash -n "$UNIT" 2>&1)"; then kt_test_pass ok; else kt_test_fail "$err"; fi

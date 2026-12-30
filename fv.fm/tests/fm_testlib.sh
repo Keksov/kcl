@@ -76,6 +76,7 @@ fm_init() {
     fi
     kt_test_init "$name" "$FM_SUITE_DIR" "$@"
     FVW_TMP="$(cd "$(kt_fixture_tmpdir)" && pwd)"
+    : "${FVW_TMP:?no folder of its own}"
     FVW_ERR=$FVW_TMP/stderr.txt
     exec {FVW_ERRFD}>&2 2>"$FVW_ERR"
     local t

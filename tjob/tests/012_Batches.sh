@@ -220,39 +220,70 @@ t_dog 1; a=$UW
 t_dog 100; b=$UW
 ok "the watchdog ends a wait only after its pid was gone two looks in a row (one look alone: no USR1; gone for good: USR1)" '(( a == 0 && b > 0 ))' "once $a, ever $b"
 # (bash before 5.2: a timed read can lose its timeout at the end of a child; tjob.guard tells the watchdog of
-# one. t_guard NG CMD…: with __TJ_NG NG and a watchdog, CMD…, then the shell does nothing for 5 s: UW the USR1
-# it got, UF the ms from CMD to the first)
+# one. t_guard NG CMD…: with __TJ_NG NG and a watchdog, CMD…, then the shell does nothing for US us (5 s): UW the USR1
+# it got, UF the ms from CMD to the first, UG the least ms between two)
+US=5000000
 t_guard() {
     local t=$__TJ_NG b e
     __TJ_NG=$1
     shift
     tj_new
     tjob._wdon
-    UW=0 UF=''
+    UW=0 UF='' UG=99999
     b=${EPOCHREALTIME//[!0123456789]/}
-    trap 'UW=$(( UW + 1 )); if [[ -z $UF ]]; then UF=$(( (${EPOCHREALTIME//[!0123456789]/} - b) / 1000 )); fi' USR1
+    trap 'UW=$(( UW + 1 )) UN=$(( (${EPOCHREALTIME//[!0123456789]/} - b) / 1000 )); if [[ -z $UF ]]; then UF=$UN; elif (( UN - UL < UG )); then UG=$(( UN - UL )); fi; UL=$UN' USR1
     "$@"
-    e=$(( b + 5000000 ))
+    e=$(( b + US ))
     while (( ${EPOCHREALTIME//[!0123456789]/} < e )); do :; done
     trap '__TJ_WK=1' USR1
     tj_end
     __TJ_NG=$t
 }
 t_onoff() { tjob.guard 0.05; tjob.guard; }
+# (the first message of a tool that starts comes from its own process: also after the shell's)
+t_late() { tjob.guard 0.05; ( tjob._tell ); }
+# (a function of tjob.onWait that leaves its read open, then a `wait` of the job's owner)
+t_left() { while tjob.isRunning; do tjob.poll 0; done; tjob.guard 0.05; }
+t_after() { tjob.onWait t_left; tjob.add -- true; tjob.run; sleep 3 & wait "$!"; OW=$?; }
 # (what the shell does of its own while a tool ends: its `wait` is not cut short)
 t_own() { sleep 0.3 & tjob._wd "p $!"; sleep 2 & wait "$!"; OW=$?; }
 if [[ $OSTYPE == linux* ]]; then
-    t_guard 1 tjob.guard 0.05; a=$UW f=$UF
+    US=8000000
+    t_guard 1 tjob.guard .05; a=$UW f=$UF g=$UG
+    US=5000000
     t_guard 1 tjob.guard 2; c=$UW h=$UF
-    ok "tjob.guard (as on bash before 5.2): a timed read 1 to 2 s over its time gets USR1 from the watchdog, 5 at most; not before" \
-        '(( a > 0 && a <= 5 && f >= 1900 && c > 0 && c <= 5 && h >= 3900 ))' "0.05: $a, the first after $f ms; 2: $c, $h ms"
+    ok "tjob.guard (as on bash before 5.2): a timed read 1 to 2 s over its time gets USR1 from the watchdog, 5 at most, 0.5 s apart; not before" \
+        '(( a > 1 && a <= 5 && f >= 1900 && g >= 300 && c > 0 && c <= 5 && h >= 3900 ))' "0.05: $a, the first after $f ms, $g ms apart; 2: $c, $h ms"
+    t_guard 1 t_late; a=$UW f=$UF
+    ok "… the first message of a tool that comes while the shell reads does not end the look at that read" '(( a > 0 && f >= 1900 ))' "$a, the first after $f ms"
     OW=''
     t_guard 1 t_onoff; a=$UW
     t_guard 1 t_own; c=$UW
     t_guard 0 tjob.guard 0.05; b=$UW
+    h=$OW OW=''
+    t_guard 1 t_after; e=$UW
+    ok "… none once tjob.run is over, though the function of tjob.onWait left its read open (the wait of the owner: 0)" '[[ "$e $OW" == "0 0" ]]' "$e, wait $OW"
+    OW=$h
     ok "… none once the read is over, none to a shell in a \`wait\` of its own as a tool ends (its status 0), none on a later bash" \
         '[[ "$a $c $OW $b" == "0 0 0 0" && $__TJ_NG == $(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 502 )) ]]' "over $a own $c (wait $OW) later $b here $__TJ_NG"
+    # (a process that does not catch USR1 would die of it)
+    a=0 b=0
+    trap : USR1; tjob._hears "$BASHPID" || a=$?
+    trap - USR1; tjob._hears "$BASHPID" || b=$?
+    ok "tjob._hears: a shell with a trap for USR1, not one without" '[[ "$a $b" == "0 1" ]]' "$a $b"
 else kt_test_start "tjob.guard: the watchdog ends an overdue read"; kt_test_pass "SKIP: ENV not Linux (bash 5.1 on Linux is what it is for)"; fi
+# (tjob.poll's own timed reads: each between the two calls)
+eval "t_g0_$(declare -f tjob.guard)"
+GW='' GN=$__TJ_NG __TJ_NG=1
+tjob.guard() { GW+="${1-.} "; }
+tj_new; jb p:'x\n' sleep:0.6
+t_go
+eval "$(declare -f t_g0_tjob.guard | sed '1s/t_g0_//')"
+unset -f t_g0_tjob.guard
+__TJ_NG=$GN
+a=${GW//0.25 . /}
+ok "tjob.poll: tjob.guard with the timeout before each timed read, and without one after it" '[[ $RC == 0 && -n $GW && -z ${a//[. ]/} ]]' "rc $RC [$GW]"
+tj_end
 # (without a start time to tell by — macOS, FreeBSD, the Windows runtimes — a pid that
 # answers may be a zombie: gone once 5 s are over, and not before)
 t_gone5() {
