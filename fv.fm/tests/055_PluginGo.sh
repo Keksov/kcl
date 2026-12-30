@@ -111,11 +111,20 @@ runp 'run po 0 tst x' 'run T_ENTER_RC=1 T_ENTER="bash said"' 'run fv.fm._focus 0
 ok 'Enter: the box names the entry; the panel stays' \
     '[[ $CALLS == "${IN}Enter1 x zq_notes|Close1|" && $Q == "msg Cannot enter zq_notes: bash said|" ]] && same_all b a'
 runp 'run T_BASE=$P; po 0 tst x' 'run T_UP_RC=1 T_UP=oops T_UPR=zq_dir' 'key kbBack' 'run dump a'
-MSG0=''
 loadd a
 focused A0; f=$REPLY
 ok 'Up: the box, then the base folder, the focus on the entry of REPLY' \
     '[[ $CALLS == "${IN}Up1 x|Close1|" && $Q == "msg Cannot go up: oops|" && ${A0[I_D]} == "$P" && $f == zq_dir ]] && is_files A0'
+
+# (what a printf format would eat, in the entry's name and in the reasons)
+ODD='100%s\n%%' WHY_='50%d done\n%s'
+tst_fmt() {
+    eval "${1}_name=(\"\$ODD\") ${1}_kind=(f) ${1}_size=(1) ${1}_mtime=(1) ${1}_mode=(644) ${1}_ld=()"
+}
+runp 'run T_LIST=tst_fmt; po 0 tst x' 'run T_ENTER_RC=1 T_ENTER=$WHY_ T_UP_RC=1 T_UP=$WHY_' 'run fv.fm._focus 0 "$ODD"' "$ENTER" 'key kbBack'
+MSG0=''
+ok 'a name and a reason with %s, %d and a backslash: the boxes show them as they are' \
+    '[[ $Q == "msg Cannot enter $ODD: $WHY_|msg Cannot go up: $WHY_|" ]]'
 
 kt_test_section "055: the new place fails"
 tst_slash() { tst_files "$1"; eval "${1}_name[1]=a/b"; }
@@ -227,6 +236,25 @@ rd a "$TMP/state"
 IFS='| ' read -r f1 t1 f2 t2 f3 t3 _ <<< "$a"
 ok 'the top row stays at the same distance, no centring' \
     '[[ $f1 == 31 && $f2 == 31 && $t2 == "$t1" && $f3 == 26 ]] && (( f1 - t1 > 12 && f3 - t3 == f1 - t1 ))'
+# (moved by keys: the view knows the row, the panel's variables not yet)
+vw() { local -n __v=${__FV_FM_P[0]}_data; printf '%s %s|' "${__v[Focused]}" "${__v[TopItem]}" >> "$TMP/state"; }
+rm -f -- "$TMP/state"
+runp 'run T_LIST=tst_long; po 0 tst x' 'key kbPgDn' 'key kbPgDn' 'key kbUp' 'run vw' 'key kbCtrlR' 'run vw'
+rd a "$TMP/state"
+IFS='| ' read -r f1 t1 f2 t2 _ <<< "$a"
+ok 'moved by the keys, then Ctrl+R: the same row, the same top row' '[[ $f1 == "$f2" && $t1 == "$t2" ]] && (( f1 > 20 && t1 > 0 ))'
+tst_sizes() {
+    eval "${1}_name=($NAMES) ${1}_kind=(f f) ${1}_size=($SIZES) ${1}_mtime=(1700000000 1700000000) ${1}_mode=(644 644) ${1}_ld=()"
+}
+runp 'run T_LIST=tst_sizes NAMES="zqa zqb" SIZES="331 442"; po 0 tst x' 'snap 1' 'run NAMES="zqa zqc" SIZES="775 886"' 'key kbCtrlR' 'snap 2'
+load 1; a=$TXT
+load 2
+ok 'the sizes on the screen are those of the new read' \
+    '[[ $a == *zqa*331*zqb*442* && $TXT == *zqa*775*zqc*886* && $TXT != *331* && $TXT != *442* ]]'
+runp 'run po 0 tst x; __FV_FM_RCD[0]=1 __FV_FM_RCW[0]=up' 'run dump a' 'key kbCtrlR' 'run dump b' 'run __FV_FM_RCD[0]=""'
+loadd a; a=${A0[I_RC]}
+loadd b
+ok 'what "places" knows of the panel stays' '[[ $a == "up|1|"* && ${A0[I_RC]} == "$a" ]]'
 runp "$T" 'run fv.fm._set 0 sort size; fv.fm._set 0 rev 1' 'run fv.fm._focus 0 b' 'key kbCtrlR' 'run dump a' 'run printf %s "${__FV_FM_SORT[0]}${__FV_FM_REV[0]}" > "$TMP/state"'
 loadd a; focused A0; f=$REPLY
 rd a "$TMP/state"
