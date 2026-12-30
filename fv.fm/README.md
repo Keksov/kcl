@@ -965,6 +965,13 @@ unit's own functions (`fv.fm._load`, `_refresh`, `_set`, `_mark`,
 the focus and the marks on their names across a sort, the hidden filter
 and a re-read. Navigation and marking are on keys.
 
+A panel may show a plugin's entries, not files (`__FV_FM_PL[N]` set; no
+plugin exists yet). Its folder `D[N]` is then `/dev/null/NAME`, a path that
+cannot exist, so code that joins a name to it fails instead of working on a
+real file of that name; what needs a real folder (a typed command, `cd`, the
+prompt, the settings, a relative copy target) asks `fv.fm._base N`, and
+`fv.fm._leave` goes back there.
+
 | Setting | Values | Default |
 |---|---|---|
 | sort | `name`, `ext`, `size`, `mtime`, `unsorted` (= the read's order, the same as `name` here) | `name` |

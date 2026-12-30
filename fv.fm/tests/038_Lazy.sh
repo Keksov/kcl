@@ -217,7 +217,7 @@ ok "an entry stat has no answer for stays, without a size, and is not asked for 
 
 if [[ -x $FIX/f03 ]]; then
     eval "t_ex_$(declare -f fv.fm._exec)"
-    fv.fm._exec() { OUTV=$2; }
+    fv.fm._exec() { OUTV=$3; }
     script 'run fv.fm._focus 0 f03' 'run fv.fm._enter 0 1' quit; e=''
     if [[ $OUTV != ./f03 ]]; then e="[$OUTV]"; fi
     ok "Enter on an executable file whose mode was not read yet runs it" "$e"

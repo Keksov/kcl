@@ -369,6 +369,11 @@ declare -g __FV_FM_BK=''
 # yet, `-` it could not be made)
 declare -ga __FV_FM_RCK=(a b) __FV_FM_KP=('' '') __FV_FM_RCW=(jump jump) __FV_FM_RCD=('' '') __FV_FM_RCP=('' '') __FV_FM_RCE=('' '')
 declare -gA __FV_FM_RCO=([a]='' [b]='')
+# (what a panel shows, "a plugin's panel" below; per panel, all '' while it shows
+# files: PL the plugin's name, PO its object, PD the place, PT the title, BASE
+# the real folder, never '' when PL is not. D[N] is then /dev/null/NAME, a path
+# that cannot exist)
+declare -ga __FV_FM_PL=('' '') __FV_FM_PO=('' '') __FV_FM_PD=('' '') __FV_FM_PT=('' '') __FV_FM_BASE=('' '')
 # (the last mouse press, fv.fm._press: PRV the modal view it came to, PRC its cell
 # and buttons, PRW the microseconds kfm has waited for input since, '' too many)
 declare -g __FV_FM_PRV='' __FV_FM_PRC='' __FV_FM_PRW=''
@@ -634,12 +639,18 @@ fv.fm._clDraw() {
     RESULT=$__fvm_r REPLY=$__fvm_y
 }
 
-# fv.fm._prompt N WIDTH — PR = `DIR$` for panel N's folder (D[N]): $HOME
+# fv.fm._base N — REPLY = panel N's real folder: BASE[N] in a plugin's panel,
+# else D[N]
+fv.fm._base() { REPLY=${__FV_FM_BASE[$1]:-${__FV_FM_D[$1]-}}; }
+
+# fv.fm._prompt N WIDTH — PR = `DIR$` for panel N's folder (fv.fm._base): $HOME
 # shown as `~`, DIR cut from the left with `…` to two thirds of WIDTH less 2
 # (by cells: fv.fm._lcut); PW = its cells + 1 (the input line starts at the
-# blank after `$`), at most WIDTH; PK = N|WIDTH|HOME|D[N]. REPLY kept
+# blank after `$`), at most WIDTH; PK = N|WIDTH|HOME|that folder. REPLY kept
 fv.fm._prompt() {
-    local __fvm_d=${__FV_FM_D[$1]-} __fvm_m=$(( $2 * 2 / 3 )) __fvm_h=${HOME-} __fvm_y=${REPLY-}
+    local __fvm_y=${REPLY-} __fvm_d __fvm_m=$(( $2 * 2 / 3 )) __fvm_h=${HOME-}
+    fv.fm._base "$1"
+    __fvm_d=$REPLY
     __FV_FM_PK="$1|$2|$__fvm_h|$__fvm_d"
     if [[ -n $__fvm_h && $__fvm_h != / ]]; then __fvm_h=${__fvm_h%/}; fi
     if [[ -n $__fvm_h && $__fvm_h != / ]] && { [ "$__fvm_d" = "$__fvm_h" ] || [[ $__fvm_d == "$__fvm_h"/* ]]; }; then
@@ -660,14 +671,16 @@ fv.fm._prompt() {
 # for the panel PK names (fv.fm._layout). RESULT and REPLY kept
 fv.fm._clShow() {
     [[ -n $__FV_FM_PRM && -n ${__FV_VW_LIVE[$__FV_FM_PRM]-} && -n ${__FV_VW_LIVE[${__FV_FM_APP:-x}]-} ]] || return 0
-    local __fvm_an __fvm_w __fvm_y __fvm_r=${RESULT-}
+    local __fvm_an __fvm_w __fvm_y __fvm_d __fvm_r=${RESULT-} REPLY
     fv.fm._act
     if [[ -z $__fvm_an && $__FV_FM_PK == [01] ]]; then __fvm_an=$__FV_FM_PK; fi
     [[ -n $__fvm_an ]] || return 0
     local -n __fvm_ad=${__FV_FM_APP}_data __fvm_pd=${__FV_FM_PRM}_data
     __fvm_w=${__fvm_ad[SizeX]:-0} __fvm_y=${__fvm_pd[OriginY]:-0}
-    if [[ -n $__FV_FM_CWF ]] && ! [ "${__FV_FM_D[__fvm_an]-}" = "$__FV_FM_CWD" ]; then fv.fm._cwdw "${__FV_FM_D[__fvm_an]-}" || :; fi
-    if [ "$__fvm_an|$__fvm_w|${HOME-}|${__FV_FM_D[__fvm_an]-}" = "$__FV_FM_PK" ]; then return 0; fi
+    fv.fm._base "$__fvm_an"
+    __fvm_d=$REPLY
+    if [[ -n $__FV_FM_CWF ]] && ! [ "$__fvm_d" = "$__FV_FM_CWD" ]; then fv.fm._cwdw "$__fvm_d" || :; fi
+    if [ "$__fvm_an|$__fvm_w|${HOME-}|$__fvm_d" = "$__FV_FM_PK" ]; then return 0; fi
     fv.fm._prompt "$__fvm_an" "$__fvm_w"
     fv.views.locate "$__FV_FM_PRM" 0 "$__fvm_y" "$__FV_FM_PW" "$(( __fvm_y + 1 ))" || :
     if [[ -n $__FV_FM_CMD && -n ${__FV_VW_LIVE[$__FV_FM_CMD]-} ]]; then
@@ -738,16 +751,18 @@ fv.fm._read() {
         __fvm_n=$RESULT
     fi
     __fvm_or=() __fvm_dn=() __fvm_mk=() __fvm_fs=() __fvm_fd=() __fvm_ld=() __fvm_fn=() __fvm_ds=()
-    if [[ -n ${__FV_FM_D[$1]-} ]] && ! [ "${__FV_FM_D[$1]}" = "$2" ]; then __FV_FM_OLD[$1]=${__FV_FM_D[$1]}
-    else
+    fv.fm._base "$1"
+    if [[ -n ${__FV_FM_D[$1]-} ]] && ! [ "$REPLY" = "$2" ]; then __FV_FM_OLD[$1]=$REPLY
+    elif [[ -z ${__FV_FM_PL[$1]-} ]]; then
         # (the same folder again: its marks stay, and their totals need the
-        # sizes; so does a sort by size or time)
+        # sizes; so does a sort by size or time. Out of a plugin is never that)
         local -n __fvm_ma=${__fvm_p}_marks
         if [[ "${__fvm_ma[*]}" == *1* ]]; then __fvm_z=0; fi
     fi
     if [ "${__FV_FM_SORT[$1]-}" = size ] || [ "${__FV_FM_SORT[$1]-}" = mtime ]; then __fvm_z=0; fi
     __FV_FM_LZ[$1]=0 __FV_FM_LZK[$1]='' __FV_FM_LZS[$1]=0 __FV_FM_LNG[$1]=0
     __FV_FM_INC[$1]=$__fvm_x __FV_FM_UP[$1]='' __FV_FM_D[$1]=$2 __FV_FM_FOLD[$1]='' __FV_FM_KK[$1]=''
+    __FV_FM_PL[$1]='' __FV_FM_PO[$1]='' __FV_FM_PD[$1]='' __FV_FM_PT[$1]='' __FV_FM_BASE[$1]=''
     if (( ! __fvm_x )) && fv.fm._lazy "$1" "$__fvm_n" && { (( __fvm_z )) || fv.fm._quick "$1"; }; then __fvm_f=$__fvm_n
     elif (( ! __fvm_x )); then
         __FV_FM_LZ[$1]=0 __fvm_kd=() __fvm_sz=() __fvm_tm=() __fvm_md=()
@@ -1476,9 +1491,9 @@ fv.fm._set() {
 # Marks _mk), sets NumCols by MODE[N] (full 1, brief 2), moves the top row
 # so that the focused row shows (TListViewer.FocusItem's rule), sets the
 # range (fv.views.listSetRange: clamped, drawn) and draws the column titles
-# and the mini status (fv.fm._bars). The window's title and the panel's Dir
-# follow D[N] (a changed title: the frame and the command line's prompt drawn
-# again). RESULT kept
+# and the mini status (fv.fm._bars). The panel's Dir follows D[N], the
+# window's title too, PT[N] in a plugin's panel (one of the two changed: the
+# frame and the command line's prompt drawn again). RESULT kept
 fv.fm._pull() {
     local __fvm_v=${__FV_FM_P[$1]-}
     if [[ -z $__fvm_v || -z ${__FV_VW_LIVE[$__fvm_v]-} ]]; then return 0; fi
@@ -1506,8 +1521,10 @@ fv.fm._push() {
     __fvm_h=${__FV_FM_W[$1]-}
     if [[ -n $__fvm_h && -n ${__FV_VW_LIVE[$__fvm_h]-} ]]; then
         local -n __fvm_w=${__fvm_h}_data
-        if ! [ "${__fvm_w[Title]-}" = "${__FV_FM_D[$1]-}" ]; then
-            __fvm_w[Title]=${__FV_FM_D[$1]-} __fvm_d[Dir]=${__FV_FM_D[$1]-}
+        local __fvm_s=${__FV_FM_D[$1]-}
+        if [[ -n ${__FV_FM_PL[$1]-} ]]; then __fvm_s=${__FV_FM_PT[$1]-}; fi
+        if ! [ "${__fvm_w[Title]-}" = "$__fvm_s" ] || ! [ "${__fvm_d[Dir]-}" = "${__FV_FM_D[$1]-}" ]; then
+            __fvm_w[Title]=$__fvm_s __fvm_d[Dir]=${__FV_FM_D[$1]-}
             if [[ -n ${__fvm_w[Frame]-} && -n ${__FV_VW_LIVE[${__fvm_w[Frame]}]-} ]]; then fv.views.drawView "${__fvm_w[Frame]}" || :; fi
             fv.fm._clShow
         fi
@@ -2277,14 +2294,14 @@ fv.fm._tooLong() {
 # recorded ("places" below). rc 1: DIR cannot be read, the message box shown,
 # the panel as it was
 fv.fm._go() {
-    local __fvm_o __fvm_w REPLY
+    local __fvm_o __fvm_w __fvm_p=${__FV_FM_PL[$1]-} REPLY
     fv.fm._place "$1"
     __fvm_o=$REPLY
     fv.fm._rcAt "$1"
     __fvm_w=$REPLY
     if fv.fm._load "$1" "$2" '' "${3-}"; then
         fv.fm._place "$1"
-        if [[ -n $__fvm_o ]] && ! [ "$__fvm_o" = "$REPLY" ]; then fv.fm._rcLeft "$1" "$__fvm_o" "$__fvm_w"; fi
+        if [[ -n $__fvm_o ]] && ! [ "$__fvm_o" = "$REPLY" ]; then fv.fm._rcLeft "$1" "$__fvm_o" "$__fvm_w" "$__fvm_p"; fi
         return 0
     fi
     fv.fm._cannot "$2"
@@ -2316,16 +2333,17 @@ fv.fm._enter() {
         # (an executable, stage 11: `./NAME` run as a command, into the history)
         printf -v __fvm_d './%q' "${__fvm_nm[__fvm_e]}"
         fv.fm._cmAdd "$__fvm_d"
-        fv.fm._exec "$1" "$__fvm_d"
+        fv.fm._exec "$1" "${__FV_FM_D[$1]}" "$__fvm_d"
     fi
     return 0
 }
 
 # fv.fm._up N — panel N one folder up (in the path: a link's parent is the
 # folder that holds the link), the focus on the folder we came from; nothing
-# in a root
+# in a root, nor in a plugin's panel (P1c)
 fv.fm._up() {
     local __fvm_d=${__FV_FM_D[$1]} __fvm_n
+    if [[ -n ${__FV_FM_PL[$1]-} ]]; then return 0; fi
     if tpath.isRoot "$__fvm_d"; then return 0; fi
     __fvm_n=${__fvm_d##*/}
     __fvm_d=${__fvm_d%/*}
@@ -2333,13 +2351,11 @@ fv.fm._up() {
     fv.fm._go "$1" "$REPLY" "$__fvm_n" || :
 }
 
-# fv.fm._reread N — Ctrl+R: fv.fm._refresh; the folder cannot be read now
-# (gone, or no permission): the nearest parent that can be, the focus on the
-# folder we came from; none (not even the root): the message box, the panel
-# as it was
-fv.fm._reread() {
-    local __fvm_d=${__FV_FM_D[$1]} __fvm_n
-    if fv.fm._refresh "$1"; then return 0; fi
+# fv.fm._climb N DIR — DIR cannot be read: panel N goes to its nearest parent
+# that can be, the focus on the folder we came from; none (not even the root):
+# the message box, the panel as it was, rc 1
+fv.fm._climb() {
+    local __fvm_d=$2 __fvm_n
     until tpath.isRoot "$__fvm_d"; do
         __fvm_n=${__fvm_d##*/}
         __fvm_d=${__fvm_d%/*}
@@ -2349,6 +2365,30 @@ fv.fm._reread() {
         if fv.fm._load "$1" "$__fvm_d" '' "$__fvm_n"; then __FV_FM_RCW[$1]=jump __FV_FM_RCD[$1]=''; return 0; fi
     done
     fv.fm._cannot "$__fvm_d"
+    return 1
+}
+
+# fv.fm._leave N [ENTRY] — out of a plugin: the base folder is loaded, the focus
+# on ENTRY; it cannot be read: fv.fm._climb. Nothing of the plugin's place is
+# recorded. rc 1: no folder can be read, the panel as it was. Not a plugin's
+# panel: nothing
+fv.fm._leave() {
+    local __fvm_b REPLY
+    if [[ -z ${__FV_FM_PL[$1]-} ]]; then return 0; fi
+    fv.fm._base "$1"
+    __fvm_b=$REPLY
+    if fv.fm._load "$1" "$__fvm_b" '' "${2-}"; then __FV_FM_RCW[$1]=jump __FV_FM_RCD[$1]=''; return 0; fi
+    fv.fm._climb "$1" "$__fvm_b"
+}
+
+# fv.fm._reread N — Ctrl+R: fv.fm._refresh; the folder cannot be read now
+# (gone, or no permission): fv.fm._climb. A plugin's panel is not read (no
+# reading behind the user's back): rows, focus and marks stay, the mini status
+# is drawn (it may hold a command's status)
+fv.fm._reread() {
+    if [[ -n ${__FV_FM_PL[$1]-} ]]; then fv.fm._qsBar "$1"; return 0; fi
+    if fv.fm._refresh "$1"; then return 0; fi
+    fv.fm._climb "$1" "${__FV_FM_D[$1]}" || :
 }
 
 # fv.fm._xchg A B — the arrays named A and B (both indexed, sparse or not, or
@@ -2380,7 +2420,7 @@ fv.fm._swap() {
     for __fvm_s in name kind size mtime mode ld ord dn mk fsz fdt fnm dsz marks; do fv.fm._xchg "__FMFV_0_$__fvm_s" "__FMFV_1_$__fvm_s"; done
     # (_dir: the folder the names are stat-ed in, on demand)
     __fvm_t=$__FMFV_0_dir __FMFV_0_dir=$__FMFV_1_dir __FMFV_1_dir=$__fvm_t
-    for __fvm_s in SORT REV DF HID INC UP D FOC TOP MODE FOLD MCN MSZ OLD LZ LZK LZS LNG RCK RCW RCD RCP RCE; do
+    for __fvm_s in SORT REV DF HID INC UP D FOC TOP MODE FOLD MCN MSZ OLD LZ LZK LZS LNG RCK RCW RCD RCP RCE PL PO PD PT BASE; do
         __fvm_a="__FV_FM_$__fvm_s[0]" __fvm_b="__FV_FM_$__fvm_s[1]" __fvm_t=${!__fvm_a-}
         printf -v "$__fvm_a" '%s' "${!__fvm_b-}"
         printf -v "$__fvm_b" '%s' "$__fvm_t"
@@ -3097,10 +3137,12 @@ fv.fm._run() {
         if [[ -n $REPLY ]]; then fv.fm._go "$1" "$REPLY" || :; fi
         return 0
     fi
-    fv.fm._exec "$1" "$__fvm_t"
+    fv.fm._base "$1"
+    fv.fm._exec "$1" "$REPLY" "$__fvm_t"
 }
 
-# fv.fm._exec N CMD — CMD run in panel N's folder by fv.app.dosShell (§7.2:
+# fv.fm._exec N DIR CMD [Q] — CMD run in DIR for panel N (the caller says which
+# folder: _base for a typed line, D[N] for what names an entry) by fv.app.dosShell (§7.2:
 # the terminal handed over, `bash -c CMD` in the foreground, Ctrl+C its
 # own; fv.fm._shell); panel N's mini status shows `Exit status RC` (`Not
 # run`: the folder is gone — the message box, nothing run — or dosShell
@@ -3110,22 +3152,22 @@ fv.fm._run() {
 # loops end
 fv.fm._exec() {
     local __fvm_r=0
-    if [[ -d ${__FV_FM_D[$1]} ]]; then
+    if [[ -d $2 ]]; then
         # (before the command: a window closed while it runs does not lose the place)
         fv.fm._did "$1"
         # (the user's own PATH for the command: fv.fm.main's tpath.toolPath)
-        if [[ -n $__FV_FM_UPT ]]; then PATH=$__FV_FM_UPT fv.fm._shell "$1" "$2" || __fvm_r=$?
-        else fv.fm._shell "$1" "$2" || __fvm_r=$?; fi
-    else fv.fm._cannot "${__FV_FM_D[$1]}"; __fvm_r=2; fi
+        if [[ -n $__FV_FM_UPT ]]; then PATH=$__FV_FM_UPT fv.fm._shell "$1" "$2" "$3" || __fvm_r=$?
+        else fv.fm._shell "$1" "$2" "$3" || __fvm_r=$?; fi
+    else fv.fm._cannot "$2"; __fvm_r=2; fi
     if (( __fvm_r == 1 )); then return 0; fi
     __FV_FM_ST='Not run' __FV_FM_SN=$1
     if (( ! __fvm_r )); then __FV_FM_ST="Exit status $FV_APP_SHELL_RC"; fi
-    # (stage 12, a third word Q: `0` shows no status for status 0, `a` none at all)
-    if [[ ${3-} == a || ( ${3-} == 0 && $FV_APP_SHELL_RC == 0 ) ]] && (( ! __fvm_r )); then __FV_FM_ST=''; fi
+    # (stage 12, a fourth word Q: `0` shows no status for status 0, `a` none at all)
+    if [[ ${4-} == a || ( ${4-} == 0 && $FV_APP_SHELL_RC == 0 ) ]] && (( ! __fvm_r )); then __FV_FM_ST=''; fi
     fv.fm._reread 0
     fv.fm._reread 1
 }
-# fv.fm._shell N CMD — fv.app.dosShell -C D[N] -- CMD with the child's
+# fv.fm._shell N DIR CMD — fv.app.dosShell -C DIR -- CMD with the child's
 # environment as kfm's caller gave it: KBOOL_HOME (kbool.sh's export) and an
 # LC_CTYPE=C.UTF-8 that kk.localeDefault exported (LC_ALL and LANG empty)
 # not exported for the call; PWD = OLD[N] for the call, so the child's
@@ -3137,7 +3179,7 @@ fv.fm._shell() {
     if [[ -z $PWD ]]; then unset PWD OLDPWD; fi
     if [[ ${KBOOL_HOME[@]@a} == *x* ]]; then __fvm_h=1; export -n KBOOL_HOME; fi
     if [[ ${LC_CTYPE[@]@a} == *x* && ${LC_CTYPE-} == C.UTF-8 && -z ${LC_ALL-}${LANG-} ]]; then __fvm_l=1; export -n LC_CTYPE; fi
-    fv.app.dosShell -C "${__FV_FM_D[$1]}" -- "$2" || __fvm_r=$?
+    fv.app.dosShell -C "$2" -- "$3" || __fvm_r=$?
     fv.fm._ell   # (initVideo ran again: it decides the ASCII mode)
     if (( __fvm_h )); then export KBOOL_HOME; fi
     if (( __fvm_l )); then export LC_CTYPE; fi
@@ -3282,7 +3324,7 @@ fv.fm._open() {
     if [[ $__fvm_a == [-+]* ]]; then __fvm_a=./$__fvm_a; fi
     if (( __fvm_ok )); then
         printf -v __fvm_c '%q ' "${__fvm_tw[@]}" "$__fvm_a"
-        fv.fm._exec "$__fvm_an" "$__fvm_c" 0
+        fv.fm._exec "$__fvm_an" "${__FV_FM_D[__fvm_an]}" "$__fvm_c" 0
         if [[ -n $__fvm_vw ]]; then tjob.tool /dev/null rm -rf -- "$__fvm_vw" || :; fi
         return 0
     fi
@@ -3291,7 +3333,7 @@ fv.fm._open() {
     else fv.fm._msg '%s' 'Cannot view: no pager ($PAGER, less) and no fvdlg found'; __fvm_tw=(); fi
     if (( ${#__fvm_tw[@]} )); then
         printf -v __fvm_c '%q ' "${__fvm_tw[@]}" --textbox "$__fvm_a" 0 0
-        fv.fm._exec "$__fvm_an" "$__fvm_c" a
+        fv.fm._exec "$__fvm_an" "${__FV_FM_D[__fvm_an]}" "$__fvm_c" a
     fi
     if [[ -n $__fvm_vw ]]; then tjob.tool /dev/null rm -rf -- "$__fvm_vw" || :; fi
 }
@@ -5062,7 +5104,8 @@ fv.fm._cdw() {
         __fvm_w=${__fvm_w//\\//}
     fi
     if [[ $__fvm_w == /* ]]; then fv.fm._abs "$__fvm_w"; return 0; fi
-    __fvm_d=${__FV_FM_D[$1]%/}
+    fv.fm._base "$1"
+    __fvm_d=${REPLY%/}
     if [[ -n ${CDPATH-} ]] && ! [[ $__fvm_w == . || $__fvm_w == .. || $__fvm_w == ./* || $__fvm_w == ../* ]]; then
         __fvm_s=${CDPATH}:
         while [[ -n $__fvm_s ]]; do
@@ -6270,7 +6313,7 @@ fv.fm._cpTo() {
         if [[ $__fvm_p == ["$__fvm_l"]: || $__fvm_p == ["$__fvm_l"]:/* ]]; then __fvm_a=1
         elif [[ $__fvm_p == ["$__fvm_l"]:* ]]; then REPLY="a drive's path needs a / after its colon"; return 1; fi
     fi
-    if (( ! __fvm_a )) && ! [[ $__fvm_p == /* ]]; then fv.fm._join "${__FV_FM_D[$1]-}" "$__fvm_p"; __fvm_p=$REPLY; fi
+    if (( ! __fvm_a )) && ! [[ $__fvm_p == /* ]]; then fv.fm._base "$1"; fv.fm._join "$REPLY" "$__fvm_p"; __fvm_p=$REPLY; fi
     __fvm_c=${__fvm_p##*/}
     fv.fm._abs "$__fvm_p"
     __fvm_p=$REPLY
@@ -9283,9 +9326,11 @@ fv.fm._cfgSave() {
             __fvm_t+="$__fvm_k=$REPLY"$'\n' __fvm_c=$(( __fvm_c + 1 ))
         fi
     done
-    fv.fm._cfgEnc "${__FV_FM_D[0]-}"
+    fv.fm._base 0
+    fv.fm._cfgEnc "$REPLY"
     __fvm_t+=$__fvm_lt"left.folder=$REPLY"$'\n'"left.places=${__FV_FM_RCK[0]}"$'\n'
-    fv.fm._cfgEnc "${__FV_FM_D[1]-}"
+    fv.fm._base 1
+    fv.fm._cfgEnc "$REPLY"
     __fvm_t+=$__fvm_rt"right.folder=$REPLY"$'\n'"right.places=${__FV_FM_RCK[1]}"$'\n'
     # (the header, the two folders, the two lists' letters and `active=` are six more lines)
     __fvm_c=$(( 256 - 6 - __fvm_c ))
@@ -9330,9 +9375,13 @@ fv.fm._cfgEnd() {
     for __fvm_k in ${__FV_FM_CFGP[@]+"${!__FV_FM_CFGP[@]}"}; do
         if (( ! __fvm_o )) || [[ $__fvm_k != programs.* ]]; then __fvm_p=1; fi
     done
-    local REPLY
+    local REPLY __fvm_l __fvm_r
+    fv.fm._base 0
+    __fvm_l=$REPLY
+    fv.fm._base 1
+    __fvm_r=$REPLY
     fv.fm._kpFirst
-    if [[ -z $__fvm_p ]] && [ "${__FV_FM_KF[0]}" = "${__FV_FM_D[0]}" ] && [ "${__FV_FM_KF[1]}" = "${__FV_FM_D[1]}" ] && [ "$__FV_FM_KA" = "$__fvm_w" ] && [ "$REPLY" = "${__FV_FM_RCK[0]}" ]; then return 0; fi
+    if [[ -z $__fvm_p ]] && [ "${__FV_FM_KF[0]}" = "$__fvm_l" ] && [ "${__FV_FM_KF[1]}" = "$__fvm_r" ] && [ "$__FV_FM_KA" = "$__fvm_w" ] && [ "$REPLY" = "${__FV_FM_RCK[0]}" ]; then return 0; fi
     fv.fm._cfgSave quiet || :
 }
 
@@ -9344,10 +9393,13 @@ fv.fm._kpFirst() {
 }
 
 # ---- bookmarks (stage B4, plan docs/dev/fm/bookmarks/PLAN.md §4) ------------------------
-# fv.fm._place N — REPLY = panel N's place as text: its folder's path. This and
+# fv.fm._place N — REPLY = panel N's place as text: its folder's path, in a
+# plugin's panel `NAME:PLACE`. This and
 # fv.fm._goPlace are all that a list of places (bookmarks, a history) knows of a
-# panel; a plugin's place will be `NAME:DATA`
-fv.fm._place() { REPLY=${__FV_FM_D[$1]}; }
+# panel
+fv.fm._place() {
+    if [[ -n ${__FV_FM_PL[$1]-} ]]; then REPLY=${__FV_FM_PL[$1]}:${__FV_FM_PD[$1]-}; else REPLY=${__FV_FM_D[$1]}; fi
+}
 
 # fv.fm._goPlace N TEXT [ENTRY] — panel N goes to a place, the focus on ENTRY
 # when it is shown there (also where the panel is already). An absolute path only
@@ -9365,7 +9417,8 @@ fv.fm._goPlace() {
     fi
     fv.fm._abs "$__fvm_p"
     __fvm_p=$REPLY
-    if [ "$__fvm_p" = "${__FV_FM_D[$1]}" ] && [[ -d $__fvm_p ]]; then
+    fv.fm._place "$1"
+    if [ "$__fvm_p" = "$REPLY" ] && [[ -d $__fvm_p ]]; then
         if [[ -n $__fvm_e ]]; then fv.fm._pull "$1"; fv.fm._focus "$1" "$__fvm_e" || :; fi
         return 0
     fi
@@ -9511,9 +9564,9 @@ fv.fm._rcAt() {
 
 # fv.fm._did N — something is done in the place panel N shows: at the first
 # time it is recorded at once. Not without a session, nor for a folder that
-# could not be listed
+# could not be listed, nor for a plugin's place (P2c)
 fv.fm._did() {
-    if [ "${__FV_FM_RCD[$1]}" = 1 ] || [[ -z $__FV_FM_APP ]] || [ "${__FV_FM_INC[$1]-}" = 2 ]; then return 0; fi
+    if [ "${__FV_FM_RCD[$1]}" = 1 ] || [[ -n ${__FV_FM_PL[$1]-} || -z $__FV_FM_APP ]] || [ "${__FV_FM_INC[$1]-}" = 2 ]; then return 0; fi
     __FV_FM_RCD[$1]=1
     local __fvm_e REPLY
     fv.fm._rcAt "$1"
@@ -9538,12 +9591,14 @@ fv.fm._rcWay() {
     elif fv.fm._rcBelow "$2" "$1"; then REPLY=up; fi
 }
 
-# fv.fm._rcLeft N OLD ENTRY — panel N has left OLD, its focus on ENTRY, for the
+# fv.fm._rcLeft N OLD ENTRY [PLUGIN] — panel N has left OLD, its focus on ENTRY, for the
 # place it shows now. OLD is recorded when something was done there, or it is
 # left by a jump, or left upwards after the panel came to it by `down` or `jump`
-# (PLAN §6.2); in every case it is held for the first row
+# (PLAN §6.2); in every case it is held for the first row. PLUGIN, the name when
+# OLD was a plugin's place: nothing recorded or held (P2c), the way is `jump`
 fv.fm._rcLeft() {
     local REPLY
+    if [[ -n ${4-} ]]; then __FV_FM_RCW[$1]=jump __FV_FM_RCD[$1]=''; return 0; fi
     fv.fm._place "$1"
     fv.fm._rcWay "$2" "$REPLY"
     if [ "${__FV_FM_RCD[$1]}" = 1 ] || [ "$REPLY" = jump ] || { [ "$REPLY" = up ] && ! [ "${__FV_FM_RCW[$1]}" = up ]; }; then
@@ -9586,6 +9641,7 @@ fv.fm._rcEnd() {
     fv.fm._beside .places
     if [[ -n $RESULT && -z $__FV_FM_CFGRO ]]; then
         for __fvm_i in 0 1; do
+            if [[ -n ${__FV_FM_PL[__fvm_i]-} ]]; then continue; fi
             fv.fm._rcAt "$__fvm_i"
             __fvm_e=$REPLY
             fv.fm._place "$__fvm_i"
@@ -10173,6 +10229,7 @@ fv.fm._main() {
     fv.fm._kpFirst
     __FV_FM_RCK=(a b) __FV_FM_RCW=(jump jump) __FV_FM_RCD=('' '') __FV_FM_RCP=('' '') __FV_FM_RCE=('' '') __FV_FM_RCO=([a]='' [b]='')
     if [ "$REPLY" = b ]; then __FV_FM_RCK=(b a); fi
+    __FV_FM_PL=('' '') __FV_FM_PO=('' '') __FV_FM_PD=('' '') __FV_FM_PT=('' '') __FV_FM_BASE=('' '')
     __FV_FM_CWF=${__fvm_o[cwd]-} __FV_FM_CWD='' __FV_FM_TF=${__fvm_o[times]-}
     if [[ -n $__FV_FM_TF && -n ${__KFM_T_LOADED-} ]]; then fv.fm._tmark loaded "$__KFM_T_LOADED"; fi
     if fv.views._newReserved '' fmapp TFmApp; then
@@ -10226,6 +10283,7 @@ fv.fm._main() {
         __fvm_rc=255
     fi
     __FV_FM_APP='' __FV_FM_CMD='' __FV_FM_PRM='' __FV_FM_PK='' __FV_FM_CWF='' __FV_FM_CFG='' __FV_FM_BK='' __FV_FM_CH='' __FV_FM_PRV='' __FV_FM_W=() __FV_FM_P=() __FV_FM_H=() __FV_FM_S=()
+    __FV_FM_PL=('' '') __FV_FM_PO=('' '') __FV_FM_PD=('' '') __FV_FM_PT=('' '') __FV_FM_BASE=('' '')
     if [[ -n $__fvm_kfd ]]; then exec {__fvm_kfd}<&- {__fvm_ofd}>&-; fi
     if [[ -n $__FV_FM_TF ]]; then fv.fm._tmark exit; __FV_FM_TF=''; fi
     return "$__fvm_rc"
