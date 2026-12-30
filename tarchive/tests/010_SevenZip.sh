@@ -77,7 +77,10 @@ else
         case ${A_flag[i]} in *n*) got+="$n," ;; esac
     done
     kt_test_start "... which of them are n"
-    if [[ $got == 'n_l,p_Path = forged_Size = 5__E 0,'*'s,' ]]; then kt_test_pass "$got"; else kt_test_fail "$got"; fi
+    w='c<C>r,n_l,p_Path = forged_Size = 5__E 0,'
+    # (it writes the others under another name; and may show a CR as `_`)
+    if [[ $HOW == native ]]; then w=$'\001c, lead ,aux.txt,c<C>r,end.,n_l,p_Path = forged_Size = 5__E 0,q"*?,t<T>b,'; if [[ $got != *'<C>'* ]]; then w=${w/'c<C>r,'}; fi; fi
+    if [[ $got == "$w"*'s,'?(C:/x,) ]]; then kt_test_pass "$got"; else kt_test_fail "$got"; fi
     is "... the time, the modes, the links" "$bad" ""
 fi
 if [[ $HOW == native ]]; then

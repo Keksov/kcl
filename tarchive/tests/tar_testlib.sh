@@ -14,6 +14,8 @@
 #   tend                  the two zero blocks at a tar's end
 #   zinit, ze, zend       a zip, the same way: see there
 #   seven WHAT            rc 1, the skip said: no 7-Zip here
+#   tool 7z|unzip WHAT    the next calls about a zip go to that one; HOW = which 7-Zip it is, or unzip; rc 1, the
+#                         skip said: it is not here
 #   sel, room, unpack     unpacking, for the files that load tjob and ttreecmp too: see there
 #   listing WHAT FILE WANT FIELD...
 #                         a test: the listing of FILE, the name first
@@ -110,7 +112,7 @@ eachAwk() {
 # an entry's keys (numbers, or text as printf's format has it):
 #   d data   os the system it was made on (0 DOS, 3 Unix, 19 macOS)   mode octal, with the kind
 #   a the attributes of DOS   fl flags   t, y the time and the day of DOS   x extra fields
-#   c comment   u the size it says it has   raw=1: NAME is such a format, too
+#   c comment   u the size it says it has   raw=1: NAME is such a format, too   crc another check sum
 # the end's: c comment, n the number of entries it says, here those of this part, len the directory's
 # length, disk the part, cdisk that of the directory; z64=1: a zip64 record says all that but c
 # (oct TEXT: R = TEXT as such a format; le N VALUE: R = VALUE as N bytes, the lowest first)
@@ -128,16 +130,35 @@ le() {
 les() { local r=''; while (( $# )); do le "$1" "$2"; r+=$R; shift 2; done; R=$r; }
 # flen FORMAT: LEN = how many bytes it makes
 flen() { local LC_ALL=C s=$1 o='\\[0-7][0-7][0-7]'; s=${s//$o/x}; LEN=${#s}; }
+# crc32 FORMAT: CRC = the CRC-32 of the bytes it makes
+CRCT=()
+crc32() {
+    local LC_ALL=C i=0 k c v=$(( 0xffffffff ))
+    if (( ! ${#CRCT[@]} )); then
+        for (( k = 0; k < 256; k++ )); do
+            c=$k
+            for (( i = 0; i < 8; i++ )); do c=$(( c & 1 ? (c >> 1) ^ 0xEDB88320 : c >> 1 )); done
+            CRCT[k]=$c
+        done
+        i=0
+    fi
+    while (( i < ${#1} )); do
+        if [[ ${1:i:4} == '\'[0-7][0-7][0-7] ]]; then c=$(( 8#${1:i + 1:3} )); i=$(( i + 4 )); else printf -v c '%d' "'${1:i:1}"; i=$(( i + 1 )); fi
+        v=$(( CRCT[(v ^ c) & 255] ^ (v >> 8) ))
+    done
+    CRC=$(( v ^ 0xffffffff ))
+}
 zinit() { ZL='' ZC='' ZN=0 ZO=0; }
 ze() {
-    local n=$1 d='' os=0 mode=0 a=0 fl=0 t=$(( 12 << 11 )) y=$(( 46 << 9 | 7 << 5 | 1 )) x='' c='' u='' raw='' nl dl xl cl k
+    local n=$1 d='' os=0 mode=0 a=0 fl=0 t=$(( 12 << 11 )) y=$(( 46 << 9 | 7 << 5 | 1 )) x='' c='' u='' raw='' crc='' nl dl xl cl k
     shift
     for k; do local "$k"; done
     if [[ -z $raw ]]; then oct "$n"; n=$R; fi
+    if [[ -z $crc ]]; then crc32 "$d"; crc=$CRC; fi
     flen "$n"; nl=$LEN; flen "$d"; dl=$LEN; flen "$x"; xl=$LEN; flen "$c"; cl=$LEN
-    les 4 $(( 0x04034b50 )) 2 20 2 "$fl" 2 0 2 "$t" 2 "$y" 4 0 4 "$dl" 4 "${u:-$dl}" 2 "$nl" 2 0
+    les 4 $(( 0x04034b50 )) 2 20 2 "$fl" 2 0 2 "$t" 2 "$y" 4 "$crc" 4 "$dl" 4 "${u:-$dl}" 2 "$nl" 2 0
     ZL+=$R$n$d
-    les 4 $(( 0x02014b50 )) 2 $(( os << 8 | 20 )) 2 20 2 "$fl" 2 0 2 "$t" 2 "$y" 4 0 4 "$dl" 4 "${u:-$dl}" 2 "$nl" 2 "$xl" 2 "$cl" 2 0 2 0 4 $(( 8#$mode << 16 | a )) 4 "$ZO"
+    les 4 $(( 0x02014b50 )) 2 $(( os << 8 | 20 )) 2 20 2 "$fl" 2 0 2 "$t" 2 "$y" 4 "$crc" 4 "$dl" 4 "${u:-$dl}" 2 "$nl" 2 "$xl" 2 "$cl" 2 0 2 0 4 $(( 8#$mode << 16 | a )) 4 "$ZO"
     ZC+=$R$n$x$c
     ZO=$(( ZO + 30 + nl + dl )) ZN=$(( ZN + 1 ))
 }
@@ -170,7 +191,10 @@ xup() { local n; oct "$1"; n=$R; flen "$n"; les 2 $(( 0x7075 )) 2 $(( LEN + 5 ))
 #                         command said is in $TMP/told and told.err
 #   compared              what is in the room against the manifest: R = the command's status, per item
 #                         `whole` or why not, then what is there and was not asked for, as `+NAME`
-#   links WHAT            rc 1, the skip said: no links can be made here
+#   links WHAT [nativestrict]
+#                         rc 1, the skip said: no links can be made here (nativestrict: none of Windows' own, all
+#                         that a program that is not Cygwin's can make). GONE = 1: also one to nothing (the
+#                         runtime of MSYS2 makes none)
 sel() {
     local n i
     S=()
@@ -221,8 +245,14 @@ compared() {
     R=$r
 }
 links() {
-    MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:native command ln -s "$TMP" "$TMP/link.$$" 2>/dev/null
-    if [[ -L $TMP/link.$$ ]]; then rm -f "$TMP/link.$$"; return 0; fi
+    MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:${2:-native} command ln -s "$TMP" "$TMP/link.$$" 2>/dev/null
+    if [[ -L $TMP/link.$$ ]]; then
+        rm -f "$TMP/link.$$"
+        MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:${2:-native} command ln -s nothing "$TMP/link.$$" 2>/dev/null
+        if [[ -L $TMP/link.$$ ]]; then GONE=1; rm -f "$TMP/link.$$"; else GONE=0; fi
+        kt_test_log "$1: links can be made; to nothing: $GONE"
+        return 0
+    fi
     skip "$1" "no links can be made here"
     return 1
 }
@@ -232,6 +262,20 @@ seven() {
     if call can zip create; [[ $R == '0 '* ]]; then return 0; fi
     skip "$1" "${R#* }"
     return 1
+}
+# tool 7z|unzip WHAT
+SEVEN=${KCL_7Z-}
+tool() {
+    unset -v KCL_7Z
+    if [[ $1 == unzip ]]; then
+        KCL_7Z=/nowhere/7z HOW=unzip
+        if call can zip extract; [[ $R == '0 '* ]]; then return 0; fi
+        skip "$2" "no unzip"
+        return 1
+    fi
+    if [[ -n $SEVEN ]]; then KCL_7Z=$SEVEN; fi
+    seven "$2" || return 1
+    HOW=${__TAR_7Z[how]:-7zz}
 }
 # listing WHAT FILE WANT FIELD... : the listing of FILE, the name first
 listing() {

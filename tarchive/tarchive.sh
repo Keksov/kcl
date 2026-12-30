@@ -75,8 +75,8 @@ end
 #   testCommand KIND FILE   the same
 #   extractCommand KIND FILE DIR LIST
 #                           the same, REPLY = how many names are asked for. What to unpack: the caller's
-#                           __tar_t, indexes into its __tar_n (names), __tar_q (raw ones) and __tar_g
-#                           (flags); LIST: a file that is not there yet, for the names
+#                           __tar_t, indexes into its __tar_n (names), __tar_q (raw ones) and
+#                           __tar_g (flags); LIST: a file that is not there yet, for the names
 class TArchiveDriver
     public
         abstract proc can
@@ -120,8 +120,8 @@ declare -gA __TAR_PKG=(
     [xz]='xz xz xz xz-utils xz' [zstd]='zstd zstd zstd zstd zstd'
     [unzip]='unzip unzip unzip unzip unzip' [7-Zip]='7-zip sevenzip 7zip 7zip 7zip p7zip'
 )
-# what was found out about 7-Zip (tarchive._7z), and the zones (tarchive._zone)
-declare -gA __TAR_7Z=() __TAR_ZONE=()
+# what was found out about 7-Zip (tarchive._7z) and unzip (_unzip), and the zones (tarchive._zone)
+declare -gA __TAR_7Z=() __TAR_UNZIP=() __TAR_ZONE=()
 # 1 on the Windows runtimes
 declare -g __TAR_WIN=0
 if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __TAR_WIN=1; fi
@@ -308,11 +308,51 @@ unset TAR_OPTIONS
 { "$@" </dev/null; printf "\nE %s\n" "$?" 2>/dev/null; } | awk -v win="$w" "$a"
 '
 
-# The sh text of a call without a parser: TOOL ARG... . No options out of the environment, for tar and for
-# what it starts
-__TAR_SH_ENV='unset TAR_OPTIONS GZIP BZIP BZIP2 XZ_OPT XZ_DEFAULTS
+# The sh text to read a whole archive: arc PROG FILE TAR ARG... . No options out of the environment. PROG, when
+# there is one, runs here and not under tar: tar stops at its end mark and lets a PROG go that has more behind
+# it, and with it the check sum. So the rest is read too, unless tar has failed, and both must be content
+__TAR_SH_ARC='unset TAR_OPTIONS GZIP BZIP BZIP2 XZ_OPT XZ_DEFAULTS
+arc() {
+    p=$1 f=$2
+    shift 2
+    if [ -z "$p" ]; then "$@" -f "$f" </dev/null; return; fi
+    exec 4>&1
+    r=$({ { "$p" -dc <"$f" 3>&- 4>&- || echo bad >&3; } | { if "$@" -f - 3>&- >&4 4>&-; then cat >/dev/null; echo ok >&3; else echo "t$?" >&3; fi; }; } 3>&1)
+    # (when tar has failed PROG may have been ended by that)
+    case $r in ok) ;; *t*) r=${r#*t}; return "${r%%[!0-9]*}" ;; *) return 2 ;; esac
+}
 '
-__TAR_SH_RUN=$__TAR_SH_ENV'exec "$@" </dev/null'
+__TAR_SH_RUN=$__TAR_SH_ARC'arc "$@"'
+
+# The sh text of 7-Zip and unzip, unpacking or testing: AWK HOW DIR INPUT TOOL ARG... , run in DIR (7-Zip
+# would put the archive`s name for a `*` in the folder of its -o). What the awk makes of the tool`s stdout
+# goes to 4, its status to 3; the rest is stderr, without the CR of Windows
+__TAR_SH_TOLD='
+a=$1 h=$2 d=$3 i=$4
+shift 4
+unset UNZIP UNZIPOPT
+cd "$d" || exit
+exec 4>&1
+r=$({ { { "$@" <"$i" 3>&- 4>&-; printf "\nE %s\n" "$?" 2>/dev/null; } | awk -v how="$h" "$a" >&4 3>&-; echo "$?" >&3; } 2>&1 | tr -d "\015" >&2; } 3>&1)
+exit "${r:-2}"
+'
+# A line per name. HOW: `7z`; `unzip`; `test`, which has what is wrong on stdout (it goes to stderr), and
+# calls an empty zip a failure
+__TAR_AWK_TOLD='
+function say(s) { print s; fflush() }
+/^E [0-9]+$/ { st = $2; next }
+how == "7z" { if (sub(/^[-T] /, "")) { sub(/\015$/, ""); say($0) }; next }
+how == "unzip" { if ($1 ~ /^[A-Za-z]+ing:$/) { sub(/^ *[A-Za-z]+: +/, ""); sub(/ +(-> .*)?$/, ""); say($0) }; next }
+/^ *testing: .*OK *$/ { sub(/^ *testing: +/, ""); sub(/[ \t]+OK *$/, ""); say($0); next }
+/zipfile is empty/ { empty = 1 }
+NF && !/^Archive: / && m < 100 { M[++m] = $0 }
+END {
+    if (st == "") st = 2
+    if (st == 1 && empty) st = 0
+    if (st) for (i = 1; i <= m; i++) print M[i] | "cat >&2"
+    exit st
+}
+'
 
 # ---- GNU tar ----------------------------------------------------------------
 # A line of tar -tv: `drwxr-xr-x UID/GID SIZE DATE TIME NAME`, behind it
@@ -364,13 +404,13 @@ $0 == "" { next }
 END { if (at != NR) st = "cut"; else if (odd && st == 0) st = "odd" }
 '
 
-# Is a tar whole. The sh text: AWK TOOL ARG... . With -R each line of tar -t has `block N: ` in front, and
+# Is a tar whole. The sh text: AWK PROG FILE TAR ARG... . With -R each line of tar -t has `block N: ` in front, and
 # the last one says how the archive ended: at its blocks of zeros, or where the file did; then it is cut
 # off between two entries, and tar has nothing against that. (An entry of such a name is never the last line)
-__TAR_SH_TEST=$__TAR_SH_ENV'
+__TAR_SH_TEST=$__TAR_SH_ARC'
 a=$1
 shift
-{ "$@" </dev/null; printf "\nE %s\n" "$?" 2>/dev/null; } | awk "$a"
+{ arc "$@"; printf "\nE %s\n" "$?" 2>/dev/null; } | awk "$a"
 r=$?
 if [ "$r" = 3 ]; then echo "tar: the archive has no end: it is cut off between two entries" >&2; fi
 exit "$r"
@@ -424,6 +464,14 @@ function plain(s,   a, i, m, r) {
     for (i = 2; i <= m; i++) r = r ((substr(a[i], 1, 2) in F0) ? F0[substr(a[i], 1, 2)] substr(a[i], 3) : "\357" a[i])
     return r
 }
+# does the native 7-Zip write the raw name S under another one
+function renames(s,   a, i, m) {
+    if (s ~ /[\001-\037"*<>?|:]/) return 1
+    gsub(/\\/, "/", s)
+    m = split(tolower(s), a, "/")
+    for (i = 1; i <= m; i++) if (a[i] !~ /^\.\.?$/ && a[i] ~ /[. ]$|^(aux|con|nul|prn|com[0-9]|lpt[0-9]) *(\.|$)/) return 1
+    return 0
+}
 function entry(   a, m, t, kind, size, time, link, flag, i) {
     if (!inside) return
     if (naming) odd = 1
@@ -444,6 +492,9 @@ function entry(   a, m, t, kind, size, time, link, flag, i) {
     if (V["Encrypted"] == "+") flag = "e"
     # (7-Zip shows a byte that is no UTF-8 as U+EF80 and on, half a pair on macOS as U+FFFD)
     if (lf || (raw in LF) || !utf8(raw) || raw ~ /\356[\276\277]|\357\277\275/) flag = flag "n"
+    # (a CR ends a line of its list files; `flat` see tarchive._7z; p7zip takes the name of a new file for a
+    # pattern when it looks whether it is there)
+    else if (index(raw, "\015") || flat && raw ~ /[\360-\364]/ || how == "p7zip" && raw ~ /[*?]/ || how == "native" && renames(raw)) flag = flag "n"
     if (V["Hard Link"] != "") {
         link = clean(plain(code(V["Hard Link"]))); flag = flag "h"
         if (link in ID) { i = ID[link]; if ((i in K) && K[i] == "f") size = S[i] }
@@ -619,9 +670,10 @@ function entry(   raw, name, flag, kind, size, time, ut, ux, unix, p, e, k, id, 
     if (time == "") time = here(1980 + int(m / 512), int(m / 32) % 16, m % 32, int(t / 2048), int(t / 32) % 64, t % 32 * 2)
     else time = sprintf("%.0f", time)
     # unzip takes only plain names: no control character, no backslash, on Windows nothing that it cannot
-    # have, and beyond ASCII only UTF-8 from a Unix; anything else it may write under another name
+    # have (nor ask for: 4 bytes of UTF-8), and beyond ASCII only UTF-8 from a Unix; anything else it may
+    # write under another name
     if (name != raw || raw ~ /[\001-\037\177]/ || index(raw, "\\") || index(raw, "\007") || nul) flag = flag "n"
-    else if (win && raw ~ /["*?<>|:]/ || raw ~ /[\200-\377]/ && (Y[6] != 3 || !utf8(raw))) flag = flag "n"
+    else if (win && raw ~ /["*?<>|:\360-\364]/ || raw ~ /[\200-\377]/ && (Y[6] != 3 || !utf8(raw))) flag = flag "n"
     if (!unix) gsub(/\\/, "/", name)
     k = int(num(41, 2) / 4096); m = num(41, 2) % 4096
     # (a link is one from every system: unzip makes it)
@@ -713,7 +765,8 @@ tarchive._tools() {
 }
 
 # _7z — rc 0: __TAR_7Z tells of the 7-Zip here: [path]; [how] and [old], see
-# __TAR_SH_7Z and TSevenZipDriver.listCommand; [banner]. rc 1: REPLY = the reason
+# __TAR_SH_7Z and TSevenZipDriver.listCommand; [flat]: 1 when one name with a character beyond U+FFFF
+# in its list file fails the whole call; [banner]. rc 1: REPLY = the reason
 tarchive._7z() {
     local __tar_x __tar_y
     local -a __tar_l
@@ -729,18 +782,47 @@ tarchive._7z() {
             if [[ $__tar_y != *([[:space:]])7-Zip* || $__tar_y != *[[:blank:]]zip[[:blank:]]* ]]; then continue; fi
             __TAR_7Z[path]=$__tar_x
             __TAR_7Z[banner]=$__tar_y
-            __TAR_7Z[how]='' __TAR_7Z[old]=''
+            __TAR_7Z[how]='' __TAR_7Z[old]='' __TAR_7Z[flat]=0
             case $__tar_y in
                 *'p7zip Version 9.'*|*'p7zip Version 1'[0-5].*) __TAR_7Z[how]=p7zip __TAR_7Z[old]=1 ;;
                 *'p7zip Version '*) __TAR_7Z[how]=p7zip ;;
                 *$'\r'*) __TAR_7Z[how]=native ;;
             esac
+            # (measured: 21.07 and 23.01 fail, 24.09 and later ones do not, nor does p7zip)
+            if [[ ${__TAR_7Z[how]} != p7zip && $__tar_y =~ 7-Zip[^0-9]*([0-9]+)\.([0-9]+) ]] &&
+                (( 10#${BASH_REMATCH[1]} * 100 + 10#${BASH_REMATCH[2]} < 2409 )); then __TAR_7Z[flat]=1; fi
             break
         done
     fi
     if [[ -n ${__TAR_7Z[path]} ]]; then return 0; fi
     tarchive._pkg 7-Zip
     if [[ -n ${KCL_7Z-} ]]; then REPLY="KCL_7Z names no 7-Zip: ${KCL_7Z//[[:cntrl:]]/?}"; fi
+    return 1
+}
+
+# _unzip — rc 0: __TAR_UNZIP tells of the unzip here: [path]; [info]: 1 for Info-ZIP's and those made of it,
+# empty for FreeBSD's. That of busybox is none: it knows neither passwords nor -t
+tarchive._unzip() {
+    local __tar_x __tar_y
+    local -a __tar_l
+    if [[ ${__TAR_UNZIP[key]-} != "${KCL_UNZIP-}|$PATH" || -z ${__TAR_UNZIP[path]} ]]; then
+        __TAR_UNZIP=( [key]="${KCL_UNZIP-}|$PATH" [path]='' )
+        tarchive._tools KCL_UNZIP unzip
+        for __tar_x in "${__tar_l[@]}"; do
+            { __tar_y=$(unset UNZIP UNZIPOPT; command "$__tar_x" </dev/null 2>&1); } 2>/dev/null
+            case $__tar_y in
+                *BusyBox*) continue ;;
+                *Info-ZIP*) __TAR_UNZIP[info]=1 ;;
+                *[Uu]sage:*unzip*) __TAR_UNZIP[info]='' ;;
+                *) continue ;;
+            esac
+            __TAR_UNZIP[path]=$__tar_x
+            break
+        done
+    fi
+    if [[ -n ${__TAR_UNZIP[path]} ]]; then return 0; fi
+    tarchive._pkg unzip
+    if [[ -n ${KCL_UNZIP-} ]]; then REPLY="KCL_UNZIP names no unzip: ${KCL_UNZIP//[[:cntrl:]]/?}"; fi
     return 1
 }
 
@@ -1021,9 +1103,10 @@ tarchive._index() {
 tarchive._pick() {
     local __tar_i __tar_k __tar_x __tar_p __tar_y __tar_c='' __tar_in='' __tar_tar='' __tar_hard=''
     local -a __tar_s __tar_own=() __tar_go=() __tar_no=() __tar_help=() __tar_dirs=() __tar_doubt=() __tar_links=() __tar_need=()
+    # __tar_over: what an unsafe entry is directly below, but in a tar
     # __tar_ix: a name's index. __tar_deep: what is in it is asked for. __tar_full: a folder with something in it, 1 when
     # some of that is taken
-    local -A __tar_ix=() __tar_deep=() __tar_full=()
+    local -A __tar_ix=() __tar_deep=() __tar_full=() __tar_over=()
     [[ -n $2 && -n ${__TAR_DRIVERS[$2]+x} ]] && tarchive._entries "$1" && tarchive._outs "$4" take skip why help || return 2
     local -n __tar_n=${1}_name __tar_t=${1}_kind __tar_z=${1}_size __tar_l=${1}_link __tar_g=${1}_flag
     tarchive._index "$3" "${#__tar_n[@]}" || return 2
@@ -1031,6 +1114,12 @@ tarchive._pick() {
     if [[ ${__TAR_DRIVERS[$2]} == TTarDriver ]]; then __tar_tar=1; fi
     if [[ ${__tar_g[*]} == *h* ]]; then __tar_hard=1; fi
     for __tar_i in "${__tar_s[@]}"; do __tar_own[__tar_i]=1; done
+    # (what is below a file or a link is unsafe, and 7-Zip would unpack it with that)
+    if [[ -z $__tar_tar && ${__tar_g[*]} == *u* ]]; then
+        for __tar_i in "${!__tar_g[@]}"; do
+            if [[ ${__tar_g[__tar_i]} == *u* ]]; then tarchive._up "${__tar_n[__tar_i]}"; __tar_over["/$__tar_p"]=1; fi
+        done
+    fi
 
     for __tar_i in "${!__tar_n[@]}"; do
         __tar_x=${__tar_n[__tar_i]}
@@ -1052,6 +1141,7 @@ tarchive._pick() {
         if [[ ${__tar_t[__tar_i]} == d && $__tar_y != u ]]; then
             __tar_dirs+=("$__tar_i") __tar_doubt+=("$__tar_y") __tar_go[__tar_i]=1
         elif [[ -n $__tar_y ]]; then __tar_no[__tar_i]=$__tar_y
+        elif [[ -n ${__tar_over["/$__tar_x"]-} ]]; then __tar_no[__tar_i]=b
         elif [[ ${__tar_g[__tar_i]} == *h* ]]; then __tar_links+=("$__tar_i")
         elif [[ ${__tar_t[__tar_i]} == o ]]; then __tar_no[__tar_i]=o
         else __tar_go[__tar_i]=1 __tar_full["/$__tar_c"]=1; fi
@@ -1087,7 +1177,7 @@ tarchive._first() {
         # (in a tar the size is that of a first name in front of it; tar finds no other)
         if [[ -n $__tar_tar && -z ${__tar_z[__tar_j]} ]]; then break; fi
         __tar_j=${__tar_ix["/${__tar_l[__tar_j]}"]-}
-        if [[ -z $__tar_j || ${__tar_t[__tar_j]} != f || ${__tar_g[__tar_j]} == *[uen]* ]]; then break; fi
+        if [[ -z $__tar_j || ${__tar_t[__tar_j]} != f || ${__tar_g[__tar_j]} == *[uen]* || -n ${__tar_over["/${__tar_n[__tar_j]}"]-} ]]; then break; fi
         __tar_a+=("$__tar_j")
         if [[ ${__tar_g[__tar_j]} == *h* ]]; then continue; fi
         for __tar_j in "${__tar_a[@]}"; do __tar_need[__tar_j]=1; done
@@ -1135,6 +1225,21 @@ tarchive._empty() (
     set -- "$1"/*
     (( $# == 0 ))
 )
+
+# _asked — the caller's __tar_x = those of its __tar_t that a tool is asked for that unpacks a folder with all
+# that is in it: no folder of which something else is asked for; it comes with that. rc 1: REPLY = the reason
+tarchive._asked() {
+    local __tar_i
+    local -A __tar_in=()
+    for __tar_i in "${__tar_t[@]}"; do
+        if [[ ${__tar_n[__tar_i]} == */* ]]; then __tar_in["/${__tar_n[__tar_i]%/*}"]=1; fi
+    done
+    for __tar_i in "${__tar_t[@]}"; do
+        if [[ -z ${__tar_in["/${__tar_n[__tar_i]}"]-} ]]; then __tar_x+=("$__tar_i"); fi
+    done
+    REPLY='nothing to unpack'
+    (( ${#__tar_x[@]} ))
+}
 
 # _testJob FILE WORDS
 tarchive._testJob() {
@@ -1220,7 +1325,8 @@ TTarDriver.listCommand() {
         "$RESULT" --force-local --full-time --numeric-owner --quoting-style=escape "--quote-chars= " -P -tvf "$2")
 }
 # The list holds names as they are (--null, --no-unquote), a folder does not stand for what is in it
-# (--no-recursion), and no set-uid bit or owner comes out of an archive. What is in a folder without the
+# (--no-recursion), nor is one a pattern (--no-wildcards, before -T; Fedora's tar has patterns as the default for
+# -x, so say it for --delete too), and no set-uid bit or owner comes out of an archive. What is in a folder without the
 # right to write must get there first (--delay-directory-restore). No remark per entry on a time to come or on
 # a header that only another system has.
 # The runtimes of Windows: MSYS2's would write a copy where it cannot make a link, or of a file outside
@@ -1237,18 +1343,18 @@ TTarDriver.extractCommand() {
     REPLY='the list of the names cannot be written'
     { printf '%s\0' "${__tar_x[@]}" > "$4"; } 2>/dev/null || return 1
     if (( __TAR_WIN )); then __tar_e+=(MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:native); fi
-    __tar_w=(env LC_ALL=C "${__tar_e[@]}" sh -c "$__TAR_SH_RUN" sh "$RESULT" -x -v --force-local --quoting-style=escape
+    __tar_w=(env LC_ALL=C "${__tar_e[@]}" sh -c "$__TAR_SH_RUN" sh "${__TAR_PROG[$1]-}" "$2" "$RESULT" -x -v --force-local --quoting-style=escape
         --no-same-owner --no-same-permissions --delay-directory-restore --warning=no-timestamp
-        --warning=no-unknown-keyword --no-recursion --null --no-unquote --verbatim-files-from
-        -C "$3" -T "$4" -f "$2")
+        --warning=no-unknown-keyword --no-recursion --no-wildcards --null --no-unquote --verbatim-files-from
+        -C "$3" -T "$4")
     REPLY=${#__tar_x[@]}
 }
 # (--no-seek: the data of the files are read too, not passed over)
 TTarDriver.testCommand() {
     local RESULT
     ktool.gnu tar || return 1
-    __tar_w=(env LC_ALL=C sh -c "$__TAR_SH_TEST" sh "$__TAR_AWK_TEST"
-        "$RESULT" --force-local --no-seek --quoting-style=escape -P -tRf "$2")
+    __tar_w=(env LC_ALL=C sh -c "$__TAR_SH_TEST" sh "$__TAR_AWK_TEST" "${__TAR_PROG[$1]-}" "$2"
+        "$RESULT" --force-local --no-seek --quoting-style=escape -P -tR)
     REPLY=${#__tar_w[@]}
 }
 
@@ -1263,42 +1369,75 @@ TSevenZipDriver.can() {
     REPLY="this 7-Zip has no rar in it: ${__TAR_7Z[path]}; Debian/Ubuntu: apt install 7zip-rar or p7zip-rar"
     return 1
 }
+# _7zPath FILE — REPLY = its path for 7-Zip: Windows' own for that of Windows
+tarchive._7zPath() {
+    REPLY=$1
+    if [[ ${__TAR_7Z[how]} != native ]]; then return 0; fi
+    REPLY=$(command env LC_ALL=C.UTF-8 cygpath -m -- "$1") && [[ -n $REPLY ]] || { REPLY='no path for Windows'; return 1; }
+}
+# _toolEnv PROGRAM [VAR=VALUE...] — the caller's __tar_e = the first words of a call of 7-Zip or unzip: a UTF-8
+# locale, for p7zip and unzip write names in its characters. On Windows Git-bash may change none of the
+# arguments, and no copy is made in place of a link, as in TTarDriver.extractCommand
+tarchive._toolEnv() {
+    __tar_e=(env LC_ALL=C.UTF-8 "${@:2}")
+    if [[ $OSTYPE == darwin* ]]; then __tar_e[1]=LC_ALL=en_US.UTF-8; fi
+    if (( __TAR_WIN )); then __tar_e+=(MSYS2_ARG_CONV_EXCL='*' MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:native); fi
+    # (env takes a path with a `=` for one more variable)
+    if [[ $1 == *=* ]]; then __tar_e+=(sh -c 'exec "$@"' sh); fi
+    __tar_e+=("$1")
+}
 TSevenZipDriver.listCommand() {
-    local __tar_f=$2 __tar_b=0 __tar_z='' __tar_u=C.UTF-8
+    local __tar_f __tar_b=0 __tar_z='' __tar_u=TZ=UTC0
     local -a __tar_e
-    # p7zip writes names in the locale's characters
-    if [[ $OSTYPE == darwin* ]]; then __tar_u=en_US.UTF-8; fi
-    __tar_e=("LC_ALL=$__tar_u" TZ=UTC0)
+    tarchive._7zPath "$2" || return 1
+    __tar_f=$REPLY
     if [[ ${__TAR_7Z[how]} == native ]]; then
-        # (its paths are Windows', and Git-bash may change none of its arguments. It goes by the zone
-        # of Windows, and by the offset of today for every time)
-        __tar_f=$(command env LC_ALL=C.UTF-8 cygpath -m -- "$2") || { REPLY='no path for Windows'; return 1; }
-        __tar_e=("LC_ALL=$__tar_u" MSYS2_ARG_CONV_EXCL='*')
+        # (it goes by the zone of Windows, and by the offset of today for every time)
+        __tar_u=''
         __tar_b=$(command env -u TZ date '+%s %Y %j %H %M')
         if [[ $__tar_b != +([0-9])*(\ +([0-9])) ]]; then REPLY='no zone of Windows'; return 1; fi
         tarchive._offset "${__tar_b%% *}" "${__tar_b#* }"; __tar_b=$REPLY
     elif [[ -n ${__TAR_7Z[old]} && $1 == zip ]]; then
         # (it does not say which times are local ones: all are made so)
-        __tar_e=("LC_ALL=$__tar_u")
+        __tar_u=''
     fi
-    # (env takes a path with a `=` for one more variable)
-    if [[ ${__TAR_7Z[path]} == *=* ]]; then __tar_e+=(sh -c 'exec "$@"' sh); fi
+    tarchive._toolEnv "${__TAR_7Z[path]}" ${__tar_u:+"$__tar_u"}
     if [[ $1 != 7z ]]; then tarchive._zone; __tar_z=$REPLY; fi
-    tarchive._awk "$__TAR_AWK_7Z"
+    tarchive._awk "BEGIN { flat = ${__TAR_7Z[flat]} }$__TAR_AWK_7Z"
     __tar_w=(env LC_ALL=C sh -c "$__TAR_SH_7Z" sh "$REPLY" "$__TAR_WIN" "$__tar_z" "${__TAR_7Z[how]}" "$__tar_b" "$__tar_f"
-        env "${__tar_e[@]}" "${__TAR_7Z[path]}" l -sccUTF-8 -p)
+        "${__tar_e[@]}" l -sccUTF-8 -p)
 }
-TSevenZipDriver.extractCommand() { REPLY="unpacking a $1 is not there yet"; return 1; }
-TSevenZipDriver.testCommand() { REPLY="testing a $1 is not there yet"; return 1; }
+# Each name of the list in double quotes: else 7-Zip takes the blanks off its ends. The names as they
+# were listed; no patterns (-spd), no other letters (-ssc), no question (-y, -p), a line per name (-bb1), no
+# progress (-bsp0)
+TSevenZipDriver.extractCommand() {
+    local __tar_i __tar_f
+    local -a __tar_x=() __tar_y=() __tar_e
+    tarchive._asked && tarchive._7zPath "$2" || return 1
+    __tar_f=$REPLY
+    tarchive._7zPath "$4" || return 1
+    for __tar_i in "${__tar_x[@]}"; do __tar_y+=("\"${__tar_q[__tar_i]}\""); done
+    tarchive._toolEnv "${__TAR_7Z[path]}"
+    __tar_w=(env LC_ALL=C sh -c "$__TAR_SH_TOLD" sh "$__TAR_AWK_TOLD" 7z "$3" /dev/null
+        "${__tar_e[@]}" x -spd -ssc -y -p -bb1 -bsp0 -scsUTF-8 -sccUTF-8 "-i@$REPLY" -- "$__tar_f")
+    REPLY='the list of the names cannot be written'
+    { printf '%s\n' "${__tar_y[@]}" > "$4"; } 2>/dev/null || return 1
+    REPLY=${#__tar_x[@]}
+}
+TSevenZipDriver.testCommand() {
+    local -a __tar_e
+    tarchive._7zPath "$2" || return 1
+    tarchive._toolEnv "${__TAR_7Z[path]}"
+    __tar_w=(env LC_ALL=C sh -c "$__TAR_SH_TOLD" sh "$__TAR_AWK_TOLD" 7z / /dev/null
+        "${__tar_e[@]}" t -spd -p -bb1 -bsp0 -sccUTF-8 -- "$REPLY")
+    REPLY=${#__tar_w[@]}
+}
 TUnzipDriver.can() {
-    local -a __tar_l
     case $2 in
         list) return 0 ;;
         extract|test)
-            tarchive._tools KCL_UNZIP unzip
-            if (( ${#__tar_l[@]} )); then return 0; fi
-            tarchive._pkg unzip
-            if [[ -n ${KCL_UNZIP-} ]]; then REPLY="KCL_UNZIP names no program: ${KCL_UNZIP//[[:cntrl:]]/?}"; fi ;;
+            tarchive._unzip
+            return ;;
         *) tarchive._pkg 7-Zip ;;
     esac
     return 1
@@ -1310,8 +1449,50 @@ TUnzipDriver.listCommand() {
     tarchive._awk "$__TAR_AWK_NUM$__TAR_AWK_ZIP"
     __tar_w=(env LC_ALL=C sh -c "$__TAR_SH_ZIP" sh "$__TAR_AWK_NUM$__TAR_AWK_END" "$REPLY" "$__TAR_WIN" "$__tar_z" "$2")
 }
-TUnzipDriver.extractCommand() { REPLY="unpacking a $1 is not there yet"; return 1; }
-TUnzipDriver.testCommand() { REPLY="testing a $1 is not there yet"; return 1; }
+# _zipPath FILE — REPLY = its path for unzip. Info-ZIP's takes it for a pattern of files when there is a sign
+# of one in its last part
+tarchive._zipPath() {
+    local __tar_x=${1##*/}
+    REPLY=$1
+    if [[ -z ${__TAR_UNZIP[info]} || $__tar_x != *[[*?]* ]]; then return; fi
+    __tar_x=${__tar_x//\[/$'\001'}
+    __tar_x=${__tar_x//\\/[\\\\]}
+    __tar_x=${__tar_x//\*/[*]}
+    __tar_x=${__tar_x//\?/[?]}
+    REPLY=${1%/*}/${__tar_x//$'\001'/[[]}
+}
+# A name is a pattern: each sign in it gets a backslash, and a `-` in front is `[-]`, else it would be an
+# option. FreeBSD's unzip knows a folder without the / behind it only. As many calls as the names need (xargs).
+# -P: any password, so that it never asks for one
+TUnzipDriver.extractCommand() {
+    local __tar_i __tar_p
+    local -a __tar_x=() __tar_y=() __tar_e
+    tarchive._asked && tarchive._unzip || return 1
+    for __tar_i in "${__tar_x[@]}"; do
+        __tar_p=${__tar_q[__tar_i]}
+        # (none of these is in take when unzip's own driver has listed it)
+        if [[ $__tar_p == *[[:cntrl:]\\]* ]]; then REPLY='the listing is one of 7-Zip, which is not here now: list it again'; return 1; fi
+        if [[ -z ${__TAR_UNZIP[info]} ]]; then __tar_p=${__tar_p%/}; fi
+        __tar_p=${__tar_p//\[/\\[}; __tar_p=${__tar_p//\]/\\]}; __tar_p=${__tar_p//\*/\\*}; __tar_p=${__tar_p//\?/\\?}
+        if [[ $__tar_p == -* ]]; then __tar_p="[-]${__tar_p#-}"; fi
+        __tar_y+=("$__tar_p")
+    done
+    REPLY='the list of the names cannot be written'
+    { printf '%s\0' "${__tar_y[@]}" > "$4"; } 2>/dev/null || return 1
+    tarchive._zipPath "$2"
+    tarchive._toolEnv xargs
+    __tar_w=(env LC_ALL=C sh -c "$__TAR_SH_TOLD" sh "$__TAR_AWK_TOLD" unzip "$3" "$4"
+        "${__tar_e[@]}" -0 "${__TAR_UNZIP[path]}" -o -P x "$REPLY")
+    REPLY=${#__tar_x[@]}
+}
+TUnzipDriver.testCommand() {
+    local -a __tar_e
+    tarchive._unzip || return 1
+    tarchive._zipPath "$2"
+    tarchive._toolEnv "${__TAR_UNZIP[path]}"
+    __tar_w=(env LC_ALL=C sh -c "$__TAR_SH_TOLD" sh "$__TAR_AWK_TOLD" test / /dev/null "${__tar_e[@]}" -t -P x "$REPLY")
+    REPLY=${#__tar_w[@]}
+}
 
 # ---- the members ------------------------------------------------------------
 # _answer NAME ARG... — helper NAME: its rc, RESULT = its REPLY

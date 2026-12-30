@@ -48,17 +48,34 @@ tst x.tar; is "other data in a file of a plain tar: nothing in it tells" "$R" "0
 printf 'just a text\n' > x.tar; bad "no tar" x.tar
 
 kt_test_section "017: compressed"
-# (the last bytes of the check sum, far behind the end of the tar)
-{ cat t.tar; for (( i = 0; i < 40; i++ )); do zeros 1024; done; } > long.tar
+# (the last bytes of the check sum, farther behind the end of the tar than a pipe holds)
+{ cat t.tar; head -c 409600 /dev/zero; } > long.tar
+call list t.tar A; S=(0 1 2); call pick A tar.gz S P
+# got FILE: R = the status of unpacking it, how many lines on stderr, how many files
+got() {
+    local x r=0 k=0
+    rm -rf "${TMP:?}/got"; mkdir -p "$TMP/got/in" "$TMP/got/lists"
+    call extractJob "$1" A P "$TMP/got/in" "$TMP/got/lists" W; "${W[@]}" > told 2> told.err || r=$?
+    while IFS= read -r x; do k=$(( k + 1 )); done < told.err
+    x=$(find "$TMP/got/in" -type f -exec echo x \;); R="$r $k ${x//$'\n'}"
+}
 for k in "tgz gzip 6" "tbz2 bzip2 5" "txz xz 14" "tzst zstd 2"; do
     read -r f p n <<< "$k"
     if ! type -P "$p" >/dev/null; then skip "a .$f" "no $p here"; continue; fi
     "$p" -c < long.tar > "t.$f"; tst "t.$f"; is "$f" "$R" "0 3 0"
+    got "t.$f"; is "$f: unpacked" "$R" "0 0 xx"
     "$p" -c < c.tar > "c.$f"; tst "c.$f"; is "$f, cut off before it was compressed" "$R $(<told.err)" "3 3 1 $END"
     s=$(wc -c < "t.$f"); s=$(( s ))
     head -c $(( s - 1 )) "t.$f" > "x.$f"; bad "$f without its last byte" "x.$f"
     { head -c $(( s - n )) "t.$f"; tail -c "$n" "t.$f" | head -c 1 | LC_ALL=C tr '\000-\377' '\001-\377\000'; tail -c $(( n - 1 )) "t.$f"; } > "x.$f"
     bad "$f with one byte changed in what checks it" "x.$f"
+    got "x.$f"; is "$f: ... unpacking it fails" "${R%% *} ${R##* }" "2 xx"
+    [[ -s told.err ]]; is "$f: ... and says why" "$?" 0
+    { "$p" -c < c.tar; "$p" -c < /dev/null; head -c $(( s - 1 )) "t.$f"; } > "x.$f"; bad "$f of parts, the last one damaged" "x.$f"
+    # (so little that all of it is read before tar fails)
+    { head -c 1024 t.tar; printf 'no header at all'; tail -c +1041 t.tar; } | "$p" -c > "x.$f"; bad "$f: a damaged header in it" "x.$f"
+    got "x.$f"; is "$f: ... unpacking it fails too" "${R%% *}" 2
+    { printf '%01024d' 0; head -c 4096000 /dev/zero; } | "$p" -c > "x.$f"; bad "$f of no tar" "x.$f"
 done
 
 kt_test_section "017: tar's status"
@@ -80,15 +97,17 @@ is "ended before tar's status" "$r $(<told)" "2 a"
 kt_test_section "017: the words"
 mkdir -p else/empty; printf 'rest\n' > in
 call testJob t.tar W
-{ ( cd else/empty && export TAR_OPTIONS='--exclude=* -v' LC_ALL=C.UTF-8 XZ_DEFAULTS=--memlimit=1; exec "${W[@]}" ) > out 2>&1; IFS= read -r x; } < in
+{ ( cd else/empty && export TAR_OPTIONS='--exclude=* -v' LC_ALL=C.UTF-8; exec "${W[@]}" ) > out 2>&1; IFS= read -r x; } < in
 is "run elsewhere, with options in the environment; stdin is left alone, nothing written" "$(tr '\n' '|' < out)$(ls -A else/empty) $x" 'a|d/|l\nf| rest'
 W=(old)
 call testJob nope W; is "no archive" "$R ${W[*]}" "1 no regular file old"
 KCL_GNU_TAR=/nowhere/tar call testJob t.tar W; is "no tar" "${R%%: *} ${W[*]}" "1 no GNU tar old"
 declare -A HASH=()
 for w in "" "t.tar" "'' W" "t.tar W x" "t.tar a-b" "t.tar __tar_w" "t.tar HASH"; do eval "call testJob $w"; is "malformed: testJob $w" "$R" "2 "; done
-zinit; ze a; zend > z.zip
-if call can zip test; [[ $R == '0 '* ]]; then call testJob z.zip W; is "a zip" "$R" "1 testing a zip is not there yet"; fi
+if [[ -f t.txz ]]; then
+    call testJob t.txz W; R=$(export XZ_DEFAULTS=--memlimit=1; "${W[@]}" 2>&1); is "no options for xz either" "$? $(wc -l <<< "$R" | tr -d ' ')" "0 3"
+fi
+cp t.tar ./-x.tar; for f in -x.t*; do tst "$f"; is "[$f]" "$R" "0 3 0"; got "$f"; is "[$f] unpacked" "$R" "0 0 xx"; done
 w=$'0 a\nd/\nl\\nf'
 tested() { call testJob t.tar W; R=$("${W[@]}" 2>&1); R="$? $R"; }
 eachAwk "a tar" tested "$w"

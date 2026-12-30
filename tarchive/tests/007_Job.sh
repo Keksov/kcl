@@ -55,7 +55,7 @@ kt_test_section "007: a real tree"
 mkdir -p tree/s/deep tree/empty; printf hello > tree/s/deep/f; printf x > "tree/two  b -> c"; chmod 640 tree/s/deep/f
 touch -d '2020-02-29 12:34:56 UTC' tree/s/deep/f 2>/dev/null
 ln tree/s/deep/f tree/zz 2>/dev/null
-"$TAR" -cf r.tar --force-local -C tree . && call list r.tar B
+"$TAR" -cf r.tar --force-local -C tree ./empty ./s "./two  b -> c" $(cd tree && ls zz 2>/dev/null) && call list r.tar B
 rows B name kind size flag
 if [[ -e tree/zz ]]; then w=$'\nzz|f|5|h'; else w=''; fi
 is "its entries" "$R" $'empty|d||\ns|d||\ntwo  b -> c|f|1|'"$w"$'\ns/deep|d||\ns/deep/f|f|5|'

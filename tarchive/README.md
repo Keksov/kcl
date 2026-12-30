@@ -2,9 +2,9 @@
 
 A kklass **static** class without a screen: the kind of an archive, whether something can be
 done with it here, and its entries as arrays: zip, 7z, rar, tar and the compressed tars. The
-work is done by the programs that are there: GNU tar, 7-Zip; a zip is listed without any.
-A kcl unit of its own (no FPC class). So far it **lists** all of them and **unpacks and tests tars**;
-unpacking the others, and changing, come later.
+work is done by the programs that are there: GNU tar, 7-Zip, unzip; a zip is listed without any.
+A kcl unit of its own (no FPC class). So far it **lists, unpacks and tests** all of them; changing one
+comes later.
 
 ```bash
 source /path/to/kbool/kbool.sh
@@ -107,7 +107,7 @@ over it, counts once. The answer is four arrays:
 | | `n` the tool cannot be asked for it by its name |
 | | `o` a device, a pipe or the like: never made |
 | | `h` a hard link whose first name is left out, not there, no file, or (in a tar) behind it; or one over more than 16 others |
-| | `b` a folder of which nothing can be unpacked, where the tool cannot be asked for the folder without what is in it: in a tar one that has no entry of its own |
+| | `b` the tool cannot be asked for it without what is below it, and something there is left out: a folder of which nothing can be unpacked (in a tar only one that has no entry of its own); in a zip, 7z and rar also a file or a link that has something below it |
 | `P_help` | entries that were not asked for but have to be unpacked too: the first names of hard links |
 
 A folder without an entry of its own is in `P_take` as soon as something in it is.
@@ -125,7 +125,8 @@ which nothing is taken has no entry, and is never complete (`gone`); an entry le
 the manifest: look into `P_skip` for these. rc 2: an entry twice in SEL, or in another one of SEL, or a P that was
 picked for another SEL; rc 1: an unsafe name as an item, which has no path below ROOT.
 
-**`testJob`**: status 0: the archive is whole; else the reason is on stderr. The names go to stdout, a line for each.
+**`testJob`**: status 0: the archive is whole; else the reason is on stderr. The names go to stdout, a line for
+each (as the tool writes them: that is for a progress, not to be read back).
 
 ## Unpacking a tar
 
@@ -138,8 +139,43 @@ picked for another SEL; rc 1: an unsafe name as an item, which has no path below
 * A link is made as a link, wherever it leads, and nothing is written through it: what is below one is
   unsafe. On Windows with Git-bash and MSYS2 a link needs the right to make one (Windows' developer mode), and
   what it leads to may have to be there already; else it is missing, never a copy.
+  The runtime of MSYS2 makes none to nothing: such a link is missing there, and the comparison says so.
+* A link, and behind it a file of the same name (no `tar` of now makes such an archive): on Linux it may come out
+  as the link; the comparison tells.
 * `testJob` finds what the listing does not: a tar that is cut off exactly between two entries. In a tar
   that is not compressed nothing guards the data of the files: a changed byte there is not found.
+* A compressed one is read to its end and its check sum counts, for `extractJob` too: status 2 when that is
+  wrong, though every file may be there. The listing stops at the end of the tar and does not check the sum.
+
+## Unpacking a zip, 7z, rar
+
+7-Zip does it, and where there is none unzip does it for a zip.
+
+* Before unpacking: what listed the archive should unpack it too. When 7-Zip comes after a zip's own directory
+  was listed, nothing changes, for the names are the same. When it goes, unzip is asked for the names of 7-Zip:
+  with a control character or a `\` in one of them `extractJob` refuses (`the listing is one of 7-Zip, which is
+  not here now: list it again`); else what it cannot find is missing, and the comparison tells.
+* **Folders.** Neither can be asked for a folder without what is in it, so one is asked for only when nothing
+  of it is; the others are made on the way. These have the rights that a new folder has (with p7zip 15 and 16
+  `700`) and the time of now, not those of the archive; so they can be written to and removed.
+* **Rights** of the files: those of the archive, never the set-uid, set-gid and sticky bits. 7-Zip and FreeBSD's
+  unzip take the umask off, Info-ZIP's unzip does not: a file with `666` can be written by everybody. The native
+  7-Zip on Windows sets none. Owners are not taken over.
+* **Times** that are local ones: unzip takes each with the offset of its day, 7-Zip of Unix with that of today:
+  an entry of the summer unpacked in the winter is an hour off. 7-Zip for Windows goes by the zone of
+  Windows, not by `TZ`. FreeBSD's unzip gives a folder the time of now.
+* **Links.** Nothing was written through a link that leads out, by any of the versions below; but not all make each link:
+  7-Zip refuses one that leads up (`..`) and fails; in its place is nothing (seen up to 24.09) or an empty file (25.01
+  and later ones). An absolute target it refuses too, up to 24.09; the later ones put DIR in front of it. p7zip
+  and Info-ZIP's unzip make all, that of macOS none that leads out. p7zip 15 and 16 make of a link or a hard link in a new rar an empty file, and report 0. The comparison
+  finds all but the changed target: it does not look at what a link leads to.
+* On Windows a link needs the right to make one: Windows' developer mode, or the right "Create symbolic links".
+  Without it 7-Zip for Windows leaves an empty file and unzip nothing, never a copy; both are not complete.
+  The runtime of MSYS2 makes no link to nothing, for unzip and p7zip.
+* An encrypted entry is left out (`e`), and no program asks for a password; in `testJob` it is an error.
+* `testJob` with FreeBSD's unzip stops at the first error, and its unpacking prints no names.
+* unzip compares each name asked for with each entry: 4 000 names out of 4 000 took 4.5 s, 7-Zip 0.2 s (measured
+  on Windows, all in one folder); twice as many names take four times as long.
 
 ## Who does it
 
@@ -148,20 +184,29 @@ One driver per program; the first one of a kind that can do the action does it.
 | kind | drivers |
 |---|---|
 | tar, `tar.*` | GNU tar (found by kkore's `ktool`, `KCL_GNU_TAR`) and the program of the compression |
-| zip | 7-Zip; without it the zip's own directory, read with `tail`, `od` and `awk`: always possible |
+| zip | 7-Zip; without it `list`: the zip's own directory, read with `tail`, `od` and `awk`: always possible; `extract` and `test`: unzip |
 | 7z, rar | 7-Zip (some packages of it have no rar in them) |
 
 **7-Zip** is `7zz`, `7z` or `7za` in an absolute folder of `PATH`, on Windows last the one of its
 setup. `KCL_7Z` names another one (a path, or a name in `PATH`), and then only that is tried. `7zr` is not enough: it knows no
 zip. Checked are 7-Zip 21.07 and later, and p7zip 15 to 17; with an older 7-Zip for Windows a remark
-could forge an entry. **unzip** (`KCL_UNZIP`) will unpack where there is no 7-Zip; it never
-lists.
+could forge an entry. **unzip** (`KCL_UNZIP`) is that of Info-ZIP (also macOS' own) or FreeBSD's; that of busybox
+is passed over: it cannot test and knows no passwords. It never lists.
 
 The flag `n` with 7-Zip: a name with a line feed (it is shown as `_`; p7zip shows it as it is), or
 one that is no UTF-8, or has U+FFFD in it (what 7-Zip shows for half a pair, on macOS; a true one has
-the flag too). With a zip's own
-directory it goes by what `unzip` can be asked for: no control character, no `\`, on Windows none
-of `"*?<>|:`, and beyond ASCII only UTF-8 in a zip made on Unix.
+the flag too). So have, for it cannot find or make them by that name:
+
+* a name with a CR;
+* with 7-Zip before 24.09 one with a character beyond U+FFFF (an emoji): one of these in the list and it
+  unpacks nothing at all. (21.07 and 23.01 were seen to fail, 24.09 and later ones to take it; those
+  between were not tried and are treated as the old ones.) p7zip takes it;
+* with p7zip one with a `*` or `?`: it fails when another file there fits that as a pattern;
+* with 7-Zip for Windows one that it would write under another name: control characters, `"*<>?|:`, a part with
+  a dot or a blank at its end, `aux`, `con`, `nul`, `prn`, `com0` to `com9`, `lpt0` to `lpt9` with any extension.
+
+With a zip's own directory it goes by what `unzip` can be asked for: no control character, no `\`, on Windows none
+of `"*?<>|:` and nothing beyond U+FFFF, and beyond ASCII only UTF-8 in a zip made on Unix.
 
 **Times.** tar, 7z, new rars and some zips have exact times. An old rar and most zips have the time
 of the clock where they were made, without a word about the zone: it is taken for one of the zone
@@ -193,6 +238,8 @@ they were.
   as `ÿ`). It is listed, and can be asked for, as p7zip reads it, without a flag.
 * In names from 7-Zip for Windows a character U+F001 to U+F07F stands for the one 61440 lower, also
   when the archive really has U+F0xx.
+* 7-Zip for Windows shows a CR at the end of a name not at all, and a later one (26.06) each CR as `_`: such an
+  entry has no flag, and the comparison finds that it is missing.
 * A link's target in a zip, a 7z and an old rar: `_link` and `_ld` are empty.
 * An entry below a link or a file (flag `u`) is in the arrays, but `folder` never leads to it:
   what it is in is no folder. An absolute name is below the folder `/`, one with `..` below `..`.
@@ -247,7 +294,10 @@ caller's options, locale, IFS and traps neither change the result nor are change
 | 014_Pick | `pick` and `manifest` on written arrays: each letter, hard links, names of signs |
 | 015_Extract | a tar listed, a part of it unpacked and compared, in each compression; links, modes, the words |
 | 016_Hostile | names and links that lead out, entries twice, names that fold, archives that have less than they say |
-| 017_Test | whole, cut-off and damaged tars; what tar says |
+| 017_Test | whole, cut-off and damaged tars, plain and compressed; what tar says |
+| 018_ExtractZip | a zip through 7-Zip and through unzip, the same checks: names, folders, links, modes, hostile and lying ones |
+| 019_SevenZipOut | the call of 7-Zip; a solid 7z, a rar, encrypted ones; `testJob` of a zip, 7z and rar |
+| 020_Unzip | the call of unzip, Info-ZIP's and FreeBSD's; an archive with `*?[\` in its own name; a listing of 7-Zip |
 
 `TARCHIVE_FILE=FILE` runs them on another copy of the unit. The archives are written byte by byte;
 what needs a program that is missing says `SKIP`.

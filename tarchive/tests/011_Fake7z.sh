@@ -126,6 +126,18 @@ __TAR_MAX=("${MAX[@]}")
 { e d/x; rarlink h '' d; } > n/slt
 call list a.rar A; rows A name kind flag; is "a hard link to a folder without an entry" "$R" $'d|d|v\nh|f|h\nd/x|f|'
 
+kt_test_section "011: names a 7-Zip cannot be asked for"
+# asked DIR BANNER: R = the flags of a CR, a character beyond U+FFFF, `*` and `?`
+E=$'\360\237\230\200'
+asked() {
+    fake "$1" 7z "$2"; { e $'c\rx'; e "$E"; e 'a*'; e 'b?'; e aux; } > "$1/slt"; plain "5 files" > "$1/plain"
+    KCL_7Z=$TMP/$1/7z; call list a.zip A; R=''
+    for i in "${!A_name[@]}"; do n=${A_name[i]/"$E"/@}; R+=" ${n//$'\r'/.}=${A_flag[i]}"; done
+}
+for v in 9.20 21.07 23.01 24.08; do asked "v$v" "7-Zip (z) $v (x64) : Copyright (c)"; is "$v: beyond U+FFFF" "$R" " a*= aux= b?= c.x=n @=n"; done
+for v in 24.09 25.01 26.00 100.01; do asked "v$v" "7-Zip (z) $v (x64) : Copyright (c)"; is "$v: only the CR" "$R" " a*= aux= b?= c.x=n @="; done
+asked pz "$P7"; is "p7zip: patterns" "$R" " a*=n aux= b?=n c.x=n @="
+
 kt_test_section "011: p7zip"
 KCL_7Z=$TMP/p/7z
 # p7 WHAT WANT COUNTED: the listing of p/slt
@@ -170,7 +182,9 @@ is "a status that is not the last line is none" "${R%%$'\n'*}" "TARCHIVE 1 cut 1
 
 kt_test_section "011: unzip"
 export KCL_7Z=/nowhere/7z
-mkdir u; printf '#!/bin/sh\n' > u/unzip; chmod +x u/unzip
+# unz DIR TEXT: an unzip that says TEXT
+unz() { mkdir -p "$1"; printf '#!/bin/sh\necho "%s"\n' "$2" > "$1/unzip"; chmod +x "$1/unzip"; }
+unz u 'UnZip 6.00 of 20 April 2009, by Info-ZIP.'; unz bsd 'Usage: unzip [-aCcfjLlnopqtuvy] [-d dir] zipfile'; unz busy 'BusyBox v1.37 Usage: unzip [-lnojpqK] FILE'; unz what hello
 KCL_UNZIP=$TMP/u/unzip
 for a in list extract test; do call can zip $a; is "zip $a" "$R" "0 "; done
 KCL_UNZIP=/nowhere/unzip; call can zip list; is "without it: list" "$R" "0 "
@@ -178,4 +192,10 @@ for a in extract test create add delete rename; do call can zip $a; is "... $a: 
 unset -v KCL_UNZIP
 R=$(PATH=$TMP/u; tarchive.can zip extract); is "unzip in PATH" "$?" 0
 R=$(PATH=$TMP/none; tarchive.can zip extract); is "none" "$?" 1
+# (which one of PATH, and is it Info-ZIP's)
+whichu() { R=$(PATH=$1; tarchive._unzip && printf '%s|%s' "${__TAR_UNZIP[path]}" "${__TAR_UNZIP[info]}"); }
+whichu "$TMP/u"; is "Info-ZIP's" "$R" "$TMP/u/unzip|1"
+whichu "$TMP/bsd:$TMP/u"; is "FreeBSD's" "$R" "$TMP/bsd/unzip|"
+whichu "$TMP/busy:$TMP/what:$TMP/u"; is "that of busybox and one that is none are passed over" "$R" "$TMP/u/unzip|1"
+KCL_UNZIP=$TMP/busy/unzip; R=$(tarchive._unzip || printf '%s' "$REPLY"); is "KCL_UNZIP names one that is none" "$R" "KCL_UNZIP names no unzip: $TMP/busy/unzip"
 kt_test_log "011_Fake7z.sh completed"

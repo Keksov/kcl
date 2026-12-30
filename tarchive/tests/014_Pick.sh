@@ -44,6 +44,11 @@ none
 ent d d; ent l l; ent l/x f u; ent d/f f; ent d/f/z f u; ent d/f/z/y f u
 pk tar d; is "below a file: reported too" "$R" "0 2 : d d/f - d/f/z=u d/f/z/y=u +"
 pk tar l; is "below a link that is asked for alone: not asked for" "$R" "0 1 : l - +"
+pk 7z d l; is "7z: a file or link with something below it is not asked for: it would come with it" "$R" "0 0 : - d=b l=b d/f=b d/f/z=u d/f/z/y=u +"
+none
+ent a f; ent a/b d uv; ent a/b/c f u; ent h f h a; ent k f; ent k.x f; ent k.x/y o u
+pk zip a h k k.x; is "zip: ... wherever it is below, nor is a hard link to it" "$R" "0 1 : k - a=b h=h k.x=b +"
+pk tar h; is "tar: that is no matter" "$R" "0 1 : h - + a"
 none
 ent a d; ent e d; ent i d v; ent a/p o; ent a/s d; ent i/p o; ent a/s/q o
 pk tar a e i; is "tar: a folder alone, but one without an entry has nothing" "$R" "0 3 : a e a/s - i=b a/p=o i/p=o a/s/q=o +"

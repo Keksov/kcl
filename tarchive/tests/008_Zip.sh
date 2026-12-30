@@ -121,7 +121,9 @@ $U8.d/z|" flag
 
 zinit
 ze $'\303\251' os=3; ze $'\337\277' os=3; ze $'\340\240\200' os=3; ze $'\355\237\277' os=3; ze $'\356\200\200' os=3; ze $'\360\220\200\200' os=3; ze $'\364\217\277\277' os=3
-zend > t.zip; call list t.zip A; is "what is UTF-8" "$R[${A_flag[*]}]" "0 7[      ]"
+# (unzip on Windows cannot be asked for the last two)
+w="0 7[      ]"; if (( WIN )); then w="0 7[     n n]"; fi
+zend > t.zip; call list t.zip A; is "what is UTF-8" "$R[${A_flag[*]}]" "$w"
 zinit
 ze $'\301\277' os=3; ze $'\340\237\277' os=3; ze $'\355\240\200' os=3; ze $'\355\277\277' os=3; ze $'\360\217\277\277' os=3; ze $'\364\220\200\200' os=3; ze $'\365\200\200\200' os=3
 zend > t.zip; call list t.zip A; is "what is none: too long, half a pair, behind the last character" "$R[${A_flag[*]}]" "0 7[n n n n n n n]"

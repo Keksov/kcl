@@ -72,10 +72,12 @@ if links "links"; then
     { th d/ 5 '' '' 755; th d/f 0 '' data; th d/up 2 ..; th good 2 d; th gone 2 nothing; th out 2 ../../x; th abs 2 /nowhere/x; th hl 1 good; tend; } > r.tar
     room; echo old > "$TMP/u/x"
     unpack r.tar good gone out d
-    is "a link is a link, wherever it leads" "$R" "0 whole whole whole whole"
-    is "... as it was" "$(readlink "$IN/out") $(readlink "$IN/gone") $(cat "$IN/good/f") $(<"$TMP/u/x")" "../../x nothing data old"
+    if (( GONE )); then w="0 whole whole whole whole" n=nothing; else w="2 whole missing=1 whole whole" n=''; fi
+    is "a link is a link, wherever it leads" "$R" "$w"
+    is "... as it was" "$(readlink "$IN/out") $(readlink "$IN/gone") $(cat "$IN/good/f") $(<"$TMP/u/x")" "../../x $n data old"
     # (ttreecmp takes two links to nothing in one folder for one: not both at once)
-    room; unpack r.tar abs; is "... to an absolute name" "$R $(readlink "$IN/abs")" "0 whole /nowhere/x"
+    if (( GONE )); then w="0 whole /nowhere/x"; else w="2 missing=1 "; fi
+    room; unpack r.tar abs; is "... to an absolute name" "$R $(readlink "$IN/abs")" "$w"
 fi
 
 kt_test_section "015: modes, times"
@@ -96,7 +98,11 @@ else
     is "no set-uid, set-gid, sticky bit; the umask counts" "$m" "$w"
     room; unpack r.tar d0; x=$(ls -ld "$IN/d0")
     if [[ -r $IN/d0 ]]; then skip "a folder that nobody may read" "this user may"
-    else is "a folder that nobody may read: it cannot be compared" "${x:0:10} $R" "d--------- 0 copy-unreadable missing=1"; fi
+    else
+        # (that of macOS and FreeBSD: find does not list it)
+        if [[ $R == "0 copy-error missing=2" ]]; then w=$R; else w="0 copy-unreadable missing=1"; fi
+        is "a folder that nobody may read: it cannot be compared" "${x:0:10} $R" "d--------- $w"
+    fi
 fi
 { th zero 0 '' '' 644 0; th . x '' $'32 LIBARCHIVE.xattr.x.y=AAAAAA=\n'; th then 0 '' '' 644 1000000000; th late 0 '' '' 644 4000000000; tend; } > r.tar
 room; unpack r.tar; is "no remark on a time to come and a header of another system" "$R $(<told.err)" "0 whole whole whole "
@@ -151,9 +157,6 @@ no "malformed: no such PREFIX" "2 " r.tar nope P "$IN" "$TMP/u/w/l" W
 no "malformed: a name of the unit's" "2 " r.tar A P "$IN" "$TMP/u/w/l" __tar_w
 no "malformed: five arguments" "2 " r.tar A P "$IN" W
 A_flag[1]=u; no "malformed: an unsafe name in P" "2 " r.tar A P "$IN" "$TMP/u/w/l" W
-zinit; ze a; zend > z.zip
-call list z.zip A; S=(0); call pick A zip S P
-if call can zip extract; [[ $R == '0 '* ]]; then no "a zip" "1 unpacking a zip is not there yet" z.zip A P "$IN" "$TMP/u/w/l" W; fi
 
 kt_test_section "015: as a job"
 unset -v ${!A_*} ${!P_*}; call list r.tar A; S=(0 1); call pick A tar S P; room; W=()
