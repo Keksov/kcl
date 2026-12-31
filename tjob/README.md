@@ -190,8 +190,7 @@ Each batch is one tool run, `exec env __TJOB=TAG LC_ALL=C MSYS=winsymlinks:nativ
 CYGWIN=winsymlinks:nativestrict [PREFIX] [stdbuf -oL] TOOL ARG… 2>&1 </dev/null` in a process substitution (PREFIX: in a
 job of `tjob.new -t`, below). It has no fd of the
 script's but 0–2; stdin is `/dev/null`; the C locale; on the Windows runtimes a link it cannot make as a link is a
-failure, not a copy. `stdbuf -oL` is for a tool's batch where `type -P` finds it, not on macOS, not when it is that of
-uutils (Ubuntu since 25.10: each call would leave a folder `.tmpXXXXXX` in `$TMPDIR`), and not for an inner
+failure, not a copy. `stdbuf -oL` is for a tool's batch where `type -P` finds it, not on macOS and not for an inner
 batch: GNU cp's `-v` line then comes before the copy, not after it. TOOL is a program on `PATH`, never a shell
 function.
 

@@ -16,8 +16,9 @@ for b in 0 1 2; do tjob.add -- "${F[@]}" "env:$R/env$b" p:"line $b\\n"; done
 LC_ALL=${U8:-C} MSYS=winsymlinks:lnk CYGWIN=winsymlinks:lnk tj_run < "$TMP/stdin.txt"; rc=$?
 WFD=${__TJ_JOB[wfd]}
 exec {XFD}<&-
-SB=unset
-if [[ $OSTYPE != darwin* ]] && type -P stdbuf >/dev/null && [[ $(stdbuf --version 2>/dev/null) != *uutils* ]]; then SB=L; fi
+SB=unset SBN=1
+if [[ $OSTYPE != darwin* ]] && type -P stdbuf >/dev/null; then SB=L; fi
+if [[ $OSTYPE == linux* && $(stdbuf --version 2>/dev/null) == *uutils* ]]; then SBN=2; fi
 bad=''
 for b in 0 1 2; do
     t_env "$R/env$b"
@@ -26,32 +27,56 @@ for b in 0 1 2; do
 done
 kt_test_start "every batch: LC_ALL=C, MSYS / CYGWIN winsymlinks:nativestrict, stdin /dev/null (this shell's was a file), stdbuf ${SB/unset/none}, no fd of this shell's (wfd $WFD, $XFD)"
 if [[ $rc == 0 && -z $bad ]]; then kt_test_pass "fds [${E[5]-no /proc}]"; else kt_test_fail "rc $rc$bad"; fi
-ok "stdbuf detected once (__TJ_SB $([[ $SB == L ]] && echo 1 || echo 0))" '[[ $__TJ_SB == $([[ $SB == L ]] && echo 1 || echo 0) ]]' "$__TJ_SB"
+ok "stdbuf detected once (__TJ_SB $([[ $SB == L ]] && echo "$SBN" || echo 0))" '[[ $__TJ_SB == $([[ $SB == L ]] && echo "$SBN" || echo 0) ]]' "$__TJ_SB"
 tj_end
 
 kt_test_section "012: which stdbuf is used; nothing is left in TMPDIR"
-SB1=$__TJ_SB OS1=$OSTYPE
+SB1=$__TJ_SB OS1=$OSTYPE SBP1=${__TJ_SBP-} SBF1=${__TJ_SBF-} TD1=${TMPDIR-}
 mkdir -p -- "$TMP/sb" "$TMP/td"
-for v in 'stdbuf (uutils coreutils) 0.10.0|1 0' 'stdbuf (GNU coreutils) 9.4|1 1' '|1 1' 'macOS|0 0'; do
-    # (it is asked by its `--version`, on Linux only)
-    printf '#!%s\nprintf x >> %q\necho %q\n' "$BASH" "$TMP/sb/asked" "${v%|*}" > "$TMP/sb/stdbuf"
-    chmod +x "$TMP/sb/stdbuf"
-    rm -f -- "$TMP/sb/asked"
-    OSTYPE=linux-gnu
-    if [[ $v == macOS* ]]; then OSTYPE=darwin25; fi
+# a stdbuf that says $SAYS; called for a tool it leaves its library in $TMPDIR, as that of uutils does
+# (or has it in $LIBDIR), and says what the tool would have in its environment
+{ printf '#!%s\n' "$BASH"; cat <<'EOF'
+if [[ $1 == --version ]]; then printf 'v' >> "$ASKED"; printf '%s\n' "$SAYS"; exit 0; fi
+printf 'c' >> "$ASKED"
+d=${LIBDIR:-$TMPDIR/.tmpAbC123}; mkdir -p "$d"; printf lib > "$d/libstdbuf.so"
+printf 'A=b\nLD_PRELOAD=/x.so:%s\n_STDBUF_O=L\n' "$d/libstdbuf.so"
+EOF
+} > "$TMP/sb/stdbuf"
+chmod +x "$TMP/sb/stdbuf"
+export ASKED=$TMP/sb/asked SAYS LIBDIR TMPDIR=$TMP/td
+UU='stdbuf (uutils coreutils) 0.10.0'
+# sbon OS SAYS LIBDIR - REPLY = what the stdbuf was called for, __TJ_SB, what is in TMPDIR
+sbon() {
+    SAYS=$2 LIBDIR=$3
+    : > "$ASKED"
+    OSTYPE=$1
     PATH=$TMP/sb:$PATH tjob._sbon
     OSTYPE=$OS1
-    a=0
-    if [[ -e $TMP/sb/asked ]]; then a=1; fi
-    ok "one that says [${v%|*}]: asked and used ${v#*|}" '[[ "$a $__TJ_SB" == "${v#*|}" ]]' "$a $__TJ_SB"
-done
-__TJ_SB=''
+    REPLY="$(< "$ASKED") $__TJ_SB $(ls -A "$TMP/td")"
+}
+sbon linux-gnu 'stdbuf (GNU coreutils) 9.4' ''; ok "GNU's: used" '[[ $REPLY == "v 1 " ]]' "$REPLY"
+sbon linux-musl '' ''; ok "one that says nothing: used" '[[ $REPLY == "v 1 " ]]' "$REPLY"
+sbon freebsd14 "$UU" ''; ok "not on Linux: not asked, used" '[[ $REPLY == " 1 " ]]' "$REPLY"
+sbon darwin25 "$UU" ''; ok "macOS: neither" '[[ $REPLY == " 0 " ]]' "$REPLY"
+sbon linux-gnu "$UU" "$TMP/sb/lib"; ok "uutils' with its library in a place of its own: used" '[[ $REPLY == "vc 1 " ]]' "$REPLY"
+sbon linux-gnu "$UU" ''
+if [[ $__TJ_SB == 2 ]]; then
+    ok "uutils' that leaves its library: called once, nothing left, the library open" \
+        '[[ $REPLY == "vc 2 " && $__TJ_SBP == "$BASHPID" && $(< "/proc/$__TJ_SBP/fd/$__TJ_SBF") == lib ]]' "$REPLY"
+    exec {__TJ_SBF}<&-
+else ok "uutils' that leaves its library, no /proc here: not used, nothing left" '[[ $REPLY == "vc 0 " && $OS1 != linux* ]]' "$REPLY"; fi
+unset -v ASKED SAYS LIBDIR
+__TJ_SB=$SB1 __TJ_SBP=$SBP1 __TJ_SBF=$SBF1
+if [[ $SB1 == 2 ]]; then exec {__TJ_SBF}<&-; fi
 tj_new
-for b in 0 1; do tjob.add -- "${F[@]}" p:x; done
-TMPDIR=$TMP/td tj_run; rc=$?
+for b in 0 1; do tjob.add -- "${F[@]}" "env:$R/sb$b" p:x; done
+tj_run; rc=$?
 tj_end
+t_env "$R/sb1"
 a=$(ls -A "$TMP/td")
-ok "after a job of two batches with the stdbuf that is here: nothing in TMPDIR" '[[ $rc == 0 && -z $a && $__TJ_SB == "$SB1" ]]' "rc $rc [$a] $__TJ_SB"
+ok "a job of two batches with the stdbuf that is here (its library closed before, where it was open): it works, nothing in TMPDIR" \
+    '[[ $rc == 0 && -z $a && $__TJ_SB == "$SB1" && ${E[3]-} == "$SB" ]]' "rc $rc [$a] $__TJ_SB [${E[*]}]"
+if [[ -n $TD1 ]]; then TMPDIR=$TD1; else unset -v TMPDIR; fi
 
 kt_test_section "012: chained batches, wait by pid"
 t_clean
