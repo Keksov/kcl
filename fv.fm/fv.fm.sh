@@ -382,6 +382,11 @@ declare -ga __FV_FM_SRP=() __FV_FM_SRK=() __FV_FM_SRO=()
 # = NAME, the open objects: from a good Open to its Close; PLK counts the objects made
 declare -gA __FV_FM_PLU=() __FV_FM_PLC=() __FV_FM_PLO=()
 declare -g __FV_FM_PLK=0
+# (a plugin's job: PLL the microseconds before its box comes (tests set it);
+# PLX not '' when the user has cancelled such a job in the call of fv.fm._plCall
+# that runs or has just ended (then `0`: the member returned 0, `1`: it did not);
+# PLJ 1: Job was rc 0 in that call, so TJOB_* are this call's)
+declare -g __FV_FM_PLL=300000 __FV_FM_PLX='' __FV_FM_PLJ=''
 # (the last mouse press, fv.fm._press: PRV the modal view it came to, PRC its cell
 # and buttons, PRW the microseconds kfm has waited for input since, '' too many)
 declare -g __FV_FM_PRV='' __FV_FM_PRC='' __FV_FM_PRW=''
@@ -538,7 +543,9 @@ build TFmSettings
 # holds what is open, not where the panel is: the place is an argument. kfm calls
 # a member once per action, through fv.fm._plCall only. A member answers by
 # `kk._return TEXT`, also with rc 1 (a plain `RESULT=TEXT; return 1` is lost); rc 2
-# of Open and Read: the user pressed Esc. Stdin, stdout and stderr are /dev/null.
+# of Open and Read: the user pressed Esc (after an Esc in a job's box kfm takes the
+# call as a 2 whatever the member returned: "Job" below). Stdin, stdout and stderr
+# are /dev/null.
 # An error of bash's own (`$(( 08 ))`, a readonly variable set) ends the member with
 # rc 1, not kfm. But never `exit`, `${X:?}` or a variable not set under a `set -u`
 # of its own: they end the shell. IFS and `set` options are put back after a
@@ -587,7 +594,36 @@ build TFmSettings
 #                touches the command line; the panel is not read again after it
 #   Close        the panel leaves it, or kfm ends; once for each good Open
 #   Job [TITLE]  not to be overridden: a job of kfm's for Open and Read, with its
-#                box; rc 1: one is open. The plugin ends it with tjob.end
+#                box; rc 1: one is open, or the user has cancelled a job of this
+#                call. The plugin ends it with tjob.end. TITLE empty: `Reading`.
+#                Its tools have no terminal (tjob.new -t)
+#   Why          not to be overridden: RESULT = one line for the user from the
+#                job of this call, for a member that gives up; '' when no tool
+#                failed, or Job was not rc 0 in this call
+# A job's tools run by `tjob.run`, which the box shows: the plugin never polls.
+# The box comes only when the job runs longer than 0.3 s (4 times that with a key
+# typed in the meantime, which else goes to the panel when the job ends in time);
+# between two runs of one job it stays on the screen. It drops Enter and Space;
+# Cancel, Esc and Ctrl+C cancel. It shows the line of `fv.fm._jbsay TEXT`, else
+# the tool's name (nothing for `sh`), else the last progress line (one with
+# ` -> `); with one batch the seconds since the first run, with more `N of M` and
+# a bar. A cancel of the user's (and the end of the input) makes the call's
+# status 2: the member's RESULT is not used, its arrays neither; Open that
+# returned 0 gets its Close. A cancel of the plugin's own (tjob.cancel in a
+# function of `tjob.add -l`) is no such cancel: rc 1 and the reason count.
+# While the box is up the member's IFS and set options are not in force, in a
+# function of `tjob.add -l` neither.
+# `Why` after a failed tool: the first batch that failed and is no `-i` one, else
+# the first `-i` one; the tool's first line (without `TOOL: `), else what its
+# status says. So: send a listing to a sink (`tjob.add -o`), or the first line may
+# be a line of the listing; a line with ` -> ` is progress and not among the
+# lines; a parser's own reason (tarchive.listRead) goes before Why; a message
+# with a password in it is the plugin's to keep back (Title); what starts
+# processes before the job (tarchive.listJob) is not reached by an Esc.
+# An error of bash's own in a **subshell** of a member (a `$( )`, a function of
+# `tjob.add -P -p -q`) is not held by kfm: bash ends the subshell with rc 1. In a
+# batch that is status 125 and bash's message is among the batch's lines, so Why
+# gives it; in a `$( )` the member sees rc 1 and an empty text.
 class TFmPlugin
     public
         nofields func Open
@@ -602,6 +638,7 @@ class TFmPlugin
         nofields proc Pick
         nofields proc Close
         nofields proc Job
+        nofields func Why
 end
 TFmPlugin.Open() { kk._return "${1-}"; REPLY=''; }
 TFmPlugin.Has() { REPLY=''; kk._return ''; return 1; }
@@ -614,7 +651,17 @@ TFmPlugin.Can() { kk._return 'the plugin cannot do this'; return 1; }
 TFmPlugin.Lists() { local -n __fvmpl_a=$1; __fvmpl_a=(); }
 TFmPlugin.Pick() { :; }
 TFmPlugin.Close() { :; }
-TFmPlugin.Job() { fv.fm.jobNew "${1-}" || return 1; }
+TFmPlugin.Job() {
+    [[ -z $__FV_FM_PLX ]] || return 1
+    fv.fm.jobNew -t -- "${1:-Reading}" || return 1
+    __FV_FM_JB[plug]=1 __FV_FM_PLJ=1
+    fv.fm._jblate "$__FV_FM_PLL"
+}
+TFmPlugin.Why() {
+    local __fvm_w=''
+    fv.fm._jwhy
+    kk._return "$__fvm_w"
+}
 build TFmPlugin
 
 # fv.fm._register — the bodies (IMPL: CLASS.METHOD -> body) into fv.views'
@@ -2547,11 +2594,14 @@ fv.fm._again() {
 # CMD's. An expansion error or a readonly variable set makes bash leave every
 # function up to the nearest eval, which is here (without it: up to the top level,
 # the end of kfm): rc 1, RESULT says so, the frames of the members left are taken
-# off kklass's stack
+# off kklass's stack, and the top view is put back (the box of a job that was up
+# is deleted by then, and execView had not come to restore it)
 fv.fm._plDo() {
     local -
-    local __fvm_ds='' __fvm_df=${#__KLIB_FRAME_STACK[@]} IFS=$' \t\n' __kk_return_silent=0
+    local __fvm_ds='' __fvm_df=${#__KLIB_FRAME_STACK[@]} __fvm_tv=${__FV_VW_TOPVIEW-} IFS=$' \t\n' __kk_return_silent=0
     eval '"$@" </dev/null >/dev/null 2>&1 && __fvm_ds=0 || __fvm_ds=$?' || :
+    # (also with rc 0: what the member holds bash's own error in)
+    __FV_VW_TOPVIEW=$__fvm_tv
     if [[ -n $__fvm_ds ]]; then return "$__fvm_ds"; fi
     if (( ! __fvm_df )); then kk.frameReset; fi
     while (( ${#__KLIB_FRAME_STACK[@]} > __fvm_df )); do kv.framePop >/dev/null; done
@@ -2563,12 +2613,13 @@ fv.fm._plDo() {
 # (fv.fm._plDo): RESULT and REPLY emptied before. rc the member's 0 or 2, else 1;
 # its RESULT and REPLY, but a RESULT with rc not 0 (a reason, for a box) cut to
 # 1000 characters. When no job was open before, what the member has left of
-# one is ended, its box too
+# one is ended, its box too. The user has cancelled a job of the call (PLX): rc 2
+# whatever the member returned, and PLX says whether that was 0 (`0`, else `1`)
 fv.fm._plCall() {
     local __fvm_o=$1 __fvm_m=$2 __fvm_s=0 __fvm_j=0 __fvm_r __fvm_y IFS=$' \t\n'
     shift 2
     if ! tjob.isOpen; then __fvm_j=1; fi
-    RESULT='' REPLY=''
+    RESULT='' REPLY='' __FV_FM_PLX='' __FV_FM_PLJ=''
     fv.fm._plDo "$__fvm_o.$__fvm_m" "$@" || __fvm_s=$?
     if (( __fvm_j )); then
         __fvm_r=${RESULT-} __fvm_y=${REPLY-}
@@ -2578,6 +2629,7 @@ fv.fm._plCall() {
         fv.fm._jbox0
         RESULT=$__fvm_r REPLY=$__fvm_y
     fi
+    if [[ -n $__FV_FM_PLX ]]; then __FV_FM_PLX=$(( __fvm_s != 0 )) __fvm_s=2; fi
     if (( __fvm_s && __fvm_s != 2 )); then __fvm_s=1; fi
     # (a box of 20 KB takes seconds)
     if (( __fvm_s )); then __fvm_r=${RESULT-}; RESULT=${__fvm_r:0:1000}; fi
@@ -2627,7 +2679,13 @@ fv.fm._plOpen() {
     __fvm_o=$RESULT
     fv.fm._plCall "$__fvm_o" Open "$__fvm_dt" || __fvm_s=$?
     if (( __fvm_s )); then
-        # (never opened: no Close)
+        # (never opened: no Close. But an Esc in the job of an Open that returned 0:
+        # something is open then)
+        if (( __fvm_s == 2 )) && [ "$__FV_FM_PLX" = 0 ]; then
+            __FV_FM_PLO[$__fvm_o]=$__fvm_g
+            fv.fm._plClose "$__fvm_o"
+            return 2
+        fi
         __fvm_b=$RESULT
         fv.fm._plDo "$__fvm_o.delete" || :
         if (( __fvm_s == 1 )); then fv.fm._msg 'Cannot open %s:%s: %s' "$__fvm_g" "$__fvm_dt" "${__fvm_b:-no reason given}"; fi
@@ -2640,10 +2698,11 @@ fv.fm._plOpen() {
         fv.fm._msg 'Cannot open %s:%s: its place is not one line of text' "$__fvm_g" "$__fvm_dt"
         return 1
     fi
-    if ! fv.fm._srcSet "$__fvm_o"; then
+    fv.fm._srcSet "$__fvm_o" || __fvm_s=$?
+    if (( __fvm_s )); then
         fv.fm._plClose "$__fvm_o"
-        fv.fm._msg 'Cannot open %s:%s: %s' "$__fvm_g" "$__fvm_dt" "$REPLY"
-        return 1
+        if (( __fvm_s == 1 )); then fv.fm._msg 'Cannot open %s:%s: %s' "$__fvm_g" "$__fvm_dt" "$REPLY"; fi
+        return "$__fvm_s"
     fi
     if fv.fm._isAbs "$__fvm_b" && [[ -d $__fvm_b ]]; then fv.fm._abs "$__fvm_b"
     else fv.fm._base "$__fvm_n"; fi
@@ -2873,7 +2932,8 @@ fv.fm._plClose() {
 # asked by fv.fm._srcHit (fv.fm._delChk, _mvChk, _cfQ, _srcStop)
 
 # fv.fm._srcSet OBJECT — asks OBJECT for its Source and makes the rows of that
-# file: rc 0 ('': none). rc 1, REPLY = why not, and no row. The path is taken as
+# file: rc 0 ('': none). rc 1, REPLY = why not, and no row; rc 2 (the user's Esc,
+# or Source says 2): no row, nothing to say. The path is taken as
 # given, not by fv.fm._abs (which takes `..` by the text where the system takes
 # it physically after a link), and followed while it is a link: one fork for
 # each link, none for a plain file
@@ -2882,6 +2942,7 @@ fv.fm._srcSet() {
     local __kk_return_silent=1
     local -a __fvm_c=()
     fv.fm._plCall "$__fvm_o" Source || __fvm_s=$?
+    if (( __fvm_s == 2 )); then REPLY=''; return 2; fi
     if (( __fvm_s )); then REPLY=${RESULT:-the plugin does not name its file}; return 1; fi
     __fvm_t=$RESULT REPLY=''
     if [[ -z $__fvm_t ]]; then return 0; fi
@@ -3035,7 +3096,8 @@ declare -gA __FV_FM_GATE=(
 
 # fv.fm._can N WORD — rc 0: kfm's own code may do WORD in panel N. In a folder's
 # panel always; in a plugin's the words that only move, mark, sort, search or go
-# somewhere. Else rc 1, REPLY = why. The plugin is asked (`Can`) about its own
+# somewhere. Else rc 1, REPLY = why ('': the plugin says 2, so nothing is to be
+# said). The plugin is asked (`Can`) about its own
 # actions; its yes is a refusal too, for no action has a member yet. No box.
 # RESULT kept
 fv.fm._can() {
@@ -3044,8 +3106,10 @@ fv.fm._can() {
     [[ ' move enter up mark list go line app skip ' != *" $2 "* ]] || return 0
     if [ "$2" = names ]; then REPLY='its names are no files'
     elif [[ ' view edit new mkdir delete rename count copyout moveout copyin movein ' == *" $2 "* ]]; then
-        local RESULT=''
-        if fv.fm._plCall "${__FV_FM_PO[$1]}" Can "$2" "${__FV_FM_PD[$1]-}"; then REPLY='kfm cannot do this in a plugin yet'
+        local RESULT='' __fvm_cs=0
+        fv.fm._plCall "${__FV_FM_PO[$1]}" Can "$2" "${__FV_FM_PD[$1]-}" || __fvm_cs=$?
+        if (( ! __fvm_cs )); then REPLY='kfm cannot do this in a plugin yet'
+        elif (( __fvm_cs == 2 )); then REPLY=''
         else REPLY=${RESULT:-the plugin cannot do this}; fi
     else REPLY='kfm does not know this action'; fi
     return 1
@@ -3064,6 +3128,7 @@ fv.fm._gate() {
         if [[ -n $__fvm_ge ]] && { [ "${__fvm_gk[__fvm_ge]-}" = d ] || [ "${__fvm_gl[__fvm_ge]-}" = 1 ]; }; then __fvm_gw=enter; fi
     fi
     if fv.fm._can "$1" "$__fvm_gw"; then return 0; fi
+    if [[ -z $REPLY ]]; then return 1; fi
     case $__fvm_gw in
         view) __fvm_gp='view in' ;;
         edit) __fvm_gp='edit in' ;;
@@ -4476,15 +4541,25 @@ fv.fm._delete() {
 # jobRun); jobEnd; its conflicts (19): fv.fm._cfAll after the scan, and
 # the finish's batches in T's folders (BTF, BLF). Move (20) runs its tools the same way.
 
-# fv.fm.jobNew [-s] TITLE — a job of kfm's (tjob.new -m kfm: the names `.kfm-job-…` on the disk, `kfm: …` in
-# the messages; rc 1 one is open, nothing changed), TITLE its box's title. Emptied with it: the box, what kfm notes of a batch by its number, the
-# index of the job's messages (fv.fm._eidx)
+# fv.fm.jobNew [-s] [-t] [--] TITLE — a job of kfm's (tjob.new -m kfm: the names `.kfm-job-…` on the disk, `kfm: …` in
+# the messages; -s, -t as tjob.new's; rc 1 one is open, nothing changed), TITLE its box's title. The options end at
+# the first other word or at `--`. Emptied with it: the box (one that a job ended without kfm has left is deleted
+# first), what kfm notes of a batch by its number, the index of the job's messages (fv.fm._eidx)
 fv.fm.jobNew() {
-    local RESULT=''
-    if [ "${1-}" = -s ]; then shift; tjob.new -s -m kfm; else tjob.new -m kfm; fi || return 1
+    local RESULT='' __fvm_s='' __fvm_t=''
+    while :; do
+        if [ "${1-}" = -s ]; then __fvm_s=-s; shift
+        elif [ "${1-}" = -t ]; then __fvm_t=-t; shift
+        else
+            if [ "${1-}" = -- ]; then shift; fi
+            break
+        fi
+    done
+    tjob.new ${__fvm_s:+"$__fvm_s"} ${__fvm_t:+"$__fvm_t"} -m kfm || return 1
     tjob.onWait fv.fm._jonw
     tjob.onRemove fv.fm._jonrm
-    __FV_FM_JB=([title]=${1-} [dlg]='' [late]=0 [say]='' [lines]=0 [pcur]='' [last]=0 [drawn]=0 [epolls]=0)
+    fv.fm._jbox0
+    __FV_FM_JB=([title]=${1-} [dlg]='' [late]=0 [say]='' [lines]=0 [pcur]='' [last]=0 [drawn]=0 [epolls]=0 [plug]='' [born]='')
     __FV_FM_BTX=() __FV_FM_BTF=() __FV_FM_BLF=() __FV_FM_BSH=() __FV_FM_BSF=() __FV_FM_EX=() __FV_FM_EXN=0 __FV_FM_EXL=''
 }
 
@@ -4539,12 +4614,20 @@ fv.fm._jbsay() {
 fv.fm._jblate() { __FV_FM_JB[late]=$1; }
 
 # fv.fm._jonw — the polls of a run (tjob.onWait): with an application live behind
-# TFmProgress (fv.fm._jdlg), a job with JB[late] first without it (fv.fm._jquiet);
-# else here (tjob.poll 1, JTICK after each poll)
+# TFmProgress (fv.fm._jdlg), a job with JB[late] and no box yet first without it
+# (fv.fm._jquiet: with a box on the desktop, from an earlier run, an idle tick of a
+# quiet one would end that box, not modal, and kfm with it); else here (tjob.poll 1,
+# JTICK after each poll). JB[born]: when the job first ran. A plugin's job is run by
+# its member: its IFS and set options are not the box's
 fv.fm._jonw() {
     __FV_FM_JB[last]=0
+    if [[ -z ${__FV_FM_JB[born]-} ]]; then __FV_FM_JB[born]=${EPOCHREALTIME//[!0123456789]/}; fi
+    if [[ -n ${__FV_FM_JB[plug]-} ]]; then
+        local - IFS=$' \t\n' __kk_return_silent=1
+        set +e +u +f +C +a +o pipefail +o posix
+    fi
     if [[ -n ${FV_APP-} && -n ${__FV_VW_LIVE[$FV_APP]-} && -n ${FV_DESKTOP-} && -n ${__FV_VW_LIVE[$FV_DESKTOP]-} ]]; then
-        if (( ${__FV_FM_JB[late]:-0} )); then fv.fm._jquiet "${__FV_FM_JB[late]}"; fi
+        if [[ -z ${__FV_FM_JB[dlg]-} ]] && (( ${__FV_FM_JB[late]:-0} )); then fv.fm._jquiet "${__FV_FM_JB[late]}"; fi
         if tjob.isRunning; then fv.fm._jdlg; fi
         return 0
     fi
@@ -4602,7 +4685,8 @@ fv.fm._jquiet() {
 # Alt+C) — the job cancelled (tjob.cancel); by the end of the key input
 # (headless) — the job runs on to its end without keys (tjob.poll 1,
 # each change shown: fv.dlg's gauge's rule), as it does when the dialog
-# cannot be made. One dialog a job: it stays on the desktop (not modal, no
+# cannot be made. A plugin's job (JB[plug]) is cancelled at the end of the input
+# too, and every cancel here marks PLX; its title is foreign text: cut to the box. One dialog a job: it stays on the desktop (not modal, no
 # event is read) when the batches are done, the job's next fv.fm.jobRun
 # executes it again, with the rows of the new phase; fv.fm._jbox0 deletes it.
 # One that does not fit the screen any more, or is narrower than a new one
@@ -4610,7 +4694,7 @@ fv.fm._jquiet() {
 # and in the middle of a run (fv.fm._jtick ends it with JB[redo] 1). Wider
 # than the screen it would be under the cover, where Esc does not reach it
 fv.fm._jdlg() {
-    local __fvm_w __fvm_x __fvm_y __fvm_d __fvm_i __fvm_sw __fvm_sh
+    local __fvm_w __fvm_x __fvm_y __fvm_d __fvm_i __fvm_sw __fvm_sh __fvm_t
     while :; do
         __fvm_d='' __FV_FM_JB[redo]=''
         if ! fv.fm._jfit; then fv.fm._jbox0; fi
@@ -4618,26 +4702,35 @@ fv.fm._jdlg() {
             __fvm_d=${__FV_FM_JB[dlg]}
             fv.fm._jshow
             fv.views.execView "$FV_DESKTOP" "$__fvm_d" || :
-        elif fv.views._newReserved "$FV_DESKTOP" fmjob TFmProgress "$__fvm_x" "$__fvm_y" "$(( __fvm_x + __fvm_w ))" "$(( __fvm_y + 9 ))" "${__FV_FM_JB[title]-}"; then
-            __fvm_d=$RESULT
-            for __fvm_i in 0 1 2; do
-                fv.views._newReserved "$__fvm_d" "t$__fvm_i" TStaticText 2 "$(( __fvm_i + 2 ))" "$(( __fvm_w - 2 ))" "$(( __fvm_i + 3 ))" '' || :
+        else
+            __fvm_t=${__FV_FM_JB[title]-}
+            if [[ -n ${__FV_FM_JB[plug]-} ]]; then fv.fm._nm "$__fvm_t" "$(( __fvm_w - 16 ))"; __fvm_t=$REPLY; fi
+            if fv.views._newReserved "$FV_DESKTOP" fmjob TFmProgress "$__fvm_x" "$__fvm_y" "$(( __fvm_x + __fvm_w ))" "$(( __fvm_y + 9 ))" "$__fvm_t"; then
+                __fvm_d=$RESULT
+                for __fvm_i in 0 1 2; do
+                    fv.views._newReserved "$__fvm_d" "t$__fvm_i" TStaticText 2 "$(( __fvm_i + 2 ))" "$(( __fvm_w - 2 ))" "$(( __fvm_i + 3 ))" '' || :
+                    fv.views.insert "$__fvm_d" "$RESULT" || :
+                    __FV_FM_JB[t$__fvm_i]=$RESULT __FV_FM_JB[s$__fvm_i]=''
+                done
+                __fvm_x=$(( (__fvm_w - 12) / 2 ))
+                fv.views._newReserved "$__fvm_d" cancel TButton "$__fvm_x" 6 "$(( __fvm_x + 12 ))" 8 '~C~ancel' cmCancel "$FV_BF_NORMAL" || :
                 fv.views.insert "$__fvm_d" "$RESULT" || :
-                __FV_FM_JB[t$__fvm_i]=$RESULT __FV_FM_JB[s$__fvm_i]=''
-            done
-            __fvm_x=$(( (__fvm_w - 12) / 2 ))
-            fv.views._newReserved "$__fvm_d" cancel TButton "$__fvm_x" 6 "$(( __fvm_x + 12 ))" 8 '~C~ancel' cmCancel "$FV_BF_NORMAL" || :
-            fv.views.insert "$__fvm_d" "$RESULT" || :
-            __FV_FM_JB[dlg]=$__fvm_d __FV_FM_JB[pcur]=''
-            fv.fm._jshow
-            fv.views.insert "$FV_DESKTOP" "$__fvm_d" || :
-            fv.views.execView "$FV_DESKTOP" "$__fvm_d" || :
+                __FV_FM_JB[dlg]=$__fvm_d __FV_FM_JB[pcur]=''
+                fv.fm._jshow
+                fv.views.insert "$FV_DESKTOP" "$__fvm_d" || :
+                fv.views.execView "$FV_DESKTOP" "$__fvm_d" || :
+            fi
         fi
         if [[ -z $__fvm_d || -z ${__FV_FM_JB[redo]} ]] || (( __FV_VW_EOF )) || ! tjob.isRunning; then break; fi
     done
-    if tjob.isRunning && { [[ -z $__fvm_d ]] || (( __FV_VW_EOF )); }; then
-        while tjob.isRunning; do tjob.poll 1; fv.fm._jshow; fv.views._showNow; done
-    elif tjob.isRunning; then tjob.cancel; fi
+    if tjob.isRunning; then
+        if [[ -n ${__FV_FM_JB[plug]-} ]] && { [[ -n $__fvm_d ]] || (( __FV_VW_EOF )); }; then
+            tjob.cancel
+            __FV_FM_PLX=1
+        elif [[ -z $__fvm_d ]] || (( __FV_VW_EOF )); then
+            while tjob.isRunning; do tjob.poll 1; fv.fm._jshow; fv.views._showNow; done
+        else tjob.cancel; fi
+    fi
     tjob.get state
     if ! [ "$RESULT" = done ]; then fv.fm._jbox0; fi
 }
@@ -4676,9 +4769,13 @@ fv.fm._jbox0() {
 # -v), else JB[say], when set (stage 17: `Deleting…`, rm has no -v);
 # `n of N`; a manifest's (stage 16), a work batch's: `Verifying…`, `n of N`; a
 # count's: `Counting…`, `E entries`, no bar; the
-# bar (fv.dlg's TDlgGauge's look; ASCII mode # and :)
+# bar (fv.dlg's TDlgGauge's look; ASCII mode # and :).
+# A plugin's job (JB[plug]): a scan as above, every other batch alike (-i and -l
+# too): the first row the progress line, else what the plugin said, else the
+# tool's name (fv.fm._jwho); with one batch in the job the seconds since its first
+# run and no bar, with more `n of N` and the bar
 fv.fm._jshow() {
-    local __fvm_d=${__FV_FM_JB[dlg]-} __fvm_n __fvm_m __fvm_w __fvm_t __fvm_f __fvm_p=0
+    local __fvm_d=${__FV_FM_JB[dlg]-} __fvm_n __fvm_m __fvm_w __fvm_t __fvm_f __fvm_p=0 RESULT='' REPLY=''
     local __fvm_a='█' __fvm_e='░'
     local -A __fvm_st=()
     if [[ -z $__fvm_d || -z ${__FV_VW_LIVE[$__fvm_d]-} ]]; then return 0; fi
@@ -4689,6 +4786,31 @@ fv.fm._jshow() {
     if [ "${__fvm_st[kind]}" = scan ]; then
         fv.fm._jset 0 "Scanning$__FV_FM_DOTS"
         fv.fm._jset 1 "${__fvm_st[ents]} entries"
+    elif [[ -n ${__FV_FM_JB[plug]-} ]]; then
+        if (( __fvm_st[lines] == ${__FV_FM_JB[lines]:-0} )); then __fvm_st[cur]=''; fi
+        if [[ -z ${__fvm_st[cur]} ]]; then
+            fv.fm._jwho "${__fvm_st[b]}" "$__fvm_w"
+            fv.fm._jset 0 "$REPLY"
+            __FV_FM_JB[pcur]=''
+        elif ! [ "${__fvm_st[cur]}" = "${__FV_FM_JB[pcur]-}" ]; then
+            __FV_FM_JB[pcur]=${__fvm_st[cur]} __fvm_t=$__FV_FM_ELL
+            if fv.fm._jsrc "${__fvm_st[cur]}"; then fv.fm._lcut "$REPLY" "$__fvm_w"; __fvm_t=$REPLY; fi
+            fv.fm._jset 0 "$__fvm_t"
+        fi
+        tjob.count
+        if (( RESULT == 1 )); then
+            __fvm_t=${EPOCHREALTIME//[!0123456789]/}
+            __fvm_t=$(( (__fvm_t - ${__FV_FM_JB[born]:-$__fvm_t}) / 1000000 ))
+            fv.fm._jset 1 "$(( __fvm_t > 0 ? __fvm_t : 0 )) s"
+            fv.fm._jset 2 ''
+            return 0
+        fi
+        # (-i with -l: n counts progress lines alone, the batches done are b)
+        if [ "${__fvm_st[kind]}" = own ]; then
+            if (( __fvm_n < __fvm_st[b] )); then __fvm_n=${__fvm_st[b]}; fi
+            if (( __fvm_n > __fvm_m )); then __fvm_n=$__fvm_m; fi
+        fi
+        fv.fm._jset 1 "$__fvm_n of $__fvm_m"
     elif [ "${__fvm_st[kind]}" = inner ] || [ "${__fvm_st[kind]}" = work ]; then
         fv.fm._jset 0 "Verifying$__FV_FM_DOTS"
         fv.fm._jset 1 "$__fvm_n of $__fvm_m"
@@ -4728,6 +4850,59 @@ fv.fm._jset() {
     __FV_FM_JB[s$1]=$2
     printf -v "${__fvm_v}_data[Text]" '%s' "$2"
     fv.views.drawView "$__fvm_v" || :
+}
+
+# fv.fm._jwho B W — REPLY = the first row of a plugin's box while it has no
+# progress line, cut to W cells: what the plugin said (fv.fm._jbsay), else the name
+# of batch B's tool (B past the last: of the last), '' for `sh` and a work batch
+fv.fm._jwho() {
+    local RESULT='' __fvm_b=$1 __fvm_t=${__FV_FM_JB[say]-}
+    if [[ -z $__fvm_t ]]; then
+        tjob.count
+        if (( __fvm_b >= RESULT )); then __fvm_b=$(( RESULT - 1 )); fi
+        if tjob.toolOf "$__fvm_b" && ! [ "$RESULT" = sh ]; then __fvm_t=$RESULT; fi
+    fi
+    fv.fm._nm "$__fvm_t" "$2"
+}
+
+# fv.fm._jwhy — the caller's __fvm_w = one line for the user about the job of this
+# call (TFmPlugin.Why), '' when no tool failed or there was no job: of the first
+# batch whose status is not 0 and that is no -i one, else of the first such -i one:
+# status 126 or 127 its first line whole; else its first line without `TOOL: `;
+# else what the status says. At most 1000 characters, control characters `?`
+fv.fm._jwhy() {
+    __fvm_w=''
+    [[ -n $__FV_FM_PLJ ]] || return 0
+    local RESULT='' REPLY='' __fvm_n __fvm_b __fvm_x='' __fvm_i='' __fvm_t __fvm_s __fvm_l=''
+    tjob.count
+    __fvm_n=$RESULT
+    for (( __fvm_b = 0; __fvm_b < __fvm_n; __fvm_b++ )); do
+        # (a batch that never ran has no status; '' is a tool that could not be killed)
+        [[ -n ${TJOB_STATUS[__fvm_b]+x} ]] || continue
+        if [ "${TJOB_STATUS[__fvm_b]}" = 0 ]; then continue; fi
+        tjob.toolOf "$__fvm_b" || :
+        if [ "$REPLY" = info ]; then __fvm_i=${__fvm_i:-$__fvm_b}; continue; fi
+        __fvm_x=$__fvm_b
+        break
+    done
+    __fvm_x=${__fvm_x:-$__fvm_i}
+    [[ -n $__fvm_x ]] || return 0
+    tjob.toolOf "$__fvm_x" || :
+    __fvm_t=$RESULT
+    if [[ -z $__fvm_t ]] || [ "$__fvm_t" = sh ]; then __fvm_t='the tool'; fi
+    __fvm_s=${TJOB_STATUS[__fvm_x]}
+    for __fvm_b in "${!TJOB_LINES[@]}"; do
+        if [ "${TJOB_LINES_BATCH[__fvm_b]}" = "$__fvm_x" ]; then __fvm_l=${TJOB_LINES[__fvm_b]}; break; fi
+    done
+    if [ "$__fvm_s" = 126 ] || [ "$__fvm_s" = 127 ]; then __fvm_w=${__fvm_l:-"$__fvm_t cannot be run"}
+    elif [[ -n $__fvm_l ]]; then __fvm_w=${__fvm_l#"$__fvm_t: "}
+    elif [[ -z $__fvm_s ]]; then __fvm_w="$__fvm_t could not be stopped"
+    elif (( __fvm_s == 125 )); then __fvm_w="$__fvm_t was not started"
+    elif (( __fvm_s == 254 )); then __fvm_w="$__fvm_t: its status was lost"
+    elif (( __fvm_s >= 129 && __fvm_s <= 192 )); then __fvm_w="$__fvm_t was killed (signal $(( __fvm_s - 128 )))"
+    else __fvm_w="$__fvm_t ended with status $__fvm_s"; fi
+    __fvm_w=${__fvm_w//[[:cntrl:]]/?}
+    __fvm_w=${__fvm_w:0:1000}
 }
 
 # fv.fm._jsrc LINE — REPLY = the item a progress line names, for the dialog
@@ -4895,9 +5070,11 @@ fv.fm._jtick() {
 }
 # TFmProgress.HandleEvent — Ctrl+C ends the dialog with cmCancel, as Esc
 # (during a job Ctrl+C is cancel: §7.3, FM-D14); Enter does nothing (a key
-# typed ahead of the box must not cancel the job: L5); else TDialog's
+# typed ahead of the box must not cancel the job: L5), in a plugin's job Space
+# neither (typed for the panel, it would press the focused Cancel); else TDialog's
 fv.fm._jEvent() {
-    if [ "$FV_EV_WHAT" = evKeyDown ] && { [ "$FV_EV_KEY" = kbCtrlC ] || [ "$FV_EV_KEY" = kbEnter ]; }; then
+    if [ "$FV_EV_WHAT" = evKeyDown ] && { [ "$FV_EV_KEY" = kbCtrlC ] || [ "$FV_EV_KEY" = kbEnter ] \
+        || { [[ -n ${__FV_FM_JB[plug]-} ]] && [ "$FV_EV_KEY" = kbChar ] && [ "$FV_EV_CHAR" = ' ' ]; }; }; then
         if [ "$FV_EV_KEY" = kbCtrlC ]; then fv.views._virt "$1" EndModal cmCancel || :; fi
         fv.views.clearEvent "$1"
         return 0
@@ -7004,7 +7181,7 @@ fv.fm._cpKey() {
         # (into a plugin: its place when kfm can do that, else no target and why. After the label: fv.fm._can answers in REPLY)
         if [[ -n ${__FV_FM_PL[__fvm_o]-} ]]; then
             if fv.fm._can "$__fvm_o" "${__fvm_v}in"; then fv.fm._place "$__fvm_o"; __fvm_to=$REPLY
-            else __fvm_to='' __fvm_nt="Not into ${__FV_FM_PL[__fvm_o]}: $REPLY"; fi
+            else __fvm_to='' __fvm_nt=${REPLY:+"Not into ${__FV_FM_PL[__fvm_o]}: $REPLY"}; fi
         fi
         fv.fm._cpDlg "$__fvm_lb" "$__fvm_to" "${__fvm_v^}" "$__fvm_nt" || return 0
         __fvm_x=$REPLY
@@ -10190,7 +10367,14 @@ fv.fm._goPlace() {
             if [[ -n $__fvm_e ]]; then fv.fm._pull "$1"; fv.fm._focus "$1" "$__fvm_e" || :; fi
             return 0
         fi
-        if [ "${__FV_FM_PL[$1]-}" = "$__fvm_w" ] && fv.fm._plCall "${__FV_FM_PO[$1]}" Has "$__fvm_d"; then
+        local __fvm_h=1
+        if [ "${__FV_FM_PL[$1]-}" = "$__fvm_w" ]; then
+            __fvm_h=0
+            fv.fm._plCall "${__FV_FM_PO[$1]}" Has "$__fvm_d" || __fvm_h=$?
+        fi
+        # (2, the user's Esc: nothing is opened)
+        if (( __fvm_h == 2 )); then REPLY=plugin; return 1; fi
+        if (( ! __fvm_h )); then
             fv.fm._plGo "$1" "$__fvm_d" "$__fvm_e" && return 0
         else
             fv.fm._plOpen "$1" "$__fvm_w" "$__fvm_d" "$__fvm_e" && return 0

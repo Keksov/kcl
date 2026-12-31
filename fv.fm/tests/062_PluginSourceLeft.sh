@@ -46,7 +46,9 @@ bad() {
 }
 bad 'rc 1 and a reason' 'no archive here' 'T_SRC="no archive here" T_SRC_RC=1'
 bad 'rc 1 without one' 'the plugin does not name its file' 'T_SRC= T_SRC_RC=1'
-bad 'rc 2' 'the plugin does not name its file' 'T_SRC= T_SRC_RC=2'
+# (rc 2 is an Esc: no box, the status the Esc's)
+go 'run T_BASE=$P; T_SRC= T_SRC_RC=2' 'run all a' 'run po 1 tst x' 'run all b' "$ROWSNOW"
+ok 'rc 2: no box, Close once, no row, the panel as it was' '[[ -z $Q && $CALLS == "Open1 x|Src1|Close1|" && $ROWSN == 0 && $RCS == 2 ]] && same_all a b'
 bad 'a relative path' 'it does not name its file by a full path' 'T_SRC=a.zip'
 bad 'a folder' 'its file is not there' 'T_SRC=$X'
 bad 'a file that is not there' 'its file is not there' 'T_SRC=$X/none'

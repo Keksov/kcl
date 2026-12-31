@@ -305,10 +305,10 @@ while IFS= read -r l || [[ -n $l ]]; do
     if [[ $l =~ $re ]]; then
         k=$(( k + 1 ))
         if (( ! own )) && [[ $fn != fv.fm._appRead && $fn != fv.fm._jdlg ]]; then bad+=" $n:$fn:tjob.${BASH_REMATCH[2]}"; fi
-        if [[ ${BASH_REMATCH[2]} == count ]]; then bad+=" $n:tjob.count (a batch's number is tjob.add's answer)"; fi
+        if [[ ${BASH_REMATCH[2]} == count && $fn != fv.fm._jshow && $fn != fv.fm._jwho && $fn != fv.fm._jwhy ]]; then bad+=" $n:tjob.count (a batch's number is tjob.add's answer)"; fi
     fi
 done < "$UNIT"
-kt_test_start "… each of kfm's functions that asks the runner for a value has a RESULT of its own: its caller's is kept; no batch's number is guessed by tjob.count"
+kt_test_start "… each of kfm's functions that asks the runner for a value has a RESULT of its own: its caller's is kept; no batch's number is guessed by tjob.count (the box and Why of a plugin's job count the batches)"
 if [[ -z $bad ]] && (( k > 60 )); then kt_test_pass "$k calls"; else kt_test_fail "$k calls:$bad"; fi
 bad='' n=0 k=0
 re='(^|[^A-Za-z0-9_])(fv\.[a-z]+[A-Za-z0-9_.]*|FV_[A-Z]+[A-Z_]*|__FV_[A-Za-z0-9_]*|__FMFV_[A-Za-z0-9_]*|__fv[A-Za-z0-9_]*|TF[mv][A-Za-z]+|TFilePanel[A-Za-z.]*)'

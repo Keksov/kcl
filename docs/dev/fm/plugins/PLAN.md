@@ -117,7 +117,8 @@ before each call that fails. **rc 2 of `Open` and `Read`: the user pressed Esc**
 | `Open DATA` | connects, prepares; changes nothing at the other end. rc 0, `RESULT` = the place to read first (DATA itself, or its full form: `me@host` gives `me@host:/home/me`), `REPLY` = the base folder, or empty; rc 1 and `RESULT` = the reason |
 | `Has PLACE` | (rc 1 for a place on another file: one object stands on one `Source` as long as it lives) rc 0: this open object serves the place, so `_goPlace` only reads (from `sftp:h:/srv` to `sftp:h:/etc` without a new connection); default rc 1 |
 | `Read PLACE PREFIX [fresh]` | the entries into the arrays `PREFIX_name`, `_kind` (`f` file, `d` folder, `l` link, `o` other), `_size` (bytes), `_mtime` (seconds since 1970), `_mode` (octal digits) and `_ld` (1 a link to a folder, 2 to nothing); an unknown size, time or mode is empty. No `..`: kfm adds it. The word `fresh`: what the object keeps of an earlier read counts no more; it comes with Ctrl+R, after the plugin's own action and when the panel was an action's target. rc 1 and `RESULT` = the reason |
-| `Job [TITLE]` | **of `TFmPlugin` itself, not to be overridden**: opens a job for `Open` and `Read` through `fv.fm.jobNew`, so with kfm's box and Esc; rc 1: one is open. A plugin never calls `tjob.new` |
+| `Job [TITLE]` | **of `TFmPlugin` itself, not to be overridden**: opens a job for `Open` and `Read` through `fv.fm.jobNew` (`tjob.new -t`), so with kfm's box and Esc; rc 1: one is open, or the user has cancelled a job of this call. A plugin never calls `tjob.new` |
+| `Why` | **of `TFmPlugin` itself, not to be overridden**: `RESULT` = one line about the tool of this call's job that failed, for a reason ([P3_CARD.md](P3_CARD.md) §3); empty when none did or the call opened no job. It does not hold back a password |
 | `Enter PLACE NAME` | rc 0 and `RESULT` = the new place; rc 1 without a RESULT: nothing to enter; with one: kfm shows it as the reason |
 | `Up PLACE` | rc 0 and `RESULT` = the place above; rc 1: this is the top, `..` leaves for the base folder. In both cases `REPLY` = the entry to focus there (`a.zip`) |
 | `Title PLACE` | `RESULT` = the text of the panel's title and of its row in the history, where it is recorded as the label (F23): the window of places never calls a plugin; without a password |
@@ -218,8 +219,9 @@ their way.
 | no question on the terminal (ssh asks on `/dev/tty`, over the screen; until sftp has a box: `BatchMode=yes`) | K0, `tjob.new -t`: [K0_CARD.md](K0_CARD.md). A second folder is dropped: nobody needs one beside `tjob.folder` |
 
 **Who shows the box**: kfm. The plugin opens its job by the member `Job`, which calls `fv.fm.jobNew` (the box, Esc, the name on the disk); so nobody can forget the box, and
-a plugin written against P1b's class does not change when P3 gives `Job` its box. The body of the sketch was run as a plain function with `tjob.new`, on Git-bash, with a good and a
-missing archive; the member `Job` does not exist yet. `unzip -Z` stands for any tool here, it is **no way to list a zip** (FreeBSD's has no `-Z`, and it spoils names of zips made on
+a plugin written against P1b's class does not change when P3 gives `Job` its box. The sketch was run on Git-bash as the `Read` of a real plugin class, through
+`fv.fm._plCall` (no desktop, so no box), with a good archive (rc 0, the listing) and a missing one (rc 1, `unzip ended with status 9`: `-Z` says what is wrong on stdout,
+which goes to the sink). `unzip -Z` stands for any tool here, it is **no way to list a zip** (FreeBSD's has no `-Z`, and it spoils names of zips made on
 Windows): `tarchive` has its own, [../archives/PLAN.md](../archives/PLAN.md):
 
 ```bash
@@ -231,17 +233,16 @@ arc.Read() {   # PLACE PREFIX [fresh]; _zip: the archive
         tjob.add -o "$out" -- env LC_ALL=C.UTF-8 unzip -Z "$_zip"
         # RESULT: how many tools have failed (F20)
         if tjob.run && (( RESULT == 0 )); then rc=0; mapfile -t _raw < "$out"; fi
-        if tjob.isCancelled; then rc=2; fi      # before tjob.end, which forgets it (F27)
     fi
     tjob.end || :                               # the results stay
-    if (( rc == 1 )); then arc._why; kk._return "$REPLY"; fi   # from TJOB_STATUS and TJOB_LINES
-    if (( rc )); then return "$rc"; fi
+    # (an Esc needs nothing here: kfm takes the member's status for 2, whatever it is)
+    if (( rc )); then $this.Why; kk._return "$RESULT"; return 1; fi
     arc._parse "$1" "$2"                        # PREFIX_name, _kind ...
 }
 ```
 
 A job is a list of tools that ends. How a connection lives from one `Read` to the next is therefore no matter of the runner: sftp's plan chooses
-between a connection per read and a process that the plugin keeps. Until K0 is there, only the synchronous test plugin uses the contract.
+between a connection per read and a process that the plugin keeps. Until a plugin of its own is built, only the tests' plugin uses the contract.
 
 ## 4. A place as text
 
@@ -446,7 +447,7 @@ As [../PLAN.md §11](../PLAN.md): one concern each, own tests, CI, a critic afte
 | **P2b** | **done** 2026-12-31 ([P2B_CARD.md](P2B_CARD.md)). fv.fm: `Source`, in the engine and for the folders above it | 150 | yes |
 | **P2c** | **done** 2026-12-31 ([P2C_CARD.md](P2C_CARD.md)). fv.fm: places of plugins in the history (the title as the label, the held one's too; the way as a word) and in Ctrl+D (the title as the name proposed); `Lists` and `Pick` with the test plugin | 120 | — |
 | **K0** | **done** 2026-12-31 ([K0_CARD.md](K0_CARD.md)). `tjob`: `tjob.new -t` (the tools have no terminal), `tjob.stage -p` (a private folder), a cancelled batch never has status 0 | 100 | yes |
-| **P3** | fv.fm: `Open` and `Read` as jobs: the box of `Job`, progress, Esc (rc 2), a tool that fails after a good `Open`. For its card: `_plDo`'s `eval` holds an error of bash's own (`$(( 08 ))`) in the main shell only; in a subshell, so in a job too, bash ends the subshell with rc 1 (seen in P2a): the box has to say so | 150 | yes |
+| **P3** | **built** 2026-12-31 ([P3_CARD.md](P3_CARD.md)). fv.fm: `Open` and `Read` as jobs: the box of `Job`, progress, Esc (rc 2), a tool that fails after a good `Open`. For its card: `_plDo`'s `eval` holds an error of bash's own (`$(( 08 ))`) in the main shell only; in a subshell, so in a job too, bash ends the subshell with rc 1 (seen in P2a): the box has to say so | 150 | yes |
 | **H4** | later: Alt+Left / Alt+Right; the targets of F5 / F6 (needs a `THistory` that takes a `TRecentList`) | 150 | — |
 
 The line counts are low guesses: H2 took 272 for 220, H3 330 for 250.

@@ -21,8 +21,30 @@
 #   T_LISTS unset: no lists of its own; else code of `Lists` that fills the
 #     array `__tl`; only then are `ListsK` and `PickK LIST VALUE` logged
 #   T_LISTS_BAD, T_PICK_BAD: set, the member makes an error of bash's own
+# A real job (065_PluginJob.sh, 066_PluginJobEnd.sh): `tst_job` called by a member
+# (in its T_..._DO): the job opened by Job, the tool T_TOOL (a small one of the
+# test's, `WAIT STATUS MESSAGE`) with its listing into tjob.sink, read by mapfile
+# into TSTL. T_WAIT (0) what the tool waits for, T_STATUS (0) its status, T_MSG
+# what it says on stderr, T_JTITLE (`Tst list`) the job's title. rc 0, or 1 with
+# REPLY = the reason (of Why)
 kk.unit fm_tstplug || return $__kk_unit_rc
 kk.uses kklass_pascal || return
+
+tst_job() {
+    local __o
+    REPLY='another job is open'
+    declare -ga TSTL=()
+    $this.Job "${T_JTITLE-Tst list}" || return 1
+    if tjob.stage -p && tjob.sink; then
+        __o=$RESULT
+        tjob.add -o "$__o" -- "$T_TOOL" "${T_WAIT-0}" "${T_STATUS-0}" "${T_MSG-}" || :
+        if tjob.run && (( RESULT == 0 )); then mapfile -t TSTL < "$__o"; tjob.end; return 0; fi
+    fi
+    tjob.end
+    $this.Why
+    REPLY=$RESULT
+    return 1
+}
 
 class TTstPlugin : TFmPlugin
     public
@@ -132,6 +154,7 @@ tst_raw() {
     case ${T_RAW-} in
         arith) x=$(( v + 1 )) ;;
         ro) BASH_VERSINFO=5 ;;
+        fn) "$T_RAWFN" ;;
         opts) set -f; IFS=:; IFS= read -r x; printf '%s' "in[$x]" >> "$TMP/raw" ;;
     esac
     printf '%s.' "$1" >> "$TMP/raw"
