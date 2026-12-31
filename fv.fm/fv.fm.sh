@@ -374,6 +374,8 @@ declare -gA __FV_FM_RCO=([a]='' [b]='')
 # the real folder, never '' when PL is not. D[N] is then /dev/null/NAME, a path
 # that cannot exist)
 declare -ga __FV_FM_PL=('' '') __FV_FM_PO=('' '') __FV_FM_PD=('' '') __FV_FM_PT=('' '') __FV_FM_BASE=('' '')
+# (the files the open plugins stand on: fv.fm._srcSet)
+declare -ga __FV_FM_SRP=() __FV_FM_SRK=() __FV_FM_SRO=()
 # ("plugins" below) the registry: PLU[NAME] the unit that brings a plugin, PLC[NAME]
 # its class, NAME `[a-z][a-z0-9]+` (both empty: kfm has no plugin yet); PLO[OBJECT]
 # = NAME, the open objects: from a good Open to its Close; PLK counts the objects made
@@ -544,7 +546,9 @@ build TFmSettings
 #   Open DATA    prepares, changes nothing at the other end. RESULT = the place to
 #                read first ('': DATA), REPLY = the base folder or ''; rc 1 and a
 #                reason. Default: DATA, ''
-#   Has PLACE    rc 0: this object serves PLACE. Default: rc 1
+#   Has PLACE    rc 0: this object serves PLACE (rc 1 for a place on another
+#                file: one object stands on one file as long as it lives).
+#                Default: rc 1
 #   Read PLACE PREFIX [fresh]  the entries into the arrays PREFIX_name, _kind (f d
 #                l o), _size, _mtime, _mode (octal), '' when unknown, and _ld (1 a
 #                link to a folder, 2 to nothing); no `..`. rc 1 and a reason.
@@ -553,7 +557,10 @@ build TFmSettings
 #   Up PLACE     RESULT = the place above; rc 1: the top (the default). REPLY =
 #                the entry to focus there
 #   Title PLACE  RESULT = the panel's title, without a password. Default: PLACE
-#   Source       RESULT = the real file the plugin stands on, or '' (the default)
+#   Source       RESULT = the real file the plugin stands on, or '' (the
+#                default). Asked once, after a good Open: the full path of a file
+#                that is there, with `/` on Windows too. kfm then never
+#                replaces, moves or removes it (fv.fm._srcHit)
 #   Can ACTION PLACE  rc 0: it can; rc 1 and a reason (the default). ACTION: view
 #                edit new mkdir delete rename count copyout moveout copyin movein.
 #                Asked on the key itself, so it has to be quick. In this version
@@ -2608,6 +2615,11 @@ fv.fm._plOpen() {
         fv.fm._msg 'Cannot open %s:%s: its place is not one line of text' "$__fvm_g" "$__fvm_dt"
         return 1
     fi
+    if ! fv.fm._srcSet "$__fvm_o"; then
+        fv.fm._plClose "$__fvm_o"
+        fv.fm._msg 'Cannot open %s:%s: %s' "$__fvm_g" "$__fvm_dt" "$REPLY"
+        return 1
+    fi
     if fv.fm._isAbs "$__fvm_b" && [[ -d $__fvm_b ]]; then fv.fm._abs "$__fvm_b"
     else fv.fm._base "$__fvm_n"; fi
     __fvm_b=$REPLY
@@ -2814,10 +2826,155 @@ fv.fm._plClose() {
     [[ -n ${1-} && -n ${__FV_FM_PLO[$1]+x} ]] || return 0
     local __fvm_o=$1 __fvm_r=${RESULT-} __fvm_y=${REPLY-} IFS=$' \t\n'
     local __kk_return_silent=1
+    fv.fm._srcDrop "$__fvm_o"
     fv.fm._plCall "$__fvm_o" Close || :
     unset '__FV_FM_PLO[$__fvm_o]'
     fv.fm._plDo "$__fvm_o.delete" || :
     RESULT=$__fvm_r REPLY=$__fvm_y
+}
+
+# ---- the file a plugin stands on (stage P2b, plan docs/dev/fm/plugins/PLAN.md §3.4) -----
+# An open object may stand on a real file (`Source`). While it is open, kfm's
+# own copy, move, rename and delete never replace, move or remove that file
+# (by any of its names), a folder that holds it, or a folder or link of the
+# text of its path or of a link that names it. The rows, for all open objects:
+#   __FV_FM_SRP  a path to protect; '': not everything above the file is known
+#   __FV_FM_SRK  f the file or a link that leads to it, d a folder above, or a
+#                link to one
+#   __FV_FM_SRO  the object
+# Made by fv.fm._srcSet after `Open`, taken by fv.fm._srcDrop at the close;
+# asked by fv.fm._srcHit (fv.fm._delChk, _mvChk, _cfQ, _srcStop)
+
+# fv.fm._srcSet OBJECT — asks OBJECT for its Source and makes the rows of that
+# file: rc 0 ('': none). rc 1, REPLY = why not, and no row. The path is taken as
+# given, not by fv.fm._abs (which takes `..` by the text where the system takes
+# it physically after a link), and followed while it is a link: one fork for
+# each link, none for a plain file
+fv.fm._srcSet() {
+    local __fvm_o=$1 __fvm_t __fvm_p __fvm_x __fvm_n=0 __fvm_s=0 RESULT='' IFS=$' \t\n'
+    local __kk_return_silent=1
+    local -a __fvm_c=()
+    fv.fm._plCall "$__fvm_o" Source || __fvm_s=$?
+    if (( __fvm_s )); then REPLY=${RESULT:-the plugin does not name its file}; return 1; fi
+    __fvm_t=$RESULT REPLY=''
+    if [[ -z $__fvm_t ]]; then return 0; fi
+    if ! fv.fm._isAbs "$__fvm_t"; then REPLY='it does not name its file by a full path'; return 1; fi
+    if ! [[ -f $__fvm_t ]]; then REPLY='its file is not there'; return 1; fi
+    __fvm_p=$__fvm_t
+    __fvm_c[0]=$__fvm_p
+    while [[ -L $__fvm_p ]]; do
+        __fvm_n=$(( __fvm_n + 1 )) __fvm_x=''
+        if (( __fvm_n <= 40 )); then
+            # (-n, as tlinefile._put: a line feed at the end of a target is kept)
+            __fvm_x=$(command readlink -n -- "$__fvm_p" </dev/null 2>/dev/null && printf x) || __fvm_x=''
+            __fvm_x=${__fvm_x%x}
+        fi
+        if [[ -z $__fvm_x ]]; then REPLY='its file is not there'; return 1; fi
+        if ! fv.fm._isAbs "$__fvm_x"; then __fvm_x=${__fvm_p%/*}/$__fvm_x; fi
+        __fvm_p=$__fvm_x
+        __fvm_c+=("$__fvm_p")
+    done
+    for __fvm_p in "${__fvm_c[@]}"; do
+        # (not the same file: bash takes `..` by the text on a `C:/` path)
+        if [[ $__fvm_p -ef $__fvm_t ]]; then fv.fm._srcFile "$__fvm_o" "$__fvm_p"
+        else fv.fm._srcRow '' d "$__fvm_o"; fi
+    done
+    REPLY=''
+}
+
+# fv.fm._srcFile OBJECT PATH — the rows of PATH, one name of OBJECT's file: it,
+# every folder of its text but the root, and the physical ancestors of its
+# folder but the root (not reached: what was walked, and the row ''). No fork
+fv.fm._srcFile() {
+    local __fvm_f __fvm_d __fvm_r=0 RESULT=''
+    local -a __fvm_a=()
+    fv.fm._srcRow "$2" f "$1"
+    fv.fm._mvDir "${2%/*}"
+    __fvm_f=$REPLY __fvm_d=$REPLY
+    # (a part that ends in `..` is a row like any other)
+    while ! tpath.isRoot "$__fvm_d"; do
+        __fvm_d=${__fvm_d%"${__fvm_d##*[!/]}"}
+        fv.fm._srcRow "$__fvm_d" d "$1"
+        fv.fm._mvDir "${__fvm_d%/*}"
+        __fvm_d=$REPLY
+    done
+    tpath.physicalAncestors "$__fvm_f" __fvm_a || __fvm_r=$?
+    # (the last one is the root: a link to it stays removable)
+    if (( ! __fvm_r )); then unset '__fvm_a[${#__fvm_a[@]}-1]'; fi
+    for __fvm_d in ${__fvm_a[@]+"${__fvm_a[@]}"}; do fv.fm._srcRow "$__fvm_d" d "$1"; done
+    if (( __fvm_r )); then fv.fm._srcRow '' d "$1"; fi
+}
+
+# fv.fm._srcRow PATH KIND OBJECT — a row more; a folder that is no link and that
+# OBJECT has a row of already (-ef) is not added, nor a second ''
+fv.fm._srcRow() {
+    local __fvm_i
+    if [[ $2 == d && ! -L $1 ]]; then
+        for __fvm_i in "${!__FV_FM_SRP[@]}"; do
+            [[ ${__FV_FM_SRO[__fvm_i]} == "$3" && ${__FV_FM_SRK[__fvm_i]} == d ]] || continue
+            if [[ $1 -ef ${__FV_FM_SRP[__fvm_i]} || -z $1 && -z ${__FV_FM_SRP[__fvm_i]} ]]; then return 0; fi
+        done
+    fi
+    __FV_FM_SRP+=("$1") __FV_FM_SRK+=("$2") __FV_FM_SRO+=("$3")
+}
+
+# fv.fm._srcDrop OBJECT — its rows out, the arrays dense again
+fv.fm._srcDrop() {
+    local __fvm_i __fvm_n=0 __fvm_m=${#__FV_FM_SRO[@]}
+    for (( __fvm_i = 0; __fvm_i < __fvm_m; __fvm_i++ )); do
+        [[ ${__FV_FM_SRO[__fvm_i]} != "$1" ]] || continue
+        __FV_FM_SRP[__fvm_n]=${__FV_FM_SRP[__fvm_i]} __FV_FM_SRK[__fvm_n]=${__FV_FM_SRK[__fvm_i]} __FV_FM_SRO[__fvm_n]=${__FV_FM_SRO[__fvm_i]}
+        __fvm_n=$(( __fvm_n + 1 ))
+    done
+    for (( __fvm_i = __fvm_n; __fvm_i < __fvm_m; __fvm_i++ )); do
+        unset "__FV_FM_SRP[$__fvm_i]" "__FV_FM_SRK[$__fvm_i]" "__FV_FM_SRO[$__fvm_i]"
+    done
+}
+
+# fv.fm._srcHit PATH — rc 0: PATH must not be replaced, moved or removed, REPLY =
+# the word (fv.fm._delWhy's): isopen, leads, hasopen, mayopen. rc 1: it may,
+# REPLY kept. RESULT kept. No fork. Without rows one test of an empty array
+fv.fm._srcHit() { (( ${#__FV_FM_SRP[@]} )) && fv.fm._srcFind "$1"; }
+
+# fv.fm._srcFind PATH — fv.fm._srcHit's work. A link PATH loses only itself:
+# only a row that is that very link (the folder and the name, for -ef follows
+# links). Else the f rows, and for a folder the d rows and ''
+fv.fm._srcFind() {
+    local __fvm_i __fvm_p __fvm_a __fvm_b __fvm_m=''
+    if [[ -L $1 ]]; then
+        __fvm_a=${1##*/}
+        for __fvm_i in "${!__FV_FM_SRP[@]}"; do
+            __fvm_p=${__FV_FM_SRP[__fvm_i]} __fvm_b=${__FV_FM_SRP[__fvm_i]##*/}
+            if [[ -L $__fvm_p && $1 -ef $__fvm_p && ${1%/*}/ -ef ${__fvm_p%/*}/ && ${__fvm_a,,} == "${__fvm_b,,}" ]]; then REPLY=leads; return 0; fi
+        done
+        return 1
+    fi
+    for __fvm_i in "${!__FV_FM_SRP[@]}"; do
+        if [[ ${__FV_FM_SRK[__fvm_i]} == f && $1 -ef ${__FV_FM_SRP[__fvm_i]} ]]; then REPLY=isopen; return 0; fi
+    done
+    [[ -d $1 ]] || return 1
+    for __fvm_i in "${!__FV_FM_SRP[@]}"; do
+        [[ ${__FV_FM_SRK[__fvm_i]} == d ]] || continue
+        if [[ -z ${__FV_FM_SRP[__fvm_i]} ]]; then __fvm_m=mayopen
+        elif [[ $1 -ef ${__FV_FM_SRP[__fvm_i]} ]]; then REPLY=hasopen; return 0; fi
+    done
+    [[ -n $__fvm_m ]] || return 1
+    REPLY=$__fvm_m
+}
+
+# fv.fm._srcStop N ENTRY VERB — F8, F6, Shift+F6 with one target, the entry of
+# panel N, before any question: a plugin stands on it: rc 0, a box said why.
+# Else rc 1
+fv.fm._srcStop() {
+    local __fvm_p __fvm_w
+    fv.fm._epath "$1" "$2" || return 1
+    __fvm_p=$REPLY
+    fv.fm._srcHit "$__fvm_p" || return 1
+    fv.fm._delWhy "$REPLY"
+    __fvm_w=${REPLY#refused: }
+    fv.fm._nm "${__fvm_p##*/}" 40
+    fv.fm._msg 'Cannot %s %s: %s' "$3" "$REPLY" "$__fvm_w"
+    return 0
 }
 
 # ---- the gate (stage P2a, plan docs/dev/fm/plugins/PLAN.md §3.4) ------------------------
@@ -4245,6 +4402,8 @@ fv.fm._delete() {
     fi
     fv.fm._lgNames "$__fvm_an" __fvm_tg
     if (( ! ${#__fvm_tg[@]} )); then return 0; fi
+    # (one target a plugin stands on: one box, no question, no hold)
+    if (( ${#__fvm_tg[@]} == 1 )) && fv.fm._srcStop "$__fvm_an" "${__fvm_tg[@]}" delete; then return 0; fi
     __fvm_d=${__FV_FM_D[$__fvm_an]} __fvm_ref=${__FV_FM_D[$__fvm_an]}
     tjob.hold "$__fvm_d" || :
     __fvm_f=$RESULT
@@ -5326,6 +5485,8 @@ fv.fm._delChk() {
                     for __fvm_e in "${__fvm_an[@]}"; do if [[ $__fvm_p -ef $__fvm_e ]]; then __fvm_w=keep; break; fi; done
                 fi
             fi
+            # (the file a plugin stands on, and what leads to it)
+            if [[ -z $__fvm_w ]] && fv.fm._srcHit "$__fvm_p"; then __fvm_w=$REPLY; fi
             # (the kind the question saw: d a real folder, e one that was empty, l a link, f anything else)
             if [[ -z $__fvm_w && -n ${__fvmd_kd[__fvm_k]-} ]] && ! fv.fm._lgIs "$__fvm_p"; then
                 if [[ -L $__fvm_p ]]; then __fvm_x=l; elif [[ -d $__fvm_p ]]; then __fvm_x=d; else __fvm_x=f; fi
@@ -5396,6 +5557,12 @@ fv.fm._delWhy() {
         outside) REPLY='refused: it is outside the jail (KFM_JAIL)' ;;
         jail) REPLY='refused: KFM_JAIL is not an absolute path of a folder' ;;
         jailroot) REPLY='refused: it is the jail (KFM_JAIL)' ;;
+        isopen) REPLY='refused: a panel has this file open' ;;
+        leads) REPLY='refused: it leads to a file that a panel has open' ;;
+        hasopen) REPLY='refused: it holds a file that a panel has open' ;;
+        mayopen) REPLY='refused: kfm cannot tell whether it holds a file that a panel has open' ;;
+        topen) REPLY='refused: a panel has the file of that name in the target open' ;;
+        tleads) REPLY='refused: what the target has under that name leads to a file that a panel has open' ;;
         notdir) REPLY='refused: its folder is gone' ;;
         itself) REPLY='refused: a folder cannot be copied into itself' ;;
         same) REPLY='refused: a copy onto itself' ;;
@@ -6782,6 +6949,8 @@ fv.fm._cpKey() {
             if (( ${REPLY:-0} )); then fv.fm._msg '%s' "Cannot $__fvm_v: a folder that holds this panel, or a root"; fi
             return 0
         fi
+        # (one target a plugin stands on: one box, no question, no hold)
+        if (( ${#__fvm_tg[@]} == 1 )) && fv.fm._srcStop "$__fvm_an" "${__fvm_tg[@]}" "$__fvm_v"; then return 0; fi
         if tjob.hold "${__FV_FM_D[__fvm_an]}"; then __fvmc_sh[k${__FV_FM_D[__fvm_an]}]=$RESULT; fi
     fi
     fv.fm._lgNames "$__fvm_an" __fvm_tg
@@ -7826,6 +7995,12 @@ fv.fm._cfQ() {
         if [[ $__fvm_p == */* ]]; then __fvm_d=${__fvm_p%/*}; fi
         # (gone since the walk: nothing in the way, placed as a new one)
         if [[ -z $__fvm_l && ! -e $__fvmc_d$__fvm_p && ! -L $__fvmc_d$__fvm_p ]]; then continue; fi
+        # (a plugin's file in the target: never replaced, and never asked about)
+        if (( __fvm_j >= 0 )) && fv.fm._srcHit "$__fvmc_d$__fvm_p"; then
+            __fvm_w=$REPLY
+            if [[ $__fvm_w == isopen ]]; then __fvm_w=topen; elif [[ $__fvm_w == leads ]]; then __fvm_w=tleads; fi
+            fv.fm._delWhy "$__fvm_w"; __fvmc_an[k$__fvm_p]=!$REPLY; continue
+        fi
         if [[ -z $__fvm_l || -z ${__fvmw_id[0]-} ]]; then __fvm_w=unknown
         elif [[ -n $__fvm_d ]] && ! [ "${__fvmc_an[k$__fvm_d]-}" = m ]; then __fvm_w=device
         elif (( __fvm_j < 0 )) && ! [ "${__fvm_l%% *}" = "${__fvmw_id[0]%% *}" ]; then __fvm_w=device
@@ -8401,6 +8576,8 @@ fv.fm._mvChk() {
         if ! [ "${__fvm_ds-}" = 0 ]; then REPLY=keep; return 0; fi
         for __fvm_f in ${__fvm_dr[@]+"${__fvm_dr[@]}"} /; do if [[ $1 -ef $__fvm_f ]]; then REPLY=keep; return 0; fi; done
     fi
+    # (the file a plugin stands on: asked before fv.fm._cpChk tells another spelling of the name)
+    if fv.fm._srcHit "$1"; then return 0; fi
     fv.fm._mvDir "${1%/*}"
     __fvm_d=$REPLY
     if [[ -z ${__fvmc_sh[k$__fvm_d]-} ]]; then
@@ -10813,6 +10990,7 @@ fv.fm._main() {
     __FV_FM_RCK=(a b) __FV_FM_RCW=(jump jump) __FV_FM_RCD=('' '') __FV_FM_RCP=('' '') __FV_FM_RCE=('' '') __FV_FM_RCO=([a]='' [b]='')
     if [ "$REPLY" = b ]; then __FV_FM_RCK=(b a); fi
     __FV_FM_PL=('' '') __FV_FM_PO=('' '') __FV_FM_PD=('' '') __FV_FM_PT=('' '') __FV_FM_BASE=('' '')
+    __FV_FM_SRP=() __FV_FM_SRK=() __FV_FM_SRO=()
     __FV_FM_CWF=${__fvm_o[cwd]-} __FV_FM_CWD='' __FV_FM_TF=${__fvm_o[times]-}
     if [[ -n $__FV_FM_TF && -n ${__KFM_T_LOADED-} ]]; then fv.fm._tmark loaded "$__KFM_T_LOADED"; fi
     if fv.views._newReserved '' fmapp TFmApp; then

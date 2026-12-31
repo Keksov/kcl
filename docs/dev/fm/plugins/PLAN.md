@@ -443,7 +443,7 @@ As [../PLAN.md §11](../PLAN.md): one concern each, own tests, CI, a critic afte
 | **P1b** | **built** 2026-12-30 ([P1B_CARD.md](P1B_CARD.md)), its critic too (one S1: an error of bash's own in a member ended kfm; fixed, the call is inside an `eval` now). fv.fm: `TFmPlugin` with `Job`, the registry, loading; the order of a change (§3.3) with each of its failures, a good `Open` with a bad `Read` among them; title, close, the end of kfm; with a synchronous test plugin | 200 | yes |
 | **P1c** | **done** 2026-12-30 ([P1C_CARD.md](P1C_CARD.md)). fv.fm: enter, up, swap, `fresh`, `_goPlace` with the order of its tests and the word `plugin`, `cd NAME:...`. Places of plugins are not recorded yet | 200 | yes |
 | **P2a** | **done** 2026-12-31 ([P2A_CARD.md](P2A_CARD.md)). fv.fm: the gate, its table and its second list; the box of F5 / F6 and a place | 300 | yes |
-| **P2b** | [P2B_CARD.md](P2B_CARD.md). fv.fm: `Source`, in the engine and for the folders above it | 150 | yes |
+| **P2b** | **built** 2026-12-31 ([P2B_CARD.md](P2B_CARD.md)). fv.fm: `Source`, in the engine and for the folders above it | 150 | yes |
 | **P2c** | [P2C_CARD.md](P2C_CARD.md). fv.fm: places of plugins in the history (the title as the label, the held one's too; the way as a word) and in Ctrl+D (the title as the name proposed); `Lists` and `Pick` with the test plugin | 120 | — |
 | **K0** | archives' stage, with what §3.6 leaves to it | — | yes |
 | **P3** | fv.fm: `Open` and `Read` as jobs: the box of `Job`, progress, Esc (rc 2), a tool that fails after a good `Open`. For its card: `_plDo`'s `eval` holds an error of bash's own (`$(( 08 ))`) in the main shell only; in a subshell, so in a job too, bash ends the subshell with rc 1 (seen in P2a): the box has to say so | 150 | yes |

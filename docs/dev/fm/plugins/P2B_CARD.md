@@ -38,6 +38,7 @@ Three indexed arrays, a row for each path to protect, all of the open objects in
 | **`fv.fm._srcHit PATH`** | the first line: no rows: rc 1. Else, REPLY = a word at rc 0, REPLY kept at rc 1; RESULT always kept; no fork. First the `f` rows; the `d` rows and `''` **only when `[[ -d PATH ]]`**. PATH is a link: only rows that are links themselves (`-L`) count, and the word is `leads`. Else: `-ef` an `f` row: `isopen`; `-ef` a `d` row: `hasopen`; a row `''`: `mayopen` |
 | **`fv.fm._srcDrop OBJECT`** | its rows out, the arrays dense again |
 
+A link PATH counts only when it is the very link of a row: the same folder by `-ef` and the same name, case aside (built so: `-ef` alone follows both links, and every other link to the file would be refused).
 A link elsewhere that leads to the file (`latest`) may so be removed: only the link goes. One `-ef` costs 0.2 ms on Git-bash: a file meets the one or two `f` rows, never the thirty of the folders.
 
 **The rows of a file**, made once, after `Open`:

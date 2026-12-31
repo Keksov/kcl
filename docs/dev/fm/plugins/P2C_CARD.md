@@ -86,7 +86,7 @@ Changed on purpose, each named in the report; they now want what is below:
 046 to 050 and 054 unchanged.
 What a step has recorded is looked at with `peek` **before** the end, for the end itself records the place shown. Labels by `rows` or by the bytes of the file: `places` prints none.
 
-New `fv.fm/tests/062_PluginPlaces.sh`:
+New `fv.fm/tests/063_PluginPlaces.sh`:
 
 * the table of §6.2 for a plugin, each row, by the keys Enter and Backspace; with a mark; `x` → `x/zq_dir` → its child, then `cd $D2`: of the plugin's places only the last one is kept (the folder it was opened from is there too, by its jump);
 * the way is the caller's word, not the texts': a plugin whose `Enter` goes to a shorter place and whose `Up` goes to a longer one;
@@ -102,7 +102,7 @@ New `fv.fm/tests/062_PluginPlaces.sh`:
 * Ctrl+R records nothing; a failed `Enter`, `Up`, `Open` and `Read` record nothing;
 * Ctrl+D, `Add this place...`: the title is the name proposed, the value the text.
 
-New `fv.fm/tests/063_PluginLists.sh`:
+New `fv.fm/tests/064_PluginLists.sh`:
 
 * no lists: Alt+Down and Alt+H as before, `Lists` asked once, in a folder's panel never (counted on `_plCall`: the log would not show a call without an object);
 * two lists: Alt+Down the first; Tab: second, places, commands, first; Alt+H: commands, Tab: first;
@@ -125,7 +125,7 @@ Times, without a plugin, median of 5 on Git-bash before and after: Enter into a 
 
 ## Done when
 
-1. The new tests, 001, 028, 043, 045 to 050, 051 to 060 and fileops 061 are green on Git-bash, one at a time; the new ones, 001, 046, 049 on Cygwin; counts. ShellCheck (the CI's lists, on the changed files); `kcl/tests` lints 002, 016, 017.
+1. The new tests, 001, 028, 043, 045 to 050, 051 to 060, 062 and fileops 061 are green on Git-bash, one at a time; the new ones, 001, 046, 049 on Cygwin; counts. ShellCheck (the CI's lists, on the changed files); `kcl/tests` lints 002, 016, 017.
 2. The mutants are killed, a table with their tests.
 3. The times.
 4. A report: changes with line numbers, counts, mutants, times, deviations with reasons, unclear points.

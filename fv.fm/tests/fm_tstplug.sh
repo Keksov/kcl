@@ -14,6 +14,8 @@
 #     is rc 1, REPLY zq_notes); set: that status, T_UP the RESULT, T_UPR the REPLY
 #   T_CAN_RC 1, T_CAN `the plugin cannot do this`; T_CAN_BAD: set, `Can` makes an
 #     error of bash's own
+#   T_SRC '' (Source), T_SRC_RC 0, T_SRC_BAD (as T_CAN_BAD); `Source` is logged
+#     only when one of the three is set
 #   T_OPEN_DO, T_READ_DO, T_TITLE_DO, T_CLOSE_DO, T_PICK_DO: run by the member
 kk.unit fm_tstplug || return $__kk_unit_rc
 kk.uses kklass_pascal || return
@@ -27,6 +29,7 @@ class TTstPlugin : TFmPlugin
         nofields override func Enter
         nofields override func Up
         nofields override func Can
+        nofields override func Source
         nofields override proc Close
         nofields override proc Pick
 end
@@ -86,6 +89,12 @@ TTstPlugin.Can() {
     if [[ -n ${T_CAN_BAD-} ]]; then local v=08 x; x=$(( v + 1 )); fi
     kk._return "${T_CAN-the plugin cannot do this}"
     return "${T_CAN_RC-1}"
+}
+TTstPlugin.Source() {
+    if [[ -n ${T_SRC+x}${T_SRC_RC+x}${T_SRC_BAD+x} ]]; then tst_log Src "$this"; fi
+    if [[ -n ${T_SRC_BAD-} ]]; then local v=08 x; x=$(( v + 1 )); fi
+    kk._return "${T_SRC-}"
+    return "${T_SRC_RC-0}"
 }
 TTstPlugin.Close() { tst_log Close "$this"; eval "${T_CLOSE_DO-}"; }
 TTstPlugin.Pick() { eval "${T_PICK_DO-}"; }

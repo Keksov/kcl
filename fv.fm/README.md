@@ -977,7 +977,7 @@ the comment above it). kfm calls a member through `fv.fm._plCall` only: stdin,
 stdout and stderr are `/dev/null`, so a member answers by `kk._return`, not by
 what it prints; a job it leaves open is ended. An expansion error in a member is
 its rc 1; `exit` and `${X:?}` would end kfm. `fv.fm._plOpen N NAME DATA` gives a panel to a
-plugin: `Open`, `Read`, a look at the listing (`fv.fm._plBad`), `Title`, and only
+plugin: `Open`, `Source`, `Read`, a look at the listing (`fv.fm._plBad`), `Title`, and only
 then is the panel changed; a failure leaves it as it was. An object is closed
 when its panel goes to a folder or to another object, and at the end of kfm,
 after the settings and the places are written.
@@ -997,6 +997,20 @@ table `__FV_FM_GATE`: **a new key, command or menu item needs its row**, else
 `057_Gate.sh` fails and a plugin's panel refuses it. The box of F5 / F6 takes no
 text that begins with a plugin's `NAME:` as a file name; `./NAME:...` is one,
 and also reaches a real folder of such a name.
+
+A plugin may stand on a real file (`Source`; an archive). While it is open in a
+panel, kfm's own copy, move, rename and delete never replace, move or remove
+that file (by any name of it, a second hard link too), a folder that holds it,
+or a folder or a link in the text of its path or of a link that names it: the
+operation says why. What you do yourself is not stopped (F4 on it, a program, a
+typed `rm`), nor is a copy of it. Not protected: a link in the middle of the path
+that leads through another link (that other one; the file stays, only the
+plugin's path is dead); on Linux the folders above the original of a bind mount;
+on the Windows runtimes two spellings on a file system without file numbers
+(FAT, some shares), and a folder reached by its short 8.3 name when its own name
+is longer than the runtime's. kfm's own files (settings, bookmarks, places) and
+those named on its command line are not looked at; neither are volumes of one
+archive (`.001`, `.z01`), and nothing locks the file against other programs.
 
 | Setting | Values | Default |
 |---|---|---|

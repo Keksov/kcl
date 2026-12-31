@@ -57,7 +57,7 @@ In none of them a record in the history, and with P2b no row of `Source` is left
 
 ## Tests
 
-New `fv.fm/tests/064_PluginJob.sh` (keys and boxes) and `065_PluginJobEnd.sh` (the ends: signals, end of input). `fm_tstplug.sh` gets a knob for a real job: a listing by a small tool of the test into `tjob.sink`, read by `mapfile`, with a time to wait and a status.
+New `fv.fm/tests/065_PluginJob.sh` (keys and boxes) and `066_PluginJobEnd.sh` (the ends: signals, end of input). `fm_tstplug.sh` gets a knob for a real job: a listing by a small tool of the test into `tjob.sink`, read by `mapfile`, with a time to wait and a status.
 
 * the table of §5, each row, with the calls written down by the test plugin, the texts whole, the panel's rows, focus, marks, title and history before and after;
 * a member that ignores the cancel: returns 0 with arrays filled, returns 1 with a reason, ends the job itself or not: always as Esc;
@@ -81,7 +81,7 @@ As in [P2A_CARD.md](P2A_CARD.md), "Rules".
 
 ## Done when
 
-1. The new tests, 001, 051 to 060, 062, 063, 031 and fileops 021 are green on Git-bash, one at a time; the new ones and 001 on Cygwin; counts. ShellCheck; lints 002, 016, 017.
+1. The new tests, 001, 051 to 060, 062 to 064, 031 and fileops 021 are green on Git-bash, one at a time; the new ones and 001 on Cygwin; counts. ShellCheck; lints 002, 016, 017.
 2. The mutants are killed, a table with their tests.
 3. Times, median of 3 on Git-bash: a `Read` with a job of one quick tool, beside the same tool run by `$( )`; F5 of one file before and after.
 4. A report: changes with line numbers, counts, mutants, times, deviations with reasons, unclear points.
