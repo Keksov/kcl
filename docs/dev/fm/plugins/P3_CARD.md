@@ -21,7 +21,7 @@ After 0.3 s: `fv.fm._jblate`, as the counts have it (`_jquiet`): a listing of 50
 
 * **`_jonw` calls `_jquiet` only while the job has no box** (`JB[dlg]` empty). Today a second `tjob.run` of one job is quiet again while the first run's box is on the desktop, not modal: its idle tick calls `endModal`, which finds no modal view and ends kfm.
 * An event in the quiet time (a key, a mouse release) delays the box to 4 x the time (1.2 s), as now. If the job ends before that, the event goes to the panel; if not, the box takes it.
-* The box of a plugin's job drops a Space as it drops Enter: a Space typed for the panel must not press the focused `Cancel`. The hot key, a click, Esc and Ctrl+C cancel.
+* The box of a plugin's job drops every plain character as it drops Enter: a Space or a `c` typed for the panel (`cd ..` typed ahead) must not press `Cancel`. Alt+C, a click, Esc and Ctrl+C cancel.
 * An Esc or Ctrl+C as the first event brings the box at once and cancels; after another key it counts when the box comes.
 
 ### What it shows

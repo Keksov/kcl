@@ -99,6 +99,22 @@ kt_test_start 'in the member after the job: job ended, box away, a reason, the p
 if [[ $MRC == 0 && -z $ERRS && $Q == "msg Cannot read raw:x: an error in the plugin|" && $CALLS == Close+([0123456789])"|" && $JB_ == "$CLEAN" && ${A0[I_FOC]} == 1 ]] && same_all a b; then kt_test_pass ok
 else kt_test_fail "rc [$MRC] err [$ERRS] asked [$Q] calls [$CALLS] jb [$JB_]"; fi
 
+# (an error that the member's own eval holds: the call ends with rc 0, and the
+# box it went through is not left as the top view)
+held() {
+    $this.Job bad
+    tjob.add -l tst_bad -- sh -c 'echo $$ >> "$T_PIDS"; echo zq; exec sleep 20'
+    eval 'tjob.run' || :
+    tjob.end
+}
+fresh
+mainrun "${RAW}held" 'run po 0 raw x' "$W" 'run printf "[%s]" "$__FV_VW_TOPVIEW" > "$TMP/top"; jb e'
+rd top "$TMP/top"
+rd JB_ "$TMP/jb.e"
+kt_test_start "an error held by the member's own eval: no top view left"
+if [[ $MRC == 0 && -z $ERRS$Q && $top == '[]' && $JB_ == "$CLEAN" ]]; then kt_test_pass ok
+else kt_test_fail "rc [$MRC] err [$ERRS] asked [$Q] top [$top] jb [$JB_]"; fi
+
 kt_test_section "066: TERM and HUP on a terminal"
 source "$FM_TESTS_DIR/../../fv.video/tests/fvv_pty.sh"
 FVP_ROOT=$FVW_TMP/pty
@@ -113,6 +129,8 @@ __FV_FM_PLU[tst]=$TU __FV_FM_PLC[tst]=TTstPlugin
 eval "fm_ge_$(declare -f fv.drivers.getEvent)"
 fv.drivers.getEvent() {
     if [[ ! -e $D/ready ]]; then : > "$D/ready"; fi
+    # (a read with the box of a job on the desktop)
+    if [[ -n ${__FV_FM_JB[dlg]-} ]]; then : > "$D/boxup"; fi
     fm_ge_fv.drivers.getEvent "$@"
 }
 fv.fm.main "$D/fix"
@@ -122,7 +140,7 @@ pty_case() {
     local name=$1 sig=$2 want=$3 p a=0 o=0 bad='' i calls=''
     rm -f -- "$JTMP"/.kfm-job-*
     fvp_case "$name" "$BODY"
-    fvp_run "$name" ready sleep:0.5 'type:cd tst:x\r' wait:pids sleep:0.5 "sig:$sig"
+    fvp_run "$name" ready sleep:0.5 'type:cd tst:x\r' wait:pids wait:boxup sleep:0.5 "sig:$sig"
     fvp_file "$name" rc
     [[ $REPLY == "$want" ]] || bad+=" rc=$REPLY"
     fvp_restored "$name" || bad+=" $REPLY"
@@ -138,6 +156,7 @@ pty_case() {
     done
     (( ! a )) || bad+=" left=$a"
     [[ -n $p ]] || bad+=' no-tool'
+    [[ -e $FVP_ROOT/$name/boxup ]] || bad+=' no-box'
     fvp_file "$name" calls
     calls=$REPLY
     [[ $calls == "Open1 x|" ]] || bad+=" calls=$calls"

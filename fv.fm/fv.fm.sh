@@ -383,10 +383,11 @@ declare -ga __FV_FM_SRP=() __FV_FM_SRK=() __FV_FM_SRO=()
 declare -gA __FV_FM_PLU=() __FV_FM_PLC=() __FV_FM_PLO=()
 declare -g __FV_FM_PLK=0
 # (a plugin's job: PLL the microseconds before its box comes (tests set it);
-# PLX not '' when the user has cancelled such a job in the call of fv.fm._plCall
-# that runs or has just ended (then `0`: the member returned 0, `1`: it did not);
-# PLJ 1: Job was rc 0 in that call, so TJOB_* are this call's)
-declare -g __FV_FM_PLL=300000 __FV_FM_PLX='' __FV_FM_PLJ=''
+# PLX 1 when the user has cancelled such a job in the call of fv.fm._plCall that
+# runs; PLR what the call that has just ended says of it: '' no cancel, `0` the
+# member returned 0, `1` it did not; JSEQ counts kfm's jobs, PLJ the number of the
+# running call's: TJOB_* are its own while the two are equal)
+declare -g __FV_FM_PLL=300000 __FV_FM_PLX='' __FV_FM_PLJ='' __FV_FM_PLR='' __FV_FM_JSEQ=0
 # (the last mouse press, fv.fm._press: PRV the modal view it came to, PRC its cell
 # and buttons, PRW the microseconds kfm has waited for input since, '' too many)
 declare -g __FV_FM_PRV='' __FV_FM_PRC='' __FV_FM_PRW=''
@@ -601,23 +602,25 @@ build TFmSettings
 #                job of this call, for a member that gives up; '' when no tool
 #                failed, or Job was not rc 0 in this call
 # A job's tools run by `tjob.run`, which the box shows: the plugin never polls.
-# The box comes only when the job runs longer than 0.3 s (4 times that with a key
-# typed in the meantime, which else goes to the panel when the job ends in time);
-# between two runs of one job it stays on the screen. It drops Enter and Space;
-# Cancel, Esc and Ctrl+C cancel. It shows the line of `fv.fm._jbsay TEXT`, else
-# the tool's name (nothing for `sh`), else the last progress line (one with
-# ` -> `); with one batch the seconds since the first run, with more `N of M` and
-# a bar. A cancel of the user's (and the end of the input) makes the call's
-# status 2: the member's RESULT is not used, its arrays neither; Open that
-# returned 0 gets its Close. A cancel of the plugin's own (tjob.cancel in a
-# function of `tjob.add -l`) is no such cancel: rc 1 and the reason count.
-# While the box is up the member's IFS and set options are not in force, in a
-# function of `tjob.add -l` neither.
+# The box comes only when the job, counted from its first run, takes longer than
+# 0.3 s (4 times that with a key typed in the meantime, which else goes to the
+# panel when the job ends in time; a mouse press of that time is dropped);
+# between two runs of one job it stays on the screen. It drops Enter and every
+# plain character; a click on Cancel, Alt+C, Esc and Ctrl+C cancel. It shows the
+# progress line, else what `fv.fm._jbsay TEXT` said, else the tool's name (nothing
+# for `sh`); with one batch the seconds since the first run, with more (or a work
+# batch that says how many) `N of M` and a bar. A cancel of the user's (and the end
+# of the input) makes the call's status 2: the member's RESULT is not used, its
+# arrays neither; Open that returned 0 gets its Close. A cancel of the plugin's own
+# (tjob.cancel in a function of `tjob.add -l`) is no such cancel: rc 1 and the
+# reason count. While the box is up the member's IFS and set options are not in
+# force; in a function of `tjob.add -l` IFS is a LF and `set -f` is on.
 # `Why` after a failed tool: the first batch that failed and is no `-i` one, else
 # the first `-i` one; the tool's first line (without `TOOL: `), else what its
 # status says. So: send a listing to a sink (`tjob.add -o`), or the first line may
 # be a line of the listing; a line with ` -> ` is progress and not among the
-# lines; a parser's own reason (tarchive.listRead) goes before Why; a message
+# lines; after 1000 lines of a job a later tool's line is dropped, so Why gives
+# its status; a parser's own reason (tarchive.listRead) goes before Why; a message
 # with a password in it is the plugin's to keep back (Title); what starts
 # processes before the job (tarchive.listJob) is not reached by an Esc.
 # An error of bash's own in a **subshell** of a member (a `$( )`, a function of
@@ -653,8 +656,11 @@ TFmPlugin.Pick() { :; }
 TFmPlugin.Close() { :; }
 TFmPlugin.Job() {
     [[ -z $__FV_FM_PLX ]] || return 1
+    # (in posix mode `declare -F` takes no name with a dot: tjob would refuse kfm's functions)
+    local -
+    set +o posix
     fv.fm.jobNew -t -- "${1:-Reading}" || return 1
-    __FV_FM_JB[plug]=1 __FV_FM_PLJ=1
+    __FV_FM_JB[plug]=1 __FV_FM_PLJ=$__FV_FM_JSEQ
     fv.fm._jblate "$__FV_FM_PLL"
 }
 TFmPlugin.Why() {
@@ -2614,11 +2620,15 @@ fv.fm._plDo() {
 # its RESULT and REPLY, but a RESULT with rc not 0 (a reason, for a box) cut to
 # 1000 characters. When no job was open before, what the member has left of
 # one is ended, its box too. The user has cancelled a job of the call (PLX): rc 2
-# whatever the member returned, and PLX says whether that was 0 (`0`, else `1`)
+# whatever the member returned, and PLR says whether that was 0 (`0`, else `1`;
+# '' no such cancel). PLX (the call's cancel) and PLJ (the number of its job) are
+# the caller's again at its end
 fv.fm._plCall() {
     local __fvm_o=$1 __fvm_m=$2 __fvm_s=0 __fvm_j=0 __fvm_r __fvm_y IFS=$' \t\n'
     shift 2
     if ! tjob.isOpen; then __fvm_j=1; fi
+    # (the marks are a call's own: a call inside a member gives the outer one's back)
+    local __fvm_px=$__FV_FM_PLX __fvm_pj=$__FV_FM_PLJ
     RESULT='' REPLY='' __FV_FM_PLX='' __FV_FM_PLJ=''
     fv.fm._plDo "$__fvm_o.$__fvm_m" "$@" || __fvm_s=$?
     if (( __fvm_j )); then
@@ -2629,7 +2639,9 @@ fv.fm._plCall() {
         fv.fm._jbox0
         RESULT=$__fvm_r REPLY=$__fvm_y
     fi
-    if [[ -n $__FV_FM_PLX ]]; then __FV_FM_PLX=$(( __fvm_s != 0 )) __fvm_s=2; fi
+    __FV_FM_PLR=''
+    if [[ -n $__FV_FM_PLX ]]; then __FV_FM_PLR=$(( __fvm_s != 0 )) __fvm_s=2; fi
+    __FV_FM_PLX=$__fvm_px __FV_FM_PLJ=$__fvm_pj
     if (( __fvm_s && __fvm_s != 2 )); then __fvm_s=1; fi
     # (a box of 20 KB takes seconds)
     if (( __fvm_s )); then __fvm_r=${RESULT-}; RESULT=${__fvm_r:0:1000}; fi
@@ -2681,7 +2693,7 @@ fv.fm._plOpen() {
     if (( __fvm_s )); then
         # (never opened: no Close. But an Esc in the job of an Open that returned 0:
         # something is open then)
-        if (( __fvm_s == 2 )) && [ "$__FV_FM_PLX" = 0 ]; then
+        if (( __fvm_s == 2 )) && [ "$__FV_FM_PLR" = 0 ]; then
             __FV_FM_PLO[$__fvm_o]=$__fvm_g
             fv.fm._plClose "$__fvm_o"
             return 2
@@ -4556,8 +4568,8 @@ fv.fm.jobNew() {
         fi
     done
     tjob.new ${__fvm_s:+"$__fvm_s"} ${__fvm_t:+"$__fvm_t"} -m kfm || return 1
-    tjob.onWait fv.fm._jonw
-    tjob.onRemove fv.fm._jonrm
+    if ! tjob.onWait fv.fm._jonw || ! tjob.onRemove fv.fm._jonrm; then tjob.end || :; return 1; fi
+    __FV_FM_JSEQ=$(( __FV_FM_JSEQ + 1 ))
     fv.fm._jbox0
     __FV_FM_JB=([title]=${1-} [dlg]='' [late]=0 [say]='' [lines]=0 [pcur]='' [last]=0 [drawn]=0 [epolls]=0 [plug]='' [born]='')
     __FV_FM_BTX=() __FV_FM_BTF=() __FV_FM_BLF=() __FV_FM_BSH=() __FV_FM_BSF=() __FV_FM_EX=() __FV_FM_EXN=0 __FV_FM_EXL=''
@@ -4623,7 +4635,7 @@ fv.fm._jonw() {
     __FV_FM_JB[last]=0
     if [[ -z ${__FV_FM_JB[born]-} ]]; then __FV_FM_JB[born]=${EPOCHREALTIME//[!0123456789]/}; fi
     if [[ -n ${__FV_FM_JB[plug]-} ]]; then
-        local - IFS=$' \t\n' __kk_return_silent=1
+        local - IFS=$' \t\n'
         set +e +u +f +C +a +o pipefail +o posix
     fi
     if [[ -n ${FV_APP-} && -n ${__FV_VW_LIVE[$FV_APP]-} && -n ${FV_DESKTOP-} && -n ${__FV_VW_LIVE[$FV_DESKTOP]-} ]]; then
@@ -4657,9 +4669,13 @@ fv.fm._late() {
 # The waits are reads of a key: the first event ends them — it goes back to
 # fv.drivers' slot, for the panel when the job ends in time; the box would
 # swallow it (Space, Down, Space typed fast), so with a key waiting it comes
-# only after 4 times US — and an Esc or Ctrl+C brings the box at once (which cancels on it)
+# only after 4 times US — and an Esc or Ctrl+C brings the box at once (which cancels on it).
+# A plugin's job counts US from its first run (JB[born]), a key typed for all its runs
+# (JB[typed]), and drops a mouse press
 fv.fm._jquiet() {
     local __fvm_0=${EPOCHREALTIME//[!0123456789]/} __fvm_k=0 __fvm_z
+    # (a plugin's job: the time of the job, not of a run, and a key counts for all its runs)
+    if [[ -n ${__FV_FM_JB[plug]-} ]]; then __fvm_0=${__FV_FM_JB[born]:-$__fvm_0} __fvm_k=${__FV_FM_JB[typed]:-0}; fi
     printf -v __fvm_z '0.%06d' "$(( __FV_FM_JTF < 20000 ? 20000 : __FV_FM_JTF ))"
     while tjob.isRunning && ! fv.fm._late "$__fvm_0" "$(( $1 * (__fvm_k ? 4 : 1) ))"; do
         tjob.poll 0
@@ -4668,11 +4684,15 @@ fv.fm._jquiet() {
         fv.app._progGetEvent "$FV_APP" "$__fvm_z" || { tjob.guard; return 0; }
         tjob.guard
         # (put back, it does not come to fv.fm._press again: here)
-        if [ "$FV_EV_WHAT" = evMouseDown ]; then fv.fm._press; fi
+        if [ "$FV_EV_WHAT" = evMouseDown ]; then
+            # (a plugin's job: dropped — put back, it pressed Cancel where the box came up)
+            if [[ -n ${__FV_FM_JB[plug]-} ]]; then continue; fi
+            fv.fm._press
+        fi
         if [ "${FV_EV_WHAT:-evNothing}" = evNothing ]; then continue; fi
         fv.drivers.putEvent
         if [ "$FV_EV_WHAT" = evKeyDown ] && [[ $FV_EV_KEY == kbEsc || $FV_EV_KEY == kbCtrlC ]]; then return 0; fi
-        __fvm_k=1
+        __fvm_k=1 __FV_FM_JB[typed]=1
     done
 }
 
@@ -4773,7 +4793,7 @@ fv.fm._jbox0() {
 # A plugin's job (JB[plug]): a scan as above, every other batch alike (-i and -l
 # too): the first row the progress line, else what the plugin said, else the
 # tool's name (fv.fm._jwho); with one batch in the job the seconds since its first
-# run and no bar, with more `n of N` and the bar
+# run and no bar, with more — or a work batch that says how many — `n of N` and the bar
 fv.fm._jshow() {
     local __fvm_d=${__FV_FM_JB[dlg]-} __fvm_n __fvm_m __fvm_w __fvm_t __fvm_f __fvm_p=0 RESULT='' REPLY=''
     local __fvm_a='█' __fvm_e='░'
@@ -4798,7 +4818,8 @@ fv.fm._jshow() {
             fv.fm._jset 0 "$__fvm_t"
         fi
         tjob.count
-        if (( RESULT == 1 )); then
+        # (one batch: the seconds, but a work batch that says how many: `n of N`)
+        if (( RESULT == 1 )) && ! { [ "${__fvm_st[kind]}" = work ] && (( __fvm_m > 0 )); }; then
             __fvm_t=${EPOCHREALTIME//[!0123456789]/}
             __fvm_t=$(( (__fvm_t - ${__FV_FM_JB[born]:-$__fvm_t}) / 1000000 ))
             fv.fm._jset 1 "$(( __fvm_t > 0 ? __fvm_t : 0 )) s"
@@ -4832,7 +4853,8 @@ fv.fm._jshow() {
         fv.fm._jset 1 "$__fvm_n of $__fvm_m"
     fi
     if (( FV_VIDEO_ASCII )); then __fvm_a='#' __fvm_e=':'; fi
-    __fvm_w=$(( __fvm_w - 5 ))
+    # (6, not 5: a static text breaks a line that reaches its width, and the percent was lost)
+    __fvm_w=$(( __fvm_w - 6 ))
     if (( __fvm_w < 0 )); then __fvm_w=0; fi
     if (( __fvm_m > 0 )); then __fvm_p=$(( 100 * __fvm_n / __fvm_m )); fi
     __fvm_f=$(( __fvm_w * __fvm_p / 100 ))
@@ -4872,7 +4894,8 @@ fv.fm._jwho() {
 # else what the status says. At most 1000 characters, control characters `?`
 fv.fm._jwhy() {
     __fvm_w=''
-    [[ -n $__FV_FM_PLJ ]] || return 0
+    # (the job of this call, and no newer one since: kfm's, or a nested call's)
+    [[ -n $__FV_FM_PLJ && $__FV_FM_PLJ == "$__FV_FM_JSEQ" ]] || return 0
     local RESULT='' REPLY='' __fvm_n __fvm_b __fvm_x='' __fvm_i='' __fvm_t __fvm_s __fvm_l=''
     tjob.count
     __fvm_n=$RESULT
@@ -5070,11 +5093,11 @@ fv.fm._jtick() {
 }
 # TFmProgress.HandleEvent — Ctrl+C ends the dialog with cmCancel, as Esc
 # (during a job Ctrl+C is cancel: §7.3, FM-D14); Enter does nothing (a key
-# typed ahead of the box must not cancel the job: L5), in a plugin's job Space
-# neither (typed for the panel, it would press the focused Cancel); else TDialog's
+# typed ahead of the box must not cancel the job: L5), in a plugin's job no plain
+# character (typed for the panel, `c` or Space would press Cancel); else TDialog's
 fv.fm._jEvent() {
     if [ "$FV_EV_WHAT" = evKeyDown ] && { [ "$FV_EV_KEY" = kbCtrlC ] || [ "$FV_EV_KEY" = kbEnter ] \
-        || { [[ -n ${__FV_FM_JB[plug]-} ]] && [ "$FV_EV_KEY" = kbChar ] && [ "$FV_EV_CHAR" = ' ' ]; }; }; then
+        || { [[ -n ${__FV_FM_JB[plug]-} ]] && [ "$FV_EV_KEY" = kbChar ]; }; }; then
         if [ "$FV_EV_KEY" = kbCtrlC ]; then fv.views._virt "$1" EndModal cmCancel || :; fi
         fv.views.clearEvent "$1"
         return 0

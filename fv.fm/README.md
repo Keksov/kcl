@@ -988,10 +988,10 @@ after the settings and the places are written.
 
 A member whose tool takes time (`Open`, `Read`) runs it in a job that it opens by
 `$this.Job TITLE`, not by `tjob.new`: kfm's job box, without a terminal for the
-tool (`tjob.new -t`), shown when the job runs longer than 0.3 s. The box shows the
+tool (`tjob.new -t`), shown when the job, from its first tool on, runs longer than 0.3 s. The box shows the
 tool's progress line (else what the plugin said, else the tool's name) and, for one
 tool, the seconds it has run; for several, `N of M` and a bar. It takes Esc, Ctrl+C
-and `Cancel`; Enter and Space do nothing, other actions wait. A job the user has
+and `Cancel` (a click or Alt+C); Enter and plain characters do nothing, other actions wait. A job the user has
 cancelled (the end of the key input too) makes the member's status 2: the panel stays
 as it was, nothing is said, and a second `Job` in the same call is refused.
 `$this.Why` is one line about the tool that failed, for the member's reason.

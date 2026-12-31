@@ -176,9 +176,9 @@ fresh
 jrun "run T_READ_DO=\$JOB; $HOLD" 'run po 0 tst x' 'key kbChar  ' "$ENTER" 'key kbChar  ' 'run : > "$FLAG"' "$W" 'run dump x'
 loadd x
 ok 'Space and Enter do not press Cancel' '[[ $RCS == 0 && -z $Q && ${A0[I_PL]} == tst && $CALLS == *"Title1 x|"* ]]'
-for how in hot click; do
+for how in Alt+C click; do
     fresh
-    if [[ $how == hot ]]; then k=('key kbChar c'); else k=('at Cancel' 'down 1' 'up'); fi
+    if [[ $how == Alt+C ]]; then k=('key kbAltC c'); else k=('at Cancel' 'down 1' 'up'); fi
     jrun "run T_READ_DO=\$JOB; $HOLD" 'run po 0 tst x' "${k[@]}" 'run dump x'
     loadd x
     ok "Cancel by $how" '[[ $RCS == 2 && -z $Q && ${A0[I_PL]} == "" ]]'
@@ -259,7 +259,10 @@ for c in say sh prog inner count three; do
             chk='[[ ${BR[1]} == zqlist && ${BR[2]} == "0 of 3" && ${BR[3]} == ░* ]]' t='three batches: N of M and the bar' ;;
     esac
     fresh
-    jrun "run $HOLD; T_READ_DO=\$T" 'run po 0 tst x' 'run sleep 0.3' 'key kbShiftF9' 'snap b' 'run : > "$FLAG"' "$W"
+    # (the progress line: idle ticks until it is on the screen, 400 at most)
+    S_='run sleep 0.3'
+    if [[ $c == prog ]]; then S_='run if [[ "${__FV_VS_CH[*]}" != *zq_prog* ]] && (( ++WN < 400 )); then sleep 0.02; SI=$(( SI - 1 )) RESULT=evNothing; return 0; fi'; fi
+    jrun "run $HOLD; T_READ_DO=\$T; WN=0" 'run po 0 tst x' "$S_" 'key kbShiftF9' 'snap b' 'run : > "$FLAG"' "$W"
     box b || :
     ok "$t" "$chk && [[ \$RCS == 0 ]]"
 done

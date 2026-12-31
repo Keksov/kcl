@@ -17,7 +17,7 @@
 #   T_SRC '' (Source), T_SRC_RC 0, T_SRC_BAD (as T_CAN_BAD); `Source` is logged
 #     only when one of the three is set
 #   T_OPEN_DO, T_READ_DO, T_TITLE_DO, T_CLOSE_DO, T_PICK_DO: run by the member
-#     (T_PICK_DO's `return` is Pick's)
+#     (T_PICK_DO's `return` is Pick's), T_ENTER_DO by Enter
 #   T_LISTS unset: no lists of its own; else code of `Lists` that fills the
 #     array `__tl`; only then are `ListsK` and `PickK LIST VALUE` logged
 #   T_LISTS_BAD, T_PICK_BAD: set, the member makes an error of bash's own
@@ -98,6 +98,7 @@ TTstPlugin.Title() {
 TTstPlugin.Has() { tst_log Has "$this" "$1"; kk._return ''; return "${T_HAS_RC-1}"; }
 TTstPlugin.Enter() {
     tst_log Enter "$this" "$1 $2"
+    eval "${T_ENTER_DO-}"
     if [[ -n ${T_ENTER_RC+x} ]]; then kk._return "${T_ENTER-}"; return "$T_ENTER_RC"; fi
     if [ "$2" = zq_dir ]; then kk._return "$1/zq_dir"; return 0; fi
     kk._return ''
