@@ -22,7 +22,8 @@ is "a zip" "$R $ASKED $(said u)" "0 5 a -tzip -mcu=on $C $O @$L/tarchive.1 "
 is "... in the folder" "$(sed 1q u/calls)" "$S"
 is "... a line per name, in double quotes" "$(<u/list)" $'"a"\n"d"\n"-x"\n"@y"\n"ü ё"'
 O=$TMP/out/new.7z; new 7z a; is "a 7z" "$R $ASKED $(said u)" "0 1 a -t7z $C $O @$L/tarchive.1 "
-KCL_7Z=$TMP/p/7z; O=$TMP/out/new.zip; new zip a; is "p7zip: the same" "$R $(said p)" "0 a -tzip -mcu=on $C $O @$L/tarchive.1 "
+KCL_7Z=$TMP/p/7z; O=$TMP/out/new.zip; new zip a; is "p7zip: with one thread" "$R $(said p)" "0 a -tzip -mcu=on -mmt=1 $C $O @$L/tarchive.1 "
+O=$TMP/out/new.7z; new 7z a; is "... not for a 7z" "$R $(said p)" "0 a -t7z $C $O @$L/tarchive.1 "; O=$TMP/out/new.zip
 KCL_7Z=$TMP/u/7z; O="$TMP/out/x y/no dot"; new zip a; is "a name without a dot, with blanks" "$R $(said u)" "0 a -tzip -mcu=on $C $O @$L/tarchive.1 "
 O=$TMP/out/new.zip
 # shellcheck disable=SC2016 # not here
@@ -83,6 +84,8 @@ lk() {
 Y="it is neither a file nor a folder nor a link"
 if ! mkfifo s/m/p 2>/dev/null; then skip "a pipe" "no pipes here"
 else
+    mkdir s/two; mkfifo s/two/p s/two/q; n=(a two); rm -f "${L:?}"/tarchive.*; call createJob zip "$S" n "$L" "$O" W; r=0; lim 20 "${W[@]}" > told 2> told.err < /dev/null || r=$?
+    is "two pipes: one is named, in one line" "$r $(wc -l < told.err | tr -d ' ') $(grep -c "^7-Zip: two/[pq]: $Y\$" told.err)" "2 1 1"; rm -r s/two
     lk "a pipe" "2 7-Zip: m/p: $Y" a m; mv s/m/p s/p; lk "... on top" "2 7-Zip: p: $Y" a p; mkdir -p s/d/e/f; mv s/p s/d/e/f/p
     lk "... below a folder" "2 7-Zip: d/e/f/p: $Y" a d; lk "... and beside what is asked for" "0 a" a m
     x=$'\tx\\c'; if (( WIN )); then x=$'\tx'; fi

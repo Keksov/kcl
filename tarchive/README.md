@@ -4,7 +4,7 @@ A kklass **static** class without a screen: the kind of an archive, whether some
 done with it here, and its entries as arrays: zip, 7z, rar, tar and the compressed tars. The
 work is done by the programs that are there: GNU tar, 7-Zip, unzip; a zip is listed without any.
 A kcl unit of its own (no FPC class). It **lists, unpacks and tests** all of them. It makes a new tar (compressed or not),
-zip or 7z, or one without some of its entries; a tar also with more, a zip or 7z not yet. It never writes to an archive that is there.
+zip or 7z, or one without some of its entries, or with more; and a zip or 7z in which an entry has another name. It never writes to an archive that is there.
 
 ```bash
 source /path/to/kbool/kbool.sh
@@ -31,6 +31,8 @@ tarchive.folder A docs D                          # what is in docs, into D_name
 | `createJob KIND DIR NAMES LISTS OUT WORDS` | the array WORDS = the words of one command that packs NAMES of the folder DIR into the new archive OUT, see [Changing](#changing); `RESULT` = how many names; rc 1: `RESULT` = the reason |
 | `deleteJob FILE PREFIX SEL LISTS OUT WORDS` | the same of a command that writes FILE without the entries SEL into the new archive OUT; `RESULT` = how many entries go |
 | `addJob FILE PREFIX DIR NAMES INTO M LISTS OUT WORDS` | the same of a command that writes FILE, with NAMES of DIR put into its folder INTO (`''`: the top), into the new archive OUT; M: the manifest of these sources by [ttreecmp](../ttreecmp/README.md); `RESULT` = how many names |
+| `renameJob FILE PREFIX I NAME LISTS OUT WORDS` | the same of a command that writes FILE, with the entry I (an index), and all that is below it, called NAME (with its folders), into the new archive OUT; zip and 7z only; `RESULT` = 1 |
+| `renamed PREFIX KIND I NAME OUT` | the listing PREFIX of an archive of that KIND as it must be then, into the same arrays of OUT: OLD for `verify`; `RESULT` = how many entries have another name; rc 1: `RESULT` = why it cannot be |
 | `verify OLD GONE NEW ADDED INTO` | is a new archive's listing what it must be: rc 0, `RESULT` = how many entries it has; rc 1: `RESULT` = the first difference; starts no process |
 
 rc 2 is a malformed call: a wrong number of arguments, an empty name of a file, no such KIND or
@@ -190,7 +192,7 @@ caller's to remove, as are the lists `tarchive.N` in LISTS (a folder of the call
 ended). Give OUT the ending of its kind: a compressed tar is known only with one (`kindOf`), and so is a tar in which nothing
 is left.
 
-What is said below of `createJob` and `deleteJob` is for a tar; for a zip and a 7z see [Changing a zip or 7z](#changing-a-zip-or-7z).
+What is said below of `createJob`, `deleteJob` and `addJob` is for a tar; for a zip and a 7z see [Changing a zip or 7z](#changing-a-zip-or-7z).
 
 **`createJob`**: KIND is any kind but `rar`. NAMES: an array of names directly in DIR, each once, no `/` in them; a folder is packed
 with all that is in it, a link as a link. rc 1, too, when OUT or the list would lie in what is packed. A line per entry on stdout.
@@ -258,8 +260,7 @@ What it does not see: what is in the files; times, rights and targets of what wa
 
 ## Changing a zip or 7z
 
-7-Zip does it; without one `can` gives the reason and the package. A rar can only be read. `add` and `rename` are not there yet for
-these. The calls, the order of the steps and what makes the new archive complete are the same as for a tar. Here all three are
+7-Zip does it; without one `can` gives the reason and the package. A rar can only be read, and in a tar nothing can be renamed. The calls, the order of the steps and what makes the new archive complete are the same as for a tar. Here all three are
 needed as well: 7-Zip reports 0 when a name is not in the archive, and some versions do on a full disk, with a broken archive. OUT is a new
 file here too: its rights come from the umask, and it is the caller's own.
 
@@ -300,13 +301,59 @@ In front of 7-Zip the command goes through all sources with `find`, and fails wi
 
 * neither a file nor a folder nor a link: 7-Zip would wait at a pipe for ever;
 * a link, when the 7-Zip is a p7zip: that would store a text file in its place; and with p7zip also a name that is no UTF-8: it cannot open such a
-  file, and waits for ever when it makes a zip. It does the same at a file that it may not read, so that is refused, too;
+  file, and waits for ever when it makes a zip. It did the same at a file that it may not read, so that is refused, too, and p7zip packs a zip
+  with one thread only (`-mmt=1`, which takes about twice the time): then it fails at such a file at once;
 * called what Windows cannot have (with one of the signs above, or no UTF-8), for 7-Zip for Windows, below a folder too;
 * or that cannot be read as a folder, or is gone.
 
 What `find` has passed and 7-Zip meets otherwise a moment later (a pipe that came in between) is not guarded. With 7-Zip on Unix a name below a
-folder that is no UTF-8 is right in a zip; in a 7z it is another one, and `verify` finds that. 7-Zip for Windows cannot be started in a DIR whose path has more than about 260 characters:
+folder that is no UTF-8 is right in a zip; in a 7z it has other characters in it, and is right only for 7-Zip on Unix. 7-Zip for Windows cannot be started in a DIR whose path has more than about 260 characters:
 the command fails.
+
+**`addJob`**: what gives way is the same as for a tar; the rest is as with the two above, what is refused and what the command looks at. The steps on the copy of
+the old archive: 7-Zip takes out what gives way, packs the sources, and, when INTO is a folder, gives each its name there. A step is done only when the one before ended with 0.
+
+* 7-Zip has no word for a folder to pack into. So for INTO it packs the sources by their whole paths, without the root or the drive in front, and
+  renames them. rc 1, therefore, `X: 7-Zip needs this name for a moment, to pack a source`, when the archive has an entry with such a path, or
+  below it; when a folder over DIR has a name that 7-Zip does not take; and, with 7-Zip for Windows, when DIR is on no drive. On a drive that
+  gives no short names (`LONGNA~1`) DIR has to be called in the very letters that it has on the disk, else `verify` finds `it should not be there`.
+* A folder that is there and comes again: with INTO `''` 7-Zip puts the two together, and the folder has the time and the rights of the new one.
+  In a folder INTO the one that is there stays as it is, and only what is in it comes.
+  When a folder without an entry of its own has such a one below it, it stays without one; `verify` takes that for right.
+* rc 1 also when INTO has the flag `n`; and by M, before anything runs, when there is a source that is neither a file nor a folder nor a link, a link with p7zip,
+  and with p7zip and 7-Zip for Windows a name in M that they do not take.
+* New entries may be anywhere in the archive.
+
+**`renameJob`**: 7-Zip gives the entry I the name NAME, and all that is below it moves along. NAME has all its folders: `a` to `docs/a` puts it into `docs`, which need not
+be there. A folder without an entry of its own can be renamed, too. To swap two names takes three calls, by a third name.
+
+```bash
+tarchive.list "$file" A && tarchive.kindOf "$file" && kind=$RESULT
+tarchive.renameJob "$file" A 3 docs/new "$lists" "$new" W || echo "$RESULT"
+...                                                # run it, testJob, list into B
+tarchive.renamed A "$kind" 3 docs/new N && tarchive.verify N '' B '' ''
+```
+
+* rc 1 for a NAME that is empty or absolute, ends in a `/` or has a part that is empty, `.` or `..`: 7-Zip would write each of these into the archive as it is.
+  Also when something has this name, for there would be two of it; when it is below the entry itself, or below something that is no folder. On Windows and macOS
+  names in other letters count here: `Docs/x` beside a file `docs`; but `docs` can become `Docs`.
+* rc 1 for a NAME that 7-Zip could not pack a file under (as with `createJob`), or could not be asked for by afterwards: with `*` or `?` for p7zip, with a part that ends in a dot or a blank
+  for 7-Zip for Windows.
+* rc 1 when an entry is encrypted, also when it is the one that moves; and for an entry with the flag `n`, or with one below it.
+* **What a renamed entry of a zip loses**: all its extra fields, so its times of Unix, its owner, and what nobody knows; a time of NTFS stays, or comes
+  anew with 7-Zip from 23.01 on. Its data, remark, attributes and rights stay. In a 7z nothing is lost.
+* An entry with its sizes behind the data (Java and streams write such) can only be renamed by 7-Zip 25.01 and later, which then drop that mark. The others fail with status 2.
+
+**The time of a renamed entry of a zip** may change, and that is why there is `renamed`: only what it has marked may have another time in `verify`, and only one of these. It wants the KIND, for
+the arrays do not tell a zip from a 7z, where the time stays; and the 7-Zip that is here must be the one that renames.
+
+* 7-Zip from 23.01 on, and that for Windows: an entry that has only a time of DOS gets one of NTFS, worked out with the offset that the zone has **today**. In a zone with a
+  summer time an entry of July that is renamed in December is **an hour off for good**. 7-Zip for Windows goes by the zone of Windows.
+* 7-Zip up to 21.07 and p7zip make a time of DOS out of one of Unix: without a zone, in steps of 2 seconds, so it may be a second later. In a zone with a summer time it may be more: then `verify`
+  says `another time`, though nothing else is wrong.
+* A 7-Zip between these two was not tried: there any other time is a difference.
+
+`renamed` has the order of the old listing, and `_ld` is empty: it is for `verify`, not for `folder`.
 
 What a zip and a 7z do not keep: hard links become two files; owners; with 7-Zip for Windows also the rights, and a link
 is stored as the data that Windows has about it, which only Windows can use.
@@ -352,6 +399,8 @@ is stored as the data that Windows has about it, which only Windows can use.
   and later ones). An absolute target it refuses too, up to 24.09; the later ones put DIR in front of it. p7zip
   and Info-ZIP's unzip make all, that of macOS none that leads out. p7zip 15 and 16 make of a link or a hard link in a new rar an empty file, and report 0. The comparison
   finds all but the changed target: it does not look at what a link leads to.
+* p7zip on macOS writes letters like `ё`, `й` and `ü` taken apart into two characters: such files get other names than the archive has, and the comparison
+  finds each missing. 7-Zip (the package `sevenzip`) does it right.
 * On Windows a link needs the right to make one: Windows' developer mode, or the right "Create symbolic links".
   Without it 7-Zip for Windows leaves an empty file and unzip nothing, never a copy; both are not complete.
   The runtime of MSYS2 makes no link to nothing, for unzip and p7zip.
@@ -472,7 +521,7 @@ Windows about 20 s (125 of them 3 to 4 s, one 0.6 s). `addJob` copies the same w
 This unit follows the [kcl contract](../README.md#1-the-kcl-contract): a direct call prints
 nothing and answers in `RESULT`, inside `$( )` the value is printed once; `set -eu` clean; the
 caller's options, locale, IFS and traps neither change the result nor are changed. `kindOf` and
-`list` start processes, `listJob`, `extractJob`, `testJob`, `createJob`, `deleteJob` and `addJob` to look at the file and for the tools; `listRead`,
+`list` start processes, `listJob`, `extractJob`, `testJob`, `createJob`, `deleteJob`, `addJob`, `renameJob` and `renamed` to look at the file and for the tools; `listRead`,
 `folder`, `pick`, `manifest` and `verify` do not. The awk is any awk.
 
 ## Tests
@@ -508,7 +557,14 @@ caller's options, locale, IFS and traps neither change the result nor are change
 | 030_SevenNew | `createJob` for a zip and 7z, by a script in the place of 7-Zip: the words, refused names, the look at the sources, statuses |
 | 031_SevenCut | `deleteJob` for them, the same way: the copy, what 7-Zip is asked for, refusals, the directory of a zip |
 | 032_SevenWhole | both with the 7-Zip that is here: what is packed against its manifest, a 7z, encrypted ones, links, statuses that lie |
+| 033_SevenAdd, 034_SevenAddNo | `addJob` for them, by such a script: the calls and their lists, folders on both sides; refusals, the status of each step |
+| 035_SevenAddWhole | the same with the 7-Zip that is here: what stays, byte by byte, folders on both sides, unpacked again |
+| 036_SevenName | `renameJob`, the same way: the words, refusals, names in other letters |
+| 037_SevenNameWhole, 038_SevenNameTimes | the same with the 7-Zip that is here: names, folders, what stays byte by byte; times of DOS, Unix and NTFS in two zones |
 | 039_SevenStays | `deleteJob` for a zip with it: what stays, byte by byte, names, an empty result |
+| 040_SevenNameMore | a swap, names that are none for a file, a 7z, with it |
+| 041_SevenNamed | `renamed` on written arrays: the listing, the times by version and zone; what `verify` takes then |
+| 042_SevenAddMore | `addJob` with the 7-Zip that is here: a 7z, links, a folder in other letters than on the disk |
 
 `TARCHIVE_FILE=FILE` runs them on another copy of the unit. The archives are written byte by byte;
 what needs a program that is missing says `SKIP`.

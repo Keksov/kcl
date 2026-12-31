@@ -49,10 +49,10 @@ for k in zip 7z; do
     sel a; for i in "${!B_name[@]}"; do case ${B_name[i]} in a) ma="${B_mtime[i]}" ;; -x) mx=${B_mode[i]} ;; esac; done
     is "... the time" "$(( ma - T ))" 0
     if [[ $HOW == native ]]; then is "... no rights, from Windows" "$mx" ''; elif (( ! WIN )); then is "... the rights" "$mx" 750; fi
-    room; unpack "$O" d 'ü 1'; is "... and out again" "$R" "0 whole whole"; cmp -s s/d/big "$IN/d/big"; is "... what is in it" "$?" 0
+    room; unpack "$O" d 'ü 1'; if apart ü; then is "... and out again: p7zip on macOS writes other names" "$(grep -o 'missing' <<< "$R" | wc -l | tr -d ' ')" 2; else is "... and out again" "$R" "0 whole whole"; fi; cmp -s s/d/big "$IN/d/big"; is "... what is in it" "$?" 0
     cp "$O" "t.$k"; O=$TMP/out/less.$k
     cut "t.$k" d/e a "$long"; is "$k: some go" "$R" "0 0 0 8"
-    room; unpack "$O" d; is "... the others are right" "$R" "0 whole"; cmp -s s/d/big "$IN/d/big"; is "... what is in them" "$?" 0
+    room; unpack "$O" d; if apart ü; then is "... the others: other names again" "$(grep -c missing <<< "$R")" 1; else is "... the others are right" "$R" "0 whole"; fi; cmp -s s/d/big "$IN/d/big"; is "... what is in them" "$?" 0
     call list "t.$k" A; cut "t.$k" "${A_name[@]}"; is "$k: all go" "$R" "0 0 0 0"
     O="$TMP/out/no dot"; new $k a; is "$k: a name without a dot" "$R $(ls out | tr '\n' ' ')" "0 0 0 1 $(ls out | tr '\n' ' ')"; [[ -f $O && ! -e $O.$k ]]; is "... that very one" "$?" 0; rm -f "$O"
 done
@@ -89,9 +89,9 @@ if [[ ${x[0]} == $'s/m/x\377' ]]; then
     if [[ $HOW == p7zip ]]; then is "p7zip: a name that is no UTF-8 below a folder, it would wait for ever" "$R" "2 7-Zip: m/x"$'\377'": p7zip packs only files and folders that can be read and have a name in UTF-8, and no links"
     elif [[ $HOW == native ]]; then is "a name that is no UTF-8 below a folder, for 7-Zip for Windows" "$R" "2 7-Zip: m/x"$'\377'": it is neither a file nor a folder nor a link, or it has a name that Windows cannot have"
     else
-        # (a zip has it right, a 7z another name)
+        # (in a 7z it has other characters, which 7-Zip on Unix shows as the bytes again)
         is "a name that is no UTF-8 below a folder: a zip" "$R" "0 0 0 2"
-        O=$TMP/out/latin.7z; new 7z m; is "... in a 7z verify sees it" "${R%%m/*}" "0 0 1 "
+        O=$TMP/out/latin.7z; new 7z m; is "... a 7z" "$R" "0 0 0 2"
     fi
 else skip "a name that is no UTF-8 below a folder" "no such name here"; fi
 rm -f s/m/x*
@@ -112,8 +112,8 @@ lie "0, and all of it is gone" 'rm -f "$o"; exit 0'
 lie "0, and an empty one" 'printf "PK\005\006\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000" > "$o"; exit 0'
 lie "1, and all is there" '"$real" "$@"; exit 1'
 lie "255" 'exit 255'
-printf '%s\n' "$AT" 'rm -f "$d/../s/m/away"' > v/act; echo x > s/m/away; O=$TMP/out/v.zip; new zip m a
-kt_test_start "a source goes away behind the look"; if [[ $R != "0 0 0 "* ]]; then kt_test_pass "$R"; else kt_test_fail "$R"; fi
+printf '%s\n' "$AT" 'rm -f "$d/../s/m/away"' > v/act; echo x > s/m/away; O=$TMP/out/v.zip; LIM=20 new zip m a
+kt_test_start "a source goes away behind the look: it ends by itself, and fails"; if [[ $R != "0 0 0 "* && ${R%% *} != 137 ]]; then kt_test_pass "$R"; else kt_test_fail "$R"; fi
 : > v/act; new zip a; is "(the script does it right when nothing is said)" "$R" "0 0 0 1"
 fi
 kt_test_log "032_SevenWhole.sh completed"

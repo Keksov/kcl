@@ -96,8 +96,7 @@ no "INTO an unsafe one" "1 nothing is put into a folder with an unsafe name" t.t
 no "INTO a folder that was a link" "1 was: an earlier entry of this name is no folder, nothing is unpacked below it" w.tar C "$D" N was M "$L" "$O"
 man X "$D/gone"; NX=(gone); no "M knows of a source that is gone" "1 gone: this source is not there or was not read whole" t.tar A "$D" NX '' X "$L" "$O"
 KCL_GNU_TAR=/nowhere/tar call addJob t.tar A "$D" N '' M "$L" "$O" W; is "no tar" "${R%%: *}" "1 no GNU tar"
-zinit; ze a d=x; zend > z.zip; call list z.zip Q; call addJob z.zip Q "$D" N '' M "$L" "$TMP/out/z.zip" W
-kt_test_start "a zip: not yet"; if [[ $R == "1 adding to a zip is not there yet" || $R == "1 "*7-Zip* ]]; then kt_test_pass "$R"; else kt_test_fail "$R"; fi
+zinit; ze a d=x; zend > z.zip; call list z.zip Q; KCL_7Z=/none call addJob z.zip Q "$D" N '' M "$L" "$TMP/out/z.zip" W; is "a zip, and no 7-Zip" "$R" "1 KCL_7Z names no 7-Zip: /none"
 
 kt_test_section "027: malformed"
 no "no name for a file" "2 " '' A "$D" N '' M "$L" "$O"

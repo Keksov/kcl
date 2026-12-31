@@ -16,11 +16,13 @@
 #   seven WHAT            rc 1, the skip said: no 7-Zip here
 #   tool 7z|unzip WHAT    the next calls about a zip go to that one; HOW = which 7-Zip it is, or unzip; rc 1, the
 #                         skip said: it is not here
-#   lns, lim              a link; a command with a limit of time
+#   lns, lim, apart       a link; a command with a limit of time (LIM: seconds, for goes and unpack); see there
 #   sel, room, unpack     unpacking, for the files that load tjob and ttreecmp too: see there
 #   clear, en, ordered    a listing A, written by hand: see there
 #   hd, dat, px, goes, whole ...
 #                         changing, for the same: see there
+#   bring, bringOk, came  adding to a zip or 7z, for the same: see there
+#   ren, renOk, has       renaming, for the same: see there
 #   listing WHAT FILE WANT FIELD...
 #                         a test: the listing of FILE, the name first
 #   b64 NAME              a small archive of 7-Zip or rar
@@ -251,7 +253,7 @@ unpack() {
     call extractJob "$f" A P "$IN" "$TMP/u/w/l" W
     if [[ $R != '0 '* ]]; then R="extractJob: $R"; return; fi
     ASKED=$RESULT ST=0
-    ( cd / && lim 60 "${W[@]}" ) > "$TMP/told" 2> "$TMP/told.err" < /dev/null || ST=$?
+    ( cd / && lim "${LIM:-60}" "${W[@]}" ) > "$TMP/told" 2> "$TMP/told.err" < /dev/null || ST=$?
     compared
 }
 compared() {
@@ -292,16 +294,26 @@ links() {
 # lns TARGET NAME: a link as links() makes them
 lns() { MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:native command ln -s "$@"; }
 
-# lim SECONDS COMMAND...: its status, or that of a kill when it has not come to its end by then
+# lim SECONDS COMMAND...: its status, or that of a kill (137) when it has not come to its end by then. Not by timeout: that of
+# busybox ends one process only, that of uutils takes only arguments in UTF-8, and that of GNU leaves what does not
+# hear a TERM when the one it knows does
 lim() {
     local p n=0 r=0
-    if [[ -n $KT_TIMEOUT ]]; then "$KT_TIMEOUT" -k 5 "$@"; return; fi
     # (a group of its own, to end all of it)
     set -m; "${@:2}" & p=$!; set +m
-    while kill -0 "$p" 2>/dev/null; do if (( ++n > $1 * 10 )); then kill -9 -- "-$p"; break; fi; sleep 0.1; done
+    while kill -0 "$p" 2>/dev/null; do
+        if (( ++n > $1 * 10 )); then
+            # (on the runtimes of Windows a signal can get lost)
+            for (( n = 0; n < 20; n++ )); do kill -9 -- "-$p" 2>/dev/null || break; sleep 0.1; done
+            break
+        fi
+        sleep 0.1
+    done
     wait "$p" 2>/dev/null || r=$?
     return "$r"
 }
+# apart NAME: rc 0: p7zip on macOS writes this name with its letters taken apart (`ё` as two), so it is missing then
+apart() { local LC_ALL=C; [[ $OSTYPE == darwin* && $HOW == p7zip && $1 == *[$'\200'-$'\377']* ]]; }
 
 # seven WHAT [PREFIX] - rc 1, the skip said: no 7-Zip here
 seven() {
@@ -447,7 +459,7 @@ goes() {
     call "$@" W
     if [[ $R != '0 '* ]]; then R="$1: $R"; return; fi
     ASKED=$RESULT ST=0
-    ( cd / && lim 60 "${W[@]}" ) > "$TMP/told" 2> "$TMP/told.err" < /dev/null || ST=$?
+    ( cd / && lim "${LIM:-60}" "${W[@]}" ) > "$TMP/told" 2> "$TMP/told.err" < /dev/null || ST=$?
     R=$ST
 }
 whole() {
@@ -525,6 +537,66 @@ over() {
     printf '%s\n' '#!/bin/sh' 'd=${0%/*}' "real='${__TAR_7Z[path]}'" 'case $1 in a|d) . "$d/act" ;; esac' 'exec "$real" "$@"' > "$1/7z"
     chmod +x "$1/7z"; : > "$1/act"
 }
+
+# ---- adding to a zip or 7z ---------------------------------------------------
+# bring OLD INTO NAME...: these out of the folder $Q; R = the status, what testJob and verify say. GONE: the names that give way, as the zip has them; KEEP:
+# folders that both have, and that have to stay as they are: R ends in `bytes`, when what stays of a zip is not all as it was
+bring() {
+    local f=$1 into=$2 n st was p=()
+    shift 2
+    N=("$@"); for n; do p+=("$Q/$n"); done
+    man M "${p[@]}"; O=$TMP/out/new.${f##*.}
+    rm -f "$O" "${L:?}"/tarchive.*; unset -v ${!A_*}; call list "$f" A
+    was=$(cksum "$f")
+    goes addJob "$f" A "$Q" N "$into" M "$L" "$O"
+    if [[ $R != 0 ]]; then R+=" $(<told.err)"; return; fi
+    st=$R; whole "$O" A '' M "$into"; st+=" $R"
+    [[ $was == "$(cksum "$f")" ]] || st+=" changed"
+    if [[ $f == *.zip ]]; then
+        zread "$f" "${GONE[@]}"; was=$R
+        NEW=()
+        for i in "${!M_p[@]}"; do
+            n=${M_r[M_i[i]]}; n=${into:+$into/}${n##*/}${M_p[i]:+/${M_p[i]}}
+            if [[ " $KEEP " != *" $n "* ]]; then NEW+=("$n" "$n/"); fi
+        done
+        zread "$O" "${NEW[@]}"
+        if [[ $was != "$R" ]]; then st+=" bytes"; kt_test_log "was:"$'\n'"$was"$'\n'"is:"$'\n'"$R"; fi
+    fi
+    R=$st
+}
+# bringOk WHAT OLD INTO NAME...: all is well
+bringOk() { local w=$1; shift; bring "$@"; is "$w" "$R" "0 0 0 ${#B_name[@]}"; }
+# came WHAT PATH FILE: PATH of the new archive, unpacked, is what is in FILE
+came() { room; unpack "$O" "$2"; if apart "$2"; then is "$1: another name" "$(grep -c missing <<< "$R")" 1; else cmp -s "$3" "$IN/$2"; is "$1" "$? $R" "0 0 whole"; fi; }
+
+# ---- renaming ---------------------------------------------------------------
+# ren FILE OLD NEW: R = the status, what testJob and verify say (against `renamed`), and `bytes`, when what stays of a zip is not
+# all as it was
+ren() {
+    local f=$1 i n st was old=() new=()
+    unset -v ${!A_*} ${!N_*}; call list "$f" A
+    O=$TMP/out/new.${f##*.}; rm -f "$O" "${L:?}"/tarchive.*
+    sel "$2"; i=${S[0]-none}
+    was=$(cksum "$f")
+    goes renameJob "$f" A "$i" "$3" "$L" "$O"
+    if [[ $R != 0 ]]; then R+=" $(<told.err)"; return; fi
+    st=$R; call kindOf "$f"; call renamed A "$RESULT" "$i" "$3" N; [[ $R == '0 '* ]] || st+=" renamed: $R"
+    whole "$O" N '' '' ''; st+=" $R"
+    [[ $was == "$(cksum "$f")" ]] || st+=" changed"
+    if [[ $f == *.zip ]]; then
+        for i in "${!A_name[@]}"; do
+            n=${A_name[i]}
+            if [[ $n == "$2" || $n == "$2"/* ]]; then old+=("${A_raw[i]//\\//}" "${A_raw[i]//\\//}/") new+=("$3${n#"$2"}" "$3${n#"$2"}/"); fi
+        done
+        zread "$f" "${old[@]}"; was=$R; zread "$O" "${new[@]}"
+        if [[ $was != "$R" ]]; then st+=" bytes"; kt_test_log "was:"$'\n'"$was"$'\n'"is:"$'\n'"$R"; fi
+    fi
+    R=$st
+}
+# renOk WHAT FILE OLD NEW: all is well
+renOk() { ren "${@:2}"; is "$1" "$R" "0 0 0 ${#B_name[@]}"; }
+# has PATH TEXT: PATH of the new archive, unpacked, has this in it
+has() { room; unpack "$O" "$1"; if apart "$1"; then is "... another name" "$(grep -c missing <<< "$R")" 1; return; fi; is "... what is in it" "$R $(<"$IN/$1")" "0 whole $2"; }
 
 # ---- adding -----------------------------------------------------------------
 #   added                 the old archives' parts, p.ID: all that belongs to one entry; and the sources: 1 a file f, a

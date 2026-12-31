@@ -66,10 +66,7 @@ call list a.zip L; is "... it lists" "$R ${L_name[*]}" "0 1 in"
 call list a.7z L; is "... a 7z too" "$R ${L_name[*]}" "0 1 in"
 
 kt_test_section "011: what it can"
-for a in list extract test create delete; do call can zip $a; is "zip $a" "$R" "0 "; call can 7z $a; is "7z $a" "$R" "0 "; done
-for k in zip 7z; do
-    call can $k add; is "$k add" "$R" "1 adding to a $k is not there yet"; call can $k rename; is "$k rename" "$R" "1 renaming in a $k is not there yet"
-done
+for a in list extract test create delete add rename; do call can zip $a; is "zip $a" "$R" "0 "; call can 7z $a; is "7z $a" "$R" "0 "; done
 for a in list extract test; do call can rar $a; is "rar $a" "$R" "0 "; done
 for a in create add delete rename; do call can rar $a; is "rar $a" "$R" "1 a rar can only be read"; done
 sed -i.old 's/.*Rar3.*//' z/i; KCL_7Z=$TMP/z/../z/7zz
