@@ -24,6 +24,8 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 * **tjob**: `tjob.stage -p [T]` makes the staging folder private (mode 700); without T in `$TMPDIR`, else in `/tmp`.
 * **tjob**: a batch that a cancel found running never has status 0 in `TJOB_STATUS` any more, it has 137: a tool that catches TERM
   and ends well, or one ended by `kill -f` on Windows, looked as if it had finished.
+* **tjob**, **kfm**: on a Linux with the coreutils of uutils (Ubuntu since 25.10) each tool of a job left a folder `.tmpXXXXXX` in `$TMPDIR`: its
+  `stdbuf` does not remove it. It is not used any more. What is there from before can be deleted.
 * **tjob**: `tjob.toolOf B` says what batch B runs (the tool's name, `env` passed over) and whether it was added with `-i`.
 * **tjob**: a staging folder at the root of a drive (`C:/`) was never removed; a cancel under `set -f` left the tool's
   children running; `tjob.new -t` under `PERL5OPT=-w` put a warning into every batch, and a relative `PERL5LIB` made

@@ -96,7 +96,7 @@ declare -g __TJ_PL='BEGIN { @INC = grep { m{^/} } @INC } no warnings; use POSIX 
 #       CYGWIN=winsymlinks:nativestrict [PREFIX] [stdbuf -oL] TOOL ARGS… 2>&1 </dev/null)
 # — S9 stdin /dev/null and none of kfm's other fds (the terminal, the
 # reader's pipes, the watchdog's), S10 the C locale, S11 links as links;
-# `stdbuf -oL` for a tool's batch where `type -P` finds it and not on macOS
+# `stdbuf -oL` for a tool's batch where there is one to use (tjob._sbon: not on macOS)
 # (§6.3's table: it moves GNU cp's `-v` line before the data; detected once,
 # __TJ_SB). PREFIX, in a job of tjob.new -t: the tool in a session of its
 # own, without a controlling terminal (`setsid`, else perl: tjob._session;
@@ -1716,6 +1716,17 @@ tjob.run() {
     if (( __tj_r )); then return "$__tj_r"; fi
     RESULT=${__TJ_JOB[fail]}
 }
+# tjob._sbon — __TJ_SB detected, once a session: is there a stdbuf to use. Not on macOS, and not
+# that of uutils (the coreutils of Ubuntu since 25.10): each call of it leaves a folder
+# `.tmpXXXXXX` with its library in $TMPDIR, for ever; and the tools of uutils write
+# their lines at once without it. One fork, on Linux only
+tjob._sbon() {
+    local __tj_v=''
+    __TJ_SB=0
+    if [[ $OSTYPE == darwin* ]] || ! type -P stdbuf >/dev/null; then return 0; fi
+    if [[ $OSTYPE == linux* ]]; then __tj_v=$(exec stdbuf --version </dev/null 2>/dev/null) || :; fi
+    if [[ $__tj_v != *uutils* ]]; then __TJ_SB=1; fi
+}
 # tjob._run — tjob.run without its answer: neither the batches nor the caller's functions change
 # REPLY or RESULT of who runs the job
 tjob._run() {
@@ -1723,7 +1734,7 @@ tjob._run() {
     if [ "${__TJ_JOB[st]:-idle}" = cancel ]; then return 1; fi
     tjob._open || return 3
     if (( __TJ_JOB[b] >= ${#__TJ_O[@]} )); then return 0; fi
-    if [[ -z $__TJ_SB ]]; then if [[ $OSTYPE != darwin* ]] && type -P stdbuf >/dev/null; then __TJ_SB=1; else __TJ_SB=0; fi; fi
+    if [[ -z $__TJ_SB ]]; then tjob._sbon; fi
     tjob._wdon
     __TJ_JOB[st]=run __TJ_JOB[more]=1
     tjob._go

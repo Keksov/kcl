@@ -17,7 +17,7 @@ LC_ALL=${U8:-C} MSYS=winsymlinks:lnk CYGWIN=winsymlinks:lnk tj_run < "$TMP/stdin
 WFD=${__TJ_JOB[wfd]}
 exec {XFD}<&-
 SB=unset
-if [[ $OSTYPE != darwin* ]] && type -P stdbuf >/dev/null; then SB=L; fi
+if [[ $OSTYPE != darwin* ]] && type -P stdbuf >/dev/null && [[ $(stdbuf --version 2>/dev/null) != *uutils* ]]; then SB=L; fi
 bad=''
 for b in 0 1 2; do
     t_env "$R/env$b"
@@ -28,6 +28,30 @@ kt_test_start "every batch: LC_ALL=C, MSYS / CYGWIN winsymlinks:nativestrict, st
 if [[ $rc == 0 && -z $bad ]]; then kt_test_pass "fds [${E[5]-no /proc}]"; else kt_test_fail "rc $rc$bad"; fi
 ok "stdbuf detected once (__TJ_SB $([[ $SB == L ]] && echo 1 || echo 0))" '[[ $__TJ_SB == $([[ $SB == L ]] && echo 1 || echo 0) ]]' "$__TJ_SB"
 tj_end
+
+kt_test_section "012: which stdbuf is used; nothing is left in TMPDIR"
+SB1=$__TJ_SB OS1=$OSTYPE
+mkdir -p -- "$TMP/sb" "$TMP/td"
+for v in 'stdbuf (uutils coreutils) 0.10.0|1 0' 'stdbuf (GNU coreutils) 9.4|1 1' '|1 1' 'macOS|0 0'; do
+    # (it is asked by its `--version`, on Linux only)
+    printf '#!%s\nprintf x >> %q\necho %q\n' "$BASH" "$TMP/sb/asked" "${v%|*}" > "$TMP/sb/stdbuf"
+    chmod +x "$TMP/sb/stdbuf"
+    rm -f -- "$TMP/sb/asked"
+    OSTYPE=linux-gnu
+    if [[ $v == macOS* ]]; then OSTYPE=darwin25; fi
+    PATH=$TMP/sb:$PATH tjob._sbon
+    OSTYPE=$OS1
+    a=0
+    if [[ -e $TMP/sb/asked ]]; then a=1; fi
+    ok "one that says [${v%|*}]: asked and used ${v#*|}" '[[ "$a $__TJ_SB" == "${v#*|}" ]]' "$a $__TJ_SB"
+done
+__TJ_SB=''
+tj_new
+for b in 0 1; do tjob.add -- "${F[@]}" p:x; done
+TMPDIR=$TMP/td tj_run; rc=$?
+tj_end
+a=$(ls -A "$TMP/td")
+ok "after a job of two batches with the stdbuf that is here: nothing in TMPDIR" '[[ $rc == 0 && -z $a && $__TJ_SB == "$SB1" ]]' "rc $rc [$a] $__TJ_SB"
 
 kt_test_section "012: chained batches, wait by pid"
 t_clean
