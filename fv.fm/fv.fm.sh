@@ -546,7 +546,9 @@ build TFmSettings
 # for a constructor and a destructor; what can fail belongs in Open.
 #   Open DATA    prepares, changes nothing at the other end. RESULT = the place to
 #                read first ('': DATA), REPLY = the base folder or ''; rc 1 and a
-#                reason. Default: DATA, ''
+#                reason. Default: DATA, ''. The place is stored, in the history
+#                and in bookmarks: no password in it. '' means DATA as it was
+#                typed, so a plugin that takes `user:pw@host` must not give ''
 #   Has PLACE    rc 0: this object serves PLACE (rc 1 for a place on another
 #                file: one object stands on one file as long as it lives).
 #                Default: rc 1
@@ -558,7 +560,8 @@ build TFmSettings
 #   Up PLACE     RESULT = the place above; rc 1: the top (the default). REPLY =
 #                the entry to focus there
 #   Title PLACE  RESULT = the panel's title, and the label of the place in the
-#                history, where it is stored: no password. Default: PLACE
+#                history, where it is stored: no password. Default: PLACE. Not
+#                the bare path of a folder: it reads as that folder
 #   Source       RESULT = the real file the plugin stands on, or '' (the
 #                default). Asked once, after a good Open: the full path of a file
 #                that is there, with `/` on Windows too. kfm then never
@@ -574,7 +577,8 @@ build TFmSettings
 #                Open with a name built from $this (the plugin may be in both
 #                panels: a second `new` of one name replaces the first
 #                silently) and deleted in Close; its file is what
-#                fv.fm.recentFile names
+#                fv.fm.recentFile names. A failed Open gets no Close: the list
+#                object is made last in Open, or deleted when Open fails
 #   Pick LIST VALUE   a row of such a list chosen, the window closed. rc 1 and
 #                a reason: a box says it. Default: nothing. It gets no panel
 #                number; it may open a modal box or a job, and what it leaves
@@ -10341,13 +10345,58 @@ fv.fm._rcObj() {
 }
 
 # fv.fm._rcAdd N TEXT ENTRY [LABEL] — the place TEXT, its focus on ENTRY, is the
-# newest of panel N's list, shown as LABEL (cut to 200 characters: a record over
-# the class's limit loses its entry first). What keeps a list from its file is
-# not told here
+# newest of panel N's list, shown as LABEL: cut to 200 characters, and by bytes
+# so far that place, label and entry fit the class's record (the class would drop
+# the entry first); where place and entry alone do not fit, so far that place and
+# label do. What keeps a list from its file is not told here
 fv.fm._rcAdd() {
     local __fvm_al=${4-} RESULT='' REPLY='' IFS=$' \t\n' __kk_return_silent=1
     fv.fm._rcObj "$1" || return 0
-    "$REPLY.Add" "$2" "${__fvm_al:0:200}" "$3" >/dev/null 2>&1 || :
+    local __fvm_o=$REPLY
+    __fvm_al=${__fvm_al:0:200}
+    # (a label equal to the place is written empty: nothing to cut)
+    if [[ -n $__fvm_al ]] && ! [ "$__fvm_al" = "$2" ]; then
+        fv.fm._rcCut "$2" "$__fvm_al" "$3"
+        __fvm_al=$REPLY
+    fi
+    "$__fvm_o.Add" "$2" "$__fvm_al" "$3" >/dev/null 2>&1 || :
+}
+
+# fv.fm._rcBytes TEXT — RESULT = the bytes TEXT takes in a list's file
+# (tlinefile's escapes). printf's width counts bytes in every locale, a readonly
+# LC_ALL too; a text of 4000 bytes or more: 4000
+fv.fm._rcBytes() {
+    local __fvm_p
+    tlinefile._enc "$1"
+    printf -v __fvm_p '%4000s' "$REPLY"
+    RESULT=$(( 4000 - ${#__fvm_p} + ${#REPLY} ))
+}
+
+# fv.fm._rcCut VALUE LABEL ENTRY — REPLY = LABEL cut at its end, by whole
+# characters, to what a record of TRecentList has room for
+fv.fm._rcCut() {
+    local __fvm_l=$2 __fvm_room __fvm_v __fvm_k __fvm_two=$'\xc3\xa9' RESULT=''
+    # (the record between its two LFs, less its two TABs)
+    fv.fm._rcBytes "$1"
+    __fvm_v=$RESULT
+    fv.fm._rcBytes "$3"
+    __fvm_room=$(( ${__TRL_LEN:-900} - 4 - __fvm_v - RESULT ))
+    if (( __fvm_room < 0 )); then __fvm_room=$(( ${__TRL_LEN:-900} - 4 - __fvm_v )); fi
+    while [[ -n $__fvm_l ]]; do
+        fv.fm._rcBytes "$__fvm_l"
+        if (( RESULT <= __fvm_room )); then break; fi
+        # (no character takes more than 4 bytes, so this is never too many)
+        __fvm_k=$(( ${#__fvm_l} - (RESULT - __fvm_room + 3) / 4 ))
+        if (( __fvm_k < 0 )); then __fvm_k=0; fi
+        # (a shell that counts bytes: not inside a character)
+        if (( ${#__fvm_two} == 2 )); then
+            while (( __fvm_k > 0 )) && [[ ${__fvm_l:__fvm_k:1} == [$'\x80'-$'\xbf'] ]]; do
+                __fvm_k=$(( __fvm_k - 1 ))
+            done
+        fi
+        __fvm_l=${__fvm_l:0:__fvm_k}
+    done
+    REPLY=$__fvm_l
 }
 
 # fv.fm._rcAt N — REPLY = the name in panel N's focused row, '' for `..` and
@@ -10550,8 +10599,8 @@ fv.fm._plLists() {
 }
 
 # fv.fm._plRows OBJECT — the caller's __fvm_rw = the rows of OBJECT's List (value,
-# label, extra each), by one call through fv.fm._plDo into a global of kfm's;
-# none when it fails or gives no whole number of rows
+# label, extra each), by one call through fv.fm._plCall into a global of kfm's;
+# none when it fails, or gives an array with holes or no whole number of rows
 fv.fm._plRows() {
     local -
     set +u
@@ -10559,26 +10608,31 @@ fv.fm._plRows() {
     local __kk_return_silent=1
     unset __FMPL_rows
     declare -ga __FMPL_rows=()
-    fv.fm._plDo "$1.List" __FMPL_rows || __fvm_s=$?
-    __fvm_rw=("${__FMPL_rows[@]}")
+    fv.fm._plCall "$1" List __FMPL_rows || __fvm_s=$?
+    local __fvm_c=${#__FMPL_rows[@]} __fvm_k="${!__FMPL_rows[*]}"
+    __fvm_rw=()
+    if (( ! __fvm_s && __fvm_c && __fvm_c % 3 == 0 )) && [[ ${__fvm_k##* } == "$(( __fvm_c - 1 ))" ]]; then
+        __fvm_rw=("${__FMPL_rows[@]}")
+    fi
     unset __FMPL_rows
-    if (( __fvm_s || ${#__fvm_rw[@]} % 3 )); then __fvm_rw=(); fi
 }
 
 # fv.fm._plReason OBJECT — REPLY = OBJECT's `reason` (a TRecentList's), '' when it
-# has none
+# has none. rc 0. Only an associative array is read: of any other variable
+# `reason` would be arithmetic, which runs what a variable of that name holds
 fv.fm._plReason() {
     local -
     set +u
     local -n __fvm_od=${1}_data
-    REPLY=${__fvm_od[reason]-}
+    REPLY=''
+    if [[ ${__fvm_od[@]@a} == A* ]]; then REPLY=${__fvm_od[reason]-}; fi
 }
 
 # fv.fm._plForget OBJECT VALUE — Del in a plugin's list: the record goes, by
 # OBJECT's Remove; rc 0 always
 fv.fm._plForget() {
     local RESULT='' REPLY='' IFS=$' \t\n' __kk_return_silent=1
-    fv.fm._plDo "$1.Remove" "$2" || :
+    fv.fm._plCall "$1" Remove "$2" || :
 }
 
 # fv.fm._recents N WHAT — the window over panel N with a list, and Tab to the
@@ -10624,9 +10678,11 @@ fv.fm._recents() {
     __fvm_v=${__fvm_rw[3 * RESULT]} __fvm_e=${__fvm_rw[3 * RESULT + 2]}
     if (( __fvm_i < __fvm_k )); then
         __fvm_s=0
+        # (Pick may leave the panel: the name is gone then)
+        __fvm_b=${__FV_FM_PL[__fvm_n]}
         fv.fm._plCall "${__FV_FM_PO[__fvm_n]}" Pick "${__fvm_ls[2 * __fvm_i]}" "$__fvm_v" || __fvm_s=$?
         if (( __fvm_s == 1 )) && [[ -n $RESULT ]]; then
-            fv.fm._msg 'Cannot use this entry in %s: %s' "${__FV_FM_PL[__fvm_n]}" "$RESULT"
+            fv.fm._msg 'Cannot use this entry in %s: %s' "$__fvm_b" "$RESULT"
         fi
         return 0
     fi

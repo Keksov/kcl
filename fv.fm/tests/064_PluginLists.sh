@@ -201,7 +201,7 @@ rows_of 'three elements: a row; List once a window' 'local -n __o=$1; __o=(v L e
 rows_of 'it fails' 'local -n __o=$1; __o=(v L e); return 1' "$NONE"
 rows_of 'four elements' 'local -n __o=$1; __o=(v L e w)' "$NONE"
 rows_of 'holes, two elements' 'local -n __o=$1; __o=([0]=v [5]=L)' "$NONE"
-rows_of 'holes, three elements: taken as they stand' 'local -n __o=$1; __o=([1]=v [5]=L [9]=e)' 'L|'
+rows_of 'holes, three elements: none' 'local -n __o=$1; __o=([1]=v [5]=L [9]=e)' "$NONE"
 T_LIST_DO='local -n __o=$1; __o=(v L e)'
 runl 'run po 0 tst x' "$AD" 'key kbDel' 'snap 1' "$ESC"
 brows 1

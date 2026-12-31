@@ -832,7 +832,7 @@ know nothing of bookmarks and serve any list of places; the last two give a plug
 (`_rcLeft`, thinned), by `fv.fm._did` at the first thing done in a folder and by `fv.fm._rcEnd` at the session's end.
 `fv.fm._rcRows N ARRAY` gives the rows the window shows (the place shown just before first, the present one
 never) and `fv.fm._goPlace` goes to one.
-A plugin's place is recorded the same way, with its title as the record's label (cut to 200 characters), which is
+A plugin's place is recorded the same way, with its title as the record's label (cut to 200 characters, and by bytes so far that the record keeps its entry), which is
 what its row shows; a label of the file counts only for a value `NAME:...`. The texts of such places say nothing
 about the way, so the caller of `_rcLeft` names it: the plugin's `Enter` is `down`, its `Up` with rc 0 is `up`, all
 else `jump`, into a plugin and out of it too. Ctrl+D proposes the title as the name of a bookmark.

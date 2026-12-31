@@ -249,8 +249,9 @@ tst_sizes() {
 runp 'run T_LIST=tst_sizes NAMES="zqa zqb" SIZES="331 442"; po 0 tst x' 'snap 1' 'run NAMES="zqa zqc" SIZES="775 886"' 'key kbCtrlR' 'snap 2'
 load 1; a=$TXT
 load 2
+# (between the names: 331 may stand in the test folder's own name, on the screen too)
 ok 'the sizes on the screen are those of the new read' \
-    '[[ $a == *zqa*331*zqb*442* && $TXT == *zqa*775*zqc*886* && $TXT != *331* && $TXT != *442* ]]'
+    '[[ $a == *zqa*331*zqb*442* && $TXT == *zqa*775*zqc*886* && $TXT != *zqa*331*zqc* && $TXT != *zqb* ]]'
 runp 'run po 0 tst x; __FV_FM_RCD[0]=1 __FV_FM_RCW[0]=up' 'run dump a' 'key kbCtrlR' 'run dump b' 'run __FV_FM_RCD[0]=""'
 loadd a; a=${A0[I_RC]}
 loadd b
