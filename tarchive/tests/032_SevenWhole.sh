@@ -49,10 +49,10 @@ for k in zip 7z; do
     sel a; for i in "${!B_name[@]}"; do case ${B_name[i]} in a) ma="${B_mtime[i]}" ;; -x) mx=${B_mode[i]} ;; esac; done
     is "... the time" "$(( ma - T ))" 0
     if [[ $HOW == native ]]; then is "... no rights, from Windows" "$mx" ''; elif (( ! WIN )); then is "... the rights" "$mx" 750; fi
-    room; unpack "$O" d 'ü 1'; if apart ü; then is "... and out again: p7zip on macOS writes other names" "$(grep -o 'missing' <<< "$R" | wc -l | tr -d ' ')" 2; else is "... and out again" "$R" "0 whole whole"; fi; cmp -s s/d/big "$IN/d/big"; is "... what is in it" "$?" 0
+    room; unpack "$O" d 'ü 1'; if apart ü; then is "... and out again: p7zip on macOS writes other names" "$(others)" 1; else is "... and out again" "$R" "0 whole whole"; fi; cmp -s s/d/big "$IN/d/big"; is "... what is in it" "$?" 0
     cp "$O" "t.$k"; O=$TMP/out/less.$k
     cut "t.$k" d/e a "$long"; is "$k: some go" "$R" "0 0 0 8"
-    room; unpack "$O" d; if apart ü; then is "... the others: other names again" "$(grep -c missing <<< "$R")" 1; else is "... the others are right" "$R" "0 whole"; fi; cmp -s s/d/big "$IN/d/big"; is "... what is in them" "$?" 0
+    room; unpack "$O" d; if apart ü; then is "... the others: other names again" "$(others)" 1; else is "... the others are right" "$R" "0 whole"; fi; cmp -s s/d/big "$IN/d/big"; is "... what is in them" "$?" 0
     call list "t.$k" A; cut "t.$k" "${A_name[@]}"; is "$k: all go" "$R" "0 0 0 0"
     O="$TMP/out/no dot"; new $k a; is "$k: a name without a dot" "$R $(ls out | tr '\n' ' ')" "0 0 0 1 $(ls out | tr '\n' ' ')"; [[ -f $O && ! -e $O.$k ]]; is "... that very one" "$?" 0; rm -f "$O"
 done

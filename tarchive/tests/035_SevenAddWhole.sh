@@ -18,21 +18,27 @@ P=${Q#/}; if [[ $HOW == native ]]; then P=$(cygpath -m "$Q"); P=${P:3}; fi
 
 T=1782907201
 xut $T; UT=$R; xnt $T; NT=$R; les 2 $(( 0x9999 )) 2 3; ODD=$R'\001\002\003'
+old() {
 zinit
 ze a d=old; ze d/ os=3 mode=40755; ze d/f d=old; ze d/old os=3 mode=100755 "x=$UT" "xl=$UT" d=x; ze d/e/g/ os=3 mode=40711; ze d/e/g/mine a=33 "x=$NT$ODD" d=y c=remark
 ze x/ os=3 mode=40700; ze x/a d=old; ze x/d/f d=old; ze x/d/e/g/ os=3 mode=40755; ze x/d/e/g/old d=1; ze x/d/e/g/z d=2; ze x/keep d=k; ze y/z d=y; ze m d=file
-ze 'st*r?' d=5; ze 'end. ' d=6; ze sl os=3 mode=120777 d=a; ze behind dd=1 d=b; ze "$P" d=own; ze "${P%%/*}x" d=own
-zend c='a remark' > z.zip
+ze 'st*r?' d=5; ze 'end. ' d=6; ze sl os=3 mode=120777 d=a; ze behind dd=1 d=b
+}
+old; zend c='a remark' > z.zip
+# (a name that a shell must not read a second time; each file is there for the comparison with it, too)
+SH='$(touch hit)'; echo e > "s/$SH"
 
 kt_test_section "035: on top"
 GONE=() KEEP=''; bringOk "new ones" z.zip '' f none new
-GONE=(a); bringOk "odd names, one is replaced" z.zip '' a -x @y "ü ё" ",;[x] \$&'"; came "... it is the new one" a s/a
+GONE=(a); bringOk "odd names, one is replaced" z.zip '' a -x @y "ü ё" ",;[x] \$&'" "$SH"; is "... no name is run" "$([[ -e hit || -e s/hit ]]; echo $?)" 1; came "... it is the new one" a s/a
 GONE=(d/ d/f d/e/g/); bringOk "a folder to a folder" z.zip '' d
 A_name=("${B_name[@]}"); sel d/e/g/mine d/old d/f d/e/k; is "... what was in it, and what is new" "${#S[@]}" 4; came "... " d/f s/d/f
 GONE=(m); bringOk "a folder in the place of a file" z.zip '' m
 
 kt_test_section "035: into a folder"
-GONE=(); bringOk "new ones, an own entry has the first part of the long way" z.zip x none new f -x "ü ё"
+# (beside the way to the sources, not below the file a)
+old; ze "$P" d=own; ze "${P%%/*}x" d=own; zend c='a remark' > z.zip
+GONE=(); bringOk "new ones, an own entry has the first part of the long way" z.zip x none new f -x "ü ё" "$SH"; is "... no name is run" "$([[ -e hit || -e s/hit ]]; echo $?)" 1
 came "... out again" "x/ü ё/é" "s/ü ё/é"; came "... another one" x/new/deep/er/x s/new/deep/er/x
 bringOk "a folder without an entry of its own" z.zip y f new; bringOk "a deep one" z.zip d/e/g f none
 GONE=(x/a x/d/f x/d/e/g/z) KEEP=x/d/e/g; bringOk "a folder that both have, without an entry; one below it that has one" z.zip x d a m

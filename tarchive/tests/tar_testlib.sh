@@ -208,10 +208,10 @@ en() {
 ordered() {
     local f i o
     local -a n=("${!A_name[@]}") b
-    o=$(for i in "${n[@]}"; do f=; if [[ ${A_name[i]} == */* ]]; then f=${A_name[i]%/*}; fi; printf '%s\001%s\001%s\n' "$f" "${A_name[i]}" "$i"; done | LC_ALL=C sort)
+    o=$(for i in "${n[@]}"; do f=; if [[ ${A_name[i]} == */* ]]; then f=${A_name[i]%/*}; fi; printf '%s\001%s\001/%s\n' "$f" "${A_name[i]}" "$i"; done | LC_ALL=C sort)
     for f in "${!A_@}"; do
         local -n a=$f
-        b=(); while IFS= read -r i; do b+=("${a[${i##*$'\001'}]}"); done <<< "$o"
+        b=(); while IFS= read -r i; do i=${i##*/}; b+=("${a[i]}"); done <<< "$o"
         a=("${b[@]}")
     done
 }
@@ -312,8 +312,11 @@ lim() {
     wait "$p" 2>/dev/null || r=$?
     return "$r"
 }
-# apart NAME: rc 0: p7zip on macOS writes this name with its letters taken apart (`ё` as two), so it is missing then
+# apart NAME: rc 0: p7zip on macOS writes this name with its letters taken apart (`ё` as two)
 apart() { local LC_ALL=C; [[ $OSTYPE == darwin* && $HOW == p7zip && $1 == *[$'\200'-$'\377']* ]]; }
+# others: 1 when R tells of such a name: below a folder it is missing; one that was asked for is found, for macOS takes
+# both for the same, but what is there has another name than that
+others() { grep -cE 'missing|whole [+]' <<< "$R"; }
 
 # seven WHAT [PREFIX] - rc 1, the skip said: no 7-Zip here
 seven() {
@@ -567,7 +570,7 @@ bring() {
 # bringOk WHAT OLD INTO NAME...: all is well
 bringOk() { local w=$1; shift; bring "$@"; is "$w" "$R" "0 0 0 ${#B_name[@]}"; }
 # came WHAT PATH FILE: PATH of the new archive, unpacked, is what is in FILE
-came() { room; unpack "$O" "$2"; if apart "$2"; then is "$1: another name" "$(grep -c missing <<< "$R")" 1; else cmp -s "$3" "$IN/$2"; is "$1" "$? $R" "0 0 whole"; fi; }
+came() { room; unpack "$O" "$2"; if apart "$2"; then is "$1: another name" "$(others)" 1; else cmp -s "$3" "$IN/$2"; is "$1" "$? $R" "0 0 whole"; fi; }
 
 # ---- renaming ---------------------------------------------------------------
 # ren FILE OLD NEW: R = the status, what testJob and verify say (against `renamed`), and `bytes`, when what stays of a zip is not
@@ -596,7 +599,7 @@ ren() {
 # renOk WHAT FILE OLD NEW: all is well
 renOk() { ren "${@:2}"; is "$1" "$R" "0 0 0 ${#B_name[@]}"; }
 # has PATH TEXT: PATH of the new archive, unpacked, has this in it
-has() { room; unpack "$O" "$1"; if apart "$1"; then is "... another name" "$(grep -c missing <<< "$R")" 1; return; fi; is "... what is in it" "$R $(<"$IN/$1")" "0 whole $2"; }
+has() { room; unpack "$O" "$1"; if apart "$1"; then is "... another name" "$(others)" 1; return; fi; is "... what is in it" "$R $(<"$IN/$1")" "0 whole $2"; }
 
 # ---- adding -----------------------------------------------------------------
 #   added                 the old archives' parts, p.ID: all that belongs to one entry; and the sources: 1 a file f, a

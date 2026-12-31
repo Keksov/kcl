@@ -320,7 +320,7 @@ the old archive: 7-Zip takes out what gives way, packs the sources, and, when IN
 * A folder that is there and comes again: with INTO `''` 7-Zip puts the two together, and the folder has the time and the rights of the new one.
   In a folder INTO the one that is there stays as it is, and only what is in it comes.
   When a folder without an entry of its own has such a one below it, it stays without one; `verify` takes that for right.
-* rc 1 also when INTO has the flag `n`; and by M, before anything runs, when there is a source that is neither a file nor a folder nor a link, a link with p7zip,
+* rc 1 also when INTO has the flag `n`; when something stays that is below a file (or a link) of the archive that gives way, for 7-Zip takes it out with that; and by M, before anything runs, when there is a source that is neither a file nor a folder nor a link, a link with p7zip,
   and with p7zip and 7-Zip for Windows a name in M that they do not take.
 * New entries may be anywhere in the archive.
 
@@ -400,7 +400,7 @@ is stored as the data that Windows has about it, which only Windows can use.
   and Info-ZIP's unzip make all, that of macOS none that leads out. p7zip 15 and 16 make of a link or a hard link in a new rar an empty file, and report 0. The comparison
   finds all but the changed target: it does not look at what a link leads to.
 * p7zip on macOS writes letters like `ё`, `й` and `ü` taken apart into two characters: such files get other names than the archive has, and the comparison
-  finds each missing. 7-Zip (the package `sevenzip`) does it right.
+  finds each missing that is below a folder (one that was picked by itself is found: macOS takes both names for the same). 7-Zip (the package `sevenzip`) does it right.
 * On Windows a link needs the right to make one: Windows' developer mode, or the right "Create symbolic links".
   Without it 7-Zip for Windows leaves an empty file and unzip nothing, never a copy; both are not complete.
   The runtime of MSYS2 makes no link to nothing, for unzip and p7zip.

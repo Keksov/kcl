@@ -1943,7 +1943,8 @@ tarchive._addJob() {
 tarchive._below() {
     local __tar_i __tar_x __tar_c=''
     local -A __tar_low=()
-    for __tar_x in "${!__tar_a[@]}"; do if [[ ${__tar_ak[__tar_a["$__tar_x"]]} != d ]]; then __tar_low["${__tar_x,,}"]=$__tar_x; fi; done
+    # (the index as a value: bash 5.1 would expand the name in ${a[b["$x"]]} once more)
+    for __tar_x in "${!__tar_a[@]}"; do if [[ ${__tar_ak[${__tar_a["$__tar_x"]}]} != d ]]; then __tar_low["${__tar_x,,}"]=$__tar_x; fi; done
     for __tar_i in "${!__tar_n[@]}"; do
         __tar_x=/${__tar_n[__tar_i]}
         if [[ -n ${__tar_y[__tar_i]-} || ${__tar_g[__tar_i]} == *u* || ${__tar_x%/*} == "$__tar_c" ]]; then continue; fi
@@ -2383,7 +2384,7 @@ TSevenZipDriver.addCommand() {
     for __tar_i in "${__tar_v[@]}"; do tarchive._7zName "$__tar_i" || return 1; done
     if [[ ${__TAR_7Z[how]} == p7zip ]]; then __tar_c='p7zip packs only files and folders, and no links'; fi
     for __tar_x in "${!__tar_a[@]}"; do
-        case ${__tar_ak[__tar_a["$__tar_x"]]}${__TAR_7Z[how]} in [df]*|l|lnative) ;; *) tarchive._differs "$__tar_x" "$__tar_c"; return ;; esac
+        case ${__tar_ak[${__tar_a["$__tar_x"]}]}${__TAR_7Z[how]} in [df]*|l|lnative) ;; *) tarchive._differs "$__tar_x" "$__tar_c"; return ;; esac
         if [[ -n ${__TAR_7Z[how]} ]]; then tarchive._7zName "${__tar_x##*/}" "$__tar_x" || return 1; fi
     done
     if [[ -n $6 ]]; then
@@ -2427,10 +2428,10 @@ tarchive._7zStays() {
 }
 # _7zGoes — the caller's __tar_s = the names that 7-Zip has to delete, for all that is in the caller's __tar_y; rc 1: REPLY = the
 # reason. It takes with a folder all that is below it. So nothing is named that goes with an entry over it, by the names
-# that 7-Zip has, and what cannot be named may go in that way
+# that 7-Zip has, and what cannot be named may go in that way. The same it does with what is below a file: that may not stay
 tarchive._7zGoes() {
     local __tar_i __tar_p __tar_r __tar_k
-    local -A __tar_c=()
+    local -A __tar_c=() __tar_h=()
     for __tar_i in "${!__tar_y[@]}"; do
         __tar_p=/${__tar_n[__tar_i]} __tar_r=${__tar_q[__tar_i]%/}
         __tar_k=${__tar_c["${__tar_p%/*}/"]-}
@@ -2444,7 +2445,17 @@ tarchive._7zGoes() {
             if [[ ${__tar_g[__tar_i]} == *n* || $__tar_r == @(|/*) || /$__tar_r/ == */@(.|..)/* ]]; then tarchive._differs "$__tar_p" '7-Zip cannot be asked for it by its name'; return; fi
             __tar_s+=("$__tar_r")
         fi
-        if [[ ${__tar_t[__tar_i]} == d ]]; then __tar_c["$__tar_p/"]=$__tar_r; fi
+        if [[ ${__tar_t[__tar_i]} == d ]]; then __tar_c["$__tar_p/"]=$__tar_r; else __tar_h["$__tar_p"]=1; fi
+    done
+    if (( ! ${#__tar_h[@]} )); then return 0; fi
+    # (all such have the flag u)
+    for __tar_i in "${!__tar_g[@]}"; do
+        if [[ ${__tar_g[__tar_i]} != *u* || -n ${__tar_y[__tar_i]-} ]]; then continue; fi
+        __tar_p=/${__tar_n[__tar_i]}
+        while [[ $__tar_p == */* ]]; do
+            __tar_p=${__tar_p%/*}
+            if [[ -n $__tar_p && -n ${__tar_h["$__tar_p"]-} ]]; then tarchive._differs "/${__tar_n[__tar_i]}" "it is below ${__tar_p#/}, which is no folder, and 7-Zip would take it out with that"; return; fi
+        done
     done
 }
 # _7zLong DIR — the caller's __tar_l = the root over DIR for 7-Zip, its __tar_b = the way from there to DIR, with a / at its

@@ -12,6 +12,10 @@
 #      twice, so a key holding a quote, `]`, `$` is not found / not removed, and
 #      the key `@` or `*` empties the whole array. Fix: `${a[$k]+x}` and
 #      `unset 'a[$k]'`.
+#   D  `${x[a["$k"]]}`: the subscript of x is arithmetic, and bash 5.1 expands the
+#      key in it once more: a key like `$(cmd)` (the name of a file, say) RUNS cmd,
+#      one with `$`, a quote or `]` is not found or an error. Fix:
+#      `${x[${a["$k"]}]}`. (5.2 and 5.3 do it right, so no test there sees it.)
 #
 # Scanned: every *.sh of the repo outside tests/, docs/, experimental/ (comment
 # lines are skipped). Each pattern is also checked against sample lines it
@@ -28,6 +32,7 @@ ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 PAT_A='[0-9]?[<>]&"'
 PAT_C1='\[\[ *(![[:space:]]*)?-v +[A-Za-z_][A-Za-z_0-9]*\[[^]]*\$'
 PAT_C2='(^|[^A-Za-z0-9_])unset +(-v +)?[A-Za-z_][A-Za-z_0-9]*\[[^]]*\$'
+PAT_D='\$\{[!#]?[A-Za-z_][A-Za-z_0-9]*\[[^]$]*[A-Za-z_][A-Za-z_0-9]*\[[^]]*\$'
 
 # b51_scan PATTERN — HITS: "file:line:text" of every code line matching
 b51_scan() {
@@ -62,5 +67,8 @@ b51_case C1 "$PAT_C1" '[[ -v a["$k"] ]]' '[[ ! -v seen["$f"] ]]' '[[ -v  A[$k] ]
 
 kt_test_start "C2: no unquoted unset array[\"\$k\"] in non-test code (bash 5.1 expands the subscript twice; use unset 'a[\$k]')"
 b51_case C2 "$PAT_C2" 'unset a["$k"]' '    unset -v A[$k]' 'x; unset __M["$key"]'
+
+kt_test_start "D: no array[\"\$k\"] bare inside the subscript of another in non-test code (bash 5.1 runs a \$(cmd) in the key; use \${x[\${a[\$k]}]})"
+b51_case D "$PAT_D" '${x[a["$k"]]}' 'if [[ ${__x[__a["$k"]]} != d ]]; then' '${x[1 + a[$k]]}'
 
 kt_test_log "002_Bash51Hazards.sh completed"

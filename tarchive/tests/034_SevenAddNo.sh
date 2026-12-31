@@ -41,6 +41,8 @@ clear; en x d; en x/a f e; add x a; is "... it is replaced" "$R" 0
 clear; en x d; en x/a f n; no "one that gives way cannot be asked for" "x/a: 7-Zip cannot be asked for it by its name" x a
 clear; en x d; en x/a/b f n; en x/a d; add x a; is "... below a folder that gives way: it goes with it" "$R $(li 1)" '0 "x/a" ' 
 clear; en x f; en x/a f u; no "INTO is no folder" "no folder of this archive" x a
+clear; en a f; en a/in f u; no "what stays is below a file that gives way" "a/in: it is below a, which is no folder, and 7-Zip would take it out with that" '' a
+add '' m; is "... the file stays: well" "$R" 0
 KCL_7Z=$TMP/f/7z; clear; en x d; T=$S
 mkdir -p $'s/\360\237\230\200/i'; if [[ -d $'s/\360\237\230\200/i' ]]; then
     S+=$'/\360\237\230\200'; no "23.01, a folder to pack from with a character beyond U+FFFF" "$P"$'\360\237\230\200'": this 7-Zip takes no name with a character beyond U+FFFF" x i
