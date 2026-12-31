@@ -678,7 +678,8 @@ $0 == ZERO { done = 1; if (!open) part(b); next }
     if (t == "S") k = plain && !sparse && substr($0, 258, 8) == "ustar  \377" && (!ext || full(399, 4))
     else if (sparse) k = plain && sparse == 2 && t == "0" && substr($0, 258, 6) == "ustar\377" && substr($0, 488, 1) != " "
     else if (t == "3" || t == "4") k = !size
-    else k = size == SIZE[j] + 0
+    # (a folder has no data. Of one whose header has a size the tar of Ubuntu says 0 since its updates of 2026, others the size)
+    else k = size == SIZE[j] + 0 || t == "5" && SIZE[j] == "0"
     if (!k) bad("the size of an entry is not what tar takes it for")
     go = t != "V" && (NAME[j] in GO)
     if (go && !(NAME[j] in SEEN)) { SEEN[NAME[j]] = 1; found++ }

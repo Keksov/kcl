@@ -94,6 +94,10 @@ st "a block elsewhere" tar 0 0 0 '' '/ d.b$/s/^block 3/block 4/' "2 tar: block 3
 st "the end elsewhere" tar 0 0 0 '' '/Block of NULs/s/^block [0-9]*/block 9/' "2 tar: its end is not where tar finds it"
 st "another size" tar 0 0 0 '' '/ c$/s/ 700 / 701 /' "2 tar: the size of an entry is not what tar takes it for"
 st "a size that is none" tar 0 0 0 '' '/ c$/s/ 700 / 7x0 /' "2 tar: the size of an entry is not what tar takes it for"
+{ hd size/ 5 700 ''; cat p.a p.c; tend; } > t.sz.tar
+st "a folder that has a size: tar says it" sz.tar 0 0 0 '' '/ size\/$/s/ 0 / 700 /' "0 "
+st "... or 0" sz.tar 0 0 0 '' '/ size\/$/s/ 700 / 0 /' "0 "
+st "... or something else" sz.tar 0 0 0 '' '/ size\/$/s/ 7*00* 2/ 512 2/' "2 tar: the size of an entry is not what tar takes it for"
 st "an entry less" tar 0 0 0 '' '/ d.b$/d' "2 tar: block 3 of it is not what"
 st "an entry more" tar 0 0 0 '' '/ c$/p' "2 tar: its end is not where tar finds it"
 st "a line that is none" tar 0 0 0 '' '1s/^block/blick/' "2 tar: tar listed something that is not understood"
