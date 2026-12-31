@@ -51,7 +51,7 @@ EOS
     __TJ_PF='' __TC_JPV='' __FV_FM_JIF='' __TC_JSF='' __FV_FM_JSD='' __TJ_FD=0 __TJ_SB='' __FV_FM_MNI=/nonexistent __TJ_FDP=/nonexistent
 fi
 
-ok() { kt_test_start "$1"; if eval "$2"; then kt_test_pass ok; else kt_test_fail "${3:-$2} [rc $RC EP ${EP[*]-} EM ${EM[*]-} ET ${ET[*]-} CPN ${CPN[*]-}]"; fi; }
+ok() { kt_test_start "$1"; if eval "$2"; then kt_test_pass ok; else kt_test_fail "${3:-$2} [why ${WHY-}] [rc $RC EP ${EP[*]-} EM ${EM[*]-} ET ${ET[*]-} CPN ${CPN[*]-}]"; fi; }
 skip() { kt_test_start "$1"; kt_test_pass "SKIP: ENV $2"; }
 fmt_jail "$TMP/j" "$TMP/canary" || exit 1
 J=$KFM_JAIL
