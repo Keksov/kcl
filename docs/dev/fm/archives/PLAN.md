@@ -1,8 +1,8 @@
 # Archives in kfm, and `tarchive`, the kcl unit under them
 
-Status: **revision 4, 2026-12-31 (§4.1, §4.2 and K1 rewritten for the plugin contract; not before a critic yet): `tarchive` is complete: stages A0 (§2.2), A1 (§2.3), A2 (§2.4), A3 (§2.5) and A4 (§2.6, §2.7, [A4_CARD.md](A4_CARD.md)) done. The hold of AR-D5 is over for `tarchive`
+Status: **revision 4, 2026-12-31 (§4.1, §4.2 and K1 rewritten for the plugin contract; its critic worked in, §8.1): `tarchive` is complete: stages A0 (§2.2), A1 (§2.3), A2 (§2.4), A3 (§2.5) and A4 (§2.6, §2.7, [A4_CARD.md](A4_CARD.md)) done. The hold of AR-D5 is over for `tarchive`
 (A0–A4): the owner approved the plugin contract and "tarchive at once" (AR-D7; [../plugins/PLAN.md](../plugins/PLAN.md) PL-D11, PL-D12).
-K0 is built with the plugin stages, K1–K8 wait for them (§5).** The owner's request (2026-12-26): work with archive files in kfm as in Total
+K0 is done; K1 starts when the plugin stage P3 is closed, K2–K8 follow it (§5).** The owner's request (2026-12-26): work with archive files in kfm as in Total
 Commander, probably over a wrapper in kcl. This is the "own plan" that row 10 of
 [../PLAN.md §2.4](../PLAN.md) asks for.
 
@@ -216,34 +216,41 @@ listing (the arrays of `tarchive`, under a name made from `$this`; `Close` unset
 
 * **The last `//` that is not at the very beginning parts the two** (`//host/share/a.zip//docs`): a folder's name in a listing never holds one. A place that the plugin gives always
   has it.
-* In such a text `%` and every control character are `%XX`, in both parts; a `%` that no two capital hex digits follow, and `%00`, are refused. So a place is one line, whatever
+* In such a text `%` and every control byte (01 to 1F and 7F, by `LC_ALL=C`: in UTF-8 U+0085 is one too, and would not come back) are `%XX`, in both parts; a `%` that no two capital hex digits follow, and `%00`, are refused. So a place is one line, whatever
   the names are, and nothing in it is ever expanded.
-* **Without such a `//` the text is the plain path of a file, taken as it is**, no `%` decoded. That is what kfm gives when Enter opens a file, so kfm need not know the form of the
+* **A FOLDER that begins or ends with `/`, or has an empty part or a part `.` or `..`, is refused** by `Open` and `Read`: a typed `arc:/x/un.tar//..` would else list what the plugin hides (below).
+* **Without such a `//` the text is the plain path of a file, taken as it is**, no `%` decoded (on Windows a `\` in it is read as `/`, as `cd` to a folder does). That is what kfm gives when Enter opens a file, so kfm need not know the form of the
   place; and `cd arc:/home/u/a.zip` can be typed. A path that is not full is refused.
 
 | member | does |
 |---|---|
-| `Open DATA` | parts DATA; the file is there and readable; `kindOf`; `can KIND list`, else its reason, which names the package. `RESULT` the place in its full form, `REPLY` the folder that holds FILE (of a link: the link's). Lists nothing |
+| `Open DATA` | parts DATA; the file is there and readable; `kindOf`; `can KIND list`, else its reason, which names the package. `RESULT` the place in its full form, `REPLY` the folder that holds FILE (of a link: the link's), **a root with its slash**: `/`, `C:/` (kfm takes `C:` for no full path, and then the folder that the panel was in). Lists nothing |
 | `Source` | FILE. kfm then protects it, by all its names, and the folders above it (P2b) |
-| `Has PLACE` | the same FILE, by its text |
-| `Read PLACE PREFIX [fresh]` | the identity (device, inode, size, times; one `stat`) is taken **before** the listing. `fresh`, or another identity than the kept one: the archive is listed again, as a job: `listJob`, `$this.Job`, `tjob.stage -p`, `tjob.sink`, `tjob.add -o`, `tjob.run`, `listRead`. The kept listing is replaced only when all of that was good. Then `folder PREFIX FOLDER` out of it |
-| `Enter PLACE NAME` | a folder: its place. A link that leads to a folder: rc 1, `it is a link to TARGET` (not followed: `..` would lead elsewhere than the user came from). Anything else: rc 1 without a reason |
-| `Up PLACE` | the place above, by its text, `REPLY` the folder left; at the top rc 1, `REPLY` the archive's name, so `..` leads to the folder that holds it, the focus on it |
-| `Title PLACE` | `FILE/FOLDER`: `/home/u/a.zip/docs` |
+| `Has PLACE` | the same FILE, by its text, and PLACE **in its full form**: parted and written again it is the same text. Any other spelling (`%2E` for a dot, no `//`) goes through `Open`, for kfm stores the text that it asked with: one folder would have several places in the history |
+| `Read PLACE PREFIX [fresh]` | the identity (device, inode, size, mtime and ctime, **with their fractions**, never atime; the links followed) is taken **before** the listing. `fresh`, or another identity than the kept one: the archive is listed again, as a job: `listJob`, `$this.Job`, `tjob.stage -p`, `tjob.sink`, `tjob.add -o`, `tjob.run`, `listRead`. The kept listing is replaced only when all of that was good. Then `folder` out of it, into arrays of the object; the six that the contract names are copied to PREFIX (kfm unsets only these: `_link`, `_raw`, `_flag` would stay behind) |
+| `Enter PLACE NAME` | by the arrays of the last good `Read`, the ones on the screen: `tarchive` has no member for a single entry. A folder: its place. A link that leads to a folder: rc 1, `it is a link to TARGET` (not followed: `..` would lead elsewhere than the user came from). Anything else: rc 1 without a reason |
+| `Up PLACE` | the nearest folder above that the kept listing has, `REPLY` the part of the place just below it; at the top rc 1, `REPLY` the archive's name, so `..` leads to the folder that holds it, the focus on it. **rc 1 with the reason, below the top too, when FILE is gone or the last `Read` failed at the archive itself** (not by an Esc, not for a folder that is not there): kfm shows it and leaves |
+| `Title PLACE` | `FILE/FOLDER`: `/home/u/a.zip/docs`; at the top `FILE` |
 | `Can ACTION PLACE` | rc 1 with a reason for each action until its stage has built it |
 
-* **Reasons**: `listRead`'s goes before `Why`, for it knows more (encrypted names, too long or too many names, a tool that failed).
-* **Names that a panel cannot show.** The contract refuses a whole listing in which one entry is called `..` or has a `/` in its name, and `folder ''` gives both, for an archive with `../up` or
-  `/etc/x` in it (run, see below). The plugin leaves these two out, with all below them; the title then ends in ` (some names are not shown)`. They could not be unpacked anyway: all have
+* **Reasons**: `listRead`'s goes before `Why`, for it knows more (encrypted names, too long or too many names, a tool that failed). A text file or an empty one called `run.tar` is a tar by its name, and all that comes back is `the tool failed, status 2`, `Why` empty:
+  the plugin then says `it cannot be read as a tar archive`.
+* **Names that a panel cannot show.** The contract refuses a whole listing in which one entry is called `..` or has a `/` in its name, and `folder` gives both: `/` at the top (`/etc/x`), `..` in **any** folder
+  (`../up`, `docs/../../x`). The plugin leaves them out in every folder, with all below them; the title of a folder where that happened ends in ` (part)`: short, for a narrow panel cuts the title from the left. They could not be unpacked anyway: all have
   the flag `u`. What works on the whole archive (Alt+F9, a delete) says so again.
 * **A folder that is no longer there** (an old place of the history, or Ctrl+R after somebody else has changed the archive): `Read` is rc 1, `this folder is not in the archive`; the panel stays as it
-  was, and `..` works, for it goes by the text. For K6: when a delete takes the last entry out of a folder without an entry of its own, that folder is gone, and the plugin has to go up by itself.
+  was. `..` then goes by the listing just made, so the second press at the latest leads out; going by the text alone left the user below a folder that is gone, with the same box at every `..` (run). For K6: when a delete takes the last entry out of a folder without an entry of its own, that folder is gone, and the plugin has to go up by itself.
 * **What a listing costs** (laptop, Git-bash, single runs of a sketch): 10 000 entries 0.9 s with the job, a change of folder 50 to 110 ms with the `stat` in it, one with 5 000 entries included.
   100 000 entries: the tool 3 s, then `listRead` 0.6 s, `folder` 0.2 s. `listRead` and `folder` run in the shell, without the box and without an Esc: with `tarchive`'s limit of 1 000 000 entries some 6 s and 2 s
-  (worked out). `kindOf` (60 ms) runs in `Open`, before the job, and is not reached by an Esc either.
+  (worked out). Nor does an Esc reach what runs before the job: `kindOf` (60 ms; 260 ms for a big program), the first `can` of a kind (90 ms) and
+  `listJob` of a zip (235 ms), all longer on a slow drive.
+* **The identity** is the job of one tool, probed once a session and only when the first archive is opened: GNU's and busybox' `stat -c`, BSD's `stat -f`, fractions where the tool gives them (kkore's `kimghit.sh` and `_cfCmd` have the
+  formats). Whole seconds alone miss a tar rewritten in place within one second: a tar is padded, so its size is often the same.
+* **Accepted**: FILE a link that somebody turns to another file while the archive is open. The new content is shown and the new file is protected, the folders above it are not until the archive is opened again.
 
 **The sketch** (2026-12-31, kcl c474299 with P3's work in the tree): the class above in 90 lines, called through `fv.fm._plCall` without a screen, on real tars: `Open`, `Source`, `Read`, `Enter`, `Up`, `Title`, `Has`, a folder's name with a TAB and `%41` in it
-there and back, a folder that is not there, a text file called `no.zip`, a relative path. All as the table says, and `fv.fm._plBad` takes the listings, but for the two names above. Not run: a zip or 7z, a screen, the registry.
+there and back, a folder that is not there, a text file called `no.zip`, a relative path. `fv.fm._plBad` takes the listings, but for the two names above. It is older than the table and differs from it: it decodes a plain path,
+goes up by the text, gives no reason for a link to a folder and knows whole seconds only. The critic ran it through `_plOpen`, `_goPlace`, `_enter`, `_up`, `_again` and `_plShow` with a row in the registry, on tars and zips. Not run: rar, 7z, a real Esc, a screen, macOS, Linux.
 
 ### 4.2 What starts it, and the gate
 
@@ -251,8 +258,8 @@ there and back, a folder that is not there, a text file called `no.zip`, a relat
 
 | key | on | does |
 |---|---|---|
-| Enter, double click | a file, or a link to one, whose name ends as `kindOf` knows it: `.zip .7z .rar .tar .tar.gz .tgz .tar.bz2 .tbz2 .tbz .tar.xz .txz .tar.zst .tzst`, in any letters | `fv.fm._plOpen N arc PATH`. **Before the test for an executable**: on a drive where every file is one Enter would run `./a.zip`. When it cannot be opened, a box says why; nothing is run |
-| Ctrl+PgDn | any file that is no folder | the same, by its content (`.docx`, `.jar`, a program that unpacks itself); today it does nothing there. No archive: a box |
+| Enter, double click | a file, or a link to one, whose name ends as `kindOf` knows it: `.zip .7z .rar .tar .tar.gz .tgz .tar.bz2 .tbz2 .tbz .tar.xz .txz .tar.zst .tzst`, in any letters | `fv.fm._plOpen N arc PATH`. **Before the test for an executable**: on a drive where every file is one Enter would run `./a.zip`. When it cannot be opened, a box says why; nothing is run. It is the link's own name that counts, small letters by `LC_ALL=C`. A folder `x.zip` is a folder as before, and a link to nothing keeps its box. What changes: an executable script with such a name no longer runs by Enter |
+| Ctrl+PgDn | any file that is no folder | the same, by its content (`.docx`, `.jar`, a program that unpacks itself); today it does nothing there. No archive: a box. A compressed tar without the ending is `one compressed file, no archive`: `tarchive` knows it by its name only |
 | `cd arc:...`, the history, a bookmark | | `_goPlace`, done |
 
 F3 on an archive stays the viewer, F4 the editor.
@@ -260,14 +267,20 @@ F3 on an archive stays the viewer, F4 the editor.
 **The gate** is done (P2a) and closed: in this plugin's panel kfm's own view, edit, new, mkdir, delete, rename, count, copy and move never run, and a target that is the archive or a folder above it is refused in the engine (P2b, F14). Each
 later stage opens one word of it: it adds the member that does the action, and `Can` says yes for the kinds and places where it works. For the words of K1 see the next paragraph.
 
-**Open: Space on a folder and Ctrl+L** (the word `count`) are in K1 since revision 2, and need a member that the contract does not name: its §3.3 leaves members to the stage that builds the first use, but lists K2, K3, K5 and K6 only.
-Proposed: `Count PLACE NAMES`, NAMES an array of entries' names in PLACE, empty for the whole place; `RESULT` = `FILES FOLDERS OTHERS BYTES`, the sum; from the kept listing, no job. One call per action, as the contract
-wants it, and the four numbers that `_count` gives kfm's own boxes. **It waits for the owner's word** (the contract is theirs to change); without it these two keys are refused with a reason, and K1 is complete all the same.
+**Open: Space on a folder and Ctrl+L** (the word `count`) are in K1 since revision 2 (§1 promises both), and need a member that the contract does not name: its §3.3 leaves members to the stage that builds the first use, but lists K2, K3, K5 and K6 only.
+
+* **Proposed**: `Count PLACE NAMES`, NAMES an array of entries' names in PLACE, empty for all that is in the place; `RESULT` = `FILES FOLDERS OTHERS BYTES PARTIAL`, the sum of these and all below them; from the kept listing, no job. Links count as others; the
+  place's own folder is not counted; PARTIAL is 1 when an entry's size is unknown or one was left out, and kfm then writes the `+` and the line `A part could not be read` as it does for folders. rc 1 and a reason: cannot, the default of `TFmPlugin`.
+  The box of Ctrl+L has no lines about the disk, and at `..` the panel's title for a name.
+* **What changes for it**: the contract, the class and its comment, `fv.fm._can` (today a yes of `Can` is a refusal, for every word), `_space`, `_stats`, and the tests 057, 058 and 060, which hold the refusal.
+* **Without it**: Space marks the folder and says nothing, as in every plugin's panel today; the folder keeps `<DIR>` and adds nothing to the sum of what is marked. Ctrl+L gives a box with the reason. K1 is complete all the same but for these two.
+
+**It waits for the owner's word** (the contract is theirs to change).
 
 **Tests of K1**: the members, as in the sketch, on tar, zip and 7z; the table above, each ending, a name in capitals, an executable `a.zip`, a text file `no.zip`, `x.docx`; a place there and back with `%`, `%41`, a TAB, a LF, a byte that is no UTF-8,
-`//host`; a name `$(touch hit)` in the archive and as the archive (bash 5.1 too, F114); `..` and `/` in an archive; an archive that is changed, replaced, cut off, deleted behind the panel, before Enter and before Ctrl+R; two panels on one archive,
-Ctrl+U; Esc in the listing at `Open` and at Ctrl+R; no 7-Zip, no GNU tar: the reason in the box; the history and a bookmark lead back into the folder, the focus on the entry; the start of kfm loads no `tarchive` and is not slower (FM-D20).
-Mutants: the `//` at the beginning taken for the parting one; the plain path decoded; the identity taken after the listing, not compared; the old listing gone after a failed `fresh`; the executable tested first; `..` let through.
+U+0085, `//host`, an archive in the root of a drive; another spelling of an open place (one row in the history); places with `..`, `/etc`, an empty part; the endings held against `kindOf`; a folder `x.zip`, a link to it, a link to nothing, a fifo, an unreadable and an empty `x.zip`, a text file `run.tar`; a name `$(touch hit)` in the archive and as the archive (bash 5.1 too, F114); `..` and `/` in an archive, at the top and deeper; no array of a listing left behind; an archive that is changed, replaced, cut off, deleted behind the panel, before Enter (twice), before Ctrl+R and **before `..` two levels deep, until the user is out**; the same size in the same second; two panels on one archive,
+Ctrl+U; Esc in the listing at `Open`, at Ctrl+R and in the one that Enter or `..` starts; no 7-Zip, no GNU tar: the reason in the box; the history and a bookmark lead back into the folder, the focus on the entry; the start of kfm loads no `tarchive` and is not slower (FM-D20).
+Mutants: the `//` at the beginning taken for the parting one; the plain path decoded; the identity taken after the listing, not compared; the old listing gone after a failed `fresh`; the executable tested first; `..` let through, at the top, deeper; `Up` by the text; `Has` without the full form; `C:` for a root.
 
 ### 4.3 Unpacking
 
@@ -386,3 +399,10 @@ Verdict: the direction is sound, K1, K2 and A3 of revision 1 were not ready. Tak
 findings and the S2 findings; revision 1's K2 and K4 were split and K0 added. Repeated by the
 supervisor: F9–F14. Not checked by anyone yet: rar, zstd, solid 7z, old zips with other code pages, a
 full disk, a cancel during a change, every system but Git-bash.
+
+### 8.1 The critic of revision 4 (2026-12-31, read only, Git-bash with bash 5.3, kcl with P3's work in the tree)
+
+Verdict: K1 can be built on the contract as it is; nothing by which data is lost or a name is run. Six gaps, all worked into §4.1 and §4.2: `..` that never led out of a folder
+that is gone; a second spelling of a place stored by kfm; `..` and `/` below the top and in a typed place; `C:` as the base folder; the identity by whole seconds; the paragraph on `Count`,
+which said wrongly that Space gives a reason. Of the small ones all but one are in the text or in the tests; accepted: a link turned to another file while the archive is open.
+Not checked by anyone yet: 7z and rar in the panel, a real Esc, a screen, every system but Git-bash.
