@@ -215,7 +215,7 @@ their way.
 | the output in a file, read by `mapfile` (through the pipe 52 KB took 0.9 s) | `tjob.sink`, `tjob.add -o` |
 | a private folder that needs neither a writable panel folder nor `KFM_JAIL` | `tjob.stage "$TMPDIR"`: `tjob` knows no jail, kfm asks it for its own jobs |
 | the tool's own locale (in `LC_ALL=C` `unzip` spoils Cyrillic names) | `env LC_ALL=...` as the tool |
-| a second folder; no question on the terminal (ssh asks on `/dev/tty`, over the screen; until sftp has a box: `BatchMode=yes`) | archives K0 |
+| no question on the terminal (ssh asks on `/dev/tty`, over the screen; until sftp has a box: `BatchMode=yes`) | K0, `tjob.new -t`: [K0_CARD.md](K0_CARD.md). A second folder is dropped: nobody needs one beside `tjob.folder` |
 
 **Who shows the box**: kfm. The plugin opens its job by the member `Job`, which calls `fv.fm.jobNew` (the box, Esc, the name on the disk); so nobody can forget the box, and
 a plugin written against P1b's class does not change when P3 gives `Job` its box. The body of the sketch was run as a plain function with `tjob.new`, on Git-bash, with a good and a
