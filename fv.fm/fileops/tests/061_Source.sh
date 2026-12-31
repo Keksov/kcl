@@ -225,13 +225,20 @@ if (( LNK )); then
         ok "a/l/../y/z.zip, l a link: the real file and its folder, not a/y/z.zip" \
             '[[ $SRC_RC == 0 ]] && hit "$S/real/y/z.zip" isopen && hit "$S/real/y" hasopen && hit "$S/real" hasopen && nohit "$S/a/y/z.zip" "$S/a/y"' "$WHY"
     else skip "a/l/.." "this host takes .. by the text"; fi
+    probe() {
+        local i l
+        for l in ld c2 c1; do WHY+=" $l->[$(readlink -n "$S/$l")]"; done
+        for i in "${!__FV_FM_SRP[@]}"; do WHY+=" {${__FV_FM_SRK[i]} ${__FV_FM_SRP[i]#"$S"} $([[ -L ${__FV_FM_SRP[i]} ]] && echo L) $([[ ${__FV_FM_SRP[i]} -ef $S/p/o.zip ]] && echo =)}"; done
+        [[ $S/ld/../o.zip -ef $S/p/o.zip ]] && WHY+=' ld/..:phys' || WHY+=' ld/..:text'
+        WHY+=" LKV $LKV $(uname -r)"
+    }
     # (c1 -> c2 -> ld/../o.zip, ld -> p/q: physically p/o.zip)
     fx d:p/q f:p/o.zip=O d:x f:o.zip=WRONG
     lnk p/q "$S/ld"; lnk ld/../o.zip "$S/c2"; lnk c2 "$S/c1"
     if [[ $S/c1 -ef $S/p/o.zip ]]; then
         unsrc; src t1 "$S/c1"
         ok "a chain of two links, a relative target with .. after a link: each link leads, the file and its folders" \
-            '[[ $SRC_RC == 0 ]] && hit "$S/c1" leads && hit "$S/c2" leads && hit "$S/ld" leads && hit "$S/p/o.zip" isopen && hit "$S/p" hasopen && hit "$S/p/q" hasopen && nohit "$S/x" "$S/o.zip"' "$WHY"
+            '[[ $SRC_RC == 0 ]] && hit "$S/c1" leads && hit "$S/c2" leads && hit "$S/ld" leads && hit "$S/p/o.zip" isopen && hit "$S/p" hasopen && hit "$S/p/q" hasopen && nohit "$S/x" "$S/o.zip" || { probe; false; }' "$WHY"
     else skip "a chain with .." "this host takes .. by the text"; fi
 else skip "paths through links" "no links here"; fi
 
