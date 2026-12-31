@@ -56,8 +56,10 @@ The answers are in [A4_FACTS.md](A4_FACTS.md) (F48 to F93); its §4 is accepted 
 * `createJob`: its command looks at the sources itself **before** 7-Zip starts, all below them too: anything but file, folder and link ends it with that name (a pipe hangs 7-Zip on Unix, F67); a link too where 7-Zip is p7zip (F70).
   `addJob` sees that in the manifest, before the command.
 * What only 7-Zip for Windows cannot store (F74, F76) is refused on top by name; below a folder `verify` finds it, `addJob` refuses it by the manifest.
-* `addJob`: `cat`, `d` of all that gives way (F83), `a`, `rn`: INTO by way F80. **Whether F80 holds on every row and with links is asked by a second probe; A4c waits for it, A4b does not.**
+* `addJob`: `cat`, `d` of all that gives way (F83), `a`, `rn`: INTO by way F80.
 * `renameJob`: a name that is there already, or that something lies below, is refused (F84). `verify` gets the one rule of F58 (a time one second later, only of what was renamed, only in a zip), marked by `renamed`.
+* **Since the second probe** ([A4_FACTS2.md](A4_FACTS2.md), F100 to F112; where it differs from the first it holds): F80 holds on every row. Every call has `-tzip`/`-t7z` and `-sae`. **A4c follows the recipe of its §3**, with its step 4 for
+  folders that are on both sides, and `verify` the rule of its §4. What is marked "local" or "I suppose" there is asked by the tests of A4c on CI, before anything relies on it. With p7zip a source whose name is no UTF-8 is refused at any depth (F102: it hangs).
 
 ## Parts A4b and A4c: the members
 

@@ -123,7 +123,7 @@ belongs in `awk`, and its output in a file, not in the runner's pipe (F13). On C
 
 ### 2.6 From stage A4a (CI run 52902540770)
 
-F48 to F93, what 7-Zip does when it changes a zip or a 7z, are in [A4_FACTS.md](A4_FACTS.md).
+F48 to F93, what 7-Zip does when it changes a zip or a 7z, are in [A4_FACTS.md](A4_FACTS.md); F100 to F112, of a second probe (run 52905626133), in [A4_FACTS2.md](A4_FACTS2.md).
 
 ## 3. The unit `kcl/tarchive`
 
