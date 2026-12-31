@@ -1,6 +1,6 @@
 # Archives in kfm, and `tarchive`, the kcl unit under them
 
-Status: **revision 3, 2026-12-31: stages A0 (§2.2), A1 (§2.3), A2 (§2.4), A3 (§2.5) and the probe A4a (§2.6) done, A4b next ([A4_CARD.md](A4_CARD.md)). The hold of AR-D5 is over for `tarchive`
+Status: **revision 3, 2026-12-31: `tarchive` is complete: stages A0 (§2.2), A1 (§2.3), A2 (§2.4), A3 (§2.5) and A4 (§2.6, §2.7, [A4_CARD.md](A4_CARD.md)) done. The hold of AR-D5 is over for `tarchive`
 (A0–A4): the owner approved the plugin contract and "tarchive at once" (AR-D7; [../plugins/PLAN.md](../plugins/PLAN.md) PL-D11, PL-D12).
 K0 is built with the plugin stages, K1–K8 wait for them (§5).** The owner's request (2026-12-26): work with archive files in kfm as in Total
 Commander, probably over a wrapper in kcl. This is the "own plan" that row 10 of
@@ -124,6 +124,20 @@ belongs in `awk`, and its output in a file, not in the runner's pipe (F13). On C
 ### 2.6 From stage A4a (CI run 52902540770)
 
 F48 to F93, what 7-Zip does when it changes a zip or a 7z, are in [A4_FACTS.md](A4_FACTS.md); F100 to F112, of a second probe (run 52905626133), in [A4_FACTS2.md](A4_FACTS2.md).
+
+### 2.7 From stages A4b and A4c (CI runs 52913533668, 52921113536, 52932663162, 52938262312, 52951355495, 52954770047)
+
+| # | fact |
+|---|---|
+| F113 | **7-Zip for Windows gives the names in the list of `d` the letters of what is on the disk, seen from where it runs, also with `-ssc`** (found by the critic). With a `C:\Windows` an entry `windows/v` was not found, status 0; `a` and `rn` then put a second one beside it, and all three checks said yes while the old file was unpacked. So `d` and `rn` run in an empty folder of the command's own, and a name that is there more than once has the flag `t`, which `verify` refuses |
+| F114 | **bash 5.1 expands the key in `${x[a["$k"]]}` once more**: a source called `$(cmd)` ran cmd (run 52936626866; 5.2 and 5.3 do it right). Written `${x[${a["$k"]}]}` now; check D of kcl/tests/002 looks for it in all units |
+| F115 | p7zip waits for ever at a file that it cannot read when it makes a zip; with `-mmt=1` it ends with status 1 at once, and takes about twice the time (run 52923356089). A pipe still holds it. Other 7-Zips never hung |
+| F116 | `conin$` on top is the keyboard for 7-Zip for Windows: an endless wait. `conout$` fails |
+| F117 | An entry of a zip whose time of DOS is 0 (Go's archive/zip) gets 1980-01-01 0 h from every 7-Zip at `rn`, a time of DOS without a zone (run 52952732826) |
+| F118 | p7zip on macOS writes composed letters (`ё`, `й`, `ü`) taken apart when it unpacks; 7-Zip does it right |
+| F119 | FreeBSD: `find -readable` is wrong with relative paths, and its sh ends the script at a `<` that fails. bash 3.2 as sh of macOS expands `{a,b}` in a nested `"$( )"`. BSD awk wants parentheses in `print (a == b ? x : y)`. The `timeout` of uutils refuses arguments that are no UTF-8 |
+| F120 | 7-Zip deletes with a file what the archive has "below" it: refused beforehand |
+| F121 | 7-Zip up to 21.07 and p7zip make a time of DOS out of one of Unix at `rn`; in a zone with a summer time it is an hour off, and `verify` refuses the new archive |
 
 ## 3. The unit `kcl/tarchive`
 
@@ -278,7 +292,7 @@ after the core ones.
 | **A1** done | `ktool`'s `tar` family (done, kkore c811ebd); `tarchive`: kind, the abstract driver and the three drivers' `can` and listing (§3.1) | yes |
 | **A2** done | `tarchive`: extract, test, the comparison with the listing | yes |
 | **A3** done | `tarchive` with tar: create, add, delete | yes |
-| **A4** (A4a done) | `tarchive` with 7-Zip: create, add, delete, rename | yes |
+| **A4** done | `tarchive` with 7-Zip: create, add, delete, rename | yes |
 | **K0** | the job runner: a private temporary folder, a listing batch whose output is a file (F13), cancel | yes |
 | **K1** | kfm: the panel state and the gate; Enter, Ctrl+PgDn, `..`, sort, marks, search, Space, Ctrl+L | yes |
 | **K2** | F3 inside, test | — |

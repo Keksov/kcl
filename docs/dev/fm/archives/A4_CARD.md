@@ -68,7 +68,7 @@ As in A3's table. The names of sources that 7-Zip would store wrongly are refuse
 | member | answer |
 |---|---|
 | `renameJob FILE PREFIX I NAME LISTS OUT WORDS` | WORDS = the words of one command that writes FILE, with the entry of index I (a folder: with all below it) called NAME, into OUT. NAME: the whole new name in the archive, so that an entry can move into another folder; nothing of that name may be there (rc 1) |
-| `renamed PREFIX I NAME OUT` | the arrays OUT: the listing as it must be after it, for `verify OUT '' NEW '' ''`. No process |
+| `renamed PREFIX KIND I NAME OUT` | the arrays OUT: the listing as it must be after it, for `verify OUT '' NEW '' ''`. No process |
 
 `verify` learns nothing new, unless A4a shows that 7-Zip rightly changes a field (say, a time that a zip cannot keep to the second): then one rule per case, named in the README.
 
