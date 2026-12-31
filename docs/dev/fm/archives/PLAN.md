@@ -233,6 +233,25 @@ hard-linked files, archives in volumes, `.docx` / `.jar` / `.apk` / `.exe` and t
 Unpacking the whole archive at Enter: a look into a 5 GB archive would write 5 GB first, and changes
 would not get back into it.
 
+### 4.7 What K0 and the plugin have to know (from A0 to A3, 2026-12-31)
+
+* **The commands bring their own surroundings.** The words of `listJob`, `extractJob`, `testJob`, `createJob` and `deleteJob` begin with `env LC_ALL=…` and set the
+  locale each tool needs (F2, F19), what keeps Git-bash from rewriting arguments (F20), and stdin. The runner passes them on word for word: `tjob.add -- "${W[@]}"`, no locale
+  put on or taken off, no word of theirs changed.
+* **Folders**: `extractJob` wants an empty folder for the files and another one for its list of names: `$stage/new` (a `mkdir`) and `tjob.folder`. Both absolute. The list has to stay until
+  the command has ended. For a listing alone `tjob.stage "${TMPDIR:-/tmp}"` and `tjob.sink` do: nothing is written beside the archive.
+* **Questions**: no command of `tarchive` asks one; encrypted entries are skipped or an error. `tjob` gives a tool stdin from `/dev/null`, but that does not stop a tool
+  that opens `/dev/tty` (ssh, `unzip` called without its `-P`). So this need of the contract is for other plugins; archives do not wait for it.
+* **stdout and stderr**: `listJob`'s stdout goes into a file (`-o`), never through the runner's pipe (F13), and only `listRead` reads it. Of the others stdout has a line per name, for the
+  progress only, stderr the reasons. A name can hold anything but a line feed there: it is not to be parsed or printed raw.
+* **The status alone proves nothing, and neither does a comparison alone** (F6, F39, F46, §4.3): the runner has to hand the status of each command to the caller, also after a run
+  with other failures, and a cancelled run must not look like status 0.
+* **A cancel** meets a tree of processes (`env`, `sh`, tar, the unpacker, `awk`, `dd`): all of it has to go before the folder is removed. What is left of a new archive (OUT) is in the staging folder and goes with it.
+* **Changing** needs room for one more archive in its own folder, so the staging folder is beside the real file, not in `TMPDIR`. OUT must have the ending of the kind (`x.tar.gz`, not `x.tmp`), or
+  `testJob` and `list` do not know it.
+* A listing is of the file as it was: identity (device, inode, size, times) is taken **before** `listJob` runs and compared before each later command.
+* A listing can be refused (F32: too long or too many names) or need no program at all (a zip); `can KIND ACTION` says beforehand what works here, and which package is missing.
+
 ## 5. Stages
 
 As [../PLAN.md §11](../PLAN.md): one subsystem and one concern each, about 300 lines, tests, CI, a critic
