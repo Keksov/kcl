@@ -8,6 +8,7 @@ arcs "$TMP/a" <<'ARCS'
 zinit; ze docs/ os=3 mode=40755; ze docs/img/x.png os=3 mode=100644 d=abc; ze docs/b os=3 mode=100600 d=12; ze a.txt os=3 mode=100644 d=hello
 ze run.sh os=3 mode=100755 d='#!/bin/sh'; ze ln os=3 mode=120777 d=docs; ze only/deep/f; zend > a.zip
 zinit; zend > empty.zip
+zinit; ze x.ZIP d=1; ze x.txt d=1; ze y.tar/z.tar.gz d=1; ze l.tgz os=3 mode=120777 d=x.ZIP; zend > in.zip
 zinit; ze ok d=1; ze ../up d=1; ze /etc/x d=1; ze docs/a d=22; ze docs/../../x d=1; ze docs/z d=333; ze sub/s d=4444; zend > part.zip
 zinit; ze ../up; ze /etc/x; zend > none.zip
 zinit; les 2 1 2 8 8 $(( 0x7fffffffffffffff )); ze big x="$R" xl="$R" u=4294967295; ze small d=1; zend > big.zip
@@ -67,6 +68,10 @@ c Title "$P""sub"; is "... not that of another folder" "$R" "0 @/a/part.zip/sub"
 rd "$P""sub"; c Title "$P""sub"; is "a folder where all can be shown" "$R" "0 @/a/part.zip/sub"
 opn "$A/none.zip"; rd "$P"; r=$R; c Title "$P"; is "nothing else in it" "$r|$R" "0 |0 @/a/none.zip (part)"
 opn "$A/big.zip"; rd "$P"; rows; is "a size that is none in kfm: not known" "$R" "big|f||| small|f|1|| "
+opn "$A/in.zip"; rd "$P"; w='1 an archive in an archive cannot be opened yet'
+c Enter "$P" x.ZIP; r=$R; rd "${P}y.tar"; c Enter "${P}y.tar" z.tar.gz; is "Enter on an archive in it, in any letters: a reason" "$r|$R" "$w|$w"
+rd "$P"; r=''; for n in x.txt l.tgz y.tar; do c Enter "$P" "$n"; r+="$R|"; done
+is "... another file, a link, a folder of such a name" "$r" "1|1|0 @/a/in.zip//y.tar|"
 for e in empty.zip empty.tar; do
     if [[ $e == *.tar ]] && ! ktool.gnu tar; then skip "an empty tar" "no GNU tar"; continue; fi
     opn "$A/$e"; rd "$P"; r=$R; c Up "$P"; is "$e" "$r|$R" "0 |1~$e"

@@ -111,6 +111,11 @@ cat "$A/two" > "$Z"; JOBS=0 AFTER='tjob.cancel'; rd "$P"; AFTER=''; JOBS=0; rd "
 cat "$A/text" > "$Z"; rd "$P"; cat "$A/two" > "$Z"; AFTER='tjob.cancel'; rd "$P"; AFTER=''
 c Up "$P"; is "after a failure a cancel clears nothing" "$R" "1 not an archive that is known here~a.zip"
 rd "$P"
+cat "$A/one" > "$Z"; rd "${P}d1/d2" fresh; cat "$A/two" > "$Z"; AFTER='tjob.cancel'; rd "${P}d1"; AFTER=''
+c Up "${P}d1/d2"; is "another archive that was not listed to the end: Up leads out, no word" "$R" "1~a.zip"
+rd "${P}d1/d2"; r=$R; c Up "${P}d1/d2"; is "... until it was listed" "$r|$R" "0 x3|0 @/a/a.zip//d1~d2"
+AFTER='tjob.cancel'; rd "${P}d1/d2" fresh; AFTER=''; c Up "${P}d1/d2"; is "... the same archive, listed again and not to the end: up" "$R" "0 @/a/a.zip//d1~d2"
+rd "$P"
 
 kt_test_section "005: two objects on one archive"
 O1=$O; opn "$Z"; O2=$O; rd "${P}d1"

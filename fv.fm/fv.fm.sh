@@ -2546,7 +2546,7 @@ fv.fm._up() {
         __fvm_d=$RESULT __fvm_n=$REPLY
         if (( ! __fvm_s )); then fv.fm._plGo "$1" "$__fvm_d" "$__fvm_n" up || :
         elif (( __fvm_s == 1 )); then
-            if [[ -n $__fvm_d ]]; then fv.fm._msg 'Cannot go up: %s' "$__fvm_d"; fi
+            if [[ -n $__fvm_d ]]; then fv.fm._msg 'Leaving %s: %s' "${__FV_FM_PL[$1]}" "$__fvm_d"; fi
             fv.fm._leave "$1" "$__fvm_n" || :
         fi
         return 0

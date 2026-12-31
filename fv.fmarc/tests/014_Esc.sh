@@ -61,12 +61,13 @@ on 2; k "... Enter goes on" 'arc_at z/m.zip//d1'
 IN=("$ONE" "$ENTER" "$W" "$D1" "$ENTER" "$W" "$D2" "$CHG" "$HOLD_" 'run pan 0')
 goe "${IN[@]}" "$ENTER" "$UP_" "$ESC" 'run pan 1' "$GOON" "$UPK" "$W" 'run pan 2'
 k "at Enter, the archive has changed: the place stays" 'S0 && arc_at z/m.zip//d1 d2'
-on 2; k "... \`..\` goes up" 'arc_at z/m.zip// d1'
-goe "${IN[@]}" "$UPK" "$UP_" "$ESC" 'run pan 1' "$RR" "$UP_" "$ESC" "$GOON" "$UPK" "$W" 'run pan 2' "$UPK" "$W" 'run pan 3'
+on 2; k "... \`..\` leads out: above is the same to wait for" 'file_at z m.zip && [[ -z $Q ]]'
+goe "${IN[@]}" "$UPK" "$UP_" "$ESC" 'run pan 1' "$RR" "$UP_" "$ESC" "$GOON" "$UPK" "$W" 'run pan 2'
 BOX=$(( BOX - 1 ))
 k "at \`..\`: the place stays" 'S0 && arc_at z/m.zip//d1 d2'
-on 2; k "... after two of them \`..\` goes up" 'arc_at z/m.zip// d1'
-on 3; k "... and out" 'file_at z m.zip'
+on 2; k "... after two of them \`..\` leads out" 'file_at z m.zip && [[ -z $Q ]]'
+goe "$ONE" "$ENTER" "$W" "$D1" "$ENTER" "$W" "$HOLD_" "$RR" "$UP_" "$ESC" "$GOON" "$UPK" "$W" 'run pan 2'
+on 2; k "Ctrl+R of an archive that has not changed: \`..\` goes up" 'arc_at z/m.zip// d1'
 goe "${IN[@]}" "$ENTER" "$UP_" "$ESC" "$GOON" "$ENTER" "$W" 'run pan 2'
 on 2; k "Enter again: the folder, as it is now" 'arc_at z/m.zip//d1/d2 && [[ $NAMES == "..|g|" ]]'
 kt_test_log "014_Esc.sh completed"

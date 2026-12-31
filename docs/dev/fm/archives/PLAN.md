@@ -221,6 +221,8 @@ listing (the arrays of `tarchive`, under a name made from `$this`; `Close` unset
 * **A FOLDER that begins or ends with `/`, or has an empty part or a part `.` or `..`, is refused** by `Open` and `Read`: a typed `arc:/x/un.tar//..` would else list what the plugin hides (below).
 * **Without such a `//` the text is the plain path of a file, taken as it is**, no `%` decoded (on Windows a `\` in it is read as `/`, as `cd` to a folder does). That is what kfm gives when Enter opens a file, so kfm need not know the form of the
   place; and `cd arc:/home/u/a.zip` can be typed. A path that is not full is refused.
+* **Typed with a slash too many or too few** (§8.2): when the FILE in front of the `//` is a folder and the whole text, as it is, a regular file, the text is the plain path (`/x//a.zip`); FILE is kept with single slashes, so that it has one
+  spelling. When FILE is not there and a part above it is a regular file, the reason is `write it as FILE//FOLDER`, in the full form.
 
 | member | does |
 |---|---|
@@ -228,8 +230,8 @@ listing (the arrays of `tarchive`, under a name made from `$this`; `Close` unset
 | `Source` | FILE. kfm then protects it, by all its names, and the folders above it (P2b) |
 | `Has PLACE` | the same FILE, by its text, and PLACE **in its full form**: parted and written again it is the same text. Any other spelling (`%2E` for a dot, no `//`) goes through `Open`, for kfm stores the text that it asked with: one folder would have several places in the history |
 | `Read PLACE PREFIX [fresh]` | the identity (device, inode, size, mtime and ctime, **with their fractions**, never atime; the links followed) is taken **before** the listing. `fresh`, or another identity than the kept one: the archive is listed again, as a job: `listJob`, `$this.Job`, `tjob.stage -p`, `tjob.sink`, `tjob.add -o`, `tjob.run`, `listRead`. The kept listing is replaced only when all of that was good. Then `folder` out of it, into arrays of the object; the six that the contract names are copied to PREFIX (kfm unsets only these: `_link`, `_raw`, `_flag` would stay behind) |
-| `Enter PLACE NAME` | by the arrays of the last good `Read`, the ones on the screen: `tarchive` has no member for a single entry. A folder: its place. A link that leads to a folder: rc 1, `it is a link to TARGET` (not followed: `..` would lead elsewhere than the user came from). Anything else: rc 1 without a reason |
-| `Up PLACE` | the nearest folder above that the kept listing has, `REPLY` the part of the place just below it; at the top rc 1, `REPLY` the archive's name, so `..` leads to the folder that holds it, the focus on it. **rc 1 with the reason, below the top too, when FILE is gone or the last `Read` failed at the archive itself** (not by an Esc, not for a folder that is not there): kfm shows it and leaves |
+| `Enter PLACE NAME` | by the arrays of the last good `Read`, the ones on the screen: `tarchive` has no member for a single entry. A folder: its place. A link that leads to a folder: rc 1, `it is a link to TARGET` (not followed: `..` would lead elsewhere than the user came from). A file whose name ends like an archive's (by kfm's registry): rc 1, `an archive in an archive cannot be opened yet`. Anything else: rc 1 without a reason. **When the rows are of an older listing than the kept one** (below): rc 1, `the archive has changed: Ctrl+R` |
+| `Up PLACE` | the nearest folder above that the kept listing has, `REPLY` the part of the place just below it; at the top rc 1, `REPLY` the archive's name, so `..` leads to the folder that holds it, the focus on it. **rc 1 with the reason, below the top too, when FILE is gone or the last `Read` failed at the archive itself** (not by an Esc, not for a folder that is not there): kfm shows it, `Leaving arc: REASON`, and leaves. **rc 1 without a reason, so out, when the last listing was ended by an Esc and the file is not the one that is listed**, or its identity is not known; a good `Read` clears that. An Esc of Ctrl+R on an unchanged file changes nothing |
 | `Title PLACE` | `FILE/FOLDER`: `/home/u/a.zip/docs`; at the top `FILE` |
 | `Can ACTION PLACE` | rc 1 with a reason for each action until its stage has built it |
 
@@ -238,8 +240,9 @@ listing (the arrays of `tarchive`, under a name made from `$this`; `Close` unset
 * **Names that a panel cannot show.** The contract refuses a whole listing in which one entry is called `..` or has a `/` in its name, and `folder` gives both: `/` at the top (`/etc/x`), `..` in **any** folder
   (`../up`, `docs/../../x`). The plugin leaves them out in every folder, with all below them; the title of a folder where that happened ends in ` (part)`: short, for a narrow panel cuts the title from the left. They could not be unpacked anyway: all have
   the flag `u`. What works on the whole archive (Alt+F9, a delete) says so again.
+  The same for **entries below a file or a link of the archive** (`a` and `a/b`): no key leads to them, so `Count` leaves them out with PARTIAL 1, and the folder that shows the `a` has the ` (part)`.
 * **A folder that is no longer there** (an old place of the history, or Ctrl+R after somebody else has changed the archive): `Read` is rc 1, `this folder is not in the archive`; the panel stays as it
-  was. `..` then goes by the listing just made, so the second press at the latest leads out; going by the text alone left the user below a folder that is gone, with the same box at every `..` (run). For K6: when a delete takes the last entry out of a folder without an entry of its own, that folder is gone, and the plugin has to go up by itself.
+  was, with the rows of the listing before. Each listing has a number, and the folder on the screen that of its own; when the two differ, `Enter` and `Count` are refused. `..` then goes by the listing just made, so the second press at the latest leads out; going by the text alone left the user below a folder that is gone, with the same box at every `..` (run). For K6: when a delete takes the last entry out of a folder without an entry of its own, that folder is gone, and the plugin has to go up by itself.
 * **What a listing costs** (laptop, Git-bash, single runs of a sketch): 10 000 entries 0.9 s with the job, a change of folder 50 to 110 ms with the `stat` in it, one with 5 000 entries included.
   100 000 entries: the tool 3 s, then `listRead` 0.6 s, `folder` 0.2 s. `listRead` and `folder` run in the shell, without the box and without an Esc: with `tarchive`'s limit of 1 000 000 entries some 6 s and 2 s
   (worked out). Nor does an Esc reach what runs before the job: `kindOf` (60 ms; 260 ms for a big program), the first `can` of a kind (90 ms) and
@@ -405,3 +408,10 @@ Verdict: K1 can be built on the contract as it is; nothing by which data is lost
 that is gone; a second spelling of a place stored by kfm; `..` and `/` below the top and in a typed place; `C:` as the base folder; the identity by whole seconds; the paragraph on `Count`,
 which said wrongly that Space gives a reason. Of the small ones all but one are in the text or in the tests; accepted: a link turned to another file while the archive is open.
 Not checked by anyone yet: 7z and rar in the panel, a real Esc, a screen, every system but Git-bash.
+
+### 8.2 The critic of K1b (2026-12-31, kcl 3690130)
+
+Worked into the code, §4.1 and the manual: `Count` gave the numbers of a new listing for the rows of an old one, without a word; it walked all entries for each folder (100 000: over 2 s, now it follows what is counted:
+0.07 s for a folder of 1000, 0.3 s for all, up to 3 s with many marks or unsafe names in it); entries below a file or a link were counted though nothing leads there; `..` below the top did not lead out after an Esc on a changed archive;
+`Cannot go up`, and then kfm left: `Leaving arc`; typed places with a slash too many or too few; Enter on an archive in an archive said nothing. In the manual: `cd` and commands are about the folder that holds the archive.
+The tests with links were passed over on Windows; they run there now. Open: macOS and Linux by CI only, a screen.

@@ -48,7 +48,12 @@ is() {
     kt_test_start "$1"
     if [ "$2" = "$3" ]; then kt_test_pass ok; else kt_test_fail "$1: [$2] want [$3]"; fi
 }
-lns() { MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:native command ln -s "$1" "$2" 2>/dev/null; [[ -L $2 ]]; }
+lns() {
+    MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:native command ln -s "$1" "$2" 2>/dev/null
+    # (without the right to make one of Windows: the runtime's own kind)
+    [[ -L $2 ]] || MSYS=winsymlinks:sys CYGWIN=winsymlinks:sys command ln -s "$1" "$2" 2>/dev/null
+    [[ -L $2 ]]
+}
 skip() { kt_test_start "$1"; kt_test_pass "SKIP: $2"; }
 
 FMA_ON='' ON=0 O='' P='' R=''

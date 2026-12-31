@@ -344,21 +344,25 @@ top out again, the highlight on the archive.
 |---|---|
 | Enter, a double click | a file, or a link to one, named `.zip` `.7z` `.rar` `.tar` `.tar.gz` `.tgz` `.tar.bz2` `.tbz2` `.tbz` `.tar.xz` `.txz` `.tar.zst` `.tzst`, in small or capital letters |
 | Ctrl+PgDn | any file whose content is that of an archive: `.docx`, `.jar`, a zip that unpacks itself. On another file a box says that it is none. A compressed tar needs its name: by its content it is one compressed file |
-| `cd arc:/path/a.zip` on the command line | that archive; `cd arc:/path/a.zip//docs` its folder `docs` |
+| `cd arc:/path/a.zip` on the command line | that archive; `cd arc:/path/a.zip//docs` its folder `docs`. In the form with `//` write a `%` in a name as `%25` |
 
 * **A script or a program with such a name is not run by Enter any more**: kfm looks into it, or says in a box why it cannot. To run it, type
   `./NAME` on the command line. (On a disk where every file is executable Enter would run `./a.zip` otherwise.)
 * **It can only be looked at so far.** View, edit, copy out of it and into it, move, delete, rename and new folder do not work in an archive: a box says so. Moving
   around, the orders, marks, quick search, bookmarks and Alt+Down work as in a folder, and a
   command you type runs in the folder that holds the archive.
+* **`cd NAME`, `cd ..` and every command you type are about the folder that holds the archive**, not about what the panel shows: `cd docs` goes to a real
+  folder `docs` beside the archive. Into the archive's `docs` goes Enter, or `cd arc:/path/a.zip//docs`.
 * **Space on a folder and Ctrl+L** count from the list of the archive, at once and without unpacking. The sizes are those of the unpacked files. At
   `..` Ctrl+L counts all that the panel's place holds. Links are counted as `Others`, and nothing is said about a disk.
 * **A link** is shown, but never followed: Enter on a link to a folder says where it leads. (In a zip or a 7z nobody
   knows where: there nothing happens.)
-* **` (part)` after the title**: this folder has entries that no panel can show, such as `../x` or `/etc/x`. They are left out, and a
+* **An archive in an archive** cannot be opened yet: Enter on it says so.
+* **` (part)` after the title**: this folder has entries that no panel can show, such as `../x`, `/etc/x`, or some below a file or a link. They are left out, and a
   size with them in it has a `>` before it, as of a folder that cannot be read whole.
 * **When the archive changes**, Ctrl+R lists it anew; so does the next Enter or `..`. An archive that is gone or broken: a box says so, and `..` leads out.
-* The list of a big archive takes its time: a box comes after 0.3 s, and Esc leaves the panel as it was.
+  If the new list does not have the panel's folder any more, the old rows stay, and Enter, Space and Ctrl+L on them say that the archive has changed.
+* The list of a big archive takes its time: a box comes after 0.3 s, and Esc leaves the panel as it was. After an Esc on an archive that has changed `..` leads out of it.
 * While an archive is open in a panel, kfm does not delete, move or replace it, nor a folder that holds it.
 * What is needed for which kind, and what a listing cannot tell: [tarchive](../tarchive/README.md#who-does-it).
 

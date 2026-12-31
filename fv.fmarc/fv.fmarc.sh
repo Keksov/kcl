@@ -19,11 +19,14 @@ kk.uses kklass_pascal tarchive || return
 #
 # An object O keeps, by $this:
 #   __FV_FA_O_$this    file, kind; id: what the file was when it was listed; at: which
-#                      of the two L is the listing ('' none yet); bad: why the archive could
-#                      not be read last time ('' it could); dir, part: the folder in D, and
-#                      1 when it has entries that no panel can show
+#                      of the two L is the listing ('' none yet), no: its number; bad:
+#                      why the archive could not be read last time ('' it could); esc: 1, a changed one was
+#                      not listed to the end; dir, shown, part: the folder in D, the listing (no) it is
+#                      from, and 1 when it has entries that no panel can show; over: 1, there is an H
 #   __FV_FA_L0_$this_name ..., __FV_FA_L1_...   the whole listing, as tarchive has it
 #   __FV_FA_D_$this_name ...                    the folder that the panel shows
+#   __FV_FA_H_$this    of the listing the files and links with something below them, each with
+#                      a `/` in front: nothing leads there
 # Names in an archive are foreign data: never expanded, never a subscript.
 # ---------------------------------------------------------------------------
 class TFmArchive : TFmPlugin
@@ -186,13 +189,34 @@ fv.fmarc._fetch() {
     return "$__fa_s"
 }
 
+# _hide — H of the listing. (Only what is unsafe can be below a file or a link)
+fv.fmarc._hide() {
+    local -n __fa_a=__FV_FA_L${__fa_o[at]}_${this}_name __fa_k=__FV_FA_L${__fa_o[at]}_${this}_kind __fa_g=__FV_FA_L${__fa_o[at]}_${this}_flag
+    local __fa_i __fa_p __fa_l=''
+    local -A __fa_u=()
+    unset -v "__FV_FA_H_$this"
+    __fa_o[over]=''
+    if [[ "${__fa_g[*]}" != *u* ]]; then return 0; fi
+    for __fa_i in "${!__fa_g[@]}"; do
+        if [[ ${__fa_g[__fa_i]} != *u* || ${__fa_a[__fa_i]} == /* || ${__fa_a[__fa_i]} != */* ]]; then continue; fi
+        __fa_p=${__fa_a[__fa_i]%/*}
+        if ! [ "$__fa_p" = "$__fa_l" ]; then __fa_l=$__fa_p __fa_u["/$__fa_p"]=1; fi
+    done
+    if (( ! ${#__fa_u[@]} )); then return 0; fi
+    for __fa_i in "${!__fa_k[@]}"; do
+        if [ "${__fa_k[__fa_i]}" = d ] || [[ -z ${__fa_u["/${__fa_a[__fa_i]}"]-} ]]; then continue; fi
+        if [[ -z ${__fa_o[over]} ]]; then declare -gA "__FV_FA_H_$this=()"; local -n __fa_h=__FV_FA_H_$this; __fa_o[over]=1; fi
+        __fa_h["/${__fa_a[__fa_i]}"]=1
+    done
+}
+
 # _folder DIR — D = what is in the folder DIR of the listing as kfm takes it (fv.fm._plBad
 # refuses a whole listing for one entry): without `/` (at the top: an absolute name) and
 # `..`, a size or time of more than 18 digits not known. rc 1: no such folder, D as it was
 fv.fmarc._folder() {
     local __fa_l=__FV_FA_L${__fa_o[at]}_$this __fa_p=__FV_FA_D_$this __fa_i __fa_j __fa_s
     tarchive.folder "$__fa_l" "$1" "$__fa_p" || return 1
-    __fa_o[dir]=$1 __fa_o[part]=''
+    __fa_o[dir]=$1 __fa_o[shown]=${__fa_o[no]} __fa_o[part]=''
     local -n __fa_n=${__fa_p}_name
     # (looked for in all as one text first: a walk over 100 000 takes its time)
     local IFS=/
@@ -201,6 +225,11 @@ fv.fmarc._folder() {
         if [[ ${__fa_a[*]} != *$__FV_FA_D19* ]]; then continue; fi
         for __fa_i in "${!__fa_a[@]}"; do if (( ${#__fa_a[__fa_i]} > 18 )); then __fa_a[__fa_i]=''; fi; done
     done
+    if [[ -n ${__fa_o[over]} ]]; then
+        local -n __fa_h=__FV_FA_H_$this
+        __fa_j=/${1:+$1/}
+        for __fa_i in "${__fa_n[@]}"; do if [[ -n ${__fa_h["$__fa_j$__fa_i"]-} ]]; then __fa_o[part]=1; break; fi; done
+    fi
     __fa_j="/${__fa_n[*]}/"
     if [[ $__fa_j != *//* && $__fa_j != */../* ]] || (( ! ${#__fa_n[@]} )); then return 0; fi
     __fa_o[part]=1
@@ -213,14 +242,45 @@ fv.fmarc._folder() {
     done
 }
 
+# _above PATH — a file above PATH, as the title writes a folder of an archive: the caller's
+# __fa_r = how to write that
+fv.fmarc._above() {
+    local __fa_f=${1%/*} __fa_d
+    while [[ -n $__fa_f && ! -e $__fa_f ]]; do
+        if [[ $__fa_f != */* ]]; then return 0; fi
+        __fa_f=${__fa_f%/*}
+    done
+    [[ -f $__fa_f ]] || return 0
+    __fa_d=${1:${#__fa_f} + 1}
+    fv.fmarc._place "$__fa_f" "${__fa_d%/}"
+    __fa_r=$REPLY
+    if fv.fmarc._parts "$REPLY"; then __fa_r="write it as $__fa_r"; else __fa_r='the archive is not there'; fi
+}
+
 # ---- the members' work --------------------------------------------------------
 fv.fmarc._open() {
     local __fa_f __fa_d __fa_k
     __fa_r='this is no place in an archive'
-    fv.fmarc._parts "$1" || return 1
+    # (`/x//a.zip`, `/x///a.zip`: no archive is in front of the `//`)
+    if ! fv.fmarc._parts "$1" || [[ -d $__fa_f ]]; then
+        if [[ $1 == *//* && /$1/ != */@(.|..)/* && -f $1 ]]; then
+            __fa_f=$1 __fa_d=''
+            if (( __FV_FA_WIN )); then __fa_f=${__fa_f//\\//}; fi
+        elif ! [[ -d $__fa_f ]]; then return 1; fi
+    fi
     __fa_r='the full path of an archive is wanted'
     [[ $__fa_f == /* ]] || { (( __FV_FA_WIN )) && [[ $__fa_f == [A-Za-z]:/* ]]; } || return 1
-    fv.fmarc._there "$__fa_f" && tarchive.kindOf "$__fa_f" || { __fa_r=$REPLY; return 1; }
+    # (one spelling of a file, or a place would be in the history twice)
+    __fa_k=''
+    if [[ $__fa_f == //[!/]* ]]; then __fa_k=/ __fa_f=${__fa_f:1}; fi
+    while [[ $__fa_f == *//* ]]; do __fa_f=${__fa_f//\/\///}; done
+    __fa_f=$__fa_k$__fa_f
+    if ! fv.fmarc._there "$__fa_f"; then
+        __fa_r=$REPLY
+        fv.fmarc._above "$__fa_f${__fa_d:+/$__fa_d}"
+        return 1
+    fi
+    tarchive.kindOf "$__fa_f" || { __fa_r=$REPLY; return 1; }
     __fa_k=$RESULT
     tarchive.can "$__fa_k" list || { __fa_r=$RESULT; return 1; }
     fv.fmarc._place "$__fa_f" "$__fa_d"
@@ -230,7 +290,8 @@ fv.fmarc._open() {
     # (last: a failed Open gets no Close)
     declare -gA "__FV_FA_O_$this=()"
     local -n __fa_o=__FV_FA_O_$this
-    __fa_o[file]=$__fa_f __fa_o[kind]=$__fa_k __fa_o[id]='' __fa_o[at]='' __fa_o[bad]='' __fa_o[dir]='' __fa_o[part]=''
+    __fa_o[file]=$__fa_f __fa_o[kind]=$__fa_k __fa_o[id]='' __fa_o[at]='' __fa_o[no]=0 __fa_o[bad]='' __fa_o[esc]=''
+    __fa_o[dir]='' __fa_o[shown]='' __fa_o[part]='' __fa_o[over]=''
 }
 
 # (the full form only: any other spelling goes through Open, or one folder would have
@@ -261,13 +322,15 @@ fv.fmarc._read() {
         fv.fmarc._fetch "$__fa_f" "$__fa_k" "__FV_FA_L${__fa_new}_$this" || __fa_s=$?
         if (( __fa_s )); then
             __fa_r=$REPLY
-            if (( __fa_s == 1 )); then __fa_o[bad]=$REPLY; fi
+            if (( __fa_s == 1 )); then __fa_o[bad]=$REPLY
+            elif [[ -z $__fa_id ]] || ! [ "$__fa_id" = "${__fa_o[id]}" ]; then __fa_o[esc]=1; fi
             return 1
         fi
         if [[ -n ${__fa_o[at]} ]]; then fv.fmarc._drop "__FV_FA_L${__fa_o[at]}_$this"; fi
-        __fa_o[at]=$__fa_new __fa_o[id]=$__fa_id __fa_o[kind]=$__fa_k
+        __fa_o[at]=$__fa_new __fa_o[id]=$__fa_id __fa_o[kind]=$__fa_k __fa_o[no]=$(( __fa_o[no] + 1 ))
+        fv.fmarc._c _hide
     fi
-    __fa_o[bad]=''
+    __fa_o[bad]='' __fa_o[esc]=''
     fv.fmarc._folder "$__fa_d" || { __fa_r='this folder is not in the archive'; return 1; }
     __fa_r=''
     for __fa_s in name kind size mtime mode ld; do
@@ -280,6 +343,7 @@ fv.fmarc._enter() {
     local __fa_f __fa_d __fa_i
     local -n __fa_o=__FV_FA_O_$this
     fv.fmarc._parts "$1" || return 1
+    if ! [ "${__fa_o[shown]}" = "${__fa_o[no]}" ]; then __fa_r='the archive has changed: Ctrl+R'; return 1; fi
     # (kfm did not take over the last Read: D is another folder's)
     if ! [ "$__fa_d" = "${__fa_o[dir]}" ]; then fv.fmarc._folder "$__fa_d" || return 1; fi
     local -n __fa_n=__FV_FA_D_${this}_name __fa_k=__FV_FA_D_${this}_kind __fa_l=__FV_FA_D_${this}_ld __fa_t=__FV_FA_D_${this}_link
@@ -290,6 +354,7 @@ fv.fmarc._enter() {
             __fa_r=$REPLY
             return 0
         fi
+        if [ "${__fa_k[__fa_i]}" = f ] && fv.fm._plOf "$2" 1 && [ "$REPLY" = arc ]; then __fa_r='an archive in an archive cannot be opened yet'; fi
         # (not followed: `..` would lead elsewhere than the user came from)
         if [ "${__fa_l[__fa_i]}" = 1 ]; then __fa_r="it is a link to ${__fa_t[__fa_i]//["$__FV_FA_CTL"]/?}"; fi
         return 1
@@ -303,6 +368,8 @@ fv.fmarc._up() {
     __fa_f=${__fa_o[file]} __fa_y=${__fa_o[file]##*/}
     if ! fv.fmarc._there "$__fa_f"; then __fa_r=$REPLY; return 1; fi
     if [[ -n ${__fa_o[bad]} ]]; then __fa_r=${__fa_o[bad]}; return 1; fi
+    # (it has changed, and the user would not wait for it: above is the same to be listed)
+    if [[ -n ${__fa_o[esc]} ]]; then return 1; fi
     fv.fmarc._parts "$1" && [[ -n $__fa_d ]] || return 1
     # (by the listing, not by the text: the folder above may be gone too)
     while :; do
@@ -330,48 +397,153 @@ fv.fmarc._source() {
     __fa_r=${__fa_o[file]}
 }
 
-# (FILES FOLDERS OTHERS BYTES PARTIAL of NAMES and all below them, by the listing: a
-# folder without an entry of its own is in it too. Left out as in the panel: what is `/` or
-# `..` or below one, and a size of more than 18 digits)
+# _at DIR — REPLY = the first index of the listing (the caller's __fa_a) whose entry is in the
+# folder DIR or in a later one. (Its order: the folder of an entry, then its name; `[`: bytes in every locale)
+fv.fmarc._at() {
+    local a=0 b=${#__fa_a[@]} x
+    while (( a < b )); do
+        REPLY=$(( (a + b) / 2 ))
+        x=${__fa_a[REPLY]}
+        case $x in
+            /|"${x##*/}") x='' ;;
+            *) x=${x%/*}; x=${x:-/} ;;
+        esac
+        if [ "$x" \< "$1" ]; then a=$(( REPLY + 1 )); else b=$REPLY; fi
+    done
+    REPLY=$a
+}
+# _add FROM TO — the entries FROM to TO - 1 of the listing to the caller's sums, all at once
+# when none of them is unsafe
+fv.fmarc._add() {
+    local __fa_m=$(( $2 - $1 )) __fa_x __fa_f __fa_d __fa_s IFS=''
+    local -a __fa_y
+    # (a part of an array is found by a walk from its beginning: few entries far behind go one by one)
+    if (( __fa_m * 9 < $1 )); then fv.fmarc._each "$1" "$2"; return; fi
+    if (( __fa_m <= 0 )); then return 0; fi
+    __fa_x="${__fa_g[*]:$1:__fa_m}"
+    if [[ $__fa_x != *u* ]]; then
+        # (words and joined again: `//` takes seconds for 100 000)
+        __fa_x="${__fa_k[*]:$1:__fa_m}"
+        IFS=f; __fa_y=($__fa_x); IFS=''; __fa_f="${__fa_y[*]}"
+        IFS=d; __fa_y=($__fa_f); IFS=''; __fa_d="${__fa_y[*]}"
+        IFS=' '; __fa_y=(${__fa_z[*]:$1:__fa_m})   # (without those that are not known, and folders)
+        IFS=+
+        __fa_x="0+${__fa_y[*]:-0}"
+        # (no octal, no sum that goes over)
+        if [[ $__fa_x != *[!0123456789+]* && $__fa_x != *+0[0123456789]* && $__fa_x != *${__FV_FA_D19:0:156}* ]] && (( (__fa_s = __fa_sum + $__fa_x) <= 999999999999999999 )); then
+            __fa_sum=$__fa_s
+            __fa_nf=$(( __fa_nf + __fa_m - ${#__fa_f} )) __fa_nd=$(( __fa_nd + ${#__fa_f} - ${#__fa_d} )) __fa_no=$(( __fa_no + ${#__fa_d} ))
+            if (( ${#__fa_y[@]} != __fa_m - ${#__fa_f} )); then __fa_part=1; fi
+            return 0
+        fi
+    fi
+    fv.fmarc._each "$1" "$2"
+}
+# _each FROM TO [CUT] — the same one by one; what no panel shows is left out. With CUT only
+# what is below a folder of __fa_w, its name beginning at the byte CUT
+fv.fmarc._each() {
+    local __fa_i __fa_n __fa_x __fa_p='' __fa_q=''
+    for (( __fa_i = $1; __fa_i < $2; __fa_i++ )); do
+        __fa_n=${__fa_a[__fa_i]}
+        if [[ -n ${3-} ]]; then
+            __fa_x=${__fa_n:$3}
+            if [[ -z ${__fa_w["n${__fa_x%%/*}"]-} ]]; then continue; fi
+        fi
+        if [[ ${__fa_g[__fa_i]} == *u* ]]; then
+            if [[ $__fa_n == /* || /$__fa_n/ == */../* ]]; then __fa_part=1; continue; fi
+            if [[ -n ${__fa_o[over]} && $__fa_n == */* ]]; then
+                __fa_x=${__fa_n%/*}
+                if ! [ "$__fa_x" = "$__fa_p" ]; then
+                    __fa_p=$__fa_x __fa_q=''
+                    while [[ -n $__fa_x ]]; do
+                        if [[ -n ${__fa_b["/$__fa_x"]-} ]]; then __fa_q=1; break; fi
+                        if [[ $__fa_x != */* ]]; then break; fi
+                        __fa_x=${__fa_x%/*}
+                    done
+                fi
+                if [[ -n $__fa_q ]]; then __fa_part=1; continue; fi
+            fi
+        fi
+        # (_one, without a call per file)
+        __fa_x=${__fa_z[__fa_i]}
+        if [[ ${__fa_k[__fa_i]} == f && $__fa_x == [123456789]* && $__fa_x != *[!0123456789]* && ${#__fa_x} -le 18 ]] && (( __fa_sum + __fa_x <= 999999999999999999 )); then
+            __fa_sum=$(( __fa_sum + __fa_x )) __fa_nf=$(( __fa_nf + 1 ))
+        else fv.fmarc._one "${__fa_k[__fa_i]}" "$__fa_x"; fi
+    done
+}
+# _one KIND SIZE — one entry
+fv.fmarc._one() {
+    local __fa_s=$2
+    case $1 in
+        f) __fa_nf=$(( __fa_nf + 1 ))
+            if [[ -z $__fa_s || $__fa_s == *[!0123456789]* || ${#__fa_s} -gt 18 ]] || (( (__fa_s = __fa_sum + 10#$__fa_s) > 999999999999999999 )); then __fa_part=1
+            else __fa_sum=$__fa_s; fi ;;
+        d) __fa_nd=$(( __fa_nd + 1 )) ;;
+        *) __fa_no=$(( __fa_no + 1 )) ;;
+    esac
+}
+# _below DIR — all below the folder DIR: what is in it, and in the folders below it, which
+# are not always next to it in the listing
+fv.fmarc._below() {
+    local __fa_i
+    fv.fmarc._at "$1"; __fa_i=$REPLY
+    fv.fmarc._at "$1"$'\001'; fv.fmarc._add "$__fa_i" "$REPLY"
+    fv.fmarc._at "$1/"; __fa_i=$REPLY
+    fv.fmarc._at "${1}0"; fv.fmarc._add "$__fa_i" "$REPLY"
+}
+# _find NAME — REPLY = the index of NAME in the folder shown (the caller's __fa_c); rc 1: none
+fv.fmarc._find() {
+    local a=0 b=${#__fa_c[@]}
+    while (( a < b )); do
+        REPLY=$(( (a + b) / 2 ))
+        if [ "${__fa_c[REPLY]}" \< "$1" ]; then a=$(( REPLY + 1 )); else b=$REPLY; fi
+    done
+    REPLY=$a
+    [[ -n $1 ]] && [ "${__fa_c[a]-}" = "$1" ]
+}
+
+# (FILES FOLDERS OTHERS BYTES PARTIAL of NAMES, entries of the folder shown, and of all below them.
+# What it costs goes with what is counted: only for many folders at once the listing is walked)
 fv.fmarc._count() {
-    local __fa_f __fa_d __fa_i __fa_n __fa_h __fa_nf=0 __fa_nd=0 __fa_no=0 __fa_sum=0 __fa_part=0 __fa_all=1 __fa_in=''
+    local __fa_f __fa_d __fa_i __fa_n __fa_x __fa_nf=0 __fa_nd=0 __fa_no=0 __fa_sum=0 __fa_part=0
     local -A __fa_w=()
+    local -a __fa_l=()
     local -n __fa_o=__FV_FA_O_$this __fa_want=$2
     __fa_r='this is no place in the archive'
     fv.fmarc._parts "$1" && [ "$__fa_f" = "${__fa_o[file]}" ] || return 1
+    # (the rows on the screen are of an older listing when a Read has not found their folder)
     __fa_r='the archive has changed: Ctrl+R'
-    if [[ -z ${__fa_o[at]} ]]; then return 1; fi
-    for __fa_n in "${__fa_want[@]}"; do
-        __fa_all=0 __fa_w["n$__fa_n"]=1   # (`n`: a name can be `@`)
-    done
-    if [[ -z $__fa_d ]]; then __fa_in=1; fi
-    local -n __fa_a=__FV_FA_L${__fa_o[at]}_${this}_name __fa_k=__FV_FA_L${__fa_o[at]}_${this}_kind __fa_z=__FV_FA_L${__fa_o[at]}_${this}_size
-    for __fa_i in "${!__fa_a[@]}"; do
-        __fa_n=${__fa_a[__fa_i]}
-        if [[ -n $__fa_d ]]; then
-            if [[ $__fa_n != "$__fa_d"/* ]]; then
-                if [[ $__fa_n == "$__fa_d" && ${__fa_k[__fa_i]} == d ]]; then __fa_in=1; fi
-                continue
-            fi
-            __fa_n=${__fa_n:${#__fa_d} + 1}
+    if ! [ "${__fa_o[shown]}" = "${__fa_o[no]}" ] || ! [ "$__fa_d" = "${__fa_o[dir]}" ]; then return 1; fi
+    __fa_x=__FV_FA_L${__fa_o[at]}_$this
+    local -n __fa_a=${__fa_x}_name __fa_k=${__fa_x}_kind __fa_z=${__fa_x}_size __fa_g=${__fa_x}_flag
+    if [[ -n ${__fa_o[over]} ]]; then local -n __fa_b=__FV_FA_H_$this; fi
+    if (( ! ${#__fa_want[@]} )); then
+        if [[ -n $__fa_d ]]; then fv.fmarc._below "$__fa_d"; else fv.fmarc._add 0 "${#__fa_a[@]}"; fi
+    else
+        local -n __fa_c=__FV_FA_D_${this}_name __fa_t=__FV_FA_D_${this}_kind __fa_v=__FV_FA_D_${this}_size
+        __fa_x=${__fa_d:+$__fa_d/} __fa_i=-1
+        for __fa_n in "${__fa_want[@]}"; do
+            if [[ -n ${__fa_w["n$__fa_n"]-} ]]; then continue; fi   # (`n`: a name can be `@`)
+            # (kfm asks in its own order, as a rule that of the names)
+            __fa_i=$(( __fa_i + 1 ))
+            if [[ -n $__fa_n ]] && [ "${__fa_c[__fa_i]-}" = "$__fa_n" ]; then REPLY=$__fa_i
+            else fv.fmarc._find "$__fa_n" || return 1; fi
+            __fa_i=$REPLY __fa_w["n$__fa_n"]=1
+            fv.fmarc._one "${__fa_t[REPLY]}" "${__fa_v[REPLY]}"
+            if [ "${__fa_t[REPLY]}" = d ]; then __fa_l+=("$__fa_x$__fa_n")
+            elif [[ -n ${__fa_o[over]} && -n ${__fa_b["/$__fa_x$__fa_n"]-} ]]; then __fa_part=1; fi
+        done
+        if (( ${#__fa_l[@]} > 4 )); then
+            fv.fmarc._at "${__fa_x:-$'\001'}"; __fa_i=$REPLY
+            if [[ -n $__fa_d ]]; then fv.fmarc._at "${__fa_d}0"; else REPLY=${#__fa_a[@]}; fi
+            __fa_f=0
+            for __fa_n in "${__fa_t[@]}"; do if [ "$__fa_n" = d ]; then __fa_f=$(( __fa_f + 1 )); fi; done
+            # (all folders of the place, nothing left out in it: no name has to be looked at)
+            if [[ -z ${__fa_o[over]}${__fa_o[part]} ]] && (( ${#__fa_l[@]} == __fa_f )); then fv.fmarc._add "$__fa_i" "$REPLY"; __fa_l=()
+            elif (( ${#__fa_l[@]} * ${#__fa_a[@]} > (REPLY - __fa_i) * 50 )); then fv.fmarc._each "$__fa_i" "$REPLY" "${#__fa_x}"; __fa_l=(); fi
         fi
-        if (( ! __fa_all )); then
-            __fa_h=${__fa_n%%/*}
-            if [[ -z ${__fa_w["n$__fa_h"]-} ]]; then continue; fi
-            __fa_w["n$__fa_h"]=2
-        fi
-        if [[ $__fa_n == /* || /$__fa_n/ == */../* ]]; then __fa_part=1; continue; fi
-        case ${__fa_k[__fa_i]} in
-            f) __fa_nf=$(( __fa_nf + 1 )) __fa_h=${__fa_z[__fa_i]}
-                if [[ -z $__fa_h || $__fa_h == *[!0123456789]* || ${#__fa_h} -gt 18 ]] || (( (__fa_h = __fa_sum + 10#$__fa_h) > 999999999999999999 )); then __fa_part=1
-                else __fa_sum=$__fa_h; fi ;;
-            d) __fa_nd=$(( __fa_nd + 1 )) ;;
-            *) __fa_no=$(( __fa_no + 1 )) ;;
-        esac
-    done
-    # (a listing read since, by a Ctrl+R that kfm did not take over)
-    if [[ -z $__fa_in ]]; then return 1; fi
-    for __fa_n in "${__fa_w[@]}"; do if [[ $__fa_n == 1 ]]; then return 1; fi; done
+        for __fa_n in "${__fa_l[@]}"; do fv.fmarc._below "$__fa_n"; done
+    fi
     __fa_r="$__fa_nf $__fa_nd $__fa_no $__fa_sum $__fa_part"
 }
 
@@ -379,7 +551,7 @@ fv.fmarc._close() {
     fv.fmarc._drop "__FV_FA_L0_$this"
     fv.fmarc._drop "__FV_FA_L1_$this"
     fv.fmarc._drop "__FV_FA_D_$this"
-    unset -v "__FV_FA_O_$this"
+    unset -v "__FV_FA_H_$this" "__FV_FA_O_$this"
 }
 
 # ---- the members ------------------------------------------------------------

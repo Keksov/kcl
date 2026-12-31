@@ -51,6 +51,18 @@ done
 obj; c Open "$A/a%4.zip//docs"; is "a bad % in the file" "$R" "$NO"
 left; is "a failed Open leaves nothing of the object" "$(grep -c "fmplug$ON" <<< "$R")" 0
 
+kt_test_section "002: written another way"
+for p in a.zip/docs a.zip/docs/img/ a.zip/ a.zip/docs//img a.zip/none '100%41.zip/x%y' "a.zip//docs"; do
+    case $p in */docs) w=a.zip//docs ;; *img*) w=a.zip//docs/img ;; a.zip/) w=a.zip// ;; *none) w=a.zip//none ;; *) w=100%2541.zip//x%25y ;; esac
+    obj; c Open "$A/$p"
+    if [[ $p == a.zip//docs ]]; then is "(as it has to be)" "$R" "0 @/a/a.zip//docs~@/a"; else is "[$p], as the title has it: how to write it" "$R" "1 write it as @/a/$w"; fi
+done
+obj; c Open "$A/none/docs"; r=$R; obj; c Open "$A/a.zip/../none"; is "no archive above it; no place" "$r|${R%% *}" "1 the archive is not there|1"
+w="0 @/a/a.zip//~@/a"
+for p in "$TMP//a/a.zip" "$A//a.zip" "$TMP//a//a.zip" "$TMP///a////a.zip" "$TMP//a/a.zip//"; do obj; c Open "$p"; is "[${p#"$TMP"}]: the folder in front is none, one \`/\` for each" "$R" "$w"; done
+obj; c Open "$TMP//a/a.zip//docs"; is "... with a folder" "$R" "0 @/a/a.zip//docs~@/a"
+obj; c Open "$TMP//a"; is "a folder" "$R" "1 it is no regular file"
+
 kt_test_section "002: no full path; roots"
 FULL='1 the full path of an archive is wanted'
 for p in a.zip ./a.zip '' a.zip//docs '~/a.zip' -x.zip; do obj; c Open "$p"; is "[$p]" "$R" "$FULL"; done

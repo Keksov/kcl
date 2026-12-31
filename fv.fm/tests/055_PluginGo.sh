@@ -114,7 +114,7 @@ runp 'run T_BASE=$P; po 0 tst x' 'run T_UP_RC=1 T_UP=oops T_UPR=zq_dir' 'key kbB
 loadd a
 focused A0; f=$REPLY
 ok 'Up: the box, then the base folder, the focus on the entry of REPLY' \
-    '[[ $CALLS == "${IN}Up1 x|Close1|" && $Q == "msg Cannot go up: oops|" && ${A0[I_D]} == "$P" && $f == zq_dir ]] && is_files A0'
+    '[[ $CALLS == "${IN}Up1 x|Close1|" && $Q == "msg Leaving tst: oops|" && ${A0[I_D]} == "$P" && $f == zq_dir ]] && is_files A0'
 
 # (what a printf format would eat, in the entry's name and in the reasons)
 ODD='100%s\n%%' WHY_='50%d done\n%s'
@@ -124,7 +124,7 @@ tst_fmt() {
 runp 'run T_LIST=tst_fmt; po 0 tst x' 'run T_ENTER_RC=1 T_ENTER=$WHY_ T_UP_RC=1 T_UP=$WHY_' 'run fv.fm._focus 0 "$ODD"' "$ENTER" 'key kbBack'
 MSG0=''
 ok 'a name and a reason with %s, %d and a backslash: the boxes show them as they are' \
-    '[[ $Q == "msg Cannot enter $ODD: $WHY_|msg Cannot go up: $WHY_|" ]]'
+    '[[ $Q == "msg Cannot enter $ODD: $WHY_|msg Leaving tst: $WHY_|" ]]'
 
 kt_test_section "055: the new place fails"
 tst_slash() { tst_files "$1"; eval "${1}_name[1]=a/b"; }

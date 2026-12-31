@@ -19,7 +19,7 @@ DEEP=("run fv.fm._go 0 \"\$L\" m.zip" "$ENTER" "$W" 'run fv.fm._focus 0 d1' "$EN
 deep() { cp "$A/one" "$Z"; go "${DEEP[@]}" "run $1" "${@:2}"; }
 S0() { local x; on 0; x=$PLC_$FOC_$NAMES$TIT; on "$1"; [[ $x == "$PLC_$FOC_$NAMES$TIT" && $PLC_ == @/z/sub/m.zip//d1/d2 && $FOC_ == d3 ]]; }
 NO='not an archive that is known here'
-CR='msg Cannot read arc:@/z/sub/m.zip//d1' CU='msg Cannot go up: '
+CR='msg Cannot read arc:@/z/sub/m.zip//d1' CU='msg Leaving arc: '
 
 kt_test_section "013: it is no archive any more"
 TX='cat "$A/text" > "$Z"'
