@@ -5,10 +5,10 @@
 #   * Enter on a folder goes in (the window title, the command line's prompt
 #     and the listing follow, the focus on row 0); Enter on `..` and Ctrl+PgUp
 #     (from any row) go up with the focus on the folder we came from, found
-#     by name; Ctrl+PgDn goes into the focused folder and does nothing on
-#     `..` or a file; Enter on a file does nothing (stage 11); the marks do
-#     not follow into a folder; the other panel and Tab (Enter in the right
-#     panel) are independent;
+#     by name; Ctrl+PgDn goes into the focused folder, does nothing on
+#     `..`, and shows a box on a file that is no archive; Enter on a file does
+#     nothing (stage 11); the marks do not follow into a folder; the other
+#     panel and Tab (Enter in the right panel) are independent;
 #   * the join rule and the roots: `/usr` up is `/`, Enter on `usr` there is
 #     `/usr` (never `//usr`), Ctrl+PgUp at `/` (and at a drive's root on the
 #     Windows runtimes) does nothing, no `..` row there;
@@ -82,9 +82,12 @@ if [[ $FM_RC == 0 && $FM_GRID == "$G0" ]]; then kt_test_pass ok; else kt_test_fa
 
 go down down down
 G3=$FM_GRID
-go down down down ctrlpgdn enter
-kt_test_start "Ctrl+PgDn and Enter on a file (.hid): nothing happens (stage 11 runs files)"
-if [[ $FM_RC == 0 && -z $FM_ERR && $FM_GRID == "$G3" ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$FM_ERR]: the screen changed"; fi
+SNAP=$TMP/snap
+go down down down ctrlpgdn enter enter
+SNAP=''
+nsnap; ns=$REPLY
+kt_test_start "Ctrl+PgDn on a file that is no archive (.hid): a box, closed the panel is as it was; Enter on it: nothing"
+if [[ $FM_RC == 0 && $ns == 1 && -z $FM_ERR && $FM_GRID == "$G3" ]]; then kt_test_pass ok; else kt_test_fail "rc $FM_RC [$FM_ERR]: the screen changed"; fi
 
 go down enter down enter
 ttl0; t=$REPLY

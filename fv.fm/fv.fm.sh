@@ -377,11 +377,14 @@ declare -gA __FV_FM_RCO=([a]='' [b]='')
 declare -ga __FV_FM_PL=('' '') __FV_FM_PO=('' '') __FV_FM_PD=('' '') __FV_FM_PT=('' '') __FV_FM_BASE=('' '')
 # (the files the open plugins stand on: fv.fm._srcSet)
 declare -ga __FV_FM_SRP=() __FV_FM_SRK=() __FV_FM_SRO=()
-# ("plugins" below) the registry: PLU[NAME] the unit that brings a plugin, PLC[NAME]
-# its class, NAME `[a-z][a-z0-9]+` (both empty: kfm has no plugin yet); PLO[OBJECT]
-# = NAME, the open objects: from a good Open to its Close; PLK counts the objects made
-declare -gA __FV_FM_PLU=() __FV_FM_PLC=() __FV_FM_PLO=()
-declare -g __FV_FM_PLK=0
+# ("plugins" below) the registry, a row per plugin: PLU[NAME] the unit that brings it, PLC[NAME]
+# its class, NAME `[a-z][a-z0-9]+`; PLE[NAME] the endings of the files it opens at Enter,
+# small letters, blanks between them; PLA the plugin that is asked at Ctrl+PgDn whether it knows a
+# file by its content. PLO[OBJECT] = NAME, the open objects: from a good Open to its Close; PLK
+# counts the objects made
+declare -gA __FV_FM_PLU=([arc]=fv.fmarc) __FV_FM_PLC=([arc]=TFmArchive) __FV_FM_PLO=()
+declare -gA __FV_FM_PLE=([arc]='.zip .7z .rar .tar .tar.gz .tgz .tar.bz2 .tbz2 .tbz .tar.xz .txz .tar.zst .tzst')
+declare -g __FV_FM_PLK=0 __FV_FM_PLA=arc
 # (a plugin's job: PLL the microseconds before its box comes (tests set it);
 # PLX 1 when the user has cancelled such a job in the call of fv.fm._plCall that
 # runs; PLR what the call that has just ended says of it: '' no cancel, `0` the
@@ -2464,16 +2467,19 @@ fv.fm._go() {
 
 # fv.fm._enter N IN — the focused row of panel N: a folder or a link to one
 # is entered (the path joined as §5.4 says: `/` + NAME at the root); `..` goes
-# up when IN is 1 (Enter), else nothing (Ctrl+PgDn); a link to nothing: a
-# message box; with IN 1 an executable file (an x bit): `./NAME` run as a
-# command (fv.fm._exec, stage 11); another file: nothing.
+# up when IN is 1 (Enter), else nothing (Ctrl+PgDn); a link to nothing: with
+# IN 1 a message box; a file, or a link to one, that a plugin opens (with IN 1 by the
+# ending of its name, else by its content: fv.fm._plOf): the panel shows it, or
+# a box says why not; with IN 1 an executable file (an x bit): `./NAME` run as a
+# command (fv.fm._exec, stage 11); another file: nothing. (The plugin first: on a
+# drive where every file has the x bit Enter would run ./a.zip)
 # A plugin's panel: `..` as above, any other row, whatever its kind, is asked of
 # the plugin (Enter, with the entry's own name): rc 0 it shows the place of
 # RESULT (fv.fm._plGo); rc 1 with a RESULT: a box says it; else nothing. Nothing
 # is ever run there
 fv.fm._enter() {
     local -n __fvm_or=__FMFV_${1}_ord __fvm_nm=__FMFV_${1}_name __fvm_kd=__FMFV_${1}_kind __fvm_ld=__FMFV_${1}_ld __fvm_md=__FMFV_${1}_mode
-    local __fvm_e __fvm_x __fvm_d
+    local __fvm_e __fvm_x __fvm_d REPLY
     fv.fm._pull "$1"
     __fvm_e=${__fvm_or[${__FV_FM_FOC[$1]:-0}]-}
     if [[ -z $__fvm_e ]]; then return 0; fi   # (a root whose entries are all hidden: no row, and kd[] would read entry 0)
@@ -2488,7 +2494,7 @@ fv.fm._enter() {
         fv.fm._plCall "${__FV_FM_PO[$1]}" Enter "${__FV_FM_PD[$1]-}" "$__fvm_x" || __fvm_s=$?
         __fvm_d=$RESULT
         if (( ! __fvm_s )); then fv.fm._plGo "$1" "$__fvm_d" '' down || :
-        elif (( __fvm_s == 1 )) && [[ -n $__fvm_d ]]; then fv.fm._msg 'Cannot enter %s: %s' "$__fvm_x" "$__fvm_d"; fi
+        elif (( __fvm_s == 1 )) && [[ -n $__fvm_d ]]; then fv.fm._msg 'Cannot enter %s: %s' "${__fvm_x//[[:cntrl:]]/?}" "$__fvm_d"; fi
         return 0
     fi
     if [ "$2" = 1 ] && [ "${__fvm_kd[__fvm_e]-}" = f ]; then fv.fm._det "$1" "$__fvm_e"; fi
@@ -2499,8 +2505,15 @@ fv.fm._enter() {
         fv.fm._epath "$1" "$__fvm_e" || return 0
         fv.fm._abs "$REPLY"
         fv.fm._go "$1" "$REPLY" || :
-    elif [ "${__fvm_ld[__fvm_e]-}" = 2 ] && [ "$2" = 1 ]; then
-        fv.fm._msg 'Cannot open %s: the link points to nothing' "${__fvm_nm[__fvm_e]}"
+    elif [ "${__fvm_ld[__fvm_e]-}" = 2 ]; then
+        if [ "$2" = 1 ]; then fv.fm._msg 'Cannot open %s: the link points to nothing' "${__fvm_nm[__fvm_e]}"; fi
+    elif [[ ${__fvm_kd[__fvm_e]-} == [fl] ]] && fv.fm._plOf "${__fvm_nm[__fvm_e]}" "$2"; then
+        __fvm_d=$REPLY
+        fv.fm._epath "$1" "$__fvm_e" || return 0
+        # (a link to a fifo is no file either)
+        if [ "${__fvm_kd[__fvm_e]}" = l ] && ! [[ -f $REPLY ]]; then return 0; fi
+        fv.fm._abs "$REPLY"
+        fv.fm._plOpen "$1" "$__fvm_d" "$REPLY" || :
     elif [ "$2" = 1 ] && [ "${__fvm_kd[__fvm_e]-}" = f ] && [[ $__fvm_x != *[!01234567]* && ${#__fvm_x} -le 6 ]] && (( 8#${__fvm_x:-0} & 8#111 )); then
         # (an executable, stage 11: `./NAME` run as a command, into the history)
         printf -v __fvm_d './%q' "${__fvm_nm[__fvm_e]}"
@@ -2660,6 +2673,21 @@ fv.fm._plLoad() {
     return 1
 }
 
+# fv.fm._plOf NAME IN — rc 0, REPLY = the plugin that opens a file called NAME: with IN 1
+# (Enter) by the ending, in any letters (PLE), else the one that looks at contents
+# (PLA). rc 1: none
+fv.fm._plOf() {
+    if ! [ "$2" = 1 ]; then REPLY=$__FV_FM_PLA; [[ -n $REPLY ]]; return; fi
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local __fvm_g __fvm_x __fvm_n=${1,,} IFS=' '
+    for __fvm_g in "${!__FV_FM_PLE[@]}"; do
+        for __fvm_x in ${__FV_FM_PLE[$__fvm_g]}; do
+            if [[ $__fvm_n == *"$__fvm_x" ]]; then REPLY=$__fvm_g; return 0; fi
+        done
+    done
+    return 1
+}
+
 # fv.fm._plLine TEXT — rc 0: TEXT holds no control character
 fv.fm._plLine() {
     [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
@@ -2671,7 +2699,7 @@ fv.fm._plLine() {
 # place left is recorded (by a jump) and the panel's old object closed. rc 0; 1 (a message
 # box said why), 2 (the user's Esc): the panel as it was, the new object gone
 fv.fm._plOpen() {
-    local __fvm_n=$1 __fvm_g=$2 __fvm_dt=$3 __fvm_en=${4-} __fvm_o __fvm_oo __fvm_ow __fvm_oe __fvm_ol __fvm_pl __fvm_b \
+    local __fvm_n=$1 __fvm_g=$2 __fvm_dt=$3 __fvm_ds=${3//[[:cntrl:]]/?} __fvm_en=${4-} __fvm_o __fvm_oo __fvm_ow __fvm_oe __fvm_ol __fvm_pl __fvm_b \
         __fvm_s=0 REPLY IFS=$' \t\n'
     local __kk_return_silent=1
     # (what the panel shows, asked before anything changes it)
@@ -2685,7 +2713,7 @@ fv.fm._plOpen() {
     # them, and a name used twice would take the first one's place)
     __FV_FM_PLK=$(( __FV_FM_PLK + 1 ))
     if ! fv.fm._plDo fv.views._newReserved '' "fmplug$__FV_FM_PLK" "${__FV_FM_PLC[$__fvm_g]}"; then
-        fv.fm._msg 'Cannot open %s:%s: %s' "$__fvm_g" "$__fvm_dt" 'the plugin cannot be made'
+        fv.fm._msg 'Cannot open %s:%s: %s' "$__fvm_g" "$__fvm_ds" 'the plugin cannot be made'
         return 1
     fi
     __fvm_o=$RESULT
@@ -2700,20 +2728,20 @@ fv.fm._plOpen() {
         fi
         __fvm_b=$RESULT
         fv.fm._plDo "$__fvm_o.delete" || :
-        if (( __fvm_s == 1 )); then fv.fm._msg 'Cannot open %s:%s: %s' "$__fvm_g" "$__fvm_dt" "${__fvm_b:-no reason given}"; fi
+        if (( __fvm_s == 1 )); then fv.fm._msg 'Cannot open %s:%s: %s' "$__fvm_g" "$__fvm_ds" "${__fvm_b:-no reason given}"; fi
         return "$__fvm_s"
     fi
     __fvm_pl=${RESULT:-$__fvm_dt} __fvm_b=$REPLY
     __FV_FM_PLO[$__fvm_o]=$__fvm_g
     if ! fv.fm._plLine "$__fvm_pl"; then
         fv.fm._plClose "$__fvm_o"
-        fv.fm._msg 'Cannot open %s:%s: its place is not one line of text' "$__fvm_g" "$__fvm_dt"
+        fv.fm._msg 'Cannot open %s:%s: its place is not one line of text' "$__fvm_g" "$__fvm_ds"
         return 1
     fi
     fv.fm._srcSet "$__fvm_o" || __fvm_s=$?
     if (( __fvm_s )); then
         fv.fm._plClose "$__fvm_o"
-        if (( __fvm_s == 1 )); then fv.fm._msg 'Cannot open %s:%s: %s' "$__fvm_g" "$__fvm_dt" "$REPLY"; fi
+        if (( __fvm_s == 1 )); then fv.fm._msg 'Cannot open %s:%s: %s' "$__fvm_g" "$__fvm_ds" "$REPLY"; fi
         return "$__fvm_s"
     fi
     if fv.fm._isAbs "$__fvm_b" && [[ -d $__fvm_b ]]; then fv.fm._abs "$__fvm_b"

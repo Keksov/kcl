@@ -594,7 +594,7 @@ if (( WIN )); then
 else kt_test_pass "SKIP: ENV not a Windows runtime ($OSTYPE)"; fi
 
 kt_test_section "012: PATH='' (no fork on these key paths)"
-KEYS=(ins altdot altdot ctrlu ctrlu down down down space enter ctrlpgdn ctrl:X ctrl:V tab ctrlu tab click:6:5 click:6:5 wheeld:6:5)
+KEYS=(ins altdot altdot ctrlu ctrlu down down down space enter ctrl:X ctrl:V tab ctrlu tab click:6:5 click:6:5 wheeld:6:5)
 go "${KEYS[@]}"
 GF=$FM_GRID
 rcf=$FM_RC
@@ -603,7 +603,7 @@ RUNENV=(OSTYPE=linux-gnu)
 go "${KEYS[@]}" altf1 altf2
 POST=''
 RUNENV=()
-kt_test_start "Ins, Alt+., Ctrl+U, Space on a file, its Enter and Ctrl+PgDn, dropped WordStar keys, Tab, clicks, the wheel: rc 0, nothing on stderr, the screen as with a PATH"
+kt_test_start "Ins, Alt+., Ctrl+U, Space on a file, its Enter, dropped WordStar keys, Tab, clicks, the wheel: rc 0, nothing on stderr, the screen as with a PATH"
 if [[ $rcf == 0 && $FM_RC == 0 && -z $FM_ERR && -z $FM_VT && $FM_GRID == "$GF" ]]; then kt_test_pass ok
 else kt_test_fail "rc $rcf / $FM_RC err [$FM_ERR] vt [$FM_VT]: same screen=$([[ $FM_GRID == "$GF" ]] && echo 1 || echo 0)"; fi
 
