@@ -385,7 +385,7 @@ is stored as the data that Windows has about it, which only Windows can use.
   The runtime of MSYS2 makes none to nothing: such a link is missing there, and the comparison says so.
 * A link, and behind it a file of the same name (no `tar` of now makes such an archive): on Linux it may come out
   as the link; the comparison tells.
-* `testJob` finds what the listing does not: a tar that is cut off exactly between two entries. In a tar
+* `testJob` finds what the listing does not: a tar that is cut off between two entries, or in the first 512 bytes of one. In a tar
   that is not compressed nothing guards the data of the files: a changed byte there is not found.
 * A compressed one is read to its end and its check sum counts, for `extractJob` too: status 2 when that is
   wrong, though every file may be there. The listing stops at the end of the tar and does not check the sum.
@@ -481,7 +481,7 @@ they were.
 
 ## What it does not see
 
-* A tar that is cut off exactly between two entries looks whole to GNU tar: the entries up to
+* A tar that is cut off between two entries, or in the first 512 bytes of one, looks whole to GNU tar: the entries up to
   there are listed. `testJob` finds it.
 * A name in a zip with a NUL byte: 7-Zip shows it up to there, without a flag. (The own directory
   shows `?` and the flag `n`; `deleteJob` looks there.)
