@@ -8,6 +8,15 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### kfm: a look into archives (2026-12-31)
+
+* **kfm**: Enter on a zip, 7z, rar, tar or compressed tar shows what is in it, like a folder; `..` leads out again. Ctrl+PgDn does so with any
+  file that is an archive by its content (`.docx`, `.jar`). Nothing is unpacked, and nothing in an archive can be viewed, copied or changed yet.
+* **kfm**: Space on a folder and Ctrl+L count in an archive too, without unpacking.
+* **kfm**: a script or a program whose name ends like that of an archive (`run.tar`) is not run by Enter any more; type `./run.tar` on the command line.
+* A zip can be looked at without other programs; a tar needs GNU tar, a 7z and a rar 7-Zip.
+* New unit **fv.fmarc** (kfm's plugin `arc`), loaded at the first archive.
+
 ### tjob: tools without a terminal, a private folder, an honest cancel (2026-12-31)
 
 * **tjob**: `tjob.new -t` runs the tools of the job without a terminal, so that none of them (ssh, an `unzip` that wants a
@@ -33,7 +42,7 @@ Commit hashes in parentheses point at the change for readers who want the diff.
   for ever, is refused beforehand, with the reason.
 * What an archive says is not trusted: names that lead out are marked and never unpacked, limits on the size of a listing, no question
   for a password, a damaged compressed tar is an error also where GNU tar says nothing.
-* It needs no screen, and kfm does not use it yet.
+* It needs no screen.
 
 ### kfm: the places shown before, Alt+Down (2026-12-30)
 

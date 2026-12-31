@@ -36,6 +36,7 @@ class TFmArchive : TFmPlugin
         nofields override func Title
         nofields override func Source
         nofields override func Can
+        nofields override func Count
         nofields override proc Close
 end
 
@@ -329,6 +330,51 @@ fv.fmarc._source() {
     __fa_r=${__fa_o[file]}
 }
 
+# (FILES FOLDERS OTHERS BYTES PARTIAL of NAMES and all below them, by the listing: a
+# folder without an entry of its own is in it too. Left out as in the panel: what is `/` or
+# `..` or below one, and a size of more than 18 digits)
+fv.fmarc._count() {
+    local __fa_f __fa_d __fa_i __fa_n __fa_h __fa_nf=0 __fa_nd=0 __fa_no=0 __fa_sum=0 __fa_part=0 __fa_all=1 __fa_in=''
+    local -A __fa_w=()
+    local -n __fa_o=__FV_FA_O_$this __fa_want=$2
+    __fa_r='this is no place in the archive'
+    fv.fmarc._parts "$1" && [ "$__fa_f" = "${__fa_o[file]}" ] || return 1
+    __fa_r='the archive has changed: Ctrl+R'
+    if [[ -z ${__fa_o[at]} ]]; then return 1; fi
+    for __fa_n in "${__fa_want[@]}"; do
+        __fa_all=0 __fa_w["n$__fa_n"]=1   # (`n`: a name can be `@`)
+    done
+    if [[ -z $__fa_d ]]; then __fa_in=1; fi
+    local -n __fa_a=__FV_FA_L${__fa_o[at]}_${this}_name __fa_k=__FV_FA_L${__fa_o[at]}_${this}_kind __fa_z=__FV_FA_L${__fa_o[at]}_${this}_size
+    for __fa_i in "${!__fa_a[@]}"; do
+        __fa_n=${__fa_a[__fa_i]}
+        if [[ -n $__fa_d ]]; then
+            if [[ $__fa_n != "$__fa_d"/* ]]; then
+                if [[ $__fa_n == "$__fa_d" && ${__fa_k[__fa_i]} == d ]]; then __fa_in=1; fi
+                continue
+            fi
+            __fa_n=${__fa_n:${#__fa_d} + 1}
+        fi
+        if (( ! __fa_all )); then
+            __fa_h=${__fa_n%%/*}
+            if [[ -z ${__fa_w["n$__fa_h"]-} ]]; then continue; fi
+            __fa_w["n$__fa_h"]=2
+        fi
+        if [[ $__fa_n == /* || /$__fa_n/ == */../* ]]; then __fa_part=1; continue; fi
+        case ${__fa_k[__fa_i]} in
+            f) __fa_nf=$(( __fa_nf + 1 )) __fa_h=${__fa_z[__fa_i]}
+                if [[ -z $__fa_h || $__fa_h == *[!0123456789]* || ${#__fa_h} -gt 18 ]] || (( (__fa_h = __fa_sum + 10#$__fa_h) > 999999999999999999 )); then __fa_part=1
+                else __fa_sum=$__fa_h; fi ;;
+            d) __fa_nd=$(( __fa_nd + 1 )) ;;
+            *) __fa_no=$(( __fa_no + 1 )) ;;
+        esac
+    done
+    # (a listing read since, by a Ctrl+R that kfm did not take over)
+    if [[ -z $__fa_in ]]; then return 1; fi
+    for __fa_n in "${__fa_w[@]}"; do if [[ $__fa_n == 1 ]]; then return 1; fi; done
+    __fa_r="$__fa_nf $__fa_nd $__fa_no $__fa_sum $__fa_part"
+}
+
 fv.fmarc._close() {
     fv.fmarc._drop "__FV_FA_L0_$this"
     fv.fmarc._drop "__FV_FA_L1_$this"
@@ -352,6 +398,11 @@ TFmArchive.Enter() { fv.fmarc._answer _c _enter "$@"; }
 TFmArchive.Up() { fv.fmarc._answer _c _up "${1-}"; }
 TFmArchive.Title() { fv.fmarc._answer _c _title "${1-}"; }
 TFmArchive.Source() { fv.fmarc._answer _source; }
-TFmArchive.Can() { kk._return 'archives can only be looked at yet'; return 1; }
+TFmArchive.Can() {
+    if [ "${1-}" = count ]; then kk._return ''; return 0; fi
+    kk._return 'archives can only be looked at so far'
+    return 1
+}
+TFmArchive.Count() { fv.fmarc._answer _c _count "$@"; }
 TFmArchive.Close() { fv.fmarc._do _close; }
 build TFmArchive

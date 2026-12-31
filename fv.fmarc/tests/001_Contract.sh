@@ -16,9 +16,9 @@ fn0=$(compgen -A function | LC_ALL=C sort) vr0=$(compgen -v | LC_ALL=C sort)
 s=0; fv.fm._plLoad arc || s=$?
 is "kfm loads it" "$s ${__KK_UNITS[tarchive]+there}" "0 there"
 own=''
-for m in Open Has Read Enter Up Title Source Can Close Lists Pick Job Why; do own+="$m:${TFmArchive_class_method_owner[$m]#TFm} "; done
+for m in Open Has Read Enter Up Title Source Can Count Close Lists Pick Job Why; do own+="$m:${TFmArchive_class_method_owner[$m]#TFm} "; done
 is "the members that are its own" "$own" \
-    'Open:Archive Has:Archive Read:Archive Enter:Archive Up:Archive Title:Archive Source:Archive Can:Archive Close:Archive Lists:Plugin Pick:Plugin Job:Plugin Why:Plugin '
+    'Open:Archive Has:Archive Read:Archive Enter:Archive Up:Archive Title:Archive Source:Archive Can:Archive Count:Archive Close:Archive Lists:Plugin Pick:Plugin Job:Plugin Why:Plugin '
 is "it derives from kfm's class" "$(kk.derivesFrom TFmArchive TFmPlugin && echo yes)" yes
 out=$(LC_ALL=C comm -13 <(echo "$fn0") <(compgen -A function | LC_ALL=C sort) | grep -vE '^(fv\.fmarc\._|TFmArchive|tarchive|T(Archive|Tar|SevenZip|Unzip)|ktool|kt_|kk|__kk)' | tr '\n' ' ')
 is "no function of another name" "$out" ''

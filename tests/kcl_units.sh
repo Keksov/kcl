@@ -40,6 +40,11 @@
 #                 optional  the unit may have `kk.uses --optional X || ...`
 #                           lines (U42); 001 refuses them in any other row
 #                           (no row has it today; U4 final review R5)
+#                 after:X   the unit does not load alone: it is loaded by unit X
+#                           (a plugin of kfm), has a class of X's as a parent
+#                           and does not `kk.uses` X. The checks load X first
+#                           (kclt_with); no image is ever asked of it, so 011 /
+#                           012 leave it out
 #   DIR         the unit's folder under kcl/ (default: UNIT)
 KCL_UNITS=(
     # G1
@@ -132,12 +137,18 @@ KCL_UNITS=(
     # (fv.bookmarks: TBookmarks, lists of bookmarks, their file, menu and boxes,
     # plan docs/dev/fm/bookmarks/PLAN.md; on fv.menus and fv.dialogs; no readonly globals)
     "fv.bookmarks|||"
+    # (fv.fmarc: TFmArchive, kfm's plugin `arc`: archives in the panels, plan
+    # docs/dev/fm/archives/PLAN.md; on tarchive; its parent class is fv.fm's)
+    "fv.fmarc||after:fv.fm|"
 )
 
 # kclt_row ROW — split a row into KU (unit), KNS (namespaces), KFL (flags),
-# KD (folder), KF (the file, absolute in the real tree).
+# KD (folder), KF (the file, absolute in the real tree), KAF (the unit of its flag
+# `after:`, or empty).
 kclt_row() {
     IFS='|' read -r KU KNS KFL KD <<<"$1"
+    KAF=""
+    if [[ " $KFL" =~ \ after:([^\ ]+) ]]; then KAF=${BASH_REMATCH[1]}; fi
     KD=${KD:-$KU}
     KF="$KCL_DIR/$KD/$KU.sh"
 }
@@ -149,6 +160,13 @@ kclt_find() {
         if [[ ${r%%|*} == "$1" ]]; then kclt_row "$r"; return 0; fi
     done
     return 1
+}
+
+# kclt_with UNIT — KWITH: what to name in a kk.uses to load UNIT: its `after:` unit,
+# if it has one, and UNIT. Clobbers the K* row variables.
+kclt_with() {
+    KWITH=("$1")
+    if kclt_find "$1" && [[ -n $KAF ]]; then KWITH=("$KAF" "$1"); fi
 }
 
 # kclt_uses FILE — KUSES: the unit names of FILE's file-scope `kk.uses` lines
@@ -377,6 +395,7 @@ kclt_unit_tests() {
         return
     fi
     local U=${KU^^} f=$KF ns=$KNS fl=$KFL dir=$KD
+    local -x KCLT_AFTER=$KAF        # (a row flagged `after:`: that unit is loaded first)
     kclt_uses "$f"
     KDEPS="${KUSES[*]}"
 
@@ -403,6 +422,7 @@ kclt_unit_tests() {
     cat > "$KCLT_TMP/unit.sh" <<'EOF'
 KC_u=$1 KC_f=$2 KC_d=$3 KC_fl=$4 KC_builds=$5 KC_lastfn=$6; shift 6; KC_names=("$@"); set --
 KC_U=${KC_u^^}
+if [[ -n $KCLT_AFTER ]]; then source "$KBOOL_ROOT/kbool.sh"; kk.uses "$KCLT_AFTER"; fi
 set -eu
 # once: bootstrap through the header, complete body, sentinel, no-op re-sources
 source "$KC_f"
@@ -533,6 +553,7 @@ EOF
     if (( ${#mdeps[@]} )); then
         cat > "$KCLT_TMP/mixed.sh" <<'EOF'
 KC_u=$1 KC_f=$2 KC_builds=$3 KC_lastfn=$4; shift 4; KC_deps=("$@"); set --
+if [[ -n $KCLT_AFTER ]]; then source "$KBOOL_ROOT/kbool.sh"; kk.uses "$KCLT_AFTER"; fi
 set -eu
 declare -A KC_sent=() KC_def=()
 # the dependencies first, plain-sourced by the path the old header-less unit

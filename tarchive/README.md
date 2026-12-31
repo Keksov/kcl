@@ -469,6 +469,9 @@ twice in autumn is the first one.
 A self-extracting zip is one for `kindOf` when the file begins as a program of Windows or of Unix
 or as a script (`#!`), and a zip's end is at its end. A 7z or rar behind a program is not known.
 
+7-Zip does not read a zip behind a script when the file is called `.zip` (seen with 23.01: `Cannot open the file as [zip]
+archive`): `list` is rc 1 then. Under another name (`x.sh`) it does, and without 7-Zip both are listed.
+
 Of two zips one behind the other 7-Zip lists the first; without 7-Zip such a file is refused.
 
 ## Foreign data

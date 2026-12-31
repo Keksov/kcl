@@ -39,6 +39,7 @@ if [[ ${KCLT_IMAGE_FULL-} == 1 ]]; then
     for p in tstringlist tutil; do
         kclt_closure "$p"
         for r in "${KCL_UNITS[@]}"; do
+            [[ $r != *after:* ]] || continue
             r=${r%%|*}
             [[ $KCLOSURE == *" $r "* ]] || C["$p|$r"]="b1 bp off"
         done

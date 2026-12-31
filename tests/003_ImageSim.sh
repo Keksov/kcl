@@ -23,11 +23,13 @@ kclt_setup
 kclt_simscript
 
 for u in "${KCLT_SIM_FV[@]}"; do
-    kclt_simrun -- "$KCLT_TMP/sim.sh" "$u"
+    kclt_with "$u"
+    kclt_simrun -- "$KCLT_TMP/sim.sh" "${KWITH[@]}"
     kclt_expect "$u, no locale variable: the simulated image start (hook VARs put back, the hooks run once and twice) equals the end-of-load state; every hook VAR listed [IMAGE_PLAN §5.2, I1a]" "sim:ok"
 done
 for u in "${KCLT_SIM_FV[@]}"; do
-    kclt_simrun LANG=C.UTF-8 -- "$KCLT_TMP/sim.sh" "$u"
+    kclt_with "$u"
+    kclt_simrun LANG=C.UTF-8 -- "$KCLT_TMP/sim.sh" "${KWITH[@]}"
     kclt_expect "$u, LANG=C.UTF-8: the simulated image start equals the end-of-load state; every hook VAR listed [IMAGE_PLAN §5.2, I1a]" "sim:ok"
 done
 # the caller's shell options do not break the harness (critic I1a M1): a

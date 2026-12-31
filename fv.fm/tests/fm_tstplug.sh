@@ -14,6 +14,8 @@
 #     is rc 1, REPLY zq_notes); set: that status, T_UP the RESULT, T_UPR the REPLY
 #   T_CAN_RC 1, T_CAN `the plugin cannot do this`; T_CAN_BAD: set, `Can` makes an
 #     error of bash's own
+#   T_COUNT_RC 1, T_COUNT `the plugin cannot count` (the answer or the reason);
+#     logged as `CountK PLACE NAME...`; T_COUNT_BAD (as T_CAN_BAD)
 #   T_SRC '' (Source), T_SRC_RC 0, T_SRC_BAD (as T_CAN_BAD); `Source` is logged
 #     only when one of the three is set
 #   T_OPEN_DO, T_READ_DO, T_TITLE_DO, T_CLOSE_DO, T_PICK_DO: run by the member
@@ -55,6 +57,7 @@ class TTstPlugin : TFmPlugin
         nofields override func Enter
         nofields override func Up
         nofields override func Can
+        nofields override func Count
         nofields override func Source
         nofields override proc Close
         nofields override proc Pick
@@ -117,6 +120,14 @@ TTstPlugin.Can() {
     if [[ -n ${T_CAN_BAD-} ]]; then local v=08 x; x=$(( v + 1 )); fi
     kk._return "${T_CAN-the plugin cannot do this}"
     return "${T_CAN_RC-1}"
+}
+TTstPlugin.Count() {
+    local -n __tn=$2
+    local IFS=' '
+    tst_log Count "$this" "$1${__tn[*]:+ ${__tn[*]}}"
+    if [[ -n ${T_COUNT_BAD-} ]]; then local v=08 x; x=$(( v + 1 )); fi
+    kk._return "${T_COUNT-the plugin cannot count}"
+    return "${T_COUNT_RC-1}"
 }
 TTstPlugin.Source() {
     if [[ -n ${T_SRC+x}${T_SRC_RC+x}${T_SRC_BAD+x} ]]; then tst_log Src "$this"; fi

@@ -28,7 +28,10 @@ for i in "${!odd[@]}"; do
     if ! [[ -f $A/${odd[i]} ]]; then skip "the name [${want[i]}]" "no such name can be made here"; continue; fi
     opn "$A/${odd[i]}"; is "the name [${want[i]}]" "$R" "0 @/a/${want[i]}//~@/a"
     is "... in full" "$P" "$A/${want[i]}//"
-    rd "$P"; r=$R; c Source; is "... it is read; Source is the file itself" "$r|$([ "$PL_" = "$A/${odd[i]}" ] && echo same)" "0 a.txt docs|same"
+    rd "$P"; r=$R; w='0 a.txt docs'
+    # (p7zip does not find a file whose name is no UTF-8)
+    if [[ ${odd[i]} == *$'\377'* && ${__TAR_7Z[how]-} == p7zip && $r != "$w" ]]; then w='1 it cannot be read as a zip archive'; fi
+    c Source; is "... [${want[i]}] is read; Source is the file itself" "$r|$([ "$PL_" = "$A/${odd[i]}" ] && echo same)" "$w|same"
 done
 if (( WIN )); then
     w=$(cygpath -w "$A/a.zip") m=$(cygpath -m "$A/a.zip")

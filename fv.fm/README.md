@@ -22,6 +22,7 @@ Manual:
 * [Statistics: Ctrl+L](#statistics-ctrll)
 * [Bookmarks: Ctrl+D](#bookmarks-ctrld)
 * [Places and commands: Alt+Down, Alt+H](#places-and-commands-altdown-alth)
+* [Archives](#archives)
 * [Quick search](#quick-search)
 * [The command line](#the-command-line)
 * [View and edit: F3, F4, Shift+F4](#view-and-edit-f3-f4-shiftf4)
@@ -49,6 +50,8 @@ delete, copy, move, path checks, the job runner, verify and errors, tests.
   `ps` on macOS and FreeBSD (to cancel a job). `stdbuf` is used when it is there.
 * **A pager and an editor** for F3 and F4: the ones [set in kfm](#programs-set-in-kfm), else
   `$PAGER` or `less`, `$VISUAL`, `$EDITOR` or `vi`.
+* **For [archives](#archives)**: GNU tar for a tar (with the program of its compression), 7-Zip for a 7z or a rar; a zip can be looked
+  at without either.
 * **A terminal.** A terminal on Linux, macOS or FreeBSD, or Windows Terminal, the classic console
   window or mintty (the window of Git-bash, MSYS2 and Cygwin). Some terminals keep a few keys for
   themselves; the menu does the same things ([Windows notes](#windows-notes)).
@@ -110,8 +113,8 @@ F1 lists every key. F9 opens the menu. A key your terminal swallows has a menu i
 | ↑ ↓ PgUp PgDn | move in the list |
 | Home End | move in the list; with text on the command line they move in it |
 | ← → | the other column of the brief list; with text on the command line they move in it |
-| Enter | with text on the command line: run it; else on a folder (or a link to one): go in; on `..`: go up, the highlight on the folder just left; on an executable file: run `./NAME`; on another file: nothing |
-| Ctrl+PgDn / Ctrl+PgUp | into the highlighted folder (nothing on `..` or a file) / up one folder |
+| Enter | with text on the command line: run it; else on a folder (or a link to one): go in; on `..`: go up, the highlight on the folder just left; on a file named like an [archive](#archives): look into it, it is never run; on another executable file: run `./NAME`; on any other file: nothing |
+| Ctrl+PgDn / Ctrl+PgUp | into the highlighted folder (nothing on `..`), or into an [archive](#archives), which is known by its content; on another file a box says that it is none / up one folder |
 | Backspace | up one folder (with text on the command line: delete a character) |
 | Ctrl+R | read the folder of the active panel again (highlight, marks and settings kept; a folder that is gone: the nearest parent that exists) |
 | Ctrl+U | swap the panels: folders, listings, settings, marks and highlight; the active side stays |
@@ -297,7 +300,7 @@ as they are. In the menu:
 All the keys, the boxes and what happens when two kfm change the list at once:
 [fv.bookmarks](../fv.bookmarks/README.md).
 
-* A bookmark holds the full path of a folder. Any other text (`foo`, or `C:/x` on Linux) and a folder that is
+* A bookmark holds the full path of a folder, or a place in an [archive](#archives) (`arc:/path/a.zip//docs`). Any other text (`foo`, or `C:/x` on Linux) and a folder that is
   gone are a message box: the panel stays where it was, and so does the bookmark.
 * `$HOME`, `~` and `%VAR%` in a path are not replaced: they are read as they stand.
 * On Windows `\` counts as `/`. Git-bash and Cygwin have different names for one folder (`/c/x`,
@@ -317,7 +320,7 @@ list to the other. (In Windows Terminal Alt+Down may move between split panes: u
 | Backspace | takes the last character back |
 | Enter, a double click on a row | that row |
 | Del | the row is forgotten, without a question: a place in its file too |
-| Tab | the other list, with nothing typed |
+| Tab | the next list, with nothing typed |
 | Up, Down, PgUp, PgDn, Home, End, the wheel, a click | move in the list |
 | Esc, Ctrl+C, the close mark | close, nothing chosen |
 
@@ -331,6 +334,33 @@ list to the other. (In Windows Terminal Alt+Down may move between split panes: u
 * **A command** is put on the command line, not run; Enter runs it, as typed. The commands are kept for the session
   only, the last 200, and are never written to a file: one may hold a password.
 * The window has 1 to 16 rows, as many as fit, is as wide as the panel and at least 38 cells.
+
+## Archives
+
+Enter on `a.zip` shows what is in the archive, like a folder. Nothing is unpacked for it. `..`, Backspace and Ctrl+PgUp go up, and at the
+top out again, the highlight on the archive.
+
+| Key | Opens |
+|---|---|
+| Enter, a double click | a file, or a link to one, named `.zip` `.7z` `.rar` `.tar` `.tar.gz` `.tgz` `.tar.bz2` `.tbz2` `.tbz` `.tar.xz` `.txz` `.tar.zst` `.tzst`, in small or capital letters |
+| Ctrl+PgDn | any file whose content is that of an archive: `.docx`, `.jar`, a zip that unpacks itself. On another file a box says that it is none. A compressed tar needs its name: by its content it is one compressed file |
+| `cd arc:/path/a.zip` on the command line | that archive; `cd arc:/path/a.zip//docs` its folder `docs` |
+
+* **A script or a program with such a name is not run by Enter any more**: kfm looks into it, or says in a box why it cannot. To run it, type
+  `./NAME` on the command line. (On a disk where every file is executable Enter would run `./a.zip` otherwise.)
+* **It can only be looked at so far.** View, edit, copy out of it and into it, move, delete, rename and new folder do not work in an archive: a box says so. Moving
+  around, the orders, marks, quick search, bookmarks and Alt+Down work as in a folder, and a
+  command you type runs in the folder that holds the archive.
+* **Space on a folder and Ctrl+L** count from the list of the archive, at once and without unpacking. The sizes are those of the unpacked files. At
+  `..` Ctrl+L counts all that the panel's place holds. Links are counted as `Others`, and nothing is said about a disk.
+* **A link** is shown, but never followed: Enter on a link to a folder says where it leads. (In a zip or a 7z nobody
+  knows where: there nothing happens.)
+* **` (part)` after the title**: this folder has entries that no panel can show, such as `../x` or `/etc/x`. They are left out, and a
+  size with them in it has a `>` before it, as of a folder that cannot be read whole.
+* **When the archive changes**, Ctrl+R lists it anew; so does the next Enter or `..`. An archive that is gone or broken: a box says so, and `..` leads out.
+* The list of a big archive takes its time: a box comes after 0.3 s, and Esc leaves the panel as it was.
+* While an archive is open in a panel, kfm does not delete, move or replace it, nor a folder that holds it.
+* What is needed for which kind, and what a listing cannot tell: [tarchive](../tarchive/README.md#who-does-it).
 
 ## Quick search
 
@@ -371,11 +401,11 @@ the keys (E = the line holds text):
 | ← → Home End Backspace Del Ctrl+← Ctrl+→ Ctrl+Y | edit the line while E; else the panel's (Backspace on an empty line: up one folder) |
 | ↑ ↓ PgUp PgDn Ins, Tab, the F keys | always the panel's / kfm's |
 | Shift+Ins, a bracketed paste | into the line at the cursor: a TAB becomes a blank, other control characters are dropped; a paste with a line break (CR, LF) or a byte that is not UTF-8 (or a character the line would show as `?`) is refused whole, with a message box |
-| Enter | E: run the line (below); blanks only: the line emptied and the panel's Enter. Not E: the panel's Enter — a folder: in; an executable file (an x bit): `./NAME` run as a command |
+| Enter | E: run the line (below); blanks only: the line emptied and the panel's Enter. Not E: the panel's Enter — a folder or an [archive](#archives): in; an executable file (an x bit): `./NAME` run as a command |
 | Ctrl+X p / Ctrl+X t | the focused name / the marked names (none marked: the focused one) inserted at the cursor, each quoted by `printf %q` and followed by a blank (MC); names that do not fit in the line's room are refused whole (a message box), never cut. Ctrl+X Ctrl+P / Ctrl+X Ctrl+T: the other panel's. Ctrl+X and any other key: nothing; a click, a paste, a resize or a quick search after Ctrl+X ends it |
 | Alt+Enter | the focused name, as Ctrl+X p (where the terminal passes it: Windows Terminal and conhost take it for full screen) |
 | Alt+P / Alt+N | the history: the previous / next command on the line; after the newest the line's own text comes back |
-| Alt+H | the [list of commands](#places-and-commands-altdown-alth) (the newest first): Enter or a double click puts that command on the line, Esc or Ctrl+C nothing; Tab: the places |
+| Alt+H | the [list of commands](#places-and-commands-altdown-alth) (the newest first): Enter or a double click puts that command on the line, Esc or Ctrl+C nothing; Tab: the next list |
 | Ctrl+C | empties the line; never quits. During a quick search it only ends the search |
 
 The terminal cursor stays at the line's edit position while a panel has the focus (as in mc).
@@ -764,7 +794,8 @@ kfm does not have:
 
 * an internal viewer or editor (F3 and F4 run yours; without a pager F3 shows text files up to
   1 MiB in a box);
-* archives as folders, or remote (ssh, ftp) panels;
+* a way to unpack, make or change an archive: it can be [looked at](#archives) only;
+* remote (ssh, ftp) panels;
 * a trash: delete is permanent;
 * editing of owners, groups or permissions, or creation of links;
 * bookmarks for a pair of folders or for a command: one is one folder;
@@ -969,8 +1000,10 @@ unit's own functions (`fv.fm._load`, `_refresh`, `_set`, `_mark`,
 the focus and the marks on their names across a sort, the hidden filter
 and a re-read. Navigation and marking are on keys.
 
-A panel may show a plugin's entries, not files (`__FV_FM_PL[N]` set; no
-plugin exists yet: the registry `__FV_FM_PLU` / `__FV_FM_PLC` is empty). Its folder `D[N]` is then `/dev/null/NAME`, a path that
+A panel may show a plugin's entries, not files (`__FV_FM_PL[N]` set). The registry has a row per plugin: the unit
+that brings it (`__FV_FM_PLU`), its class (`__FV_FM_PLC`), the endings of the names it opens at Enter (`__FV_FM_PLE`); `__FV_FM_PLA` is the
+one that Ctrl+PgDn asks. The only one yet is `arc`, archives ([fv.fmarc](../fv.fmarc/README.md)); its unit is loaded at the first
+archive, never at the start. The panel's folder `D[N]` is then `/dev/null/NAME`, a path that
 cannot exist, so code that joins a name to it fails instead of working on a
 real file of that name; what needs a real folder (a typed command, `cd`, the
 prompt, the settings, a relative copy target) asks `fv.fm._base N`, and
@@ -1010,7 +1043,8 @@ only reads.
 
 In a plugin's panel kfm's own view, edit, new file, new folder, delete, rename,
 count, copy, move and names on the command line never run; a box says why
-(`fv.fm._gate`, `fv.fm._can`). What an event can turn into has a row in the
+(`fv.fm._gate`, `fv.fm._can`). Where `Can` says yes the plugin's own member does it; so far that is `count`
+alone: `fv.fm._plCount` asks `Count` for `FILES FOLDERS OTHERS BYTES PARTIAL`, at Space on a folder and at Ctrl+L, and takes nothing else for an answer. What an event can turn into has a row in the
 table `__FV_FM_GATE`: **a new key, command or menu item needs its row**, else
 `057_Gate.sh` fails and a plugin's panel refuses it. The box of F5 / F6 takes no
 text that begins with a plugin's `NAME:` as a file name; `./NAME:...` is one,

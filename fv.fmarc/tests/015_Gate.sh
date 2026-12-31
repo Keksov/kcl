@@ -25,7 +25,7 @@ gt() {
     SAME=0
     if [[ $t_a == "$t_b" && $t_a == *sub/docs/b* ]]; then SAME=1; fi
 }
-NOT='archives can only be looked at yet|'
+NOT='archives can only be looked at so far|'
 
 kt_test_section "015: each action once"
 # (what follows a key would say yes to its box; without a box `y` is a command, noted in EX)
@@ -43,7 +43,6 @@ kbF8 delete in
 kbF5 copy from
 kbF6 move from
 kbShiftF6 rename in
-kbCtrlL count in
 KEYS
 gt "${steps[@]}" 'run pan 0'
 on 0; k "a box each, on a file and on a folder" '[[ $Q == "$WANT" && $EX == "$RAN" ]] && arc_at z/sub/m.zip// docs'

@@ -3,7 +3,7 @@
 # docs/dev/fm/plugins/PLAN.md §3.4): the table __FV_FM_GATE is complete (a row
 # for every word of the dispatchers, every command and every key, and no other),
 # and every row does what it says, with a plugin whose `Can` says no and with one
-# that says yes. The plugin is the tests' own (fm_tstplug.sh), its entries named
+# that says yes (it counts itself then: 071_PluginCount.sh). The plugin is the tests' own (fm_tstplug.sh), its entries named
 # like real files of its base folder. What the single places do (Space, F3, the
 # box of F5 / F6): 058_GateBox.sh.
 
@@ -457,6 +457,8 @@ rowrun() {
             else
                 ec="Can1 $word x|" want='no way here'
                 if (( ! canrc )); then want='kfm cannot do this in a plugin yet'; fi
+                # (a yes for count: the plugin's own Count, of what is marked by then; never kfm's)
+                if (( ! canrc )) && [[ $word == count ]]; then ec+='Count1 x zq_notes zq_run.sh|' want='the plugin cannot count'; fi
             fi
             want="msg Cannot ${PHRASE[$word]} tst: $want|"
             if [[ $q != "$want" ]]; then why+=" box [$q] for [$want]"; fi

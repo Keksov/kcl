@@ -207,7 +207,7 @@ ok 'a member that fails with a reason, without one, a good one that sets neither
 # (the defaults of TFmPlugin itself)
 (
     TFmPlugin.new p
-    for m in Open Has Enter Up Read Title Source Can Pick Close; do
+    for m in Open Has Enter Up Read Title Source Can Count Pick Close; do
         r=0; RESULT=old REPLY=old
         fv.fm._plCall p "$m" d e >/dev/null 2>&1 || r=$?
         printf '%s:%s:%s:%s;' "$m" "$r" "$RESULT" "$REPLY"
@@ -218,7 +218,7 @@ ok 'a member that fails with a reason, without one, a good one that sets neither
 ) > "$TMP/state" 2>&1
 rd a "$TMP/state"
 ok 'the defaults of the class' \
-    '[[ $a == "Open:0:d:;Has:1::;Enter:1::;Up:1::;Read:1:the plugin cannot read a place:;Title:0:d:;Source:0::;Can:1:the plugin cannot do this:;Pick:0::;Close:0::;0" ]]'
+    '[[ $a == "Open:0:d:;Has:1::;Enter:1::;Up:1::;Read:1:the plugin cannot read a place:;Title:0:d:;Source:0::;Can:1:the plugin cannot do this:;Count:1:the plugin cannot count:;Pick:0::;Close:0::;0" ]]'
 rm -f -- "$TMP/state"
 runp 'run po 0 tst x' \
     'run T_PICK_DO="printf out; printf err >&2; IFS=:; set -f"; i=$IFS f=$-; fv.fm._plCall "${__FV_FM_PO[0]}" Pick a b; [[ $IFS == "$i" && $- == "$f" ]] && printf kept >> "$TMP/state"' \

@@ -46,8 +46,8 @@ FULL=0
 if [[ ${KCLT_IMAGE_FULL-} == 1 ]]; then FULL=1; fi
 U=()
 for r in "${KCL_UNITS[@]}"; do
+    [[ $r == fv.* && $r != *after:* ]] || continue
     r=${r%%|*}
-    [[ $r == fv.* ]] || continue
     (( FULL )) || [[ $INDLG != *" $r "* ]] || continue
     U+=("$r")
 done

@@ -44,7 +44,7 @@ rd "$A/a.zip//a.txt"; is "... a file is none" "$R" "1 this folder is not in the 
 rd "$A/a.zip//docs/.."; is "a place that is none" "$R" "1 this is no place in the archive"
 rd "$A/part.zip//"; is "a place on another file" "$R $JOBS" "1 this is no place in the archive 2"
 c Source; is "Source" "$R" "0 @/a/a.zip"
-out=''; for w in view edit new mkdir delete rename count copyout moveout copyin movein; do c Can "$w" "$P0"; if [[ $R != '1 archives can only be looked at yet' ]]; then out+="$w "; fi; done
+out=''; for w in view edit new mkdir delete rename copyout moveout copyin movein; do c Can "$w" "$P0"; if [[ $R != '1 archives can only be looked at so far' ]]; then out+="$w "; fi; done
 is "Can: a no with its reason for each word" "$out" ''
 
 kt_test_section "003: the arrays are the object's own"
@@ -84,7 +84,14 @@ c Enter "$P" 'x y'; is "a target with a line feed: the reason is one line" "$R" 
 fi
 kt_test_section "003: 7z and rar"
 obj; if tarchive.can 7z list; then
-    opn "$A/odd.7z"; rd "$P"; is "a 7z" "${R%% *} $(( ${#N_name[@]} > 12 ))" "0 1"
+    f=odd.7z n=12
+    # (p7zip cannot list that one: one of its own then)
+    if [[ ${__TAR_7Z[how]} == p7zip ]]; then
+        f=own.7z n=1
+        mkdir -p "$TMP/s/d"; echo a > "$TMP/s/a"; echo f > "$TMP/s/d/f"
+        ( cd "$TMP/s" && "${__TAR_7Z[path]}" a "$A/$f" a d ) >/dev/null 2>&1 < /dev/null
+    fi
+    opn "$A/$f"; rd "$P"; is "a 7z ($f)" "${R%% *} $(( ${#N_name[@]} > n ))" "0 1"
     c Enter "$P" d; r=$PL_; rd "$r"; is "... a folder in it" "${R%% *} $(( ${#N_name[@]} > 0 ))" "0 1"
 else skip "a 7z" "$RESULT"; fi
 if tarchive.can rar list; then opn "$A/5.rar"; rd "$P"; is "a rar" "${R%% *} $(( ${#N_name[@]} > 1 ))" "0 1"; else skip "a rar" "$RESULT"; fi

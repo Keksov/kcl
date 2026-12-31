@@ -579,8 +579,16 @@ build TFmSettings
 #                replaces, moves or removes it (fv.fm._srcHit)
 #   Can ACTION PLACE  rc 0: it can; rc 1 and a reason (the default). ACTION: view
 #                edit new mkdir delete rename count copyout moveout copyin movein.
-#                Asked on the key itself, so it has to be quick. In this version
-#                a yes is a refusal too: no action has a member yet
+#                Asked on the key itself, so it has to be quick. A yes for count
+#                calls Count; in this version a yes for another one is a refusal
+#                too: it has no member yet
+#   Count PLACE NAMES  NAMES an array of entries' names in PLACE, empty: all that is
+#                in it. RESULT = `FILES FOLDERS OTHERS BYTES PARTIAL`, the sum of these
+#                entries and all below them: numbers of at most 18 digits; a link is
+#                one of OTHERS, PLACE itself is not counted; PARTIAL 1: something is
+#                missing in the sum, else 0. Called at once after `Can count` (Space
+#                on a folder, Ctrl+L), so quick, from what the object holds: no job.
+#                rc 1 and a reason (the default)
 #   Lists ARRAY  its own history lists, two elements each: the name shown (one
 #                line, no two alike), the TRecentList object. Default: none.
 #                Asked on the key itself (Alt+Down, Alt+H), so quick, no job, no
@@ -640,6 +648,7 @@ class TFmPlugin
         nofields func Title
         nofields func Source
         nofields func Can
+        nofields func Count
         nofields proc Lists
         nofields proc Pick
         nofields proc Close
@@ -654,6 +663,7 @@ TFmPlugin.Read() { kk._return 'the plugin cannot read a place'; return 1; }
 TFmPlugin.Title() { kk._return "${1-}"; }
 TFmPlugin.Source() { kk._return ''; }
 TFmPlugin.Can() { kk._return 'the plugin cannot do this'; return 1; }
+TFmPlugin.Count() { kk._return 'the plugin cannot count'; return 1; }
 TFmPlugin.Lists() { local -n __fvmpl_a=$1; __fvmpl_a=(); }
 TFmPlugin.Pick() { :; }
 TFmPlugin.Close() { :; }
@@ -2363,7 +2373,7 @@ fv.fm._keep() {
 #   Enter         a folder (kind d, or a link to one: _ld 1): in; `..`: up,
 #                 the focus on the folder we came from; an executable file:
 #                 `./NAME` run (stage 11); a link to nothing: a message box
-#   Ctrl+PgDn     in, as Enter, but `..` and files do nothing (MC)
+#   Ctrl+PgDn     in, as Enter, but `..` does nothing (MC); a file: a plugin's, by its content
 #   Ctrl+PgUp     up, as Enter on `..` (nothing in a root); Backspace too
 #                 while the command line is empty (stage 11, §8.1)
 #   Ctrl+R        the panel read again; a folder gone (or unreadable): the
@@ -3138,16 +3148,17 @@ declare -gA __FV_FM_GATE=(
 # panel always; in a plugin's the words that only move, mark, sort, search or go
 # somewhere. Else rc 1, REPLY = why ('': the plugin says 2, so nothing is to be
 # said). The plugin is asked (`Can`) about its own
-# actions; its yes is a refusal too, for no action has a member yet. No box.
-# RESULT kept
+# actions; its yes is a refusal too, but for a word whose member kfm calls then
+# (__fvm_cm). No box. RESULT kept
 fv.fm._can() {
     [[ -n ${__FV_FM_PL[$1]-} ]] || return 0
     # (lists in a text, not `case` patterns: 001's scan takes a `|` for a pipe)
     [[ ' move enter up mark list go line app skip ' != *" $2 "* ]] || return 0
     if [ "$2" = names ]; then REPLY='its names are no files'
     elif [[ ' view edit new mkdir delete rename count copyout moveout copyin movein ' == *" $2 "* ]]; then
-        local RESULT='' __fvm_cs=0
+        local RESULT='' __fvm_cs=0 __fvm_cm=' count '
         fv.fm._plCall "${__FV_FM_PO[$1]}" Can "$2" "${__FV_FM_PD[$1]-}" || __fvm_cs=$?
+        if (( ! __fvm_cs )) && [[ $__fvm_cm == *" $2 "* ]]; then return 0; fi
         if (( ! __fvm_cs )); then REPLY='kfm cannot do this in a plugin yet'
         elif (( __fvm_cs == 2 )); then REPLY=''
         else REPLY=${RESULT:-the plugin cannot do this}; fi
@@ -3507,6 +3518,25 @@ fv.fm._count() {
     return 0
 }
 
+# fv.fm._plCount N NAMES — the entries of the array NAMES (by name; empty: the whole
+# place) of the plugin's panel N counted into SZ by its member Count; never
+# fv.fm._count there. rc 1: not counted, a box has said why, or the plugin says 2
+fv.fm._plCount() {
+    local __fvm_s=0 __fvm_w='(0|[123456789][0123456789]{0,17})' RESULT='' REPLY=''
+    __FV_FM_SZ=(0 0 0 0 '' 0 0) __FV_FM_SZD=()
+    fv.fm._plCall "${__FV_FM_PO[$1]}" Count "${__FV_FM_PD[$1]-}" "$2" || __fvm_s=$?
+    if (( __fvm_s == 2 )); then return 1; fi
+    if (( ! __fvm_s )); then
+        if [[ $RESULT =~ ^$__fvm_w\ $__fvm_w\ $__fvm_w\ $__fvm_w\ ([01])$ ]]; then
+            __FV_FM_SZ=("${BASH_REMATCH[@]:1:4}" '' "${BASH_REMATCH[5]}" 1)
+            return 0
+        fi
+        RESULT='a wrong answer'
+    fi
+    fv.fm._msg 'Cannot count in %s: %s' "${__FV_FM_PL[$1]}" "${RESULT:-no reason given}"
+    return 1
+}
+
 # fv.fm._dset N K BYTES — the counted size of the folder on row K of panel N
 # (BYTES with a `+` after it: a part could not be read): its column, and the
 # totals when the row is marked
@@ -3522,7 +3552,8 @@ fv.fm._dset() {
 
 # fv.fm._space N VIEW K — Space on row K of panel N, VIEW its panel: the mark
 # is drawn before the count begins, the size after it (a cancelled count: a
-# mark without a size). The mini status after it is fv.fm._pEvent's
+# mark without a size). In a plugin's panel the plugin counts (fv.fm._plCount).
+# The mini status after it is fv.fm._pEvent's
 fv.fm._space() {
     local -n __fvm_or=__FMFV_${1}_ord __fvm_mk=__FMFV_${1}_mk __fvm_kd=__FMFV_${1}_kind
     local __fvm_e=${__fvm_or[$3]-} __fvm_s=${__FV_FM_S[$1]-}
@@ -3530,27 +3561,44 @@ fv.fm._space() {
     if ! fv.fm._markAt "$1" "$3" t; then return 0; fi
     fv.fm._did "$1"
     fv.views._lvRows "$2" "$3" "$3"
-    if ! [ "${__fvm_mk[$3]-}" = 1 ] || ! [ "${__fvm_kd[__fvm_e]-}" = d ] || ! fv.fm._epath "$1" "$__fvm_e"; then return 0; fi
-    fmsp_it=("$REPLY")
+    if ! [ "${__fvm_mk[$3]-}" = 1 ] || ! [ "${__fvm_kd[__fvm_e]-}" = d ]; then return 0; fi
+    if [[ -n ${__FV_FM_PL[$1]-} ]]; then
+        local -n __fvm_nm=__FMFV_${1}_name
+        fmsp_it=("${__fvm_nm[__fvm_e]}")
+    else
+        fv.fm._epath "$1" "$__fvm_e" || return 0
+        fmsp_it=("$REPLY")
+    fi
     if [[ -n $__fvm_s && -n ${__FV_VW_LIVE[$__fvm_s]-} ]]; then fv.views.drawView "$__fvm_s" || :; fi
     fv.views._showNow
     # (asked after the mark is on the screen: a plugin may take its time)
     fv.fm._can "$1" count || return 0
-    fv.fm._count 'Folder size' '' fmsp_it || return 0
+    if [[ -n ${__FV_FM_PL[$1]-} ]]; then fv.fm._plCount "$1" fmsp_it || return 0
+    else fv.fm._count 'Folder size' '' fmsp_it || return 0; fi
     __fvm_s=${__FV_FM_SZ[3]}
     if (( __FV_FM_SZ[5] )); then __fvm_s+=+; fi
     fv.fm._dset "$1" "$3" "$__fvm_s"
     if [[ -n ${__FV_VW_LIVE[$2]-} ]]; then fv.views._lvRows "$2" "$3" "$3"; fi
 }
 
-# fv.fm._stats N — Ctrl+L in panel N: the box
+# fv.fm._stats N — Ctrl+L in panel N: the box. In a plugin's panel the plugin counts
+# (fv.fm._plCount); nothing is said about a disk, and at `..` the place goes by its title
 fv.fm._stats() {
     local __fvm_w __fvm_t __fvm_u=0
     local -a __fvm_tg=() fmst_it=()
     if fv.fm._targets "$1" __fvm_tg all; then
         fv.fm._many "$1" __fvm_tg 44
         __fvm_w=$REPLY
-        for __fvm_t in "${__fvm_tg[@]}"; do if fv.fm._epath "$1" "$__fvm_t"; then fmst_it+=("$REPLY"); fi; done
+        if [[ -n ${__FV_FM_PL[$1]-} ]]; then
+            local -n __fvm_nm=__FMFV_${1}_name
+            for __fvm_t in "${__fvm_tg[@]}"; do fmst_it+=("${__fvm_nm[__fvm_t]}"); done
+        else
+            for __fvm_t in "${__fvm_tg[@]}"; do if fv.fm._epath "$1" "$__fvm_t"; then fmst_it+=("$REPLY"); fi; done
+        fi
+    elif [[ -n ${__FV_FM_PL[$1]-} ]]; then
+        fv.fm._lcut "${__FV_FM_PT[$1]}" 44
+        fv.fm._nm "$REPLY" 44
+        __fvm_w=$REPLY
     else
         # (`..`: the panel's folder, itself not one of the folders in it)
         fmst_it=("${__FV_FM_D[$1]}") __fvm_u=1
@@ -3558,7 +3606,8 @@ fv.fm._stats() {
         fv.fm._nm "$REPLY" 44
         __fvm_w=$REPLY
     fi
-    fv.fm._count Statistics "${__FV_FM_D[$1]}" fmst_it || return 0
+    if [[ -n ${__FV_FM_PL[$1]-} ]]; then fv.fm._plCount "$1" fmst_it || return 0
+    else fv.fm._count Statistics "${__FV_FM_D[$1]}" fmst_it || return 0; fi
     if (( __fvm_u && __FV_FM_SZ[1] )); then __FV_FM_SZ[1]=$(( __FV_FM_SZ[1] - 1 )); fi
     __fvm_t=$__fvm_w$'\n'
     # (tformat answers in RESULT, which is the caller's here: put back below.
@@ -9708,8 +9757,9 @@ fv.fm._klist() {
         '  Up, Down, PgUp, PgDn    move in the list'
         '  Home, End               move in the list (empty command line)'
         '  Left, Right             the other column of the brief list'
-        '  Enter                   into a folder; run an executable file'
-        '  Ctrl+PgDn, Ctrl+PgUp    into the folder / up one folder'
+        '  Enter                   into a folder or an archive; run a program'
+        '  Ctrl+PgDn               into a folder, or an archive by its content'
+        '  Ctrl+PgUp               up one folder'
         '  Backspace               up one folder (empty command line)'
         '  Ctrl+R                  read the folder again'
         '  Ctrl+U                  swap the panels'
@@ -9754,7 +9804,7 @@ fv.fm._klist() {
         "  Ctrl+X Ctrl+P           insert the other panel's name"
         "  Ctrl+X Ctrl+T           insert the other panel's marked names"
         '  Alt+P, Alt+N            the previous / next command'
-        '  Alt+H                   the commands typed (Tab: the places)'
+        '  Alt+H                   the commands typed (Tab: the next list)'
         ''
         'Menu and other'
         '  F1                      this list'
@@ -9764,6 +9814,9 @@ fv.fm._klist() {
         '  F10, Alt+X              quit'
         ''
         'Good to know'
+        '  A file named like an archive (.zip, .tar.gz ...) is never run by'
+        '  Enter. Ctrl+PgDn on a file that is no archive: a box says so.'
+        '  An archive can only be looked at so far.'
         '  A copy of a hard-linked file is a separate file.'
         '  Delete is permanent.'
         '  A move to another disk compares names, kinds and sizes, not the'

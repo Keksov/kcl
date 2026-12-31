@@ -16,6 +16,7 @@ c Close
 # all members, on one archive; the answers into $1
 round() {
     local a d
+    local -a none=() some=('x y') deep=('$(touch hit)')
     {
         opn "$Z"; echo "$R"; rd "$P"; printf '%s/' "${N_name[@]}"; printf '%s/' "${N_kind[@]}" "${N_size[@]}"; echo
         for d in "${N_name[@]}"; do
@@ -26,6 +27,7 @@ round() {
         c Enter "$P" d2; rd "$PL_"; c Enter "${P}d2" 'X Y'; echo "$R"; c Enter "${P}d2" 'x y'; echo "$R"
         a=$PL_; rd "$a"; echo "$R"; c Enter "$a" '$(touch hit)'; echo "$R"; rd "$PL_" fresh; echo "$R"
         c Title "$P"; echo "$R"; c Source; echo "$R"; c Can view "$P"; echo "$R"
+        c Can count "$P"; echo "$R"; c Count "$P" none; echo "$R"; c Count "${P}d2" some; echo "$R"; c Count "$a" deep; echo "$R"
         c Up "$P"; echo "$R"; c Has "${P}D%2F"; echo "$R"; c Close; left "$O"; echo "left:$R"
         opn "$TMP/a/run.zip"; echo "$R"; opn "${Z//\/a\//\/A\/}//%"; echo "$R"
     } >| "$1" 2>| "$1.err"

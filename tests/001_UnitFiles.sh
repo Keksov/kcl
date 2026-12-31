@@ -209,7 +209,7 @@ for row in "${KCL_UNITS[@]}"; do
     KUNIT_OF[$KF]=$KU
     for w in ${KDEFS[$KU]-}; do [[ ${KBY[$w]-} == *" $KU "* ]] || KBY[$w]+=" $KU "; done
     kclt_uses "$KF"
-    KDEP[$KU]="${KUSES[*]}"
+    KDEP[$KU]="${KUSES[*]} $KAF"
 done
 # kclt_closure U -> KCLOS: " U d1 d2 ... " (U and its kk.uses names, transitively)
 kclt_closure() {
