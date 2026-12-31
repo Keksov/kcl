@@ -45,8 +45,13 @@ rd "$A/a.zip//a.txt"; is "... a file is none" "$R" "1 this folder is not in the 
 rd "$A/a.zip//docs/.."; is "a place that is none" "$R" "1 this is no place in the archive"
 rd "$A/part.zip//"; is "a place on another file" "$R $JOBS" "1 this is no place in the archive 2"
 c Source; is "Source" "$R" "0 @/a/a.zip"
-out=''; for w in view edit new mkdir delete rename copyout moveout copyin movein; do c Can "$w" "$P0"; if [[ $R != '1 archives can only be looked at so far' ]]; then out+="$w "; fi; done
+out=''; for w in edit new mkdir delete rename copyout moveout copyin movein; do c Can "$w" "$P0"; if [[ $R != '1 archives can only be looked at so far' ]]; then out+="$w "; fi; done
 is "Can: a no with its reason for each word" "$out" ''
+w=0; tarchive.can zip extract || w="1 $RESULT"
+c Can view "$P0"; r=$R; r+="|$( tarchive.can() { RESULT='no unzip here'; return 1; }; c Can view "$P0"; echo "$R" )"
+is "... but view: when there is a program that unpacks it" "$r" "$w|1 no unzip here"
+for n in ln a.txt docs none; do c Enter "$P0" "$n" view; r+="|$R"; done
+is "Enter for F3: no word more for a link of a zip" "$r" "$w|1 no unzip here|1|1|0 @/a/a.zip//docs|1"
 
 kt_test_section "003: the arrays are the object's own"
 O1=$O; opn "$A/part.zip"; O2=$O; Q=$P
@@ -84,6 +89,8 @@ is "what they lead to" "$R" "d|d||755| dev|o||644| e|d||700| hard|f|4|644| ld|l|
 c Enter "$P" ld; is "to a folder: a reason" "$R" "1 it is a link to d"
 c Enter "$P" lup; is "... to one elsewhere" "$R" "1 it is a link to d/../e"
 for n in lf lno hard dev 'x y'; do c Enter "$P" "$n"; is "Enter $n: nothing" "$R" 1; done
+r=''; for n in ld lf lno 'x y' hard; do c Enter "$P" "$n" view; r+="$R|"; done
+is "... for F3 where each link leads" "$r" "1 it is a link to d|1 it is a link to d/f|1 it is a link to nowhere|1 it is a link to d?/.|1|"
 N_ld=(); declare -n t=__FV_FA_D_${O}_ld l=__FV_FA_D_${O}_name; for i in "${!l[@]}"; do if [ "${l[i]}" = 'x y' ]; then t[i]=1; fi; done
 c Enter "$P" 'x y'; is "a target with a line feed: the reason is one line" "$R" "1 it is a link to d?/."
 fi

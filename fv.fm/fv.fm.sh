@@ -567,7 +567,8 @@ build TFmSettings
 #                l o), _size, _mtime, _mode (octal), '' when unknown, and _ld (1 a
 #                link to a folder, 2 to nothing); no `..`. rc 1 and a reason.
 #                Default: rc 1
-#   Enter PLACE NAME  RESULT = the new place; rc 1: nothing to enter (the default)
+#   Enter PLACE NAME [view]  RESULT = the new place; rc 1: nothing to enter (the default), with a reason
+#                for a box or without one. `view`: F3 on a link, never entered; the reason: where it leads
 #   Up PLACE     RESULT = the place above; rc 1: the top (the default). REPLY =
 #                the entry to focus there
 #   Title PLACE  RESULT = the panel's title, and the label of the place in the
@@ -578,10 +579,10 @@ build TFmSettings
 #                that is there, with `/` on Windows too. kfm then never
 #                replaces, moves or removes it (fv.fm._srcHit)
 #   Can ACTION PLACE  rc 0: it can; rc 1 and a reason (the default). ACTION: view
-#                edit new mkdir delete rename count copyout moveout copyin movein.
+#                edit new mkdir delete rename count copyout moveout copyin movein test.
 #                Asked on the key itself, so it has to be quick. A yes for count
-#                calls Count; in this version a yes for another one is a refusal
-#                too: it has no member yet
+#                calls Count, one for view Get; in this version a yes for another one
+#                is a refusal too
 #   Count PLACE NAMES  NAMES an array of entries' names in PLACE, empty: all that is
 #                in it. RESULT = `FILES FOLDERS OTHERS BYTES PARTIAL`, the sum of these
 #                entries and all below them: numbers of at most 18 digits; a link is
@@ -589,6 +590,18 @@ build TFmSettings
 #                missing in the sum, else 0. Called at once after `Can count` (Space
 #                on a folder, Ctrl+L), so quick, from what the object holds: no job.
 #                rc 1 and a reason (the default)
+#   Get PLACE NAMES DIR WHY  the entries NAMES (an array of names in PLACE, empty: all that
+#                is in it) put into DIR, an empty folder of kfm's, absolute, under their
+#                own names, by a job of its own (Job). rc 0: done. What stands in DIR directly
+#                may be shown or placed, so what is not whole is not left there. WHY, an
+#                array of the caller's, emptied first: WHY[i] for NAMES[i] (NAMES empty: for the
+#                order in which Read gave them, and one more behind these for what no
+#                panel shows) why it is not there, or, when it is, what is missing in it; with a
+#                `?` in front: a folder that may not be whole, and kfm asks before it places it.
+#                Not set: whole. rc 1 and a reason: nothing at all (the default); rc 2 Esc; kfm
+#                removes DIR then. The names of its arguments do not begin with `__fvmpl_`
+#   Test         reads all of what Open stands on, and writes nothing. rc 0: whole; rc 1
+#                and the reason (the default); rc 2 Esc
 #   Lists ARRAY  its own history lists, two elements each: the name shown (one
 #                line, no two alike), the TRecentList object. Default: none.
 #                Asked on the key itself (Alt+Down, Alt+H), so quick, no job, no
@@ -649,6 +662,8 @@ class TFmPlugin
         nofields func Source
         nofields func Can
         nofields func Count
+        nofields func Get
+        nofields func Test
         nofields proc Lists
         nofields proc Pick
         nofields proc Close
@@ -664,6 +679,8 @@ TFmPlugin.Title() { kk._return "${1-}"; }
 TFmPlugin.Source() { kk._return ''; }
 TFmPlugin.Can() { kk._return 'the plugin cannot do this'; return 1; }
 TFmPlugin.Count() { kk._return 'the plugin cannot count'; return 1; }
+TFmPlugin.Get() { kk._return 'the plugin cannot copy out'; return 1; }
+TFmPlugin.Test() { kk._return 'the plugin cannot test'; return 1; }
 TFmPlugin.Lists() { local -n __fvmpl_a=$1; __fvmpl_a=(); }
 TFmPlugin.Pick() { :; }
 TFmPlugin.Close() { :; }
@@ -3155,8 +3172,8 @@ fv.fm._can() {
     # (lists in a text, not `case` patterns: 001's scan takes a `|` for a pipe)
     [[ ' move enter up mark list go line app skip ' != *" $2 "* ]] || return 0
     if [ "$2" = names ]; then REPLY='its names are no files'
-    elif [[ ' view edit new mkdir delete rename count copyout moveout copyin movein ' == *" $2 "* ]]; then
-        local RESULT='' __fvm_cs=0 __fvm_cm=' count '
+    elif [[ ' view edit new mkdir delete rename count copyout moveout copyin movein test ' == *" $2 "* ]]; then
+        local RESULT='' __fvm_cs=0 __fvm_cm=' count view '
         fv.fm._plCall "${__FV_FM_PO[$1]}" Can "$2" "${__FV_FM_PD[$1]-}" || __fvm_cs=$?
         if (( ! __fvm_cs )) && [[ $__fvm_cm == *" $2 "* ]]; then return 0; fi
         if (( ! __fvm_cs )); then REPLY='kfm cannot do this in a plugin yet'
@@ -4150,12 +4167,14 @@ fv.fm._pgBad() {
 # name with a trailing `/`: nothing), then the editor on it (it makes the file).
 # A program set in kfm (PGV, PGE: not blanks only) goes before all of these,
 # split by fv.fm._pgm; one that cannot run: a box, and never another program
-# (edit and new: at once; view: for a file only, before any copy of it)
+# (edit and new: at once; view: for a file only, before any copy of it). In a
+# plugin's panel view shows the plugin's copy (fv.fm._plView), in the panel's real folder
 fv.fm._open() {
-    local __fvm_an __fvm_e __fvm_a __fvm_c __fvm_t __fvm_ok=0 fmnew_name='' __fvm_vw='' __fvm_pg __fvm_pr=0
+    local __fvm_an __fvm_e __fvm_a __fvm_c __fvm_d __fvm_t __fvm_ok=0 fmnew_name='' __fvm_vw='' __fvm_pg __fvm_pr=0
     local -a __fvm_tw=() __fvml_fn=() __fvml_du=() __fvm_tg=()
     fv.fm._act
     if [[ -z $__fvm_an ]]; then return 0; fi
+    __fvm_d=${__FV_FM_D[__fvm_an]}
     local -n __fvm_or=__FMFV_${__fvm_an}_ord __fvm_nm=__FMFV_${__fvm_an}_name __fvm_kd=__FMFV_${__fvm_an}_kind __fvm_ld=__FMFV_${__fvm_an}_ld
     if [ "$1" = view ]; then __fvm_pg=$__FV_FM_PGV __fvm_t=${PAGER:-less}; else __fvm_pg=$__FV_FM_PGE __fvm_t=${VISUAL:-${EDITOR:-vi}}; fi
     if [[ $__fvm_pg == *[!$' \t\n']* ]]; then
@@ -4178,29 +4197,38 @@ fv.fm._open() {
         if [ "${__fvm_kd[__fvm_e]-}" = d ] || [ "${__fvm_ld[__fvm_e]-}" = 1 ]; then
             if [ "$1" = view ]; then fv.fm._enter "$__fvm_an" 0; fi
             return 0
+        elif [[ -n ${__FV_FM_PL[__fvm_an]-} ]] && [ "$1" = view ]; then
+            if [[ ${__fvm_kd[__fvm_e]-} != [fl] ]]; then return 0; fi
+            if (( __fvm_pr )) && [ "${__fvm_kd[__fvm_e]}" = f ]; then fv.fm._pgBad view "$__fvm_pg" "$__fvm_pr"; return 0; fi
+            fv.fm._plView "$__fvm_an" "${__fvm_nm[__fvm_e]}" "${__fvm_kd[__fvm_e]}" || return 0
+            __fvm_a=$REPLY __fvm_vw=${REPLY%/*}
+            fv.fm._base "$__fvm_an"
+            __fvm_d=$REPLY
         elif [ "${__fvm_ld[__fvm_e]-}" = 2 ]; then
             fv.fm._msg 'Cannot open %s: the link points to nothing' "${__fvm_nm[__fvm_e]}"
             return 0
         elif ! [ "${__fvm_kd[__fvm_e]-}" = f ] && ! [ "${__fvm_kd[__fvm_e]-}" = l ]; then return 0; fi
-        if (( __fvm_pr )); then fv.fm._pgBad view "$__fvm_pg" "$__fvm_pr"; return 0; fi
-        __fvm_a=${__fvm_nm[__fvm_e]} __fvm_tg=("$__fvm_e")
-        # (a name longer than the runtime's: a copy is shown, "names longer than the runtime's" below)
-        fv.fm._lgNames "$__fvm_an" __fvm_tg
-        if (( ! ${#__fvm_tg[@]} )); then return 0; fi
-        if [[ -n ${__fvml_fn[__fvm_e]-} ]]; then
-            if ! [ "$1" = view ]; then
-                fv.fm._nm "${__fvml_fn[__fvm_e]}" 300
-                fv.fm._msg 'Cannot edit %s: %s' "$REPLY" "$__FV_FM_LONGNM. Shift+F6 gives it a shorter one"
-                return 0
+        if [[ -z $__fvm_vw ]]; then
+            if (( __fvm_pr )); then fv.fm._pgBad view "$__fvm_pg" "$__fvm_pr"; return 0; fi
+            __fvm_a=${__fvm_nm[__fvm_e]} __fvm_tg=("$__fvm_e")
+            # (a name longer than the runtime's: a copy is shown, "names longer than the runtime's" below)
+            fv.fm._lgNames "$__fvm_an" __fvm_tg
+            if (( ! ${#__fvm_tg[@]} )); then return 0; fi
+            if [[ -n ${__fvml_fn[__fvm_e]-} ]]; then
+                if ! [ "$1" = view ]; then
+                    fv.fm._nm "${__fvml_fn[__fvm_e]}" 300
+                    fv.fm._msg 'Cannot edit %s: %s' "$REPLY" "$__FV_FM_LONGNM. Shift+F6 gives it a shorter one"
+                    return 0
+                fi
+                fv.fm._lgView "${__FV_FM_D[__fvm_an]}" "${__fvml_fn[__fvm_e]}" || return 0
+                __fvm_a=$REPLY __fvm_vw=${REPLY%/*}
             fi
-            fv.fm._lgView "${__FV_FM_D[__fvm_an]}" "${__fvml_fn[__fvm_e]}" || return 0
-            __fvm_a=$REPLY __fvm_vw=${REPLY%/*}
         fi
     fi
     if [[ $__fvm_a == [-+]* ]]; then __fvm_a=./$__fvm_a; fi
     if (( __fvm_ok )); then
         printf -v __fvm_c '%q ' "${__fvm_tw[@]}" "$__fvm_a"
-        fv.fm._exec "$__fvm_an" "${__FV_FM_D[__fvm_an]}" "$__fvm_c" 0
+        fv.fm._exec "$__fvm_an" "$__fvm_d" "$__fvm_c" 0
         if [[ -n $__fvm_vw ]]; then tjob.tool /dev/null rm -rf -- "$__fvm_vw" || :; fi
         return 0
     fi
@@ -4209,7 +4237,7 @@ fv.fm._open() {
     else fv.fm._msg '%s' 'Cannot view: no pager ($PAGER, less) and no fvdlg found'; __fvm_tw=(); fi
     if (( ${#__fvm_tw[@]} )); then
         printf -v __fvm_c '%q ' "${__fvm_tw[@]}" --textbox "$__fvm_a" 0 0
-        fv.fm._exec "$__fvm_an" "${__FV_FM_D[__fvm_an]}" "$__fvm_c" a
+        fv.fm._exec "$__fvm_an" "$__fvm_d" "$__fvm_c" a
     fi
     if [[ -n $__fvm_vw ]]; then tjob.tool /dev/null rm -rf -- "$__fvm_vw" || :; fi
 }
@@ -7863,17 +7891,59 @@ fv.fm._lgCp() {
     return "$__fvm_r"
 }
 
+# fv.fm._vwDir — REPLY = a new folder of kfm's own for what F3 shows, which nobody else may
+# read (the caller removes it); rc 1: none can be made
+fv.fm._vwDir() {
+    local __fvm_t=${TMPDIR-} RESULT=''
+    if ! [[ $__fvm_t == /* && -d $__fvm_t ]]; then __fvm_t=/tmp; fi
+    __FV_FM_NK=$(( __FV_FM_NK + 1 ))
+    REPLY=${__fvm_t%/}/.kfm-vw-$BASHPID-$__FV_FM_NK
+    # (mkdir -m fails on Git-bash's mounts without ACLs)
+    ( umask 077; tjob.tool /dev/null mkdir -- "$REPLY" )
+}
+
+# fv.fm._plView N NAME KIND — F3 on the row NAME of panel N, a plugin's: REPLY = the path of the
+# plugin's copy of the file in a new folder (fv.fm._vwDir; the caller removes it). rc 1: none, a box says why; no
+# box after an Esc. A link is not followed: the box says where it leads, when the plugin knows
+fv.fm._plView() {
+    local __fvm_d='' __fvm_s=0 __fvm_w='' RESULT=''
+    local -a fmvw_nm=() fmvw_why=()
+    fmvw_nm=("$2")
+    if [ "$3" = l ]; then
+        fv.fm._plCall "${__FV_FM_PO[$1]}" Enter "${__FV_FM_PD[$1]-}" "$2" view || __fvm_s=$?
+        if (( __fvm_s == 1 )); then __fvm_w=$RESULT; fi
+        __fvm_w=${__fvm_w:-it is a link}
+    elif ! fv.fm._vwDir; then __fvm_w='no temporary folder can be made'
+    else
+        __fvm_d=$REPLY
+        fv.fm._plCall "${__FV_FM_PO[$1]}" Get "${__FV_FM_PD[$1]-}" fmvw_nm "$__fvm_d" fmvw_why || __fvm_s=$?
+        if (( __fvm_s == 1 )); then __fvm_w=${RESULT:-no reason given}
+        elif (( ! __fvm_s )); then
+            __fvm_w=${fmvw_why[0]-}
+            if [[ -z $__fvm_w ]]; then
+                REPLY=$__fvm_d/$2
+                if [[ -f $REPLY && ! -L $REPLY ]]; then return 0; fi
+                __fvm_w='the plugin gave no file'
+            fi
+        fi
+        tjob.tool /dev/null rm -rf -- "$__fvm_d" || :
+    fi
+    if [[ -n $__fvm_w ]] && (( __fvm_s != 2 )); then
+        fv.fm._nm "$2" 300
+        __fvm_d=${__fvm_w:0:1000}
+        fv.fm._msg 'Cannot view %s: %s' "$REPLY" "${__fvm_d//[[:cntrl:]]/?}"
+    fi
+    return 1
+}
+
 # fv.fm._lgView DIR NAME — a copy of the file for F3: REPLY = its path, `long-name` and
 # the file's extension in a new folder of kfm's own (the caller removes that). rc 1: none, a box says why
 fv.fm._lgView() {
-    local __fvm_t=${TMPDIR-} __fvm_x=${2##*.} __fvm_s='' __fvm_b RESULT=''
+    local __fvm_t __fvm_x=${2##*.} __fvm_s='' __fvm_b RESULT=''
     local -a __fvml_c=()
-    if ! [[ $__fvm_t == /* && -d $__fvm_t ]]; then __fvm_t=/tmp; fi
     if [[ $2 != *.* || -z $__fvm_x || $__fvm_x == *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789]* ]] || (( ${#__fvm_x} > 10 )); then __fvm_x=''; else __fvm_x=.$__fvm_x; fi
-    __FV_FM_NK=$(( __FV_FM_NK + 1 ))
-    __fvm_t=${__fvm_t%/}/.kfm-vw-$BASHPID-$__FV_FM_NK
-    # (mkdir -m fails on Git-bash's mounts without ACLs)
-    if ( umask 077; tjob.tool /dev/null mkdir -- "$__fvm_t" ); then
+    if fv.fm._vwDir; then
+        __fvm_t=$REPLY
         if fv.fm._lgCmd __fvml_c get "$1" "$2" "$__fvm_t" "long-name$__fvm_x" && fv.fm.jobNew View; then
             fv.fm._jblate 300000
             tjob.add "${__fvml_c[@]}" || :

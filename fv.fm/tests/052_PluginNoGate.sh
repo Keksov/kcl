@@ -65,12 +65,14 @@ kt_test_section "052: run, enter, view, edit, new"
 both 'Enter on a program' zq_run.sh tree "$QUIET" 'key kbEnter'
 both 'Enter on a folder' zq_dir "$P/zq_dir" "$QUIET" 'key kbEnter'
 both 'Ctrl+PgDn on a folder' zq_dir "$P/zq_dir" "$QUIET" 'key kbCtrlPgDn'
-both 'F3' zq_notes tree "$NODIR" 'key kbF3'
+# (F3 asks the plugin for the file, never the folder)
+ASKS='[[ $Q == "msg Cannot view zq_notes: no reason given|" ]]'
+both 'F3' zq_notes tree "$ASKS" 'key kbF3'
 # (no pager: kbool's own fvdlg, here one that writes into the file it is given)
 mkdir -p -- "$TMP/kh/bin"
 printf '%s\n' '#!/usr/bin/env bash' 'printf viewed >> "$2"' > "$TMP/kh/bin/fvdlg"
 PRE='PAGER=/nonexistent/x KBOOL_HOME=$TMP/kh'
-both 'F3, no pager' zq_notes tree "$NODIR" 'key kbF3'
+both 'F3, no pager' zq_notes tree "$ASKS" 'key kbF3'
 PRE=''
 both 'F4' zq_notes tree "$NODIR" 'key kbF4'
 both 'Shift+F4, a name' zq_notes tree "$NODIR" 'key kbShiftF4' 'type zq_new' 'key kbEnter'

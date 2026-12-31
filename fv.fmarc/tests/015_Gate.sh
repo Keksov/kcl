@@ -48,9 +48,9 @@ gt "${steps[@]}" 'run pan 0'
 on 0; k "a box each, on a file and on a folder" '[[ $Q == "$WANT" && $EX == "$RAN" ]] && arc_at z/sub/m.zip// docs'
 k "the files of the folder are as they were" '[[ $SAME == 1 && -z $LOG ]]'
 EXECS=1
-gt "$ONE" "$ENTER" "$W" "$TXT_" 'key kbF3' 'key kbF4' "$RUN_" "$ENTER" "$DN" 'key kbF3' "$ONE" "$ENTER" "$DN" 'run pan 0' "$TXT_" 'key kbChar  ' "$DOCS" 'key kbChar  ' 'run pan 1'
+gt "$ONE" "$ENTER" "$W" "$TXT_" 'key kbF4' "$RUN_" "$ENTER" "$DN" "$ONE" "$ENTER" "$DN" 'run pan 0' "$TXT_" 'key kbChar  ' "$DOCS" 'key kbChar  ' 'run pan 1'
 IN_='msg Cannot enter m.zip: an archive in an archive cannot be opened yet|'
-k "F3, F4 start nothing, Enter runs nothing" '[[ $Q == "msg Cannot view in arc: ${NOT}msg Cannot edit in arc: ${NOT}msg Cannot view in arc: $NOT$IN_$IN_" && $SAME == 1 && -z $EX$LOG ]]'
+k "F4 starts nothing, Enter runs nothing" '[[ $Q == "msg Cannot edit in arc: ${NOT}$IN_$IN_" && $SAME == 1 && -z $EX$LOG ]]'
 on 0; k "an archive in it is a file" 'arc_at z/sub/m.zip// m.zip'
 on 1; k "Space marks" '[[ $MARKS == 2 ]]'
 

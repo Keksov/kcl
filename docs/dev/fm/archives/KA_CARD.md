@@ -42,6 +42,15 @@ Four commits, each after a review of mine: **KA1** the member `Get` and F3; **KA
 6. An Esc between any two steps: rc 2, nothing left but DIR itself.
 7. `P_help` (first names of hard links that nobody asked for) never gets into DIR.
 
+**As built** (KA1, reviewed), where it differs from the points above; what is said here counts:
+
+* Everything is unpacked and compared beside DIR, also at the top, and only what may be there is renamed into DIR.
+* The file's identity is looked at again after the unpacking: written to meanwhile, rc 1, `the archive has changed: Ctrl+R`.
+* The `?` also stands before a folder of status 0 in which something is missing or has another size.
+* With an empty NAMES, WHY can have one more element behind the rows: what no panel shows (`without 2 entries: ../x (an unsafe name), ...`).
+* `Enter PLACE NAME view`: the third word comes from F3 on a link, so that each link says where it leads.
+* A tar that is cut off gives an error for every entry, also for those in front of the cut: nothing comes out of it but folders with a `?`.
+
 ## F3
 
 `fv.fm._open view` in a plugin's panel, after `..` and folders (they are entered, as today), with `Can view`:

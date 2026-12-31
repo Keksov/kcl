@@ -4,13 +4,13 @@ kk.unit fv.fmarc || return $__kk_unit_rc
 
 # (its parent class TFmPlugin is kfm's, kcl/fv.fm, which loads this unit at the first
 # archive: an archive is no reason to load a file manager)
-kk.uses kklass_pascal tarchive || return
+kk.uses kklass_pascal tarchive ttreecmp || return
 
 # ---------------------------------------------------------------------------
 # fv.fmarc — TFmArchive: kfm's plugin `arc`, archives in the panels (plan
 # kcl/docs/dev/fm/archives/PLAN.md §4.1; what each member has to do: the comment
 # above `class TFmPlugin` in fv.fm.sh). What is in an archive tells kcl/tarchive.
-# Nothing is unpacked or changed yet.
+# Nothing is changed in one yet.
 #
 # A place is `FILE//FOLDER`: FILE the archive's full path, FOLDER the folder in it, ''
 # at the top. The last `//` that is not at the very beginning parts the two, for
@@ -40,6 +40,7 @@ class TFmArchive : TFmPlugin
         nofields override func Source
         nofields override func Can
         nofields override func Count
+        nofields override func Get
         nofields override proc Close
 end
 
@@ -339,6 +340,7 @@ fv.fmarc._read() {
     done
 }
 
+# (with a third word: F3 on a link, and any link has its reason)
 fv.fmarc._enter() {
     local __fa_f __fa_d __fa_i
     local -n __fa_o=__FV_FA_O_$this
@@ -356,7 +358,7 @@ fv.fmarc._enter() {
         fi
         if [ "${__fa_k[__fa_i]}" = f ] && fv.fm._plOf "$2" 1 && [ "$REPLY" = arc ]; then __fa_r='an archive in an archive cannot be opened yet'; fi
         # (not followed: `..` would lead elsewhere than the user came from)
-        if [ "${__fa_l[__fa_i]}" = 1 ]; then __fa_r="it is a link to ${__fa_t[__fa_i]//["$__FV_FA_CTL"]/?}"; fi
+        if [ "${__fa_l[__fa_i]}" = 1 ] || [[ -n ${3-} && ${__fa_k[__fa_i]} == l && -n ${__fa_t[__fa_i]} ]]; then __fa_r="it is a link to ${__fa_t[__fa_i]//["$__FV_FA_CTL"]/?}"; fi
         return 1
     done
     return 1
@@ -502,6 +504,12 @@ fv.fmarc._find() {
     [[ -n $1 ]] && [ "${__fa_c[a]-}" = "$1" ]
 }
 
+# (is there a program that unpacks it)
+fv.fmarc._views() {
+    local -n __fa_o=__FV_FA_O_$this
+    tarchive.can "${__fa_o[kind]}" extract || { __fa_r=$RESULT; return 1; }
+}
+
 # (FILES FOLDERS OTHERS BYTES PARTIAL of NAMES, entries of the folder shown, and of all below them.
 # What it costs goes with what is counted: only for many folders at once the listing is walked)
 fv.fmarc._count() {
@@ -547,6 +555,319 @@ fv.fmarc._count() {
     __fa_r="$__fa_nf $__fa_nd $__fa_no $__fa_sum $__fa_part"
 }
 
+# ---- out of the archive ------------------------------------------------------
+# _same — rc 0: the file is the one that was listed. (Not known: it is not)
+fv.fmarc._same() {
+    fv.fmarc._ident "${__fa_o[file]}"
+    [[ -n $REPLY ]] && [ "$REPLY" = "${__fa_o[id]}" ]
+}
+# _index NAME — REPLY = the index of NAME, a whole name of the listing (the caller's __fa_a); rc 1: none
+fv.fmarc._index() {
+    local a b d=''
+    if [[ $1 == */* ]]; then d=${1%/*}; fi
+    fv.fmarc._at "$d"; a=$REPLY
+    fv.fmarc._at "$d"$'\001'; b=$REPLY
+    while (( a < b )); do
+        REPLY=$(( (a + b) / 2 ))
+        if [ "${__fa_a[REPLY]}" \< "$1" ]; then a=$(( REPLY + 1 )); else b=$REPLY; fi
+    done
+    REPLY=$a
+    [ "${__fa_a[a]-}" = "$1" ]
+}
+# _first I — REPLY = the entry that the hard link I is another name of; I when it is none
+fv.fmarc._first() {
+    local i=$1 k
+    for (( k = 0; k < 17; k++ )); do
+        if [[ ${__fa_g[i]} != *h* ]] || ! fv.fmarc._index "${__fa_t[i]}"; then break; fi
+        i=$REPLY
+    done
+    REPLY=$i
+}
+# _without CUT LETTER I ... — REPLY = `without N entries: NAME (WHY), ...`, five of them; the names from the character CUT on
+fv.fmarc._without() {
+    local c=$1 n=$(( $# / 2 )) t
+    shift
+    t="without $n entries: "
+    if (( n == 1 )); then t='without 1 entry: '; fi
+    for (( n = 0; $# && n < 5; n++ )); do
+        fv.fmarc._letter "$1"
+        t+="${__fa_a[$2]:c} ($REPLY), "
+        shift 2
+    done
+    if (( $# )); then t+=...; else t=${t%, }; fi
+    REPLY=${t//["$__FV_FA_CTL"]/?}
+}
+# _letter X — REPLY = why `pick` has left an entry out
+fv.fmarc._letter() {
+    case $1 in
+        u) REPLY='an unsafe name' ;;
+        e) REPLY='encrypted' ;;
+        n) REPLY='a name that the tool cannot be asked for' ;;
+        o) REPLY='a device, a pipe or a socket' ;;
+        h) REPLY='a hard link whose file is not here' ;;
+        b) REPLY='what is below it cannot be unpacked' ;;
+        *) REPLY='left out' ;;
+    esac
+}
+# _said B — REPLY = what the tool of the batch B has said about its failure, one line
+fv.fmarc._said() {
+    local i
+    REPLY=''
+    for i in "${!TJOB_LINES[@]}"; do
+        if [ "${TJOB_LINES_BATCH[i]}" = "$1" ] && [[ ${TJOB_LINES[i]} == *[![:space:]]* ]]; then REPLY=${TJOB_LINES[i]}; break; fi
+    done
+    if [[ -z $REPLY ]]; then REPLY="the tool ended with status ${TJOB_STATUS[$1]:-that is not known}"; fi
+    REPLY=${REPLY//["$__FV_FA_CTL"]/?}
+    REPLY=${REPLY:0:500}
+}
+# _full — rc 0: a tool has said that the disk is full
+fv.fmarc._full() {
+    local l
+    for l in "${TJOB_LINES[@]}"; do
+        case ${l,,} in *'no space left on device'*|*'not enough space on the disk'*|*'disk full'*|*'quota exceeded'*) return 0 ;; esac
+    done
+    return 1
+}
+# _differs K FOLDER — REPLY = what the comparison has against the item K, '' nothing. Two names of one file, as
+# the listing has them, are no fault
+fv.fmarc._differs() {
+    local w n t='' i j x=''
+    local -a m=()
+    for w in ${TTREECMP_VERDICT[$1]-unknown}; do
+        n=${w#*=}
+        case $w in
+            alias)
+                fv.fmarc._first "${__fa_sel[$1]}"; i=$REPLY
+                for j in "${!__fa_sel[@]}"; do
+                    if (( j == $1 )); then continue; fi
+                    fv.fmarc._first "${__fa_sel[j]}"
+                    if (( REPLY == i )); then continue 2; fi
+                done
+                t+='; it came out as one file with another entry' ;;
+            error) REPLY='another name here differs only in its letters'; return 0 ;;
+            missing=*) t+="; $n missing" ;;
+            kind=*) t+="; $n of another kind" ;;
+            size=*) t+="; $n of another size" ;;
+            copy-*) t+='; it cannot be read here' ;;
+            *) t+='; it could not be compared' ;;
+        esac
+    done
+    REPLY=${t#; }
+    if [[ -z $t ]]; then return 0; fi
+    if [[ -z $2 ]]; then
+        case $REPLY in
+            '1 missing') REPLY='the tool did not unpack it' ;;
+            '1 of another kind') REPLY='the tool made something else of it' ;;
+            '1 of another size') REPLY='it has another size than the archive says' ;;
+        esac
+        return 0
+    fi
+    for i in "${!TTREECMP_DIFF_ITEM[@]}"; do
+        if (( TTREECMP_DIFF_ITEM[i] == $1 )) && ! [ "${TTREECMP_DIFF_KIND[i]}" = x ]; then m+=("${TTREECMP_DIFF_PATH[i]}"); fi
+        if (( ${#m[@]} > 5 )); then break; fi
+    done
+    for n in "${m[@]:0:5}"; do x+=", ${n:-the folder itself}"; done
+    if (( ${#m[@]} > 5 )); then x+=', ...'; fi
+    REPLY+=${x:+": ${x#, }"}
+    REPLY=${REPLY//["$__FV_FA_CTL"]/?}
+}
+# _wanted PLACE NAMES — the caller's __fa_sel = the entries asked for, their indexes in the listing, __fa_to the
+# places of their reasons, __fa_all: all of the folder. rc 1: __fa_r = the reason
+fv.fmarc._wanted() {
+    local __fa_f __fa_i=-1 __fa_n __fa_x __fa_z __fa_w=0
+    local -A __fa_h=()
+    local -n __fa_v=$2 __fa_c=__FV_FA_D_${this}_name
+    local -a __fa_l=()
+    __fa_l=("${__fa_v[@]}")
+    __fa_r='this is no place in the archive'
+    fv.fmarc._parts "$1" && [ "$__fa_f" = "${__fa_o[file]}" ] || return 1
+    # (as for Count: the rows on the screen may be of an older listing)
+    __fa_r='the archive has changed: Ctrl+R'
+    if ! [ "${__fa_o[shown]}" = "${__fa_o[no]}" ] || ! [ "$__fa_d" = "${__fa_o[dir]}" ]; then return 1; fi
+    if (( ! ${#__fa_l[@]} )); then __fa_all=1 __fa_l=("${__fa_c[@]}"); fi
+    fv.fmarc._at "$__fa_d"; __fa_z=$REPLY
+    for __fa_n in "${__fa_l[@]}"; do
+        __fa_w=$(( __fa_w + 1 )) __fa_i=$(( __fa_i + 1 ))
+        if [[ -n ${__fa_h["n$__fa_n"]-} ]]; then continue; fi
+        __fa_h["n$__fa_n"]=1
+        if [[ -n $__fa_n ]] && [ "${__fa_c[__fa_i]-}" = "$__fa_n" ]; then REPLY=$__fa_i
+        else fv.fmarc._find "$__fa_n" || return 1; fi
+        # (the listing has the same order, and some entries that no panel shows)
+        __fa_i=$REPLY __fa_x=$(( __fa_z + REPLY )) __fa_n=${__fa_d:+$__fa_d/}$__fa_n
+        while (( __fa_x < ${#__fa_a[@]} )) && ! [ "${__fa_a[__fa_x]}" = "$__fa_n" ]; do __fa_x=$(( __fa_x + 1 )); done
+        if (( __fa_x >= ${#__fa_a[@]} )); then return 1; fi
+        __fa_sel+=("$__fa_x") __fa_to+=("$(( __fa_w - 1 ))")
+    done
+    __fa_rows=$__fa_w __fa_r=''
+}
+# _left — what `pick` has left out, told: into the caller's __fa_why; those left out themselves go from __fa_sel and
+# __fa_to, and __fa_less[K] = what the item K is without
+fv.fmarc._left() {
+    local __fa_i __fa_k __fa_n __fa_x __fa_z=${__fa_d:+$__fa_d/}
+    local -A __fa_h=() __fa_s=()
+    local -a __fa_l=() __fa_u=() __fa_e=() __fa_j=()
+    for __fa_i in "${!__fa_p_skip[@]}"; do __fa_e[__fa_p_skip[__fa_i]]=${__fa_p_why[__fa_i]}; done
+    for __fa_k in "${!__fa_sel[@]}"; do
+        __fa_n=${__fa_a[__fa_sel[__fa_k]]}
+        __fa_h["n${__fa_n:${#__fa_z}}"]=$__fa_k
+    done
+    for __fa_i in "${__fa_p_skip[@]}"; do
+        __fa_n=${__fa_a[__fa_i]:${#__fa_z}}
+        # (of a folder that is only a part of names, or of which nothing is taken, what is in it is told)
+        if [[ $__fa_n != */* || ${__fa_g[__fa_i]} == *v* ]] || [ "${__fa_kind[__fa_i]}${__fa_e[__fa_i]}" = db ]; then continue; fi
+        __fa_k=${__fa_h["n${__fa_n%%/*}"]-}
+        if [[ -n $__fa_k ]]; then __fa_s[$__fa_k]+=" ${__fa_e[__fa_i]} $__fa_i"; fi
+    done
+    for __fa_k in "${!__fa_s[@]}"; do
+        __fa_l=(${__fa_s[$__fa_k]}) __fa_n=${__fa_a[__fa_sel[__fa_k]]}
+        fv.fmarc._without "$(( ${#__fa_n} + 1 ))" "${__fa_l[@]}"
+        __fa_less[__fa_k]=$REPLY
+    done
+    # (what no panel shows, when all is asked for: nothing says else that it was left out)
+    if [[ -n $__fa_all && "${__fa_g[*]}" == *u* ]]; then
+        for __fa_i in "${!__fa_g[@]}"; do
+            if [[ ${__fa_g[__fa_i]} != *u* || -n ${__fa_e[__fa_i]-} || ${__fa_g[__fa_i]} == *v* || ${__fa_a[__fa_i]} != "$__fa_z"* ]]; then continue; fi
+            __fa_u+=(u "$__fa_i")
+        done
+        if (( ${#__fa_u[@]} )); then fv.fmarc._without "${#__fa_z}" "${__fa_u[@]}"; __fa_why[__fa_rows]=$REPLY; fi
+    fi
+    __fa_l=() __fa_u=()
+    for __fa_k in "${!__fa_sel[@]}"; do
+        __fa_i=${__fa_sel[__fa_k]}
+        if [[ -z ${__fa_e[__fa_i]-} ]]; then
+            __fa_j+=("${__fa_less[__fa_k]-}") __fa_l+=("$__fa_i") __fa_u+=("${__fa_to[__fa_k]}")
+            continue
+        fi
+        fv.fmarc._letter "${__fa_e[__fa_i]}"
+        if [ "${__fa_kind[__fa_i]}" = d ] && [[ -n ${__fa_less[__fa_k]-} ]]; then REPLY="nothing of it can be unpacked: ${__fa_less[__fa_k]}"; fi
+        __fa_why[__fa_to[__fa_k]]=$REPLY
+    done
+    __fa_sel=("${__fa_l[@]}") __fa_to=("${__fa_u[@]}") __fa_less=("${__fa_j[@]}")
+}
+# _unpack DIR P — a batch that unpacks what `pick` gave as P into the new folder DIR; REPLY = its number. rc 1: __fa_r = why not
+fv.fmarc._unpack() {
+    local __fa_u
+    local -a __fa_c=()
+    __fa_r='no temporary folder can be made'
+    tjob.tool /dev/null mkdir -- "$1" || return 1
+    tarchive.extractJob "${__fa_o[file]}" "$__fa_x" "$2" "$1" "$__fa_lists" __fa_c || { __fa_r=${RESULT:-the tool cannot be asked for it}; return 1; }
+    # (its stdout is a line per name, and would be taken for what it says of a failure)
+    tjob.sink || return 1
+    __fa_u=$RESULT
+    __fa_r='the tool cannot be started'
+    tjob.add -o "$__fa_u" -- "${__fa_c[@]}" || return 1
+    REPLY=$RESULT __fa_r=''
+}
+# _run — the batches run; rc 2 cancelled, rc 1 it could not be done: __fa_r = why
+fv.fmarc._run() {
+    local s=0
+    tjob.run || s=$?
+    if (( ! s )); then return 0; fi
+    __fa_r='the job was not run'
+    if (( s == 1 )); then return 2; fi
+    return 1
+}
+# _got DIR — the work of Get in its job: what is asked for (__fa_sel, picked as __fa_p) unpacked beside DIR, looked at, and
+# only what is whole brought into DIR, and folders with a fault, their reason with a `?` in front. rc as _run's
+fv.fmarc._got() {
+    local __fa_i __fa_j __fa_k __fa_n __fa_s __fa_y __fa_lists
+    local -a __fa_b=() __fa_e=() __fa_c=() __fa_h=() __fa_l=() __fa_u=() __fa_v=() __fa_one=()
+    local -a __fa_q_take __fa_q_skip __fa_q_why __fa_q_help
+    local -a __fa_m_r __fa_m_x __fa_m_i __fa_m_p __fa_m_k __fa_m_z __fa_w_r __fa_w_x __fa_w_i __fa_w_p __fa_w_k __fa_w_z
+    __fa_r='no temporary folder can be made'
+    __fa_s=${1%/*}
+    tjob.stage -p "${__fa_s:-/}" || return 1
+    __fa_s=$RESULT
+    tjob.folder || return 1
+    __fa_lists=$RESULT
+    fv.fmarc._unpack "$__fa_s/x" __fa_p || return 1
+    __fa_j=$REPLY
+    fv.fmarc._run || return
+    for __fa_k in "${!__fa_sel[@]}"; do __fa_b[__fa_k]=$__fa_j __fa_e[__fa_k]=$__fa_s/x; done
+    if ! [ "${TJOB_STATUS[__fa_j]}" = 0 ]; then
+        if fv.fmarc._full; then __fa_r='the disk is full'; return 1; fi
+        # (the status does not say which entry is bad: each by itself then)
+        if (( ${#__fa_sel[@]} > 1 && ${#__fa_sel[@]} <= 64 )); then
+            tjob.add -i -- rm -rf -- "$__fa_s/x" || :
+            for __fa_k in "${!__fa_sel[@]}"; do
+                __fa_one=("${__fa_sel[__fa_k]}")
+                tarchive.pick "$__fa_x" "${__fa_o[kind]}" __fa_one __fa_q || return 1
+                fv.fmarc._unpack "$__fa_s/x$__fa_k" __fa_q || return 1
+                __fa_b[__fa_k]=$REPLY __fa_e[__fa_k]=$__fa_s/x$__fa_k
+            done
+            fv.fmarc._run || return
+            if fv.fmarc._full; then __fa_r='the disk is full'; return 1; fi
+        fi
+    fi
+    __fa_r='what was unpacked cannot be compared with the list'
+    tarchive.manifest "$__fa_x" __fa_p __fa_sel "${__fa_o[file]}" __fa_m || return 1
+    for __fa_k in "${!__fa_sel[@]}"; do __fa_c+=("${__fa_e[__fa_k]}/${__fa_a[__fa_sel[__fa_k]]}"); done
+    __fa_y=0
+    ttreecmp.read __fa_c __fa_w && ttreecmp.compare __fa_m __fa_w - || __fa_y=$?
+    if tjob.isCancelled; then return 2; fi
+    if (( __fa_y )) || (( ${#TTREECMP_VERDICT[@]} != ${#__fa_sel[@]} )); then return 1; fi
+    # (once more: it may have been written to while the tool read it)
+    if ! fv.fmarc._same; then __fa_r='the archive has changed: Ctrl+R'; return 1; fi
+    for __fa_k in "${!__fa_sel[@]}"; do
+        __fa_i=${__fa_sel[__fa_k]} __fa_j=${__fa_b[__fa_k]} __fa_n=''
+        if [ "${__fa_kind[__fa_i]}" = d ]; then __fa_n=1; fi
+        fv.fmarc._differs "$__fa_k" "$__fa_n"
+        if ! [ "${TJOB_STATUS[__fa_j]}" = 0 ]; then fv.fmarc._said "$__fa_j"; fi
+        __fa_y=$REPLY __fa_j=${__fa_less[__fa_k]-}
+        if [[ -n $__fa_y ]]; then
+            __fa_why[__fa_to[__fa_k]]=$__fa_y
+            if [[ -z $__fa_n || ! -d ${__fa_c[__fa_k]} || -L ${__fa_c[__fa_k]} ]]; then continue; fi
+            __fa_y="?$__fa_y${__fa_j:+; $__fa_j}"
+        else __fa_y=$__fa_j; fi
+        if [[ -n $__fa_y ]]; then __fa_why[__fa_to[__fa_k]]=$__fa_y; fi
+        __fa_h+=("$__fa_k") __fa_l+=("${__fa_c[__fa_k]}")
+        # (on Unix a folder that nobody may write to cannot be moved to another one, nor what is in it)
+        if [[ -n $__fa_n && ! -w ${__fa_c[__fa_k]} ]]; then __fa_u+=("${__fa_c[__fa_k]}") __fa_v+=("$1/${__fa_c[__fa_k]##*/}"); fi
+        __fa_y=${__fa_c[__fa_k]%/*}
+        if [[ ! -w $__fa_y ]]; then __fa_u+=("$__fa_y"); fi
+    done
+    if (( ! ${#__fa_l[@]} )); then __fa_r=''; return 0; fi
+    __fa_r='it cannot be brought into the folder'
+    __fa_c=(chmod u+w) __fa_e=()
+    tjob.batches __fa_c __fa_e __fa_u || return 1
+    # (-n: where two names are one, the second does not go over the first)
+    __fa_c=(mv -n --) __fa_e=("$1/")
+    tjob.batches __fa_c __fa_e __fa_l || return 1
+    __fa_c=(chmod u-w) __fa_e=()
+    tjob.batches __fa_c __fa_e __fa_v || return 1
+    fv.fmarc._run || return
+    for __fa_i in "${!__fa_l[@]}"; do
+        __fa_n=${__fa_l[__fa_i]} __fa_y=$1/${__fa_l[__fa_i]##*/}
+        if [[ ! -e $__fa_n && ! -L $__fa_n && ( -e $__fa_y || -L $__fa_y ) ]]; then continue; fi
+        __fa_k=${__fa_h[__fa_i]}
+        __fa_why[__fa_to[__fa_k]]='it cannot be brought into the folder; another entry may have its name here'
+    done
+    __fa_r=''
+}
+# (the entries of __fa_x, the kept listing: names __fa_a, kinds __fa_kind, flags __fa_g, targets __fa_t)
+fv.fmarc._get() {
+    local __fa_d='' __fa_all='' __fa_rows=0 __fa_x __fa_z=0
+    local -a __fa_sel=() __fa_to=() __fa_less=() __fa_p_take=() __fa_p_skip=() __fa_p_why=() __fa_p_help=()
+    local -n __fa_o=__FV_FA_O_$this __fa_why=$4
+    __fa_why=()
+    __fa_x=__FV_FA_L${__fa_o[at]}_$this
+    local -n __fa_a=${__fa_x}_name __fa_kind=${__fa_x}_kind __fa_g=${__fa_x}_flag __fa_t=${__fa_x}_link
+    fv.fmarc._c _wanted "$1" "$2" || return 1
+    if ! fv.fmarc._same; then __fa_r='the archive has changed: Ctrl+R'; return 1; fi
+    if (( ${#__fa_sel[@]} )); then
+        tarchive.pick "$__fa_x" "${__fa_o[kind]}" __fa_sel __fa_p || { __fa_r='the archive has changed: Ctrl+R'; return 1; }
+    fi
+    fv.fmarc._c _left
+    if (( ! ${#__fa_sel[@]} )); then return 0; fi
+    __fa_r='another job is open'
+    "$this.Job" "Unpacking ${__fa_o[file]##*/}" || return 1
+    fv.fmarc._got "$3" || __fa_z=$?
+    if tjob.isCancelled; then __fa_z=2; fi
+    if (( __fa_z == 2 )); then __fa_r=''; fi
+    tjob.end || :
+    return "$__fa_z"
+}
+
 fv.fmarc._close() {
     fv.fmarc._drop "__FV_FA_L0_$this"
     fv.fmarc._drop "__FV_FA_L1_$this"
@@ -572,9 +893,11 @@ TFmArchive.Title() { fv.fmarc._answer _c _title "${1-}"; }
 TFmArchive.Source() { fv.fmarc._answer _source; }
 TFmArchive.Can() {
     if [ "${1-}" = count ]; then kk._return ''; return 0; fi
+    if [ "${1-}" = view ]; then fv.fmarc._answer _views; return; fi
     kk._return 'archives can only be looked at so far'
     return 1
 }
 TFmArchive.Count() { fv.fmarc._answer _c _count "$@"; }
+TFmArchive.Get() { fv.fmarc._answer _get "$@"; }
 TFmArchive.Close() { fv.fmarc._do _close; }
 build TFmArchive

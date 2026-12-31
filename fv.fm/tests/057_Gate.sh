@@ -458,9 +458,12 @@ rowrun() {
                 ec="Can1 $word x|" want='no way here'
                 if (( ! canrc )); then want='kfm cannot do this in a plugin yet'; fi
                 # (a yes for count: the plugin's own Count, of what is marked by then; never kfm's)
+                # (one for view: its Get)
+                if (( ! canrc )) && [[ $word == view ]]; then ec+='Get1 x zq_notes|' want='the plugin cannot copy out'; fi
                 if (( ! canrc )) && [[ $word == count ]]; then ec+='Count1 x zq_notes zq_run.sh|' want='the plugin cannot count'; fi
             fi
-            want="msg Cannot ${PHRASE[$word]} tst: $want|"
+            if [[ $want == *'copy out' ]]; then want="msg Cannot view zq_notes: $want|"
+            else want="msg Cannot ${PHRASE[$word]} tst: $want|"; fi
             if [[ $q != "$want" ]]; then why+=" box [$q] for [$want]"; fi
             if [[ $c != "$ec" ]]; then why+=" calls [$c] for [$ec]"; fi
             if [[ -n $st ]]; then why+=" started [$st]"; fi
