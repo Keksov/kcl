@@ -2,7 +2,7 @@
 
 Status: **revision 3, 2026-12-31: stages A0 (§2.2), A1 (§2.3) and A2 (§2.4) done, A3 next ([A3_CARD.md](A3_CARD.md)). The hold of AR-D5 is over for `tarchive`
 (A0–A4): the owner approved the plugin contract and "tarchive at once" (AR-D7; [../plugins/PLAN.md](../plugins/PLAN.md) PL-D11, PL-D12).
-K0–K8 still wait for the plugin stages.** The owner's request (2026-12-26): work with archive files in kfm as in Total
+K0 is built with the plugin stages, K1–K8 wait for them (§5).** The owner's request (2026-12-26): work with archive files in kfm as in Total
 Commander, probably over a wrapper in kcl. This is the "own plan" that row 10 of
 [../PLAN.md §2.4](../PLAN.md) asks for.
 
@@ -274,12 +274,11 @@ after the core ones.
 | **K7** | F6 in and out | yes |
 | **K8** | key list, manual, speed rows, the live check list | — |
 
-**K0–K8 are on hold (AR-D5, AR-D7).** Archives become kfm's first plugin, so §4.1, §4.2, K1 and maybe K0 are to be
-rewritten for the contract before K0 starts. FM-N24 is done: `tjob`, `ttreecmp` and `tlinefile` are units of kcl.
+**K0 is built with the plugin stages** (order of 2026-12-31: P2b, P2c, K0, P3; [../plugins/K0_CARD.md](../plugins/K0_CARD.md), needs in §4.7). **K1–K8 are on hold until P3 is
+closed.** Archives become kfm's first plugin, so §4.1, §4.2 and K1 are to be rewritten for the contract before K1 starts. FM-N24 is done: `tjob`, `ttreecmp` and `tlinefile` are units of kcl.
 
 A0–A4 do not touch kfm. The K stages build on the runner and the tree compare that ledger FM-N24 moves
-to kcl, and each has a cancel, so FM-N23 (kfm's shell ended by a Hangup near a cancel, cause not known)
-is to be looked at before K0.
+to kcl. FM-N23 (kfm's shell ended by a Hangup near a cancel) is closed since 2026-12-28: cause found, fixed.
 
 ## 6. Defaults (the owner may change any)
 
