@@ -16,7 +16,9 @@
 #   seven WHAT            rc 1, the skip said: no 7-Zip here
 #   tool 7z|unzip WHAT    the next calls about a zip go to that one; HOW = which 7-Zip it is, or unzip; rc 1, the
 #                         skip said: it is not here
+#   lns, lim              a link; a command with a limit of time
 #   sel, room, unpack     unpacking, for the files that load tjob and ttreecmp too: see there
+#   clear, en, ordered    a listing A, written by hand: see there
 #   hd, dat, px, goes, whole ...
 #                         changing, for the same: see there
 #   listing WHAT FILE WANT FIELD...
@@ -28,6 +30,11 @@
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../ktests" && pwd)/ktest.sh"
 UNIT=${TARCHIVE_FILE:-"$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tarchive.sh"}
 source "$UNIT" || exit 1
+
+# (of a failure the gate keeps one line only: that has to name the test)
+eval "$(declare -f kt_test_start kt_test_fail | sed 's/^kt_test_start /started /; s/^kt_test_fail /failed /')"
+kt_test_start() { TEST_IS=$*; started "$@"; }
+kt_test_fail() { failed "$TEST_IS: $*"; }
 
 is() {
     kt_test_start "$1"
@@ -187,6 +194,26 @@ xnt() { les 2 10 2 32 4 0 2 1 2 24 8 $(( ($1 + 11644473600) * 10000000 )) 8 0 8 
 xux() { les 2 $(( 0x5855 )) 2 8 4 5 4 "$1"; }
 xup() { local n; oct "$1"; n=$R; flen "$n"; les 2 $(( 0x7075 )) 2 $(( LEN + 5 )) 1 1 4 "$2"; R+=$n; }
 
+# ---- a listing A, by hand ---------------------------------------------------
+# en NAME KIND [FLAG [RAW]]: one more entry of the listing A
+clear() { unset -v ${!A_*}; }
+en() {
+    local f
+    A_name+=("$1") A_kind+=("$2") A_flag+=("${3-}") A_raw+=("${4-$1}")
+    for f in size mtime mode ld link; do local -n a=A_$f; a+=(''); done
+}
+# ordered: as a listing is, folder by folder
+ordered() {
+    local f i o
+    local -a n=("${!A_name[@]}") b
+    o=$(for i in "${n[@]}"; do f=; if [[ ${A_name[i]} == */* ]]; then f=${A_name[i]%/*}; fi; printf '%s\001%s\001%s\n' "$f" "${A_name[i]}" "$i"; done | LC_ALL=C sort)
+    for f in "${!A_@}"; do
+        local -n a=$f
+        b=(); while IFS= read -r i; do b+=("${a[${i##*$'\001'}]}"); done <<< "$o"
+        a=("${b[@]}")
+    done
+}
+
 # ---- unpacking --------------------------------------------------------------
 #   sel NAME...           S = the indexes of these entries of A
 #   room                  a new folder $TMP/u/w/in to unpack into, and $TMP/u/w/l for the lists: what gets out
@@ -224,7 +251,7 @@ unpack() {
     call extractJob "$f" A P "$IN" "$TMP/u/w/l" W
     if [[ $R != '0 '* ]]; then R="extractJob: $R"; return; fi
     ASKED=$RESULT ST=0
-    ( cd / && exec "${W[@]}" ) > "$TMP/told" 2> "$TMP/told.err" < /dev/null || ST=$?
+    ( cd / && lim 60 "${W[@]}" ) > "$TMP/told" 2> "$TMP/told.err" < /dev/null || ST=$?
     compared
 }
 compared() {
@@ -260,6 +287,20 @@ links() {
     fi
     skip "$1" "no links can be made here"
     return 1
+}
+
+# lns TARGET NAME: a link as links() makes them
+lns() { MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:native command ln -s "$@"; }
+
+# lim SECONDS COMMAND...: its status, or that of a kill when it has not come to its end by then
+lim() {
+    local p n=0 r=0
+    if [[ -n $KT_TIMEOUT ]]; then "$KT_TIMEOUT" -k 5 "$@"; return; fi
+    # (a group of its own, to end all of it)
+    set -m; "${@:2}" & p=$!; set +m
+    while kill -0 "$p" 2>/dev/null; do if (( ++n > $1 * 10 )); then kill -9 -- "-$p"; break; fi; sleep 0.1; done
+    wait "$p" 2>/dev/null || r=$?
+    return "$r"
 }
 
 # seven WHAT [PREFIX] - rc 1, the skip said: no 7-Zip here
@@ -406,13 +447,13 @@ goes() {
     call "$@" W
     if [[ $R != '0 '* ]]; then R="$1: $R"; return; fi
     ASKED=$RESULT ST=0
-    ( cd / && exec "${W[@]}" ) > "$TMP/told" 2> "$TMP/told.err" < /dev/null || ST=$?
+    ( cd / && lim 60 "${W[@]}" ) > "$TMP/told" 2> "$TMP/told.err" < /dev/null || ST=$?
     R=$ST
 }
 whole() {
     local r=0
     call testJob "$1" W
-    "${W[@]}" > "$TMP/tested" 2>&1 < /dev/null || r=$?
+    lim 60 "${W[@]}" > "$TMP/tested" 2>&1 < /dev/null || r=$?
     unset -v ${!B_*}
     call list "$1" B
     if [[ $R == '0 '* ]]; then call verify "$2" "$3" B "$4" "$5"; fi

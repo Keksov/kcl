@@ -10,13 +10,6 @@ export KCL_7Z=$TMP/u/7z
 mkdir -p l out
 L=$TMP/l O=$TMP/out/new.zip
 said() { tail -n +2 "$1/calls" | tr '\n' ' '; }
-# en NAME KIND [FLAG [RAW]]: one more entry of the listing A
-clear() { unset -v ${!A_*}; }
-en() {
-    local f
-    A_name+=("$1") A_kind+=("$2") A_flag+=("${3-}") A_raw+=("${4-$1}")
-    for f in size mtime mode ld link; do local -n a=A_$f; a+=(''); done
-}
 # cut NAME...: the command that takes these away; R = its status, or why there is none
 cut() { sel "$@"; rm -f "$O" "${L:?}"/tarchive.* */calls; goes deleteJob "${F:-t.zip}" A S "$L" "$O"; }
 zinit; ze a d=one; ze d/x d=two; ze -y; zend c=remark > t.zip
@@ -79,16 +72,16 @@ clear; en a f; en x f n; en b f
 cut x; is "a name that cannot be asked for" "$R" "deleteJob: 1 x: 7-Zip cannot be asked for it by its name"
 li "... it may stay" '"a"' a
 echo mine > "$O.tmp"; cut a; is "OUT.tmp" "$R $(<"$O.tmp")" "deleteJob: 1 something is there already where 7-Zip has to write: the name of the new archive and .tmp mine"; rm "$O.tmp"
-if links "OUT.tmp is a link" && (( GONE )); then ln -s nothing "$O.tmp"; cut a; is "OUT.tmp is a link to nothing" "${R%:*}" "deleteJob: 1 something is there already where 7-Zip has to write"; rm "$O.tmp"; fi
+if links "OUT.tmp is a link" && (( GONE )); then lns nothing "$O.tmp"; cut a; is "OUT.tmp is a link to nothing" "${R%:*}" "deleteJob: 1 something is there already where 7-Zip has to write"; rm "$O.tmp"; fi
 S=(); call deleteJob t.zip A S "$L" "$O" W; is "nothing" "$R" "1 nothing to delete"
 S=(0); b64 5.rar > r.rar; call deleteJob r.rar A S "$L" "$O" W; is "a rar" "$R" "1 a rar can only be read"
 KCL_7Z=/none; call deleteJob t.zip A S "$L" "$O" W; is "no 7-Zip" "$R" "1 KCL_7Z names no 7-Zip: /none"; KCL_7Z=$TMP/u/7z
-call deleteJob t.zip A S "$L" "$O" W; echo mine > "$O"; rm -f u/calls; r=0; "${W[@]}" > told 2>&1 || r=$?
+call deleteJob t.zip A S "$L" "$O" W; echo mine > "$O"; rm -f u/calls; r=0; lim 60 "${W[@]}" > told 2>&1 || r=$?
 is "OUT came before the command ran" "$(( r > 0 )) $(<"$O") $(ls u/calls 2>/dev/null)" "1 mine "
 
 kt_test_section "031: the old archive"
 # at WHAT WANT: the command W; what it says, and has 7-Zip been called
-at() { rm -f u/calls "$O"; r=0; "${W[@]}" > told 2> told.err </dev/null || r=$?; is "$1" "$r $(tail -n 1 told.err) $(ls u/calls 2>/dev/null)" "$2"; }
+at() { rm -f u/calls "$O"; r=0; lim 60 "${W[@]}" > told 2> told.err </dev/null || r=$?; is "$1" "$r $(tail -n 1 told.err) $(ls u/calls 2>/dev/null)" "$2"; }
 for k in zip 7z; do
     cp "t.$k" "v.$k"; rm -f "$O"; call deleteJob "v.$k" A S "$L" "$O" W; rm "v.$k"
     if [[ $k == zip ]]; then x="the directory of the zip is not understood"; else x="the old archive cannot be copied"; fi
@@ -109,16 +102,16 @@ zinit; zend > o.zip; dr "an empty zip" "0  u/calls"
 zinit; ze a; ze 'x\377' raw=1; ze "$(printf 'x\303\277')" fl=2048; ze z x='\001\000\002\000\000\000' c='\000'; zend > o.zip
 dr "a name that is no UTF-8; a NUL elsewhere" "0  u/calls"
 clear; en a f; en xÿ f; en z f
-rm -f "$O"; S=(0); KCL_7Z=$TMP/p/7z; call deleteJob o.zip A S "$L" "$O" W; r=0; "${W[@]}" > told 2>&1 || r=$?; is "p7zip, and plain names go" "$r" 0; rm -f "$O"
-S=(0 1); call deleteJob o.zip A S "$L" "$O" W; r=0; "${W[@]}" > told 2>&1 || r=$?; rm -f "$O"
+rm -f "$O"; S=(0); KCL_7Z=$TMP/p/7z; call deleteJob o.zip A S "$L" "$O" W; r=0; lim 60 "${W[@]}" > told 2>&1 || r=$?; is "p7zip, and plain names go" "$r" 0; rm -f "$O"
+S=(0 1); call deleteJob o.zip A S "$L" "$O" W; r=0; lim 60 "${W[@]}" > told 2>&1 || r=$?; rm -f "$O"
 is "... others: it would take it for a name in Latin letters" "$r $(<told)" "2 7-Zip: x"$'\377'": this name is no UTF-8, and p7zip may take it for another one"
-zinit; ze a; ze xÿ fl=2048; ze zé; zend > o.zip; call deleteJob o.zip A S "$L" "$O" W; r=0; "${W[@]}" > told 2>&1 || r=$?; is "... all are UTF-8" "$r" 0
+zinit; ze a; ze xÿ fl=2048; ze zé; zend > o.zip; call deleteJob o.zip A S "$L" "$O" W; r=0; lim 60 "${W[@]}" > told 2>&1 || r=$?; is "... all are UTF-8" "$r" 0
 KCL_7Z=$TMP/u/7z; S=(0)
 zinit; ze a; ze b; zend n=5 > o.zip; dr "it is damaged" "2 7-Zip: the directory of the zip is not understood "
 zinit; ze 'a\000' raw=1; ze b; zend > one; zinit; ze a; zend > two; cat one two > o.zip; dr "two zips in one file" "2 7-Zip: the directory of the zip is not understood "
 zinit; for (( i = 0; i < 99; i++ )); do ze "n$i"; done; ze 'z\000' raw=1; zend z64=1 > o.zip; dr "zip64, the last of many" "2 7-Zip: z?: there is a NUL in $N "
 zinit; ze a; ze 'x\000y' raw=1; ze "é"; zend > o.zip
-nul() { rm -f "$O"; call deleteJob o.zip A S "$L" "$O" W; rm -f "$O"; r=0; "${W[@]}" > told 2>&1 </dev/null || r=$?; R="$r $(<told)"; }
+nul() { rm -f "$O"; call deleteJob o.zip A S "$L" "$O" W; rm -f "$O"; r=0; lim 60 "${W[@]}" > told 2>&1 </dev/null || r=$?; R="$r $(<told)"; }
 eachAwk "a NUL" nul "2 7-Zip: x?y: there is a NUL in $N"
 KCL_7Z=$TMP/p/7z; clear; en é f
 zinit; ze 'x\377' raw=1; ze "é"; ze 'z\344\270\255\360\237\230\200' raw=1; zend > o.zip

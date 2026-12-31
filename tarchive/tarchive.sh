@@ -855,23 +855,26 @@ copy() {
     put "" "$2" cat <"$1" || no "the old archive cannot be copied"
     n=$(wc -c <"$1") && [ $n -gt 0 ] && [ $n -eq $(wc -c <"$2") ] || no "the copy of the old archive is not whole"
 }
+# (no braces with a comma here: the sh of macOS makes several words of them, even in quotes)
 look() {
     x=$(sed "s,^.,./,;s/.\$//" "$6" | tr "\012" "\000" | xargs -0 sh -c "$1" sh "$2" "$3" "$4") || no "not all of the sources can be read"
-    if [ -n "$x" ]; then no "$(printf "%s\n" "$x" | sed -n "1{s,^\./,,;s/[[:cntrl:]]/?/g;p;}"): $5"; fi
+    if [ -n "$x" ]; then no "$(printf "%s\n" "$x" | sed -e "1!d" -e "s,^\./,," -e "s/[[:cntrl:]]/?/g"): $5"; fi
 }
 '
 # what look() asks for: LINK NAME AWK PATH... : LINK `l`: links are all right, `f`: they are not; NAME: a pattern of names that
 # are not. AWK, on Windows and for p7zip: which names are no UTF-8, asked in the locale of the tool (in the C locale Cygwin
-# shows other bytes). p7zip cannot open such a file, and in a zip it waits for ever then. So does it, it seems, for a file
-# that it may not read, which only the find of GNU can tell
+# shows other bytes). p7zip cannot open such a file, and in a zip it waits for ever then. So does it for a file
+# that it may not read (the -readable of find is no help: that of macOS has none, that of FreeBSD says it of all in a folder)
 __TAR_SH_LOOK='
-l=$1 n=$2 a=$3 r=
+l=$1 n=$2 a=$3
 shift 3
 if [ -n "$a" ]; then
     env LC_ALL=C.UTF-8 find "$@" -print | awk "$a"
 fi
-if [ "$l" = f ] && find . -prune -readable >/dev/null 2>&1; then r="-o ! -readable"; fi
-exec find "$@" \( ! -type f ! -type d ! -type "$l" -o -name "$n" $r \) -print
+if [ "$l" = f ]; then
+    find "$@" -type f -exec sh -c "for f; do [ -r \"\$f\" ] || printf \"%s\n\" \"\$f\"; done" sh {} +
+fi
+exec find "$@" \( ! -type f ! -type d ! -type "$l" -o -name "$n" \) -print
 '
 # A new one: TEXT LINK NAME AWK WHY TYPE DIR LIST OUT TOOL ARG...
 __TAR_SH_7ZNEW=$__TAR_SH_SEVEN'
@@ -1055,7 +1058,7 @@ function entry(   s) {
 END {
     if (st != "0") why = "the directory of the zip is not understood"
     gsub(/[\001-\037\177]/, "?", why)
-    print why == "" ? "ok" : why
+    print (why == "" ? "ok" : why)
 }
 '$__TAR_AWK_DIR
 

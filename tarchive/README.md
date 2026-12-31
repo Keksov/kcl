@@ -300,12 +300,12 @@ In front of 7-Zip the command goes through all sources with `find`, and fails wi
 
 * neither a file nor a folder nor a link: 7-Zip would wait at a pipe for ever;
 * a link, when the 7-Zip is a p7zip: that would store a text file in its place; and with p7zip also a name that is no UTF-8: it cannot open such a
-  file, and waits for ever when it makes a zip. It may do the same at a file that nobody may read: that is looked at where `find` can tell (that of GNU can);
+  file, and waits for ever when it makes a zip. It does the same at a file that it may not read, so that is refused, too;
 * called what Windows cannot have (with one of the signs above, or no UTF-8), for 7-Zip for Windows, below a folder too;
 * or that cannot be read as a folder, or is gone.
 
 What `find` has passed and 7-Zip meets otherwise a moment later (a pipe that came in between) is not guarded. With 7-Zip on Unix a name below a
-folder that is no UTF-8 is found by `verify`, also where the zip has it right. 7-Zip for Windows cannot be started in a DIR whose path has more than about 260 characters:
+folder that is no UTF-8 is right in a zip; in a 7z it is another one, and `verify` finds that. 7-Zip for Windows cannot be started in a DIR whose path has more than about 260 characters:
 the command fails.
 
 What a zip and a 7z do not keep: hard links become two files; owners; with 7-Zip for Windows also the rights, and a link
@@ -507,7 +507,8 @@ caller's options, locale, IFS and traps neither change the result nor are change
 | 027_AddWhole | the statuses, by false programs; what has changed since the manifest was read; refusals; the words |
 | 030_SevenNew | `createJob` for a zip and 7z, by a script in the place of 7-Zip: the words, refused names, the look at the sources, statuses |
 | 031_SevenCut | `deleteJob` for them, the same way: the copy, what 7-Zip is asked for, refusals, the directory of a zip |
-| 032_SevenWhole | both with the 7-Zip that is here: what stays of a zip byte by byte, names, empty and encrypted ones, statuses that lie |
+| 032_SevenWhole | both with the 7-Zip that is here: what is packed against its manifest, a 7z, encrypted ones, links, statuses that lie |
+| 039_SevenStays | `deleteJob` for a zip with it: what stays, byte by byte, names, an empty result |
 
 `TARCHIVE_FILE=FILE` runs them on another copy of the unit. The archives are written byte by byte;
 what needs a program that is missing says `SKIP`.

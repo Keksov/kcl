@@ -4,7 +4,6 @@
 source "$(dirname "${BASH_SOURCE[0]}")/tar_testlib.sh"
 t_init SevenNew "$0" "$@"
 cd "$TMP" || exit 1
-TMO=$(type -P timeout || type -P gtimeout)
 
 fake7 u unix; fake7 p p7zip; fake7 f unix 23.01; fake7 f2 unix 24.09
 export KCL_7Z=$TMP/u/7z
@@ -28,7 +27,7 @@ KCL_7Z=$TMP/u/7z; O="$TMP/out/x y/no dot"; new zip a; is "a name without a dot, 
 O=$TMP/out/new.zip
 # shellcheck disable=SC2016 # not here
 echo 'echo "$LC_ALL" > "$d/lc"; cat > "$d/in"; echo "a word"; echo "an error" >&2; printf "with CR\r\n"' > u/act
-r=0; call createJob zip "$S" n "$L" "$O" W; echo rest | ( cd out && exec "${W[@]}" ) > told 2> told.err || r=$?
+r=0; call createJob zip "$S" n "$L" "$O" W; echo rest | ( cd out && lim 60 "${W[@]}" ) > told 2> told.err || r=$?
 is "run elsewhere: its locale, no stdin, all that it says on stderr" "$r $(<u/lc) [$(<u/in)] [$(<told)] $(od -An -c told.err | tr -d ' \n')" "0 $([[ $OSTYPE == darwin* ]] && echo en_US || echo C).UTF-8 [] [] aword\\nanerror\\nwithCR\\n"
 
 kt_test_section "030: statuses"
@@ -78,7 +77,7 @@ lk() {
     shift 2
     n=("$@"); rm -f "${L:?}"/tarchive.* */calls
     call createJob zip "$S" n "$L" "$O" W
-    r=0; ${TMO:+"$TMO" 20} "${W[@]}" > told 2> told.err < /dev/null || r=$?
+    r=0; lim 20 "${W[@]}" > told 2> told.err < /dev/null || r=$?
     is "$w" "$r $(LC_ALL=C sed -n '/^7-Zip: /p' told.err)$(cat ./*/calls 2>/dev/null | sed -n 2p)" "$want"
 }
 Y="it is neither a file nor a folder nor a link"
@@ -99,16 +98,16 @@ echo y > "s/-name"; echo y > 's/(' ; echo y > 's/!'; lk "names like words of fin
 mkdir s/many; for (( i = 0; i < 300; i++ )); do : > "s/many/$i a name of some length to fill what one call can take"; done; n=(); for i in s/many/*; do n+=("${i##*/}"); done
 S=$S/many; lk "many" "0 a" "${n[@]}"; is "... all are in the list" "$(wc -l < u/list | tr -d ' ')" 300; S=${S%/many}
 if links "links"; then
-    ln -s "$S/a" s/m/k; if (( GONE )); then ln -s nothing s/m/no; fi
+    lns "$S/a" s/m/k; if (( GONE )); then lns nothing s/m/no; fi
     lk "a link" "0 a" m; KCL_7Z=$TMP/p/7z
-    call createJob zip "$S" n "$L" "$O" W; r=0; "${W[@]}" > told 2> told.err || r=$?
+    call createJob zip "$S" n "$L" "$O" W; r=0; lim 60 "${W[@]}" > told 2> told.err || r=$?
     kt_test_start "p7zip: it cannot store one"; if [[ $r == 2 && $(<told.err) == "7-Zip: m/"*": p7zip packs only files and folders that can be read and have a name in UTF-8, and no links" ]]; then kt_test_pass "$(<told.err)"; else kt_test_fail "$r $(<told.err)"; fi
     rm -f s/m/k s/m/no; KCL_7Z=$TMP/u/7z
 fi
 
 KCL_7Z=$TMP/p/7z; Y="p7zip packs only files and folders that can be read and have a name in UTF-8, and no links"
 mkdir -p "s/m/Кириллица" s/m2; echo > "s/m/Кириллица/ё é"; lk "p7zip: names in UTF-8" "0 a" m
-lk0() { n=(m m2); rm -f "${L:?}"/tarchive.* */calls; call createJob zip "$S" n "$L" "$O" W; r=0; "${W[@]}" > told 2>&1 < /dev/null || r=$?; R="$r $(<told)"; }
+lk0() { n=(m m2); rm -f "${L:?}"/tarchive.* */calls; call createJob zip "$S" n "$L" "$O" W; r=0; lim 60 "${W[@]}" > told 2>&1 < /dev/null || r=$?; R="$r $(<told)"; }
 eachAwk "p7zip: names in UTF-8" lk0 "0 "
 if mkfifo s/m2/p 2>/dev/null; then lk "p7zip: a pipe" "2 7-Zip: m2/p: $Y" m m2; rm -f s/m2/p; else skip "p7zip: a pipe" "no pipes here"; fi
 { : > $'s/m2/x\377'; } 2>/dev/null; x=(s/m2/*)
@@ -118,15 +117,15 @@ if [[ ${x[0]} == $'s/m2/x\377' ]]; then
     KCL_7Z=$TMP/u/7z; lk "... 7-Zip packs it" "0 a" m2; KCL_7Z=$TMP/p/7z
 else skip "p7zip: a name that is no UTF-8" "no such name here"; fi
 rm -f s/m2/x*; echo > s/m2/shut; chmod 0 s/m2/shut
-if (( WIN )) || [[ $(id -u) == 0 ]]; then skip "p7zip: a file that cannot be read" "all can be read here"
-elif ! find . -prune -readable >/dev/null 2>&1; then skip "p7zip: a file that cannot be read" "this find cannot tell"
-else lk "p7zip: a file that cannot be read" "2 7-Zip: m2/shut: $Y" m2; fi
-chmod 644 s/m2/shut; KCL_7Z=$TMP/u/7z
+if [[ -r s/m2/shut ]]; then skip "p7zip: a file that cannot be read" "all can be read here"
+else lk "p7zip: a file that cannot be read" "2 7-Zip: m2/shut: $Y" m m2; eachAwk "p7zip: a file that cannot be read" lk0 "2 7-Zip: m2/shut: $Y"; fi
+chmod 644 s/m2/shut; mkdir "s/m2/\$x \"q\""; echo > "s/m2/\$x \"q\"/-r *" 2>/dev/null; lk "... odd names that can" "0 a" m2
+KCL_7Z=$TMP/u/7z
 
 kt_test_section "030: what is there"
 echo mine > "$O.tmp"; new zip a; is "OUT.tmp" "$R" "createJob: 1 something is there already where 7-Zip has to write: the name of the new archive and .tmp"; rm "$O.tmp"
 echo mine > "$O"; new zip a; is "OUT" "$R" "createJob: 1 something is there already under the name of the new archive"; rm "$O"
-call createJob zip "$S" n "$L" "$O" W; echo mine > "$O"; rm -f u/calls; r=0; "${W[@]}" 2> told.err || r=$?
+call createJob zip "$S" n "$L" "$O" W; echo mine > "$O"; rm -f u/calls; r=0; lim 60 "${W[@]}" 2> told.err || r=$?
 is "OUT came before the command ran" "$r $(<told.err) $(<"$O") $(ls u/calls 2>/dev/null)" "2 7-Zip: the new archive is there already mine "; rm "$O"
 call createJob rar "$S" n "$L" "$O" W; is "a rar" "$R" "1 a rar can only be read"
 KCL_7Z=/none; call createJob zip "$S" n "$L" "$O" W; is "no 7-Zip" "$R" "1 KCL_7Z names no 7-Zip: /none"
