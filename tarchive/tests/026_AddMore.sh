@@ -25,14 +25,16 @@ kt_test_section "026: links"
 mkdir 3 3/d; echo 1 > 3/d/one; if ln 3/d/one 3/d/two 2>/dev/null; then
     ok "hard links among what is new" "z e" "z e" 3 e d
     x=''; for i in "${!B_name[@]}"; do if [[ ${B_flag[i]} == h ]]; then x+="${B_link[i]} ${B_size[i]}"; fi; done
-    is "... lead to the first of them, in the new folder" "$x" "e/d/one 2"
+    # (the first is the one that the folder gives first)
+    kt_test_start "... lead to the first of them, in the new folder"
+    if [[ $x == e/d/@(one|two)" 2" ]]; then kt_test_pass "$x"; else kt_test_fail "[$x]"; fi
 fi
 if links "links"; then
     export MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:native
-    ln -s d/one 3/ln; ln -s ../1/f 3/d/out
+    ln -s d/one 3/ln; mkdir 5; echo 5 > 5/f; ln -s ../../5/f 3/d/out
     ok "links are packed as links" "z e" "z e" 3 e d ln
     x=''; for i in "${!B_name[@]}"; do if [[ ${B_kind[i]} == l ]]; then x+="${B_name[i]} ${B_link[i]} "; fi; done
-    is "... and lead where they did" "$x" "e/ln d/one e/d/out ../1/f "
+    is "... and lead where they did" "$x" "e/ln d/one e/d/out ../../5/f "
     mkdir 4; ln -s ../3/d 4/d; ok "a link for a folder" "z d din" "z" 4 '' d
     { cat p.z; hd d 2 0 e; f3 d/x; tend; } > t.tar; call list t.tar A; STAY=(z); add 1 '' d; is "a folder for a link" "$R" "0 0 0 6"
 fi

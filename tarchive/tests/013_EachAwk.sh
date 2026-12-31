@@ -13,7 +13,7 @@ ze d/ os=3 mode=40755; ze d/f os=3 mode=100640 d=12345; xut 1000000001; ze t os=
 ze 'w\x' a=32; ze l os=3 mode=120777 d=x; ze l/u os=3; ze ../up os=3; ze $'\303\251' os=3; ze $'\303' os=3; ze $'\202'
 ze $'l\nf' os=3; ze 'a\000b' raw=1 os=3; ze 'a?b' os=3; ze big u=4294967295 x='\001\000\010\000\000\000\000\000\002\000\000\000'; ze e fl=1 os=3
 zend c=remark > t.zip
-zipped() { KCL_7Z=/nowhere/7z call list t.zip A; rows A "${FIELDS[@]}"; }
+zipped() { unset -v ${!A_*}; KCL_7Z=/nowhere/7z call list t.zip A; rows A "${FIELDS[@]}"; }
 zipped; WANT=$R; printf -v up '%b' '\303\251'
 is "the listing" "$(LC_ALL=C sort <<< "$WANT")" "$(LC_ALL=C sort <<EOT
 ..|d|||||uv
@@ -60,7 +60,7 @@ rar() { en "$1" "$2" "$3" "$4" "Symbolic Link = ${5-}" "Hard Link = ${6-}" "Host
     en 'b\s' - 3 '_ -rwsr-xr-t' 'Comment = ' 'Characteristics = ' 'Host OS = Unix'; en 'w\x' - 4 A 'Comment = ' 'Characteristics = ' 'Host OS = FAT'
     printf '\nE 0\n'
 } > p7zip
-said() { LC_ALL=C awk -v win=0 -v zone=0 -v how="$1" -v bias="$2" "${W[6]}" < "$1" > got; call listRead got B; rows B "${FIELDS[@]}"; }
+said() { unset -v ${!B_*}; LC_ALL=C awk -v win=0 -v zone=0 -v how="$1" -v bias="$2" "${W[6]}" < "$1" > got; call listRead got B; rows B "${FIELDS[@]}"; }
 native() { said native 10800; }
 p7zip() { said p7zip 0; }
 native; WANT=$R

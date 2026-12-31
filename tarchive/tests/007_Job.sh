@@ -36,7 +36,7 @@ for w in "t.tar" "t.tar a-b" "t.tar __tar_w" "t.tar HASH" "t.tar W x"; do
 done
 
 kt_test_section "007: each awk"
-tarred() { call list t.tar B; rows B "${ALL[@]}"; }
+tarred() { unset -v ${!B_*}; call list t.tar B; rows B "${ALL[@]}"; }
 eachAwk "the tar" tarred "$WANT"
 
 kt_test_section "007: the archive's path"

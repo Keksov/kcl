@@ -264,16 +264,16 @@ function sort(lo, hi,   w, i, j, k, m, e, t) {
         }
     }
 }
-# the mode `drwxr-xr-x`, octal
-function mode(s,   i, r, c) {
+# the mode `drwxr-xr-x`, octal. (No `^` anywhere: the busybox of Ubuntu ends at it, it is built without mathematics)
+function mode(s,   i, r, c, x) {
     if (!(s in MODE)) {
-        for (i = r = 0; i < 9; i++) {
+        for (i = r = x = 0; i < 9; i++) {
             c = substr(s, i + 2, 1)
-            if (c != "-" && c != "S" && c != "T") r += 2 ^ (8 - i)
-            if (c ~ /[sS]/) r += i == 2 ? 2048 : 1024
-            if (c ~ /[tT]/) r += 512
+            r = r * 2 + (c != "-" && c != "S" && c != "T")
+            if (c ~ /[sS]/) x += i == 2 ? 2048 : 1024
+            if (c ~ /[tT]/) x += 512
         }
-        MODE[s] = sprintf("%o", r)
+        MODE[s] = sprintf("%o", r + x)
     }
     return MODE[s]
 }
