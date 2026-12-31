@@ -96,6 +96,17 @@ Four commits, each after a review of mine: **KA1** the member `Get` and F3; **KA
 * A reason of `Open` or `Read` is a row of the error box for that archive, and the next one goes on. An Esc ends all of it. "All" in a question is for one archive.
 * The mark goes from an archive that was unpacked whole.
 
+**As built** (KA3, reviewed), where it differs from the points above; what is said here counts:
+
+* One U for all archives, `U/new/K` for each; one error box at the end, and its Retry works over several archives from what is unpacked already.
+* In a folder of its own all that `Get` says against an archive is one question (default No) and one row: `one: reason; two: reason`, five at most, then `and N more`. Nothing came out: a row, no question, no empty folder.
+* After that Yes a damaged file inside the folder comes along, as with a folder of F5; over a file that is there only after the question about that file.
+* No entry replaces one of the marked archives, also in a Retry.
+* Without folders of their own the rows of several archives begin with the archive's name.
+* An Esc ends all: the archives not reached are not listed and keep their marks.
+* The File menu is one row longer: its lines need 18 rows, the split into submenus starts below 16.
+* macOS: when the target has been moved meanwhile, U stays there and a box says where (F5 too).
+
 ## The test
 
 `File`, `Test archive`, no key: in a folder's panel on the same files as Alt+F9; in a plugin's panel on what it stands on, by the panel's object, when `Can test`. One box at the end: `NAME is whole.`, `3 archives are whole.`, or the damaged ones as rows of the error box with the tool's line. An encrypted one: `testJob`'s answer, not `whole`.

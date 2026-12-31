@@ -44,6 +44,7 @@ row delete c:cmFmDelete
 row copyout c:cmFmCopy
 row moveout c:cmFmRenMov
 row rename c:cmFmRename
+row unpack c:cmFmUnpack
 row app c:cmMenu c:cmFmHelp c:cmFmAbout c:cmFmOpt c:cmFmUserMenu c:cmFmScreen a:kbCtrlO
 row move a:kbTab
 row skip p:drop l:drop l:bad c:cmQuit c:cmResizeApp c:cmPasteText
@@ -263,6 +264,8 @@ def 'c:cmFmRenMov#k' @ 'key kbF6' "$ESC"
 def c:cmFmRenMov @ 'cmd cmFmRenMov' "$ESC"
 def 'c:cmFmRename#k' @ 'key kbShiftF6' "$ESC"
 def c:cmFmRename @ 'cmd cmFmRename' "$ESC"
+def 'c:cmFmUnpack#k' @ 'key kbAltF9' "$ESC"
+def c:cmFmUnpack @ 'cmd cmFmUnpack' "$ESC"
 def 'c:cmMenu#k' @ 'key kbF9' "$ESC"
 def c:cmMenu @ 'cmd cmMenu' "$ESC"
 def 'c:cmFmHelp#k' @ 'key kbF1' "$ESC"
@@ -358,7 +361,7 @@ proof fv.app.showMainScreen c:cmFmScreen a:kbCtrlO
 proof fv.fm._qs c:cmFmSearch a:kbCtrlS a:kbAlt
 proof fv.views.focusNext a:kbTab
 proof ncc a:kbCtrlC
-proof fv.fm._cpDlg c:cmFmCopy 'c:cmFmCopy#k' c:cmFmRenMov 'c:cmFmRenMov#k'
+proof fv.fm._cpDlg c:cmFmCopy 'c:cmFmCopy#k' c:cmFmRenMov 'c:cmFmRenMov#k' c:cmFmUnpack 'c:cmFmUnpack#k'
 # (nothing to do: what is dropped, and the commands of a box)
 proof - p:drop l:drop c:cmResizeApp c:cmQuit
 for k in "${BOX[@]}"; do proof - "c:$k"; done
@@ -392,7 +395,7 @@ chk1() {
 }
 
 declare -A PHRASE=([view]='view in' [edit]='edit in' [new]='make a file in' [mkdir]='make a folder in' [delete]='delete in'
-    [rename]='rename in' [count]='count in' [copyout]='copy from' [moveout]='move from' [names]='insert names from')
+    [rename]='rename in' [count]='count in' [copyout]='copy from' [moveout]='move from' [names]='insert names from' [unpack]='unpack in')
 YES=' move enter up mark list go line app skip '
 
 # rowrun NAME PLUGIN CANRC ID... — the steps of the IDs in one run, the plugin in
@@ -454,6 +457,7 @@ rowrun() {
         if (( n == pp )) && [[ $YES != *" $word "* ]]; then
             # (refused: the box, the plugin asked once, nothing started, nothing changed)
             if [[ $word == names ]]; then ec='' want='its names are no files'
+            elif [[ $word == unpack ]]; then ec='' want='F5 copies out of an archive'
             else
                 ec="Can1 $word x|" want='no way here'
                 if (( ! canrc )); then want='kfm cannot do this in a plugin yet'; fi
@@ -501,7 +505,7 @@ rowrun() {
     done
 }
 
-OTHERS=(l:P l:T c:cmFmOtherp c:cmFmOthert c:cmFmSet1 c:cmFmRead1 c:cmFmDrive1 'c:cmFmCopy#k' c:cmFmCopy 'c:cmFmRenMov#k' c:cmFmRenMov)
+OTHERS=(l:P l:T c:cmFmOtherp c:cmFmOthert c:cmFmSet1 c:cmFmRead1 c:cmFmDrive1 'c:cmFmCopy#k' c:cmFmCopy 'c:cmFmRenMov#k' c:cmFmRenMov 'c:cmFmUnpack#k' c:cmFmUnpack)
 for can in 1 0; do
     case $can in 1) t='Can says no' ;; 0) t='Can says yes' ;; esac
     kt_test_section "057: every row, $t"

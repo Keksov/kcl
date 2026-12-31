@@ -27,7 +27,7 @@ kk.unit fv.fm || return $__kk_unit_rc
 # stage 14: fv.fm._mkdir, fv.fm._delete — which deletes since stage 17 —, and
 # cmFmCopy since stage 18: fv.fm._copy, which takes cmFmRenMov and Shift+F6's
 # cmFmRename too since stage 20; cmFmHelp, cmFmUserMenu and cmMenu since stage
-# 21: fv.fm._mcmd, fv.fm._menu); F10 and Alt+X post cmQuit.
+# 21: fv.fm._mcmd, fv.fm._menu; Alt+F9 is a key-only binding of cmFmUnpack: fv.fm._unpack); F10 and Alt+X post cmQuit.
 #
 # The panels (X9): the left one shows DIR1, the right one DIR2 (default
 # DIR1). A panel is a TListViewer over the panel model (stage
@@ -730,7 +730,8 @@ fv.fm._initStatus() {
     if fv.views._newReserved "$1" fmkeys TStatusLine 0 "$(( __fvm_h - 1 ))" "$__fvm_w" "$__fvm_h" \
         '~1~Help' kbF1 cmFmHelp '~2~Menu' kbF2 cmFmUserMenu '~3~View' kbF3 cmFmView '~4~Edit' kbF4 cmFmEdit \
         '~5~Copy' kbF5 cmFmCopy '~6~RenMov' kbF6 cmFmRenMov '~7~Mkdir' kbF7 cmFmMkdir '~8~Delete' kbF8 cmFmDelete \
-        '~9~PullDn' kbF9 cmMenu '~10~Quit' kbF10 cmQuit '' kbAltX cmQuit '' kbShiftF4 cmFmNew '' kbShiftF6 cmFmRename; then
+        '~9~PullDn' kbF9 cmMenu '~10~Quit' kbF10 cmQuit '' kbAltX cmQuit '' kbShiftF4 cmFmNew '' kbShiftF6 cmFmRename \
+        '' kbAltF9 cmFmUnpack; then
         FV_STATUSLINE=$RESULT
     fi
     RESULT=$__fvm_r
@@ -801,6 +802,7 @@ fv.fm._appEvent() {
             cmFmCopy) fv.fm._copy; fv.views.clearEvent "$1" ;;
             cmFmRenMov) fv.fm._copy mv; fv.views.clearEvent "$1" ;;
             cmFmRename) fv.fm._copy ren; fv.views.clearEvent "$1" ;;
+            cmFmUnpack) fv.fm._unpack; fv.views.clearEvent "$1" ;;
             cmMenu) fv.fm._menu; fv.views.clearEvent "$1" ;;
             cmFm*) fv.fm._mcmd "$1" "$FV_EV_COMMAND"; fv.views.clearEvent "$1" ;;
         esac
@@ -2690,15 +2692,15 @@ fv.fm._plCall() {
     return "$__fvm_s"
 }
 
-# fv.fm._plLoad NAME — rc 0: the class of the plugin NAME is there, its unit
+# fv.fm._plLoad NAME [quiet] — rc 0: the class of the plugin NAME is there, its unit
 # loaded now when it was not (the loader's messages kept off the screen); rc 1: a
-# message box. The loader is asked each time: the class alone may be what a unit
+# message box (quiet: none). The loader is asked each time: the class alone may be what a unit
 # left that failed after it
 fv.fm._plLoad() {
     local __fvm_u=${__FV_FM_PLU[$1]-} __fvm_c=${__FV_FM_PLC[$1]-} IFS=$' \t\n'
     local __kk_return_silent=1
     if [[ -n $__fvm_u && -n $__fvm_c ]] && fv.fm._plDo kk.uses "$__fvm_u" && declare -F -- "$__fvm_c.new" >/dev/null; then return 0; fi
-    fv.fm._msg 'Cannot load the plugin %s (%s)' "$1" "$__fvm_u"
+    if [[ -z ${2-} ]]; then fv.fm._msg 'Cannot load the plugin %s (%s)' "$1" "$__fvm_u"; fi
     return 1
 }
 
@@ -2738,38 +2740,8 @@ fv.fm._plOpen() {
     fv.fm._rcAt "$__fvm_n"
     __fvm_oe=$REPLY
     fv.fm._plLoad "$__fvm_g" || return 1
-    # (K only grows: there are two objects of a panel for a while, Ctrl+U moves
-    # them, and a name used twice would take the first one's place)
-    __FV_FM_PLK=$(( __FV_FM_PLK + 1 ))
-    if ! fv.fm._plDo fv.views._newReserved '' "fmplug$__FV_FM_PLK" "${__FV_FM_PLC[$__fvm_g]}"; then
-        fv.fm._msg 'Cannot open %s:%s: %s' "$__fvm_g" "$__fvm_ds" 'the plugin cannot be made'
-        return 1
-    fi
-    __fvm_o=$RESULT
-    fv.fm._plCall "$__fvm_o" Open "$__fvm_dt" || __fvm_s=$?
+    fv.fm._plNew "$__fvm_g" "$__fvm_dt" || __fvm_s=$?
     if (( __fvm_s )); then
-        # (never opened: no Close. But an Esc in the job of an Open that returned 0:
-        # something is open then)
-        if (( __fvm_s == 2 )) && [ "$__FV_FM_PLR" = 0 ]; then
-            __FV_FM_PLO[$__fvm_o]=$__fvm_g
-            fv.fm._plClose "$__fvm_o"
-            return 2
-        fi
-        __fvm_b=$RESULT
-        fv.fm._plDo "$__fvm_o.delete" || :
-        if (( __fvm_s == 1 )); then fv.fm._msg 'Cannot open %s:%s: %s' "$__fvm_g" "$__fvm_ds" "${__fvm_b:-no reason given}"; fi
-        return "$__fvm_s"
-    fi
-    __fvm_pl=${RESULT:-$__fvm_dt} __fvm_b=$REPLY
-    __FV_FM_PLO[$__fvm_o]=$__fvm_g
-    if ! fv.fm._plLine "$__fvm_pl"; then
-        fv.fm._plClose "$__fvm_o"
-        fv.fm._msg 'Cannot open %s:%s: its place is not one line of text' "$__fvm_g" "$__fvm_ds"
-        return 1
-    fi
-    fv.fm._srcSet "$__fvm_o" || __fvm_s=$?
-    if (( __fvm_s )); then
-        fv.fm._plClose "$__fvm_o"
         if (( __fvm_s == 1 )); then fv.fm._msg 'Cannot open %s:%s: %s' "$__fvm_g" "$__fvm_ds" "$REPLY"; fi
         return "$__fvm_s"
     fi
@@ -2788,6 +2760,56 @@ fv.fm._plOpen() {
     return 0
 }
 
+# fv.fm._plNew NAME DATA — a new object of the plugin NAME (fv.fm._plLoad: loaded) opened for DATA, its Source's rows
+# made; the caller's __fvm_o = the object, _pl = its place, _b = the REPLY of `Open`. Shown nowhere:
+# fv.fm._plClose ends it. rc 1 and REPLY = the reason, 2 the user's Esc: the object is gone
+fv.fm._plNew() {
+    local __fvm_s=0 __fvm_r
+    # (K only grows: there are two objects of a panel for a while, Ctrl+U moves
+    # them, and a name used twice would take the first one's place)
+    __FV_FM_PLK=$(( __FV_FM_PLK + 1 ))
+    if ! fv.fm._plDo fv.views._newReserved '' "fmplug$__FV_FM_PLK" "${__FV_FM_PLC[$1]}"; then REPLY='the plugin cannot be made'; return 1; fi
+    __fvm_o=$RESULT
+    fv.fm._plCall "$__fvm_o" Open "$2" || __fvm_s=$?
+    if (( __fvm_s )); then
+        # (never opened: no Close. But an Esc in the job of an Open that returned 0:
+        # something is open then)
+        if (( __fvm_s == 2 )) && [ "$__FV_FM_PLR" = 0 ]; then
+            __FV_FM_PLO[$__fvm_o]=$1
+            fv.fm._plClose "$__fvm_o"
+            return 2
+        fi
+        __fvm_r=$RESULT
+        fv.fm._plDo "$__fvm_o.delete" || :
+        REPLY=${__fvm_r:-no reason given}
+        return "$__fvm_s"
+    fi
+    __fvm_pl=${RESULT:-$2} __fvm_b=$REPLY
+    __FV_FM_PLO[$__fvm_o]=$1
+    if ! fv.fm._plLine "$__fvm_pl"; then
+        fv.fm._plClose "$__fvm_o"
+        REPLY='its place is not one line of text'
+        return 1
+    fi
+    fv.fm._srcSet "$__fvm_o" || __fvm_s=$?
+    if (( __fvm_s )); then fv.fm._plClose "$__fvm_o"; fi
+    return "$__fvm_s"
+}
+
+# fv.fm._plRead OBJECT PLACE [fresh] — the listing of PLACE read into kfm's own arrays __FMPL_... and looked at. rc 1 and
+# REPLY = the reason ('' none given), 2 the user's Esc; the caller unsets the arrays in any case
+fv.fm._plRead() {
+    local -
+    set +u   # (a plugin may unset an array it does not fill)
+    local __fvm_s=0
+    unset __FMPL_name __FMPL_kind __FMPL_size __FMPL_mtime __FMPL_mode __FMPL_ld
+    declare -ga __FMPL_name=() __FMPL_kind=() __FMPL_size=() __FMPL_mtime=() __FMPL_mode=() __FMPL_ld=()
+    fv.fm._plCall "$1" Read "$2" __FMPL ${3:+"$3"} || __fvm_s=$?
+    if (( __fvm_s == 1 )); then REPLY=$RESULT
+    elif (( ! __fvm_s )) && fv.fm._plBad __FMPL; then __fvm_s=1; fi
+    return "$__fvm_s"
+}
+
 # fv.fm._plShow N OBJECT PLACE BASE [ENTRY [fresh]] — panel N shows PLACE of the
 # open OBJECT, BASE its real folder: Read into arrays of kfm's own, the look at
 # them, Title, and only then is the panel taken over. Closes nothing. rc 1 and
@@ -2802,12 +2824,9 @@ fv.fm._plShow() {
     local __fvm_fr=''
     if [ "${6-}" = fresh ]; then __fvm_fr=fresh; fi
     __fvm_g=${__FV_FM_PLO[$__fvm_o]-}
-    unset __FMPL_name __FMPL_kind __FMPL_size __FMPL_mtime __FMPL_mode __FMPL_ld
-    declare -ga __FMPL_name=() __FMPL_kind=() __FMPL_size=() __FMPL_mtime=() __FMPL_mode=() __FMPL_ld=()
-    fv.fm._plCall "$__fvm_o" Read "$__fvm_pl" __FMPL $__fvm_fr || __fvm_s=$?
-    if (( __fvm_s == 1 )); then __fvm_why=$RESULT
-    elif (( ! __fvm_s )) && fv.fm._plBad __FMPL; then __fvm_s=1 __fvm_why=$REPLY; fi
-    if (( ! __fvm_s )); then
+    fv.fm._plRead "$__fvm_o" "$__fvm_pl" "$__fvm_fr" || __fvm_s=$?
+    if (( __fvm_s )); then __fvm_why=$REPLY
+    else
         fv.fm._plCall "$__fvm_o" Title "$__fvm_pl" || __fvm_s=$?
         if (( __fvm_s )); then __fvm_why=$RESULT; else __fvm_t=${RESULT:-$__fvm_g:$__fvm_pl}; fi
     fi
@@ -3151,7 +3170,7 @@ declare -gA __FV_FM_GATE=(
     [l:key]=line [l:paste]=line [l:clip]=line [l:cx]=line [l:old]=line [l:new]=line [l:list]=line [l:run]=line
     [l:p]=names [l:t]=names [l:P]=names [l:T]=names [l:drop]=skip [l:bad]=skip
     [c:cmFmView]=view [c:cmFmEdit]=edit [c:cmFmNew]=new [c:cmFmMkdir]=mkdir [c:cmFmDelete]=delete
-    [c:cmFmCopy]=copyout [c:cmFmRenMov]=moveout [c:cmFmRename]=rename [c:cmFmStat]=count
+    [c:cmFmCopy]=copyout [c:cmFmRenMov]=moveout [c:cmFmRename]=rename [c:cmFmUnpack]=unpack [c:cmFmStat]=count
     [c:cmFmNamesp]=names [c:cmFmNamest]=names [c:cmFmOtherp]=names [c:cmFmOthert]=names
     [c:cmFmSel0]=mark [c:cmFmSel1]=mark [c:cmFmSeli]=mark
     [c:cmFmSet0]=list [c:cmFmSet1]=list [c:cmFmRead0]=list [c:cmFmRead1]=list [c:cmFmSwap]=list [c:cmFmSearch]=list
@@ -3174,6 +3193,7 @@ fv.fm._can() {
     # (lists in a text, not `case` patterns: 001's scan takes a `|` for a pipe)
     [[ ' move enter up mark list go line app skip ' != *" $2 "* ]] || return 0
     if [ "$2" = names ]; then REPLY='its names are no files'
+    elif [ "$2" = unpack ]; then REPLY='F5 copies out of an archive'
     elif [[ ' view edit new mkdir delete rename count copyout moveout copyin movein test ' == *" $2 "* ]]; then
         local RESULT='' __fvm_cs=0 __fvm_cm=' count view copyout '
         fv.fm._plCall "${__FV_FM_PO[$1]}" Can "$2" "${__FV_FM_PD[$1]-}" || __fvm_cs=$?
@@ -3210,6 +3230,7 @@ fv.fm._gate() {
         copyout) __fvm_gp='copy from' ;;
         moveout) __fvm_gp='move from' ;;
         names) __fvm_gp='insert names from' ;;
+        unpack) __fvm_gp='unpack in' ;;
     esac
     fv.fm._msg 'Cannot %s %s: %s' "$__fvm_gp" "${__FV_FM_PL[$1]}" "$REPLY"
     return 1
@@ -5243,7 +5264,7 @@ fv.fm._jEvent() {
 #                own errEnd returns at once: this one shows what it left;
 #                a hook that fails keeps every path it did not list).
 #                Without a live application: no dialog, the list
-#                kept. rc 0
+#                kept. rc 0. With __fvmc_ug (Alt+F9): nothing, but TOTAL is left there
 # How the stages call it (README "Verify and errors"): move (20) after the
 # finish: ttreecmp.read SRC A; ttreecmp.read PLACED B; P from the finish (per
 # item: `.` when its staged copy was moved into place whole, else the paths
@@ -5329,6 +5350,7 @@ fv.fm.errAdd() {
 # fv.fm.errEnd VERB TOTAL — see above
 fv.fm.errEnd() {
     local __fvm_r
+    if [[ -n ${__fvmc_ug-} ]]; then __fvmc_ug=${2:-0}; return 0; fi
     if (( __FV_FM_EIN )); then return 0; fi
     while (( ${#__FV_FM_EP[@]} )); do
         if [[ -z ${FV_APP-} || -z ${__FV_VW_LIVE[$FV_APP]-} || -z ${FV_DESKTOP-} || -z ${__FV_VW_LIVE[$FV_DESKTOP]-} ]]; then return 0; fi
@@ -5935,7 +5957,11 @@ fv.fm._delWhy() {
     if [[ -n ${__fvmc_un-} ]]; then
         if [ "$1" = went ] || [ "$1" = moved ]; then REPLY='not copied: what the plugin gave has gone from the temporary folder'
         elif [ "$1" = both ] || [ "$1" = bothf ]; then REPLY='perhaps cut short: look at what the target has under its name'
-        elif [ "$1" = nohold ]; then REPLY='not copied: the temporary folder cannot be held open'; fi
+        elif [ "$1" = nohold ]; then REPLY='not copied: the temporary folder cannot be held open'
+        elif [[ -n ${__fvmc_ug-} ]]; then
+            if [ "$1" = topen ]; then REPLY='refused: the file of that name in the target is an archive to unpack, or a panel has it open'
+            elif [ "$1" = tleads ]; then REPLY='refused: what the target has under that name leads to an archive to unpack, or to a file that a panel has open'; fi
+        fi
     fi
     fv.fm._cpTxt '' "$REPLY"
 }
@@ -6383,11 +6409,11 @@ fv.fm._cpItems() {
     if [[ -n $__fvmc_fd ]]; then tjob.heldRef "$__fvmc_fd"; fv.fm.errRetry "$__fvm_hf" "$__fvmc_t" "$RESULT" "$__fvmc_n" "$__fvmc_po" ${__fvm_hk[@]+"${__fvm_hk[@]}"} || :; fi
     if [[ -n ${__fvmc_un-} ]]; then fv.fm._unMarks
     else for __fvm_k in 0 1; do if [[ -n ${__FV_FM_D[__fvm_k]-} ]]; then fv.fm._reread "$__fvm_k"; fi; done; fi
-    if (( ${#__FV_FM_CPN[@]} )) && fv.fm._ui; then
-        __fvm_w=''
-        if (( ${#__FV_FM_CPN[@]} > 1 )); then __fvm_w=" (and $(( ${#__FV_FM_CPN[@]} - 1 )) more)"; fi
-        fv.fm._msg '%s%s' "${__FV_FM_CPN[0]}" "$__fvm_w"
-    fi
+    # (Alt+F9 gathers: what it has to know is handed back)
+    if [[ -n ${__fvmc_ug-} ]]; then
+        __fvmc_us=$__fvmc_sn
+        if (( __fvmc_cx || __fvmc_no || __fvm_r == 3 )); then __fvmc_ux=1; fi
+    else fv.fm._cpNotes; fi
     # (Cancel or Esc in a question and nothing else to tell: no box, as in MC; the list is kept)
     if (( ! __fvmc_no )); then fv.fm.errEnd "$__fvm_v" "$__fvm_n"; fi
     if (( __fvm_own )); then
@@ -6395,6 +6421,14 @@ fv.fm._cpItems() {
         if [ "${__FV_FM_EH[0]-}" = "$__fvm_hf" ]; then __FV_FM_EH=(); fi
     fi
     return "$__fvm_r"
+}
+
+# fv.fm._cpNotes — the notes of the finish (CPN) in one box, when there are any
+fv.fm._cpNotes() {
+    local __fvm_w=''
+    if (( ! ${#__FV_FM_CPN[@]} )) || ! fv.fm._ui; then return 0; fi
+    if (( ${#__FV_FM_CPN[@]} > 1 )); then __fvm_w=" (and $(( ${#__FV_FM_CPN[@]} - 1 )) more)"; fi
+    fv.fm._msg '%s%s' "${__FV_FM_CPN[0]}" "$__fvm_w"
 }
 
 # fv.fm._cpTw — REPLY = why nothing may be copied into T, held by _fd ('' it may)
@@ -7426,7 +7460,7 @@ fv.fm._cpTo() {
     return 1
 }
 
-# fv.fm._cpDlg LABEL DIR [TITLE [NOTE]] — F5's box (TITLE Copy; F6's; Shift+F6's
+# fv.fm._cpDlg LABEL DIR [TITLE [NOTE [CHECK]]] — F5's box (TITLE Copy; F6's; Shift+F6's
 # Rename: no history) (64 wide at most, 9 high; fv.fm._msg's
 # frame): LABEL over an input line that holds DIR, all selected, with a
 # history (list HLC: Down on the line; OK records it), [OK] (the default) and
@@ -7434,16 +7468,18 @@ fv.fm._cpTo() {
 # line, no box. The line shows no control character and has an end: left as
 # it came it is DIR itself (then without a history: it would keep the path
 # shown, not the real one). NOTE: a row under the line, cut with `…` to less
-# than the row (a full one would be wrapped, and the rest not seen). A plain
+# than the row (a full one would be wrapped, and the rest not seen). CHECK: a row more, the
+# text of a check box, on when the caller's __fvmc_own is 1, which is its state on OK. A plain
 # name, not a reserved one: as fvfmhist
 fv.fm._cpDlg() {
-    local __fvm_w __fvm_x __fvm_y __fvm_d=fvfmcopy __fvm_i __fvm_s __fvm_r __fvm_t='' __fvm_sw __fvm_sh
+    local __fvm_w __fvm_x __fvm_y __fvm_d=fvfmcopy __fvm_i __fvm_s __fvm_r __fvm_t='' __fvm_c='' __fvm_b=5 __fvm_sw __fvm_sh
     fv.fm._scr
-    __fvm_w=$(( __fvm_sw > 64 ? 64 : __fvm_sw )) __fvm_y=$(( (__fvm_sh - 9) / 2 ))
+    if [[ -n ${5-} ]]; then __fvm_b=6; fi
+    __fvm_w=$(( __fvm_sw > 64 ? 64 : __fvm_sw )) __fvm_y=$(( (__fvm_sh - 4 - __fvm_b) / 2 ))
     __fvm_x=$(( (__fvm_sw - __fvm_w) / 2 ))
     if (( __fvm_y < 0 )); then __fvm_y=0; fi
     REPLY=''
-    TDialog.new "$__fvm_d" "$__fvm_x" "$__fvm_y" "$(( __fvm_x + __fvm_w ))" "$(( __fvm_y + 9 ))" "${3:-Copy}" || return 1
+    TDialog.new "$__fvm_d" "$__fvm_x" "$__fvm_y" "$(( __fvm_x + __fvm_w ))" "$(( __fvm_y + 4 + __fvm_b ))" "${3:-Copy}" || return 1
     [[ -n ${__FV_VW_LIVE[$__fvm_d]-} ]] || return 1
     fv.views._newReserved "$__fvm_d" label TStaticText 3 2 "$(( __fvm_w - 2 ))" 3 "$1" || :
     fv.views.insert "$__fvm_d" "$RESULT" || :
@@ -7463,15 +7499,25 @@ fv.fm._cpDlg() {
         fv.views.insert "$__fvm_d" "$RESULT" || :
         REPLY=''
     fi
+    if [[ -n ${5-} ]]; then
+        fv.views._newReserved "$__fvm_d" check TCheckBoxes 2 5 "$(( __fvm_w - 2 ))" 6 "$5" || :
+        __fvm_c=$RESULT
+        printf -v "${__fvm_c}_data[Value]" '%s' "$__fvmc_own"
+        fv.views.insert "$__fvm_d" "$__fvm_c" || :
+    fi
     __fvm_x=$(( (__fvm_w - 22) / 2 ))
-    fv.views._newReserved "$__fvm_d" ok TButton "$__fvm_x" 5 "$(( __fvm_x + 10 ))" 7 'O~K~' cmOK "$FV_BF_DEFAULT" || :
+    fv.views._newReserved "$__fvm_d" ok TButton "$__fvm_x" "$__fvm_b" "$(( __fvm_x + 10 ))" "$(( __fvm_b + 2 ))" 'O~K~' cmOK "$FV_BF_DEFAULT" || :
     fv.views.insert "$__fvm_d" "$RESULT" || :
-    fv.views._newReserved "$__fvm_d" cancel TButton "$(( __fvm_x + 12 ))" 5 "$(( __fvm_x + 22 ))" 7 Cancel cmCancel "$FV_BF_NORMAL" || :
+    fv.views._newReserved "$__fvm_d" cancel TButton "$(( __fvm_x + 12 ))" "$__fvm_b" "$(( __fvm_x + 22 ))" "$(( __fvm_b + 2 ))" Cancel cmCancel "$FV_BF_NORMAL" || :
     fv.views.insert "$__fvm_d" "$RESULT" || :
     fv.views.selectNext "$__fvm_d" 0 || :
     fv.views.execView "$FV_DESKTOP" "$__fvm_d" || :
     __fvm_r=${RESULT-}
     if [ "$__fvm_r" = cmOK ] && fv.dialogs.getText "$__fvm_i"; then __fvm_t=$RESULT; fi
+    if [[ -n $__fvm_c && -n ${__FV_VW_LIVE[$__fvm_c]-} ]]; then
+        local -n __fvm_cd=${__fvm_c}_data
+        __fvmc_own=$(( ${__fvm_cd[Value]:-0} & 1 ))
+    fi
     if [[ -n ${__FV_VW_LIVE[$__fvm_d]-} ]]; then "$__fvm_d.delete" || :; fi
     if [[ -n $__fvm_t ]] && [ "$__fvm_t" = "$__fvm_s" ]; then __fvm_t=$2; fi
     REPLY=$__fvm_t
@@ -9593,29 +9639,14 @@ fv.fm._unOut() {
     local -A __fvmc_uw=()
     if tjob.isOpen; then return 0; fi
     fmun_nm=("${__fvm_in[@]}")
-    fv.fm.errNew
-    __FV_FM_CPN=()
-    if [[ -d $__fvmc_t ]] && tjob.hold "$__fvmc_t"; then __fvmc_fd=$RESULT; fi
-    fv.fm._cpTw
-    __fvm_w=$REPLY
-    if [[ -z $__fvm_w && -z $__fvmc_fd ]]; then fv.fm._delWhy nofd; __fvm_w=$REPLY
-    elif [[ -z $__fvm_w ]] && ! fv.fm._unNew; then __fvm_w='not copied: the target folder cannot be written'; fi
+    fv.fm._unBeg
     if [[ -n $__fvm_w ]]; then fv.fm._unNone "$__fvm_w"
     else
         __fvmc_un=$__fvmc_s/new
         fv.fm._plCall "${__FV_FM_PO[$1]}" Get "${__FV_FM_PD[$1]-}" fmun_nm "$__fvmc_un" fmun_why || __fvm_c=$?
         if (( __fvm_c == 1 )); then __fvm_w=${RESULT:-no reason given}
-        elif (( ! __fvm_c )) && fv.fm._cpTw && [[ -n $REPLY ]]; then fv.fm._unNone "$REPLY"
-        elif (( ! __fvm_c )) && fv.fm._unSort; then
-            if (( ${#fmun_it[@]} )); then
-                tjob.heldRef "$__fvmc_fd"
-                fv.fm.moveItems fmun_it "$__fvmc_t" "${4-}" "$RESULT" || :
-                if [ "${__FV_FM_EH[0]-}" = fv.fm._mvRetry ]; then __FV_FM_EH=(); fi
-            else
-                fv.fm._unRows
-                fv.fm.errEnd Copied "${#fmun_nm[@]}"
-            fi
-        fi
+        elif (( ! __fvm_c )); then fv.fm._unPut "${4-}" || :; fi
+        if [ "${__FV_FM_EH[0]-}" = fv.fm._mvRetry ]; then __FV_FM_EH=(); fi
         fv.fm._unRm
         for __fvm_c in 0 1; do if [[ -n ${__FV_FM_D[__fvm_c]-} ]]; then fv.fm._reread "$__fvm_c"; fi; done
         if [[ -n $__fvm_w ]]; then fv.fm._msg 'Cannot copy from %s: %s' "${__FV_FM_PL[$1]}" "${__fvm_w//[[:cntrl:]]/?}"; fi
@@ -9623,14 +9654,43 @@ fv.fm._unOut() {
     if [[ -n $__fvmc_fd ]]; then exec {__fvmc_fd}<&-; fi
 }
 
-# fv.fm._unNone WHY — in fv.fm._unOut: nothing can be copied, the box says it of each entry
+# fv.fm._unBeg — the caller's T (_t) held (_fd) and looked at, U in it made; the error list and the notes emptied.
+# __fvm_w = why it cannot be ('' it is)
+fv.fm._unBeg() {
+    local RESULT='' REPLY=''
+    fv.fm.errNew
+    __FV_FM_CPN=()
+    if [[ -d $__fvmc_t ]] && tjob.hold "$__fvmc_t"; then __fvmc_fd=$RESULT; fi
+    fv.fm._cpTw
+    __fvm_w=$REPLY
+    if [[ -z $__fvm_w && -z $__fvmc_fd ]]; then fv.fm._delWhy nofd; __fvm_w=$REPLY
+    elif [[ -z $__fvm_w ]] && ! fv.fm._unNew; then __fvm_w='not copied: the target folder cannot be written'; fi
+}
+
+# fv.fm._unPut [NAME] — what `Get` has put into the caller's _un (its names fmun_nm, their WHY fmun_why) placed in T,
+# one also as NAME; the error box. rc 1: Esc in the question of fv.fm._unSort
+fv.fm._unPut() {
+    local RESULT='' REPLY=''
+    fv.fm._cpTw
+    if [[ -n $REPLY ]]; then fv.fm._unNone "$REPLY"; return 0; fi
+    fv.fm._unSort || return 1
+    if (( ${#fmun_it[@]} )); then
+        tjob.heldRef "$__fvmc_fd"
+        fv.fm.moveItems fmun_it "$__fvmc_t" "${1-}" "$RESULT" || :
+    else
+        fv.fm._unRows
+        fv.fm.errEnd Copied "${#fmun_nm[@]}"
+    fi
+}
+
+# fv.fm._unNone WHY — nothing can be copied, the box says it of each entry
 fv.fm._unNone() {
     local __fvm_p
     for __fvm_p in "${fmun_nm[@]}"; do fv.fm.errAdd "$__fvmc_ut/$__fvm_p" "$1"; done
     fv.fm.errEnd Copied "${#fmun_nm[@]}"
 }
 
-# fv.fm._unNew — in fv.fm._unOut: U made (_s), held (__fvm_uf), its watchdog started (__fvm_ud the
+# fv.fm._unNew — in fv.fm._unBeg: U made (_s), held (__fvm_uf), its watchdog started (__fvm_ud the
 # end of its pipe). Both words for the mode: as tjob.stage's. rc 1: it cannot be
 fv.fm._unNew() {
     local RESULT=''
@@ -9683,20 +9743,20 @@ fv.fm._unDel() {
     [[ ! -e $1 && ! -L $1 ]]
 }
 
-# fv.fm._unRm — in fv.fm._unOut, at its end: U removed, where T is now (fv.fm._cpFind), and let go; a
+# fv.fm._unRm — at the end: U removed, where T is now (fv.fm._cpFind), and let go; a
 # box when it stays. The watchdog ends by itself, its input closed after that
 fv.fm._unRm() {
     local __fvm_u=$__fvmc_s
     if ! tjob.held "$__fvmc_t" "$__fvmc_fd" && fv.fm._cpFind; then fv.fm._join "$REPLY" "${__fvmc_s##*/}"; __fvm_u=$REPLY; fi
     if ! fv.fm._unDel "$__fvm_u" "$__fvm_uf"; then
-        fv.fm._nm "$__fvm_u" 100
+        fv.fm._nmid "$__fvm_u" 100
         fv.fm._msg "The copy's temporary folder could not be removed: %s" "$REPLY"
     fi
     exec {__fvm_uf}<&-
     if [[ -n $__fvm_ud ]]; then exec {__fvm_ud}>&-; fi
 }
 
-# fv.fm._unSort — in fv.fm._unOut: what `Get` has left in U/new told by the disk and its WHY: the items to
+# fv.fm._unSort — in fv.fm._unPut: what `Get` has left in _un told by the disk and its WHY: the items to
 # place into fmun_it, the others into _ua, each WHY into _uw. The question for the `?` folders: No, they are
 # not placed. rc 1: Esc there, nothing is
 fv.fm._unSort() {
@@ -9713,7 +9773,10 @@ fv.fm._unSort() {
         fv.fm._nm "$REPLY" 300
         __fvm_l="$__fvm_n folders: ${REPLY%.}. Copy them all the same?"
         if (( __fvm_n == 1 )); then __fvm_l="1 folder: ${REPLY%.}. Copy it all the same?"; fi
-        fv.fm._ask Copy "The tool reported an error for $__fvm_l" || __fvm_a=$?
+        # (Alt+F9: which archive it is)
+        __fvm_w=Copy
+        if [[ -n ${__fvmc_ug-} ]]; then fv.fm._nm "${__fvmc_ut##*/}" 40; __fvm_w="Unpack $REPLY"; fi
+        fv.fm._ask "$__fvm_w" "The tool reported an error for $__fvm_l" || __fvm_a=$?
         if (( __fvm_a > 1 )); then return 1; fi
     fi
     for __fvm_i in "${!fmun_nm[@]}"; do
@@ -9743,6 +9806,259 @@ fv.fm._unMarks() {
     fv.fm._pull "$__fvm_n"
     fv.fm._view "$__fvm_n"
     fv.fm._push "$__fvm_n"
+}
+
+# ---- whole archives (archives KA3, docs/dev/fm/archives/KA_CARD.md "Alt+F9") ------------------------
+# Alt+F9 and `File`, `Unpack...` in a folder's panel (fv.fm._unpack; in a plugin's the gate refuses it): the marked
+# files, else the focused one, each opened by an object of a plugin that no panel shows, and all that
+# is in it placed as F5 out of a plugin's panel does it ("out of a plugin" above), one archive after the other:
+#
+# 1. One U for all. An archive K has U/new/K, which is the _un of its placing, and _ut its path. Into a folder of its
+#    own: `Get` fills U/new/K/NAME, and that folder is the one item; what is not whole in it is
+#    its WHY with a `?`, so it is asked about.
+# 2. The rows of all go into one error box at the end. __fvmc_ug, set by fv.fm._ufPut and _ufRetry alone, makes the engine
+#    show none: fv.fm.errEnd leaves its total there; _us how many items were skipped, _ux 1 the user
+#    ended it, which ends all. fmuf_p _m _t the rows gathered (as EP EM ET), _k[k PATH] _w[k PATH] KIND
+#    and WHY for a Retry (as fv.fm._cpRetry has them), _po[K] its policy, _n the total.
+# 3. A row with the archive's own path (or one below it) is one for all of it (it cannot be opened, or lacks what no panel shows); a
+#    Retry only lists it again.
+# 4. While this runs no entry of any archive replaces one of the archives (rows of SRP, the object `fmunpack`).
+# 5. The mark goes from an archive of which all was placed: no row, no skip (fmuf_bad[K], fmuf_ok[K]).
+
+# fv.fm._unpack — Alt+F9 in the active panel
+fv.fm._unpack() {
+    local __fvm_an __fvm_e __fvm_o __fvm_lb __fvm_nt='' __fvmc_to='' __fvmc_as='' __fvmc_own=0 RESULT='' REPLY='' __fvm_sw __fvm_sh
+    local -a __fvm_tg=() fmuf_it=() fmuf_nm=() __fvml_fn=() __fvml_du=()
+    fv.fm._act
+    if [[ -z $__fvm_an || -n ${__FV_FM_PL[$__fvm_an]-} ]]; then return 0; fi
+    fv.fm._targets "$__fvm_an" __fvm_tg all || return 0
+    local -n __fvm_yn=__FMFV_${__fvm_an}_name
+    fv.fm._lgNames "$__fvm_an" __fvm_tg
+    for __fvm_e in "${__fvm_tg[@]}"; do
+        if fv.fm._lgPath "$__fvm_an" "$__fvm_e"; then fmuf_it+=("$REPLY") fmuf_nm+=("${__fvm_yn[__fvm_e]}"); fi
+    done
+    if (( ! ${#fmuf_it[@]} )); then return 0; fi
+    fv.fm._scr
+    __fvm_o=$(( 1 - __fvm_an )) __fvm_lb="${#fmuf_it[@]} archives"
+    if (( ${#fmuf_it[@]} == 1 )); then
+        fv.fm._nm "${fmuf_nm[0]}" "$(( (__fvm_sw > 64 ? 64 : __fvm_sw) - 17 ))"
+        __fvm_lb=$REPLY
+        if ! [[ -f ${fmuf_it[0]} ]]; then fv.fm._msg 'Cannot unpack %s: it is not a file' "$__fvm_lb"; return 0; fi
+    else __fvmc_own=1; fi
+    __fvm_e=${__FV_FM_D[__fvm_o]-}
+    if [[ -n ${__FV_FM_PL[__fvm_o]-} ]]; then __fvm_e='' __fvm_nt="Not into ${__FV_FM_PL[__fvm_o]}: only into a folder"; fi
+    fv.fm._cpDlg "Unpack $__fvm_lb to:" "$__fvm_e" Unpack "$__fvm_nt" 'Each into a folder of its ~o~wn' || return 0
+    __fvm_e=$REPLY
+    # (2: a name that is not there is no new name for an archive)
+    if ! fv.fm._cpTo "$__fvm_an" "$__fvm_e" 2; then fv.fm._msg 'Cannot unpack to %s: %s' "$__fvm_e" "$REPLY"; return 0; fi
+    fv.fm._did "$__fvm_an"
+    if [[ $__fvmc_to -ef ${__FV_FM_D[__fvm_o]-} ]]; then fv.fm._did "$__fvm_o"; fi
+    fv.fm._ufAll "$__fvm_an" "$__fvmc_to"
+}
+
+# fv.fm._ufAll N T — in fv.fm._unpack: the archives fmuf_it (their names in panel N: fmuf_nm) into the folder T
+fv.fm._ufAll() {
+    local __fvmc_t=$2 __fvmc_fd='' __fvmc_s='' __fvmc_un='' __fvmc_ut='' __fvm_uf='' __fvm_ud='' __fvmc_pn='' __fvm_w='' __fvm_k __fvm_p
+    local __fvmc_ug='' __fvmc_us=0 __fvmc_ux=0 fmuf_n=0
+    local -a fmuf_p=() fmuf_m=() fmuf_t=() fmuf_po=() fmuf_bad=() fmuf_ok=() fmuf_cpn=() __fvmc_ua=()
+    local -A fmuf_k=() fmuf_w=() __fvmc_uw=()
+    if tjob.isOpen; then return 0; fi
+    fv.fm._unBeg
+    if [[ -n $__fvm_w ]]; then
+        for __fvm_p in "${fmuf_it[@]}"; do fv.fm.errAdd "$__fvm_p" "$__fvm_w"; done
+        fv.fm.errEnd Unpacked "${#fmuf_it[@]}"
+    else
+        for __fvm_p in "${fmuf_it[@]}"; do fv.fm._srcRow "$__fvm_p" f fmunpack; done
+        for __fvm_k in "${!fmuf_it[@]}"; do fv.fm._ufOne "$__fvm_k" || break; done
+        fv.fm._ufNote
+        fv.fm._ufList
+        fv.fm.errEnd Unpacked "$fmuf_n"
+        for __fvm_p in ${__FV_FM_EP[@]+"${__FV_FM_EP[@]}"}; do
+            if [[ $__fvm_p == "$__fvmc_s/new/"* ]]; then __fvm_p=${__fvm_p#"$__fvmc_s/new/"}; fmuf_bad[${__fvm_p%%/*}]=1; fi
+        done
+        local -n __fvm_mk=__FMFV_${1}_marks
+        for __fvm_k in ${fmuf_ok[@]+"${!fmuf_ok[@]}"}; do
+            __fvm_p=${fmuf_nm[__fvm_k]}
+            if [[ -z ${fmuf_bad[__fvm_k]-} && -n ${__fvm_mk[$__fvm_p]-} ]]; then __fvm_mk["$__fvm_p"]=''; fi
+        done
+        fv.fm._srcDrop fmunpack
+        if [ "${__FV_FM_EH[0]-}" = fv.fm._ufRetry ]; then __FV_FM_EH=(); fi
+        fv.fm._unRm
+        for __fvm_k in 0 1; do if [[ -n ${__FV_FM_D[__fvm_k]-} ]]; then fv.fm._reread "$__fvm_k"; fi; done
+    fi
+    if [[ -n $__fvmc_fd ]]; then exec {__fvmc_fd}<&-; fi
+}
+
+# fv.fm._ufOne K — the archive K: opened, unpacked, placed, closed. rc 1: the user's Esc
+fv.fm._ufOne() {
+    local __fvm_f=${fmuf_it[$1]} __fvm_g __fvm_o='' __fvm_pl='' __fvm_b='' __fvm_s=0 RESULT='' REPLY=''
+    local __kk_return_silent=1
+    __fvmc_un=$__fvmc_s/new/$1 __fvmc_ut=$__fvm_f __fvmc_ua=()
+    fv.fm._cpTw
+    if [[ -n $REPLY ]]; then fv.fm._ufRow "$1" "$REPLY"; return 0; fi
+    if ! [[ -f $__fvm_f ]]; then fv.fm._ufRow "$1" 'it is not a file'; return 0; fi
+    if ! fv.fm._plOf "${__fvm_f##*/}" 1 && ! fv.fm._plOf '' 0; then fv.fm._ufRow "$1" 'no plugin opens it'; return 0; fi
+    __fvm_g=$REPLY
+    if ! fv.fm._plLoad "$__fvm_g" quiet; then fv.fm._ufRow "$1" "its plugin cannot be loaded: $__fvm_g"; return 0; fi
+    fv.fm._plNew "$__fvm_g" "$__fvm_f" || __fvm_s=$?
+    if (( __fvm_s == 2 )); then return 1; fi
+    if (( __fvm_s )); then fv.fm._ufRow "$1" "$REPLY"; return 0; fi
+    fv.fm._ufGet "$1" || __fvm_s=1
+    fv.fm._plClose "$__fvm_o"
+    return "$__fvm_s"
+}
+
+# fv.fm._ufGet K — in fv.fm._ufOne, its object _o open at the place _pl: all that is in it unpacked and placed. rc as there
+fv.fm._ufGet() {
+    local __fvm_s=0 __fvm_d=$__fvmc_un __fvm_n=''
+    local -a fmun_nm=() fmun_why=() fmun_it=() fmuf_all=() __fvm_dd=()
+    fv.fm._plCall "$__fvm_o" Can copyout "$__fvm_pl" || __fvm_s=$?
+    if (( __fvm_s == 1 )); then fv.fm._ufRow "$1" "${RESULT:-the plugin cannot do this}"; return 0; fi
+    if (( ! __fvm_s )); then fv.fm._plRead "$__fvm_o" "$__fvm_pl" || __fvm_s=$?; fi
+    fmun_nm=(${__FMPL_name[@]+"${__FMPL_name[@]}"})
+    unset __FMPL_name __FMPL_kind __FMPL_size __FMPL_mtime __FMPL_mode __FMPL_ld
+    if (( __fvm_s == 1 )); then fv.fm._ufRow "$1" "${REPLY:-no reason given}"; return 0; fi
+    if (( __fvm_s )); then return 1; fi
+    __fvm_dd=("$__fvmc_un")
+    if (( __fvmc_own )); then fv.fm._ufOwn "${__fvm_f##*/}"; __fvm_n=$REPLY __fvm_d+=/$REPLY; __fvm_dd+=("$__fvm_d"); fi
+    # (by the user's own umask: the second one is what the target gets)
+    if ! tjob.tool /dev/null mkdir -- "${__fvm_dd[@]}"; then fv.fm._ufRow "$1" 'no temporary folder can be made'; return 0; fi
+    fv.fm._plCall "$__fvm_o" Get "$__fvm_pl" fmuf_all "$__fvm_d" fmun_why || __fvm_s=$?
+    if (( __fvm_s == 1 )); then fv.fm._ufRow "$1" "${RESULT:-no reason given}"; return 0; fi
+    if (( __fvm_s )); then return 1; fi
+    if [[ -n $__fvm_n ]]; then
+        fv.fm._ufWhy
+        fmun_nm=("$__fvm_n") fmun_why=()
+        if [[ -n $REPLY ]]; then
+            fmuf_bad[$1]=1 fmun_why[0]="?$REPLY"
+            # (nothing came out of it: no empty folder in its place, and no question)
+            if fv.fm._mt "$__fvm_d"; then tjob.tool /dev/null rmdir -- "$__fvm_d" || :; fi
+        fi
+    elif [[ -n ${fmun_why[${#fmun_nm[@]}]-} ]]; then
+        __fvm_d=${fmun_why[${#fmun_nm[@]}]}
+        fv.fm._ufRow "$1" "${__fvm_d#'?'}"
+    fi
+    if (( ${#fmun_nm[@]} )); then fv.fm._ufPut "$1" || return 1; fi
+    fmuf_ok[$1]=1
+}
+
+# fv.fm._ufPut K — in fv.fm._ufGet: what is unpacked placed, the engine's rows gathered. rc 1: the user's Esc
+fv.fm._ufPut() {
+    fv.fm._cpTw
+    if [[ -n $REPLY ]]; then fv.fm._ufRow "$1" "$REPLY"; return 0; fi
+    __fvmc_ug=- __fvmc_us=0 __fvmc_ux=0
+    fv.fm.errNew
+    __FV_FM_CPN=()
+    fv.fm._unPut '' || __fvmc_ux=1
+    # (Esc in a question: nothing is placed, and nothing is told)
+    if ! [ "$__fvmc_ug" = - ]; then fmuf_n=$(( fmuf_n + __fvmc_ug )); fv.fm._ufTake "$1"; fi
+    __fvmc_ug=''
+    if (( __fvmc_us )); then fmuf_bad[$1]=1; fi
+    (( ! __fvmc_ux ))
+}
+
+# fv.fm._ufTake K — the engine's rows (EP EM ET, its hook EH) and notes (CPN) more in fmuf_…: the archive's
+# path for _un in the texts, and its name before them when there are more archives than one
+fv.fm._ufTake() {
+    local __fvm_i __fvm_p __fvm_a='' REPLY
+    if (( ${#fmuf_it[@]} > 1 && ! __fvmc_own )); then __fvm_a="${__fvmc_ut##*/}: "; fi
+    fmuf_cpn+=(${__FV_FM_CPN[@]+"${__FV_FM_CPN[@]}"})
+    __FV_FM_CPN=()
+    fmuf_po[$1]=${__FV_FM_EH[4]-}
+    for (( __fvm_i = 5; __fvm_i + 2 < ${#__FV_FM_EH[@]}; __fvm_i += 3 )); do
+        fmuf_k[k${__FV_FM_EH[__fvm_i]}]=${__FV_FM_EH[__fvm_i + 1]} fmuf_w[k${__FV_FM_EH[__fvm_i]}]=${__FV_FM_EH[__fvm_i + 2]}
+    done
+    for __fvm_i in "${!__FV_FM_EP[@]}"; do
+        __fvm_p=${__FV_FM_EP[__fvm_i]}
+        fmuf_p+=("$__fvm_p")
+        # (no hook: nothing of it could be placed)
+        if (( ! ${#__FV_FM_EH[@]} )); then fmuf_k[k$__fvm_p]=x fmuf_w[k$__fvm_p]=${__FV_FM_EM[__fvm_i]} fmuf_bad[$1]=1; fi
+        fv.fm._unTx "${__FV_FM_EM[__fvm_i]:-failed}"
+        fmuf_m+=("$__fvm_a$REPLY")
+        fv.fm._unTx "${__FV_FM_ET[__fvm_i]}"
+        fmuf_t+=("${REPLY:+$__fvm_a$REPLY}")
+    done
+}
+
+# fv.fm._ufRow K WHY — a row for the archive K itself
+fv.fm._ufRow() {
+    local __fvm_p=${fmuf_it[$1]}
+    fmuf_p+=("$__fvm_p") fmuf_m+=("$2") fmuf_t+=('') fmuf_k[k$__fvm_p]=x fmuf_w[k$__fvm_p]=$2 fmuf_bad[$1]=1
+    fmuf_n=$(( fmuf_n + 1 ))
+}
+
+# fv.fm._ufList — the error list = the rows gathered; the hook when one of them can be tried again
+fv.fm._ufList() {
+    local __fvm_i
+    fv.fm.errNew
+    for __fvm_i in ${fmuf_p[@]+"${!fmuf_p[@]}"}; do
+        __FV_FM_EPX[k${fmuf_p[__fvm_i]}]=$__fvm_i
+        if [[ -z ${fmuf_k[k${fmuf_p[__fvm_i]}]-} ]]; then __FV_FM_EH=(fv.fm._ufRetry); fi
+    done
+    __FV_FM_EP=(${fmuf_p[@]+"${fmuf_p[@]}"}) __FV_FM_EM=(${fmuf_m[@]+"${fmuf_m[@]}"}) __FV_FM_ET=(${fmuf_t[@]+"${fmuf_t[@]}"})
+}
+
+# fv.fm._ufRetry LIST — the Retry hook: archive by archive, the rows of its own path listed again, the others by
+# fv.fm._mvRetry, from U. rc 1: the user's Esc (what is not listed by then comes back: fv.fm._eretry)
+fv.fm._ufRetry() {
+    local __fvm_k __fvm_p __fvm_f __fvm_r=0 RESULT=''
+    local -n __fvm_li=$1
+    local -a fmuf_sub=() __fvm_h=()
+    fmuf_p=() fmuf_m=() fmuf_t=()
+    tjob.heldRef "$__fvmc_fd"
+    __fvm_f=$RESULT
+    for __fvm_k in "${!fmuf_it[@]}"; do
+        fmuf_sub=() __fvm_h=() __fvmc_un=$__fvmc_s/new/$__fvm_k __fvmc_ut=${fmuf_it[__fvm_k]}
+        for __fvm_p in "${__fvm_li[@]}"; do
+            if [[ $__fvm_p/ == "$__fvmc_ut"/* ]]; then fmuf_p+=("$__fvm_p") fmuf_m+=("${fmuf_w[k$__fvm_p]}") fmuf_t+=('')
+            elif [[ $__fvm_p == "$__fvmc_un"/* ]]; then fmuf_sub+=("$__fvm_p") __fvm_h+=("$__fvm_p" "${fmuf_k[k$__fvm_p]-}" "${fmuf_w[k$__fvm_p]-}"); fi
+        done
+        if (( ! ${#fmuf_sub[@]} )); then continue; fi
+        __fvmc_ug=- __fvmc_us=0 __fvmc_ux=0
+        fv.fm.errNew
+        fv.fm._mvRetry "$__fvmc_t" "$__fvm_f" '' "${fmuf_po[__fvm_k]-}" "${__fvm_h[@]}" fmuf_sub || __fvm_r=1
+        fv.fm._ufTake "$__fvm_k"
+        __fvmc_ug=''
+        if (( __fvmc_us )); then fmuf_bad[__fvm_k]=1; fi
+        if (( __fvmc_ux )); then __fvm_r=1; break; fi
+    done
+    fv.fm._ufNote
+    fv.fm._ufList
+    return "$__fvm_r"
+}
+
+# fv.fm._ufNote — the engine's notes of all archives (CPN: a time not kept, ...) in one box
+fv.fm._ufNote() {
+    __FV_FM_CPN=(${fmuf_cpn[@]+"${fmuf_cpn[@]}"})
+    fmuf_cpn=()
+    fv.fm._cpNotes
+}
+
+# fv.fm._ufOwn NAME — REPLY = the folder of its own of an archive NAME: without the longest ending that a plugin has;
+# none, or nothing left: NAME.unpacked
+fv.fm._ufOwn() {
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local __fvm_g __fvm_x __fvm_n=${1,,} __fvm_l=0 IFS=' '
+    for __fvm_g in "${!__FV_FM_PLE[@]}"; do
+        for __fvm_x in ${__FV_FM_PLE[$__fvm_g]}; do
+            if [[ $__fvm_n == *"$__fvm_x" ]] && (( ${#__fvm_x} > __fvm_l )); then __fvm_l=${#__fvm_x}; fi
+        done
+    done
+    REPLY=${1:0:${#1} - __fvm_l}
+    if (( ! __fvm_l )) || [[ -z $REPLY || $REPLY == . || $REPLY == .. ]]; then REPLY=$1.unpacked; fi
+}
+
+# fv.fm._ufWhy — in fv.fm._ufGet: REPLY = what `Get` says against the entries fmun_nm, in one text ('' nothing)
+fv.fm._ufWhy() {
+    local __fvm_i __fvm_n=0 __fvm_t='' __fvm_w
+    for __fvm_i in "${!fmun_why[@]}"; do
+        __fvm_w=${fmun_why[__fvm_i]#'?'}
+        if [[ -z ${fmun_why[__fvm_i]} ]]; then continue; fi
+        __fvm_n=$(( __fvm_n + 1 ))
+        if (( __fvm_n <= 5 )); then __fvm_t+="${__fvm_t:+; }${fmun_nm[__fvm_i]+${fmun_nm[__fvm_i]}: }${__fvm_w:-no reason given}"; fi
+    done
+    if (( __fvm_n > 5 )); then __fvm_t+="; and $(( __fvm_n - 5 )) more"; fi
+    REPLY=$__fvm_t
 }
 
 # ---- the panels ------------------------------------------------------------------------
@@ -9894,7 +10210,7 @@ fv.fm._mlist() {
     # (a narrow screen: the two widest names shortened, so that Command fits)
     local __fvm_on="Insert ~o~ther panel's name" __fvm_im='Insert ~i~ts marked names'
     if (( ${__fvm_md[SizeX]:-80} < 50 )); then __fvm_on='Insert ~o~ther name' __fvm_im='Insert ~i~ts marked'; fi
-    if (( __fvm_av >= 17 )); then __fvm_fl=(line); fi
+    if (( __fvm_av >= 18 )); then __fvm_fl=(line); fi
     if (( __fvm_av >= 13 )); then __fvm_cl=(line); fi
     local -a __fvm_in=(item 'Insert ~n~ame' 'Ctrl+X p' '' cmFmNamesp ''
         item 'Insert mar~k~ed names' 'Ctrl+X t' '' cmFmNamest ''
@@ -9911,15 +10227,16 @@ fv.fm._mlist() {
         sub '~F~ile'
             item '~V~iew' F3 kbF3 cmFmView ''
             item '~E~dit' F4 kbF4 cmFmEdit '')
-    if (( __fvm_av >= 15 )); then
+    if (( __fvm_av >= 16 )); then
         __fvm_l+=(item 'Ne~w~ file' Shift+F4 kbShiftF4 cmFmNew '')
     fi
     __fvm_l+=(item '~C~opy' F5 kbF5 cmFmCopy ''
             item '~R~ename or move' F6 kbF6 cmFmRenMov '')
-    if (( __fvm_av >= 15 )); then
+    if (( __fvm_av >= 16 )); then
         __fvm_l+=(item 'Re~n~ame' Shift+F6 kbShiftF6 cmFmRename ''
             item 'New ~f~older' F7 kbF7 cmFmMkdir ''
             item '~D~elete' F8 kbF8 cmFmDelete ''
+            item 'Un~p~ack...' Alt+F9 kbAltF9 cmFmUnpack ''
             ${__fvm_fl[@]+"${__fvm_fl[@]}"}
             item '~S~elect group' + '' cmFmSel1 ''
             item '~U~nselect group' - '' cmFmSel0 ''
@@ -9932,6 +10249,7 @@ fv.fm._mlist() {
                 item 'Ne~w~ file' Shift+F4 kbShiftF4 cmFmNew ''
                 item 'New ~f~older' F7 kbF7 cmFmMkdir ''
                 item 'Re~n~ame' Shift+F6 kbShiftF6 cmFmRename ''
+                item 'Un~p~ack...' Alt+F9 kbAltF9 cmFmUnpack ''
             end
             sub '~S~elect'
                 item '~S~elect group' + '' cmFmSel1 ''

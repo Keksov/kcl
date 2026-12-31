@@ -56,6 +56,12 @@ go "${PO[@]}" 'run source $TMP/ro' "${F5[@]}" 'snap 1' "$ESC" "run chmod 755 $D2
 load 1; k 'it cannot be written: the box of an error, the plugin is not asked for the file' '[[ $E == "Copied 1 zq_notes=not copied: the target folder cannot be written|;" && $TXT == *"/a.zip/docs"* && $CALLS != *Get* ]] && tree "zq_other=other zq_sub/"'
 go "${PO[@]}" "$(gd "mv $D2 $FX/moved 2>/dev/null; return 0")" "${F5[@]}" "$ESC" "$W"
 if [[ ! -d $FX/moved ]]; then kt_test_start 'it is moved meanwhile'; kt_test_pass 'SKIP: ENV a folder that is open cannot be moved here'
+elif ! tjob.heldTells; then
+    # (macOS: a hold is by the path, so kfm cannot tell its folder where it is now: it stays, and a box says where)
+    a=$LEFT LEFT='' nl=$'\n' u="msg The copy's temporary folder could not be removed: "
+    if [[ $Q == "$u"*/.kfm-un-*'|' ]]; then ONS=0; fi
+    k 'it is moved meanwhile: told, nothing is written where it was; its own folder stays, and a box says so' \
+        '[[ $E == "Copied 1 zq_notes=the target folder is no longer there|;" && $a == "$FX/moved/.kfm-un-"* && $a != *"$nl"* && $Q == "$u"*"/${a##*/}|" && ! -e $D2 && -f $FX/moved/zq_other && ! -e $FX/moved/zq_notes ]]'
 else k 'it is moved meanwhile: told, nothing is written where it was, nothing left where it is' '[[ $E == "Copied 1 zq_notes=the target folder is no longer there|;" && -z $Q && ! -e $D2 && -f $FX/moved/zq_other && ! -e $FX/moved/zq_notes ]]'; fi
 
 kt_test_section "075: another folder in the place of kfm's"
