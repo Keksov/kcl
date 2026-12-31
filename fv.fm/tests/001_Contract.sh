@@ -27,7 +27,8 @@
 # tjob.run) and beside it the `$(trap -p USR1)` of tjob._usr (the caller's trap,
 # set again when the watchdog is stopped), the `ps` of tjob._frz (a cancel's tree freeze without /proc);
 # the trial run of tjob._session (tjob.new -t, once a session) and the subshell of tjob.stage -p
-# (umask 077 and mkdir) —,
+# (umask 077 and mkdir), and the three of tjob._sbon (once a session, on a Linux with the
+# stdbuf of uutils; elsewhere on Linux its --version only) —,
 # the runner's plain commands, which this scan does not see: tjob.stage's
 # `mkdir`, tjob._rm's `rm -rf` / `chmod -R` (tjob.end, a cancel, the
 # watchdog), tjob.scan's `find` probe (once a session), tjob._kill's `env
@@ -224,9 +225,9 @@ $MAIN
 printf done" 2>&1)"
 if [[ $out == done ]]; then kt_test_pass ok; else kt_test_fail "out='$out'"; fi
 
-kt_test_start "the static scan: no forking construct (but the one line of fv.fm._sortz, §5.3, the one of fv.fm._mkd: F7's mkdir, and the job runner's: one in tjob._start, one in tjob._wdon, one in tjob._frz, the empty subshell of tjob._reap, tjob._fg's find --version, the trial run of tjob._session, the private mkdir of tjob.stage -p; the one subshell of tjob.tool, the rm probe's tool runner, stage 17, and the one of fv.fm._cfgSave, the settings folder's mkdir, stage 21, and fv.fm._srcSet's readlink of a plugin's file that is a link, P2b; the texts of the count's df, sh and awk, from SZL's line to SZ's, and LGS, the sh text for Windows' own programs, are no bash of kfm's; for these names, FM-N31, fv.fm._lgCmd's look for cygpath and the one subshell of fv.fm._lgView, F3's folder), no stty and no trap on a code line of fv.fm.sh, tjob.sh and ttreecmp.sh (but two in the watchdog process tjob._dog, and the USR1 of a job: set and, without a watchdog, off again in tjob._wdon, off in tjob._wdoff; PIPE for one write in tjob._tell; EXIT round a function of tjob.add's in tjob._hook); FV_VIDEO_CTRLC=key set once, in fv.fm._main (FM-D14)"
+kt_test_start "the static scan: no forking construct (but the one line of fv.fm._sortz, §5.3, the one of fv.fm._mkd: F7's mkdir, and the job runner's: one in tjob._start, one in tjob._wdon, one in tjob._frz, the empty subshell of tjob._reap, tjob._fg's find --version, the trial run of tjob._session, the private mkdir of tjob.stage -p, the three of tjob._sbon, which looks once a session what stdbuf is; the one subshell of tjob.tool, the rm probe's tool runner, stage 17, and the one of fv.fm._cfgSave, the settings folder's mkdir, stage 21, and fv.fm._srcSet's readlink of a plugin's file that is a link, P2b; the texts of the count's df, sh and awk, from SZL's line to SZ's, and LGS, the sh text for Windows' own programs, are no bash of kfm's; for these names, FM-N31, fv.fm._lgCmd's look for cygpath and the one subshell of fv.fm._lgView, F3's folder), no stty and no trap on a code line of fv.fm.sh, tjob.sh and ttreecmp.sh (but two in the watchdog process tjob._dog, and the USR1 of a job: set and, without a watchdog, off again in tjob._wdon, off in tjob._wdoff; PIPE for one write in tjob._tell; EXIT round a function of tjob.add's in tjob._hook); FV_VIDEO_CTRLC=key set once, in fv.fm._main (FM-D14)"
 bad='' ln=0 cc='' nz=0 nm=0 tx=0 nt=0 lx=0 nl=0
-declare -A jt=([tjob._usr]=0 [tjob._dog]=0 [tjob._wdon]=0 [tjob._wdoff]=0 [tjob._tell]=0 [tjob._hook]=0) jf=([tjob._usr]=0 [tjob._start]=0 [tjob._wdon]=0 [tjob._frz]=0 [tjob.tool]=0 [tjob._reap]=0 [fv.fm._cfgSave]=0 [tjob._fg]=0 [tjob._session]=0 [tjob.stage]=0 [fv.fm._lgCmd]=0 [fv.fm._lgView]=0 [fv.fm._srcSet]=0)
+declare -A jt=([tjob._usr]=0 [tjob._dog]=0 [tjob._wdon]=0 [tjob._wdoff]=0 [tjob._tell]=0 [tjob._hook]=0) jf=([tjob._usr]=0 [tjob._start]=0 [tjob._wdon]=0 [tjob._frz]=0 [tjob.tool]=0 [tjob._reap]=0 [fv.fm._cfgSave]=0 [tjob._fg]=0 [tjob._session]=0 [tjob._sbon]=0 [tjob.stage]=0 [fv.fm._lgCmd]=0 [fv.fm._lgView]=0 [fv.fm._srcSet]=0)
 for F in "$UNIT" "$TJOB" "$TREECMP"; do
 n=0 fn=''
 while IFS= read -r l || [[ -n $l ]]; do
@@ -247,7 +248,7 @@ done < "$F"
 done
 want="fv.fm._main:[[ \${FV_VIDEO_CTRLC[@]@a} == *r* ]] || local FV_VIDEO_CTRLC=key|"
 jw="${jf[fv.fm._cfgSave]} ${jf[tjob._start]} ${jf[tjob._wdon]} ${jf[tjob._frz]} ${jf[tjob.tool]} ${jf[tjob._reap]} ${jf[tjob._fg]} ${jf[tjob._session]} ${jf[tjob.stage]} ${jf[fv.fm._lgCmd]} ${jf[fv.fm._lgView]} ${jf[fv.fm._srcSet]} trap ${jt[tjob._dog]} ${jt[tjob._wdon]} ${jt[tjob._wdoff]} ${jt[tjob._tell]} ${jt[tjob._hook]}"
-if [[ -z $bad && $cc == "$want" && $nz == 1 && $nm == 1 && $jw == '1 1 1 1 1 1 1 1 1 1 1 1 trap 2 2 1 3 2' && ${jf[tjob._usr]}${jt[tjob._usr]} == 33 ]] && (( ln > 200 && nt > 5 && nt < 12 && lx == 0 && nl > 100 && nl < 300 )); then kt_test_pass "$ln lines clean"; else kt_test_fail "${bad:-only $ln lines} ctrlc [$cc] sortz forks $nz mkdir forks $nm job [$jw] _usr [${jf[tjob._usr]} ${jt[tjob._usr]}] LGS $nl lines, open $lx"; fi
+if [[ -z $bad && $cc == "$want" && $nz == 1 && $nm == 1 && $jw == '1 1 1 1 1 1 1 1 1 1 1 1 trap 2 2 1 3 2' && ${jf[tjob._usr]}${jt[tjob._usr]}${jf[tjob._sbon]} == 333 ]] && (( ln > 200 && nt > 5 && nt < 12 && lx == 0 && nl > 100 && nl < 300 )); then kt_test_pass "$ln lines clean"; else kt_test_fail "${bad:-only $ln lines} ctrlc [$cc] sortz forks $nz mkdir forks $nm job [$jw] _usr [${jf[tjob._usr]} ${jt[tjob._usr]}] _sbon [${jf[tjob._sbon]}] LGS $nl lines, open $lx"; fi
 
 # (bash 5.3 of Git-bash and MSYS2 drops a CR from the words of a compound assignment
 # that is an argument of local / declare: a file's name would become another's)
