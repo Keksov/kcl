@@ -5,6 +5,7 @@ goes on: the job is polled, never waited for in a way that holds the script up. 
 the keyboard or a signal, and cancel.
 
 * A **cancel** kills the running tool and everything it started.
+* The tools can be run **without a terminal** (`tjob.new -t`), so that none of them asks on the screen or takes keys.
 * A job can have a private **staging folder** next to the target: the tools write there, the script moves the result
   into place at the end. A cancel removes it.
 * A **watchdog** process does both, the kill and the removal, when the script itself is gone, `kill -9` included.
@@ -99,8 +100,9 @@ clean-up may call them at any time.
 
 | Call | What | `RESULT` | Else |
 |---|---|---|---|
-| `tjob.new [-s] [-m MARK]` | a job; `-s`: a failing tool's batch stops the job; MARK (`kcl`): below | — (`''` when it fails) | 1 one is open; 2 another word, a MARK that cannot be |
+| `tjob.new [-s] [-t] [-m MARK]` | a job, the options in any order; `-s`: a failing tool's batch stops the job; `-t`: the tools have no terminal ("No terminal" below); MARK (`kcl`): below | — (`''` when it fails) | 1 one is open; 2 another word, `-t` twice, a MARK that cannot be |
 | `tjob.stage T` | the staging folder `T/.MARK-job-PID-K` (plain `mkdir`, on T's file system), the watchdog started; T an absolute path: a relative one would be another folder's after a `cd` | its path | 1, `why`: `busy` (there is one, or no job that could have one), `notdir`, `mkdir`; 2 T is not absolute |
+| `tjob.stage -p [T]` | the same, a **private** folder: made with mode 700, where the file system has modes (a mount without ACLs, Git-bash, keeps 755). Without T: in `$TMPDIR` when that is an absolute path (`C:\…` is none) of a folder that can be written, else in `/tmp`. For what others may not read, names included | its path | as `stage`; 2 also an empty T, a word after it |
 | `tjob.scan [-d HOW] ITEMS [TOP]` | the pre-scan of the absolute paths in the array ITEMS: batches of `find -P`, run at once like any batch (a cancel works). Per item k: `TJOB_ENTRIES[k]` its entries (itself too; 0 not there), `TJOB_BYTES[k]` the bytes of its files (only where find has `-printf`, else `''`), `TJOB_MOUNTS[k]` 1 a mount point inside (an entry on another device), 2 the item itself on another device than TOP (an absolute folder, the items' own), 0 neither, `''` not known. Devices are read by `find -printf`, else by the `stat` HOW names: 1 GNU's `-c %d`, 2 BSD's `-f %d`, 0 or none: not read. The total: `tjob.get ents` | the first scan batch's status that is not 0, or 0 | 1 cancelled; 2 no such array, a hole in it, a path that is not absolute, another HOW; 3 no open job, one cancelled before, one that runs, or batches waiting |
 | `tjob.split ITEMS [N [B]]` | `TJOB_SPLIT` = each batch's first index, then the count: at most N items (200) and B bytes (65536, C-locale bytes + 1 each); an item is never split, one over B is a batch alone | how many batches | 2 no such array, an N or B that is no number |
 | `tjob.batches [-s] PRE POST ITEMS` | a batch per split: the words of PRE, the items, the words of POST (arrays by name); weight the item count, `-s` the scan's entries | the first one's number; with no item none is made and it is the next one's | 2, none added |
@@ -114,7 +116,7 @@ clean-up may call them at any time.
 | `tjob.keep [0\|1]` | 1 (or none): a cancel leaves the staging folder to `tjob.end`; 0: it removes it, as in a new job | — | 2 another word, no job |
 | `tjob.moved DIR` | the target folder has the absolute path DIR by now; the staging folder is followed when it is there | — | 1 not followed: nothing is removed then, `tjob.end` says `refused`; 2 DIR is not absolute, no open job that has had a staging folder |
 | `tjob.end` | a running job cancelled, the staging folder removed, the watchdog stopped | — (`''` when it fails) | 1 the folder is still there, `why`: `kept` (it could not be removed), `refused` (it is not the job's folder any more), `stuck` (a process could not be killed) |
-| `tjob.get KEY` | what the job knows; the last one's when none is open: the staging folder (`stage`), the job's own folder in it (`mfd`), the message lines that had no room (`lost`), the progress lines so far (`lines`), the scan's `ents`, `dirs` and `sm` (how it was read: 1 `-printf`, 2 `stat`, 0 names only), `state` (`idle`, `new`, `run`, `done`, `stop`, `cancel`), how many tools have failed (`fail`), the word of the last `stage` or `end` when that failed (`why`) | the value, which can be `''` | 2 another KEY |
+| `tjob.get KEY` | what the job knows; the last one's when none is open: the staging folder (`stage`), the job's own folder in it (`mfd`), the message lines that had no room (`lost`), the progress lines so far (`lines`), the scan's `ents`, `dirs` and `sm` (how it was read: 1 `-printf`, 2 `stat`, 0 names only), `state` (`idle`, `new`, `run`, `done`, `stop`, `cancel`), how many tools have failed (`fail`), the word of the last `stage` or `end` when that failed (`why`), how the tools lose the terminal (`session`: `setsid`, `perl`, `''` they do not) | the value, which can be `''` | 2 another KEY |
 | `tjob.state ARR` | all that one drawing of the job needs, into the associative array ARR: what the batch is (`kind`: `tool`, `scan`, `inner`, `work`, `own`), `n` of `of`, its number (`b`), the last progress line (`cur`), `lines`, `ents` | — | 2 no such array, or a readonly one |
 | `tjob.count` | the number of batches, of the last job when none is open | the number | |
 | `tjob.isOpen`, `tjob.isReady`, `tjob.isRunning`, `tjob.isCancelled` | is there a job; is it open with nothing running or waiting (not a cancelled one); does it run; was it cancelled | — | 1 no |
@@ -167,7 +169,7 @@ Read-only for the caller; every other variable of the unit is private.
 
 | Variable | What |
 |---|---|
-| `TJOB_STATUS[b]` | the status of batch b: the tool's own; 128+N killed by signal N; 125 not run (a `-c` folder or a `-P`/`-p`/`-q` function said no); 126 could not start; 127 no TOOL on `PATH`; 254 the status was lost by bash; `''` a tool a cancel could not kill |
+| `TJOB_STATUS[b]` | the status of batch b: the tool's own, but never 0 for a batch a cancel found running (137 then: "Cancel"); 128+N killed by signal N; 125 not run (a `-c` folder or a `-P`/`-p`/`-q` function said no); 126 could not start; 127 no TOOL on `PATH`; 254 the status was lost by bash; `''` a tool a cancel could not kill |
 | `TJOB_LINES`, `TJOB_LINES_BATCH` | the tools' messages (stdout and stderr lines that are not progress lines, control characters as `?`), and their batches; at most 1000, the rest counted (`tjob.get lost`) |
 | `TJOB_SPLIT` | `tjob.split`'s indexes |
 | `TJOB_ENTRIES`, `TJOB_BYTES`, `TJOB_MOUNTS` | `tjob.scan`'s, per item |
@@ -183,11 +185,31 @@ status 2).
 ## A batch
 
 Each batch is one tool run, `exec env __TJOB=TAG LC_ALL=C MSYS=winsymlinks:nativestrict
-CYGWIN=winsymlinks:nativestrict [stdbuf -oL] TOOL ARG… 2>&1 </dev/null` in a process substitution. It has no fd of the
+CYGWIN=winsymlinks:nativestrict [PREFIX] [stdbuf -oL] TOOL ARG… 2>&1 </dev/null` in a process substitution (PREFIX: in a
+job of `tjob.new -t`, below). It has no fd of the
 script's but 0–2; stdin is `/dev/null`; the C locale; on the Windows runtimes a link it cannot make as a link is a
 failure, not a copy. `stdbuf -oL` is for a tool's batch where `type -P` finds it, not on macOS and not for an inner
 batch: GNU cp's `-v` line then comes before the copy, not after it. TOOL is a program on `PATH`, never a shell
 function.
+
+### No terminal
+
+stdin from `/dev/null` does not stop a tool that opens `/dev/tty`: ssh, or an `unzip` without `-P`, asks there, over
+your screen, and takes your keys. In a job of `tjob.new -t` every batch of `tjob.add` and `tjob.batches`, those with
+`-i` too, runs in a session of its own, without a controlling terminal: opening `/dev/tty` fails, and the tool gives up
+or says so on stderr. The scan's own batches and `tjob.tool` run as they do without `-t`.
+
+The first of these that works is used, found once a session by running it (`PREFIX true`):
+
+1. `setsid` (Linux, busybox, MSYS2, Cygwin);
+2. `perl` with `POSIX` (Git-bash, macOS, FreeBSD with perl): `setsid`, then the tool, never through a shell; a tool it
+   cannot start is the line `TOOL: reason` and status 127 (not there) or 126;
+3. neither: the tool runs as without `-t`.
+
+On the Windows runtimes both are taken from the runtime's own folder, never a native `perl.exe` that comes first on
+`PATH`. `tjob.get session` says which. Neither forks: the pid stays the tool's, so status, watchdog and cancel are as
+without `-t`. A tool that asks by itself (ssh) still wants its own switch (`ssh -o BatchMode=yes`): for the third case,
+and for native Windows programs.
 
 The options of `tjob.add`, in any order:
 
@@ -322,6 +344,11 @@ for good, deaf to every signal: from the second KILL round on, the members still
 removed, and `tjob.run` returns 1. The first signal goes only to a pid that is still the tool (a child of the script, or
 of 1) or carries the mark.
 
+A cancelled batch never has status 0: a tool can catch TERM and end well (`trap 'exit 0' TERM`), `kill -f` reads as 0,
+and a tool may end by itself in the moment of the cancel, with its output not read to the end. The batch that was
+running, or whose lines were being run, then has 137. Batches that had ended before keep theirs; one a cancel could not
+kill stays `''`. So 0 means: this batch was run to its end and read to its end.
+
 A process of the tree that still runs after all that (a D-state one) is **stuck**: the tool, if it is one, is not waited
 for (`TJOB_STATUS` empty); each is told to the watchdog (its start time with it), and the staging folder is left to the
 watchdog (`tjob.end` says `stuck`).
@@ -341,6 +368,11 @@ watchdog (`tjob.end` says `stuck`).
 * **Windows runtimes** (Git-bash, MSYS2, Cygwin): slow pipes (above); a cancel may need `kill -f`, whose status reads 0;
   a loaded one takes longer to kill; the `-c` batches hold their operands (above).
 * On macOS and FreeBSD an orphan of a tool (its parent gone before the cancel saw it) is not found.
+* **`tjob.new -t`**: with neither `setsid` nor a usable perl there is no way, and the tool runs with the terminal
+  (`tjob.get session` is `''`). Native Windows programs ask the console, not `/dev/tty`: they are not stopped. A
+  terminal opened by its own name (`/dev/pts/3`) is not blocked. ssh may open `ssh-askpass` where `DISPLAY` is set.
+  Ctrl+C, Ctrl+Z and a closed terminal do not reach the tool any more: only a cancel and the watchdog end it, so a tool
+  started in the known window before the watchdog's first line (above) is left running.
 
 ## Tests
 

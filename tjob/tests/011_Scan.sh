@@ -64,10 +64,10 @@ TICK='if [[ -s $R/f.pid && ${TJOB_ENTRIES[1]-} == 2 ]]; then tjob.cancel; fi'
 FSLEEP=$R/f.pid PATH="$FB:$PATH" tjob.scan IP; rc=$?
 TICK=''
 t_gone "$R/f.pid"; g=$?
-# TJOB_STATUS > 128; on the Windows runtimes 0 too: a find stopped in its exec of
-# sleep ends only by tjob._kill's `kill -f`, whose status reads 0
-ok "cancel in the middle of a scan: rc 1, st cancel, find killed (TJOB_STATUS > 128; 0 after a Windows runtime's kill -f), the records so far counted (TJOB_ENTRIES 2 2 0)" \
-    '[[ $rc == 1 && ${__TJ_JOB[st]} == cancel && $g == 0 && -n ${TJOB_STATUS[0]-} && "${TJOB_ENTRIES[*]}" == "2 2 0" ]] && { (( TJOB_STATUS[0] > 128 )) || (( WIN && TJOB_STATUS[0] == 0 )); }' \
+# TJOB_STATUS > 128, on the Windows runtimes too, where a find stopped in its exec of
+# sleep ends only by tjob._kill's `kill -f`, whose status reads 0: 137 then
+ok "cancel in the middle of a scan: rc 1, st cancel, find killed (TJOB_STATUS > 128, never 0), the records so far counted (TJOB_ENTRIES 2 2 0)" \
+    '[[ $rc == 1 && ${__TJ_JOB[st]} == cancel && $g == 0 && -n ${TJOB_STATUS[0]-} && "${TJOB_ENTRIES[*]}" == "2 2 0" ]] && (( TJOB_STATUS[0] > 128 ))' \
     "rc $rc st ${__TJ_JOB[st]} gone $g TJOB_STATUS [${TJOB_STATUS[*]}] TJOB_ENTRIES ${TJOB_ENTRIES[*]}"
 t_reap
 tj_end

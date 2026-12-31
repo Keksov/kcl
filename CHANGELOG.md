@@ -8,6 +8,14 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### tjob: tools without a terminal, a private folder, an honest cancel (2026-12-31)
+
+* **tjob**: `tjob.new -t` runs the tools of the job without a terminal, so that none of them (ssh, an `unzip` that wants a
+  password) asks over your screen or takes your keys. It needs `setsid` or perl; `tjob.get session` says which was found.
+* **tjob**: `tjob.stage -p [T]` makes the staging folder private (mode 700); without T in `$TMPDIR`, else in `/tmp`.
+* **tjob**: a batch that a cancel found running never has status 0 in `TJOB_STATUS` any more, it has 137: a tool that catches TERM
+  and ends well, or one ended by `kill -f` on Windows, looked as if it had finished.
+
 ### tarchive: what is in an archive, a part of it unpacked, a tar changed (2026-12-31)
 
 * New unit **tarchive**: zip, 7z, rar, tar and the compressed tars, through the programs that are there (GNU tar, 7-Zip, unzip).

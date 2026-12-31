@@ -213,7 +213,7 @@ their way.
 | need | from |
 |---|---|
 | the output in a file, read by `mapfile` (through the pipe 52 KB took 0.9 s) | `tjob.sink`, `tjob.add -o` |
-| a private folder that needs neither a writable panel folder nor `KFM_JAIL` | `tjob.stage "$TMPDIR"`: `tjob` knows no jail, kfm asks it for its own jobs |
+| a private folder that needs neither a writable panel folder nor `KFM_JAIL` | `tjob.stage -p` (K0; in `$TMPDIR`, else `/tmp`): `tjob` knows no jail, kfm asks it for its own jobs |
 | the tool's own locale (in `LC_ALL=C` `unzip` spoils Cyrillic names) | `env LC_ALL=...` as the tool |
 | no question on the terminal (ssh asks on `/dev/tty`, over the screen; until sftp has a box: `BatchMode=yes`) | K0, `tjob.new -t`: [K0_CARD.md](K0_CARD.md). A second folder is dropped: nobody needs one beside `tjob.folder` |
 
@@ -226,7 +226,7 @@ Windows): `tarchive` has its own, [../archives/PLAN.md](../archives/PLAN.md):
 arc.Read() {   # PLACE PREFIX [fresh]; _zip: the archive
     local out rc=1
     $this.Job 'Reading the archive' || { kk._return 'another job is open'; return 1; }
-    if tjob.stage "${TMPDIR:-/tmp}" && tjob.sink; then
+    if tjob.stage -p && tjob.sink; then
         out=$RESULT
         tjob.add -o "$out" -- env LC_ALL=C.UTF-8 unzip -Z "$_zip"
         # RESULT: how many tools have failed (F20)
@@ -445,7 +445,7 @@ As [../PLAN.md §11](../PLAN.md): one concern each, own tests, CI, a critic afte
 | **P2a** | **done** 2026-12-31 ([P2A_CARD.md](P2A_CARD.md)). fv.fm: the gate, its table and its second list; the box of F5 / F6 and a place | 300 | yes |
 | **P2b** | **done** 2026-12-31 ([P2B_CARD.md](P2B_CARD.md)). fv.fm: `Source`, in the engine and for the folders above it | 150 | yes |
 | **P2c** | **built** 2026-12-31 ([P2C_CARD.md](P2C_CARD.md)). fv.fm: places of plugins in the history (the title as the label, the held one's too; the way as a word) and in Ctrl+D (the title as the name proposed); `Lists` and `Pick` with the test plugin | 120 | — |
-| **K0** | archives' stage, with what §3.6 leaves to it | — | yes |
+| **K0** | **built** 2026-12-31 ([K0_CARD.md](K0_CARD.md)). `tjob`: `tjob.new -t` (the tools have no terminal), `tjob.stage -p` (a private folder), a cancelled batch never has status 0 | 100 | yes |
 | **P3** | fv.fm: `Open` and `Read` as jobs: the box of `Job`, progress, Esc (rc 2), a tool that fails after a good `Open`. For its card: `_plDo`'s `eval` holds an error of bash's own (`$(( 08 ))`) in the main shell only; in a subshell, so in a job too, bash ends the subshell with rc 1 (seen in P2a): the box has to say so | 150 | yes |
 | **H4** | later: Alt+Left / Alt+Right; the targets of F5 / F6 (needs a `THistory` that takes a `TRecentList`) | 150 | — |
 

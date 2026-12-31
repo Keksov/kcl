@@ -57,9 +57,8 @@ TICK='if [[ -s $R/t.pid ]]; then tjob.cancel; fi'
 t_go
 TICK=''
 # 137 (its child forked, or not yet: a slow Windows fork in the trap that
-# SIGKILL overtook); on the Windows runtimes also 0 with no child (the trap's
-# fork lost to the kill rounds, the tool's own SIGKILL with it: it ran on to
-# its end, its sleeps killed); or, a loaded runner's cancel past its
+# SIGKILL overtook); also where the Windows runtimes end it with `kill -f`,
+# whose status reads 0 (a cancelled batch never has 0); or, a loaded runner's cancel past its
 # deadline, stuck (a legal end: TJOB_STATUS '', the pid in JOB[stuck]) and tjob.end's
 # watchdog ends the tree — every way nothing is left
 j0=${TJOB_STATUS[0]-} sk=${__TJ_JOB[stuck]}
@@ -67,8 +66,8 @@ t_pid "$R/t.pid"; tp=$REPLY
 tj_end
 t_gone "$R/t.pid" "$R/g.pid"; g=$?
 t_clear; nz=$REPLY
-ok "a tool that forks on SIGTERM (its trap starts a child after the signal, then it sleeps on): the tree frozen again before each SIGKILL takes the new processes (M1): 137 (its child made or not; on Windows also 0 with none; or stuck, the watchdog's), nothing left" \
-    '[[ $RC == 1 && $g == 0 ]] && { [[ $j0 == 137 ]] || [[ $j0 == 0 && $WIN == 1 && ! -s $R/g.pid ]] || [[ -z $j0 && -n $tp && $sk == "$tp"* ]]; } && { (( ! PROC )) || [[ -z $nz ]]; }' "rc $RC TJOB_STATUS [$j0] stuck [$sk] gc $([[ -s $R/g.pid ]] && echo forked) gone $g left [$nz] $(t_desc $nz)"
+ok "a tool that forks on SIGTERM (its trap starts a child after the signal, then it sleeps on): the tree frozen again before each SIGKILL takes the new processes (M1): 137 (its child made or not; or stuck, the watchdog's), nothing left" \
+    '[[ $RC == 1 && $g == 0 ]] && { [[ $j0 == 137 ]] || [[ -z $j0 && -n $tp && $sk == "$tp"* ]]; } && { (( ! PROC )) || [[ -z $nz ]]; }' "rc $RC TJOB_STATUS [$j0] stuck [$sk] gc $([[ -s $R/g.pid ]] && echo forked) gone $g left [$nz] $(t_desc $nz)"
 t_reap
 # an orphan (its parent ended before the cancel: 1's child) is not in the
 # tree; the job's mark in its environment (/proc/PID/environ) finds it
@@ -133,9 +132,9 @@ if (( MK )); then
     # 143: the trap ran to its end, the orphan made; 137: its two forks took
     # longer than the 0.5 s SIGTERM grace (a slow runner) and SIGKILL came
     # first, an orphan made or not — nothing left either way
-    # (0 on the Windows runtimes: ended by `kill -f`, whose status reads 0)
+    # (ended by `kill -f` on the Windows runtimes: 137 too)
     ok "cancel: an orphan the tool makes as it ends (after the SIGTERM): found by the sweeps after the tree's end (the mark), killed; 143 (137: its trap outlasted the grace), nothing left" \
-        '[[ $RC == 1 && $g == 0 && -z $nz ]] && { [[ ${TJOB_STATUS[0]} == 143 && -n $op ]] || [[ ${TJOB_STATUS[0]} == 137 ]] || [[ $WIN == 1 && ${TJOB_STATUS[0]} == 0 ]]; }' "rc $RC TJOB_STATUS ${TJOB_STATUS[*]} orphan $op gone $g left [$nz] $(t_desc $nz)"
+        '[[ $RC == 1 && $g == 0 && -z $nz ]] && { [[ ${TJOB_STATUS[0]} == 143 && -n $op ]] || [[ ${TJOB_STATUS[0]} == 137 ]]; }' "rc $RC TJOB_STATUS ${TJOB_STATUS[*]} orphan $op gone $g left [$nz] $(t_desc $nz)"
 else
     kt_test_start "cancel: an orphan the tool makes as it ends"; kt_test_pass "SKIP: ENV no /proc/PID/environ here"
 fi
@@ -286,7 +285,7 @@ kt_test_section "014: a cancel by the function of tjob.add -l"
 c_lf() { CN=$(( CN + 1 )); if (( CN == CA )); then tjob.cancel; fi; return "$CR"; }
 # by_lf TITLE ST STAGE CA CR WANT TOOL ARG… - a job of the batch TOOL ARG… (-l c_lf, which cancels at its line CA
 # and returns CR) and two that must not run; ST -s or '', STAGE 1 a staging folder and a live file.
-# WANT the pattern of the batches' statuses (a tool that has just written may be killed or have ended)
+# WANT the pattern of the batches' statuses (a tool that has just written may be killed or have ended: never 0)
 by_lf() {
     local t=$1 st=$2 sg=$3 want=$6 S=''
     CA=$4 CR=$5 CN=0
@@ -305,16 +304,16 @@ by_lf() {
         "rc $RC calls $CN st ${__TJ_JOB[st]} statuses [${TJOB_STATUS[*]-}] pid [${__TJ_JOB[pid]}] fds [${__TJ_JOB[fd]} ${__TJ_JOB[sfd]}] $(ls "$R")"
     tj_end
 }
-by_lf "its tool over" '' 0 1 0 '+([0-9])' "${F[@]}" p:'one\ntwo\nthree\n'
-by_lf "the second line" '' 0 2 0 '+([0-9])' "${F[@]}" p:'one\ntwo\nthree\n'
-by_lf "a last line without LF" '' 0 1 0 '+([0-9])' "${F[@]}" p:'one'
-by_lf "a tool that fails, a -s job" -s 0 1 0 '+([0-9])' "${F[@]}" p:'one\ntwo\n' exit:5
+by_lf "its tool over" '' 0 1 0 '[1-9]*([0-9])' "${F[@]}" p:'one\ntwo\nthree\n'
+by_lf "the second line" '' 0 2 0 '[1-9]*([0-9])' "${F[@]}" p:'one\ntwo\nthree\n'
+by_lf "a last line without LF" '' 0 1 0 '[1-9]*([0-9])' "${F[@]}" p:'one'
+by_lf "a tool that fails, a -s job" -s 0 1 0 '[1-9]*([0-9])' "${F[@]}" p:'one\ntwo\n' exit:5
 by_lf "its tool at work" '' 0 1 0 '1[0-9][0-9]' "${F[@]}" p:'one\ntwo\n' "sleep:$LONG"
 by_lf "a tool that is not there" '' 0 1 0 127 no-such-tool-here
-by_lf "a live file" '' 1 1 0 '+([0-9])' "${F[@]}" p:'one\ntwo\n'
-by_lf "a live file, a last line without LF" '' 1 1 0 '+([0-9])' "${F[@]}" p:'one'
+by_lf "a live file" '' 1 1 0 '[1-9]*([0-9])' "${F[@]}" p:'one\ntwo\n'
+by_lf "a live file, a last line without LF" '' 1 1 0 '[1-9]*([0-9])' "${F[@]}" p:'one'
 by_lf "a live file, its tool at work" '' 1 1 0 '1[0-9][0-9]' "${F[@]}" p:'one\ntwo\n' "sleep:$LONG"
-by_lf "which leaves the line" '' 0 1 1 '+([0-9])' "${F[@]}" p:'one\ntwo\n'
+by_lf "which leaves the line" '' 0 1 1 '[1-9]*([0-9])' "${F[@]}" p:'one\ntwo\n'
 ok "… that line is a message of its own batch, the ones after it are dropped" '[[ "${TJOB_LINES[*]}" == one && "${TJOB_LINES_BATCH[*]}" == 0 ]]' "[${TJOB_LINES[*]-}] [${TJOB_LINES_BATCH[*]-}]"
 
 tj_nostage
