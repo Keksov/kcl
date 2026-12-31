@@ -115,13 +115,13 @@ before each call that fails. **rc 2 of `Open` and `Read`: the user pressed Esc**
 | member | does |
 |---|---|
 | `Open DATA` | connects, prepares; changes nothing at the other end. rc 0, `RESULT` = the place to read first (DATA itself, or its full form: `me@host` gives `me@host:/home/me`), `REPLY` = the base folder, or empty; rc 1 and `RESULT` = the reason |
-| `Has PLACE` | rc 0: this open object serves the place, so `_goPlace` only reads (from `sftp:h:/srv` to `sftp:h:/etc` without a new connection); default rc 1 |
+| `Has PLACE` | (rc 1 for a place on another file: one object stands on one `Source` as long as it lives) rc 0: this open object serves the place, so `_goPlace` only reads (from `sftp:h:/srv` to `sftp:h:/etc` without a new connection); default rc 1 |
 | `Read PLACE PREFIX [fresh]` | the entries into the arrays `PREFIX_name`, `_kind` (`f` file, `d` folder, `l` link, `o` other), `_size` (bytes), `_mtime` (seconds since 1970), `_mode` (octal digits) and `_ld` (1 a link to a folder, 2 to nothing); an unknown size, time or mode is empty. No `..`: kfm adds it. The word `fresh`: what the object keeps of an earlier read counts no more; it comes with Ctrl+R, after the plugin's own action and when the panel was an action's target. rc 1 and `RESULT` = the reason |
 | `Job [TITLE]` | **of `TFmPlugin` itself, not to be overridden**: opens a job for `Open` and `Read` through `fv.fm.jobNew`, so with kfm's box and Esc; rc 1: one is open. A plugin never calls `tjob.new` |
 | `Enter PLACE NAME` | rc 0 and `RESULT` = the new place; rc 1 without a RESULT: nothing to enter; with one: kfm shows it as the reason |
 | `Up PLACE` | rc 0 and `RESULT` = the place above; rc 1: this is the top, `..` leaves for the base folder. In both cases `REPLY` = the entry to focus there (`a.zip`) |
 | `Title PLACE` | `RESULT` = the text of the panel's title and of its row in the history, where it is recorded as the label (F23): the window of places never calls a plugin; without a password |
-| `Source` | `RESULT` = the real file the plugin stands on, or empty (§3.4) |
+| `Source` | `RESULT` = the real file the plugin stands on, by its full path, or empty (§3.4). Asked once, after a good `Open`. The plugin's own actions ask `fv.fm._srcHit` themselves before they replace or delete a file outside ([P2B_CARD.md](P2B_CARD.md)) |
 | `Can ACTION PLACE` | rc 0: it can; rc 1 and `RESULT` = the reason. The place counts: a table can be copied into a schema, not into the list of servers |
 | `Lists ARRAY` | its own history lists, two elements each: the name shown (`SQL`), the `TRecentList` object. The first one is what Alt+Down opens, Tab goes on to the places and the commands; none (the default): the panel's places. The window is `_rbox` of H3 as it is; Del is the object's `Remove`, done by kfm |
 | `Pick LIST VALUE` | Enter on a row of such a list, the window already closed. LIST is the name shown, VALUE the record's value. The plugin decides what it does, and **never touches kfm's command line**: that is a shell's (F25). A stored query goes into a box or a view of the plugin's own, which the plan of the databases settles; it is never run by the choice. Until then the test plugin only notes the call |
@@ -443,8 +443,8 @@ As [../PLAN.md §11](../PLAN.md): one concern each, own tests, CI, a critic afte
 | **P1b** | **built** 2026-12-30 ([P1B_CARD.md](P1B_CARD.md)), its critic too (one S1: an error of bash's own in a member ended kfm; fixed, the call is inside an `eval` now). fv.fm: `TFmPlugin` with `Job`, the registry, loading; the order of a change (§3.3) with each of its failures, a good `Open` with a bad `Read` among them; title, close, the end of kfm; with a synchronous test plugin | 200 | yes |
 | **P1c** | **built** 2026-12-30 ([P1C_CARD.md](P1C_CARD.md)). fv.fm: enter, up, swap, `fresh`, `_goPlace` with the order of its tests and the word `plugin`, `cd NAME:...`. Places of plugins are not recorded yet | 200 | yes |
 | **P2a** | **built** 2026-12-31 ([P2A_CARD.md](P2A_CARD.md)). fv.fm: the gate, its table and its second list; the box of F5 / F6 and a place | 300 | yes |
-| **P2b** | fv.fm: `Source`, in the engine and for the folders above it | 150 | yes |
-| **P2c** | fv.fm: places of plugins in the history (the title as the label, the held one's too; the way as a word) and in Ctrl+D (the title as the name proposed); `Lists` and `Pick` with the test plugin | 120 | — |
+| **P2b** | [P2B_CARD.md](P2B_CARD.md). fv.fm: `Source`, in the engine and for the folders above it | 150 | yes |
+| **P2c** | [P2C_CARD.md](P2C_CARD.md). fv.fm: places of plugins in the history (the title as the label, the held one's too; the way as a word) and in Ctrl+D (the title as the name proposed); `Lists` and `Pick` with the test plugin | 120 | — |
 | **K0** | archives' stage, with what §3.6 leaves to it | — | yes |
 | **P3** | fv.fm: `Open` and `Read` as jobs: the box of `Job`, progress, Esc (rc 2), a tool that fails after a good `Open`. For its card: `_plDo`'s `eval` holds an error of bash's own (`$(( 08 ))`) in the main shell only; in a subshell, so in a job too, bash ends the subshell with rc 1 (seen in P2a): the box has to say so | 150 | yes |
 | **H4** | later: Alt+Left / Alt+Right; the targets of F5 / F6 (needs a `THistory` that takes a `TRecentList`) | 150 | — |
