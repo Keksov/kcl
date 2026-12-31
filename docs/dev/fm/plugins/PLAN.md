@@ -447,7 +447,7 @@ As [../PLAN.md §11](../PLAN.md): one concern each, own tests, CI, a critic afte
 | **P2b** | **done** 2026-12-31 ([P2B_CARD.md](P2B_CARD.md)). fv.fm: `Source`, in the engine and for the folders above it | 150 | yes |
 | **P2c** | **done** 2026-12-31 ([P2C_CARD.md](P2C_CARD.md)). fv.fm: places of plugins in the history (the title as the label, the held one's too; the way as a word) and in Ctrl+D (the title as the name proposed); `Lists` and `Pick` with the test plugin | 120 | — |
 | **K0** | **done** 2026-12-31 ([K0_CARD.md](K0_CARD.md)). `tjob`: `tjob.new -t` (the tools have no terminal), `tjob.stage -p` (a private folder), a cancelled batch never has status 0 | 100 | yes |
-| **P3** | **built** 2026-12-31 ([P3_CARD.md](P3_CARD.md)). fv.fm: `Open` and `Read` as jobs: the box of `Job`, progress, Esc (rc 2), a tool that fails after a good `Open`. For its card: `_plDo`'s `eval` holds an error of bash's own (`$(( 08 ))`) in the main shell only; in a subshell, so in a job too, bash ends the subshell with rc 1 (seen in P2a): the box has to say so | 150 | yes |
+| **P3** | **done** 2026-12-31 ([P3_CARD.md](P3_CARD.md), ledger FM-N58). fv.fm: `Open` and `Read` as jobs: the box of `Job`, progress, Esc (rc 2), a tool that fails after a good `Open`. For its card: `_plDo`'s `eval` holds an error of bash's own (`$(( 08 ))`) in the main shell only; in a subshell, so in a job too, bash ends the subshell with rc 1 (seen in P2a): the box has to say so | 150 | yes |
 | **H4** | later: Alt+Left / Alt+Right; the targets of F5 / F6 (needs a `THistory` that takes a `TRecentList`) | 150 | — |
 
 The line counts are low guesses: H2 took 272 for 220, H3 330 for 250.
