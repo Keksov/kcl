@@ -1725,7 +1725,7 @@ tjob.run() {
 # in that folder: then it stays open in this process, and __TJ_SBL is /proc/PID/fd/N.
 # The version is asked on Linux only
 tjob._sbon() {
-    local __tj_v='' __tj_d=${TMPDIR-} __tj_l __tj_p='' __tj_f
+    local __tj_v='' __tj_d=${TMPDIR-} __tj_p='' __tj_f
     __TJ_SB=0
     if [[ $OSTYPE == darwin* ]] || ! type -P stdbuf >/dev/null; then return 0; fi
     if [[ $OSTYPE == linux* ]]; then __tj_v=$(exec stdbuf --version </dev/null 2>/dev/null) || :; fi
@@ -1734,9 +1734,10 @@ tjob._sbon() {
     __tj_d=$__tj_d/.tjob-sb-$BASHPID-$RANDOM$RANDOM
     ( umask 077; exec mkdir -m 700 -- "$__tj_d" ) </dev/null 2>/dev/null || return 0
     __tj_v=$(exec env "TMPDIR=$__tj_d" stdbuf -oL env </dev/null 2>/dev/null) || :
-    while IFS= read -r __tj_l; do
-        if [[ $__tj_l == LD_PRELOAD=* ]]; then __tj_p=${__tj_l#*=}; __tj_p=${__tj_p##*:}; fi
-    done < <(printf '%s\n' "$__tj_v")
+    __tj_v=$'\n'$__tj_v$'\n'
+    if [[ $__tj_v == *$'\n'LD_PRELOAD=* ]]; then
+        __tj_p=${__tj_v##*$'\n'LD_PRELOAD=}; __tj_p=${__tj_p%%$'\n'*}; __tj_p=${__tj_p##*:}
+    fi
     if ! [[ $__tj_p == /* && -f $__tj_p ]]; then :
     elif [[ $__tj_p != "$__tj_d"/* ]]; then __TJ_SB=2 __TJ_SBL=$__tj_p
     elif { exec {__tj_f}<"$__tj_p"; } 2>/dev/null; then
