@@ -35,9 +35,12 @@ kk.uses ktool || return
 #                                                        # ROOT: a path for the archive as its source
 #     tarchive.testJob FILE WORDS                        # WORDS = the command that reads all of it
 #
-# A new archive, or one without some entries; the one that is there is never written to:
+# A new archive, or one without some entries, or with more; the one that is there is never written to:
 #     tarchive.createJob KIND DIR NAMES LISTS OUT WORDS  # WORDS = the command that packs NAMES of DIR into OUT
 #     tarchive.deleteJob FILE PREFIX SEL LISTS OUT WORDS # ... that writes FILE without SEL into OUT
+#     tarchive.addJob FILE PREFIX DIR NAMES INTO M LISTS OUT WORDS
+#                                                        # ... that writes FILE with NAMES of DIR in its folder INTO
+#                                                        # into OUT; M: their manifest, by kcl/ttreecmp
 #     tarchive.verify OLD GONE NEW ADDED INTO            # is the listing NEW what it must be
 #
 # The arrays, one element per entry:
@@ -73,6 +76,7 @@ class tarchive
         static proc testJob
         static proc createJob
         static proc deleteJob
+        static proc addJob
         static proc verify
 end
 
@@ -86,9 +90,11 @@ end
 #                           __tar_t, indexes into its __tar_n (names), __tar_q (raw ones), __tar_h (kinds)
 #                           and __tar_g (flags); LIST: a file that is not there yet, for the names
 #   createCommand KIND DIR LIST OUT
-#                           the same; the caller's __tar_x: the names in DIR
+#                           the same; the caller's __tar_v: the names in DIR
 #   deleteCommand KIND FILE LIST OUT
 #                           the same; the caller's __tar_x: indexes into its __tar_n and __tar_q
+#   addCommand KIND FILE LIST OUT DIR INTO
+#                           both: without __tar_x, and with __tar_v of DIR in the folder INTO
 class TArchiveDriver
     public
         abstract proc can
@@ -97,6 +103,7 @@ class TArchiveDriver
         abstract proc testCommand
         abstract proc createCommand
         abstract proc deleteCommand
+        abstract proc addCommand
 end
 class TTarDriver : TArchiveDriver
     public
@@ -106,6 +113,7 @@ class TTarDriver : TArchiveDriver
         override proc testCommand
         override proc createCommand
         override proc deleteCommand
+        override proc addCommand
 end
 class TSevenZipDriver : TArchiveDriver
     public
@@ -115,6 +123,7 @@ class TSevenZipDriver : TArchiveDriver
         override proc testCommand
         override proc createCommand
         override proc deleteCommand
+        override proc addCommand
 end
 # (unzip unpacks; the listing is read out of the zip itself)
 class TUnzipDriver : TArchiveDriver
@@ -125,6 +134,7 @@ class TUnzipDriver : TArchiveDriver
         override proc testCommand
         override proc createCommand
         override proc deleteCommand
+        override proc addCommand
 end
 
 # the drivers of a kind: the first that can do an action does it
@@ -471,16 +481,19 @@ put() {
 }
 '
 # The sh text that packs: AWK PROG OUT TAR ARG... The archive is tar's stdout, so its names come on stderr, with what
-# it and PROG have to say; the awk parts the two, names to stdout (a name cannot begin with a /, a word of the
-# tools that looks like a name does no harm). The status comes last
+# it has to say; the awk parts the two, names to stdout (a name cannot begin with a /, a word that looks like a name does
+# no harm). Only tar's stderr goes there, by 6: tar writes a name in pieces, and what the sh or PROG said between two of
+# them would be a part of the name. The status comes last
 __TAR_SH_NEW=$__TAR_SH_ARC$__TAR_SH_PUT'
-a=$1
-shift
-{ put "$@" </dev/null; printf "\nE %s\n" "$?" 2>/dev/null; } 2>&1 | awk "$a"
+named() { "$@" 2>&6; }
+a=$1 p=$2 o=$3
+shift 3
+{ put "$p" "$o" named "$@" </dev/null; printf "\nE %s\n" "$?" 2>/dev/null >&6; } 6>&1 | awk "$a"
 '
 __TAR_AWK_NEW='
 function say(s) {
-    if (s ~ /^(\/|(tar|gtar|sh|environment|gzip|bzip2|xz|zstd): )/) print s | "cat >&2"
+    # (sh and environment: the shell, when it cannot start tar)
+    if (s ~ /^(\/|(tar|gtar|sh|environment): )/) print s | "cat >&2"
     else { print s; fflush() }
 }
 { if (last != "") say(last); last = $0 }
@@ -489,7 +502,8 @@ END { if (last !~ /^E [0-9]+$/) exit 2; exit substr(last, 3) + 0 }
 
 # An archive without some of its entries: the parts of the tar that stay are copied as they are. (tar --delete damages
 # sparse files, and what is behind them, with status 0 too, drops the global headers of pax, and makes a cut-off
-# archive look whole.) The sh text: AWK LIST PROG FILE OUT TAR ARG...
+# archive look whole.) The sh text: AWK NEW LIST PROG FILE OUT TAR [ARG...]. With ARGs, those of a `tar -c`, its archive
+# comes right behind the parts, in the place of their end; NEW: __TAR_AWK_NEW, as in __TAR_SH_NEW
 #   map     which blocks stay: words `SKIP:COUNT`, the last one `SKIP:0:ZEROS`; none when anything is in doubt
 #   copy    copies them out of the tar on 5
 # A block is a line for the awk: NUL and LF are changed (to 377 and 376) and each 512 bytes get a line. The
@@ -497,14 +511,14 @@ END { if (last !~ /^E [0-9]+$/) exit 2; exit substr(last, 3) + 0 }
 # (head -c takes more than it gives on macOS and FreeBSD.) Who reads a pipe reads it to its end, also when all is lost:
 # on the runtimes of Windows who writes to one that nobody reads may hang
 __TAR_SH_CUT=$__TAR_SH_ARC$__TAR_SH_PUT'
-a=$1 l=$2 P=$3 F=$4 O=$5
-shift 5
+a=$1 e=$2 l=$3 P=$4 F=$5 O=$6 T=$7
+shift 7
 x=iflag=fullblock
 if ! dd $x count=0 </dev/null >/dev/null 2>&1; then echo "tar: this dd has no fullblock" >&2; exit 2; fi
 map() {
     {
         cat "$l"; echo
-        arc "$P" "$F" "$@"; printf "\nE %s\n" "$?"
+        arc "$P" "$F" "$T" --force-local --full-time --numeric-owner --quoting-style=escape "--quote-chars= " -P -tvR; printf "\nE %s\n" "$?"
         if [ -z "$P" ]; then cat <"$F"; else "$P" -dc <"$F"; fi | tr "\000\012" "\377\376" | fold -b -w 512
         echo
     } | awk "$a"
@@ -522,6 +536,8 @@ copy() {
             r=$(dd bs=512 skip="$s" count=1 $x <&5 2>/dev/null | tr "\000" z)
             case $r in *[!z]*) r= ;; esac
             [ ${#r} = 512 ] || { no; return; }
+            # (this has an end of its own and is a multiple of 20 blocks long: the zeros behind it fill up what is in front)
+            [ $# = 0 ] || "$T" "$@" 5<&- </dev/null 2>&6 || return
             dd if=/dev/zero bs=512 count="$z" 2>/dev/null || no
             return
         fi
@@ -531,15 +547,17 @@ copy() {
     return 2
 }
 rest() {
-    if [ -z "$P" ]; then map "$@" | copy 5<"$F"; return; fi
+    if [ -z "$P" ]; then map | copy "$@" 5<"$F"; return; fi
     exec 4>&1
-    r=$({ { "$P" -dc <"$F" 4>&- || echo bad >&3; } | { exec 5<&0; if map "$@" 3>&- 4>&- | copy 3>&- >&4 4>&-; then echo ok >&3; else echo t >&3; fi; cat <&5 >/dev/null; }; } 3>&1)
-    [ "$r" = ok ] || return 2
+    r=$({ { "$P" -dc <"$F" 4>&- || echo bad >&3; } | { exec 5<&0; if map 3>&- 4>&- | copy "$@" 3>&- >&4 4>&-; then echo ok >&3; else echo "t$?" >&3; fi; cat <&5 >/dev/null; }; } 3>&1)
+    case $r in ok) ;; t*) r=${r#t}; return "${r%%[!0-9]*}" ;; *) return 2 ;; esac
 }
-put "$P" "$O" rest "$@"
+if [ $# = 0 ]; then put "$P" "$O" rest; exit; fi
+{ put "$P" "$O" rest "$@" </dev/null; printf "\nE %s\n" "$?" 2>/dev/null >&6; } 6>&1 | awk "$e"
 '
 # In: the names that go, a line each, and an empty one; the lines of tar -tvR, `E` and its status; the blocks.
-# The entries as tar finds them and as they are found here must be at the same places, up to the end
+# The entries as tar finds them and as they are found here must be at the same places, up to the end. `add`: 1 when new
+# entries come behind them: a global header of pax holds for these too
 __TAR_AWK_MAP='
 # (no exit: see above)
 function bad(s) { if (!out) { gsub(/[\001-\037]/, "?", s); print "tar: " s | "cat >&2" }; out = 1; px = 0 }
@@ -559,11 +577,13 @@ function part(b,   k) {
     if (!stay) { S[++r] = s; K[r] = s = 0; stay = 1 }
     K[r] += k; all += k
 }
-# the records `LENGTH KEY=VALUE` of a header of pax: its size is the one that counts
+# the records `LENGTH KEY=VALUE` of a header of pax: its size is the one that counts. Of a global one: is there more
+# than a comment
 function pax(   i, k, l, h) {
     for (i = 1; i <= px; i += l) {
         h = substr(buf, i, 12); k = index(h, " "); l = substr(h, 1, k - 1)
         if (l !~ /^[0-9]+$/ || l + 0 < k + 3 || i + l > px + 1) { bad("a header of pax is damaged"); return }
+        if (gl) { if (substr(buf, i + k, 8) != "comment=") { bad("a global header in it would hold for new entries too: " substr(buf, i + k, l - k - 1)); return }; continue }
         if (substr(buf, i + k, 11) == "GNU.sparse.") sparse = 1
         if (substr(buf, i + k, 5) == "size=") size = substr(buf, i + k + 5, l - k - 6)
         if (size !~ /^[0-9]*$/ || length(size) > 15) { bad("a header of pax is damaged"); return }
@@ -595,11 +615,12 @@ $0 == ZERO { done = 1; if (!open) part(b); next }
     if (!open) { part(b); go = 0 }
     if (t ~ /[gxXLK]/) {
         # (what of these belongs to which entry is not to be guessed)
-        if (n < 0 || t != "g" && t != "L" && t != "K" && n > 1048576 || t == "g" && open) bad("a header in it is not understood")
+        if (n < 0 || (add || t != "g") && t != "L" && t != "K" && n > 1048576 || t == "g" && open) bad("a header in it is not understood")
         skip = int((n + 511) / 512)
         if (t != "g") open = 1
         if (t == "L" || t == "K") long += skip + 1
-        if (t == "x" || t == "X") { px = n; buf = "" }
+        gl = t == "g"
+        if (t == "x" || t == "X" || gl && add) { px = n; buf = "" }
         next
     }
     if (t == "M") bad("it is a part of an archive in several")
@@ -1249,17 +1270,20 @@ tarchive._up() {
         */*) __tar_p=${1%/*}; __tar_p=${__tar_p:-/} ;;
     esac
 }
+# _isFolder NAME — REPLY = the index of the folder NAME in the caller's __tar_n and __tar_t; rc 1: REPLY = the reason
+tarchive._isFolder() {
+    local __tar_p
+    tarchive._up "$1"
+    tarchive._at "$__tar_p" "$1"
+    [ "${__tar_n[REPLY]-}" = "$1" ] && [[ ${__tar_t[REPLY]} == d ]] || { REPLY='no folder of this archive'; return 1; }
+}
 # _folder PREFIX DIR OUT
 tarchive._folder() {
     local __tar_p __tar_s __tar_e __tar_v
     tarchive._names "$1" && tarchive._names "$3" write && [[ $1 != "$3" ]] || return 2
     local -n __tar_n=${1}_name __tar_t=${1}_kind
     [[ ${__tar_n@a} == *a* ]] || return 2
-    if [[ -n $2 ]]; then
-        tarchive._up "$2"
-        tarchive._at "$__tar_p" "$2"
-        [ "${__tar_n[REPLY]-}" = "$2" ] && [[ ${__tar_t[REPLY]} == d ]] || { REPLY='no folder of this archive'; return 1; }
-    fi
+    if [[ -n $2 ]]; then tarchive._isFolder "$2" || return 1; fi
     # (its entries stand together: from the first one to that of the next folder)
     tarchive._at "$2" ''; __tar_s=$REPLY
     tarchive._at "$2"$'\001' ''; __tar_e=$REPLY
@@ -1577,10 +1601,12 @@ tarchive._manifest() {
 }
 
 # ---- changing: a new archive, or one without some entries ---------------------
-# _gone — of the caller's __tar_s, indexes into its __tar_n (names) and __tar_t (kinds), and of all that is below a
-# folder of them: the caller's __tar_y[i] = 1. By the order of a listing: a folder before what is in it
+# _gone — what goes of the caller's __tar_n (names) and __tar_t (kinds): its __tar_y[i] = 1. These are its __tar_s, indexes,
+# with all that is below a folder of them, and what gives way to new entries (its __tar_a and __tar_ak, see _added): the one
+# of the same name, and when only one of the two is a folder, all below it too. (A folder over a folder: what is in them
+# comes together.) By the order of a listing: a folder before what is in it
 tarchive._gone() {
-    local __tar_i __tar_x __tar_p __tar_c='' __tar_in=''
+    local __tar_i __tar_k __tar_x __tar_p __tar_c='' __tar_in=''
     local -A __tar_deep=()
     for __tar_i in "${__tar_s[@]}"; do __tar_y[__tar_i]=1; done
     for __tar_i in "${!__tar_n[@]}"; do
@@ -1593,8 +1619,35 @@ tarchive._gone() {
         esac
         if [[ $__tar_p != "$__tar_c" ]]; then __tar_c=$__tar_p __tar_in=${__tar_deep["/$__tar_p"]-}; fi
         if [[ -n $__tar_in ]]; then __tar_y[__tar_i]=1
-        elif [[ -z ${__tar_y[__tar_i]-} || ${__tar_t[__tar_i]} != d ]]; then continue; fi
+        elif [[ -z ${__tar_y[__tar_i]-} || ${__tar_t[__tar_i]} != d ]]; then
+            __tar_k=${__tar_a["/$__tar_x"]-}
+            if [[ -z $__tar_k ]]; then continue; fi
+            __tar_y[__tar_i]=1
+            case ${__tar_t[__tar_i]}${__tar_ak[__tar_k]} in dd) continue ;; d*|*d) ;; *) continue ;; esac
+        fi
         __tar_deep["/$__tar_x"]=1
+    done
+}
+# _goes — the caller's __tar_x = the indexes that _gone finds, without folders that have no entry; rc 1: REPLY = the
+# hard link that would stay without its data
+tarchive._goes() {
+    local __tar_i
+    local -a __tar_y=()
+    local -A __tar_u=()
+    tarchive._gone
+    __tar_x=()
+    for __tar_i in "${!__tar_y[@]}"; do
+        # (a folder without an entry goes with what is in it)
+        if [[ ${__tar_g[__tar_i]} != *v* ]]; then __tar_x+=("$__tar_i") __tar_u["/${__tar_n[__tar_i]}"]=1; fi
+    done
+    # the data of a hard link are those of its first name
+    if (( ! ${#__tar_x[@]} )) || [[ ${__tar_g[*]} != *h* ]]; then return 0; fi
+    for __tar_i in "${!__tar_n[@]}"; do
+        if [[ ${__tar_g[__tar_i]} == *h* && -z ${__tar_y[__tar_i]-} && -n ${__tar_u["/${__tar_l[__tar_i]}"]-} ]]; then
+            REPLY="${__tar_n[__tar_i]} is a hard link to ${__tar_l[__tar_i]}, which has its data"
+            REPLY=${REPLY//[[:cntrl:]]/?}
+            return 1
+        fi
     done
 }
 # _new OUT LISTS — for a new archive: the caller's __tar_d = OUT, its __tar_f = a new file for names in LISTS;
@@ -1619,8 +1672,8 @@ tarchive._newList() {
     while [[ -e $__tar_f/tarchive.$__tar_i || -L $__tar_f/tarchive.$__tar_i ]]; do __tar_i=$(( __tar_i + 1 )); done
     __tar_f=$__tar_f/tarchive.$__tar_i
 }
-# _within FOLDER DIR — rc 0: FOLDER is one of the caller's __tar_x in DIR, or below one. By what they are and not
-# by their names, for a link may lead there; one of __tar_x that is a link is packed as a link
+# _within FOLDER DIR — rc 0: FOLDER is one of the caller's __tar_v in DIR, or below one. By what they are and not
+# by their names, for a link may lead there; one of __tar_v that is a link is packed as a link
 tarchive._within() {
     local __tar_a __tar_b __tar_i
     __tar_a=$(builtin cd -P -- "$1" 2>/dev/null && builtin pwd -P && printf .)
@@ -1628,42 +1681,49 @@ tarchive._within() {
     while [[ -n $__tar_a && $__tar_a != / ]]; do
         __tar_b=${__tar_a%/*}
         if [[ ${__tar_b:-/} -ef $2 ]]; then
-            for __tar_i in "${__tar_x[@]}"; do if [[ $__tar_a -ef $2/$__tar_i && ! -L $2/$__tar_i ]]; then return 0; fi; done
+            for __tar_i in "${__tar_v[@]}"; do if [[ $__tar_a -ef $2/$__tar_i && ! -L $2/$__tar_i ]]; then return 0; fi; done
         fi
         __tar_a=$__tar_b
     done
     return 1
 }
 
-# _createJob KIND DIR NAMES LISTS OUT WORDS
-tarchive._createJob() {
-    local __tar_a __tar_d __tar_f __tar_i __tar_o __tar_p
-    local -a __tar_x __tar_w
+# _packed DIR NAMES LISTS OUT — what is to be packed: the caller's __tar_v = the names, its __tar_p = DIR, and __tar_d and
+# __tar_f of _new. rc 2: malformed; rc 1: REPLY = the reason
+tarchive._packed() {
+    local __tar_i __tar_b
     local -A __tar_u=()
-    kk._outName "$3" __tar_ __TAR_ && tarchive._isList "$3" && kk._outName "$6" __tar_ __TAR_ && tarchive._plain "$6" || return 2
-    local -n __tar_r=$3
-    __tar_x=("${__tar_r[@]}")
-    (( ${#__tar_x[@]} )) || return 2
-    for __tar_i in "${__tar_x[@]}"; do
+    kk._outName "$2" __tar_ __TAR_ && tarchive._isList "$2" || return 2
+    local -n __tar_r=$2
+    __tar_v=("${__tar_r[@]}")
+    (( ${#__tar_v[@]} )) || return 2
+    for __tar_i in "${__tar_v[@]}"; do
         case $__tar_i in ''|.|..|*/*) return 2 ;; *\\*) (( ! __TAR_WIN )) || return 2 ;; esac
         [[ -z ${__tar_u["/$__tar_i"]-} ]] || return 2
         __tar_u["/$__tar_i"]=1
     done
-    tarchive._path "$2" || return 2
+    tarchive._path "$1" || return 2
     __tar_p=$REPLY
-    tarchive._driver "$1" create || return
-    tarchive._new "$5" "$4" || return
+    tarchive._new "$4" "$3" || return
     REPLY='the folder to pack from is not there'
     [[ -d $__tar_p/ ]] || return 1
     REPLY='the new archive would lie in what is packed'
     if tarchive._within "${__tar_d%/*}/" "$__tar_p"; then return 1; fi
     # (or be it: then the name is there as soon as the command runs)
     if [[ ${__tar_d%/*}/ -ef $__tar_p/ ]]; then
-        __tar_a=${__tar_d##*/}
-        for __tar_i in "${__tar_x[@]}"; do if [[ $__tar_i == "$__tar_a" || $__TAR_FOLD${__tar_i,,} == "1${__tar_a,,}" ]]; then return 1; fi; done
+        __tar_b=${__tar_d##*/}
+        for __tar_i in "${__tar_v[@]}"; do if [[ $__tar_i == "$__tar_b" || $__TAR_FOLD${__tar_i,,} == "1${__tar_b,,}" ]]; then return 1; fi; done
     fi
     REPLY='the list of names would lie in what is packed'
     if tarchive._within "${__tar_f%/*}/" "$__tar_p"; then return 1; fi
+}
+
+# _createJob KIND DIR NAMES LISTS OUT WORDS
+tarchive._createJob() {
+    local __tar_d __tar_f __tar_o __tar_p
+    local -a __tar_v __tar_w
+    kk._outName "$6" __tar_ __TAR_ && tarchive._plain "$6" || return 2
+    tarchive._packed "$2" "$3" "$4" "$5" && tarchive._driver "$1" create || return
     "$__tar_o.createCommand" "$1" "$__tar_p" "$__tar_f" "$__tar_d" || return 1
     local -n __tar_r=$6
     __tar_r=("${__tar_w[@]}")
@@ -1671,32 +1731,39 @@ tarchive._createJob() {
 
 # _deleteJob FILE PREFIX SEL LISTS OUT WORDS
 tarchive._deleteJob() {
-    local __tar_d __tar_f __tar_i
-    local -a __tar_s __tar_w __tar_x=() __tar_y=()
-    local -A __tar_u=()
+    local __tar_d __tar_f
+    local -a __tar_s __tar_w __tar_x
+    local -A __tar_a=()
     tarchive._entries "$2" && kk._outName "$6" __tar_ __TAR_ && tarchive._plain "$6" || return 2
     local -n __tar_n=${2}_name __tar_t=${2}_kind __tar_g=${2}_flag __tar_l=${2}_link
     tarchive._index "$3" "${#__tar_n[@]}" || return 2
     tarchive._new "$5" "$4" || return
     REPLY='nothing to delete'
     (( ${#__tar_s[@]} )) || return 1
-    tarchive._gone
-    for __tar_i in "${!__tar_y[@]}"; do
-        # (a folder without an entry goes with what is in it)
-        if [[ ${__tar_g[__tar_i]} != *v* ]]; then __tar_x+=("$__tar_i") __tar_u["/${__tar_n[__tar_i]}"]=1; fi
-    done
-    # the data of a hard link are those of its first name
-    if [[ ${__tar_g[*]} == *h* ]]; then
-        for __tar_i in "${!__tar_n[@]}"; do
-            if [[ ${__tar_g[__tar_i]} == *h* && -z ${__tar_y[__tar_i]-} && -n ${__tar_u["/${__tar_l[__tar_i]}"]-} ]]; then
-                REPLY="${__tar_n[__tar_i]} is a hard link to ${__tar_l[__tar_i]}, which has its data"
-                REPLY=${REPLY//[[:cntrl:]]/?}
-                return 1
-            fi
-        done
-    fi
-    tarchive._words "$1" delete "$__tar_f" "$__tar_d" || return 1
+    tarchive._goes && tarchive._words "$1" delete "$__tar_f" "$__tar_d" || return 1
     local -n __tar_r=$6
+    __tar_r=("${__tar_w[@]}")
+}
+
+# _addJob FILE PREFIX DIR NAMES INTO M LISTS OUT WORDS. What gives way is worked out from M, as _verify does it, and not
+# from the disk: what has changed there since is a difference then
+tarchive._addJob() {
+    local __tar_d __tar_f __tar_i __tar_p
+    local -a __tar_s=() __tar_v __tar_w __tar_x
+    local -A __tar_a=()
+    tarchive._entries "$2" && kk._outName "$9" __tar_ __TAR_ && tarchive._plain "$9" || return 2
+    local -n __tar_n=${2}_name __tar_t=${2}_kind __tar_g=${2}_flag __tar_l=${2}_link
+    tarchive._packed "$3" "$4" "$7" "$8" || return
+    tarchive._added "$6" "$5" || return
+    local -n __tar_ar=${6}_r __tar_ak=${6}_k
+    [[ ${#__tar_ar[@]} == "${#__tar_v[@]}" ]] || return 2
+    for __tar_i in "${!__tar_v[@]}"; do [[ ${__tar_ar[__tar_i]##*/} == "${__tar_v[__tar_i]}" ]] || return 2; done
+    if [[ -n $5 ]]; then
+        tarchive._isFolder "$5" || return 1
+        if [[ ${__tar_g[REPLY]} == *u* ]]; then REPLY='nothing is put into a folder with an unsafe name'; return 1; fi
+    fi
+    tarchive._goes && tarchive._words "$1" add "$__tar_f" "$__tar_d" "$__tar_p" "$5" || return 1
+    local -n __tar_r=$9
     __tar_r=("${__tar_w[@]}")
 }
 
@@ -1706,8 +1773,12 @@ tarchive._deleteJob() {
 tarchive._verify() {
     local __tar_i __tar_k __tar_x __tar_left=0
     local -a __tar_s=() __tar_y=()
-    local -A __tar_u=() __tar_c=()
+    local -A __tar_u=() __tar_c=() __tar_a=()
     tarchive._entries "$3" && [[ $5 != */ ]] || return 2
+    if [[ -n $4 ]]; then
+        tarchive._added "$4" "$5" || return
+        local -n __tar_ak=${4}_k __tar_az=${4}_z
+    fi
     if [[ -n $1 ]]; then
         tarchive._entries "$1" || return 2
         local -n __tar_n=${1}_name __tar_t=${1}_kind __tar_z=${1}_size __tar_m=${1}_mtime __tar_o=${1}_mode __tar_l=${1}_link __tar_q=${1}_raw __tar_g=${1}_flag
@@ -1721,10 +1792,7 @@ tarchive._verify() {
             elif [[ ${__tar_g[__tar_i]} != *v* ]]; then __tar_u["$__tar_x"]=$__tar_i __tar_left=$(( __tar_left + 1 )); fi
         done
     elif [[ -n $2 ]]; then return 2; fi
-    if [[ -n $4 ]]; then
-        tarchive._added "$4" "$5" || return
-        local -n __tar_ak=${4}_k __tar_az=${4}_z
-    fi
+    for __tar_x in "${!__tar_a[@]}"; do __tar_u["$__tar_x"]=+${__tar_a["$__tar_x"]} __tar_left=$(( __tar_left + 1 )); done
 
     local -n __tar_nn=${3}_name __tar_nt=${3}_kind __tar_nz=${3}_size __tar_nm=${3}_mtime __tar_no=${3}_mode __tar_nl=${3}_link __tar_nq=${3}_raw __tar_ng=${3}_flag
     for __tar_i in "${!__tar_nn[@]}"; do
@@ -1773,11 +1841,11 @@ tarchive._freed() {
     done
     return 1
 }
-# _added M INTO — the entries of the manifest M (kcl/ttreecmp) below INTO into the caller's __tar_u, in the place of
-# one of the same name. rc 2: it is no manifest; rc 1: REPLY = why it cannot be compared
+# _added M INTO — the entries of the manifest M (kcl/ttreecmp) below INTO: the caller's __tar_a[/NAME] = the index in M.
+# rc 2: it is no manifest; rc 1: REPLY = why it cannot be compared
 tarchive._added() {
     local __tar_i __tar_k __tar_x
-    local -a __tar_s __tar_a=()
+    local -a __tar_s __tar_h=()
     kk._outName "$1" __tar_ __TAR_ || return 2
     for __tar_i in r x i p k z; do tarchive._isList "${1}_$__tar_i" || return 2; done
     local -n __tar_r=${1}_r __tar_e=${1}_x __tar_p=${1}_p __tar_mk=${1}_k __tar_mz=${1}_z
@@ -1786,15 +1854,12 @@ tarchive._added() {
     for __tar_i in "${!__tar_s[@]}"; do
         __tar_k=${__tar_s[__tar_i]}
         __tar_x=/${2:+$2/}${__tar_r[__tar_k]##*/}${__tar_p[__tar_i]:+/${__tar_p[__tar_i]}}
-        if [[ -z ${__tar_p[__tar_i]} ]]; then __tar_a[__tar_k]=1; fi
-        case ${__tar_u["$__tar_x"]-} in
-            '') __tar_left=$(( __tar_left + 1 )) ;;
-            +*) tarchive._differs "$__tar_x" 'two of the sources have this name'; return ;;
-        esac
-        __tar_u["$__tar_x"]=+$__tar_i
+        if [[ -z ${__tar_p[__tar_i]} ]]; then __tar_h[__tar_k]=1; fi
+        if [[ -n ${__tar_a["$__tar_x"]-} ]]; then tarchive._differs "$__tar_x" 'two of the sources have this name'; return; fi
+        __tar_a["$__tar_x"]=$__tar_i
     done
     for __tar_k in "${!__tar_r[@]}"; do
-        if [[ -z ${__tar_a[__tar_k]-} || -n ${__tar_e[__tar_k]} ]]; then tarchive._differs "/${__tar_r[__tar_k]##*/}" 'this source is not there or was not read whole'; return; fi
+        if [[ -z ${__tar_h[__tar_k]-} || -n ${__tar_e[__tar_k]} ]]; then tarchive._differs "/${__tar_r[__tar_k]##*/}" 'this source is not there or was not read whole'; return; fi
     done
 }
 
@@ -1852,29 +1917,47 @@ TTarDriver.testCommand() {
 # has names of any length and bytes, and no parts of a second
 TTarDriver.createCommand() {
     local RESULT
-    ktool.gnu tar || return 1
+    local -a __tar_e
+    ktool.gnu tar && tarchive._tarNew "$2" "$3" '' || return 1
+    __tar_w=(env LC_ALL=C sh -c "$__TAR_SH_NEW" sh "$__TAR_AWK_NEW" "${__TAR_PROG[$1]-}" "$4" "$RESULT" "${__tar_e[@]}")
+    REPLY=${#__tar_v[@]}
+}
+# _tarNew DIR LIST INTO — the caller's __tar_e = the arguments of tar that pack its __tar_v, names in DIR, into the folder
+# INTO; they are in the file LIST then. (S: what a link leads to stays; a hard link's first name is one of the entries)
+tarchive._tarNew() {
+    local __tar_i=$3
     REPLY='the list of the names cannot be written'
-    { printf '%s\0' "${__tar_x[@]}" > "$3"; } 2>/dev/null || return 1
-    __tar_w=(env LC_ALL=C sh -c "$__TAR_SH_NEW" sh "$__TAR_AWK_NEW" "${__TAR_PROG[$1]-}" "$4" "$RESULT" -c -v --format=gnu --force-local
-        --quoting-style=escape --null --no-unquote --verbatim-files-from -C "$2" -T "$3" -f -)
+    { printf '%s\0' "${__tar_v[@]}" > "$2"; } 2>/dev/null || return 1
+    __tar_i=${__tar_i//'\'/'\\'}; __tar_i=${__tar_i//'&'/'\&'}; __tar_i=${__tar_i//'|'/'\|'}
+    __tar_e=(-c -v --format=gnu --force-local --quoting-style=escape --null --no-unquote --verbatim-files-from -C "$1")
+    if [[ -n $3 ]]; then __tar_e+=("--transform=s|^|$__tar_i/|S"); fi
+    __tar_e+=(-T "$2" -f -)
+}
+TTarDriver.deleteCommand() {
+    local RESULT
+    ktool.gnu tar && tarchive._tarCut "$@" || return 1
     REPLY=${#__tar_x[@]}
 }
-# (the list as the awk has the names: _put)
-TTarDriver.deleteCommand() {
-    local RESULT __tar_i
+TTarDriver.addCommand() {
+    local RESULT __tar_f=${3%/*}
+    local -a __tar_e
+    ktool.gnu tar && tarchive._tarCut "$1" "$2" "$3" "$4" 1 && tarchive._newList && tarchive._tarNew "$5" "$__tar_f" "$6" || return 1
+    __tar_w+=("${__tar_e[@]}")
+    REPLY=${#__tar_v[@]}
+}
+# _tarCut KIND FILE LIST OUT [1] — the words of __TAR_SH_CUT; 1: something is added. (The list as the awk has the names: _put)
+tarchive._tarCut() {
+    local __tar_i
     local -a __tar_a=()
-    ktool.gnu tar || return 1
     for __tar_i in "${__tar_x[@]}"; do __tar_a+=("${__tar_n[__tar_i]}"); done
     __tar_a=("${__tar_a[@]//$'\a'/$'\a1'}")
     __tar_a=("${__tar_a[@]//$'\b'/$'\a2'}")
     __tar_a=("${__tar_a[@]//$'\t'/$'\a3'}")
     __tar_a=("${__tar_a[@]//$'\n'/$'\a4'}")
     REPLY='the list of the names cannot be written'
-    { printf '%s\n' "${__tar_a[@]}" > "$3"; } 2>/dev/null || return 1
-    tarchive._awk "$__TAR_AWK_TEXT" "$__TAR_AWK_MAP"
-    __tar_w=(env LC_ALL=C sh -c "$__TAR_SH_CUT" sh "$REPLY" "$3" "${__TAR_PROG[$1]-}" "$2" "$4"
-        "$RESULT" --force-local --full-time --numeric-owner --quoting-style=escape "--quote-chars= " -P -tvR)
-    REPLY=${#__tar_x[@]}
+    { if (( ${#__tar_a[@]} )); then printf '%s\n' "${__tar_a[@]}"; fi > "$3"; } 2>/dev/null || return 1
+    tarchive._awk "BEGIN { add = ${5:-0} }$__TAR_AWK_TEXT" "$__TAR_AWK_MAP"
+    __tar_w=(env LC_ALL=C sh -c "$__TAR_SH_CUT" sh "$REPLY" "$__TAR_AWK_NEW" "$3" "${__TAR_PROG[$1]-}" "$2" "$4" "$RESULT")
 }
 
 # (stage A4)
@@ -1882,6 +1965,8 @@ TSevenZipDriver.createCommand() { REPLY="making a $1 is not there yet"; return 1
 TSevenZipDriver.deleteCommand() { REPLY="deleting from a $1 is not there yet"; return 1; }
 TUnzipDriver.createCommand() { REPLY="making a $1 is not there yet"; return 1; }
 TUnzipDriver.deleteCommand() { REPLY="deleting from a $1 is not there yet"; return 1; }
+TSevenZipDriver.addCommand() { REPLY="adding to a $1 is not there yet"; return 1; }
+TUnzipDriver.addCommand() { REPLY="adding to a $1 is not there yet"; return 1; }
 TSevenZipDriver.can() {
     tarchive._7z || return 1
     if [[ $1 != rar ]]; then return 0; fi
@@ -2120,6 +2205,13 @@ tarchive.createJob() {
 tarchive.deleteJob() {
     if (( $# != 6 )) || [[ -z $1 ]]; then tarchive._ret "" 2; return; fi
     tarchive._answer _deleteJob "$@"
+}
+
+# FILE PREFIX DIR NAMES INTO M LISTS OUT WORDS: WORDS = the command that writes FILE with NAMES of DIR in its folder INTO
+# into OUT; M: their manifest
+tarchive.addJob() {
+    if (( $# != 9 )) || [[ -z $1 ]]; then tarchive._ret "" 2; return; fi
+    tarchive._answer _addJob "$@"
 }
 
 # OLD GONE NEW ADDED INTO: is the listing NEW that of OLD without GONE and with the manifest ADDED below INTO

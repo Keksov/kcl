@@ -101,6 +101,23 @@ copy; B_size[2]=5; add "into a folder, in the place of an old one" "0 4" in A
 copy; add "... the old one is there still" "1 in/f: another size" in A
 copy in/f; add "... none is" "1 in/f: it is missing, 1 in all" in A
 
+kt_test_section "022: what gives way to it"
+none A; ent A d d; ent A f f; ent A l l '' ..; ent A v d v; ent A d/a f; ent A d/s d; ent A v/x f; ent A d/s/y f; ent A f/z f u
+mani /s/d; me 0 '' f 5
+copy d d/a d/s d/s/y; ent B d f '' '' 5; add "a file for a folder: all that was in it goes" "0 6" '' A
+copy d d/a d/s; ent B d f '' '' 5; add "... something of it is there" "1 d/s/y: it should not be there" '' A
+copy d d/a d/s d/s/y f; ent B d f '' '' 5; add "... more has gone" "1 f: it is missing, 1 in all" '' A
+copy d/a d/s d/s/y; add "... the folder is there" "1 d: another kind" '' A
+mani /s/v; me 0 '' l; copy v v/x; ent B v l; add "a link for a folder without an entry" "0 8" '' A
+mani /s/d; me 0 '' d; me 0 a f 7; me 0 n f 1
+copy d d/a; ent B d d; ent B d/a f '' '' 7; ent B d/n f '' '' 1; add "a folder for a folder: the rest stays" "0 10" '' A
+copy d d/a d/s d/s/y; ent B d d; ent B d/a f '' '' 7; ent B d/n f '' '' 1; add "... it has gone" "1 $(call verify A '' B M ''; printf %s "${RESULT%%:*}"): it is missing, 2 in all" '' A
+S=(0); call verify A S B M ''; is "... as it had to" "$R" "0 8"
+mani /s/f; me 0 '' d; me 0 n f 1
+copy f f/z; ent B f d; ent B f/n f '' '' 1; add "a folder for a file, and for what was below that" "0 9" '' A
+copy f; ent B f d; ent B f/n f '' '' 1; add "... it is there" "1 f/z: it should not be there" '' A
+mani /s/f; me 0 '' f 5; copy f; ent B f f '' '' 5; add "a file for a file: what is below stays" "0 9" '' A
+
 kt_test_section "022: names are data"
 T=(']' '@' '*' '[' '$(touch hit)' 'x[$(touch hit)]' '"' "'" '`touch hit`' '%s' '-n' ' ' 'a b' '#' '!' '\' '$HOME' $'\n' $'\001' '~' 'i' '0')
 none A; for n in "${T[@]}"; do ent A "$n" d; done; for n in "${T[@]}"; do ent A "$n/f" f; done

@@ -344,6 +344,8 @@ CYCAAAcLAQACJAbxBwESUw9NaKVPBBLUcuMmqTf3nmgvIwMBAQVdABAAAAEADHuAogoBRGa/YgAA" ;;
 #   whole OUT OLD GONE M INTO
 #                         R = testJob's status for OUT, then the answer of verify; its listing is B
 #   man M PATH...         M = the manifest of these sources, by ttreecmp
+#   halves                the programs fh/tar and fh/gzip: when it packs tar writes `half a` in two pieces, and gzip speaks
+#                         between them. Each waits for the other, but not for ever
 hd() {
     local LC_ALL=C s=0 i c z=$3 at=0 f='' m
     local -a a
@@ -418,4 +420,62 @@ man() {
     c=("${@:2}")
     if ! { tjob.new && tjob.stage "$TMP" && ttreecmp.read c "$1"; }; then kt_test_log "no manifest of $2"; fi
     tjob.end
+}
+halves() {
+    local w='wt() { i=0; while [ ! -e "$d/$1" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done; }'
+    mkdir fh
+    { printf '#!/bin/sh\nd="%s/fh" t="%s"\n%s\n' "$TMP" "$TAR" "$w"
+        # shellcheck disable=SC2016 # not here
+        printf '%s\n' 'case $1 in --version) echo "tar (GNU tar) 9.9"; exit ;; -c) ;; *) exec "$t" "$@" ;; esac' \
+            'printf "half " >&2; : > "$d/half"; wt spoken; echo a >&2; echo "$0: a word" >&2; exec "$t" "$@" 2>/dev/null'; } > fh/tar
+    { printf '#!/bin/sh\nd="%s/fh" g="%s"\n%s\n' "$TMP" "$(type -P gzip)" "$w"
+        # shellcheck disable=SC2016 # not here
+        printf '%s\n' 'case $1 in -dc) exec "$g" -dc ;; esac' 'wt half; echo "gzip: a word" >&2; : > "$d/spoken"; exec "$g" -c'; } > fh/gzip
+    chmod +x fh/tar fh/gzip
+}
+
+# ---- adding -----------------------------------------------------------------
+#   added                 the old archives' parts, p.ID: all that belongs to one entry; and the sources: 1 a file f, a
+#                         folder d ...; 2 the other way round
+#   old, add, ok          see there
+f3() { hd "$1" 0 3 ''; dat 3 "${2:-o}"; }
+added() {
+    mkdir l out
+    L=$TMP/l O=$TMP/out/o.tar
+    f3 f > p.f; f3 ./f p > p.f2; f3 z > p.z; f3 F > p.up2
+    hd d/ 5 0 '' > p.d; f3 d/in > p.din; f3 d/old > p.dold; hd d/s/ 5 0 '' > p.ds; f3 d/s/x > p.dsx; f3 dd > p.dd
+    f3 v/x > p.vx; f3 v/w/y > p.vwy; hd e/ 5 0 '' > p.e; hd ./e2/ 5 0 '' > p.e2
+    hd h 1 0 f > p.h; hd h2 1 0 ./d/in > p.h2; f3 ../up > p.up; hd label V 0 '' 257 'ustar  ' > p.V
+    { px mtime=1000000000.25; hd x 0 700 ''; dat 700; } > p.x
+    sp sparse 5 > p.S; { hd big 0 600000 ''; head -c 600000 /dev/zero | tr '\0' b; zeros 64; } > p.big
+    # the sources: 1 a file f, a folder d; 2 the other way round
+    mkdir -p 1/d/s/new 1/e 2/f; printf 12345 > 1/f; printf 123456 > 1/d/in; printf 1 > 1/d/s/new/a; : > 1/none; printf 1234 > 1/dd; printf new > 1/v
+    printf 1 > 2/f/in; printf 12 > 2/d; printf 1 > 2/x
+}
+# old ID...: t.tar of these parts, its listing A
+old() { local n; { for n; do cat "p.$n"; done; tend; } > t.tar; unset -v ${!A_*}; call list t.tar A; }
+# add DIR INTO NAME...: the command, on t.tar; R = its status, what testJob and verify say; `bytes`, when what
+# stays (the parts STAY) is not all as it was; `blocks`, when it is not whole blocks
+STAY=()
+add() {
+    local d=$TMP/$1 into=$2 n i p=()
+    shift 2
+    N=("$@")
+    for n; do p+=("$d/$n"); done
+    man M "${p[@]}"; rm -f "$O"
+    goes addJob t.tar A "$d" N "$into" M "$L" "$O"
+    if [[ $R != 0 ]]; then R+=" $(<told.err)"; return; fi
+    i=$R; whole "$O" A '' M "$into"; R="$i $R"
+    : > want; for n in "${STAY[@]}"; do cat "p.$n"; done >> want
+    head -c "$(wc -c < want | tr -d ' ')" "$O" | cmp want - > told 2>&1 || R+=" bytes"
+    (( $(wc -c < "$O") % 10240 == 0 )) || R+=" blocks"
+}
+# ok WHAT OLD STAY DIR INTO NAME...: all is well, and STAY of the parts OLD are there
+ok() {
+    local w=$1
+    # shellcheck disable=SC2086 # words
+    old $2
+    read -r -a STAY <<< "$3"
+    add "${@:4}"
+    is "$w" "$R" "0 0 0 ${#B_name[@]}"
 }

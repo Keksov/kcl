@@ -99,12 +99,15 @@ st() {
     is "$1" "$R" "$4"
 }
 st "both whole" 0 0 0 tar.gz
-is "... names on stdout, words on stderr" "$(<told)|$(<told.err)" "one name|$TMP/f/tar: a word"$'\n'"gzip: a word"
+is "... names on stdout, words on stderr" "$(<told)|$(LC_ALL=C sort told.err)" "one name|$TMP/f/tar: a word"$'\n'"gzip: a word"
 st "tar fails" 1 0 1 tar.gz; st "gzip fails" 0 1 2 tar.gz; st "both fail" 2 1 2 tar.gz
 st "tar is killed" 137 0 137 tar.gz; st "tar fails, no gzip" 2 0 2 tar
 echo 0 > end; echo 0 > endz
+halves
+KCL_GNU_TAR=$TMP/fh/tar PATH=$TMP/fh:$PATH goes createJob tar.gz "$TMP/s" n "$TMP/l" "$TMP/out/h.tar.gz"
+is "gzip speaks in the middle of a name: the one is a name, the other a word" "$R $(<told)|$(LC_ALL=C sort told.err)" "0 half a|$TMP/fh/tar: a word"$'\n'"gzip: a word"
 printf '#!/bin/sh\ncat >/dev/null; echo "gzip: stdout: No space left on device" >&2; exit 1\n' > fz/gzip
-st "a full disk, as gzip says it" 0 0 2 tar.gz; is "... with its words" "$(tail -n 1 told.err)" "gzip: stdout: No space left on device"
+st "a full disk, as gzip says it" 0 0 2 tar.gz; is "... with its words" "$(grep '^gzip: ' told.err)" "gzip: stdout: No space left on device"
 if ( ulimit -f 16 2>/dev/null && trap '' XFSZ && ! head -c 100000 /dev/zero > lim ) 2>/dev/null; then
     n=(big)
     for k in tar tar.gz; do
@@ -121,7 +124,7 @@ n=(a); for k in tar tar.gz; do
     call createJob $k "$TMP/s" n "$TMP/l" "$TMP/out/late.$k" W; echo mine > "out/late.$k"
     r=0; "${W[@]}" > told 2> told.err || r=$?
     kt_test_start "$k: what came there before the command ran"
-    if (( r )) && [[ $(<"out/late.$k") == mine && -s told.err ]]; then kt_test_pass "$r $(<told.err)"; else kt_test_fail "$r $(<told.err)"; fi
+    if (( r )) && [[ $(<"out/late.$k") == mine && -s told.err ]]; then kt_test_pass "$r $(<told.err)"; else kt_test_fail "$r [$(<told.err)] stdout [$(<told)] OUT [$(head -c 99 "out/late.$k" | cat -v)]"; fi
 done
 W=(old)
 # no WHAT WANT ARG...

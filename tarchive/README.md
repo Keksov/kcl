@@ -4,8 +4,8 @@ A kklass **static** class without a screen: the kind of an archive, whether some
 done with it here, and its entries as arrays: zip, 7z, rar, tar and the compressed tars. The
 work is done by the programs that are there: GNU tar, 7-Zip, unzip; a zip is listed without any.
 A kcl unit of its own (no FPC class). It **lists, unpacks and tests** all of them, and makes a new tar,
-or one without some of its entries, compressed or not. It never writes to an archive that is there. Making and changing
-a zip or 7z, and adding to an archive, come later.
+or one without some of its entries or with more, compressed or not. It never writes to an archive that is there. Making and
+changing a zip or 7z come later.
 
 ```bash
 source /path/to/kbool/kbool.sh
@@ -31,6 +31,7 @@ tarchive.folder A docs D                          # what is in docs, into D_name
 | `testJob FILE WORDS` | the array WORDS = the words of one command that reads the whole archive and writes nothing |
 | `createJob KIND DIR NAMES LISTS OUT WORDS` | the array WORDS = the words of one command that packs NAMES of the folder DIR into the new archive OUT, see [Changing](#changing); `RESULT` = how many names; rc 1: `RESULT` = the reason |
 | `deleteJob FILE PREFIX SEL LISTS OUT WORDS` | the same of a command that writes FILE without the entries SEL into the new archive OUT; `RESULT` = how many entries go |
+| `addJob FILE PREFIX DIR NAMES INTO M LISTS OUT WORDS` | the same of a command that writes FILE, with NAMES of DIR put into its folder INTO (`''`: the top), into the new archive OUT; M: the manifest of these sources by [ttreecmp](../ttreecmp/README.md); `RESULT` = how many names |
 | `verify OLD GONE NEW ADDED INTO` | is a new archive's listing what it must be: rc 0, `RESULT` = how many entries it has; rc 1: `RESULT` = the first difference; starts no process |
 
 rc 2 is a malformed call: a wrong number of arguments, an empty name of a file, no such KIND or
@@ -168,6 +169,17 @@ tarchive.createJob tar.gz "$dir" names "$lists" "$stage/new.tar.gz" W || echo "$
 tarchive.verify '' '' B M ''
 ```
 
+The two files `a` and `b` put into the folder `docs` of an archive:
+
+```bash
+tarchive.list "$file" A
+names=(a b); paths=("$dir/a" "$dir/b")
+ttreecmp.read paths M
+tarchive.addJob "$file" A "$dir" names docs M "$lists" "$new" W || echo "$RESULT"
+...                                                # run it, testJob, list into B
+tarchive.verify A '' B M docs
+```
+
 **OUT** is an absolute path under which nothing is, in a folder that is there. The command makes it and writes over nothing:
 what came there in the meantime stays, and the command fails. When it fails, what it has written of OUT is left, and is the
 caller's to remove, as are the lists `tarchive.N` in LISTS (a folder of the caller's; the list has to stay until the command has
@@ -202,15 +214,34 @@ twice.
   parts: it becomes one.
 * It needs a `dd` that knows `iflag=fullblock` (all systems of the tests have one); without it the command fails.
 
+**`addJob`**: the entries that stay are copied as by `deleteJob`, and what `createJob`'s command would write comes right behind them, all
+in one stream; nothing uncompressed is put on the disk. What is said above of both holds here too.
+
+* INTO is a folder of the listing, by its name there, with an entry of its own or without one. rc 1: there is no such folder, or
+  its name is unsafe.
+* M has the sources in the order of NAMES. rc 2: it is of others; rc 1: a source was not there or not read whole when it was made.
+* **What gives way** is worked out from M: an entry of the name of a new one. A folder comes to a folder: what is in both is
+  replaced, the rest stays. When only one of the two is a folder, the old one goes with all that is below it. As with `deleteJob` it is
+  rc 1 when a hard link that stays needs an entry that goes.
+* The disk is read when the command runs. What has changed there since M was made is a difference for `verify`: another
+  size, a file more or less. A new file that has the name of an entry of the archive is then in OUT twice, and `verify`
+  sees the new one.
+* What was there keeps its order, new entries come at the end; so an entry that is replaced moves there.
+* Names that differ in their letters only (`A`, `a`) are two for the archive, also on Windows and macOS, where one of them would be
+  written over the other. A folder put beside a link or a file of such a name is unsafe there for `list` (`u`).
+* A global header of pax would hold for the new entries too: GNU tar gives them its `mtime`, `path`, `size` or `uid`. So the command
+  fails when there is one with more than a `comment` (that of `git archive` has no more). 7-Zip does not heed them.
+
 **`verify`**: OLD and NEW are the names of two listings, GONE an array of indexes into OLD (as SEL was), ADDED a manifest of
 [ttreecmp](../ttreecmp/README.md) of what was packed, INTO the folder of the archive it is in (`''`: the top). `''` for
 OLD, GONE, ADDED: none. NEW must have each entry of OLD but those that go, the same in kind, size, time, rights, target,
-flags and spelling; what was added, by name, kind and size, in the place of an entry of the same name; and nothing else. An
+flags and spelling; what was added, by name, kind and size; and nothing else. What gives way to it is what `addJob` lets go, so its
+entries need not be in GONE. An
 entry that was unsafe only for being below a link or a file that has gone may lose the flag `u`.
 rc 2: an index, listing or manifest that is none.
 
 What it does not see: what is in the files; times, rights and targets of what was added; whether a link leads into the archive
-(`_ld`: that changes with what goes); headers that are no entries. With `deleteJob` the command itself guards these.
+(`_ld`: that changes with what goes and comes); headers that are no entries. For what stays the commands of `deleteJob` and `addJob` guard these.
 
 ## Unpacking a tar
 
@@ -364,14 +395,14 @@ for the changes of its clock; they are kept for the next one.
 
 `deleteJob`'s command calls `dd` once or twice for each run of entries that stay. Few or many entries side by side cost next to nothing;
 scattered ones cost a process each. Out of 10 000 entries, 1 000 of them scattered: Linux 0.5 to 2.7 s, FreeBSD 1.4 s, macOS 2.9 s, on
-Windows about 20 s (125 of them 3 to 4 s, one 0.6 s).
+Windows about 20 s (125 of them 3 to 4 s, one 0.6 s). `addJob` copies the same way; with nothing replaced it is one run.
 
 ## Contract
 
 This unit follows the [kcl contract](../README.md#1-the-kcl-contract): a direct call prints
 nothing and answers in `RESULT`, inside `$( )` the value is printed once; `set -eu` clean; the
 caller's options, locale, IFS and traps neither change the result nor are changed. `kindOf` and
-`list` start processes, `listJob`, `extractJob`, `testJob`, `createJob` and `deleteJob` to look at the file and for the tools; `listRead`,
+`list` start processes, `listJob`, `extractJob`, `testJob`, `createJob`, `deleteJob` and `addJob` to look at the file and for the tools; `listRead`,
 `folder`, `pick`, `manifest` and `verify` do not. The awk is any awk.
 
 ## Tests
@@ -401,6 +432,9 @@ caller's options, locale, IFS and traps neither change the result nor are change
 | 022_Verify | `verify` on written arrays: each difference, what goes, what is added |
 | 023_Delete | tars byte by byte: what stays has the same bytes; all kinds of headers, names, hard links |
 | 024_DeleteWhole | each compression; what is cut off, damaged or not understood; the statuses, by false programs; refusals |
+| 025_Add | what stays has the same bytes, what is new comes behind it; folders of all names; what gives way |
+| 026_AddMore | global headers; links; each compression, and unpacked again |
+| 027_AddWhole | the statuses, by false programs; what has changed since the manifest was read; refusals; the words |
 
 `TARCHIVE_FILE=FILE` runs them on another copy of the unit. The archives are written byte by byte;
 what needs a program that is missing says `SKIP`.
