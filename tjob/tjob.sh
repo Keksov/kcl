@@ -46,7 +46,7 @@ kk.uses tpath kproc || return
 # entries, bytes, another device inside; __TJ_I / __TJ_IP the scanned items' indexes
 # and paths; TJOB_SPLIT the splitter's starts; __TJ_K the counter of the names the runner makes
 # (`.MARK-job-…`, `.MARK-mf-…`, `m-K`). Knobs: __TJ_SB
-# stdbuf ('' detect once, 0 no, 1 yes, 2 its library by __TJ_SBP / __TJ_SBF: tjob._sbon), __TJ_PF `find -printf` ('' probe once,
+# stdbuf ('' detect once, 0 no, 1 yes, 2 its library __TJ_SBL alone: tjob._sbon), __TJ_PF `find -printf` ('' probe once,
 # 0, 1), __TJ_FG find is GNU's ('' probe once, 0, 1), __TJ_MN / __TJ_MB the splitter's limits (200 items, 65536 bytes), __TJ_LMAX the
 # lines kept (1000), __TJ_PS non-empty: a cancel reads the tree with ps (the tests' seams).
 # __TJ_OF[b] the file batch b's stdout goes
@@ -71,7 +71,7 @@ __TJ_CK+=()
 declare -ga TJOB_STATUS=() TJOB_LINES=() TJOB_LINES_BATCH=() TJOB_ENTRIES=() TJOB_BYTES=() TJOB_MOUNTS=() TJOB_SPLIT=()
 declare -ga __TJ_A __TJ_O __TJ_N __TJ_W __TJ_Q __TJ_ST __TJ_EN \
     __TJ_I __TJ_IP __TJ_OF __TJ_CD __TJ_CH __TJ_SI __TJ_SN __TJ_ZC __TJ_LV __TJ_LF __TJ_HO __TJ_HC __TJ_HF
-declare -g __TJ_K=0 __TJ_SB='' __TJ_SBP='' __TJ_SBF='' __TJ_PF='' __TJ_FG='' __TJ_MN=200 __TJ_MB=65536 __TJ_LMAX=1000 __TJ_PS='' __TJ_FD='' __TJ_WP='' __TJ_WE=0
+declare -g __TJ_K=0 __TJ_SB='' __TJ_SBL='' __TJ_PF='' __TJ_FG='' __TJ_MN=200 __TJ_MB=65536 __TJ_LMAX=1000 __TJ_PS='' __TJ_FD='' __TJ_WP='' __TJ_WE=0
 __TJ_A+=() __TJ_O+=() __TJ_N+=() __TJ_W+=() __TJ_Q+=() __TJ_ST+=() __TJ_EN+=()
 declare -g __TJ_WK=0
 # 1: bash before 5.2 (on Linux: tjob._hears), whose timed read can lose its timeout: tjob.guard tells the watchdog
@@ -1312,7 +1312,7 @@ tjob._start() {
     if [[ -n ${__TJ_JOB[session]} ]] && (( __TJ_Q[__tj_b] != 1 )); then __tj_pf=("${__TJ_SES[@]:1}"); fi
     for (( __tj_k = __tj_o; __tj_k < __tj_o + __TJ_N[__tj_b]; __tj_k++ )); do __tj_a+=("${__TJ_A[__tj_k]}"); done
     if [ "$__TJ_SB" = 1 ] && (( ! __TJ_Q[__tj_b] )); then __tj_s=(stdbuf -oL)
-    elif [ "$__TJ_SB" = 2 ] && (( ! __TJ_Q[__tj_b] )); then __tj_s=(env "LD_PRELOAD=${LD_PRELOAD:+$LD_PRELOAD:}/proc/$__TJ_SBP/fd/$__TJ_SBF" _STDBUF_O=L); fi
+    elif [ "$__TJ_SB" = 2 ] && (( ! __TJ_Q[__tj_b] )); then __tj_s=(env "LD_PRELOAD=${LD_PRELOAD:+$LD_PRELOAD:}$__TJ_SBL" _STDBUF_O=L); fi
     __TJ_JOB[tool]=${__tj_a[0]##*/} __TJ_JOB[q]=${__TJ_Q[__tj_b]} __TJ_JOB[lf]=${__TJ_LF[__tj_b]-} __TJ_JOB[buf]='' __TJ_ST[__tj_b]=${__TJ_JOB[polls]}
     if [ "${__TJ_Q[__tj_b]}" = 3 ]; then __TJ_JOB[wk]=${__tj_a[0]}; return 0; fi
     if ! type -P -- "${__tj_a[0]}" >/dev/null 2>&1; then tjob._line "${__tj_a[0]}: command not found"; return 127; fi
@@ -1719,10 +1719,11 @@ tjob.run() {
 }
 # tjob._sbon — __TJ_SB detected, once a session: how a tool is made to write its lines at once. 0: it is
 # not (macOS, no stdbuf). 1: `stdbuf -oL`. 2: that of uutils (the coreutils of Ubuntu since 25.10): each
-# call of it leaves a folder `.tmpXXXXXX` with its library in $TMPDIR, for ever. So it is
-# called here once, in a folder of our own that goes at once; the library stays open in this
-# process (__TJ_SBP, its fd __TJ_SBF), and a batch gets it from there by the same two
-# variables that stdbuf sets. The version is asked on Linux only
+# call of it leaves a folder `.tmpXXXXXX` in $TMPDIR, for ever. So it is called here once, with a
+# folder of our own that goes at once, and a batch gets its library __TJ_SBL by the same two
+# variables that it sets. The library is one of the system's (Ubuntu), or, where uutils was built without,
+# in that folder: then it stays open in this process, and __TJ_SBL is /proc/PID/fd/N.
+# The version is asked on Linux only
 tjob._sbon() {
     local __tj_v='' __tj_d=${TMPDIR-} __tj_l __tj_p='' __tj_f
     __TJ_SB=0
@@ -1736,13 +1737,13 @@ tjob._sbon() {
     while IFS= read -r __tj_l; do
         if [[ $__tj_l == LD_PRELOAD=* ]]; then __tj_p=${__tj_l#*=}; __tj_p=${__tj_p##*:}; fi
     done < <(printf '%s\n' "$__tj_v")
-    # (one that has its library elsewhere leaves nothing)
-    if [[ $__tj_p == /* && $__tj_p != "$__tj_d"/* ]]; then __TJ_SB=1
-    elif [[ -f $__tj_p ]] && { exec {__tj_f}<"$__tj_p"; } 2>/dev/null; then
-        if [[ -r /proc/$BASHPID/fd/$__tj_f ]]; then __TJ_SB=2 __TJ_SBP=$BASHPID __TJ_SBF=$__tj_f
+    if ! [[ $__tj_p == /* && -f $__tj_p ]]; then :
+    elif [[ $__tj_p != "$__tj_d"/* ]]; then __TJ_SB=2 __TJ_SBL=$__tj_p
+    elif { exec {__tj_f}<"$__tj_p"; } 2>/dev/null; then
+        if [[ -r /proc/$BASHPID/fd/$__tj_f ]]; then __TJ_SB=2 __TJ_SBL=/proc/$BASHPID/fd/$__tj_f
         else exec {__tj_f}<&-; fi
     fi
-    rm -rf -- "$__tj_d" </dev/null >/dev/null 2>&1 || :
+    rm -rf -- "$__tj_d" >/dev/null 2>&1 || :
 }
 # tjob._run — tjob.run without its answer: neither the batches nor the caller's functions change
 # REPLY or RESULT of who runs the job
@@ -1751,8 +1752,8 @@ tjob._run() {
     if [ "${__TJ_JOB[st]:-idle}" = cancel ]; then return 1; fi
     tjob._open || return 3
     if (( __TJ_JOB[b] >= ${#__TJ_O[@]} )); then return 0; fi
-    # (2: gone with the process that had the library open)
-    if [[ -z $__TJ_SB ]] || { [ "$__TJ_SB" = 2 ] && ! [[ -r /proc/$__TJ_SBP/fd/$__TJ_SBF ]]; }; then tjob._sbon; fi
+    # (2: the library may be gone with the process that had it open)
+    if [[ -z $__TJ_SB ]] || { [ "$__TJ_SB" = 2 ] && ! [[ -r $__TJ_SBL ]]; }; then tjob._sbon; fi
     tjob._wdon
     __TJ_JOB[st]=run __TJ_JOB[more]=1
     tjob._go
