@@ -554,7 +554,10 @@ build TFmSettings
 #                the entry to focus there
 #   Title PLACE  RESULT = the panel's title, without a password. Default: PLACE
 #   Source       RESULT = the real file the plugin stands on, or '' (the default)
-#   Can ACTION PLACE  rc 0: it can; rc 1 and a reason (the default)
+#   Can ACTION PLACE  rc 0: it can; rc 1 and a reason (the default). ACTION: view
+#                edit new mkdir delete rename count copyout moveout copyin movein.
+#                Asked on the key itself, so it has to be quick. In this version
+#                a yes is a refusal too: no action has a member yet
 #   Lists ARRAY  its own history lists, two elements each. Default: none
 #   Pick LIST VALUE   a row of such a list chosen. Default: nothing
 #   Close        the panel leaves it, or kfm ends; once for each good Open
@@ -2526,7 +2529,8 @@ fv.fm._plDo() {
 
 # fv.fm._plCall OBJECT MEMBER ARG... — the only way kfm calls a member
 # (fv.fm._plDo): RESULT and REPLY emptied before. rc the member's 0 or 2, else 1;
-# its RESULT and REPLY. When no job was open before, what the member has left of
+# its RESULT and REPLY, but a RESULT with rc not 0 (a reason, for a box) cut to
+# 1000 characters. When no job was open before, what the member has left of
 # one is ended, its box too
 fv.fm._plCall() {
     local __fvm_o=$1 __fvm_m=$2 __fvm_s=0 __fvm_j=0 __fvm_r __fvm_y IFS=$' \t\n'
@@ -2543,6 +2547,8 @@ fv.fm._plCall() {
         RESULT=$__fvm_r REPLY=$__fvm_y
     fi
     if (( __fvm_s && __fvm_s != 2 )); then __fvm_s=1; fi
+    # (a box of 20 KB takes seconds)
+    if (( __fvm_s )); then __fvm_r=${RESULT-}; RESULT=${__fvm_r:0:1000}; fi
     return "$__fvm_s"
 }
 
@@ -3235,10 +3241,12 @@ fv.fm._space() {
     if ! fv.fm._markAt "$1" "$3" t; then return 0; fi
     fv.fm._did "$1"
     fv.views._lvRows "$2" "$3" "$3"
-    if ! [ "${__fvm_mk[$3]-}" = 1 ] || ! [ "${__fvm_kd[__fvm_e]-}" = d ] || ! fv.fm._can "$1" count || ! fv.fm._epath "$1" "$__fvm_e"; then return 0; fi
+    if ! [ "${__fvm_mk[$3]-}" = 1 ] || ! [ "${__fvm_kd[__fvm_e]-}" = d ] || ! fv.fm._epath "$1" "$__fvm_e"; then return 0; fi
     fmsp_it=("$REPLY")
     if [[ -n $__fvm_s && -n ${__FV_VW_LIVE[$__fvm_s]-} ]]; then fv.views.drawView "$__fvm_s" || :; fi
     fv.views._showNow
+    # (asked after the mark is on the screen: a plugin may take its time)
+    fv.fm._can "$1" count || return 0
     fv.fm._count 'Folder size' '' fmsp_it || return 0
     __fvm_s=${__FV_FM_SZ[3]}
     if (( __FV_FM_SZ[5] )); then __fvm_s+=+; fi
@@ -3562,9 +3570,11 @@ fv.fm._clRoute() {
             *) if (( __fvm_e )) && [[ ' kbLeft kbRight kbHome kbEnd kbBack kbDel kbCtrlLeft kbCtrlRight kbCtrlY ' == *" $__fvm_k "* ]]; then __fvm_a=key; fi ;;
         esac
     fi
-    # (the gate; `P` and `T` take the other panel's names)
+    # (the gate; `P` and `T` take the other panel's names. `[ = ]` tells them from
+    # `p` and `t` under a caller's nocasematch too, which `case` does not: the
+    # names are taken from the very panel the gate was asked for)
+    local __fvm_n=$__fvm_an
     if [[ -n $__fvm_a ]]; then
-        local __fvm_n=$__fvm_an
         if [ "$__fvm_a" = P ] || [ "$__fvm_a" = T ]; then __fvm_n=$(( 1 - __fvm_an )); fi
         if ! fv.fm._gate "$__fvm_n" "l:$__fvm_a"; then fv.views.clearEvent "$1"; return 0; fi
     fi
@@ -3580,8 +3590,7 @@ fv.fm._clRoute() {
         clip) fv.fm._clPaste "${FV_CLIPBOARD-}" ;;
         bad) fv.fm._msg '%s' 'Not typed: a byte that is not UTF-8 (the command line takes UTF-8 text only)' ;;
         cx) __FV_FM_CX=1 ;;
-        [pt]) fv.fm._names "$__fvm_an" "$__fvm_a" ;;
-        [PT]) fv.fm._names "$(( 1 - __fvm_an ))" "${__fvm_a,}" ;;
+        [ptPT]) fv.fm._names "$__fvm_n" "${__fvm_a,}" ;;
         old) fv.fm._hist 1 ;;
         new) fv.fm._hist -1 ;;
         list) fv.fm._recents "$__fvm_an" cmds ;;
@@ -6849,7 +6858,7 @@ fv.fm._rnTo() {
 fv.fm._cpTo() {
     local __fvm_p=$2 __fvm_d __fvm_c __fvm_l=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz __fvm_a=0
     __fvmc_to='' __fvmc_as=''
-    if fv.fm._plName "$2"; then REPLY='kfm cannot copy or move into a plugin yet'; return 1; fi
+    if fv.fm._plName "$2"; then REPLY='kfm cannot copy or move into a plugin yet; ./ before it makes it a file name'; return 1; fi
     if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then
         __fvm_p=${__fvm_p//\\//}
         if [[ $__fvm_p == ["$__fvm_l"]: || $__fvm_p == ["$__fvm_l"]:/* ]]; then __fvm_a=1

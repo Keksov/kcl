@@ -113,7 +113,7 @@ for k in 'kbF5 Copy copyin' 'kbF6 Move movein'; do
     low=${verb,,}
     go "${PO1[@]}" "key $key" 'type tst:x' "$ENTER" 'wait x'
     ok "$verb: a place of the plugin typed is refused, no file of that name" \
-        '[[ $Q == "msg Cannot $low to tst:x: kfm cannot copy or move into a plugin yet|" && $SAME == 1 ]]'
+        '[[ $Q == "msg Cannot $low to tst:x: kfm cannot copy or move into a plugin yet; ./ before it makes it a file name|" && $SAME == 1 ]]'
 done
 # (a name with a `:`, where the system allows one)
 can=0

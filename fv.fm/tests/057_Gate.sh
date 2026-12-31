@@ -94,13 +94,73 @@ done
 SIZE=80x24
 mapfile -t menu < "$TMP/menu"
 GOT=()
-scan p '__fvm_a=([A-Za-z0-9]+)' "$(declare -f fv.fm._pAct)"
+ASSIGN='__fvm_a=["'"'"']?([A-Za-z0-9]+)'
+scan p "$ASSIGN" "$(declare -f fv.fm._pAct)"
 sorted "${GOT[@]}"; g=$REPLY; rows_of p
 ok 'a row for every word of the panel'"'"'s keys, and no other' '[[ -n $g && $g == "$REPLY" ]]'
 GOT=()
-scan l '__fvm_a=([A-Za-z0-9]+)' "$(declare -f fv.fm._clRoute)"
+scan l "$ASSIGN" "$(declare -f fv.fm._clRoute)"
 sorted "${GOT[@]}"; g=$REPLY; rows_of l
 ok 'a row for every word of the command line, and no other' '[[ -n $g && $g == "$REPLY" ]]'
+
+# (every key the three functions name, written out: a new one is seen here even
+# when it assigns no word)
+# keys FUNCTION — REPLY = its kb... words, a class as it stands
+keys() {
+    local s w
+    local -a a=()
+    s=$(declare -f "$1")
+    while [[ $s =~ (kb[A-Za-z0-9]*(\[[A-Z]+\])?) ]]; do
+        w=${BASH_REMATCH[1]} s=${s#*"${BASH_REMATCH[0]}"}
+        a+=("$w")
+    done
+    sorted "${a[@]}"
+}
+keys fv.fm._pAct; g=$REPLY
+sorted kbEnter kbCtrlPgDn kbCtrlPgUp kbCtrlR kbCtrlU kbCtrlL kbBack kbAltPeriod kbAltF1 kbAltF2 kbCtrlD kbAltDown \
+    'kbCtrl[EXAFGV]' kbChar
+ok "the panel's keys are the ones written out here" '[[ $g == "$REPLY" ]]'
+keys fv.fm._clRoute; g=$REPLY
+sorted kbCtrlC kbCtrlP kbCtrlT kbCtrlX kbAltEnter kbAltP kbAltN kbAltH kbShiftIns kbChar kbUnknown kbEnter \
+    kbDown kbUp kbPgDn kbPgUp kbHome kbEnd kbLeft kbRight kbBack kbDel kbCtrlLeft kbCtrlRight kbCtrlY
+ok "the command line's keys are the ones written out here" '[[ $g == "$REPLY" ]]'
+keys fv.fm._qs; g=$REPLY
+sorted kbAlt kbAltPeriod 'kbAlt[PNH]' kbAltX kbBack kbChar kbCtrlC kbCtrlS kbEsc
+ok "the quick search's keys are the ones written out here" '[[ $g == "$REPLY" ]]'
+
+# acting FUNCTION WORD — the arms of `case WORD` (the key case) in FUNCTION that
+# do more than assign __fvm_a: ARMS their patterns, SEEN the number of arms
+acting() {
+    local line t depth=0 want=0 arm=''
+    ARMS='' SEEN=0
+    while IFS= read -r line; do
+        t=${line#"${line%%[![:space:]]*}"} t=${t%"${t##*[![:space:]]}"}
+        if (( ! depth )); then
+            if [[ $t == "case $2 in" ]]; then depth=1 want=1; fi
+            continue
+        fi
+        if (( want )); then
+            want=0
+            if [[ $t == esac* ]]; then
+                depth=$(( depth - 1 ))
+                (( depth )) || break
+            elif (( depth == 1 )); then arm=${t%')'} SEEN=$(( SEEN + 1 )); fi
+            continue
+        fi
+        case $t in
+            'case '*' in') depth=$(( depth + 1 )) want=1 ;;
+            ';;') want=1 ;;
+            'if '*'; then'|fi|'fi;'|else) ;;
+            __fvm_a=*) if [[ $t == *' '* ]]; then ARMS+="$arm "; fi ;;
+            *) if [[ " $ARMS" != *" $arm "* ]]; then ARMS+="$arm "; fi ;;
+        esac
+    done <<< "$(declare -f "$1")"
+}
+acting fv.fm._pAct '$FV_EV_KEY'
+ok "no arm of the panel's keys acts at once" '(( SEEN == 14 )) && [[ -z $ARMS ]]'
+# (kbEnter reads the line, and empties one of blanks: the one exception)
+acting fv.fm._clRoute '$__fvm_k'
+ok "no arm of the command line's keys acts at once, but Enter's" '(( SEEN == 10 )) && [[ $ARMS == "kbEnter " ]]'
 
 CMRE='(cm[A-Z][A-Za-z0-9]*(\[[01ipt]+\])?)'
 GOT=()
@@ -260,28 +320,74 @@ done
 eval "t_$(declare -f fv.fm._gate)"
 fv.fm._gate() { printf '%s %s;' "$1" "$2" >> "$TMP/gate"; t_fv.fm._gate "$@"; }
 
+# (what an allowed row runs: each call is noted)
+for f in fv.fm._enter fv.fm._up fv.fm._sel fv.fm._space fv.fm._markAt fv.fm._again fv.fm._swap fv.fm._set \
+    fv.fm._drive fv.fm._books fv.fm._recents fv.fm._names fv.fm._hist fv.fm._run fv.fm._menu fv.fm._keys \
+    fv.fm._about fv.fm._sbox fv.fm._qs fv.app.showMainScreen fv.msgbox.messageBox fv.views.focusNext; do
+    eval "r_$(declare -f "$f")"
+    eval "$f() { printf '%s|' $f >> \"\$TMP/ran\"; r_$f \"\$@\"; }"
+done
+# PROOF[ID] — what shows that the row ID was let through: a function that ran,
+# `line` (the command line changed), `msg:TEXT`, `cx` (Ctrl+X waits), `ncc` (the
+# Ctrl+C count), `-` (the row does nothing)
+declare -A PROOF=()
+proof() { local w=$1 k; shift; for k; do PROOF[$k]=$w; done; }
+proof fv.fm._enter p:enter p:into p:dbl
+proof fv.fm._up p:up
+proof fv.fm._sel p:sel0 p:sel1 p:inv c:cmFmSel0 c:cmFmSel1 c:cmFmSeli
+proof fv.fm._space p:space
+proof fv.fm._markAt p:rclick
+proof fv.fm._again p:reread c:cmFmRead0 c:cmFmRead1
+proof fv.fm._swap p:swap c:cmFmSwap
+proof fv.fm._set p:dot c:cmFmSet0 c:cmFmSet1
+proof fv.fm._drive p:drive0 p:drive1 c:cmFmDrive0 c:cmFmDrive1
+proof fv.fm._books p:book c:cmFmBook
+proof fv.fm._recents p:places l:list c:cmFmPlaces c:cmFmHist
+proof line l:key l:paste l:clip c:cmPasteText
+proof cx l:cx
+proof fv.fm._hist l:old l:new
+proof fv.fm._run l:run
+proof 'msg:Not typed' l:bad
+proof fv.fm._names l:p l:t l:P l:T c:cmFmNamesp c:cmFmNamest c:cmFmOtherp c:cmFmOthert
+proof fv.fm._menu c:cmMenu 'c:cmMenu#k'
+proof fv.fm._keys c:cmFmHelp 'c:cmFmHelp#k'
+proof fv.fm._about c:cmFmAbout
+proof fv.fm._sbox c:cmFmOpt
+proof fv.msgbox.messageBox c:cmFmUserMenu 'c:cmFmUserMenu#k'
+proof fv.app.showMainScreen c:cmFmScreen a:kbCtrlO
+proof fv.fm._qs c:cmFmSearch a:kbCtrlS a:kbAlt
+proof fv.views.focusNext a:kbTab
+proof ncc a:kbCtrlC
+proof fv.fm._cpDlg c:cmFmCopy 'c:cmFmCopy#k' c:cmFmRenMov 'c:cmFmRenMov#k'
+# (nothing to do: what is dropped, and the commands of a box)
+proof - p:drop l:drop c:cmResizeApp c:cmQuit
+for k in "${BOX[@]}"; do proof - "c:$k"; done
+
 # chk0 N — a step's: what panel N and the command line show, the notes emptied
 chk0() {
     local -n __cd=__FMFV_${1}_dn __cm=__FMFV_${1}_marks
     local keep=$RESULT
     fv.dialogs.getText "$__FV_FM_CMD"
     CSEE="${__FV_FM_D[$1]}|${__cd[*]}|${!__cm[*]}" CLINE=$RESULT
-    : > "$TMP/gate"; : > "$TMP/started"; : > "$ASKED"; : > "$TLOG"
+    : > "$TMP/gate"; : > "$TMP/started"; : > "$ASKED"; : > "$TLOG"; : > "$TMP/ran"
+    CNCC=$__FV_FM_NCC
     RESULT=$keep
 }
 # chk1 ID N — a step's: one record: ID, the gate's calls, the messages, the
 # plugin's calls, what was started, whether panel N and the line are as before
 chk1() {
     local -n __cd=__FMFV_${2}_dn __cm=__FMFV_${2}_marks
-    local keep=$RESULT g='' q='' c='' st='' same=1 line=1
+    local keep=$RESULT g='' q='' c='' st='' ran='' same=1 line=1 cx=$__FV_FM_CX ncc=0
     fv.dialogs.getText "$__FV_FM_CMD"
     { IFS= read -r -d '' g < "$TMP/gate" || :; } 2>/dev/null
     { IFS= read -r -d '' q < "$ASKED" || :; } 2>/dev/null
     { IFS= read -r -d '' c < "$TLOG" || :; } 2>/dev/null
     { IFS= read -r -d '' st < "$TMP/started" || :; } 2>/dev/null
+    { IFS= read -r -d '' ran < "$TMP/ran" || :; } 2>/dev/null
+    if (( __FV_FM_NCC != CNCC )); then ncc=1; fi
     if [[ $CSEE != "${__FV_FM_D[$2]}|${__cd[*]}|${!__cm[*]}" ]]; then same=0; fi
     if [[ $CLINE != "$RESULT" ]]; then line=0; fi
-    printf '%s\0' "$1" "$g" "$q" "$c" "$st" "$same" "$line" >> "$TMP/res"
+    printf '%s\0' "$1" "$g" "$q" "$c" "$st" "$same" "$line" "|$ran$st" "$cx" "$ncc" >> "$TMP/res"
     RESULT=$keep
 }
 
@@ -293,7 +399,7 @@ YES=' move enter up mark list go line app skip '
 # panel PLUGIN (0: active; 1: the other one), `Can` returning CANRC; then a test
 # for each ID
 rowrun() {
-    local name=$1 pp=$2 canrc=$3 id key n word why eg ec want last='' before after
+    local name=$1 pp=$2 canrc=$3 id key n word why eg ec want last='' before after w
     shift 3
     local -a steps=("run T_BASE=\$P T_CAN='no way here' T_CAN_RC=$canrc" "run po $pp tst x") s=() r=()
     fresh
@@ -322,7 +428,7 @@ rowrun() {
     mapfile -d '' -t r < "$TMP/res"
     local -A got=()
     local i
-    for (( i = 0; i + 6 < ${#r[@]}; i += 7 )); do got[${r[i]}]=$i; done
+    for (( i = 0; i + 9 < ${#r[@]}; i += 10 )); do got[${r[i]}]=$i; done
     for id; do
         key=${id%#*} n=0
         case $key in l:[PT]|c:cmFmOther?|c:cmFmSet1|c:cmFmRead1|c:cmFmDrive1) n=1 ;; esac
@@ -343,7 +449,7 @@ rowrun() {
         i=${got[$id]-}
         kt_test_start "$name: $id"
         if [[ -z $i ]]; then kt_test_fail "no record (rc [$run_rc] err [$run_err] bad [$run_bad])"; continue; fi
-        local g=${r[i+1]} q=${r[i+2]} c=${r[i+3]} st=${r[i+4]} same=${r[i+5]} line=${r[i+6]} why=''
+        local g=${r[i+1]} q=${r[i+2]} c=${r[i+3]} st=${r[i+4]} same=${r[i+5]} line=${r[i+6]} ran=${r[i+7]} cx=${r[i+8]} ncc=${r[i+9]} why=''
         if [[ $g != "$eg" ]]; then why+=" gate [$g] for [$eg]"; fi
         if (( n == pp )) && [[ $YES != *" $word "* ]]; then
             # (refused: the box, the plugin asked once, nothing started, nothing changed)
@@ -360,6 +466,18 @@ rowrun() {
             if [[ $line != 1 ]]; then why+=' the command line changed'; fi
         else
             if [[ $q == *'msg Cannot '*' tst: '* ]]; then why+=" a box of the gate [$q]"; fi
+            # (and the row's work was done)
+            w=${PROOF[$key]-}
+            if [[ -z $w ]]; then w=${PROOF[$id]-}; fi
+            case $w in
+                '') why+=' no proof for this row' ;;
+                -) ;;
+                line) if [[ $line != 0 ]]; then why+=' the command line did not change'; fi ;;
+                cx) if [[ $cx != 1 ]]; then why+=' no Ctrl+X waits'; fi ;;
+                ncc) if [[ $ncc != 1 ]]; then why+=' Ctrl+C not counted'; fi ;;
+                msg:*) if [[ $q != *"${w#msg:}"* ]]; then why+=" no message [$q]"; fi ;;
+                *) if [[ $ran != *"|$w|"* ]]; then why+=" $w did not run [$ran]"; fi ;;
+            esac
             ec=''
             # (F5 / F6 from files with the plugin in the other panel: the box asks it)
             if (( pp )) && [[ $key == c:cmFmCopy ]]; then ec='Can1 copyin x|'; fi

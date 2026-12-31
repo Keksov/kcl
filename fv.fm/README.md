@@ -995,7 +995,8 @@ count, copy, move and names on the command line never run; a box says why
 (`fv.fm._gate`, `fv.fm._can`). What an event can turn into has a row in the
 table `__FV_FM_GATE`: **a new key, command or menu item needs its row**, else
 `057_Gate.sh` fails and a plugin's panel refuses it. The box of F5 / F6 takes no
-text that begins with a plugin's `NAME:` as a file name.
+text that begins with a plugin's `NAME:` as a file name; `./NAME:...` is one,
+and also reaches a real folder of such a name.
 
 | Setting | Values | Default |
 |---|---|---|
