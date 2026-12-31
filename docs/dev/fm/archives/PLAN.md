@@ -2,7 +2,7 @@
 
 Status: **revision 4, 2026-12-31 (§4.1, §4.2 and K1 rewritten for the plugin contract; its critic worked in, §8.1): `tarchive` is complete: stages A0 (§2.2), A1 (§2.3), A2 (§2.4), A3 (§2.5) and A4 (§2.6, §2.7, [A4_CARD.md](A4_CARD.md)) done. The hold of AR-D5 is over for `tarchive`
 (A0–A4): the owner approved the plugin contract and "tarchive at once" (AR-D7; [../plugins/PLAN.md](../plugins/PLAN.md) PL-D11, PL-D12).
-K0 is done; K1 starts when the plugin stage P3 is closed, K2–K8 follow it (§5).** The owner's request (2026-12-26): work with archive files in kfm as in Total
+K0 and the plugin stages up to P3 are done; K1 is in work ([K1_CARD.md](K1_CARD.md)), K2–K8 follow it (§5).** The owner's request (2026-12-26): work with archive files in kfm as in Total
 Commander, probably over a wrapper in kcl. This is the "own plan" that row 10 of
 [../PLAN.md §2.4](../PLAN.md) asks for.
 
@@ -244,7 +244,7 @@ listing (the arrays of `tarchive`, under a name made from `$this`; `Close` unset
   100 000 entries: the tool 3 s, then `listRead` 0.6 s, `folder` 0.2 s. `listRead` and `folder` run in the shell, without the box and without an Esc: with `tarchive`'s limit of 1 000 000 entries some 6 s and 2 s
   (worked out). Nor does an Esc reach what runs before the job: `kindOf` (60 ms; 260 ms for a big program), the first `can` of a kind (90 ms) and
   `listJob` of a zip (235 ms), all longer on a slow drive.
-* **The identity** is the job of one tool, probed once a session and only when the first archive is opened: GNU's and busybox' `stat -c`, BSD's `stat -f`, fractions where the tool gives them (kkore's `kimghit.sh` and `_cfCmd` have the
+* **The identity** is one plain call of `stat` (no job: 25 ms), its form probed once a session and only when the first archive is opened: GNU's and busybox' `stat -c`, BSD's `stat -f`, fractions where the tool gives them (kkore's `kimghit.sh` and `_cfCmd` have the
   formats). Whole seconds alone miss a tar rewritten in place within one second: a tar is padded, so its size is often the same.
 * **Accepted**: FILE a link that somebody turns to another file while the archive is open. The new content is shown and the new file is protected, the folders above it are not until the archive is opened again.
 
@@ -272,7 +272,7 @@ later stage opens one word of it: it adds the member that does the action, and `
 * **The member** (AR-D8): `Count PLACE NAMES`, NAMES an array of entries' names in PLACE, empty for all that is in the place; `RESULT` = `FILES FOLDERS OTHERS BYTES PARTIAL`, the sum of these and all below them; from the kept listing, no job. Links count as others; the
   place's own folder is not counted; PARTIAL is 1 when an entry's size is unknown or one was left out, and kfm then writes the `+` and the line `A part could not be read` as it does for folders. rc 1 and a reason: cannot, the default of `TFmPlugin`.
   The box of Ctrl+L has no lines about the disk, and at `..` the panel's title for a name.
-* **What changes for it, all in K1**: the contract (§3.3 of ../plugins/PLAN.md, a new revision; not before P3 is closed), the class and its comment, `fv.fm._can` (today a yes of `Can` is a refusal, for every word), `_space`, `_stats`, and the tests 057, 058 and 060, which hold the refusal.
+* **What changes for it, all in K1**: the contract (§3.3 of ../plugins/PLAN.md, revision 6), the class and its comment, `fv.fm._can` (today a yes of `Can` is a refusal, for every word), `_space`, `_stats`, and the tests 057, 058 and 060, which hold the refusal.
 * **A plugin without it** stays as today: Space marks the folder and says nothing, the folder keeps `<DIR>` and adds nothing to the sum of what is marked; Ctrl+L gives a box with the reason.
 
 **Tests of K1**: `Count` for a file, a folder, several, the whole place, an unknown size, an entry left out, and a plugin without it; the members, as in the sketch, on tar, zip and 7z; the table above, each ending, a name in capitals, an executable `a.zip`, a text file `no.zip`, `x.docx`; a place there and back with `%`, `%41`, a TAB, a LF, a byte that is no UTF-8,
@@ -363,7 +363,7 @@ after the core ones.
 | **K7** | F6 in and out | yes |
 | **K8** | key list, manual, speed rows, the live check list | — |
 
-**K0 is done**, with the plugin stages ([../plugins/K0_CARD.md](../plugins/K0_CARD.md)). **K1 to K8 start when P3 is closed.** K1 gets a card of its own, compared with the code of that day, and a critic.
+**K0 is done**, with the plugin stages ([../plugins/K0_CARD.md](../plugins/K0_CARD.md)). P3 is closed (kcl 5aa3290), K1 is in work: [K1_CARD.md](K1_CARD.md).
 FM-N24 is done: `tjob`, `ttreecmp` and `tlinefile` are units of kcl.
 
 A0–A4 do not touch kfm. The K stages build on the runner and the tree compare that ledger FM-N24 moves

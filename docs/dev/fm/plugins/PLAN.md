@@ -1,6 +1,7 @@
 # Plugins in kfm: the contract, and the history of places (Alt+Down)
 
-Status: **draft, revision 5, 2026-12-30: the contract brought up to the code after H3 and through critic's round 3 (§13); before that rounds 1 and 2
+Status: **revision 6, 2026-12-31: the member `Count` (§3.3, the owner's decision AR-D8 of [../archives/PLAN.md](../archives/PLAN.md); built in K1). P1a to P3 are built.
+Revision 5, 2026-12-30: the contract brought up to the code after H3 and through critic's round 3 (§13); before that rounds 1 and 2
 (§11, §12); the owner's answers in §9. Built: H0 to H3. The contract
 (§3, §4, stages P1a–P3) is approved by the owner, 2026-12-30 (PL-D11).**
 The owner's request (2026-12-27): a history of places and commands as in Total Commander by Alt+Down, made as a service class
@@ -124,6 +125,7 @@ before each call that fails. **rc 2 of `Open` and `Read`: the user pressed Esc**
 | `Title PLACE` | `RESULT` = the text of the panel's title and of its row in the history, where it is recorded as the label (F23): the window of places never calls a plugin; without a password |
 | `Source` | `RESULT` = the real file the plugin stands on, by its full path, or empty (§3.4). Asked once, after a good `Open`. The plugin's own actions ask `fv.fm._srcHit` themselves before they replace or delete a file outside ([P2B_CARD.md](P2B_CARD.md)) |
 | `Can ACTION PLACE` | rc 0: it can; rc 1 and `RESULT` = the reason. The place counts: a table can be copied into a schema, not into the list of servers |
+| `Count PLACE NAMES` | since revision 6. NAMES an array of entries' names in PLACE, empty: all that is in the place. rc 0 and `RESULT` = `FILES FOLDERS OTHERS BYTES PARTIAL`, the sum of these entries and all below them; the place's own folder is not counted, links are others, PARTIAL is 1 when something is missing in the sum. Called on Space and Ctrl+L after `Can count` said yes, so at once, from what the object holds: no job. rc 1 and a reason; the default |
 | `Lists ARRAY` | its own history lists, two elements each: the name shown (`SQL`), the `TRecentList` object. The first one is what Alt+Down opens, Tab goes on to the places and the commands; none (the default): the panel's places. The window is `_rbox` of H3 as it is; Del is the object's `Remove`, done by kfm |
 | `Pick LIST VALUE` | Enter on a row of such a list, the window already closed. LIST is the name shown, VALUE the record's value. The plugin decides what it does, and **never touches kfm's command line**: that is a shell's (F25). A stored query goes into a box or a view of the plugin's own, which the plan of the databases settles; it is never run by the choice. Until then the test plugin only notes the call |
 | `Close` | the panel leaves it, or kfm ends; called once for each good `Open`, never after a failed one |
@@ -148,7 +150,7 @@ before each call that fails. **rc 2 of `Open` and `Read`: the user pressed Esc**
 * **After a plugin's own action** kfm reads the panel again once the action's job has ended (`tjob.end`): `Read` opens a job of its own (F20).
 * `Close` does not run when the window is closed (F14): a plugin that keeps a process gives it a time limit of its own.
 
-What F3, F5, F6, F7, F8 call is added by the stage that builds the first use (archives K2, K3, K5, K6). A signature without a
+What F3, F5, F6, F7, F8 call is added by the stage that builds the first use (archives K2, K3, K5, K6). `Count` came with K1. A signature without a
 user would be a guess.
 
 ### 3.4 The gate
@@ -419,7 +421,7 @@ box is dropped by `fv.fm._press`; the window's own double click is tested agains
 
 | | place | reads | history | what the contract does not give yet |
 |---|---|---|---|---|
-| archives | `arc:` + the archive's path and the folder in it; form to be fixed in K1 | once, then a filter | places | actions: K2–K7. A source without a path on the disk needs its own way through the copy (AR-D4) |
+| archives | `arc:` + the archive's path and the folder in it; `arc:FILE//FOLDER` (archives §4.1) | once, then a filter | places | actions: K2–K7. A source without a path on the disk needs its own way through the copy (AR-D4) |
 | sftp / ssh | `sftp:me@host:/srv` | each folder, slow | places | a connection kept open between two reads; a box for the password; **who asks for the host** |
 | mysql / postgres | `db:shop/public/orders` | names; no size, no date | places; `sql` by `Lists` and `Pick` | the rows of a table: a view plugin; column titles; who asks for the server |
 | command line | none | not a list | `commands` | a view plugin (§3.1); full-screen programs (`vim`, `top`) run on the whole screen as today, a terminal inside a panel is not planned |
