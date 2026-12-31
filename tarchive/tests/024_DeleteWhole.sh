@@ -131,8 +131,7 @@ no "no folder for the list" "1 no folder of its own for the list of names" t.tar
 no "no archive" "1 no regular file" nope A S "$L" "$O"
 N=(); no "nothing to delete" "1 nothing to delete" t.tar A N "$L" "$O"
 KCL_GNU_TAR=/nowhere/tar call deleteJob t.tar A S "$L" "$O" W; is "no tar" "${R%%: *}" "1 no GNU tar"
-zinit; ze a d=x; zend > z.zip; call list z.zip Q; N=(0); call deleteJob z.zip Q N "$L" "$TMP/out/z.zip" W
-kt_test_start "a zip: not yet"; if [[ $R == "1 deleting from a zip is not there yet" || $R == "1 "*7-Zip* ]]; then kt_test_pass "$R"; else kt_test_fail "$R"; fi
+zinit; ze a d=x; zend > z.zip; call list z.zip Q; N=(0); KCL_7Z=/none call deleteJob z.zip Q N "$L" "$TMP/out/z.zip" W; is "a zip is changed by 7-Zip" "$R" "1 KCL_7Z names no 7-Zip: /none"
 
 kt_test_section "024: malformed"
 no "no name for a file" "2 " '' A S "$L" "$O"

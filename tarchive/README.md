@@ -3,9 +3,8 @@
 A kklass **static** class without a screen: the kind of an archive, whether something can be
 done with it here, and its entries as arrays: zip, 7z, rar, tar and the compressed tars. The
 work is done by the programs that are there: GNU tar, 7-Zip, unzip; a zip is listed without any.
-A kcl unit of its own (no FPC class). It **lists, unpacks and tests** all of them, and makes a new tar,
-or one without some of its entries or with more, compressed or not. It never writes to an archive that is there. Making and
-changing a zip or 7z come later.
+A kcl unit of its own (no FPC class). It **lists, unpacks and tests** all of them. It makes a new tar (compressed or not),
+zip or 7z, or one without some of its entries; a tar also with more, a zip or 7z not yet. It never writes to an archive that is there.
 
 ```bash
 source /path/to/kbool/kbool.sh
@@ -191,7 +190,9 @@ caller's to remove, as are the lists `tarchive.N` in LISTS (a folder of the call
 ended). Give OUT the ending of its kind: a compressed tar is known only with one (`kindOf`), and so is a tar in which nothing
 is left.
 
-**`createJob`**: KIND is a kind of tar. NAMES: an array of names directly in DIR, each once, no `/` in them; a folder is packed
+What is said below of `createJob` and `deleteJob` is for a tar; for a zip and a 7z see [Changing a zip or 7z](#changing-a-zip-or-7z).
+
+**`createJob`**: KIND is any kind but `rar`. NAMES: an array of names directly in DIR, each once, no `/` in them; a folder is packed
 with all that is in it, a link as a link. rc 1, too, when OUT or the list would lie in what is packed. A line per entry on stdout.
 
 * The format is that of GNU tar: names of any length and any bytes. It has no parts of a second, no ACLs and no
@@ -254,6 +255,61 @@ rc 2: an index, listing or manifest that is none.
 
 What it does not see: what is in the files; times, rights and targets of what was added; whether a link leads into the archive
 (`_ld`: that changes with what goes and comes); headers that are no entries. For what stays the commands of `deleteJob` and `addJob` guard these.
+
+## Changing a zip or 7z
+
+7-Zip does it; without one `can` gives the reason and the package. A rar can only be read. `add` and `rename` are not there yet for
+these. The calls, the order of the steps and what makes the new archive complete are the same as for a tar. Here all three are
+needed as well: 7-Zip reports 0 when a name is not in the archive, and some versions do on a full disk, with a broken archive. OUT is a new
+file here too: its rights come from the umask, and it is the caller's own.
+
+* **`deleteJob`**'s command copies the old archive to OUT, holds the size against it, and lets 7-Zip take the entries out of that copy. 7-Zip
+  never hears the name of the old one.
+* **Room**: 7-Zip writes the changed archive to `OUT.tmp` beside OUT, so for a moment there are three: the old one, OUT and `OUT.tmp`.
+* **What the caller has to remove** when the command fails or is ended: OUT **and `OUT.tmp`**. First the whole tree of processes must be gone: p7zip on MSYS2
+  and Cygwin and the `7z` of Chocolatey are starters, and when these are ended the real 7-Zip runs on and writes. rc 1 when
+  something is there already under the name `OUT.tmp`.
+* OUT may have any name, also one without an ending.
+* The command says nothing on stdout, so there are no names for a progress. What 7-Zip has to say is on stderr.
+* No password is asked for or passed on, no option is taken from the environment.
+
+**What stays** in a zip is the same to the byte: names, flags, times, extra fields, attributes, remarks, data, and the remark of the archive. The
+order of the entries may change, and a zip64 record that is not needed goes. In a 7z names, times and attributes stay; a solid
+block that loses a part is packed anew, with the method that 7-Zip uses today (PPMd becomes LZMA2). A program in front of
+a zip: 7-Zip keeps it, or fails.
+
+**`deleteJob`** is refused, rc 1 with the first such name:
+
+* `X: it is encrypted and stays, and nobody could test the new archive without its password`. Without encrypted ones that stay it works.
+* `X: 7-Zip cannot be asked for it by its name`: the flag `n`; or a name with a part `.` or `..`, or that begins with a `/`:
+  for `..` 7-Zip would take **all** entries, for `./x` and `/x` none, with status 0. What is below a folder that is
+  asked for goes with it, whatever its name is. For a folder without an entry of its own 7-Zip is asked
+  for each thing in it, so one that cannot be asked for is in the way there.
+
+The command looks at the directory of a zip itself, and fails before it writes anything, when that is not understood, and when
+
+* there is a NUL in a name: 7-Zip would cut the name off there, also of an entry that stays. In a 7z nothing shows such a name:
+  `list` and `verify` do not see that it is cut;
+* the 7-Zip is a p7zip, a name in the zip is no UTF-8, and one that is asked for has letters beyond ASCII: p7zip takes `x` and the byte 255 for `xÿ`, and would delete both.
+
+When the last entry goes the new archive is an empty one, which can be listed and tested.
+
+**`createJob`**: rc 1 for a name in NAMES that 7-Zip would store under another one, or not at all: with the end of a line in it, no UTF-8; with 7-Zip before 24.09 a
+character beyond U+FFFF; with 7-Zip for Windows a control character, one of `"*:<>?|`, and `aux`, `con`, `nul`, `prn`, `com0` to `lpt9` with any extension.
+In front of 7-Zip the command goes through all sources with `find`, and fails with the name of the first that is
+
+* neither a file nor a folder nor a link: 7-Zip would wait at a pipe for ever;
+* a link, when the 7-Zip is a p7zip: that would store a text file in its place; and with p7zip also a name that is no UTF-8: it cannot open such a
+  file, and waits for ever when it makes a zip. It may do the same at a file that nobody may read: that is looked at where `find` can tell (that of GNU can);
+* called what Windows cannot have (with one of the signs above, or no UTF-8), for 7-Zip for Windows, below a folder too;
+* or that cannot be read as a folder, or is gone.
+
+What `find` has passed and 7-Zip meets otherwise a moment later (a pipe that came in between) is not guarded. With 7-Zip on Unix a name below a
+folder that is no UTF-8 is found by `verify`, also where the zip has it right. 7-Zip for Windows cannot be started in a DIR whose path has more than about 260 characters:
+the command fails.
+
+What a zip and a 7z do not keep: hard links become two files; owners; with 7-Zip for Windows also the rights, and a link
+is stored as the data that Windows has about it, which only Windows can use.
 
 ## Unpacking a tar
 
@@ -366,7 +422,9 @@ they were.
 * A tar that is cut off exactly between two entries looks whole to GNU tar: the entries up to
   there are listed. `testJob` finds it.
 * A name in a zip with a NUL byte: 7-Zip shows it up to there, without a flag. (The own directory
-  shows `?` and the flag `n`.)
+  shows `?` and the flag `n`; `deleteJob` looks there.)
+* `verify`: a pipe or a device in ADDED is right when NEW has something else that is no file, folder or link. For a tar that is as it should be; the arrays do not
+  tell a 7z from it, but there the command of `createJob` refuses such a source.
 * A name in a zip that is no UTF-8: p7zip takes its bytes for Latin letters (it shows the byte 255
   as `ÿ`). It is listed, and can be asked for, as p7zip reads it, without a flag.
 * In names from 7-Zip for Windows a character U+F001 to U+F07F stands for the one 61440 lower, also
@@ -447,6 +505,9 @@ caller's options, locale, IFS and traps neither change the result nor are change
 | 025_Add | what stays has the same bytes, what is new comes behind it; folders of all names; what gives way |
 | 026_AddMore | global headers; links; each compression, and unpacked again |
 | 027_AddWhole | the statuses, by false programs; what has changed since the manifest was read; refusals; the words |
+| 030_SevenNew | `createJob` for a zip and 7z, by a script in the place of 7-Zip: the words, refused names, the look at the sources, statuses |
+| 031_SevenCut | `deleteJob` for them, the same way: the copy, what 7-Zip is asked for, refusals, the directory of a zip |
+| 032_SevenWhole | both with the 7-Zip that is here: what stays of a zip byte by byte, names, empty and encrypted ones, statuses that lie |
 
 `TARCHIVE_FILE=FILE` runs them on another copy of the unit. The archives are written byte by byte;
 what needs a program that is missing says `SKIP`.

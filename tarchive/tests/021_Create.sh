@@ -165,8 +165,7 @@ call createJob tar.gz "$S" n "$L" "$O" W
 { ( cd else && export TAR_OPTIONS='--exclude=* -h' LC_ALL=C.UTF-8 GZIP=-t; exec "${W[@]}" ) > told 2>&1; IFS= read -r x; } < in
 is "run elsewhere, with options in the environment; stdin is left alone" "$(head -n 1 told) $(ls -A else) $x" "a  rest"
 call list "$O" B; is "... all is in it" "${B_name[*]}" "a d d/b d/e$(if [[ -p s/d/p ]]; then echo ' d/p'; fi)"
-call createJob zip "$S" n "$L" "$TMP/out/x.zip" W
-kt_test_start "a zip: not yet"; if [[ $R == "1 making a zip is not there yet" || $R == "1 "*7-Zip* ]]; then kt_test_pass "$R"; else kt_test_fail "$R"; fi
+KCL_7Z=/none call createJob zip "$S" n "$L" "$TMP/out/x.zip" W; is "a zip is made by 7-Zip" "$R" "1 KCL_7Z names no 7-Zip: /none"
 rm -f "$O"; packed() { rm -f "$O"; goes createJob tar "$S" n "$L" "$O"; R="$R $(head -n 1 told)"; }
 eachAwk "packing" packed "0 a"
 tjob.new && tjob.stage "$TMP/out" && tjob.folder; l=$RESULT s=${l%/*}

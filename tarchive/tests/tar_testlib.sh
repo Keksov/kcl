@@ -115,6 +115,7 @@ eachAwk() {
 #   d data   os the system it was made on (0 DOS, 3 Unix, 19 macOS)   mode octal, with the kind
 #   a the attributes of DOS   fl flags   t, y the time and the day of DOS   x extra fields
 #   c comment   u the size it says it has   raw=1: NAME is such a format, too   crc another check sum
+#   m the method of d   xl extra fields in front of the data   dd=1 a record behind the data, too
 # the end's: c comment, n the number of entries it says, here those of this part, len the directory's
 # length, disk the part, cdisk that of the directory; z64=1: a zip64 record says all that but c
 # (oct TEXT: R = TEXT as such a format; le N VALUE: R = VALUE as N bytes, the lowest first)
@@ -152,17 +153,19 @@ crc32() {
 }
 zinit() { ZL='' ZC='' ZN=0 ZO=0; }
 ze() {
-    local n=$1 d='' os=0 mode=0 a=0 fl=0 t=$(( 12 << 11 )) y=$(( 46 << 9 | 7 << 5 | 1 )) x='' c='' u='' raw='' crc='' nl dl xl cl k
+    local n=$1 d='' os=0 mode=0 a=0 fl=0 t=$(( 12 << 11 )) y=$(( 46 << 9 | 7 << 5 | 1 )) x='' c='' u='' raw='' crc='' m=0 xl='' dd='' nl dl xn cl k l
     shift
     for k; do local "$k"; done
     if [[ -z $raw ]]; then oct "$n"; n=$R; fi
     if [[ -z $crc ]]; then crc32 "$d"; crc=$CRC; fi
-    flen "$n"; nl=$LEN; flen "$d"; dl=$LEN; flen "$x"; xl=$LEN; flen "$c"; cl=$LEN
-    les 4 $(( 0x04034b50 )) 2 20 2 "$fl" 2 0 2 "$t" 2 "$y" 4 "$crc" 4 "$dl" 4 "${u:-$dl}" 2 "$nl" 2 0
-    ZL+=$R$n$d
-    les 4 $(( 0x02014b50 )) 2 $(( os << 8 | 20 )) 2 20 2 "$fl" 2 0 2 "$t" 2 "$y" 4 "$crc" 4 "$dl" 4 "${u:-$dl}" 2 "$nl" 2 "$xl" 2 "$cl" 2 0 2 0 4 $(( 8#$mode << 16 | a )) 4 "$ZO"
+    flen "$n"; nl=$LEN; flen "$d"; dl=$LEN; flen "$x"; xn=$LEN; flen "$c"; cl=$LEN; flen "$xl"
+    if [[ -n $dd ]]; then fl=$(( fl | 8 )); les 4 $(( 0x08074b50 )) 4 "$crc" 4 "$dl" 4 "${u:-$dl}"; dd=$R; fi
+    les 4 $(( 0x04034b50 )) 2 20 2 "$fl" 2 "$m" 2 "$t" 2 "$y" 4 "$crc" 4 "$dl" 4 "${u:-$dl}" 2 "$nl" 2 "$LEN"
+    l=$R$n$xl$d$dd
+    ZL+=$l
+    les 4 $(( 0x02014b50 )) 2 $(( os << 8 | 20 )) 2 20 2 "$fl" 2 "$m" 2 "$t" 2 "$y" 4 "$crc" 4 "$dl" 4 "${u:-$dl}" 2 "$nl" 2 "$xn" 2 "$cl" 2 0 2 0 4 $(( 8#$mode << 16 | a )) 4 "$ZO"
     ZC+=$R$n$x$c
-    ZO=$(( ZO + 30 + nl + dl )) ZN=$(( ZN + 1 ))
+    flen "$l"; ZO=$(( ZO + LEN )) ZN=$(( ZN + 1 ))
 }
 zend() {
     local c='' n=$ZN here='' len='' disk=0 cdisk=0 z64='' at=$ZO k r=''
@@ -432,6 +435,54 @@ halves() {
         # shellcheck disable=SC2016 # not here
         printf '%s\n' 'case $1 in -dc) exec "$g" -dc ;; esac' 'wt half; echo "gzip: a word" >&2; : > "$d/spoken"; exec "$g" -c'; } > fh/gzip
     chmod +x fh/tar fh/gzip
+}
+
+#   zread FILE [NAME...]  R = the zip by its bytes, a line per entry in the order of the names, all but the place of the entry
+#                         in it: the name (hex), the fields of the directory, its extra field and comment, those in front
+#                         of the data, the data and what is behind them; last the comment of the archive. Without NAMEs
+#   fake7 DIR FAMILY [VERSION]
+#                         a 7-Zip that is a script, DIR/7z. FAMILY: native, p7zip or unix. A call writes its arguments to
+#                         DIR/calls and its list to DIR/list, then runs the text DIR/act
+#   over DIR              the same in front of the real one: DIR/act for `a` and `d` only, in it "$real" is the real one
+zread() {
+    local f=$1 n e p l k w='' IFS=$' \n' x nl xl cl sz t
+    local -a b r=()
+    shift
+    for n; do oct "$n"; w+=" ${R//\\/}"; done
+    b=($(od -An -v -to1 < "$f"))
+    # num P K: v = the number of K bytes there; tx P N: v = N bytes
+    num() { local i; v=0; for (( i = $1 + $2 - 1; i >= $1; i-- )); do v=$(( v << 8 | 8#${b[i]} )); done; }
+    tx() { local IFS=''; v="${b[*]:$1:$2}"; }
+    local v
+    for (( e = ${#b[@]} - 22; e >= 0; e-- )); do tx "$e" 4; if [[ $v == 120113005006 ]]; then break; fi; done
+    if (( e < 0 )); then R="no zip"; return; fi
+    num $(( e + 10 )) 2; k=$v; num $(( e + 16 )) 4; p=$v
+    for (( ; k > 0; k-- )); do
+        tx "$p" 4; if [[ $v != 120113001002 ]]; then R="no directory"; return; fi
+        num $(( p + 28 )) 2; nl=$v; num $(( p + 30 )) 2; xl=$v; num $(( p + 32 )) 2; cl=$v; num $(( p + 20 )) 4; sz=$v; num $(( p + 42 )) 4; l=$v
+        tx $(( p + 46 )) "$nl"; n=$v; x=$n
+        tx $(( p + 4 )) 24; x+=" $v"; num $(( p + 8 )) 2; t=$(( v & 8 ? 16 : 0 )); tx $(( p + 34 )) 8; x+=" $v"
+        tx $(( p + 46 + nl )) "$xl"; x+=" x$v"; tx $(( p + 46 + nl + xl )) "$cl"; x+=" c$v"
+        p=$(( p + 46 + nl + xl + cl ))
+        num $(( l + 26 )) 2; nl=$v; num $(( l + 28 )) 2; xl=$v; tx "$l" $(( 30 + nl + xl + sz + t )); x+=" $v"
+        if [[ " $w " != *" $n "* ]]; then r+=("$x"); fi
+    done
+    num $(( e + 20 )) 2; tx $(( e + 22 )) "$v"
+    R="$(if (( ${#r[@]} )); then printf '%s\n' "${r[@]}" | LC_ALL=C sort; fi)"$'\n'"end $v"
+}
+fake7() {
+    local b="7-Zip (z) ${3:-26.01} (x64) : Copyright (c)" e=''
+    case $2 in p7zip) b=$'7-Zip [64] 17.05 : Copyright (c)\np7zip Version 17.05 (locale=utf8)' ;; native) e=$'\r' ;; esac
+    mkdir -p "$1"
+    printf '%s\n' "$e" "$b$e" "Formats:$e" " 0 C...F....  zip      zip$e" > "$1/i"
+    printf '%s\n' '#!/bin/sh' 'd=${0%/*}' '[ "$1" = i ] && { cat "$d/i"; exit; }' '{ pwd -P; printf "%s\n" "$@"; } >> "$d/calls"' \
+        'for l; do :; done; cat "${l#@}" > "$d/list"' '. "$d/act"' > "$1/7z"
+    chmod +x "$1/7z"; : > "$1/act"
+}
+over() {
+    mkdir -p "$1"
+    printf '%s\n' '#!/bin/sh' 'd=${0%/*}' "real='${__TAR_7Z[path]}'" 'case $1 in a|d) . "$d/act" ;; esac' 'exec "$real" "$@"' > "$1/7z"
+    chmod +x "$1/7z"; : > "$1/act"
 }
 
 # ---- adding -----------------------------------------------------------------

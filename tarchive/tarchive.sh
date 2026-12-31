@@ -92,7 +92,8 @@ end
 #   createCommand KIND DIR LIST OUT
 #                           the same; the caller's __tar_v: the names in DIR
 #   deleteCommand KIND FILE LIST OUT
-#                           the same; the caller's __tar_x: indexes into its __tar_n and __tar_q
+#                           the same; the caller's __tar_x: indexes into its __tar_n and __tar_q; __tar_y[i] = 1: all
+#                           that goes, folders without an entry too
 #   addCommand KIND FILE LIST OUT DIR INTO
 #                           both: without __tar_x, and with __tar_v of DIR in the folder INTO
 class TArchiveDriver
@@ -195,11 +196,20 @@ function clean(raw,   a, i, m, x) {
     return x
 }
 '
+__TAR_AWK_UTF8='
+# is S UTF-8
+function utf8(s) {
+    if (s !~ /[\200-\377]/) return 1
+    gsub(/[\302-\337][\200-\277]|\340[\240-\277][\200-\277]|[\341-\354\356\357][\200-\277][\200-\277]|\355[\200-\237][\200-\277]/, "", s)
+    gsub(/\360[\220-\277][\200-\277][\200-\277]|[\361-\363][\200-\277][\200-\277][\200-\277]|\364[\200-\217][\200-\277][\200-\277]/, "", s)
+    return s !~ /[\200-\377]/
+}
+'
 # The awk text all drivers share. Any awk, in the C locale. A driver's own rules
 # call add() per entry and set st; `win`: 1 on the Windows runtimes; `zone`: the
 # words of tarchive._zone, where times are local ones; `apart`: two raw names shown
 # as one are two entries; MAX and `fold`: __TAR_MAX and __TAR_FOLD, see tarchive._awk.
-__TAR_AWK='
+__TAR_AWK=$__TAR_AWK_UTF8'
 # Every name is a number, folders without an entry too: ID, NAME; P the folder it is in
 # (a smaller number; 0 the top), U it is unsafe, B it is, or was, no folder
 BEGIN { ID[""] = 0; NAME[0] = ""; K[0] = "d"; ZN = split(zone, Z, " ") }
@@ -293,13 +303,6 @@ function here(y, m, d, H, MI, SE,   t, lo, hi, i) {
     lo = 0; hi = int((ZN - 1) / 2) + 1
     while (hi - lo > 1) { i = int((lo + hi) / 2); if (Z[2 * i] + 0 <= t + 0) lo = i; else hi = i }
     return sprintf("%.0f", t - Z[2 * lo + 1])
-}
-# is S UTF-8
-function utf8(s) {
-    if (s !~ /[\200-\377]/) return 1
-    gsub(/[\302-\337][\200-\277]|\340[\240-\277][\200-\277]|[\341-\354\356\357][\200-\277][\200-\277]|\355[\200-\237][\200-\277]/, "", s)
-    gsub(/\360[\220-\277][\200-\277][\200-\277]|[\361-\363][\200-\277][\200-\277][\200-\277]|\364[\200-\217][\200-\277][\200-\277]/, "", s)
-    return s !~ /[\200-\377]/
 }
 function put(a,   i) {
     for (i = 1; i <= n; i++) printf "%s\010", a[N[i]]
@@ -832,6 +835,66 @@ END {
 }
 '
 
+# Making and changing a zip or 7z. 7-Zip changes an archive in its place, and for that it has a copy: it never hears the name
+# of the old one. Its switches: no -p (p7zip would encrypt what is added, with no password), and no -- in front of the
+# @LIST, which would be a name then. -sae: the archive has the very name it is given, else 7-Zip puts its `.zip`
+# behind one without a dot; and the TYPE is always said, else a 7z that is called `.zip` is none. All that it says
+# goes to stderr, without the CR of Windows, and only its status 0 is good
+#   step TOOL ARG...            one call
+#   copy FILE OUT               7-Zip would make an empty archive where none is, and call that a success
+#   look TEXT LINK NAME AWK WHY LIST  the names of LIST in this folder and all below them: is there something that 7-Zip would
+#                               store wrongly, or wait for: it reads a pipe, and never comes back
+__TAR_SH_SEVEN=$__TAR_SH_PUT'
+s="-spd -ssc -sae -scsUTF-8 -sccUTF-8 -y -bso0 -bsp0 -bse1"
+no() { printf "7-Zip: %s\n" "$1" >&2; exit 2; }
+step() {
+    r=$({ { "$@" </dev/null 2>&1 3>&-; echo "$?" >&3; } | tr -d "\015" >&2 3>&-; } 3>&1)
+    return "${r:-2}"
+}
+copy() {
+    put "" "$2" cat <"$1" || no "the old archive cannot be copied"
+    n=$(wc -c <"$1") && [ $n -gt 0 ] && [ $n -eq $(wc -c <"$2") ] || no "the copy of the old archive is not whole"
+}
+look() {
+    x=$(sed "s,^.,./,;s/.\$//" "$6" | tr "\012" "\000" | xargs -0 sh -c "$1" sh "$2" "$3" "$4") || no "not all of the sources can be read"
+    if [ -n "$x" ]; then no "$(printf "%s\n" "$x" | sed -n "1{s,^\./,,;s/[[:cntrl:]]/?/g;p;}"): $5"; fi
+}
+'
+# what look() asks for: LINK NAME AWK PATH... : LINK `l`: links are all right, `f`: they are not; NAME: a pattern of names that
+# are not. AWK, on Windows and for p7zip: which names are no UTF-8, asked in the locale of the tool (in the C locale Cygwin
+# shows other bytes). p7zip cannot open such a file, and in a zip it waits for ever then. So does it, it seems, for a file
+# that it may not read, which only the find of GNU can tell
+__TAR_SH_LOOK='
+l=$1 n=$2 a=$3 r=
+shift 3
+if [ -n "$a" ]; then
+    env LC_ALL=C.UTF-8 find "$@" -print | awk "$a"
+fi
+if [ "$l" = f ] && find . -prune -readable >/dev/null 2>&1; then r="-o ! -readable"; fi
+exec find "$@" \( ! -type f ! -type d ! -type "$l" -o -name "$n" $r \) -print
+'
+# A new one: TEXT LINK NAME AWK WHY TYPE DIR LIST OUT TOOL ARG...
+__TAR_SH_7ZNEW=$__TAR_SH_SEVEN'
+k=$1 l=$2 m=$3 a=$4 w=$5 t=$6 d=$7 i=$8 o=$9
+shift 9
+cd "$d" || exit 2
+if [ -e "$o" ] || [ -L "$o" ]; then no "the new archive is there already"; fi
+look "$k" "$l" "$m" "$a" "$w" "$i"
+step "$@" a $t $s -snl "$o" "@$i"
+'
+# One without the names of LIST: TYPE ZIP END AWK FILE OUT NAME LIST TOOL ARG... NAME: OUT as 7-Zip has it; ZIP, for a zip only:
+# __TAR_SH_ZIP, with the next two its first ones (see __TAR_AWK_ODD)
+__TAR_SH_7ZCUT=$__TAR_SH_SEVEN'
+t=$1 z=$2 e=$3 a=$4 f=$5 o=$6 w=$7 i=$8
+shift 8
+if [ -n "$z" ]; then
+    x=$(sh -c "$z" sh "$e" "$a" "" "" "$f" </dev/null)
+    if [ "$x" != ok ]; then no "${x:-the directory of the zip cannot be read}"; fi
+fi
+copy "$f" "$o"
+step "$@" d "$t" $s "$w" "@$i"
+'
+
 # ---- the directory of a zip -------------------------------------------------
 # A zip ends in its directory, an entry of 46 bytes and three texts for each file, and a record of 22
 # bytes behind it that says how long the directory is, with a comment of up to 64 KiB. Anything may
@@ -888,8 +951,33 @@ END {
     else printf "0 %.0f %.0f %.0f %.0f\n", from, size, count, all - from - start
 }
 '
-# The directory, byte by byte, an entry at a time in Y. For the names that unzip can be asked for see
-# the flag n in entry()
+# The directory, byte by byte: entry() is called for each entry, whose bytes are in Y
+__TAR_AWK_DIR='
+function text(p, n,   s) {
+    for (s = ""; n > 0; n--) { if (!Y[p]) nul = 1; s = s C[Y[p++]] }
+    return s
+}
+BEGIN {
+    for (i = 1; i < 256; i++) C[i] = sprintf("%c", i)
+    # (a name with a NUL is shown with a `?`, and nobody can be asked for it)
+    C[0] = "?"; C[7] = "\007" 1; C[8] = "\007" 2; C[9] = "\007" 3; C[10] = "\007" 4
+    want = 46; apart = 1
+}
+$1 == "E" { st = $2; if (st == 0 && (have || seen % 65536 != count % 65536)) st = "bad"; next }
+{
+    for (i = 1; i <= NF; i++) {
+        Y[++have] = $i
+        if (have < want) continue
+        if (want == 46) {
+            if (num(1, 4) != 33639248) { st = "bad"; exit }
+            want += num(29, 2) + num(31, 2) + num(33, 2)
+            if (have < want) continue
+        }
+        entry(); seen++; have = 0; want = 46
+    }
+}
+'
+# The listing. For the names that unzip can be asked for see the flag n in entry()
 __TAR_AWK_ZIP='
 function exor(a, b) { return X[int(a / 16), int(b / 16)] * 16 + X[a % 16, b % 16] }
 # the CRC-32 of the N bytes at P
@@ -910,10 +998,6 @@ function crc(p, n,   i, j, k, c0, c1, c2, c3) {
     c0 = c1 = c2 = c3 = 255
     for (; n > 0; n--) { i = exor(c0, Y[p++]); c0 = exor(c1, T0[i]); c1 = exor(c2, T1[i]); c2 = exor(c3, T2[i]); c3 = T3[i] }
     return 4294967295 - (((c3 * 256 + c2) * 256 + c1) * 256 + c0)
-}
-function text(p, n,   s) {
-    for (s = ""; n > 0; n--) { if (!Y[p]) nul = 1; s = s C[Y[p++]] }
-    return s
 }
 # the times of NTFS at P: its tag 1 holds 100 ns since 1601. (None after the year 9999)
 function ntfs(p, e,   k) {
@@ -959,26 +1043,21 @@ function entry(   raw, name, flag, kind, size, time, ut, ux, unix, p, e, k, id, 
     else kind = "o"
     add(name, raw, kind, kind == "f" ? sprintf("%.0f", size) : "", time, unix && k + m ? sprintf("%o", m) : "", "", flag)
 }
-BEGIN {
-    for (i = 1; i < 256; i++) C[i] = sprintf("%c", i)
-    # (a name with a NUL is shown with a `?`, and nobody can be asked for it)
-    C[0] = "?"; C[7] = "\007" 1; C[8] = "\007" 2; C[9] = "\007" 3; C[10] = "\007" 4
-    want = 46; apart = 1
+'$__TAR_AWK_DIR
+# Is there a name in it that 7-Zip would not leave as it is: `ok`, or the reason. `far`: p7zip is asked for names beyond
+# ASCII; it reads bytes that are no UTF-8 as Latin letters, and takes such a name for another one
+__TAR_AWK_ODD='
+function entry(   s) {
+    s = text(47, num(29, 2))
+    if (nul && why == "") why = s ": there is a NUL in this name, and 7-Zip would cut it off there"
+    if (far && why == "" && !utf8(s)) why = s ": this name is no UTF-8, and p7zip may take it for another one"
 }
-$1 == "E" { st = $2; if (st == 0 && (have || seen % 65536 != count % 65536)) st = "bad"; next }
-{
-    for (i = 1; i <= NF; i++) {
-        Y[++have] = $i
-        if (have < want) continue
-        if (want == 46) {
-            if (num(1, 4) != 33639248) { st = "bad"; exit }
-            want += num(29, 2) + num(31, 2) + num(33, 2)
-            if (have < want) continue
-        }
-        entry(); seen++; have = 0; want = 46
-    }
+END {
+    if (st != "0") why = "the directory of the zip is not understood"
+    gsub(/[\001-\037\177]/, "?", why)
+    print why == "" ? "ok" : why
 }
-'
+'$__TAR_AWK_DIR
 
 # ---- helpers ----------------------------------------------------------------
 # $1 = value, $2 = exit status (default 0).
@@ -1790,7 +1869,7 @@ tarchive._deleteJob() {
     local -a __tar_s __tar_w __tar_x __tar_y=()
     local -A __tar_a=()
     tarchive._entries "$2" && kk._outName "$6" __tar_ __TAR_ && tarchive._plain "$6" || return 2
-    local -n __tar_n=${2}_name __tar_t=${2}_kind __tar_g=${2}_flag __tar_l=${2}_link
+    local -n __tar_n=${2}_name __tar_t=${2}_kind __tar_g=${2}_flag __tar_l=${2}_link __tar_q=${2}_raw
     tarchive._index "$3" "${#__tar_n[@]}" || return 2
     tarchive._new "$5" "$4" || return
     REPLY='nothing to delete'
@@ -2046,16 +2125,16 @@ tarchive._tarCut() {
     __tar_w=(env LC_ALL=C sh -c "$__TAR_SH_CUT" sh "$REPLY" "$__TAR_AWK_NEW" "$3" "${__TAR_PROG[$1]-}" "$2" "$4" "$RESULT")
 }
 
-# (stage A4)
-TSevenZipDriver.createCommand() { REPLY="making a $1 is not there yet"; return 1; }
-TSevenZipDriver.deleteCommand() { REPLY="deleting from a $1 is not there yet"; return 1; }
-TUnzipDriver.createCommand() { REPLY="making a $1 is not there yet"; return 1; }
-TUnzipDriver.deleteCommand() { REPLY="deleting from a $1 is not there yet"; return 1; }
+# (stage A4c)
 TSevenZipDriver.addCommand() { REPLY="adding to a $1 is not there yet"; return 1; }
-TUnzipDriver.addCommand() { REPLY="adding to a $1 is not there yet"; return 1; }
 TSevenZipDriver.can() {
     tarchive._7z || return 1
-    if [[ $1 != rar ]]; then return 0; fi
+    case $1/$2 in
+        rar/*) ;;
+        */add) REPLY="adding to a $1 is not there yet"; return 1 ;;
+        */rename) REPLY="renaming in a $1 is not there yet"; return 1 ;;
+        *) return 0 ;;
+    esac
     case $2 in
         list) if [[ ${__TAR_7Z[banner]} == *[[:blank:]]Rar[[:blank:]]* ]]; then return 0; fi ;;
         extract|test) if [[ ${__TAR_7Z[banner]} == *Rar[1-5]* ]]; then return 0; fi ;;
@@ -2127,6 +2206,93 @@ TSevenZipDriver.testCommand() {
         "${__tar_e[@]}" t -spd -p -bb1 -bsp0 -sccUTF-8 -- "$REPLY")
     REPLY=${#__tar_w[@]}
 }
+# What is in the way of 7-Zip is refused here on top, and below by the look of the command
+TSevenZipDriver.createCommand() {
+    local __tar_i __tar_f __tar_k=l __tar_m='' __tar_a='' __tar_c='it is neither a file nor a folder nor a link' __tar_t=-t7z
+    local -a __tar_e
+    if [[ $1 == zip ]]; then __tar_t='-tzip -mcu=on'; fi
+    for __tar_i in "${__tar_v[@]}"; do tarchive._7zName "$__tar_i" || return 1; done
+    if [[ -n ${__TAR_7Z[how]} ]]; then __tar_a="$__TAR_AWK_UTF8!utf8(\$0)"; fi
+    case ${__TAR_7Z[how]} in
+        p7zip) __tar_k=f __tar_c='p7zip packs only files and folders that can be read and have a name in UTF-8, and no links' ;;
+        # (it would store U+F000 + the code)
+        native) __tar_m=$'*[\001-\037"*:<>?|]*' __tar_c+=', or it has a name that Windows cannot have' ;;
+    esac
+    tarchive._7zOut "$4" && __tar_f=$REPLY && tarchive._7zList "$3" "${__tar_v[@]}" || return 1
+    tarchive._toolEnv "${__TAR_7Z[path]}"
+    __tar_w=(env LC_ALL=C sh -c "$__TAR_SH_7ZNEW" sh "$__TAR_SH_LOOK" "$__tar_k" "$__tar_m" "$__tar_a" "$__tar_c" "$__tar_t" "$2" "$REPLY" "$__tar_f" "${__tar_e[@]}")
+    REPLY=${#__tar_v[@]}
+}
+# 7-Zip takes with a folder all that is below it. So nothing is named that goes with an entry over it, by the names that
+# 7-Zip has, and what cannot be named may go in that way
+TSevenZipDriver.deleteCommand() {
+    local __tar_i __tar_f __tar_p __tar_r __tar_k __tar_z='' __tar_b=''
+    local -a __tar_e __tar_s=()
+    local -A __tar_c=()
+    for __tar_i in "${!__tar_g[@]}"; do
+        if [[ ${__tar_g[__tar_i]} == *e* && -z ${__tar_y[__tar_i]-} ]]; then
+            tarchive._differs "/${__tar_n[__tar_i]}" 'it is encrypted and stays, and nobody could test the new archive without its password'
+            return
+        fi
+    done
+    for __tar_i in "${!__tar_y[@]}"; do
+        __tar_p=/${__tar_n[__tar_i]} __tar_r=${__tar_q[__tar_i]%/}
+        __tar_k=${__tar_c["${__tar_p%/*}/"]-}
+        if [[ ${__tar_g[__tar_i]} == *v* ]]; then
+            if [[ -n $__tar_k ]]; then __tar_c["$__tar_p/"]=$__tar_k/${__tar_p##*/}; fi
+            continue
+        fi
+        if [[ ${__TAR_7Z[how]} == native ]]; then __tar_r=${__tar_r//\\//}; fi
+        if [[ -z $__tar_k || $__tar_r != "$__tar_k"/* ]]; then
+            # (`..` and `x/.` in a list stand for all that is in the archive, `./x` and `/x` for nothing)
+            if [[ ${__tar_g[__tar_i]} == *n* || $__tar_r == @(|/*) || /$__tar_r/ == */@(.|..)/* ]]; then tarchive._differs "$__tar_p" '7-Zip cannot be asked for it by its name'; return; fi
+            __tar_s+=("$__tar_r")
+        fi
+        if [[ ${__tar_t[__tar_i]} == d ]]; then __tar_c["$__tar_p/"]=$__tar_r; fi
+    done
+    tarchive._7zOut "$4" && __tar_f=$REPLY || return 1
+    if [[ $1 == zip ]]; then
+        if [[ ${__TAR_7Z[how]} == p7zip && ${__tar_s[*]} == *[$'\200'-$'\377']* ]]; then __tar_b='BEGIN { far = 1 }'; fi
+        __tar_b+=$__TAR_AWK_UTF8$__TAR_AWK_NUM$__TAR_AWK_ODD __tar_z=$__TAR_SH_ZIP
+    fi
+    tarchive._7zList "$3" "${__tar_s[@]}" || return 1
+    tarchive._toolEnv "${__TAR_7Z[path]}"
+    __tar_w=(env LC_ALL=C sh -c "$__TAR_SH_7ZCUT" sh "-t$1" "$__tar_z" "$__TAR_AWK_NUM$__TAR_AWK_END" "$__tar_b" "$2" "$4" "$__tar_f" "$REPLY" "${__tar_e[@]}")
+    REPLY=${#__tar_x[@]}
+}
+# _7zOut OUT — REPLY = its path for 7-Zip, which writes a changed archive beside it first
+tarchive._7zOut() {
+    REPLY='something is there already where 7-Zip has to write: the name of the new archive and .tmp'
+    [[ ! -e $1.tmp && ! -L $1.tmp ]] || return 1
+    tarchive._7zPath "$1"
+}
+# _7zList LIST NAME... — the names into the file LIST; REPLY = its path for 7-Zip
+tarchive._7zList() {
+    REPLY='the list of the names cannot be written'
+    { printf '"%s"\n' "${@:2}" > "$1"; } 2>/dev/null || return 1
+    tarchive._7zPath "$1"
+}
+# _7zName NAME — rc 1: 7-Zip cannot pack the file NAME under this name; REPLY = the reason
+tarchive._7zName() {
+    local __tar_x=$1
+    # (each character of UTF-8 beyond ASCII one sign)
+    __tar_x=${__tar_x//[$'\302'-$'\337'][$'\200'-$'\277']/-}
+    __tar_x=${__tar_x//$'\340'[$'\240'-$'\277'][$'\200'-$'\277']/-}
+    __tar_x=${__tar_x//$'\355'[$'\200'-$'\237'][$'\200'-$'\277']/-}
+    __tar_x=${__tar_x//[$'\341'-$'\354\356\357'][$'\200'-$'\277'][$'\200'-$'\277']/-}
+    __tar_x=${__tar_x//$'\360'[$'\220'-$'\277'][$'\200'-$'\277'][$'\200'-$'\277']/-}
+    __tar_x=${__tar_x//$'\364'[$'\200'-$'\217'][$'\200'-$'\277'][$'\200'-$'\277']/-}
+    __tar_x=${__tar_x//[$'\361'-$'\363'][$'\200'-$'\277'][$'\200'-$'\277'][$'\200'-$'\277']/-}
+    REPLY=''
+    if [[ $1 == *[$'\n\r']* ]]; then REPLY='7-Zip takes no name with the end of a line in it'
+    elif [[ $__tar_x == *[$'\200'-$'\377']* ]]; then REPLY='7-Zip takes no name that is not UTF-8'
+    elif [[ ${__TAR_7Z[flat]} == 1 && $1 == *[$'\360'-$'\364']* ]]; then REPLY='this 7-Zip takes no name with a character beyond U+FFFF'
+    # (`aux` is stored as an empty file, and `nul` from nothing)
+    elif [[ ${__TAR_7Z[how]} == native && ( $1 == *[$'\001'-$'\037'\"*:\<\>?\|]* || ${1,,} == @(aux|con|nul|prn|com[0-9]|lpt[0-9])*(\ )?(.*) ) ]]; then
+        REPLY='7-Zip for Windows cannot pack a file of this name'
+    fi
+    [[ -z $REPLY ]] || tarchive._differs "/$1" "$REPLY"
+}
 TUnzipDriver.can() {
     case $2 in
         list) return 0 ;;
@@ -2137,6 +2303,10 @@ TUnzipDriver.can() {
     esac
     return 1
 }
+# (can says no to all of these)
+TUnzipDriver.createCommand() { $this.can "$1" create; }
+TUnzipDriver.deleteCommand() { $this.can "$1" delete; }
+TUnzipDriver.addCommand() { $this.can "$1" add; }
 TUnzipDriver.listCommand() {
     local __tar_z
     tarchive._zone
