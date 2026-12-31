@@ -74,6 +74,17 @@ Four commits, each after a review of mine: **KA1** the member `Get` and F3; **KA
 7. U is removed when the error box has been closed (a Retry needs it), and never while it holds something the user was told to look for. `rm -rf` on U only when it is still the folder that was made (the held one).
    When the window is closed meanwhile: see how the job's watchdog removes `.kfm-job-...`; if it can be given U with some 30 lines in `tjob`, do it, else say so in the report.
 
+**As built** (KA2, reviewed), where it differs from the points above; what is said here counts:
+
+* U's watchdog is a process of its own in `fv.fm` (`_unDog`), not in `tjob`: the job's lives only as long as one job.
+* A target folder that cannot be held open is refused; an ordinary copy goes on without.
+* A file with any WHY is never placed, also with a `?`: only folders are asked about.
+* No Retry when nothing could be placed, or when the target cannot be written.
+* The panels are read again only after U is gone, so after the error box is closed.
+* The archive itself as the target is refused by the engine: a panel has that file open.
+* `Get` found names that are one here by comparing each pair of files of one size: 200 files took 5 s, more were refused. Now `_alone` tells them by the folder's list.
+* Git-bash, from Enter in the box: one small file 1.8 s from a zip, 1.5 s from a tar (ordinary copy 0.7 s); 200 files 4.3 s and 4.0 s (1.9 s).
+
 **Order of the questions** (AR-D4): after unpacking. An Esc in a question: as in a copy, what is placed by then stays, U goes.
 
 ## Alt+F9

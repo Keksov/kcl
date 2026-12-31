@@ -40,7 +40,6 @@ kbF4 edit in
 kbShiftF4 make a file in
 kbF7 make a folder in
 kbF8 delete in
-kbF5 copy from
 kbF6 move from
 kbShiftF6 rename in
 KEYS

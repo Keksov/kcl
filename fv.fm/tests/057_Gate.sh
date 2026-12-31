@@ -464,6 +464,11 @@ rowrun() {
             fi
             if [[ $want == *'copy out' ]]; then want="msg Cannot view zq_notes: $want|"
             else want="msg Cannot ${PHRASE[$word]} tst: $want|"; fi
+            # (one for copyout: kfm's own box, left by Esc, and nothing asked of the plugin before its Enter)
+            if (( ! canrc )) && [[ $word == copyout ]]; then
+                want=''
+                if [[ $st == 'fv.fm._cpDlg|' ]]; then st=''; else why+=' no box of F5'; fi
+            fi
             if [[ $q != "$want" ]]; then why+=" box [$q] for [$want]"; fi
             if [[ $c != "$ec" ]]; then why+=" calls [$c] for [$ec]"; fi
             if [[ -n $st ]]; then why+=" started [$st]"; fi

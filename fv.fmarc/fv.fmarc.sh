@@ -628,12 +628,38 @@ fv.fmarc._full() {
     done
     return 1
 }
+# _alone — __fa_al[K] = 1 for each selected entry K that shares its file with another one: two names that are one here
+# (letters, short names). The comparison would look at each pair of one size, and no further than at the first 20000.
+# rc 1: the folder cannot be listed
+fv.fmarc._alone() {
+    local d=${__fa_c[0]%/*} f k j o=''
+    local -a l
+    local -A h=()
+    if [[ -n ${GLOBIGNORE-} ]] || ! [[ -d $d && -r $d && -x $d ]]; then return 1; fi
+    for f in dotglob nullglob failglob; do if shopt -q "$f"; then o+=" $f"; fi; done
+    shopt -s dotglob nullglob
+    shopt -u failglob
+    set +f
+    l=("$d"/*)
+    set -f
+    shopt -u dotglob nullglob
+    if [[ -n $o ]]; then shopt -s $o; fi
+    for f in "${l[@]}"; do h["x${f##*/}"]=1; done
+    for k in "${!__fa_c[@]}"; do
+        f=${__fa_c[k]}
+        if [[ -n ${h["x${f##*/}"]-}${__fa_m_x[k]-} ]] || ! [[ -e $f || -L $f ]]; then continue; fi
+        # (its name is not in the list, and yet it is there: whose is it?)
+        for j in "${!__fa_c[@]}"; do
+            if (( j != k )) && [[ $f -ef ${__fa_c[j]} || ${f,,} == "${__fa_c[j],,}" ]]; then __fa_al[k]=1 __fa_al[j]=1; fi
+        done
+    done
+}
 # _differs K FOLDER — REPLY = what the comparison has against the item K, '' nothing. Two names of one file, as
 # the listing has them, are no fault
 fv.fmarc._differs() {
     local w n t='' i j x=''
     local -a m=()
-    for w in ${TTREECMP_VERDICT[$1]-unknown}; do
+    for w in ${TTREECMP_VERDICT[$1]-unknown} ${__fa_al[$1]:+alias}; do
         n=${w#*=}
         case $w in
             alias)
@@ -771,7 +797,7 @@ fv.fmarc._run() {
 # only what is whole brought into DIR, and folders with a fault, their reason with a `?` in front. rc as _run's
 fv.fmarc._got() {
     local __fa_i __fa_j __fa_k __fa_n __fa_s __fa_y __fa_lists
-    local -a __fa_b=() __fa_e=() __fa_c=() __fa_h=() __fa_l=() __fa_u=() __fa_v=() __fa_one=()
+    local -a __fa_b=() __fa_e=() __fa_c=() __fa_al=() __fa_h=() __fa_l=() __fa_u=() __fa_v=() __fa_one=()
     local -a __fa_q_take __fa_q_skip __fa_q_why __fa_q_help
     local -a __fa_m_r __fa_m_x __fa_m_i __fa_m_p __fa_m_k __fa_m_z __fa_w_r __fa_w_x __fa_w_i __fa_w_p __fa_w_k __fa_w_z
     __fa_r='no temporary folder can be made'
@@ -791,7 +817,7 @@ fv.fmarc._got() {
             tjob.add -i -- rm -rf -- "$__fa_s/x" || :
             for __fa_k in "${!__fa_sel[@]}"; do
                 __fa_one=("${__fa_sel[__fa_k]}")
-                tarchive.pick "$__fa_x" "${__fa_o[kind]}" __fa_one __fa_q || return 1
+                tarchive.pick "$__fa_x" "${__fa_o[kind]}" __fa_one __fa_q || { __fa_r='the archive has changed: Ctrl+R'; return 1; }
                 fv.fmarc._unpack "$__fa_s/x$__fa_k" __fa_q || return 1
                 __fa_b[__fa_k]=$REPLY __fa_e[__fa_k]=$__fa_s/x$__fa_k
             done
@@ -803,7 +829,10 @@ fv.fmarc._got() {
     tarchive.manifest "$__fa_x" __fa_p __fa_sel "${__fa_o[file]}" __fa_m || return 1
     for __fa_k in "${!__fa_sel[@]}"; do __fa_c+=("${__fa_e[__fa_k]}/${__fa_a[__fa_sel[__fa_k]]}"); done
     __fa_y=0
-    ttreecmp.read __fa_c __fa_w && ttreecmp.compare __fa_m __fa_w - || __fa_y=$?
+    __fa_j='-a -1'
+    # (each unpacked by itself is in a folder of its own)
+    if [[ ${__fa_e[0]} == "$__fa_s/x" ]] && ! fv.fmarc._alone; then __fa_j=''; fi
+    ttreecmp.read __fa_c __fa_w && ttreecmp.compare $__fa_j __fa_m __fa_w - || __fa_y=$?
     if tjob.isCancelled; then return 2; fi
     if (( __fa_y )) || (( ${#TTREECMP_VERDICT[@]} != ${#__fa_sel[@]} )); then return 1; fi
     # (once more: it may have been written to while the tool read it)
@@ -893,7 +922,7 @@ TFmArchive.Title() { fv.fmarc._answer _c _title "${1-}"; }
 TFmArchive.Source() { fv.fmarc._answer _source; }
 TFmArchive.Can() {
     if [ "${1-}" = count ]; then kk._return ''; return 0; fi
-    if [ "${1-}" = view ]; then fv.fmarc._answer _views; return; fi
+    if [[ ${1-} == view || ${1-} == copyout ]]; then fv.fmarc._answer _views; return; fi
     kk._return 'archives can only be looked at so far'
     return 1
 }

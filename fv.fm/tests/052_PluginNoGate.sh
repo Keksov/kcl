@@ -78,8 +78,11 @@ both 'F4' zq_notes tree "$NODIR" 'key kbF4'
 both 'Shift+F4, a name' zq_notes tree "$NODIR" 'key kbShiftF4' 'type zq_new' 'key kbEnter'
 
 kt_test_section "052: copy and move, out of the panel and into it"
-both 'F5 out of the panel' zq_notes tree "$GONE" 'key kbF5' 'key kbEnter' 'wait x'
-both 'F6 out of the panel' zq_notes tree "$GONE" 'key kbF6' 'key kbEnter' 'wait x'
+# (F5 asks the plugin for the file)
+both 'F5 out of the panel' zq_notes tree '[[ $Q == "msg Cannot copy from tst: no reason given|" ]]' 'key kbF5' 'key kbEnter' 'wait x'
+# (F6 and Shift+F6 know no way out of a plugin: they do nothing,
+# so the name is typed only where there is a box)
+both 'F6 out of the panel' zq_notes tree "$QUIET" 'key kbF6' 'key kbEnter' 'wait x'
 # (into the plugin's panel the box offers nothing: its folder is typed; on files
 # the offered folder is taken)
 INTO='run if [[ $mode == plug ]]; then TQ=/dev/null/tst; fi'
@@ -92,8 +95,8 @@ kt_test_section "052: new folder, delete, rename, count"
 both 'F7, a name' zq_notes tree '[[ $Q == "msg Cannot create folder zq_new: "* ]]' 'key kbF7' 'type zq_new' 'key kbEnter' 'wait x'
 both 'F8 on a file, yes' zq_notes tree "$GONE" 'key kbF8' 'key kbChar y' 'wait x'
 both 'F8 on a folder, yes' zq_dir tree "$GONE" 'key kbF8' 'key kbChar y' 'key kbChar y' 'wait x'
-both 'Shift+F6, a name' zq_notes tree '[[ $TXT == *"the target folder is no longer there"* ]]' \
-    'key kbShiftF6' 'type zq_renamed' 'key kbEnter' 'wait x'
+both 'Shift+F6, a name' zq_notes tree "$QUIET" \
+    'key kbShiftF6' 'run if [[ $mode == ctl ]]; then TQ=zq_renamed; fi' 'key kbEnter' 'wait x'
 # (Ctrl+L and Space change nothing in files either: the control is what the
 # box counts, and the size in the row. A method of the counting prints when kfm
 # runs in a subshell, as here: stdout is not looked at)

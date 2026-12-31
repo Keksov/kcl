@@ -334,7 +334,7 @@ declare -ga __FV_FM_EP __FV_FM_EM __FV_FM_ET __FV_FM_EH __FV_FM_ERI __FMFV_err _
 declare -g __FV_FM_JTF=$(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 502 ? 50000 : 5000 )) __FV_FM_JTICK='' \
     __FV_FM_JIF='' __FV_FM_JSD='' __FV_FM_EIN=0 __FV_FM_EXN=0 __FV_FM_EXL=''
 # NK the counter of the names kfm's engines make for themselves (`.kfm-rx-PID-K`,
-# `.kfm-mv-…`, `.kfm-ren-…`, `.kfm-vw-…`, `n-K` and `p-K` in the job's own folder)
+# `.kfm-mv-…`, `.kfm-ren-…`, `.kfm-vw-…`, `.kfm-un-…`, `n-K` and `p-K` in the job's own folder)
 declare -g __FV_FM_NK=0
 __FV_FM_EP+=() __FV_FM_EM+=() __FV_FM_ET+=() __FV_FM_EH+=()
 __FV_FM_ERI+=() __FMFV_err+=() __FV_FM_DYF+=()
@@ -581,8 +581,8 @@ build TFmSettings
 #   Can ACTION PLACE  rc 0: it can; rc 1 and a reason (the default). ACTION: view
 #                edit new mkdir delete rename count copyout moveout copyin movein test.
 #                Asked on the key itself, so it has to be quick. A yes for count
-#                calls Count, one for view Get; in this version a yes for another one
-#                is a refusal too
+#                calls Count, one for view or copyout Get; in this version a yes for
+#                another one is a refusal too
 #   Count PLACE NAMES  NAMES an array of entries' names in PLACE, empty: all that is
 #                in it. RESULT = `FILES FOLDERS OTHERS BYTES PARTIAL`, the sum of these
 #                entries and all below them: numbers of at most 18 digits; a link is
@@ -593,7 +593,9 @@ build TFmSettings
 #   Get PLACE NAMES DIR WHY  the entries NAMES (an array of names in PLACE, empty: all that
 #                is in it) put into DIR, an empty folder of kfm's, absolute, under their
 #                own names, by a job of its own (Job). rc 0: done. What stands in DIR directly
-#                may be shown or placed, so what is not whole is not left there. WHY, an
+#                may be shown or placed, so what is not whole is not left there. In the folder
+#                that holds DIR a job may have its staging folder (tjob.stage): F5 has it all in the
+#                target folder, for a file goes to its place by a rename. WHY, an
 #                array of the caller's, emptied first: WHY[i] for NAMES[i] (NAMES empty: for the
 #                order in which Read gave them, and one more behind these for what no
 #                panel shows) why it is not there, or, when it is, what is missing in it; with a
@@ -3173,7 +3175,7 @@ fv.fm._can() {
     [[ ' move enter up mark list go line app skip ' != *" $2 "* ]] || return 0
     if [ "$2" = names ]; then REPLY='its names are no files'
     elif [[ ' view edit new mkdir delete rename count copyout moveout copyin movein test ' == *" $2 "* ]]; then
-        local RESULT='' __fvm_cs=0 __fvm_cm=' count view '
+        local RESULT='' __fvm_cs=0 __fvm_cm=' count view copyout '
         fv.fm._plCall "${__FV_FM_PO[$1]}" Can "$2" "${__FV_FM_PD[$1]-}" || __fvm_cs=$?
         if (( ! __fvm_cs )) && [[ $__fvm_cm == *" $2 "* ]]; then return 0; fi
         if (( ! __fvm_cs )); then REPLY='kfm cannot do this in a plugin yet'
@@ -4952,7 +4954,7 @@ fv.fm._jshow() {
         if [[ -z ${__fvm_st[cur]} && -n $__fvm_t ]]; then fv.fm._jset 0 "$__fvm_t"
         elif ! [ "${__fvm_st[cur]}" = "${__FV_FM_JB[pcur]-}" ]; then
             __FV_FM_JB[pcur]=${__fvm_st[cur]} __fvm_t=$__FV_FM_ELL
-            if fv.fm._jsrc "${__fvm_st[cur]}"; then fv.fm._lcut "$REPLY" "$__fvm_w"; __fvm_t=$REPLY; fi
+            if fv.fm._jsrc "${__fvm_st[cur]}"; then fv.fm._unTx "$REPLY"; fv.fm._lcut "$REPLY" "$__fvm_w"; __fvm_t=$REPLY; fi
             fv.fm._jset 0 "$__fvm_t"
         fi
         fv.fm._jset 1 "$__fvm_n of $__fvm_m"
@@ -5415,7 +5417,8 @@ fv.fm._edlg() {
         __fvm_c=$(( __fvm_lw - __fvm_c - 3 ))
         if (( __fvm_c < 2 )); then __fvm_c=2; fi
         __fvm_d=${__FV_FM_ET[__fvm_k]-}
-        fv.fm._nm "${__fvm_d:-${__FV_FM_EM[__fvm_k]:-failed}}" "$__fvm_c"
+        fv.fm._unTx "${__fvm_d:-${__FV_FM_EM[__fvm_k]:-failed}}"
+        fv.fm._nm "$REPLY" "$__fvm_c"
         __FMFV_err+=("$__fvm_s $__fvm_m $REPLY")
     done
     __fvm_c=$(( ${2:-0} - __fvm_n ))
@@ -5928,6 +5931,12 @@ fv.fm._delWhy() {
         bothf) REPLY='perhaps cut short: its source is whole; what the target has under its name may be a part of it, or another one' ;;
         *) REPLY='refused: a path that cannot be checked' ;;
     esac
+    # (out of a plugin: there is no source to look at)
+    if [[ -n ${__fvmc_un-} ]]; then
+        if [ "$1" = went ] || [ "$1" = moved ]; then REPLY='not copied: what the plugin gave has gone from the temporary folder'
+        elif [ "$1" = both ] || [ "$1" = bothf ]; then REPLY='perhaps cut short: look at what the target has under its name'
+        elif [ "$1" = nohold ]; then REPLY='not copied: the temporary folder cannot be held open'; fi
+    fi
     fv.fm._cpTxt '' "$REPLY"
 }
 
@@ -6286,6 +6295,9 @@ fv.fm._colors() {
 #    a merge now), every question too: of the answers only `skip` is kept; what
 #    a check refused is listed again, not run. No Retry where T could not be held.
 #
+# Out of a plugin's panel (F5 there): "out of a plugin" below. Its items go by
+# fv.fm.moveItems, and __fvmc_un, set by its caller alone, makes that speak of a copy.
+#
 # rc 0 it ran (the list has every failure); 1 nothing copied (T refused, no
 # staging folder, cancelled before cp; all listed); 2 a bad call (an item
 # inside another too), nothing run;
@@ -6311,10 +6323,10 @@ fv.fm._cpItems() {
     local __fvmc_cx=0
     local -a __fvml_k=() __fvm_lo=()
     local __fvmc_t=${2-} __fvmc_n=${3-} __fvmc_fd='' __fvmc_s='' __fvmc_q='' __fvmc_po=${5-} __fvmc_d='' __fvmc_sn=0 __fvmc_no=0
-    local __fvm_own=0 __fvm_r=0 __fvm_k __fvm_p __fvm_w='' RESULT=''
+    local __fvm_own=0 __fvm_r=0 __fvm_k __fvm_p __fvm_n __fvm_w='' RESULT=''
     local -a __fvmc_it=() __fvmc_nm=() __fvmc_ok=() __fvm_hk=() __fvmc_mg=() __fvmc_rt=()
     local __fvm_hf=fv.fm._cpRetry __fvm_v=Copied
-    if (( __fvmc_mv )); then __fvm_hf=fv.fm._mvRetry __fvm_v=Moved; fi
+    if (( __fvmc_mv )); then __fvm_hf=fv.fm._mvRetry; if [[ -z ${__fvmc_un-} ]]; then __fvm_v=Moved; fi; fi
     local -A __fvmc_rf=() __fvm_sn=()
     if ! fv.fm._mname "${1-}" || tjob.isOpen || ! [[ $__fvmc_po =~ ^(all|skip|older|each)?$ ]]; then return 2; fi
     fv.fm._join "$__fvmc_t" x
@@ -6335,15 +6347,8 @@ fv.fm._cpItems() {
         tjob.heldNum "$4" || return 2
         __fvmc_fd=$RESULT
     elif [[ -d $__fvmc_t ]] && tjob.hold "$__fvmc_t"; then __fvmc_fd=$RESULT __fvm_own=1; fi
-    if ! [[ $__fvmc_t == /* || ( ( $OSTYPE == cygwin* || $OSTYPE == msys* ) && $__fvmc_t == [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]:/* ) ]]; then __fvm_w='refused: the target is not an absolute path'
-    elif ! [[ -d $__fvmc_t ]]; then __fvm_w='the target folder is no longer there'
-    elif ! fv.fm._jailD "$__fvmc_t"; then
-        case $REPLY in
-            outside) __fvm_w='refused: the target folder is outside the jail (KFM_JAIL)' ;;
-            jail) __fvm_w='refused: KFM_JAIL is not an absolute path of a folder' ;;
-            *) __fvm_w='refused: the target folder cannot be checked' ;;
-        esac
-    elif [[ -n $__fvmc_fd ]] && ! tjob.held "$__fvmc_t" "$__fvmc_fd"; then __fvm_w='refused: the target folder is no longer the one it was asked for'; fi
+    fv.fm._cpTw
+    __fvm_w=$REPLY
     if [[ -n $__fvm_w ]]; then
         for __fvm_p in "${__fvmc_it[@]}"; do fv.fm.errAdd "$__fvm_p" "$__fvm_w"; done
         __fvm_r=1
@@ -6361,6 +6366,13 @@ fv.fm._cpItems() {
             fi
         fi
     fi
+    # (what a plugin did not give; a Retry has these rows from the hook)
+    __fvm_n=$(( ${#__fvmc_it[@]} - __fvmc_sn ))
+    if [[ -n ${__fvmc_un-} ]] && (( ! __FV_FM_EIN )); then
+        fv.fm._unRows
+        __fvm_n=$(( __fvm_n + ${#__fvmc_ua[@]} ))
+        for __fvm_p in ${__fvmc_ua[@]+"${__fvmc_ua[@]}"}; do __fvmc_rf[k$__fvm_p]=${__fvmc_uw[k$__fvm_p]}; done
+    fi
     # (the hook: per row '' to run again, or `x` and its reason)
     for __fvm_p in ${__FV_FM_EP[@]+"${__FV_FM_EP[@]}"}; do
         __fvm_w=${__fvmc_rf[k$__fvm_p]-}
@@ -6369,19 +6381,34 @@ fv.fm._cpItems() {
     # (a Retry asks again: what is there by then nobody was asked about; only `skip`, which replaces nothing, goes on)
     if ! [ "$__fvmc_po" = skip ]; then __fvmc_po=''; fi
     if [[ -n $__fvmc_fd ]]; then tjob.heldRef "$__fvmc_fd"; fv.fm.errRetry "$__fvm_hf" "$__fvmc_t" "$RESULT" "$__fvmc_n" "$__fvmc_po" ${__fvm_hk[@]+"${__fvm_hk[@]}"} || :; fi
-    for __fvm_k in 0 1; do if [[ -n ${__FV_FM_D[__fvm_k]-} ]]; then fv.fm._reread "$__fvm_k"; fi; done
+    if [[ -n ${__fvmc_un-} ]]; then fv.fm._unMarks
+    else for __fvm_k in 0 1; do if [[ -n ${__FV_FM_D[__fvm_k]-} ]]; then fv.fm._reread "$__fvm_k"; fi; done; fi
     if (( ${#__FV_FM_CPN[@]} )) && fv.fm._ui; then
         __fvm_w=''
         if (( ${#__FV_FM_CPN[@]} > 1 )); then __fvm_w=" (and $(( ${#__FV_FM_CPN[@]} - 1 )) more)"; fi
         fv.fm._msg '%s%s' "${__FV_FM_CPN[0]}" "$__fvm_w"
     fi
     # (Cancel or Esc in a question and nothing else to tell: no box, as in MC; the list is kept)
-    if (( ! __fvmc_no )); then fv.fm.errEnd "$__fvm_v" "$(( ${#__fvmc_it[@]} - __fvmc_sn ))"; fi
+    if (( ! __fvmc_no )); then fv.fm.errEnd "$__fvm_v" "$__fvm_n"; fi
     if (( __fvm_own )); then
         exec {__fvmc_fd}<&-
         if [ "${__FV_FM_EH[0]-}" = "$__fvm_hf" ]; then __FV_FM_EH=(); fi
     fi
     return "$__fvm_r"
+}
+
+# fv.fm._cpTw — REPLY = why nothing may be copied into T, held by _fd ('' it may)
+fv.fm._cpTw() {
+    if ! [[ $__fvmc_t == /* || ( ( $OSTYPE == cygwin* || $OSTYPE == msys* ) && $__fvmc_t == [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]:/* ) ]]; then REPLY='refused: the target is not an absolute path'
+    elif ! [[ -d $__fvmc_t ]]; then REPLY='the target folder is no longer there'
+    elif ! fv.fm._jailD "$__fvmc_t"; then
+        case $REPLY in
+            outside) REPLY='refused: the target folder is outside the jail (KFM_JAIL)' ;;
+            jail) REPLY='refused: KFM_JAIL is not an absolute path of a folder' ;;
+            *) REPLY='refused: the target folder cannot be checked' ;;
+        esac
+    elif [[ -n $__fvmc_fd ]] && ! tjob.held "$__fvmc_t" "$__fvmc_fd"; then REPLY='refused: the target folder is no longer the one it was asked for'
+    else REPLY=''; fi
 }
 
 # fv.fm._cpRetry T REF NAME POLICY (PATH KIND WHY)… LIST — the Retry hook: the
@@ -6704,10 +6731,10 @@ fv.fm._cpSay() {
 }
 
 # fv.fm._cpTxt K TEXT — REPLY = the copy's TEXT as a move says it (_mv 1; K the
-# item, '' none): an item that is copied, not renamed, keeps its source
+# item, '' none): an item that is copied, not renamed, keeps its source. Out of a plugin: the TEXT
 fv.fm._cpTxt() {
     REPLY=$2
-    if (( ! ${__fvmc_mv:-0} )); then return 0; fi
+    if (( ! ${__fvmc_mv:-0} )) || [[ -n ${__fvmc_un-} ]]; then return 0; fi
     if [[ $2 == 'not copied'* || $2 == 'perhaps not copied'* ]]; then REPLY=${2/copied/moved}
     elif [[ $2 == 'copied without'* || $2 == 'copied in part'* ]]; then
         if [[ -z $1 || ${__fvmc_rt[${1:-0}]-} == [rs] ]]; then REPLY=${2/copied/moved}; else REPLY=$2';'' source kept'; fi
@@ -6759,7 +6786,7 @@ fv.fm._cpRun() {
     local -A __fvmc_in=()
     set +C
     # (the scan's devices where find gives none: a process or two an item, so for a few only)
-    if (( __fvmc_mv )); then if (( ${#__fvmc_ok[@]} <= 64 )); then __fvm_sr=''; fi; fv.fm._delRx __fvm_sr || :; fi
+    if (( __fvmc_mv )) && [[ -z ${__fvmc_un-} ]]; then if (( ${#__fvmc_ok[@]} <= 64 )); then __fvm_sr=''; fi; fv.fm._delRx __fvm_sr || :; fi
     fv.fm.jobNew "${__fvmc_w^}" || return 2
     if ! fv.fm.jobStage "$__fvmc_t"; then
         for __fvm_k in "${__fvmc_ok[@]}"; do fv.fm._cpErr "$__fvm_k" 'not copied: the target folder cannot be written'; done
@@ -6773,7 +6800,7 @@ fv.fm._cpRun() {
     if (( ! __fvm_cx )); then
         for __fvm_j in "${!__fvmc_ok[@]}"; do __fvm_je[__fvmc_ok[__fvm_j]]=${TJOB_ENTRIES[__fvm_j]:-1} __fvmc_jx[__fvmc_ok[__fvm_j]]=${TJOB_MOUNTS[__fvm_j]-}; done
         fv.fm._cpChk
-        { { (( ! __fvmc_mv )) || fv.fm._mvRoute; } && fv.fm._cpNames && fv.fm._cfAll && { (( ! __fvmc_mv )) || fv.fm._mvBase; }; } || __fvm_cx=1
+        { { (( ! __fvmc_mv )) || fv.fm._mvRoute; } && fv.fm._cpNames && fv.fm._cfAll && { (( ! __fvmc_mv )) || [[ -n ${__fvmc_un-} ]] || fv.fm._mvBase; }; } || __fvm_cx=1
     fi
     if (( __fvm_cx )); then
         __fvmc_cx=1
@@ -6834,7 +6861,7 @@ fv.fm._cpRun() {
         # (the finish of a merge needs that room too)
         if [[ -n $__fvm_rs && -f $__fvm_rs && ! -L $__fvm_rs ]]; then { : > "$__fvm_rs"; } 2>/dev/null || :; fi
         if (( ! __fvm_cx )); then fv.fm._cpFinish || __fvm_cx=1; fi
-        if (( __fvmc_mv )); then fv.fm._mvDel "$__fvm_cx" || __fvm_cx=1; fi
+        if (( __fvmc_mv )) && [[ -z ${__fvmc_un-} ]]; then fv.fm._mvDel "$__fvm_cx" || __fvm_cx=1; fi
         if ! fv.fm._cpHere; then
             __fvm_mv='not copied: the target folder moved during the copy'
             if (( __fvmc_fin )); then __fvm_mv='perhaps not copied: the target folder moved in the last step; check it'; fi
@@ -6851,7 +6878,11 @@ fv.fm._cpRun() {
     for __fvm_k in ${__fvmc_ok[@]+"${__fvmc_ok[@]}"}; do
         if [ "${__fvmc_pl[__fvm_k]-}" = 1 ]; then
             if [[ -z ${__fvmc_xn[__fvm_k]-}${__fvmc_xu[__fvm_k]-} ]]; then
-                if [[ -n ${__fvmc_kp[__fvm_k]-} ]]; then fv.fm._cpErr "$__fvm_k" "${__fvmc_kp[__fvm_k]}"
+                if [[ -n ${__fvmc_un-} ]]; then __fvm_w=${__fvmc_uw[k${__fvmc_it[__fvm_k]}]-}; else __fvm_w=${__fvmc_kp[__fvm_k]-}; fi
+                if [[ -n $__fvm_w ]]; then
+                    fv.fm._cpErr "$__fvm_k" "$__fvm_w"
+                    # (placed as it is: nothing for a Retry)
+                    if [[ -n ${__fvmc_un-} ]]; then __fvmc_rf[k${__fvmc_it[__fvm_k]}]=$__fvm_w; fi
                 elif [[ -z ${__fvmc_sk[__fvm_k]-} ]]; then fv.fm._cpUnmark "$__fvm_k"; fi
                 continue
             fi
@@ -6861,6 +6892,7 @@ fv.fm._cpRun() {
                 if (( __fvm_y == 1 )); then __fvm_w=${__fvm_w/entries/entry}; elif (( __fvm_y > 5 )); then __fvm_w+=", $__FV_FM_ELL"; fi
             fi
             if [[ -n ${__fvmc_xu[__fvm_k]-} ]]; then __fvm_w+="${__fvm_w:+; }copied without what a folder in it holds that cannot be read"; fi
+            if [[ -n ${__fvmc_un-} && -n ${__fvmc_uw[k${__fvmc_it[__fvm_k]}]-} ]]; then __fvm_w+="; ${__fvmc_uw[k${__fvmc_it[__fvm_k]}]}"; fi
             fv.fm._cpErr "$__fvm_k" "$__fvm_w"
         # (between the two renames of fv.fm._mvRen: the name it has now)
         elif [[ ${__fvmc_rt[__fvm_k]-} == r && ${__fvmc_pl[__fvm_k]-} == 2 ]]; then fv.fm._cpErr "$__fvm_k" "${__fvmc_bad[__fvm_k]}"
@@ -6913,8 +6945,9 @@ fv.fm._cpFind() {
     if tjob.heldTells; then __fvm_n=1; fi
     set +f
     if (( __fvm_n )) && tpath.getPhysicalPath "$__fvm_h" >/dev/null && [[ $RESULT != /dev/* && $RESULT -ef $__fvm_h ]]; then __fvm_r=$RESULT __fvm_d=''; fi
+    # (of a job that has ended it is in another folder)
     tjob.get mfd
-    if [[ -n $RESULT ]]; then __fvm_m+=/${RESULT##*/}; fi
+    if [[ $RESULT == "$__fvmc_s"/* ]]; then __fvm_m+=/${RESULT##*/}; fi
     if shopt -q dotglob; then __fvm_s+=d; fi
     if shopt -q nullglob; then __fvm_s+=n; fi
     if shopt -q failglob; then __fvm_s+=f; fi
@@ -6937,10 +6970,13 @@ fv.fm._cpFind() {
 fv.fm._cpUnmark() {
     local __fvm_n=${__fvmc_it[$1]##*/}
     if [[ -z ${__fvmc_pn-} ]]; then return 0; fi
-    fv.fm._join "${__FV_FM_D[__fvmc_pn]}" "$__fvm_n"
-    if ! [ "$REPLY" = "${__fvmc_it[$1]}" ]; then return 0; fi
-    fv.fm._lgCut "$__fvm_n"
-    __fvm_n=$REPLY
+    # (out of a plugin its rows are the names; drawn by fv.fm._unMarks)
+    if [[ -z ${__fvmc_un-} ]]; then
+        fv.fm._join "${__FV_FM_D[__fvmc_pn]}" "$__fvm_n"
+        if ! [ "$REPLY" = "${__fvmc_it[$1]}" ]; then return 0; fi
+        fv.fm._lgCut "$__fvm_n"
+        __fvm_n=$REPLY
+    fi
     local -n __fvm_mk=__FMFV_${__fvmc_pn}_marks
     if [[ -n ${__fvm_mk[$__fvm_n]-} ]]; then __fvm_mk["$__fvm_n"]=''; fi
 }
@@ -6973,7 +7009,8 @@ fv.fm._cpNote() {
     done
     for __fvm_b in ${__fvm_t[@]+"${!__fvm_t[@]}"}; do
         if [[ -n ${__fvm_t[$__fvm_b]} || ( -n ${__fvm_r[$__fvm_b]-} && -z ${__fvm_l[$__fvm_b]-} ) ]]; then continue; fi
-        fv.fm._nm "${__fvm_l[$__fvm_b]-status ${TJOB_STATUS[${__fvm_b#k}]-}}" 150
+        fv.fm._unTx "${__fvm_l[$__fvm_b]-status ${TJOB_STATUS[${__fvm_b#k}]-}}"
+        fv.fm._nm "$REPLY" 150
         __FV_FM_CPN+=("Copied, but cp reported a problem: $REPLY")
     done
 }
@@ -7285,8 +7322,15 @@ fv.fm._cpKey() {
         if (( ${#__fvm_tg[@]} == 1 )) && fv.fm._srcStop "$__fvm_an" "${__fvm_tg[@]}" "$__fvm_v"; then return 0; fi
         if tjob.hold "${__FV_FM_D[__fvm_an]}"; then __fvmc_sh[k${__FV_FM_D[__fvm_an]}]=$RESULT; fi
     fi
-    fv.fm._lgNames "$__fvm_an" __fvm_tg
-    for __fvm_e in ${__fvm_tg[@]+"${__fvm_tg[@]}"}; do if fv.fm._lgPath "$__fvm_an" "$__fvm_e"; then fmcp_it+=("$REPLY"); fi; done
+    if [[ -n ${__FV_FM_PL[__fvm_an]-} ]]; then
+        # (a plugin's entries are names, not paths; only F5 comes here)
+        if ! [ "$1" = copy ]; then return 0; fi
+        local -n __fvm_yn=__FMFV_${__fvm_an}_name
+        for __fvm_e in "${__fvm_tg[@]}"; do fmcp_it+=("${__fvm_yn[__fvm_e]}"); done
+    else
+        fv.fm._lgNames "$__fvm_an" __fvm_tg
+        for __fvm_e in ${__fvm_tg[@]+"${__fvm_tg[@]}"}; do if fv.fm._lgPath "$__fvm_an" "$__fvm_e"; then fmcp_it+=("$REPLY"); fi; done
+    fi
     if (( ! ${#fmcp_it[@]} )); then return 0; fi
     # (`Verb NAME to:` in one row: the name is cut, never the end)
     local __fvm_sw __fvm_sh __fvm_tw
@@ -7322,6 +7366,7 @@ fv.fm._cpKey() {
     # (F5 / F6 into the folder the other panel shows: done there too)
     __fvm_x=$(( 1 - __fvm_an ))
     if ! [ "$1" = ren ] && [[ $__fvmc_to -ef ${__FV_FM_D[__fvm_x]-} ]]; then fv.fm._did "$__fvm_x"; fi
+    if [[ -n ${__FV_FM_PL[__fvm_an]-} ]]; then fv.fm._unOut "$__fvm_an" fmcp_it "$__fvmc_to" "$__fvmc_as"; return 0; fi
     if [ "$1" = copy ]; then fv.fm.copyItems fmcp_it "$__fvmc_to" "$__fvmc_as" || :; return 0; fi
     fv.fm.moveItems fmcp_it "$__fvmc_to" "$__fvmc_as" || :
     # (renamed: the focus on the new name)
@@ -8171,8 +8216,10 @@ fv.fm._cfW() {
                 __fvm_a=n ;;
             mergem)
                 if ! [[ -r $__fvm_s && -x $__fvm_s ]]; then fv.fm._delWhy walk; fv.fm._cfNo "$__fvm_k" "$__fvm_r" "$REPLY"; continue; fi
-                # (a move's own source folder: its mode is not touched to move out of it)
-                if [[ ${__fvmc_rt[__fvm_k]-} == s ]]; then
+                # (a move's own source folder: its mode is not touched to move out of it; a plugin gave a copy)
+                if [[ -n ${__fvmc_un-} && ${__fvmc_rt[__fvm_k]-} == s ]]; then
+                    if ! [[ -w $__fvm_s ]]; then __fvm_m+=("$__fvm_s"); fi
+                elif [[ ${__fvmc_rt[__fvm_k]-} == s ]]; then
                     if ! [[ -w $__fvm_s ]]; then fv.fm._delWhy rosrc; fv.fm._cfNo "$__fvm_k" "$__fvm_r" "$REPLY"; continue; fi
                     __fvm_md+=("$__fvm_s")
                 elif ! [[ -w $__fvm_s ]]; then __fvm_m+=("$__fvm_s"); fi
@@ -8885,6 +8932,7 @@ fv.fm._cfEnd() {
 # among them (_dk their items), _pd those the items are in, _si an item's device and inode.
 fv.fm.moveItems() {
     local __fvmc_mv=1 __fvmc_w=move __fvm_r=0
+    if [[ -n ${__fvmc_un-} ]]; then __fvmc_w=copy; fi
     if [[ -n ${__fvmc_so-} ]]; then
         if fv.fm._mname "${1-}"; then fv.fm._mvDrop "$1"; fi
         fv.fm._cpItems "$@"
@@ -8898,7 +8946,7 @@ fv.fm.moveItems() {
 }
 
 # fv.fm._mvRetry ARG… — fv.fm._cpRetry for a move
-fv.fm._mvRetry() { local __fvmc_mv=1 __fvmc_w=move; fv.fm._cpRetry "$@"; }
+fv.fm._mvRetry() { local __fvmc_mv=1 __fvmc_w=move; if [[ -n ${__fvmc_un-} ]]; then __fvmc_w=copy; fi; fv.fm._cpRetry "$@"; }
 
 # fv.fm._mvDrop [ARR] — the source folders let go; with ARR those that no path of it is in
 fv.fm._mvDrop() {
@@ -9032,7 +9080,7 @@ fv.fm._mvRoute() {
     done
     fv.fm._cfStat __fvmw_x __fvmw_o || return 1
     # (an overlay renames no folder of its lower layer: EXDEV, one device or not. The mount table: a bind mount of the same device too)
-    if (( __fvm_fo )) && [[ $OSTYPE == linux* ]]; then
+    if (( __fvm_fo )) && [[ $OSTYPE == linux* && -z ${__fvmc_un-} ]]; then
         if tjob.sink; then
             tjob.tool "$RESULT" stat -f -c %t -- "$__fvmc_d." || :
             { mapfile -t -n 1 __fvm_m < "$RESULT"; } 2>/dev/null || :
@@ -9068,7 +9116,8 @@ fv.fm._mvRoute() {
             fi
             __fvmc_ch[__fvm_k]=$__fvm_n
         fi
-        if [[ -d $__fvm_p && ! -L $__fvm_p ]]; then
+        # (out of a plugin: the folder was made here and just now, so none of that)
+        if [[ -d $__fvm_p && ! -L $__fvm_p && -z ${__fvmc_un-} ]]; then
             # (not known here (_u; busybox: the scan gives no devices, the mount table tells): a copy's fv.fm._mvBase looks)
             if [[ -z $__fvm_w ]]; then
                 if fv.fm._mvMnt "$__fvm_p" || [[ ${__fvmc_jx[__fvm_k]:-0} != 0 ]]; then __fvm_w='it holds a mount point'
@@ -9199,6 +9248,7 @@ fv.fm._mvNew() {
         fv.fm._nmid "$__fvm_n/$2" 100
         __fvmc_bad[$1]="a folder of the new name came meanwhile, it went into that: it is $REPLY in the target now"
     elif [[ $__fvm_v == 0 || -z ${__fvmw_o[0]-} ]]; then return 0
+    elif [[ -n ${__fvmc_un-} ]]; then __fvmc_bad[$1]='copied, but what has the new name now is another file: look for it'
     else __fvmc_bad[$1]='renamed, but what has the new name now is another file: look for it'; fi
     __fvmc_pl[$1]=2
     return 1
@@ -9507,6 +9557,192 @@ fv.fm._mvRw() {
     __fvm_b=$RESULT
     __FV_FM_BSH[__fvm_b]=$__fvm_s __FV_FM_BSF[__fvm_b]=''
     (( __fvmw_i < ${#__fvmw_dl[@]} ))
+}
+
+# ---- out of a plugin (archives KA2, docs/dev/fm/archives/KA_CARD.md "F5") -------------------------
+# F5 in a plugin's panel: fv.fm._cpKey's box and target line, then fv.fm._unOut:
+#
+# 1. U, a new folder `.kfm-un-PID-K` in the target folder T, for nobody else, held open like
+#    T, with an empty folder `new` in it; `Get` puts the entries there. So the device is T's, and
+#    a file goes to its place by a rename.
+# 2. fv.fm._unSort: what is not in U/new, and a file or a link that has a WHY, is not placed; for the
+#    folders whose WHY begins with a `?` one question, before any other.
+# 3. The placing is fv.fm.moveItems of U/new/NAME: its questions, merges, errors and Retry.
+#    By dynamic scope it knows: _un U/new, '' or not set in every other copy and move; _ut the text
+#    that stands for it on the screen, the panel's title (fv.fm._unTx); _uw[k PATH] the WHY of an item;
+#    _ua the paths of those not placed. It speaks of a copy then, looks after no
+#    source (no manifest, nothing deleted, no word that it is kept), may change the mode of a
+#    folder in U, and leaves the panels' reading to fv.fm._unOut, for U is in T.
+# 4. A WHY is a row of the error list, which a Retry only lists again. The mark goes from what was placed
+#    whole and without a WHY.
+# 5. U is removed once the error box is closed (a Retry takes from it). A kfm that ends before that: by
+#    fv.fm._unDog, a process of its own (the job's watchdog lives as long as one job).
+
+# fv.fm._unTx TEXT — REPLY = TEXT, with the plugin's place in the place of U/new
+fv.fm._unTx() {
+    REPLY=$1
+    if [[ -n ${__fvmc_un-} ]]; then REPLY=${REPLY//"$__fvmc_un"/"$__fvmc_ut"}; fi
+}
+
+# fv.fm._unOut N NAMES T [NAME] — the entries of panel N, a plugin's, whose names the array
+# NAMES holds, copied into the folder T, one also as NAME
+fv.fm._unOut() {
+    local __fvmc_t=$3 __fvmc_fd='' __fvmc_s='' __fvmc_un='' __fvmc_ut=${__FV_FM_PT[$1]-} __fvm_uf='' __fvm_ud='' __fvm_w __fvm_c=0 __fvm_p RESULT='' REPLY=''
+    local -n __fvm_in=$2
+    local -a fmun_nm=() fmun_why=() fmun_it=() __fvmc_ua=()
+    local -A __fvmc_uw=()
+    if tjob.isOpen; then return 0; fi
+    fmun_nm=("${__fvm_in[@]}")
+    fv.fm.errNew
+    __FV_FM_CPN=()
+    if [[ -d $__fvmc_t ]] && tjob.hold "$__fvmc_t"; then __fvmc_fd=$RESULT; fi
+    fv.fm._cpTw
+    __fvm_w=$REPLY
+    if [[ -z $__fvm_w && -z $__fvmc_fd ]]; then fv.fm._delWhy nofd; __fvm_w=$REPLY
+    elif [[ -z $__fvm_w ]] && ! fv.fm._unNew; then __fvm_w='not copied: the target folder cannot be written'; fi
+    if [[ -n $__fvm_w ]]; then fv.fm._unNone "$__fvm_w"
+    else
+        __fvmc_un=$__fvmc_s/new
+        fv.fm._plCall "${__FV_FM_PO[$1]}" Get "${__FV_FM_PD[$1]-}" fmun_nm "$__fvmc_un" fmun_why || __fvm_c=$?
+        if (( __fvm_c == 1 )); then __fvm_w=${RESULT:-no reason given}
+        elif (( ! __fvm_c )) && fv.fm._cpTw && [[ -n $REPLY ]]; then fv.fm._unNone "$REPLY"
+        elif (( ! __fvm_c )) && fv.fm._unSort; then
+            if (( ${#fmun_it[@]} )); then
+                tjob.heldRef "$__fvmc_fd"
+                fv.fm.moveItems fmun_it "$__fvmc_t" "${4-}" "$RESULT" || :
+                if [ "${__FV_FM_EH[0]-}" = fv.fm._mvRetry ]; then __FV_FM_EH=(); fi
+            else
+                fv.fm._unRows
+                fv.fm.errEnd Copied "${#fmun_nm[@]}"
+            fi
+        fi
+        fv.fm._unRm
+        for __fvm_c in 0 1; do if [[ -n ${__FV_FM_D[__fvm_c]-} ]]; then fv.fm._reread "$__fvm_c"; fi; done
+        if [[ -n $__fvm_w ]]; then fv.fm._msg 'Cannot copy from %s: %s' "${__FV_FM_PL[$1]}" "${__fvm_w//[[:cntrl:]]/?}"; fi
+    fi
+    if [[ -n $__fvmc_fd ]]; then exec {__fvmc_fd}<&-; fi
+}
+
+# fv.fm._unNone WHY — in fv.fm._unOut: nothing can be copied, the box says it of each entry
+fv.fm._unNone() {
+    local __fvm_p
+    for __fvm_p in "${fmun_nm[@]}"; do fv.fm.errAdd "$__fvmc_ut/$__fvm_p" "$1"; done
+    fv.fm.errEnd Copied "${#fmun_nm[@]}"
+}
+
+# fv.fm._unNew — in fv.fm._unOut: U made (_s), held (__fvm_uf), its watchdog started (__fvm_ud the
+# end of its pipe). Both words for the mode: as tjob.stage's. rc 1: it cannot be
+fv.fm._unNew() {
+    local RESULT=''
+    __FV_FM_NK=$(( __FV_FM_NK + 1 ))
+    fv.fm._join "$__fvmc_t" ".kfm-un-$BASHPID-$__FV_FM_NK"
+    # (one that is there is not kfm's: mkdir fails)
+    ( umask 077; tjob.tool /dev/null mkdir -m 700 -- "$REPLY" "$REPLY/new" ) || return 1
+    __fvmc_s=$REPLY
+    if ! tjob.hold "$__fvmc_s"; then
+        tjob.tool /dev/null rmdir -- "$__fvmc_s/new" "$__fvmc_s" || :
+        return 1
+    fi
+    __fvm_uf=$RESULT
+    # (none: kfm removes U itself all the same)
+    { exec {__fvm_ud}>| >(fv.fm._unDog "$__fvmc_s" "$__fvm_uf"); } 2>/dev/null || __fvm_ud=''
+}
+
+# fv.fm._unDog U FD — U's watchdog: at the end of its input, which kfm alone holds open, U is gone, or
+# kfm is. Then: a second for the job's own watchdog to end the tools, and U removed, a few tries
+fv.fm._unDog() {
+    set +efuvx +o pipefail; trap - ERR DEBUG RETURN
+    trap '' INT TERM HUP QUIT TSTP WINCH PIPE
+    exec 1>/dev/null 2>/dev/null
+    kproc.closeFds "$2"
+    local __fvm_l
+    local -a __fvm_x
+    # (nothing is ever written there: it waits for the end)
+    mapfile -t __fvm_x
+    for __fvm_l in 1 2 3 4 5 6; do
+        if [[ ! -e $1 && ! -L $1 ]] || ! tjob.held "$1" "$2"; then break; fi
+        tjob.tool /dev/null sleep 1 || :
+        if fv.fm._unDel "$1" "$2"; then break; fi
+    done
+    exit 0
+}
+
+# fv.fm._unDel U FD — U and all that is in it removed, while it is the folder FD holds and, for
+# where a hold is by the path (tjob.heldTells), has kfm's `new` in it: never another one's that has its name. What an archive
+# gave may be folders without `w` and, on a Mac, files with a flag. rc 1: something is there still
+fv.fm._unDel() {
+    if [[ ! -e $1 && ! -L $1 ]]; then return 0; fi
+    if [[ -L $1 || -L $1/new || ! -d $1/new ]] || ! tjob.held "$1" "$2"; then return 1; fi
+    tjob.tool /dev/null rm -rf -- "$1" || :
+    if [[ -d $1 && ! -L $1 ]] && tjob.held "$1" "$2"; then
+        if type -P chflags >/dev/null; then tjob.tool /dev/null chflags -R -- nouchg,nouappnd,noschg,nosappnd "$1" || :; fi
+        tjob.tool /dev/null chmod -R -- u+rwx "$1" || :
+        tjob.tool /dev/null rm -rf -- "$1" || :
+        if [[ -d $1 && ! -L $1 ]] && tjob.held "$1" "$2"; then fv.fm._jonrm "$1"; fi
+    fi
+    [[ ! -e $1 && ! -L $1 ]]
+}
+
+# fv.fm._unRm — in fv.fm._unOut, at its end: U removed, where T is now (fv.fm._cpFind), and let go; a
+# box when it stays. The watchdog ends by itself, its input closed after that
+fv.fm._unRm() {
+    local __fvm_u=$__fvmc_s
+    if ! tjob.held "$__fvmc_t" "$__fvmc_fd" && fv.fm._cpFind; then fv.fm._join "$REPLY" "${__fvmc_s##*/}"; __fvm_u=$REPLY; fi
+    if ! fv.fm._unDel "$__fvm_u" "$__fvm_uf"; then
+        fv.fm._nm "$__fvm_u" 100
+        fv.fm._msg "The copy's temporary folder could not be removed: %s" "$REPLY"
+    fi
+    exec {__fvm_uf}<&-
+    if [[ -n $__fvm_ud ]]; then exec {__fvm_ud}>&-; fi
+}
+
+# fv.fm._unSort — in fv.fm._unOut: what `Get` has left in U/new told by the disk and its WHY: the items to
+# place into fmun_it, the others into _ua, each WHY into _uw. The question for the `?` folders: No, they are
+# not placed. rc 1: Esc there, nothing is
+fv.fm._unSort() {
+    local __fvm_i __fvm_p __fvm_w __fvm_n=0 __fvm_l='' __fvm_a=0
+    for __fvm_i in "${!fmun_nm[@]}"; do
+        __fvm_p=$__fvmc_un/${fmun_nm[__fvm_i]} __fvm_w=${fmun_why[__fvm_i]-}
+        if [[ $__fvm_w == '?'* && -d $__fvm_p && ! -L $__fvm_p ]]; then
+            if (( ! __fvm_n )); then __fvm_l=${__fvm_w:1}; fi
+            __fvm_n=$(( __fvm_n + 1 ))
+        fi
+    done
+    if (( __fvm_n )); then
+        fv.fm._unTx "${__fvm_l:-no reason given}"
+        fv.fm._nm "$REPLY" 300
+        __fvm_l="$__fvm_n folders: ${REPLY%.}. Copy them all the same?"
+        if (( __fvm_n == 1 )); then __fvm_l="1 folder: ${REPLY%.}. Copy it all the same?"; fi
+        fv.fm._ask Copy "The tool reported an error for $__fvm_l" || __fvm_a=$?
+        if (( __fvm_a > 1 )); then return 1; fi
+    fi
+    for __fvm_i in "${!fmun_nm[@]}"; do
+        __fvm_p=$__fvmc_un/${fmun_nm[__fvm_i]} __fvm_w=${fmun_why[__fvm_i]-}
+        if [[ -e $__fvm_p || -L $__fvm_p ]] && { [[ -z $__fvm_w ]] || { [[ -d $__fvm_p && ! -L $__fvm_p ]] && { [[ $__fvm_w != '?'* ]] || (( ! __fvm_a )); }; }; }; then fmun_it+=("$__fvm_p")
+        else __fvmc_ua+=("$__fvm_p") __fvm_w=${__fvm_w:-the plugin did not give it}; fi
+        if [[ $__fvm_w == '?'* ]]; then __fvm_w=${__fvm_w:1} __fvm_w=${__fvm_w:-no reason given}; fi
+        if [[ -n $__fvm_w ]]; then __fvmc_uw[k$__fvm_p]=${__fvm_w:0:1000}; fi
+    done
+}
+
+# fv.fm._unRows — the entries that are not placed (_ua) listed, each with its WHY
+fv.fm._unRows() {
+    local __fvm_p __fvm_e
+    for __fvm_p in ${__fvmc_ua[@]+"${__fvmc_ua[@]}"}; do
+        fv.fm.errAdd "$__fvm_p" "${__fvmc_uw[k$__fvm_p]}"
+        # (no tool's line in its place)
+        __fvm_e=${__FV_FM_EPX[k$__fvm_p]}
+        __FV_FM_ET[__fvm_e]=''
+    done
+}
+
+# fv.fm._unMarks — the marks that fv.fm._cpUnmark has taken from the plugin's panel, off its rows
+fv.fm._unMarks() {
+    local __fvm_n=${__fvmc_pn-} RESULT=''
+    if [[ -z $__fvm_n ]] || (( ! ${__FV_FM_MCN[__fvm_n]:-0} )); then return 0; fi
+    fv.fm._pull "$__fvm_n"
+    fv.fm._view "$__fvm_n"
+    fv.fm._push "$__fvm_n"
 }
 
 # ---- the panels ------------------------------------------------------------------------

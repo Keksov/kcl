@@ -31,7 +31,7 @@ What each has to answer is written above `class TFmPlugin` in `fv.fm.sh`.
 | `Up PLACE` | the nearest folder above that the archive has; at the top out, and so when the archive cannot be read any more, or has changed and an Esc ended its new listing |
 | `Title PLACE` | `FILE/FOLDER`, with ` (part)` when the folder has entries that no panel can show |
 | `Source` | the archive: kfm does not delete, move or replace it meanwhile |
-| `Can WORD` | yes for `count` only |
+| `Can WORD` | yes for `count`, and for `view` and `copyout` when there is a program that unpacks it |
 | `Count PLACE NAMES` | files, folders, others and bytes of these entries and all below them, from the kept list, no job. PARTIAL is 1 when a size is not known or an entry was left out |
 | `Close` | frees all |
 

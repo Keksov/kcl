@@ -11,6 +11,7 @@ arcs "$TMP/a" <<'ARCS'
 { th $'l\nf' 0 '' 1; th $'t\tb' 0 '' 2; th $'c\rr' 0 '' 3; tend; } > ctl.tar
 { th $'x\377y' 0 '' 1; th ok 0 '' 2; tend; } > byte.tar
 { th README 0 '' 1; th Readme 0 '' 22; th other 0 '' 333; tend; } > fold.tar
+{ for i in {100..349}; do th "f$i" 0 ''; done; tend; } > many.tar
 { th a 0 '' data; th b/ 5 '' '' 755; th b/c 0 '' more; tend; } | gzip -c > t.tar.gz
 ARCS
 A=$TMP/a
@@ -47,6 +48,14 @@ if [[ $WIN == 1 || $OSTYPE == darwin* ]]; then
     is "two names that are one here: neither is taken for the other" "$R" "0 / other=333 / 0:$w|1:$w|"
 else is "two names that differ in their letters" "$R" "0 / README=1 Readme=22 other=333 / "; fi
 g "$P" Readme; is "... one of them by itself" "$R" "0 / Readme=22 / "
+f=$__TAR_FOLD; __TAR_FOLD=0; g "$P" README Readme other; __TAR_FOLD=$f
+# (a file system that takes the two for one where the archive's unit does not expect it)
+if [[ $WIN == 1 || $OSTYPE == darwin* ]]; then
+    w='it came out as one file with another entry'
+    is "... seen by what was unpacked" "${R//1 of another size; /}" "0 / other=333 / 0:$w|1:$w|"
+fi
+# (each with each would be 31125 pairs: more than the comparison looks at)
+opn "$A/many.tar"; rd "$P"; g "$P"; r=${R#0 / }; r=${r// /}; is "250 files of one size" "${R: -3} ${#r}" " /  1251"
 
 if lns nothing "$TMP/l"; then
     opn "$A/s.tar"; rd "$P"; g "$P"
