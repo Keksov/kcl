@@ -225,13 +225,17 @@ if (( LNK )); then
         ok "a/l/../y/z.zip, l a link: the real file and its folder, not a/y/z.zip" \
             '[[ $SRC_RC == 0 ]] && hit "$S/real/y/z.zip" isopen && hit "$S/real/y" hasopen && hit "$S/real" hasopen && nohit "$S/a/y/z.zip" "$S/a/y"' "$WHY"
     else skip "a/l/.." "this host takes .. by the text"; fi
-    # (c1 -> c2 -> ld/../o.zip, ld -> p/q: physically p/o.zip)
+    # (c1 -> c2 -> ld/../o.zip, ld -> p/q: physically p/o.zip. A native link of
+    # Cygwin's is made with the target it leads to, `p/o.zip`: ld and p/q are then
+    # nothing of the path)
     fx d:p/q f:p/o.zip=O d:x f:o.zip=WRONG
     lnk p/q "$S/ld"; lnk ld/../o.zip "$S/c2"; lnk c2 "$S/c1"
     if [[ $S/c1 -ef $S/p/o.zip ]]; then
         unsrc; src t1 "$S/c1"
+        way='hit "$S/ld" leads && hit "$S/p/q" hasopen'
+        if [[ $(readlink -n "$S/c2") == p/o.zip ]]; then way='nohit "$S/ld" "$S/p/q"'; fi
         ok "a chain of two links, a relative target with .. after a link: each link leads, the file and its folders" \
-            '[[ $SRC_RC == 0 ]] && hit "$S/c1" leads && hit "$S/c2" leads && hit "$S/ld" leads && hit "$S/p/o.zip" isopen && hit "$S/p" hasopen && hit "$S/p/q" hasopen && nohit "$S/x" "$S/o.zip"' "$WHY"
+            '[[ $SRC_RC == 0 ]] && hit "$S/c1" leads && hit "$S/c2" leads && hit "$S/p/o.zip" isopen && hit "$S/p" hasopen && nohit "$S/x" "$S/o.zip" && '"$way" "$WHY"
     else skip "a chain with .." "this host takes .. by the text"; fi
 else skip "paths through links" "no links here"; fi
 
