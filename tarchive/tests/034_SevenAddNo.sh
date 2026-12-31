@@ -65,7 +65,7 @@ mf() { M_p[1]=$2; rm -f "${L:?}"/tarchive.*; KCL_7Z=$TMP/$1/7z; call addJob t.zi
 is "(the manifest)" "${M_p[*]}" " x"
 mf p $'x\377'; is "p7zip, a name that is no UTF-8 below a folder" "$R" "1 x/m/x"$'\377'": 7-Zip takes no name that is not UTF-8"
 mf p $'\303\251'; is "... one in UTF-8" "$R" "0 1"
-if (( WIN )); then for i in 'a?' aux 'NUL.x'; do mf w "$i"; is "7-Zip for Windows, $i" "$R" "1 x/m/$i: 7-Zip for Windows cannot pack a file of this name"; done; fi
+if (( WIN )); then for i in 'a?' aux 'NUL.x' 'Conin$'; do mf w "$i"; is "7-Zip for Windows, $i" "$R" "1 x/m/$i: 7-Zip for Windows cannot pack a file of this name"; done; fi
 KCL_7Z=$TMP/u/7z; echo mine > "$O.tmp"; no "OUT.tmp" "something is there already where 7-Zip has to write: the name of the new archive and .tmp" x m; rm "$O.tmp"
 KCL_7Z=/none; no "no 7-Zip" "KCL_7Z names no 7-Zip: /none" x m; KCL_7Z=$TMP/u/7z
 b64 5.rar > r.rar; F=r.rar; no "a rar" "a rar can only be read" x m; F=''
@@ -75,7 +75,7 @@ clear; en q f; en x d; en x/a f
 # shellcheck disable=SC2016 # not here
 for i in 'd 1 d' 'a 2 d a' 'rn 7 d a rn' 'rn 0 d a rn' 'a 255 d a'; do
     read -r v n w <<< "$i"; echo "if [ \"\$1\" = $v ]; then exit $n; fi" > u/act
-    add x a; verbs u; is "$v says $n" "$R" "$n $w "
+    add x a; verbs u; is "$v says $n; no folder is left beside the lists" "$R$(ls -A "$L" | grep -v '^tarchive\.[0-9]*$')" "$n $w "
 done
 echo 'echo "error of $1" >&2; echo "word of $1"' > u/act
 add x a; is "what each says is on stderr" "$(LC_ALL=C sort told.err | tr '\n' ' ')[$(<told)]" "error of a error of d error of rn word of a word of d word of rn []"

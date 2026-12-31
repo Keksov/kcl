@@ -48,6 +48,18 @@ if (( WIN )); then
 fi
 TZ=UTC0; ti "a zone without a summer" u zip $J $S; unset -v TZ
 
+# (no time: only that for Windows was seen; it makes the first moment of 1980 of it, by the clock of now)
+clear; en q f; en j f; en o f; A_mtime=('' 5 '')
+for i in u o p f; do KCL_7Z=$TMP/$i/7z; call renamed A zip 0 k N; is "no time: $i" "$R|${N_mtime[0]}|${N_mtime[1]}" "0 1||5"; done
+if (( WIN )); then
+    KCL_7Z=$TMP/w/7z; call renamed A 7z 0 k N; is "no time: 7-Zip for Windows, a 7z" "${N_mtime[0]}" ''
+    call renamed A zip 0 k N; is "... a zip" "$R|${N_mtime[0]}|${N_mtime[1]}|${N_mtime[2]}" "0 1| $(( 315532800 - n ))|5|"
+    unset -v ${!B_*}; for f in name kind size mtime mode flag link raw ld; do declare -n a=N_$f b=B_$f; b=("${a[@]}"); unset -n a b; done
+    for x in '' $(( 315532800 - n )); do B_mtime[0]=$x; call verify N '' B '' ''; is "... verify takes [$x]" "$R" "0 3"; done
+    for x in $(( 315532800 - n + 1 )) 0; do B_mtime[0]=$x; call verify N '' B '' ''; is "... not $x" "$R" "1 k: another time"; done
+    B_mtime[0]='' B_mtime[2]=$(( 315532800 - n )); call verify N '' B '' ''; is "... nor of one that stays" "$R" "1 o: another time"
+fi
+
 kt_test_section "041: verify"
 # ve WHAT WANT: verify, for the listing N as it should be, and B
 ve() { call verify N '' B '' ''; is "$1" "$R" "$2"; }
@@ -76,5 +88,22 @@ op v d '' v; is "... without an entry, before and after" "$R" "0 6"
 op '' d '' v; is "... it had one" "$R" "1 x/m: it is missing"
 op v d v v; is "... what is in it has none either" "${R%%:*}" "1 x/m"
 op v f '' v; is "... a file comes to a folder there" "$R" "1 x/m: it is missing"
+M_p=('' e) M_i=(0 0) M_k=(d f) M_z=('' 1); clear; en x d; en x/m d v; en x/m/e d
+unset -v ${!B_*}; for i in name kind size mtime mode flag link raw ld; do declare -n a=A_$i b=B_$i; b=("${a[@]}"); unset -n a b; done
+B_kind[2]=f B_size[2]=1; call verify A '' B M x; is "... a file for a folder there" "$R" "1 x/m: it is missing"
+M_p=('' e e/k n) M_i=(0 0 0 0) M_k=(d d f f) M_z=('' '' 1 1); op v d '' v
 unset -v ${!N_*}; for i in name kind size mtime mode flag link raw ld; do declare -n c=N_$i; c=(); unset -n c; done; call verify '' '' B M x; is "... there was no old one" "${R%%:*}" "1 x"
+
+# N empty folders on both sides, in folders without an entry: how many commands verify is. (Not how long it takes: that is another
+# thing on each machine. OLD was gone through once for each of them)
+much() {
+    local i n=$1 k
+    clear; en x d; unset -v ${!B_*}; M_i=() M_p=() M_k=() M_z=() M_r=("$TMP/m") M_x=('')
+    for (( i = 0; i < n; i++ )); do en "x/m/$i" d v; en "x/m/$i/e" d; en "x/m/$i/f" f; M_p+=("$i" "$i/e") M_k+=(d d); done
+    en x/m d v; M_p+=('') M_k+=(d); for i in "${M_p[@]}"; do M_i+=(0) M_z+=(''); done
+    for i in name kind size mtime mode flag link raw ld; do local -n a=A_$i b=B_$i; b=("${a[@]}"); unset -n a b; done
+    call verify A '' B M x; is "$n folders: right" "$R" "0 ${#A_name[@]}"
+    : > trace; ( exec 9> trace; BASH_XTRACEFD=9; set -x; tarchive.verify A '' B M x ) > /dev/null; k=$(wc -l < trace); R=$(( k ))
+}
+much 20; a=$R; much 80; kt_test_log "commands: $a, $R"; is "four times as many folders are about four times the work" "$(( a > 400 && R < a * 5 ))" 1
 kt_test_log "041_SevenNamed.sh completed"

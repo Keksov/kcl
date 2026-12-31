@@ -51,7 +51,7 @@ __TAR_MAX[1]=26; call list t.tar A; is "... one byte more" "$R" "$BIG"
 __TAR_MAX=("${MAX[@]}"); __TAR_MAX[2]=5; call list t.tar A; is "as many entries as may be" "$R" "0 5"
 __TAR_MAX[2]=4; call list t.tar A; is "... one more" "$R" "$BIG"
 __TAR_MAX=("${MAX[@]}")
-{ th ./s 0; th s 0; tend; } > t.tar; lst "./s and s are one file" 's|' flag
+{ th ./s 0; th s 0; tend; } > t.tar; lst "./s and s are one file" 's|t' flag
 
 kt_test_section "005: names"
 # (Git-bash's bash drops a CR written inside the brackets)
@@ -105,9 +105,9 @@ lst "a drive and a \\ are unsafe on the Windows runtimes only" "$w" flag
 { th l 2 /etc; th l/x 0; th l/d/y 0; th f 0; th f/z 0; th g/ 5; th g/ok 0; tend; } > t.tar
 lst "below a link, below a file" $'f|f|\ng|d|\nl|l|\nf/z|f|u\ng/ok|f|\nl/d|d|uv\nl/x|f|u\nl/d/y|f|u' kind flag
 { th l 2 /etc; th l/x 0; th l/ 5; tend; } > t.tar
-lst "below what was a link first" $'l|d|w\nl/x|f|u' kind flag
+lst "below what was a link first" $'l|d|wt\nl/x|f|u' kind flag
 { th l 0; th l/ 5; th L 2 /etc; th m/ 5; th m/ 5; th n/x 0; tend; } > t.tar
-lst "a folder that was a file; one that is there twice; one without an entry" $'L|l|\nl|d|w\nm|d|\nn|d|v\nn/x|f|' kind flag
+lst "a folder that was a file; one that is there twice; one without an entry" $'L|l|\nl|d|wt\nm|d|t\nn|d|v\nn/x|f|' kind flag
 { th x 0 '' one; th y 0; th ./x 0 '' three 600 7; th d/ 5; th d 0; tend; } > t.tar
 lst "an entry twice: the last one" $'d|f|0|1000000000|d\nx|f|5|7|./x\ny|f|0|1000000000|y' kind size mtime raw
 { th 'my lab' V; th 'my lab' 0; tend; } > t.tar

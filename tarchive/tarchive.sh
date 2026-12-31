@@ -54,7 +54,8 @@ kk.uses ktool || return
 #   _link   a link's target; a hard link's first name, as it is in _name
 #   _ld     a link: 1 to a folder of this archive, 2 to nothing that is in it
 #   _flag   letters: u unsafe name, e encrypted, n cannot be named to the tool,
-#           h hard link, v a folder without an entry of its own, w one that was no folder by an earlier entry
+#           h hard link, v a folder without an entry of its own, w one that was no folder by an earlier entry,
+#           t there is more than one of this name
 # What is not known is empty. The order: by the folder an entry is in, then by
 # its name, both in byte order; tarchive._folder relies on it.
 #
@@ -254,6 +255,7 @@ function add(name, raw, kind, size, time, bits, link, flag,   a, i, m, d) {
     if (apart && (d in K) && flag !~ /n/ && (R[d] != raw || F[d] ~ /n/)) flag = flag "n"
     # (a folder without an entry shares the doubt when its name is more than letters)
     if (flag ~ /n/) for (i = P[d]; i; i = P[i]) if (NAME[i] ~ "[^-A-Za-z0-9 ./]") Q[i] = 1
+    if (d in K) DB[d] = 1
     K[d] = kind; S[d] = size; M[d] = time; O[d] = bits; L[d] = link; F[d] = flag; R[d] = raw
 }
 # where the link LINK in the folder D leads: 1 a folder, 2 nothing that is here.
@@ -327,6 +329,7 @@ END {
     for (i = 1; i <= n; i++) {
         if (!(i in K)) { K[i] = "d"; F[i] = (i in Q ? "n" : "") "v" }
         else if (K[i] == "d" && (i in B)) F[i] = F[i] "w"
+        if (i in DB) F[i] = F[i] "t"
         if ((P[i] in B) || (tolower(NAME[P[i]]) in LOW)) B[i] = U[i] = 1
         if (i in U) F[i] = "u" F[i]
         if (index(NAME[i] R[i] L[i], "\007")) coded = 1
@@ -853,6 +856,9 @@ END {
 # behind one without a dot; and the TYPE is always said, else a 7z that is called `.zip` is none. All that it says
 # goes to stderr, without the CR of Windows, and only its status 0 is good
 #   step TOOL ARG...            one call
+#   apart TOOL ARG...           one call in the folder q, which is made for it, is empty, and goes again. 7-Zip for Windows gives a name of its
+#                               list the letters of what is on the disk under that name, seen from where it runs, also with
+#                               -ssc: beside a `readme.txt` it does not find the README.txt of the archive, and calls that a success
 #   copy FILE OUT               7-Zip would make an empty archive where none is, and call that a success
 #   look TEXT LINK NAME AWK WHY LIST  the names of LIST in this folder and all below them: is there something that 7-Zip would
 #                               store wrongly, or wait for: it reads a pipe, and never comes back
@@ -862,6 +868,14 @@ no() { printf "7-Zip: %s\n" "$1" >&2; exit 2; }
 step() {
     r=$({ { "$@" </dev/null 2>&1 3>&-; echo "$?" >&3; } | tr -d "\015" >&2 3>&-; } 3>&1)
     return "${r:-2}"
+}
+apart() {
+    rmdir "$q" 2>/dev/null
+    mkdir "$q" 2>/dev/null || no "no empty folder can be made beside the lists"
+    ( cd "$q" || exit 2; step "$@" )
+    r=$?
+    rmdir "$q" || { sleep 1; rmdir "$q"; }
+    return "$r"
 }
 copy() {
     # (asked first: the sh of FreeBSD ends at a `<` that fails)
@@ -893,7 +907,8 @@ exec find "$@" \( ! -type f ! -type d ! -type "$l" -o -name "$n" \) -print
 # All changes, and a new archive too: TYPE ZIP END AWK FILE OUT NAME CUT ADD MOVE [TEXT LINK NAME AWK WHY DIR] TOOL ARG... NAME:
 # OUT as 7-Zip has it; FILE is empty for a new one. CUT, ADD, MOVE: lists, empty when there is nothing for that step: the
 # names that go; those in DIR that are packed (with the five of look(), and DIR); an old and a new name in turns. ZIP,
-# when a zip is changed: __TAR_SH_ZIP, with the next two its first ones (see __TAR_AWK_ODD)
+# when a zip is changed: __TAR_SH_ZIP, with the next two its first ones (see __TAR_AWK_ODD). All paths are absolute, for only
+# what is packed is called in DIR
 __TAR_SH_7ZCUT=$__TAR_SH_SEVEN'
 t=$1 z=$2 e=$3 a=$4 f=$5 o=$6 w=$7 i=$8 b=$9
 shift 9
@@ -913,9 +928,10 @@ if [ -n "$z" ]; then
     if [ "$x" != ok ]; then no "${x:-the directory of the zip cannot be read}"; fi
 fi
 if [ -n "$f" ]; then copy "$f" "$o"; fi
-if [ -n "$i" ]; then step "$@" d $t $s "$w" "@$i" || exit; fi
+q=${i:-$j}.d
+if [ -n "$i" ]; then apart "$@" d $t $s "$w" "@$i" || exit; fi
 if [ -n "$b" ]; then step "$@" a $u $m $s -snl "$w" "@$b" || exit; fi
-if [ -n "$j" ]; then step "$@" rn $u $s "$w" "@$j" || exit; fi
+if [ -n "$j" ]; then apart "$@" rn $u $s "$w" "@$j" || exit; fi
 '
 
 # ---- the directory of a zip -------------------------------------------------
@@ -2041,23 +2057,30 @@ tarchive._renamed() {
         if [[ $__tar_u == *u* ]]; then __tar_c[__tar_i]=${__tar_c[__tar_i]#u}; fi
         if [[ ${__tar_c[__tar_i]} == *v* ]]; then continue; fi
         __tar_a[__tar_i]=$__tar_k${__tar_a[__tar_i]#"$__tar_raw"}
-        if [[ $2 == zip && -n ${__tar_m[__tar_i]} ]]; then tarchive._times "${__tar_m[__tar_i]}"; __tar_m[__tar_i]=$REPLY; fi
+        if [[ $2 == zip ]]; then tarchive._times "${__tar_m[__tar_i]}"; __tar_m[__tar_i]=$REPLY; fi
     done
     REPLY=${#__tar_y[@]}
 }
 # _times TIME — REPLY = the times that an entry of a zip with this one may have when it was renamed, for _verify. 7-Zip up to 21.07
 # and p7zip make a time of DOS of it: 2 seconds a step, rounded up. Those from 23.01 on write one of NTFS, and make it of a
 # time of DOS with the offset that the zone has today: that for Windows with the one of Windows. (Between the two: not known)
+# TIME may be empty, when the time of DOS is 0 and no day: that for Windows makes the first moment of 1980 of it. (The blank
+# in front: none is right, too)
 tarchive._times() {
     local __tar_x
     REPLY=$1
     case ${__TAR_7Z[time]} in
-        second) if (( $1 % 2 )); then REPLY+=" $(( $1 + 1 ))"; fi ;;
+        second) if [[ -n $1 ]] && (( $1 % 2 )); then REPLY+=" $(( $1 + 1 ))"; fi ;;
         zone)
             if [[ ${__TAR_7Z[how]} != native ]]; then printf -v __tar_x '%(%s)T' -1; tarchive._offset "$__tar_x"
             elif [[ -z ${__TAR_7Z[bias]-} ]]; then if ! tarchive._bias; then REPLY=$1; return; fi
             else REPLY=${__TAR_7Z[bias]}; fi
             __tar_x=$REPLY
+            if [[ -z $1 ]]; then
+                REPLY=''
+                if [[ ${__TAR_7Z[how]} == native ]]; then REPLY=" $(( 315532800 - __tar_x ))"; fi
+                return
+            fi
             tarchive._offset "$1"
             __tar_x=$(( $1 + REPLY - __tar_x )) REPLY=$1
             if (( __tar_x != $1 )); then REPLY+=" $__tar_x"; fi ;;
@@ -2070,7 +2093,7 @@ tarchive._times() {
 tarchive._verify() {
     local __tar_i __tar_k __tar_x __tar_left=0
     local -a __tar_s=() __tar_y=()
-    local -A __tar_u=() __tar_c=() __tar_a=()
+    local -A __tar_u=() __tar_c=() __tar_a=() __tar_h=()
     tarchive._entries "$3" && [[ $5 != */ ]] || return 2
     if [[ -n $4 ]]; then
         tarchive._added "$4" "$5" || return
@@ -2103,6 +2126,7 @@ tarchive._verify() {
                 case ${__tar_ng[__tar_i]}/${__tar_ak[__tar_k]}${__tar_nt[__tar_i]} in
                     *v*/*) if ! tarchive._open "$__tar_x"; then tarchive._differs "$__tar_x" 'it is missing'; return; fi ;;
                     *u*/*) tarchive._differs "$__tar_x" 'it could not be unpacked again: its name is unsafe here'; return ;;
+                    *t*/*) tarchive._differs "$__tar_x" 'it is there more than once'; return ;;
                     */ff) if [[ -z ${__tar_az[__tar_k]} || ${__tar_az[__tar_k]} != "${__tar_nz[__tar_i]}" ]]; then tarchive._differs "$__tar_x" 'another size'; return; fi ;;
                     */dd|*/ll|*/[pbc]o) ;;
                     *) tarchive._differs "$__tar_x" 'another kind'; return ;;
@@ -2115,6 +2139,7 @@ tarchive._verify() {
                 elif [[ ${__tar_q[__tar_k]} != "${__tar_nq[__tar_i]}" ]]; then __tar_k='another spelling of the name'
                 # (what was unsafe for being below a file or a link is not, when that is gone)
                 elif [[ ${__tar_g[__tar_k]} == "${__tar_ng[__tar_i]}" ]] || { [[ ${__tar_g[__tar_k]} == "u${__tar_ng[__tar_i]}" ]] && tarchive._freed "$__tar_x"; }; then __tar_k=''
+                elif [[ ${__tar_g[__tar_k]} != *t* && ${__tar_ng[__tar_i]} == *t* ]]; then __tar_k='it is there more than once'
                 else __tar_k='another flag'; fi
                 if [[ -n $__tar_k ]]; then tarchive._differs "$__tar_x" "$__tar_k"; return; fi ;;
         esac
@@ -2131,16 +2156,22 @@ tarchive._verify() {
 tarchive._differs() { REPLY="${1#/}: $2"; REPLY=${REPLY//[[:cntrl:]]/?}; return 1; }
 # _open /NAME — for an added folder without an entry of its own in the new archive: rc 0: it had none in OLD, and below it are
 # two folders that came together, of OLD and of what was added. 7-Zip was not asked for it as a whole then (_7zPieces), and
-# what is lost is the time and the mode of this folder
+# what is lost is the time and the mode of this folder. (The caller's __tar_h, filled by the first call: `v` a folder of OLD without an
+# entry, `w` such two are below it)
 tarchive._open() {
-    local __tar_i __tar_v='' __tar_w=''
-    for __tar_i in "${!__tar_n[@]}"; do
-        case /${__tar_n[__tar_i]} in
-            "$1") if [[ ${__tar_g[__tar_i]} != *v* ]]; then return 1; fi; __tar_v=1 ;;
-            "$1"/*) if [[ ${__tar_t[__tar_i]} == d && ${__tar_g[__tar_i]} != *v* && ${__tar_ak[${__tar_a["/${__tar_n[__tar_i]}"]:-0}]}${__tar_a["/${__tar_n[__tar_i]}"]:+x} == dx ]]; then __tar_w=1; fi ;;
-        esac
-    done
-    [[ -n $__tar_v && -n $__tar_w ]]
+    local __tar_i __tar_x
+    if (( ! ${#__tar_h[@]} )); then
+        __tar_h[/]=1
+        for __tar_i in "${!__tar_n[@]}"; do
+            if [[ ${__tar_t[__tar_i]} != d ]]; then continue; fi
+            __tar_x=/${__tar_n[__tar_i]}
+            if [[ ${__tar_g[__tar_i]} == *v* ]]; then __tar_h["v$__tar_x"]=1; continue; fi
+            __tar_i=${__tar_a["$__tar_x"]-}
+            if [[ -z $__tar_i || ${__tar_ak[__tar_i]} != d ]]; then continue; fi
+            while __tar_x=${__tar_x%/*}; [[ -n $__tar_x && -z ${__tar_h["w$__tar_x"]-} ]]; do __tar_h["w$__tar_x"]=1; done
+        done
+    fi
+    [[ -n ${__tar_h["v$1"]-} && -n ${__tar_h["w$1"]-} ]]
 }
 # _freed /NAME — rc 0: something over it is in the caller's __tar_c, the names that are gone
 tarchive._freed() {
@@ -2408,12 +2439,14 @@ TSevenZipDriver.renameCommand() {
     tarchive._7zStays && tarchive._7zParts "$6" && tarchive._7zChange "$1" "$2" "$3" "$4" '' "$__tar_x" || return 1
     REPLY=1
 }
-# _7zParts NAME — rc 1: 7-Zip could not pack a file of this name, or be asked for it when it is in the archive; REPLY = the reason
+# _7zParts NAME — rc 1: 7-Zip could not pack a file of this name, or be asked for it when it is in the archive; REPLY = the reason. (U+FFFD,
+# U+EF80 to U+EFFF, for Windows U+F001 to U+F07F but the slash: what 7-Zip shows for others, so such a name gets the flag n)
 tarchive._7zParts() {
     local __tar_x IFS=/
     for __tar_x in $1; do
         tarchive._7zName "$__tar_x" "/$1" || return 1
-        case ${__TAR_7Z[how]}/$__tar_x in p7zip/*[*?]*|native/*[.\ ]) tarchive._differs "/$1" 'this 7-Zip could not be asked for it again by this name'; return ;; esac
+        case ${__TAR_7Z[how]}/$__tar_x in p7zip/*[*?]*|native/*[.\ ]|*/*$'\357\277\275'*|*/*$'\356'[$'\276\277']*|\
+            native/*$'\357\200'[$'\201'-$'\256\260'-$'\277']*|native/*$'\357\201'*) tarchive._differs "/$1" 'this 7-Zip could not be asked for it again by this name'; return ;; esac
     done
 }
 # _7zStays — rc 1: an entry is encrypted that is not in the caller's __tar_y; REPLY = the reason
@@ -2569,8 +2602,8 @@ tarchive._7zName() {
     if [[ $1 == *[$'\n\r']* ]]; then REPLY='7-Zip takes no name with the end of a line in it'
     elif [[ $__tar_x == *[$'\200'-$'\377']* ]]; then REPLY='7-Zip takes no name that is not UTF-8'
     elif [[ ${__TAR_7Z[flat]} == 1 && $1 == *[$'\360'-$'\364']* ]]; then REPLY='this 7-Zip takes no name with a character beyond U+FFFF'
-    # (`aux` is stored as an empty file, and `nul` from nothing)
-    elif [[ ${__TAR_7Z[how]} == native && ( $1 == *[$'\001'-$'\037'\"*:\<\>?\|]* || ${1,,} == @(aux|con|nul|prn|com[0-9]|lpt[0-9])*(\ )?(.*) ) ]]; then
+    # (`aux` is stored as an empty file, and `nul` from nothing; `conin$` is the keyboard, and it waits for ever)
+    elif [[ ${__TAR_7Z[how]} == native && ( $1 == *[$'\001'-$'\037'\"*:\<\>?\|]* || ${1,,} == @(aux|con|nul|prn|com[0-9]|lpt[0-9])*(\ )?(.*) || ${1,,} == con@(in|out)\$ ) ]]; then
         REPLY='7-Zip for Windows cannot pack a file of this name'
     fi
     [[ -z $REPLY ]] || tarchive._differs "${2-/$1}" "$REPLY"

@@ -52,11 +52,11 @@ KCL_7Z=$TMP/f/7z; no "23.01 and an emoji" $'\360\237\230\200'": this 7-Zip takes
 new zip a 'q"*?\:<>|'$'\t' && if (( WIN )); then is "on Unix all else" "$R" "createJob: 2 "; else is "on Unix all else is well, but it is not there" "$(( R > 0 )) $(ls f/calls 2>&1 | grep -c '^f/calls$')" "1 0"; fi
 if (( WIN )); then
     fake7 w native; KCL_7Z=$TMP/w/7z
-    for x in 'a*' 'a?' 'a"' 'a<' 'a>' 'a|' 'ab:c' $'a\tb' $'a\001' $'a\037' aux NUL nul.txt 'Com1 .x' lpt9; do
+    for x in 'a*' 'a?' 'a"' 'a<' 'a>' 'a|' 'ab:c' $'a\tb' $'a\001' $'a\037' aux NUL nul.txt 'Com1 .x' lpt9 'conin$' 'CONOUT$'; do
         no "7-Zip for Windows: $x" "${x//[[:cntrl:]]/?}: 7-Zip for Windows cannot pack a file of this name" "$x"
     done
     no "a drive" "c:x: it could not be unpacked again under this name on Windows" c:x
-    echo > s/auxi; echo > s/com; echo > s/x.aux; echo > "s/[a]'&;^%~\$"; new zip auxi com x.aux "[a]'&;^%~\$"; is "... these are well" "$R" 0
+    echo > s/auxi; echo > s/com; echo > s/x.aux; echo > "s/[a]'&;^%~\$"; echo > 's/conin$.x'; echo > s/conout; new zip auxi com x.aux "[a]'&;^%~\$" 'conin$.x' conout; is "... these are well" "$R" 0
     is "... the paths are those of Windows" "$(sed -n '$p' w/calls)" "@$(cygpath -m "$L/tarchive.1")"
     is "... the folder is not" "$(sed 1q w/calls)" "$S"
     # below a folder the command finds them

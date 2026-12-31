@@ -29,7 +29,7 @@ kt_test_section "036: the words"
 C="-spd -ssc -sae -scsUTF-8 -sccUTF-8 -y -bso0 -bsp0 -bse1"
 clear; en q f; en d d '' d/; en d/in f; en e d v ''; en e/x f; en dd f
 ren q 'ü ё'
-is "a zip" "$R $ASKED $(tail -n +2 u/calls | tr '\n' ' ')" "0 1 rn -tzip -mcu=on $C $O @$L/tarchive.1 "
+is "a zip" "$R $ASKED $(tr '\n' ' ' < u/calls)$(ls -A l)" "0 1 $(cd l && pwd -P)/tarchive.1.d rn -tzip -mcu=on $C $O @$L/tarchive.1 tarchive.1"
 is "... the list" "$(<u/list)" $'"q"\n"ü ё"'
 F=t.7z O=$TMP/out/new.7z; ren q r; is "a 7z" "$R $(tail -n +2 u/calls | tr '\n' ' ')" "0 rn -t7z $C $O @$L/tarchive.1 "; cmp -s t.7z "$O"; is "... the copy" "$?" 0; F='' O=$TMP/out/new.zip
 yes "a folder: it alone is named" d k '"d" "k"' 2
@@ -72,11 +72,20 @@ only "no UTF-8" $'a\377/x: 7-Zip takes no name that is not UTF-8' q $'a\377/x'
 KCL_7Z=$TMP/f/7z; only "23.01 and an emoji" $'x/\360\237\230\200: this 7-Zip takes no name with a character beyond U+FFFF' q $'x/\360\237\230\200'
 KCL_7Z=$TMP/p/7z; for x in 'a*/x' '?'; do only "p7zip: $x" "$x: this 7-Zip could not be asked for it again by this name" q "$x"; done
 yes "... others" q 'a[b]' '"q" "a[b]"' 1
+# (what the listing shows for others, and gives the flag n: U+FFFD, U+EF80, U+EFFF; those beside them are well)
+for i in u p; do
+    KCL_7Z=$TMP/$i/7z
+    for x in $'\357\277\275' $'a/x\356\276\200' $'\356\277\277y/a'; do only "$i: $(oct "$x"; printf %s "$R")" "$x: this 7-Zip could not be asked for it again by this name" q "$x"; done
+done
+for x in $'\357\277\274' $'\356\275\277' $'\357\200\200' $'\357\200\272'; do yes "p7zip takes $(oct "$x"; printf %s "$R")" q "$x" "\"q\" \"$x\"" 1; done
 if (( WIN )); then
     for x in 'x\y' c:x; do no "on Windows: $x" "$x: it could not be unpacked again under this name on Windows" q "$x"; done
     KCL_7Z=$TMP/w/7z
     for x in 'x.' 'a /x'; do only "7-Zip for Windows: [$x]" "$x: this 7-Zip could not be asked for it again by this name" q "$x"; done
-    for x in 'a?' b/aux; do only "7-Zip for Windows: $x" "$x: 7-Zip for Windows cannot pack a file of this name" q "$x"; done
+    # (and U+F001 to U+F07F, for what Windows cannot have; there is none for the slash)
+    for x in $'\357\277\275' $'\356\277\277' $'\357\200\201' $'\357\200\256' $'\357\200\260' $'\357\200\277' $'a/\357\201\200' $'x\357\201\277'; do only "7-Zip for Windows: $(oct "$x"; printf %s "$R")" "$x: this 7-Zip could not be asked for it again by this name" q "$x"; done
+    for x in $'\357\200\200' $'\357\200\257' $'\357\202\200' $'\356\275\277'; do yes "... it takes $(oct "$x"; printf %s "$R")" q "$x" "\"q\" \"$x\"" 1; done
+    for x in 'a?' b/aux 'CONIN$'; do only "7-Zip for Windows: $x" "$x: 7-Zip for Windows cannot pack a file of this name" q "$x"; done
 fi
 KCL_7Z=$TMP/u/7z
 en d/s f e; E="it is encrypted and stays, and nobody could test the new archive without its password"

@@ -42,6 +42,13 @@ copy; B_ld[2]=2; ver "what a link leads to is counted again: no difference" "0 1
 copy; B_size[1]=''; ver "a size that is not known" "1 f: another size"
 none B; ver "nothing at all" "1 $(call verify A '' B '' ''; printf %s "${RESULT%%:*}"): it is missing, 9 in all"
 
+# (`t`: there is more than one of this name)
+copy; B_flag[1]=t; ver "one is there twice now" "1 f: it is there more than once"
+copy; B_flag[0]=t; ver "... a folder" "1 d: it is there more than once"
+A_flag[1]=t A_flag[0]=t A_flag[9]=ut; copy; ver "... it was before" "0 10"
+B_flag[1]=''; ver "... and is not now" "1 f: another flag"; B_flag[1]=et; ver "... it still is, and something else" "1 f: another flag"
+A_flag[1]='' A_flag[0]='' A_flag[9]=''
+
 kt_test_section "022: what goes"
 copy d d/a d/h d/s d/s/y; ver "a folder, with all that is in it" "0 5" d
 copy d d/h d/s d/s/y; ver "... something of it is left" "1 d/a: it should not be there" d
@@ -67,6 +74,7 @@ x=$__TAR_FOLD
 none A; ent A L l '' ..; ent A l d v; ent A l/x f u
 copy L; B_flag[1]=''
 __TAR_FOLD=1; ver "where A and a are one name" "0 2" L
+A_flag=('' t ut) B_flag=(t t); __TAR_FOLD=1; ver "... and twice, as before" "0 2" L; A_flag=('' '' u) B_flag=('' '')
 __TAR_FOLD=0; ver "... where they are not" "1 l/x: another flag" L
 __TAR_FOLD=$x
 
@@ -79,6 +87,7 @@ add() { call verify "${4-}" '' B M "${3-}"; is "$1" "$R" "$2"; }
 tree() { mani /s/d /s/f /s/l; me 1 '' f 5; me 0 '' d; me 0 a f 0; me 0 p p; me 0 e d; me 2 '' l; }
 tree; none B; ent B d d; ent B f f '' '' 5; ent B l l '' x; ent B d/a f '' '' 0; ent B d/e d; ent B d/p o
 add "a new archive" "0 6"
+for i in 0 1 2 3 5; do B_flag[i]=t; add "twice: ${B_name[i]}" "1 ${B_name[i]}: it is there more than once"; B_flag[i]=''; done
 B_size[1]=4; add "another size" "1 f: another size"; B_size[1]=5
 B_kind[5]=f; add "another kind" "1 d/p: another kind"; B_kind[5]=o
 B_flag[4]=v; add "a folder without its entry" "1 d/e: it is missing"; B_flag[4]=''

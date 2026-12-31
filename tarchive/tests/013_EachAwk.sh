@@ -18,7 +18,7 @@ zipped; WANT=$R; printf -v up '%b' '\303\251'
 is "the listing" "$(LC_ALL=C sort <<< "$WANT")" "$(LC_ALL=C sort <<EOT
 ..|d|||||uv
 ../up|f|0|1782907200|||u
-a?b|f|0|1782907200|||n
+a?b|f|0|1782907200|||nt
 big|f|8589934592|1782907200|||
 d|d||1782907200|755||
 d/f|f|5|1782907200|640||

@@ -57,6 +57,17 @@ fi
 li "a backslash that is a part of the name" '"y\z"' 'y\z'
 clear; for (( i = 0; i < 500; i++ )); do en "$i" f; done; cut "${A_name[@]}"; is "many" "$R $ASKED $(wc -l < u/list | tr -d ' ')" "0 500 500"
 
+kt_test_section "031: the folder it runs in"
+# (it is empty, for 7-Zip for Windows takes the letters of a name from what is there)
+clear; en a f
+# shellcheck disable=SC2016 # not here
+echo 'ls -A . | wc -l | tr -d " " > "$d/n"; exit 3' > u/act
+LP=$(cd l && pwd -P); cut a; is "one of its own, empty, and it goes again when 7-Zip fails" "$R $(sed 1q u/calls) $(<u/n) $(ls -A l)" "3 $LP/tarchive.1.d 0 tarchive.1"
+: > u/act; cut a; is "... and when not" "$R $(ls -A l)" "0 tarchive.1"
+call deleteJob t.zip A S "$L" "$TMP/out/two.zip" W; mkdir l/tarchive.2.d; r=0; lim 60 "${W[@]}" || r=$?; is "one that was left there" "$r $(ls -A l | tr '\n' ' ')" "0 tarchive.1 tarchive.2 "
+rm -f out/two.zip u/calls; mkdir l/tarchive.2.d; echo mine > l/tarchive.2.d/x; r=0; lim 60 "${W[@]}" 2> told.err || r=$?
+is "... with something in it" "$r $(tail -n 1 told.err) $(<l/tarchive.2.d/x) $(ls u/calls 2>/dev/null)" "2 7-Zip: no empty folder can be made beside the lists mine "; rm -r l/tarchive.2.d out/two.zip
+
 clear; en a f; en d d; en d/x f; en b f; sel d b; W=(); w=("${S[@]}")
 opts() ( set -aefuC; shopt -s nocasematch; IFS=1ad; tarchive.deleteJob t.zip A w "$L" "$TMP/out/opts.zip" W > /dev/null; e=$?; IFS=' '; printf '%s\n' "$e" "${W[@]}" )
 rm -f "${L:?}"/tarchive.*; x=$(opts); rm -f "${L:?}"/tarchive.*; call deleteJob t.zip A S "$L" "$TMP/out/opts.zip" W

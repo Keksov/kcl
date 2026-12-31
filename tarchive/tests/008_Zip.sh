@@ -135,7 +135,7 @@ is "a link is one from every system, and what is below it unsafe" "${A_kind[*]} 
 # (two names shown as one: which one would the tool take)
 zinit
 ze 'a\000b' raw=1 os=3 d=1; ze 'a?b' os=3 d=22; ze ./s os=3; ze s os=3; ze t os=3; ze t os=3 d=1; ze v os=3; ze .//v os=3; ze .//v os=3; zend > t.zip
-call list t.zip A; is "two names shown as one" "$R[${A_name[*]}][${A_size[*]}][${A_flag[*]}]" "0 4[a?b s t v][2 0 1 0][n n  n]"
+call list t.zip A; is "two names shown as one" "$R[${A_name[*]}][${A_size[*]}][${A_flag[*]}]" "0 4[a?b s t v][2 0 1 0][nt nt t nt]"
 
 zinit
 ze Link os=3 mode=120777 d=/; ze link/x os=3; ze LINK/s/y os=3; ze File os=3; ze file/z os=3; ze other/x os=3; zend > t.zip
@@ -184,7 +184,7 @@ a|d||v
 dot|d||v
 f|f|0|
 l|l||
-twice|f|2|
+twice|f|2|t
 ../up|f|0|u
 /abs|f|0|u
 a/..|d||uv

@@ -121,7 +121,7 @@ echo 'Path = 123' > n/lf; __TAR_MAX[1]=27; call list a.zip A; is "... those of t
 __TAR_MAX=("${MAX[@]}"); __TAR_MAX[2]=5; call list a.zip A; is "as many entries as may be" "$R" "0 5"
 __TAR_MAX[2]=4; call list a.zip A; is "... one more" "$R" "$BIG"
 __TAR_MAX=("${MAX[@]}")
-{ e ./s; e s; e t; e t; } > n/slt; call list a.zip A; is "two names shown as one" "$R[${A_flag[*]}]" "0 2[n ]"
+{ e ./s; e s; e t; e t; } > n/slt; call list a.zip A; is "two names shown as one" "$R[${A_flag[*]}]" "0 2[nt t]"
 # a hard link to a folder that is only a part of names
 { e d/x; rarlink h '' d; } > n/slt
 call list a.rar A; rows A name kind flag; is "a hard link to a folder without an entry" "$R" $'d|d|v\nh|f|h\nd/x|f|'

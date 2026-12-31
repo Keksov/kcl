@@ -54,7 +54,7 @@ else
     got=''
     for i in "${!A_name[@]}"; do got+="${A_kind[i]}${A_flag[i]} "; done
     # bad, c_..., d, last_, n_l (two of one name), plain, x_y, d/b, x_y/z
-    is "with a line feed or no UTF-8: n, and the folder of one" "$got" "fn fn dv f fn f dnv f fn "
+    is "with a line feed or no UTF-8: n, and the folder of one" "$got" "fn fn dv f fnt f dnv f fn "
 fi
 zinit; ze $'n\nl' os=3; ze $'x\ny/z' os=3; ze a_b os=3; zend > t.zip
 unset -v ${!A_*}; call list t.zip A; rows A flag; is "... without such lines, through every 7-Zip" "$R" $'\nn\nnv\nn'

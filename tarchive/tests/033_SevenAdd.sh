@@ -10,7 +10,7 @@ fake7 u unix; fake7 w native
 export KCL_7Z=$TMP/u/7z
 mkdir -p l out s/d/e/g s/m "s/ü ё"
 for i in a d/f d/e/k d/e/g/z m/x "ü ё/é"; do echo "$i" > "s/$i"; done
-S=$(cd s && pwd -P) L=$TMP/l O=$TMP/out/new.zip
+S=$(cd s && pwd -P) L=$TMP/l LP=$(cd l && pwd -P) O=$TMP/out/new.zip
 P=${S#/}/
 zinit; ze q d=one; zend > t.zip
 b64 e.7z > t.7z
@@ -40,7 +40,7 @@ add '' m; is "nothing gives way: one call, in the folder" "$R $ASKED $(tr '\n' '
 is "... the copy is whole when it starts" "$(<u/same)" 0
 is "... the list" "$(<u/list)" '"m"'
 add '' a d 'ü ё'
-is "files give way, folders do not" "$R $(tr '\n' ' ' < u/calls)" "0 $S d -tzip $C $O @$L/tarchive.1 $S a -tzip -mcu=on $C -snl $O @$L/tarchive.2 "
+is "files give way, folders do not" "$R $(tr '\n' ' ' < u/calls)" "0 $LP/tarchive.1.d d -tzip $C $O @$L/tarchive.1 $S a -tzip -mcu=on $C -snl $O @$L/tarchive.2 "
 is "... what goes" "$(li 1)" '"a" "d/e/k" "d/f" '; is "... what comes" "$(<"$L/tarchive.2")" $'"a"\n"d"\n"ü ё"'
 F=t.7z O=$TMP/out/new.7z; add '' m; is "a 7z" "$R $(tail -n +2 u/calls | tr '\n' ' ')" "0 a -t7z $C -snl $O @$L/tarchive.1 "; F='' O=$TMP/out/new.zip
 clear; en q f; en d f; en a d; en a/x f; en m d v ''; en m/x d; en m/x/y f
@@ -48,7 +48,7 @@ add '' a d m; is "a folder over a file, a file over a folder: all of it goes" "$
 
 kt_test_section "033: into a folder"
 clear; en q f; en x d; en x/keep f; en y d v ''; en y/z f
-add x a m; is "by the long names, from the root, then renamed" "$R $(tr '\n' ' ' < u/calls)" "0 / a -tzip -mcu=on $C -snl $O @$L/tarchive.1 / rn -tzip -mcu=on $C $O @$L/tarchive.2 "
+add x a m; is "by the long names, from the root, then renamed" "$R $(tr '\n' ' ' < u/calls)" "0 / a -tzip -mcu=on $C -snl $O @$L/tarchive.1 $LP/tarchive.2.d rn -tzip -mcu=on $C $O @$L/tarchive.2 "
 is "... the first list" "$(li 1)" "\"${P}a\" \"${P}m\" "; is "... the second" "$(pairs 2)" '"a">"x/a" "m">"x/m" '
 add y 'ü ё'; is "a folder without an entry" "$R $(pairs 2)" '0 "ü ё">"y/ü ё" '
 clear; en x d; en x/a f; en x/m d; en x/m/x f; en x/d/f f; en x/d d v ''

@@ -32,5 +32,15 @@ for z in UTC0 CET-1CEST,M3.5.0,M10.5.0/3; do
     done
     unset -v TZ
 done
+kt_test_section "038: no time at all"
+# (the time of DOS is 0, which is no day: Go's archive/zip writes that)
+zinit; ze q; ze j y=0 t=0; ze o/ os=3 mode=40755 y=0 t=0; ze o/x y=0 t=0; ze bad y=$(( 45 << 9 | 13 << 5 | 1 )); zend > t.zip
+for i in j o bad; do
+    ren $i; x=''; if [[ $R == "0 0 "* ]]; then for n in "${!B_name[@]}"; do case ${B_name[n]} in k|k/*) x+=" [${B_mtime[n]}]" ;; esac; done; fi
+    if [[ $HOW == native ]]; then kt_test_log "$i:$x"; is "$i" "$R" "0 0 0 5"
+    # (what the others make of it is only shown)
+    else kt_test_start "$i: shown"; case $R in "0 0 0 5"|"0 0 1 k: another time"|"0 0 1 k/x: another time") kt_test_pass "$R,$x" ;; *) kt_test_fail "$R,$x" ;; esac; fi
+done
+call list t.zip A; for i in "${!A_name[@]}"; do if [[ ${A_name[i]} != q ]]; then x=${A_mtime[i]}; if [[ $HOW == native ]]; then is "... before: ${A_name[i]}" "$x" ''; else kt_test_log "before: ${A_name[i]} [$x]"; fi; fi; done
 fi
 kt_test_log "038_SevenNameTimes.sh completed"

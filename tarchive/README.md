@@ -72,10 +72,11 @@ The order: by the folder an entry is in, then by its name, both in byte order.
 | `h` | a hard link |
 | `v` | a folder that has no entry of its own: it is only a part of names |
 | `w` | a folder that was a link or a file by an earlier entry of the same name: what is in it is unsafe |
+| `t` | there is more than one entry of this name, also of a folder; the last one is shown |
 
-An entry that is there twice is listed once, the last one. In a zip, a 7z and a rar two entries whose
+An entry that is there twice is listed once, the last one, with the flag `t`. In a zip, a 7z and a rar two entries whose
 names in the archive differ can be shown under one name (`./a` and `a`; a line feed and `_`): the last
-one is listed, with the flag `n`, for it is not known which of them the tool would take.
+one is listed, with the flags `n` and `t`, for it is not known which of them the tool would take.
 
 An archive is refused (`its names are too long or too many to be listed`) when a name or a link's
 target has more than 4096 bytes, all names together more than 64 MiB (each folder in them counts as a
@@ -237,7 +238,7 @@ in one stream; nothing uncompressed is put on the disk. What is said above of bo
   rc 1 when a hard link that stays needs an entry that goes.
 * The disk is read when the command runs. What has changed there since M was made is a difference for `verify`: another
   size, a file more or less. A new file that has the name of an entry of the archive is then in OUT twice, and `verify`
-  sees the new one.
+  says so.
 * What was there keeps its order, new entries come at the end; so an entry that is replaced moves there.
 * Names that differ in their letters only (`A`, `a`) are two for the archive, also on Windows and macOS, where one of them would be
   written over the other. But a folder beside a link or a file of such a name is rc 1 there: `docs/x: it would be below Docs, which is
@@ -252,7 +253,8 @@ OLD, GONE, ADDED: none. NEW must have each entry of OLD but those that go, the s
 flags and spelling; what was added, by name, kind and size; and nothing else. What gives way to it is what `addJob` lets go, so its
 entries need not be in GONE. An
 entry that was unsafe only for being below a link or a file that has gone may lose the flag `u`. Something added that is unsafe
-in NEW is a difference: `it could not be unpacked again`.
+in NEW is a difference: `it could not be unpacked again`. So is a name that is in NEW more than once (flag `t`), `it is there more than once`, but for
+what stays and was so in OLD.
 rc 2: an index, listing or manifest that is none.
 
 What it does not see: what is in the files; times, rights and targets of what was added; whether a link leads into the archive
@@ -266,6 +268,10 @@ file here too: its rights come from the umask, and it is the caller's own.
 
 * **`deleteJob`**'s command copies the old archive to OUT, holds the size against it, and lets 7-Zip take the entries out of that copy. 7-Zip
   never hears the name of the old one.
+* 7-Zip for Windows takes the names that are to go for those of files where it runs, and gives them the letters that these have on the disk: beside
+  a `readme.txt` it does not find the `README.txt` of the archive, and reports 0. So the command lets every 7-Zip take out and rename in an empty folder, which it
+  makes beside its list, `tarchive.N.d` in LISTS, and removes again, on a failure too. When the command is ended from outside this empty folder can stay. With
+  7-Zip for Windows the path of LISTS may not have more than about 240 characters.
 * **Room**: 7-Zip writes the changed archive to `OUT.tmp` beside OUT, so for a moment there are three: the old one, OUT and `OUT.tmp`.
 * **What the caller has to remove** when the command fails or is ended: OUT **and `OUT.tmp`**. First the whole tree of processes must be gone: p7zip on MSYS2
   and Cygwin and the `7z` of Chocolatey are starters, and when these are ended the real 7-Zip runs on and writes. rc 1 when
@@ -275,7 +281,8 @@ file here too: its rights come from the umask, and it is the caller's own.
 * No password is asked for or passed on, no option is taken from the environment.
 
 **What stays** in a zip is the same to the byte: names, flags, times, extra fields, attributes, remarks, data, and the remark of the archive. The
-order of the entries may change, and a zip64 record that is not needed goes. In a 7z names, times and attributes stay; a solid
+order of the entries may change, and a zip64 record that is not needed goes. Extra fields of the directory that are malformed, or are only there to fill a gap, are dropped, also from
+what stays. Bytes between the entries and the directory go, too: the signing block of an APK, which is then no longer signed. In a 7z names, times and attributes stay; a solid
 block that loses a part is packed anew, with the method that 7-Zip uses today (PPMd becomes LZMA2). A program in front of
 a zip: 7-Zip keeps it, or fails.
 
@@ -296,7 +303,8 @@ The command looks at the directory of a zip itself, and fails before it writes a
 When the last entry goes the new archive is an empty one, which can be listed and tested.
 
 **`createJob`**: rc 1 for a name in NAMES that 7-Zip would store under another one, or not at all: with the end of a line in it, no UTF-8; with 7-Zip before 24.09 a
-character beyond U+FFFF; with 7-Zip for Windows a control character, one of `"*:<>?|`, and `aux`, `con`, `nul`, `prn`, `com0` to `lpt9` with any extension.
+character beyond U+FFFF; with 7-Zip for Windows a control character, one of `"*:<>?|`, `aux`, `con`, `nul`, `prn`, `com0` to `lpt9` with any extension, and `conin$` and `conout$`, where it
+would wait for a key for ever.
 In front of 7-Zip the command goes through all sources with `find`, and fails with the name of the first that is
 
 * neither a file nor a folder nor a link: 7-Zip would wait at a pipe for ever;
@@ -320,8 +328,11 @@ the old archive: 7-Zip takes out what gives way, packs the sources, and, when IN
 * A folder that is there and comes again: with INTO `''` 7-Zip puts the two together, and the folder has the time and the rights of the new one.
   In a folder INTO the one that is there stays as it is, and only what is in it comes.
   When a folder without an entry of its own has such a one below it, it stays without one; `verify` takes that for right.
+  A folder that is in the archive twice, and comes again on top, is too much for 7-Zip: it fails, `Duplicate filename in archive`.
 * rc 1 also when INTO has the flag `n`; when something stays that is below a file (or a link) of the archive that gives way, for 7-Zip takes it out with that; and by M, before anything runs, when there is a source that is neither a file nor a folder nor a link, a link with p7zip,
   and with p7zip and 7-Zip for Windows a name in M that they do not take.
+* Links with 7-Zip for Windows: it packs those that Windows itself knows. One that only the runtime knows (`winsymlinks:lnk` or `sys`, what Cygwin and MSYS2 make without the right to make
+  others) is a file for it: the command fails with status 1, or `verify` says `another kind`. The same holds for `createJob`.
 * New entries may be anywhere in the archive.
 
 **`renameJob`**: 7-Zip gives the entry I the name NAME, and all that is below it moves along. NAME has all its folders: `a` to `docs/a` puts it into `docs`, which need not
@@ -338,7 +349,7 @@ tarchive.renamed A "$kind" 3 docs/new N && tarchive.verify N '' B '' ''
   Also when something has this name, for there would be two of it; when it is below the entry itself, or below something that is no folder. On Windows and macOS
   names in other letters count here: `Docs/x` beside a file `docs`; but `docs` can become `Docs`.
 * rc 1 for a NAME that 7-Zip could not pack a file under (as with `createJob`), or could not be asked for by afterwards: with `*` or `?` for p7zip, with a part that ends in a dot or a blank
-  for 7-Zip for Windows.
+  for 7-Zip for Windows; with U+FFFD or U+EF80 to U+EFFF, and for 7-Zip for Windows U+F001 to U+F07F, which stand for others in what 7-Zip shows.
 * rc 1 when an entry is encrypted, also when it is the one that moves; and for an entry with the flag `n`, or with one below it.
 * **What a renamed entry of a zip loses**: all its extra fields, so its times of Unix, its owner, and what nobody knows; a time of NTFS stays, or comes
   anew with 7-Zip from 23.01 on. Its data, remark, attributes and rights stay. In a 7z nothing is lost.
@@ -349,6 +360,8 @@ the arrays do not tell a zip from a 7z, where the time stays; and the 7-Zip that
 
 * 7-Zip from 23.01 on, and that for Windows: an entry that has only a time of DOS gets one of NTFS, worked out with the offset that the zone has **today**. In a zone with a
   summer time an entry of July that is renamed in December is **an hour off for good**. 7-Zip for Windows goes by the zone of Windows.
+* An entry without a time (its time of DOS is 0, which is no day: the zip package of Go writes such) gets one from 7-Zip for Windows: 1980-01-01, 0 h by the clock of Windows. `verify` takes that. What
+  the others make of it was not seen: there any time is a difference.
 * 7-Zip up to 21.07 and p7zip make a time of DOS out of one of Unix: without a zone, in steps of 2 seconds, so it may be a second later. In a zone with a summer time it may be more: then `verify`
   says `another time`, though nothing else is wrong.
 * A 7-Zip between these two was not tried: there any other time is a difference.
@@ -565,6 +578,8 @@ caller's options, locale, IFS and traps neither change the result nor are change
 | 040_SevenNameMore | a swap, names that are none for a file, a 7z, with it |
 | 041_SevenNamed | `renamed` on written arrays: the listing, the times by version and zone; what `verify` takes then |
 | 042_SevenAddMore | `addJob` with the 7-Zip that is here: a 7z, links, a folder in other letters than on the disk |
+| 043_SevenLetters | changing a zip with it where the disk has the names of the archive in other letters; `conin$` |
+| 044_SevenTwice | the same of a zip that has names twice, and a 7-Zip that leaves an old one |
 
 `TARCHIVE_FILE=FILE` runs them on another copy of the unit. The archives are written byte by byte;
 what needs a program that is missing says `SKIP`.
