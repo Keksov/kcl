@@ -80,11 +80,12 @@ __TJ_I+=() __TJ_IP+=()
 __TJ_OF+=()
 __TJ_CD+=() __TJ_CH+=() __TJ_SI+=() __TJ_SN+=() __TJ_ZC+=() __TJ_LV+=() __TJ_LF+=()
 __TJ_HO+=() __TJ_HC+=() __TJ_HF+=()
-declare -ga __TJ_SES
-__TJ_SES+=()
+declare -ga __TJ_SES=()
 # (perl's own setsid: a session of its own, then the tool, never through a shell; one that cannot start is said
-# with its name, with the status a shell gives it)
-declare -g __TJ_PL='use POSIX (); POSIX::setsid(); exec { $ARGV[0] } @ARGV; my $e = $! + 0; print STDERR "$ARGV[0]: $!\n"; exit($e == POSIX::ENOENT() ? 127 : 126)'
+# with its name, with the status a shell gives it. A batch runs in any folder, also a foreign one: relative
+# entries leave @INC first, before anything is loaded — `no warnings` loads a module too —, and the
+# caller's -w says nothing into the batch's lines)
+declare -g __TJ_PL='BEGIN { @INC = grep { m{^/} } @INC } no warnings; use POSIX (); POSIX::setsid(); exec { $ARGV[0] } @ARGV; my $e = $! + 0; print STDERR "$ARGV[0]: $!\n"; exit($e == POSIX::ENOENT() ? 127 : 126)'
 
 # ---- the job runner (stage 15, PLAN §6.2 S4 S5 S9-S12, §6.3, Q3) -----------------------
 # A job is a list of batches, each ONE tool run (an argv: TOOL ARGS…, TOOL
@@ -171,6 +172,7 @@ declare -g __TJ_PL='use POSIX (); POSIX::setsid(); exec { $ARGV[0] } @ARGV; my $
 #   tjob.state ARR         what one drawing of the job needs, into an array
 #   tjob.silent            RESULT = how long the batch has been silent
 #   tjob.count             RESULT = the number of batches
+#   tjob.toolOf B          RESULT = the name of batch B's tool, REPLY = info (tjob.add -i) or ''
 #   tjob.isOpen, tjob.isReady, tjob.isRunning, tjob.isCancelled  is there a job; may a run be added and started; does
 #                it run; was it cancelled
 #   tjob.progress N [M]        a work function's `N of M`; tjob.progressBase the inner batches' zero
@@ -247,27 +249,31 @@ tjob._abs() {
 tjob._word() { [[ -n ${1-} && $1 != -* && $1 != *=* ]]; }
 
 # tjob._find NAME — REPLY = the program NAME for the prefix of tjob.new -t: on the Windows runtimes the one
-# beside bash (the runtime's own: a native perl.exe first on PATH has no setsid), else the first on PATH.
-# rc 1: none, or only one by a path that env would take for an assignment or that a batch's `cd` would change.
-# No fork (a seam: a test gives other programs)
+# beside bash, else in /usr/bin (the runtime's own: a native perl.exe first on PATH has no setsid), elsewhere the
+# first on PATH. A path that env would take for an assignment or that a batch's `cd` would change is passed
+# over. rc 1: none. No fork (a seam: a test gives other programs)
 tjob._find() {
     local __tj_p __tj_d
     REPLY=''
     if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then
-        __tj_d=${BASH%/*}
-        if [[ -f $__tj_d/$1 || -f $__tj_d/$1.exe ]]; then REPLY=$__tj_d/$1; fi
+        __tj_p=''
+        if [[ ${BASH-} == */* ]]; then __tj_p=${BASH%/*}; fi
+        for __tj_d in "$__tj_p" /usr/bin; do
+            if [[ -n $__tj_d && ( -f $__tj_d/$1 || -f $__tj_d/$1.exe ) ]] && tjob._abs "$__tj_d/$1" && tjob._word "$__tj_d/$1"; then REPLY=$__tj_d/$1; break; fi
+        done
     else
         __tj_p=${PATH-}:
         while [[ -z $REPLY && -n $__tj_p ]]; do
             __tj_d=${__tj_p%%:*} __tj_p=${__tj_p#*:}
-            if [[ -f $__tj_d/$1 && -x $__tj_d/$1 ]] && tjob._abs "$__tj_d/$1"; then REPLY=$__tj_d/$1; fi
+            if [[ -f $__tj_d/$1 && -x $__tj_d/$1 ]] && tjob._abs "$__tj_d/$1" && tjob._word "$__tj_d/$1"; then REPLY=$__tj_d/$1; fi
         done
     fi
-    tjob._abs "$REPLY" && tjob._word "$REPLY" || { REPLY=''; return 1; }
+    [[ -n $REPLY ]]
 }
 # tjob._session — __TJ_SES filled, once a session: the first of `setsid` and perl that works here, asked by
-# running it (`PREFIX true`, status 0: a perl without POSIX, or a PERL5OPT that names a module that is not
-# there, would end every batch with 2); neither: (''). The trial is a $( ): its process leads no process group,
+# running it (`PREFIX true`, status 0 and not a word: a perl without POSIX, or a PERL5OPT that names a module
+# that is not there, would end every batch with 2, and what it says would be among every batch's lines);
+# neither: (''). The trial is a $( ): its process leads no process group,
 # as a batch's leads none, so setsid does not fork. One fork a program tried, never in a poll
 tjob._session() {
     local __tj_n __tj_o REPLY=''
@@ -277,7 +283,7 @@ tjob._session() {
         tjob._find "$__tj_n" || continue
         __tj_c=("$REPLY")
         if [ "$__tj_n" = perl ]; then __tj_c+=(-e "$__TJ_PL"); fi
-        if __tj_o=$(exec env LC_ALL=C "${__tj_c[@]}" true </dev/null 2>&1); then __TJ_SES=("$__tj_n" "${__tj_c[@]}"); return 0; fi
+        if __tj_o=$(exec env LC_ALL=C "${__tj_c[@]}" true </dev/null 2>&1) && [[ -z $__tj_o ]]; then __TJ_SES=("$__tj_n" "${__tj_c[@]}"); return 0; fi
     done
     __TJ_SES=('')
 }
@@ -379,6 +385,38 @@ tjob.guard() {
 # tjob.count — RESULT = the job's number of batches (with no open job the last one's). Which
 # number a batch has, tjob.add tells
 tjob.count() { RESULT=${#__TJ_O[@]}; }
+# tjob.toolOf B — RESULT = the name, without its folder, of the tool of batch B: what is run (of a scan's batch
+# `find`); `env` is passed over with its options `-i`, `-`, `-u NAME`, `--` and its NAME=VALUE words, but is
+# the answer itself before any other option (`-S`) or with no tool after it. REPLY = info for a batch added with
+# -i (with -l too), else '' — the one call that answers in REPLY too. Also after tjob.end, until the next
+# tjob.new. rc 1: a work batch, which runs no tool; 2: B is no number of a batch. RESULT and REPLY '' then. No fork
+tjob.toolOf() {
+    local __tj_b __tj_i __tj_n __tj_j __tj_o __tj_w
+    RESULT='' REPLY=''
+    if ! tjob._num "${1-}" || (( 10#$1 >= ${#__TJ_O[@]} )); then return 2; fi
+    __tj_b=$(( 10#$1 ))
+    if (( __TJ_Q[__tj_b] == 3 )); then return 1; fi
+    if (( __TJ_Q[__tj_b] == 2 || __TJ_Q[__tj_b] == 4 )); then REPLY=info; fi
+    __tj_i=${__TJ_O[__tj_b]}
+    __tj_n=$(( __tj_i + __TJ_N[__tj_b] ))
+    __tj_w=${__TJ_A[__tj_i]##*/}
+    while [ "$__tj_w" = env ]; do
+        __tj_o=1
+        for (( __tj_j = __tj_i + 1; __tj_j < __tj_n; __tj_j++ )); do
+            __tj_w=${__TJ_A[__tj_j]}
+            if (( __tj_o )) && [[ $__tj_w == -* ]]; then
+                if [ "$__tj_w" = -u ]; then __tj_j=$(( __tj_j + 1 ))
+                elif [ "$__tj_w" = -- ]; then __tj_o=0
+                elif ! { [ "$__tj_w" = -i ] || [ "$__tj_w" = - ] || [ "${__tj_w:0:2}" = -u ]; }; then __tj_j=$__tj_n; break
+                fi
+            elif [[ $__tj_w == *=* ]]; then __tj_o=0
+            else break; fi
+        done
+        if (( __tj_j >= __tj_n )); then __tj_w=env; break; fi
+        __tj_i=$__tj_j __tj_w=${__TJ_A[__tj_j]##*/}
+    done
+    RESULT=$__tj_w
+}
 # tjob.isOpen — rc 0: there is a job, from tjob.new to tjob.end (new,
 # running, done, stopped or cancelled). REPLY and RESULT kept, as by the next three
 tjob.isOpen() { ! [ "${__TJ_JOB[st]:-idle}" = idle ]; }
@@ -812,15 +850,23 @@ tjob.moved() {
     tjob._wd "s $__tj_p"
 }
 
+# tjob._parent P — REPLY = the folder P, an absolute path, lies in: P less its last component; `/` for the
+# root, and `X:/` for a drive's (`X:` alone is that drive's working folder, not its root)
+tjob._parent() {
+    REPLY=${1%/*}
+    if [[ -z $REPLY || $REPLY == [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]: ]]; then REPLY+=/; fi
+}
+
 # tjob.isStage P — rc 0 when P may be removed (S5): it is JOB[stage] (set
 # only after tjob.stage's own mkdir made it; its path follows the target
 # folder's by tjob.moved), named .MARK-job-PID-K with this job's own MARK (numbers after it: a
 # MARK `x-job` is another than `x`), a folder and not a link, and its folder (P less its last component) is JOB[T] (-ef). REPLY and RESULT kept
 tjob.isStage() {
     set -- "${1-}"
-    local __tj_d=${1%/*} __tj_n=${1##*/}
+    local __tj_n=${1##*/} REPLY=''
+    tjob._parent "$1"
     if [[ -z ${__TJ_JOB[nm]-} || $__tj_n != ".${__TJ_JOB[nm]}-job-"[0123456789]* || ${__tj_n#".${__TJ_JOB[nm]}-job-"} == *[!0123456789-]* ]]; then return 1; fi
-    [[ $1 == "${__TJ_JOB[stage]-}" && -d $1 && ! -L $1 && ${__tj_d:-/} -ef ${__TJ_JOB[T]-} ]]
+    [[ $1 == "${__TJ_JOB[stage]-}" && -d $1 && ! -L $1 && $REPLY -ef ${__TJ_JOB[T]-} ]]
 }
 
 # tjob._rm — the staging folder removed (S5): `rm -rf --` of the path
@@ -997,7 +1043,7 @@ tjob._dog() {
             continue
         fi
         if [[ $__tj_l == 'p '* ]]; then __tj_p=${__tj_l#p }; kproc.startTime "$__tj_p" || :; __tj_t=$RESULT
-        elif [[ $__tj_l == 's '* ]]; then __TJ_JOB[stage]=${__tj_l#s } __TJ_JOB[T]=${__tj_l#s }; __TJ_JOB[T]=${__TJ_JOB[T]%/*}; __TJ_JOB[T]=${__TJ_JOB[T]:-/}
+        elif [[ $__tj_l == 's '* ]]; then __TJ_JOB[stage]=${__tj_l#s }; tjob._parent "${__tj_l#s }"; __TJ_JOB[T]=$REPLY
         elif [[ $__tj_l == 'z '* ]]; then __tj_z+=("${__tj_l#z }")
         elif [[ $__tj_l == 'r '* ]]; then __tj_n=0 __tj_m=$(( (10#${__tj_l#r } + 2) * 1000000 )); __tj_d=$(( ${EPOCHREALTIME//[!0123456789]/} + __tj_m ))
         elif [[ $__tj_l == r ]]; then __tj_d=0; fi
@@ -1067,6 +1113,9 @@ tjob._gone() {
 # watchdog only, never in a poll. rc 1: a process of the tree still runs
 # (REPLY their pids, the tree's order: the tool first)
 tjob._kill() {
+    # (the tree is read by the globs /proc/[0-9]*: not under the caller's `set -f`, which `local -` gives back)
+    local -
+    set +f
     local __tj_d __tj_e __tj_w __tj_a __tj_g=0 __tj_k=0 __tj_v RESULT='' IFS=' '
     local -a __tj_t=() __tj_z=()
     local -A __tj_s=() __tj_x=()

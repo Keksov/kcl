@@ -8,7 +8,8 @@ the keyboard or a signal, and cancel.
 * The tools can be run **without a terminal** (`tjob.new -t`), so that none of them asks on the screen or takes keys.
 * A job can have a private **staging folder** next to the target: the tools write there, the script moves the result
   into place at the end. A cancel removes it.
-* A **watchdog** process does both, the kill and the removal, when the script itself is gone, `kill -9` included.
+* A **watchdog** process does both, the kill and the removal, when the script itself is gone, `kill -9` included (not
+  a KILL of its whole process group: "When the script is killed").
 
 Plain functions: no class, no screen, nothing printed. A kcl unit of its own (no FPC class). Needs bash 5.1 or later
 and runs on Linux, macOS, FreeBSD and the Windows runtimes (Git-bash, MSYS2, Cygwin).
@@ -119,6 +120,7 @@ clean-up may call them at any time.
 | `tjob.get KEY` | what the job knows; the last one's when none is open: the staging folder (`stage`), the job's own folder in it (`mfd`), the message lines that had no room (`lost`), the progress lines so far (`lines`), the scan's `ents`, `dirs` and `sm` (how it was read: 1 `-printf`, 2 `stat`, 0 names only), `state` (`idle`, `new`, `run`, `done`, `stop`, `cancel`), how many tools have failed (`fail`), the word of the last `stage` or `end` when that failed (`why`), how the tools lose the terminal (`session`: `setsid`, `perl`, `''` they do not) | the value, which can be `''` | 2 another KEY |
 | `tjob.state ARR` | all that one drawing of the job needs, into the associative array ARR: what the batch is (`kind`: `tool`, `scan`, `inner`, `work`, `own`), `n` of `of`, its number (`b`), the last progress line (`cur`), `lines`, `ents` | — | 2 no such array, or a readonly one |
 | `tjob.count` | the number of batches, of the last job when none is open | the number | |
+| `tjob.toolOf B` | what batch B runs, also after `tjob.end`, until the next `tjob.new`: the tool's name without its folder. `env` is passed over with `-i`, `-`, `-u NAME`, `--` and `NAME=VALUE` words; before another option (`-S`), or with nothing after it, `env` is the name. **This call answers in `REPLY` too**: `info` for a batch of `add -i`, else `''` | the name | 1 a work batch (no tool); 2 B is no number of a batch (both: `RESULT` and `REPLY` `''`) |
 | `tjob.isOpen`, `tjob.isReady`, `tjob.isRunning`, `tjob.isCancelled` | is there a job; is it open with nothing running or waiting (not a cancelled one); does it run; was it cancelled | — | 1 no |
 | `tjob.guard [SECONDS]` | a read of yours with a timeout of SECONDS (as `read -t` takes it) comes next; without a word: it is over. For bash before 5.2: "A lost timeout" below | — | 2 no such number |
 | `tjob.silent` | how long the batch has been silent | the microseconds | 1 the last poll had to stop, there may be more; no job |
@@ -199,14 +201,16 @@ your screen, and takes your keys. In a job of `tjob.new -t` every batch of `tjob
 `-i` too, runs in a session of its own, without a controlling terminal: opening `/dev/tty` fails, and the tool gives up
 or says so on stderr. The scan's own batches and `tjob.tool` run as they do without `-t`.
 
-The first of these that works is used, found once a session by running it (`PREFIX true`):
+The first of these that works is used, found once a session by running it (`PREFIX true`, status 0 and not a word of
+output):
 
 1. `setsid` (Linux, busybox, MSYS2, Cygwin);
 2. `perl` with `POSIX` (Git-bash, macOS, FreeBSD with perl): `setsid`, then the tool, never through a shell; a tool it
    cannot start is the line `TOOL: reason` and status 127 (not there) or 126;
 3. neither: the tool runs as without `-t`.
 
-On the Windows runtimes both are taken from the runtime's own folder, never a native `perl.exe` that comes first on
+On the Windows runtimes both are taken from the runtime's own folder (that of `$BASH`, else `/usr/bin`), never a native
+`perl.exe` that comes first on
 `PATH`. `tjob.get session` says which. Neither forks: the pid stays the tool's, so status, watchdog and cancel are as
 without `-t`. A tool that asks by itself (ssh) still wants its own switch (`ssh -o BatchMode=yes`): for the third case,
 and for native Windows programs.
@@ -269,6 +273,10 @@ like, and is told of each tool by the tool's own process before it becomes the t
 ends with a job open — it returns, exits or is killed, SIGKILL too — the watchdog's pipe closes: it kills the running
 tool's tree (the marked processes too), each stuck process a cancel told it of, and removes the staging folder,
 `tjob.keep` or not. Nothing is moved into place or undone: what a tool wrote outside the staging folder stays.
+
+The watchdog is in the script's process group. A **KILL of the whole group** (`timeout -s KILL`, `kill -9 -- -PGID`)
+ends it with the script, and the staging folder stays. The tools of a job without `-t` are in that group and die too;
+those of a `tjob.new -t` job have a session of their own and **keep running**.
 
 A pid it was told of is taken only while it is still that process: where the start time is known (`/proc`: Linux, the
 Windows runtimes) it must be the one noted — a reused pid, even an orphan of 1 or the next tool, is spared; elsewhere
@@ -359,6 +367,8 @@ watchdog (`tjob.end` says `stuck`).
 * **USR1 is the runner's** from `tjob.stage` or the first `tjob.run` to `tjob.end`: your own trap for it is set again
   after that. Do not send or trap USR1 meanwhile.
 * A trapped signal of yours that arrives just as a tool ends can cost its status (254, above).
+* A **KILL of the script's process group** ends the watchdog with the script: the staging folder stays, and the tools
+  of a `tjob.new -t` job run on.
 * **A signal to the script's process group** in the moment between the watchdog's fork and its first line (right after
   `tjob.stage` or a job's first run) ends the watchdog; a group signal then also ends the script, and the job's tool and
   staging folder are left behind. Closing that window would take the signals ignored in the script itself around the
@@ -372,7 +382,8 @@ watchdog (`tjob.end` says `stuck`).
   (`tjob.get session` is `''`). Native Windows programs ask the console, not `/dev/tty`: they are not stopped. A
   terminal opened by its own name (`/dev/pts/3`) is not blocked. ssh may open `ssh-askpass` where `DISPLAY` is set.
   Ctrl+C, Ctrl+Z and a closed terminal do not reach the tool any more: only a cancel and the watchdog end it, so a tool
-  started in the known window before the watchdog's first line (above) is left running.
+  started in the known window before the watchdog's first line (above) is left running. The way is looked for once a
+  session: where the trial run fails for a moment (no fork to be had), the session goes without it.
 
 ## Tests
 

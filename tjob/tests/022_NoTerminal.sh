@@ -103,7 +103,7 @@ ok "setsid found and working: the unit's array is (setsid PATH), no more words; 
     'same __TJ_SES w && [[ $SW == setsid && $CALLS == "setsid " ]]' "[${__TJ_SES[*]}] $SW [$CALLS]"
 tj_end; tj_new -t; tjob.get session; a=$RESULT; tj_end
 ok "asked once a session: a second job looks for nothing" '[[ $a == setsid && $CALLS == "setsid " ]]' "$a [$CALLS]"
-PL0='use POSIX (); POSIX::setsid(); exec { $ARGV[0] } @ARGV; my $e = $! + 0; print STDERR "$ARGV[0]: $!\n"; exit($e == POSIX::ENOENT() ? 127 : 126)'
+PL0='BEGIN { @INC = grep { m{^/} } @INC } no warnings; use POSIX (); POSIX::setsid(); exec { $ARGV[0] } @ARGV; my $e = $! + 0; print STDERR "$ARGV[0]: $!\n"; exit($e == POSIX::ENOENT() ? 127 : 126)'
 if [[ -n ${W_perl+x} ]]; then
     probe "$BIN/failing" "${W_perl[1]}"
     w=(perl "${W_perl[1]}" -e "$PL0")
@@ -122,25 +122,80 @@ probe "$BIN/failing" "$BIN/failing"
 w=('')
 ok "both trial runs fail: no way (session '')" 'same __TJ_SES w && [[ -z $SW ]]' "[${__TJ_SES[*]}] [$SW]"
 tj_end
-find_back
-
-# (the search itself)
-mkdir -p -- "$TMP/pp" "$TMP/cwd/rel"
-for n in setsid perl; do printf '#!%s\nexit 0\n' "$BASH" > "$TMP/pp/$n"; chmod +x "$TMP/pp/$n"; cp "$TMP/pp/$n" "$TMP/cwd/rel/$n"; done
-if (( WIN )); then
-    a=''
-    for n in setsid perl; do
-        r=0; PATH="$TMP/pp:$PATH" tjob._find "$n" || r=$?
-        x=${BASH%/*}/$n
-        if [[ -f $x || -f $x.exe ]]; then [[ $r == 0 && $REPLY == "$x" ]] || a+=" $n:$r[$REPLY]"
-        else [[ $r == 1 && -z $REPLY ]] || a+=" $n:$r[$REPLY]"; fi
+CALLS=''; tj_new -t; tj_end
+ok "… asked once all the same: a second job looks for nothing" '[[ -z $CALLS ]]' "[$CALLS]"
+# (a trial's program: one that reads its input, one that looks at its locale, one that says a word)
+printf '#!%s\nif IFS= read -r x; then exit 1; fi\nexec "$@"\n' "$BASH" > "$BIN/reads"
+printf '#!%s\n[[ ${LC_ALL-unset} == C ]] || exit 1\nexec "$@"\n' "$BASH" > "$BIN/locale"
+printf '#!%s\necho a warning >&2\nexec "$@"\n' "$BASH" > "$BIN/noisy"
+chmod +x "$BIN/reads" "$BIN/locale" "$BIN/noisy" || exit 1
+printf 'a line\n' > "$TMP/input"
+probe "$BIN/reads" '' < "$TMP/input"
+ok "the trial's program has nothing to read (/dev/null)" '[[ $SW == setsid ]]' "[$SW]"
+tj_end
+LC_ALL=POSIX probe "$BIN/locale" ''
+ok "… it is run in the C locale" '[[ $SW == setsid ]]' "[$SW]"
+tj_end
+probe "$BIN/noisy" ''
+ok "… one that says a word, with status 0, is not taken: it would be among every batch's lines" '[[ -z $SW ]]' "[$SW]"
+tj_end
+__TJ_SES=() CALLS=''
+tj_new
+r=0; tjob.new -t || r=$?
+ok "tjob.new -t while a job is open: rc 1, no trial" '[[ $r == 1 && -z $CALLS && ${#__TJ_SES[@]} == 0 ]]' "rc $r [$CALLS] ${#__TJ_SES[@]}"
+tj_end
+if [[ -n ${W_perl+x} ]]; then
+    # a caller's -w, a relative PERL5LIB and modules in the folder the batch runs in (tjob.add -c)
+    mkdir -p -- "$T/foreign"
+    printf 'package POSIX; BEGIN { print STDERR "planted POSIX\n" } sub setsid {} sub ENOENT { 2 } 1;\n' > "$T/foreign/POSIX.pm"
+    printf 'package warnings; BEGIN { print STDERR "planted warnings\n" } sub unimport {} 1;\n' > "$T/foreign/warnings.pm"
+    tjob.hold "$T/foreign"; fd=$RESULT
+    for o in -w "-w and a relative PERL5LIB"; do
+        export PERL5OPT=-w
+        [[ $o == -w ]] || export PERL5LIB=.
+        probe '' "${W_perl[1]}"
+        tjob.add -c "$T/foreign" "$fd" -- true
+        t_go
+        tj_end
+        unset PERL5OPT PERL5LIB
+        ok "perl with PERL5OPT=-w${o#-w}: taken, the batch says nothing and loads nothing of its folder" \
+            '[[ $SW == perl && $RC == 0 && ${TJOB_STATUS[0]} == 0 && ${#TJOB_LINES[@]} == 0 ]]' "[$SW] $RC ${TJOB_STATUS[*]-} [${TJOB_LINES[*]-}]"
     done
-    ok "the Windows runtimes: each program from the runtime's own folder (${BASH%/*}), never one that comes first on PATH" '[[ -z $a ]]' "$a"
-else
-    r=0; PATH="rel:$TMP/pp:$PATH" tjob._find setsid || r=$?; a="$r $REPLY"
-    r=0; PATH="rel" tjob._find perl || r+=$?; a+=" $r [$REPLY]"
-    ok "the first on PATH by an absolute path: a relative entry is passed over" '[[ $a == "0 $TMP/pp/setsid 1 []" ]]' "$a"
+    exec {fd}<&-
 fi
+find_back
+a=$(env __TJ_SES=junk "$BASH" -c 'export KBOOL_IMAGE=off; source "$1"; source "$2"; printf "%s" "${#__TJ_SES[@]}"' x "$TJ_KBOOL" "$TJ_UNIT" 2>&1 </dev/null)
+ok "a variable __TJ_SES from the environment does not stay: not asked yet" '[[ $a == 0 ]]' "[$a]"
+
+# (the search itself, both of its branches on every platform: OSTYPE and BASH given to the call)
+mkdir -p -- "$TMP/pp" "$TMP/cwd/rel" "$TMP/a=b" "$TMP/dirs/setsid" "$TMP/noexec" "$TMP/bw/setsid" "$TMP/b=w"
+for d in "$TMP/pp" "$TMP/cwd/rel" "$TMP/a=b" "$TMP/bw" "$TMP/b=w"; do
+    for n in setsid perl; do [[ -d $d/$n ]] || { printf '#!%s\nexit 0\n' "$BASH" > "$d/$n"; chmod +x "$d/$n"; }; done
+done
+printf x > "$TMP/noexec/setsid"; chmod a-x "$TMP/noexec/setsid"
+# f OSTYPE BASH PATH NAME - REPLY and rc of the search, as "rc [REPLY]"
+f() { local r=0; OSTYPE=$1 BASH=$2 PATH=$3 tjob._find "$4" || r=$?; a="$r [$REPLY]"; }
+B=$BASH
+f linux-gnu "$B" "rel:$TMP/pp:$PATH" setsid; x=$a
+f linux-gnu "$B" rel perl; x+=" $a"
+ok "elsewhere: the first on PATH by an absolute path, a relative entry is passed over" '[[ $x == "0 [$TMP/pp/setsid] 1 []" ]]' "$x"
+f linux-gnu "$B" "$TMP/a=b:$TMP/pp" setsid
+ok "… a folder with = in its path is passed over and the search goes on" '[[ $a == "0 [$TMP/pp/setsid]" ]]' "$a"
+f linux-gnu "$B" "$TMP/noexec:$TMP/pp" setsid
+ok "… a file that cannot be run, first on PATH, is passed over" '[[ $a == "0 [$TMP/pp/setsid]" ]]' "$a"
+f linux-gnu "$B" "$TMP/dirs:$TMP/pp" setsid
+ok "… a folder of the program's name, first on PATH, is passed over" '[[ $a == "0 [$TMP/pp/setsid]" ]]' "$a"
+# own NAME - the answer where the runtime's folder of $BASH has no such program
+own() { if [[ -f /usr/bin/$1 || -f /usr/bin/$1.exe ]]; then REPLY="0 [/usr/bin/$1]"; else REPLY='1 []'; fi; }
+f cygwin "$TMP/bw/bash" "$TMP/pp:$PATH" perl
+ok "the Windows runtimes: the program beside bash, never one that comes first on PATH" '[[ $a == "0 [$TMP/bw/perl]" ]]' "$a"
+f msys "$TMP/bw/bash" "$TMP/pp:$PATH" setsid; own setsid
+ok "… a folder of the program's name beside bash is none: /usr/bin" '[[ $a == "$REPLY" ]]' "$a want $REPLY"
+for b in "$TMP/nowhere/bash" bash "$TMP/b=w/bash"; do
+    x=''
+    for n in setsid perl; do f cygwin "$b" "$TMP/pp:$PATH" "$n"; own "$n"; [[ $a == "$REPLY" ]] || x+="$n: $a want $REPLY; "; done
+    ok "… BASH=${b#"$TMP"/}: from /usr/bin (no such program there, no folder, a folder with =)" '[[ -z $x ]]' "$x"
+done
 
 kt_test_section "022: the tool's session and pid"
 # srun NEW-OPTIONS ADD-OPTIONS - one batch of sid: SP its pid, SS its session, JP the job's pid for it
@@ -157,9 +212,10 @@ srun() {
     tj_end
 }
 sess "$BASHPID"; MINE=$REPLY
+lsid() { :; }
 for way in "${WAYS[@]}"; do
     use "$way"
-    for add in "" -i; do
+    for add in "" -i "-i -l lsid"; do
         srun -t "$add"
         ok "$way${add:+, $add}: with -t the tool leads a session of its own, and its pid is the job's (\$!)" \
             '[[ $RC == 0 && -n $SP && $SP == "$JP" && $SS == "$SP" && $SS != "$MINE" ]]' "rc $RC pid $SP job $JP session $SS mine $MINE status ${TJOB_STATUS[*]}"
@@ -357,22 +413,34 @@ alive() {
     REPLY=$a
 }
 if (( ${#WAYS[@]} )); then use "${WAYS[0]}"; fi
-t_clean
-tj_new -t
-tj_stage "$T"; S=$REPLY
-tree
-TICK='if [[ -s $R/deaf.pid && -s $R/loop.pid ]]; then tjob.cancel; fi'
-t_go
-TICK=''
-alive; a=$REPLY
-j0=${TJOB_STATUS[0]-} sk=${__TJ_JOB[stuck]}
-gone=$([[ -e $S ]] || echo yes)
-ok "-t: a cancel: env, sh and both of its pipe (one deaf to TERM) all gone when it returns, then the folder; status 137 or 143" \
-    '[[ $RC == 1 ]] && { { [[ -z $a && $gone == yes && $j0 == 1[34][37] ]]; } || { [[ $WIN == 1 && -n $sk ]]; }; }' "rc $RC left [$a] stage gone [$gone] status [$j0] stuck [$sk]"
-tj_end
-t_clear; nz=$REPLY
-ok "… nothing left" '[[ -z $nz ]]' "[$nz] $(t_desc $nz)"
-t_reap
+# cut NEW-OPTIONS OPTIONS-OF-THE-CALLER - that tree cancelled, the caller's options on round the run
+cut() {
+    local back
+    t_clean
+    tj_new $1
+    tj_stage "$T"; S=$REPLY
+    tree
+    TICK='if [[ -s $R/deaf.pid && -s $R/loop.pid ]]; then tjob.cancel; fi'
+    back="$(set +o); $(shopt -p failglob nullglob || :)"
+    case $2 in *-f*) set -f ;; *glob*) shopt -s failglob nullglob ;; esac
+    t_go
+    eval "$back"
+    TICK=''
+    alive; a=$REPLY
+    j0=${TJOB_STATUS[0]-} sk=${__TJ_JOB[stuck]}
+    gone=$([[ -e $S ]] || echo yes)
+    ok "${1:-no -t}${2:+, under $2}: a cancel: env, sh and both of its pipe (one deaf to TERM) all gone when it returns, then the folder; status 137 or 143" \
+        '[[ $RC == 1 ]] && { { [[ -z $a && $gone == yes && $j0 == 1[34][37] ]]; } || { [[ $WIN == 1 && -n $sk ]]; }; }' "rc $RC left [$a] stage gone [$gone] status [$j0] stuck [$sk]"
+    tj_end
+    t_clear; nz=$REPLY
+    ok "… nothing left" '[[ -z $nz ]]' "[$nz] $(t_desc $nz)"
+    t_reap
+}
+for o in "" -t; do
+    cut "$o" ""
+    cut "$o" "set -f"
+    cut "$o" "failglob and nullglob"
+done
 t_clean
 ( trap - EXIT; tjob.new -t -m tj; tjob.stage "$T"; printf '%s' "$RESULT" > "$R/stage"; tree; tjob.run ) </dev/null >/dev/null 2>&1 &
 bg=$!

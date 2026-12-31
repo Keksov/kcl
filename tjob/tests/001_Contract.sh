@@ -94,7 +94,7 @@ if [[ -z $out && -s $TMP/f1 && -z $newv && -z $newf ]]; then kt_test_pass ok; el
 
 # (the calls who runs a job may use; README.md "Calls")
 kt_test_start "the public calls are there; every other function of the unit is private (tjob._…)"
-pub=" new stage run end poll cancel add split batches scan work keep onWait sink live isStage hold heldAt heldRef heldPath isOpen isReady isRunning isCancelled get count state silent guard progress progressBase workAdd moved onRemove folder tool findPrints held heldTells heldNum isHere "
+pub=" new stage run end poll cancel add split batches scan work keep onWait sink live isStage hold heldAt heldRef heldPath isOpen isReady isRunning isCancelled get count state silent guard progress progressBase workAdd moved onRemove folder tool findPrints held heldTells heldNum isHere toolOf "
 bad=''
 for f in $pub; do declare -F "tjob.$f" >/dev/null || bad+=" no:$f"; done
 while IFS= read -r f; do

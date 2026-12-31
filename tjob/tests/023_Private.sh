@@ -25,7 +25,7 @@ kt_test_section "023: how the folder is made"
 # a fake mkdir that writes down its umask and its words
 RMK=$(type -P mkdir)
 "$RMK" -- "$TMP/mkbin"
-{ printf '#!%s\nREAL=%q\n' "$BASH" "$RMK"; printf '%s\n' 'printf "%s\0" "$(umask)" "$@" > "$TJ_MKLOG"; exec "$REAL" "$@"'; } > "$TMP/mkbin/mkdir"
+{ printf '#!%s\nREAL=%q\n' "$BASH" "$RMK"; printf '%s\n' 'printf "%s\0" "$(umask)" "$@" >> "$TJ_MKLOG"; exec "$REAL" "$@"'; } > "$TMP/mkbin/mkdir"
 chmod +x "$TMP/mkbin/mkdir" || exit 1
 # made OPTION... - the staging folder made by those words of tjob.stage: G mkdir's umask and words, S the folder
 made() {
@@ -102,6 +102,12 @@ chmod a-w "$TMP/ro"
 if [[ -w $TMP/ro ]]; then kt_test_start "TMPDIR that cannot be written: /tmp"; kt_test_pass "SKIP: ENV chmod a-w left the folder writable here (NTFS folders, or root)"
 else t1 "TMPDIR that cannot be written: /tmp" "$TMP/ro" /tmp; fi
 chmod u+w "$TMP/ro"
+mkdir -p -- "$TMP/nox" && chmod 600 "$TMP/nox"
+if [[ -x $TMP/nox ]]; then kt_test_start "TMPDIR that cannot be entered (mode 600): /tmp"; kt_test_pass "SKIP: ENV a folder of mode 600 can be entered here (no modes, or root)"
+else t1 "TMPDIR that cannot be entered (mode 600): /tmp" "$TMP/nox" /tmp; fi
+chmod 700 "$TMP/nox"
+printf '#!%s\n' "$BASH" > "$TMP/xfile" && chmod +x "$TMP/xfile"
+t1 "TMPDIR of a file that can be run and written: /tmp" "$TMP/xfile" /tmp
 unset TMPDIR
 tj_new; tj_stage -p; rc=$?; S=$REPLY; tj_end
 ok "TMPDIR unset, set -u aside: /tmp" '[[ $rc == 0 && ${S%/*} == /tmp && ! -e $S ]]' "rc $rc $S"
@@ -152,10 +158,12 @@ kt_test_section "023: a cancelled batch never has status 0"
 run() { TICK="if $1; then tjob.cancel; fi"; t_go; TICK=''; }
 # trap0: a tool that catches TERM and ends well
 trap0() { tjob.add -- "$BASH" -c 'trap "exit 0" TERM; printf %s "$$" > "$1"; while :; do sleep 0.1; done' "$NONCE" "$R/t.pid"; }
-for o in "" -t; do
+for o in "" -t -i; do
     t_clean
-    tj_new $o
-    jb; trap0; jb "touch:$R/never"
+    tj_new ${o%-i}
+    jb
+    if [[ $o == -i ]]; then tjob.add -i -- "$BASH" -c 'trap "exit 0" TERM; printf %s "$$" > "$1"; while :; do sleep 0.1; done' "$NONCE" "$R/t.pid"; else trap0; fi
+    jb "touch:$R/never"
     run '[[ -s $R/t.pid ]]'
     t_gone "$R/t.pid"; g=$?
     ok "${o:+$o: }a tool with \`trap 'exit 0' TERM\` cancelled: status 137 (or 143), the batch before it keeps its 0, the next has none" \
@@ -173,12 +181,24 @@ tj_end
 # (the tool has ended by itself, well, and no poll has seen it)
 t_clean
 tj_new
-late() { sleep 0.5; tjob.cancel; }
+# late - the running tool waited for (10 s at most) without a poll, then the cancel
+late() {
+    local i p=${__TJ_JOB[pid]}
+    for (( i = 0; i < 200; i++ )); do kproc.alive "$p" || break; sleep 0.05; done
+    tjob.cancel
+}
 tjob.onWait late
 jb; jb "touch:$R/done"
 tj_run; rc=$?
 ok "cancelled after the tool ended by itself, before a poll saw it: 137, its output was not read to the end" \
     '[[ $rc == 1 && "${TJOB_STATUS[*]}" == 137 ]]' "rc $rc [${TJOB_STATUS[*]}]"
+tj_end
+t_clean
+tj_new
+tjob.onWait late
+jb exit:5; jb "touch:$R/done"
+tj_run; rc=$?
+ok "… one that ended with 5 before the cancel keeps its 5" '[[ $rc == 1 && "${TJOB_STATUS[*]}" == 5 ]]' "rc $rc [${TJOB_STATUS[*]}]"
 tj_end
 # (a last line without LF is run only after the tool has been waited for: tjob._cutAt)
 lf() { tjob.cancel; }
@@ -201,6 +221,26 @@ tjob.live 0
 t_go
 ok "… a status that is not 0 is kept there" '[[ $RC == 1 && "${TJOB_STATUS[*]}" == 5 ]]' "rc $RC [${TJOB_STATUS[*]}]"
 tj_end
+
+kt_test_section "023: the folder a path lies in"
+# (a drive's root is cut to `X:/`: `X:` alone is that drive's working folder; no test writes in a drive's root)
+a=''
+for p in C:/.x c:/.x C:/a/.x /.x /a/.x /a/b/.x "C:/a b/.x"; do tjob._parent "$p"; a+="$REPLY|"; done
+ok "tjob._parent: / for the root, X:/ for a drive's, else the path less its last component" '[[ $a == "C:/|c:/|C:/a|/|/a|/a/b|C:/a b|" ]]' "$a"
+PF0=$(declare -f tjob._parent)
+# (both users of it ask it: a stand-in notes who)
+eval "t_parent${PF0#tjob._parent}"
+tjob._parent() { printf '%s\n' "${FUNCNAME[1]}" >> "$R/parent.log"; t_parent "$@"; }
+rm -f -- "$R/who" "$R/parent.log"
+( trap - EXIT; tjob.new -m tj; tjob.stage "$T"; printf '%s' "$RESULT" > "$R/who"; while :; do sleep 0.1; done ) </dev/null >/dev/null 2>&1 &
+bg=$!
+for (( i = 0; i < 200; i++ )); do [[ -s $R/who ]] && break; sleep 0.05; done
+{ kill -KILL "$bg"; wait "$bg"; } 2>/dev/null
+S=$(cat "$R/who")
+for (( i = 0; i < 300; i++ )); do [[ -e $S ]] || break; sleep 0.05; done
+eval "$PF0"
+a=" $(tr '\n' ' ' < "$R/parent.log")"
+ok "the watchdog and tjob.isStage cut the path by it" '[[ -n $S && ! -e $S && $a == *" tjob._dog "* && $a == *" tjob.isStage "* ]]' "[$a] $S"
 
 tj_nostage
 tj_untouched
