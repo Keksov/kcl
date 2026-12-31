@@ -267,17 +267,15 @@ F3 on an archive stays the viewer, F4 the editor.
 **The gate** is done (P2a) and closed: in this plugin's panel kfm's own view, edit, new, mkdir, delete, rename, count, copy and move never run, and a target that is the archive or a folder above it is refused in the engine (P2b, F14). Each
 later stage opens one word of it: it adds the member that does the action, and `Can` says yes for the kinds and places where it works. For the words of K1 see the next paragraph.
 
-**Open: Space on a folder and Ctrl+L** (the word `count`) are in K1 since revision 2 (§1 promises both), and need a member that the contract does not name: its §3.3 leaves members to the stage that builds the first use, but lists K2, K3, K5 and K6 only.
+**Space on a folder and Ctrl+L** (the word `count`) are in K1 since revision 2 (§1 promises both), and need a member that the contract does not name: its §3.3 leaves members to the stage that builds the first use, but lists K2, K3, K5 and K6 only.
 
-* **Proposed**: `Count PLACE NAMES`, NAMES an array of entries' names in PLACE, empty for all that is in the place; `RESULT` = `FILES FOLDERS OTHERS BYTES PARTIAL`, the sum of these and all below them; from the kept listing, no job. Links count as others; the
+* **The member** (AR-D8): `Count PLACE NAMES`, NAMES an array of entries' names in PLACE, empty for all that is in the place; `RESULT` = `FILES FOLDERS OTHERS BYTES PARTIAL`, the sum of these and all below them; from the kept listing, no job. Links count as others; the
   place's own folder is not counted; PARTIAL is 1 when an entry's size is unknown or one was left out, and kfm then writes the `+` and the line `A part could not be read` as it does for folders. rc 1 and a reason: cannot, the default of `TFmPlugin`.
   The box of Ctrl+L has no lines about the disk, and at `..` the panel's title for a name.
-* **What changes for it**: the contract, the class and its comment, `fv.fm._can` (today a yes of `Can` is a refusal, for every word), `_space`, `_stats`, and the tests 057, 058 and 060, which hold the refusal.
-* **Without it**: Space marks the folder and says nothing, as in every plugin's panel today; the folder keeps `<DIR>` and adds nothing to the sum of what is marked. Ctrl+L gives a box with the reason. K1 is complete all the same but for these two.
+* **What changes for it, all in K1**: the contract (§3.3 of ../plugins/PLAN.md, a new revision; not before P3 is closed), the class and its comment, `fv.fm._can` (today a yes of `Can` is a refusal, for every word), `_space`, `_stats`, and the tests 057, 058 and 060, which hold the refusal.
+* **A plugin without it** stays as today: Space marks the folder and says nothing, the folder keeps `<DIR>` and adds nothing to the sum of what is marked; Ctrl+L gives a box with the reason.
 
-**It waits for the owner's word** (the contract is theirs to change).
-
-**Tests of K1**: the members, as in the sketch, on tar, zip and 7z; the table above, each ending, a name in capitals, an executable `a.zip`, a text file `no.zip`, `x.docx`; a place there and back with `%`, `%41`, a TAB, a LF, a byte that is no UTF-8,
+**Tests of K1**: `Count` for a file, a folder, several, the whole place, an unknown size, an entry left out, and a plugin without it; the members, as in the sketch, on tar, zip and 7z; the table above, each ending, a name in capitals, an executable `a.zip`, a text file `no.zip`, `x.docx`; a place there and back with `%`, `%41`, a TAB, a LF, a byte that is no UTF-8,
 U+0085, `//host`, an archive in the root of a drive; another spelling of an open place (one row in the history); places with `..`, `/etc`, an empty part; the endings held against `kindOf`; a folder `x.zip`, a link to it, a link to nothing, a fifo, an unreadable and an empty `x.zip`, a text file `run.tar`; a name `$(touch hit)` in the archive and as the archive (bash 5.1 too, F114); `..` and `/` in an archive, at the top and deeper; no array of a listing left behind; an archive that is changed, replaced, cut off, deleted behind the panel, before Enter (twice), before Ctrl+R and **before `..` two levels deep, until the user is out**; the same size in the same second; two panels on one archive,
 Ctrl+U; Esc in the listing at `Open`, at Ctrl+R and in the one that Enter or `..` starts; no 7-Zip, no GNU tar: the reason in the box; the history and a bookmark lead back into the folder, the focus on the entry; the start of kfm loads no `tarchive` and is not slower (FM-D20).
 Mutants: the `//` at the beginning taken for the parting one; the plain path decoded; the identity taken after the listing, not compared; the old listing gone after a failed `fresh`; the executable tested first; `..` let through, at the top, deeper; `Up` by the text; `Has` without the full form; `C:` for a root.
@@ -356,7 +354,7 @@ after the core ones.
 | **A3** done | `tarchive` with tar: create, add, delete | yes |
 | **A4** done | `tarchive` with 7-Zip: create, add, delete, rename | yes |
 | **K0** | the job runner: a private temporary folder, a listing batch whose output is a file (F13), cancel | yes |
-| **K1** | the plugin `arc` (§4.1): open, list, enter, up, title, source; its row in the registry, Enter by the ending and Ctrl+PgDn by the content (§4.2). The panel state, the gate, `..`, sort, marks and search came with P1a to P2c. Space on a folder and Ctrl+L: the open point of §4.2 | yes |
+| **K1** | the plugin `arc` (§4.1): open, list, enter, up, title, source; its row in the registry, Enter by the ending and Ctrl+PgDn by the content (§4.2). The panel state, the gate, `..`, sort, marks and search came with P1a to P2c. Space on a folder and Ctrl+L by the new member `Count` (§4.2, AR-D8), with the contract, `_can`, `_space`, `_stats` and the tests 057, 058, 060 | yes |
 | **K2** | F3 inside, test | — |
 | **K3** | F5 out: unpack, compare, place, questions | yes |
 | **K4** | Alt+F9 and its menu item | — |
@@ -392,6 +390,7 @@ to kcl. FM-N23 (kfm's shell ended by a Hangup near a cancel) is closed since 202
 | AR-D5 | **Order** (2026-12-27, later than AR-D1): 25a → 25b → FM-N24 → the plugin contract together with the Alt+Down history → archives, `tarchive` (A0–A4) included | the CI probes and `tarchive` now, in parallel with the contract |
 | AR-D6 | **Drivers** (2026-12-28): behind the static class `tarchive` one driver class per program, over an abstract `TArchiveDriver` (§3.1) | one flat class; a class per format |
 | AR-D7 | `tarchive` (A0–A4) at once, 2026-12-30, with the approval of the plugin contract (PL-D11, PL-D12); replaces AR-D5 for these stages | it waits for the plugin stages |
+| AR-D8 | **`Count` joins the plugin contract as part of K1** (2026-12-31, relayed by the coordinating session): `RESULT` = `FILES FOLDERS OTHERS BYTES PARTIAL`, for Space on a folder and Ctrl+L (§4.2) | without it: Space only marks, Ctrl+L gives a reason |
 
 ## 8. Critic round 1 (2026-12-26, read only, Git-bash)
 
