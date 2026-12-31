@@ -31,9 +31,9 @@ After 0.3 s: `fv.fm._jblate`, as the counts have it (`_jquiet`): a listing of 50
 * More: `N of M` and the bar as now.
 * A batch with `-i` or `-i -l` in a plugin's job: the same as any other (not kfm's `Verifying...`, `Counting...`). Lines with ` -> ` are progress to tjob, as now.
 
-### `tjob.toolOf B` (new, `tjob/tjob.sh`)
+### `tjob.toolOf B` (built with K0's fixes: not this stage's work, only used here)
 
-RESULT = the name (no folder) of the tool of batch B, with `env` and its options and `NAME=VALUE` words passed over; REPLY = `info` for a batch added with `-i`, else `''`. Good also after `tjob.end`, until the next `tjob.new`. B no number of a batch: rc 2. No fork. Its test: `tjob/tests/024_ToolOf.sh`; README, CHANGELOG. (`001_Contract.sh` forbids `__TJ_` in fv.fm, and `tjob.get` does not give it.)
+RESULT = the name (no folder) of the tool of batch B, with `env` and its options and `NAME=VALUE` words passed over; REPLY = `info` for a batch added with `-i`, else `''`. Good also after `tjob.end`, until the next `tjob.new`. B no number of a batch: rc 2; a work batch of tjob's own, which runs no tool: rc 1 (`Why` says `the tool` then). (`001_Contract.sh` forbids `__TJ_` in fv.fm, and `tjob.get` does not give it.)
 
 ## 2. The user's Esc is never a good answer
 
@@ -130,7 +130,7 @@ As in [P2A_CARD.md](P2A_CARD.md), "Rules".
 
 ## Done when
 
-1. The new tests, 001, 037, 051 to 060, 062 to 064, 068, 069, 031, tjob's 024 and 001, the tests of the counts (named in the report) and fileops 021 are green on Git-bash, one at a time; the new ones and 001 on Cygwin; counts. ShellCheck; lints 002, 016, 017.
+1. The new tests, 001, 037, 051 to 060, 062 to 064, 068, 069, 031, the tests of the counts (named in the report) and fileops 021 are green on Git-bash, one at a time; the new ones and 001 on Cygwin; counts. ShellCheck; lints 002, 016, 017.
 2. The mutants are killed, a table with their tests.
 3. Times, median of 3 on Git-bash: a `Read` with a job of one quick tool, beside the same tool run by `$( )`; F5 of one file before and after.
 4. A report: changes with line numbers, counts, mutants, times, deviations with reasons, unclear points.
