@@ -17,6 +17,10 @@
 #   T_SRC '' (Source), T_SRC_RC 0, T_SRC_BAD (as T_CAN_BAD); `Source` is logged
 #     only when one of the three is set
 #   T_OPEN_DO, T_READ_DO, T_TITLE_DO, T_CLOSE_DO, T_PICK_DO: run by the member
+#     (T_PICK_DO's `return` is Pick's)
+#   T_LISTS unset: no lists of its own; else code of `Lists` that fills the
+#     array `__tl`; only then are `ListsK` and `PickK LIST VALUE` logged
+#   T_LISTS_BAD, T_PICK_BAD: set, the member makes an error of bash's own
 kk.unit fm_tstplug || return $__kk_unit_rc
 kk.uses kklass_pascal || return
 
@@ -32,6 +36,7 @@ class TTstPlugin : TFmPlugin
         nofields override func Source
         nofields override proc Close
         nofields override proc Pick
+        nofields override proc Lists
 end
 # tst_log MEMBER OBJECT [ARG]
 tst_log() { if [[ -n ${TLOG-} ]]; then printf '%s%s%s|' "$1" "${2##*fmplug}" "${3+ $3}" >> "$TLOG"; fi; }
@@ -97,7 +102,19 @@ TTstPlugin.Source() {
     return "${T_SRC_RC-0}"
 }
 TTstPlugin.Close() { tst_log Close "$this"; eval "${T_CLOSE_DO-}"; }
-TTstPlugin.Pick() { eval "${T_PICK_DO-}"; }
+TTstPlugin.Pick() {
+    if [[ -n ${T_LISTS-} ]]; then tst_log Pick "$this" "$1 $2"; fi
+    if [[ -n ${T_PICK_BAD-} ]]; then local v=08 x; x=$(( v + 1 )); fi
+    eval "${T_PICK_DO-}"
+}
+TTstPlugin.Lists() {
+    local -n __tl=$1
+    __tl=()
+    if [[ -z ${T_LISTS-} ]]; then return 0; fi
+    tst_log Lists "$this"
+    eval "$T_LISTS"
+    if [[ -n ${T_LISTS_BAD-} ]]; then local v=08 x; x=$(( v + 1 )); fi
+}
 build TTstPlugin
 
 # (members without an eval around their text, as a real plugin's are: T_RAW says

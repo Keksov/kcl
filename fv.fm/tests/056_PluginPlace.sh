@@ -81,7 +81,12 @@ runw "${steps[@]}" 'run dump a'
 MSG0=''
 loadd a
 w='' q=''
-for t in "${BADS[@]}"; do w+='1 text;'; q+="msg Cannot go to $t: this is not the full path of a folder|"; done
+for t in "${BADS[@]}"; do
+    w+='1 text;'
+    # (`nope:` has the shape of a plugin's name: the box says kfm has none)
+    if [[ $t == nope:x ]]; then q+="msg Cannot go to $t: this kfm has no plugin nope|"
+    else q+="msg Cannot go to $t: this is not the full path of a folder|"; fi
+done
 ok 'what is no plugin of the registry is no place: `text`, nothing run' \
     '[[ $WHY == "$w" && $Q == "$q" && -z $CALLS && ! -e F && ! -e $TMP/cwd/F && ${A0[I_D]} == "$D2" ]]'
 
@@ -142,4 +147,5 @@ runw 'run po 0 tst x' 'run T_HAS_RC=0; gp 0 tst:x/zq_dir' 'run fv.fm._enter 0 1'
 places a
 h=$PL
 places b
-ok "after all this the history of places holds nothing of the plugin's" '[[ $h != *tst:* && $PL != *tst:* && $h == *fx/other* ]]'
+ok "after all this the panel's history holds the plugin's places, the other panel's none" \
+    '[[ $h == *"tst:x/zq_dir:|tst:x:zq_dir|"* && $PL != *tst:* && $h == *fx/other* ]]'

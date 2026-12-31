@@ -188,7 +188,7 @@ loadd x
 focused A0
 a=$REPLY
 ok 'the base folder, the focus on the entry, no marks, the way is a jump' \
-    '[[ ${A0[I_D]} == "$P" && $a == zq_run.sh && -z ${A0[I_MARKS]} && ${A0[I_RC]} == "jump||||a" && -z $Q ]] && is_files A0'
+    '[[ ${A0[I_D]} == "$P" && $a == zq_run.sh && -z ${A0[I_MARKS]} && ${A0[I_RC]} == "jump||tst:x|zq_dir|a" && -z $Q ]] && is_files A0'
 # (UPW: the panel came to the base folder by `up`, and something is done)
 UPW=('run fv.fm._go 0 "$P/zq_dir"' 'run fv.fm._go 0 "$P"' 'run dump w' 'run plug 0' 'run __FV_FM_RCD[0]=1')
 run "${UPW[@]}" 'run fv.fm._leave 0' 'run dump x'
@@ -244,14 +244,14 @@ loadd b
 ok "a command, F7, F8: the plugin's panel keeps rows, focus, marks, and is not read" \
     '[[ $r == *1* && -z ${r//1/} && ! -e $D2/zq_made && ${A0[I_MARKS]} == zq_notes && ${A0[I_D]} == /dev/null/tst ]] && same A0 w0'
 
-kt_test_section "051: nothing of a plugin's place in the history"
+kt_test_section "051: a plugin's place in the history"
 fresh
 run 'run plug 0' 'key kbIns' 'type true' "$ENTER" 'run peek 1'
 loadp 1
 a=$PA
 places a
 b=$PL
-ok "a mark, a command, the end: nothing of the plugin's place" '[[ $a == none && $b != *tst* && $b != */dev/null* ]]'
+ok "a mark, a command, the end: the plugin's place, never the folder's stand-in" '[[ $a == "tst:x:zq_dir|" && $b == *"tst:x:zq_dir|"* && $b != */dev/null* ]]'
 fresh
 # (a move before, so that a place is held for the first row)
 run 'run fv.fm._go 0 "$P"' 'run plug 0' 'key kbIns' "type cd $FX" "$ENTER" 'run peek 1' 'run rows 0 0' 'run dump x'
@@ -261,8 +261,8 @@ loadr 0
 b=$ROWS_
 loadd x
 places a
-ok '... nor after cd: the held place stays, the way is a jump' \
-    '[[ $a$PL != *tst* && $b != *tst* && ${A0[I_RC]} == "jump||$D2||a" && $b == *fx/other* && ${A0[I_D]} == "$FX" ]]'
+ok '... after cd it is held for the first row, with its title; the way is a jump' \
+    '[[ $a == *tst:x:* && $b == *": tst:x>Test: x>zq_dir;"* && ${A0[I_RC]} == "jump||tst:x|zq_dir|a" && $b == *fx/other* && ${A0[I_D]} == "$FX" ]]'
 run "${UPW[@]}" 'type cd zq_dir' "$ENTER" 'run dump x'
 loadd w
 a=${A0[I_RC]}

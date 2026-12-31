@@ -37,10 +37,10 @@ ok 'Enter twice, Backspace twice: the calls; Close only at the end' \
     '[[ $CALLS == "${D_IN}Up1 x/zq_dir/zq_dir|Read1 x/zq_dir|Title1 x/zq_dir|Up1 x/zq_dir|Read1 x|Title1 x|Close1|" && $p == "1:tst " && -z $Q ]]'
 ok 'the places, the titles on the screen; after a way up the focus is on zq_dir' \
     'at_place a x/zq_dir .. && at_place b x/zq_dir/zq_dir .. && at_place c x/zq_dir zq_dir && at_place d x zq_dir && [[ $t1 == *" Tst x/zq_dir "* && $t2 == *" Tst x "* ]]'
-ok 'the same object and base all the way; the way is a jump' \
-    '[[ ${a[I_PO]} == *fmplug1 && ${b[I_PO]} == "${a[I_PO]}" && ${d[I_PO]} == "${a[I_PO]}" && ${b[I_BASE]} == "$D2" && ${d[I_RC]} == "jump||"* ]]'
+ok "the same object and base all the way; the last way is up, by the plugin's word" \
+    '[[ ${a[I_PO]} == *fmplug1 && ${b[I_PO]} == "${a[I_PO]}" && ${d[I_PO]} == "${a[I_PO]}" && ${b[I_BASE]} == "$D2" && ${d[I_RC]} == "up||tst:x/zq_dir|zq_dir|a" ]]'
 places a
-ok "nothing of the plugin's places in the history" '[[ $PL != *tst:* ]]'
+ok "of the plugin's places the history keeps what the table keeps" '[[ $PL == "fx/other:|tst:x/zq_dir/zq_dir:|tst:x:zq_dir|" ]]'
 
 fresh
 runp 'run po 0 tst x' "$ZQ" 'key kbCtrlPgDn' 'run dump a' 'key kbCtrlPgUp' 'run dump b' "$ZQ" 'key kbF3' 'run dump c' \

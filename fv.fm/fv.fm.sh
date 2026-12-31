@@ -364,10 +364,11 @@ declare -gA __FV_FM_CFGF=() __FV_FM_CFGP=()
 declare -g __FV_FM_BK=''
 # ("places" below): per panel RCK the letter of its list (a, b), KP the letters
 # the settings file holds, RCW how it came to its place (down, up, jump), RCD 1
-# when something was done there, RCP / RCE the place shown just before and the
-# entry that had the focus there; RCO the TRecentList of a letter ('' not made
+# when something was done there, RCP / RCE / RCL the place shown just before,
+# the entry that had the focus there and its label (a plugin's title, '' for a
+# folder); RCO the TRecentList of a letter ('' not made
 # yet, `-` it could not be made)
-declare -ga __FV_FM_RCK=(a b) __FV_FM_KP=('' '') __FV_FM_RCW=(jump jump) __FV_FM_RCD=('' '') __FV_FM_RCP=('' '') __FV_FM_RCE=('' '')
+declare -ga __FV_FM_RCK=(a b) __FV_FM_KP=('' '') __FV_FM_RCW=(jump jump) __FV_FM_RCD=('' '') __FV_FM_RCP=('' '') __FV_FM_RCE=('' '') __FV_FM_RCL=('' '')
 declare -gA __FV_FM_RCO=([a]='' [b]='')
 # (what a panel shows, "a plugin's panel" below; per panel, all '' while it shows
 # files: PL the plugin's name, PO its object, PD the place, PT the title, BASE
@@ -556,7 +557,8 @@ build TFmSettings
 #   Enter PLACE NAME  RESULT = the new place; rc 1: nothing to enter (the default)
 #   Up PLACE     RESULT = the place above; rc 1: the top (the default). REPLY =
 #                the entry to focus there
-#   Title PLACE  RESULT = the panel's title, without a password. Default: PLACE
+#   Title PLACE  RESULT = the panel's title, and the label of the place in the
+#                history, where it is stored: no password. Default: PLACE
 #   Source       RESULT = the real file the plugin stands on, or '' (the
 #                default). Asked once, after a good Open: the full path of a file
 #                that is there, with `/` on Windows too. kfm then never
@@ -565,8 +567,20 @@ build TFmSettings
 #                edit new mkdir delete rename count copyout moveout copyin movein.
 #                Asked on the key itself, so it has to be quick. In this version
 #                a yes is a refusal too: no action has a member yet
-#   Lists ARRAY  its own history lists, two elements each. Default: none
-#   Pick LIST VALUE   a row of such a list chosen. Default: nothing
+#   Lists ARRAY  its own history lists, two elements each: the name shown (one
+#                line, no two alike), the TRecentList object. Default: none.
+#                Asked on the key itself (Alt+Down, Alt+H), so quick, no job, no
+#                connection; rc not 0: none, without a box. The object is made in
+#                Open with a name built from $this (the plugin may be in both
+#                panels: a second `new` of one name replaces the first
+#                silently) and deleted in Close; its file is what
+#                fv.fm.recentFile names
+#   Pick LIST VALUE   a row of such a list chosen, the window closed. rc 1 and
+#                a reason: a box says it. Default: nothing. It gets no panel
+#                number; it may open a modal box or a job, and what it leaves
+#                open is ended; it never calls fv.fm.* (a change of the panel
+#                would delete the object whose member is running) and never
+#                touches the command line; the panel is not read again after it
 #   Close        the panel leaves it, or kfm ends; once for each good Open
 #   Job [TITLE]  not to be overridden: a job of kfm's for Open and Read, with its
 #                box; rc 1: one is open. The plugin ends it with tjob.end
@@ -2375,14 +2389,16 @@ fv.fm._tooLong() {
 # recorded ("places" below). rc 1: DIR cannot be read, the message box shown,
 # the panel as it was
 fv.fm._go() {
-    local __fvm_o __fvm_w __fvm_p=${__FV_FM_PL[$1]-} REPLY
+    local __fvm_o __fvm_w __fvm_l=${__FV_FM_PT[$1]-} __fvm_y='' REPLY
+    # (out of a plugin the texts say nothing about the way)
+    if [[ -n ${__FV_FM_PL[$1]-} ]]; then __fvm_y=jump; fi
     fv.fm._place "$1"
     __fvm_o=$REPLY
     fv.fm._rcAt "$1"
     __fvm_w=$REPLY
     if fv.fm._load "$1" "$2" '' "${3-}"; then
         fv.fm._place "$1"
-        if [[ -n $__fvm_o ]] && ! [ "$__fvm_o" = "$REPLY" ]; then fv.fm._rcLeft "$1" "$__fvm_o" "$__fvm_w" "$__fvm_p"; fi
+        if [[ -n $__fvm_o ]] && ! [ "$__fvm_o" = "$REPLY" ]; then fv.fm._rcLeft "$1" "$__fvm_o" "$__fvm_w" "$__fvm_l" "$__fvm_y"; fi
         return 0
     fi
     fv.fm._cannot "$2"
@@ -2414,7 +2430,7 @@ fv.fm._enter() {
         __fvm_x=${__fvm_nm[__fvm_e]-}
         fv.fm._plCall "${__FV_FM_PO[$1]}" Enter "${__FV_FM_PD[$1]-}" "$__fvm_x" || __fvm_s=$?
         __fvm_d=$RESULT
-        if (( ! __fvm_s )); then fv.fm._plGo "$1" "$__fvm_d" || :
+        if (( ! __fvm_s )); then fv.fm._plGo "$1" "$__fvm_d" '' down || :
         elif (( __fvm_s == 1 )) && [[ -n $__fvm_d ]]; then fv.fm._msg 'Cannot enter %s: %s' "$__fvm_x" "$__fvm_d"; fi
         return 0
     fi
@@ -2448,7 +2464,7 @@ fv.fm._up() {
         local __fvm_s=0 RESULT REPLY
         fv.fm._plCall "${__FV_FM_PO[$1]}" Up "${__FV_FM_PD[$1]-}" || __fvm_s=$?
         __fvm_d=$RESULT __fvm_n=$REPLY
-        if (( ! __fvm_s )); then fv.fm._plGo "$1" "$__fvm_d" "$__fvm_n" || :
+        if (( ! __fvm_s )); then fv.fm._plGo "$1" "$__fvm_d" "$__fvm_n" up || :
         elif (( __fvm_s == 1 )); then
             if [[ -n $__fvm_d ]]; then fv.fm._msg 'Cannot go up: %s' "$__fvm_d"; fi
             fv.fm._leave "$1" "$__fvm_n" || :
@@ -2480,16 +2496,21 @@ fv.fm._climb() {
 }
 
 # fv.fm._leave N [ENTRY] — out of a plugin: the base folder is loaded, the focus
-# on ENTRY; it cannot be read: fv.fm._climb. Nothing of the plugin's place is
-# recorded. rc 1: no folder can be read, the panel as it was. Not a plugin's
-# panel: nothing
+# on ENTRY; it cannot be read: fv.fm._climb. The plugin's place left is recorded
+# with its title, by a jump ("places" below). rc 1: no folder can be read, the
+# panel as it was, nothing recorded. Not a plugin's panel: nothing
 fv.fm._leave() {
-    local __fvm_b REPLY
+    local __fvm_b __fvm_o __fvm_w __fvm_l REPLY
     if [[ -z ${__FV_FM_PL[$1]-} ]]; then return 0; fi
+    # (all of the place, before the load takes it)
+    fv.fm._place "$1"
+    __fvm_o=$REPLY __fvm_l=${__FV_FM_PT[$1]-}
+    fv.fm._rcAt "$1"
+    __fvm_w=$REPLY
     fv.fm._base "$1"
     __fvm_b=$REPLY
-    if fv.fm._load "$1" "$__fvm_b" '' "${2-}"; then __FV_FM_RCW[$1]=jump __FV_FM_RCD[$1]=''; return 0; fi
-    fv.fm._climb "$1" "$__fvm_b"
+    fv.fm._load "$1" "$__fvm_b" '' "${2-}" || fv.fm._climb "$1" "$__fvm_b" || return 1
+    fv.fm._rcLeft "$1" "$__fvm_o" "$__fvm_w" "$__fvm_l" jump
 }
 
 # fv.fm._reread N — Ctrl+R: fv.fm._refresh; the folder cannot be read now
@@ -2579,14 +2600,14 @@ fv.fm._plLine() {
 
 # fv.fm._plOpen N NAME DATA [ENTRY] — panel N shows what the plugin NAME gives
 # for DATA, the focus on ENTRY: a new object, Open, fv.fm._plShow; then the
-# folder left is recorded and the panel's old object closed. rc 0; 1 (a message
+# place left is recorded (by a jump) and the panel's old object closed. rc 0; 1 (a message
 # box said why), 2 (the user's Esc): the panel as it was, the new object gone
 fv.fm._plOpen() {
-    local __fvm_n=$1 __fvm_g=$2 __fvm_dt=$3 __fvm_en=${4-} __fvm_o __fvm_oo __fvm_op __fvm_ow __fvm_oe __fvm_pl __fvm_b \
+    local __fvm_n=$1 __fvm_g=$2 __fvm_dt=$3 __fvm_en=${4-} __fvm_o __fvm_oo __fvm_ow __fvm_oe __fvm_ol __fvm_pl __fvm_b \
         __fvm_s=0 REPLY IFS=$' \t\n'
     local __kk_return_silent=1
     # (what the panel shows, asked before anything changes it)
-    __fvm_oo=${__FV_FM_PO[__fvm_n]-} __fvm_op=${__FV_FM_PL[__fvm_n]-}
+    __fvm_oo=${__FV_FM_PO[__fvm_n]-} __fvm_ol=${__FV_FM_PT[__fvm_n]-}
     fv.fm._place "$__fvm_n"
     __fvm_ow=$REPLY
     fv.fm._rcAt "$__fvm_n"
@@ -2630,7 +2651,7 @@ fv.fm._plOpen() {
         return "$__fvm_s"
     fi
     fv.fm._place "$__fvm_n"
-    if [[ -n $__fvm_ow ]] && ! [ "$__fvm_ow" = "$REPLY" ]; then fv.fm._rcLeft "$__fvm_n" "$__fvm_ow" "$__fvm_oe" "$__fvm_op"; fi
+    if [[ -n $__fvm_ow ]] && ! [ "$__fvm_ow" = "$REPLY" ]; then fv.fm._rcLeft "$__fvm_n" "$__fvm_ow" "$__fvm_oe" "$__fvm_ol" jump; fi
     if [[ -n $__fvm_oo ]]; then fv.fm._plClose "$__fvm_oo"; fi
     return 0
 }
@@ -2693,12 +2714,14 @@ fv.fm._plShow() {
     fv.fm._push "$__fvm_n"
 }
 
-# fv.fm._plGo N PLACE [ENTRY] — panel N, a plugin's, shows another PLACE of the
-# object it has, the focus on ENTRY (fv.fm._plShow; the base folder stays). rc 0;
-# 1 (a box said why), 2 (the user's Esc, no box): the panel as it was. Nothing is
-# closed in either case
+# fv.fm._plGo N PLACE [ENTRY [WAY]] — panel N, a plugin's, shows another PLACE of
+# the object it has, the focus on ENTRY (fv.fm._plShow; the base folder stays);
+# the place left is recorded, come from by WAY: down (the plugin's Enter), up
+# (its Up), else jump (the texts of a plugin's places say nothing). rc 0; 1 (a
+# box said why), 2 (the user's Esc, no box): the panel as it was, nothing
+# recorded. Nothing is closed in either case
 fv.fm._plGo() {
-    local __fvm_n=$1 __fvm_pl=$2 __fvm_en=${3-} __fvm_g __fvm_ow __fvm_oe __fvm_s=0 REPLY IFS=$' \t\n'
+    local __fvm_n=$1 __fvm_pl=$2 __fvm_en=${3-} __fvm_wy=${4:-jump} __fvm_g __fvm_ow __fvm_oe __fvm_ol __fvm_s=0 REPLY IFS=$' \t\n'
     local __kk_return_silent=1
     __fvm_g=${__FV_FM_PL[__fvm_n]}
     if ! fv.fm._plLine "$__fvm_pl"; then
@@ -2706,7 +2729,7 @@ fv.fm._plGo() {
         return 1
     fi
     fv.fm._place "$__fvm_n"
-    __fvm_ow=$REPLY
+    __fvm_ow=$REPLY __fvm_ol=${__FV_FM_PT[__fvm_n]-}
     fv.fm._rcAt "$__fvm_n"
     __fvm_oe=$REPLY
     fv.fm._plShow "$__fvm_n" "${__FV_FM_PO[__fvm_n]}" "$__fvm_pl" "${__FV_FM_BASE[__fvm_n]}" "$__fvm_en" || __fvm_s=$?
@@ -2715,13 +2738,13 @@ fv.fm._plGo() {
         return "$__fvm_s"
     fi
     fv.fm._place "$__fvm_n"
-    if ! [ "$__fvm_ow" = "$REPLY" ]; then fv.fm._rcLeft "$__fvm_n" "$__fvm_ow" "$__fvm_oe" "$__fvm_g"; fi
+    if ! [ "$__fvm_ow" = "$REPLY" ]; then fv.fm._rcLeft "$__fvm_n" "$__fvm_ow" "$__fvm_oe" "$__fvm_ol" "$__fvm_wy"; fi
     return 0
 }
 
 # fv.fm._plFresh N — panel N, a plugin's, reads its place again (`fresh`:
 # fv.fm._plShow). It cannot: a box; the user's Esc: none; in both the rows, the
-# focus and the marks stay. The place is the same: nothing for "places"
+# focus and the marks stay. The place is the same: nothing is recorded
 fv.fm._plFresh() {
     local __fvm_s=0 REPLY IFS=$' \t\n'
     local __kk_return_silent=1
@@ -3099,7 +3122,7 @@ fv.fm._swap() {
     for __fvm_s in name kind size mtime mode ld ord dn mk fsz fdt fnm dsz marks; do fv.fm._xchg "__FMFV_0_$__fvm_s" "__FMFV_1_$__fvm_s"; done
     # (_dir: the folder the names are stat-ed in, on demand)
     __fvm_t=$__FMFV_0_dir __FMFV_0_dir=$__FMFV_1_dir __FMFV_1_dir=$__fvm_t
-    for __fvm_s in SORT REV DF HID INC UP D FOC TOP MODE FOLD MCN MSZ OLD LZ LZK LZS LNG RCK RCW RCD RCP RCE PL PO PD PT BASE; do
+    for __fvm_s in SORT REV DF HID INC UP D FOC TOP MODE FOLD MCN MSZ OLD LZ LZK LZS LNG RCK RCW RCD RCP RCE RCL PL PO PD PT BASE; do
         __fvm_a="__FV_FM_$__fvm_s[0]" __fvm_b="__FV_FM_$__fvm_s[1]" __fvm_t=${!__fvm_a-}
         printf -v "$__fvm_a" '%s' "${!__fvm_b-}"
         printf -v "$__fvm_b" '%s' "$__fvm_t"
@@ -10141,9 +10164,11 @@ fv.fm._place() {
 # when it is shown there (also where the panel is already). `NAME:DATA` of a
 # plugin in the registry (fv.fm._plName, on TEXT as it came): the panel's own
 # object shows DATA when it serves it (Has, fv.fm._plGo), else a new one is
-# opened (fv.fm._plOpen). Else an absolute path only (on the Windows runtimes
+# opened (fv.fm._plOpen). `NAME:...` of a name no plugin has: a message that
+# says so. Else an absolute path only (on the Windows runtimes
 # `\` counts as `/`), any other text is a message. rc 1: the panel stays as it
-# was, REPLY = why: `text` no full path, or DATA not one line of text, `plugin`
+# was, REPLY = why: `text` no full path, no such plugin, or DATA not one line of
+# text, `plugin`
 # the plugin did not come there (it said why; also the user's Esc), `gone` no
 # folder there and its nearest parent that exists can be listed, `denied` every
 # other case
@@ -10167,6 +10192,12 @@ fv.fm._goPlace() {
             fv.fm._plOpen "$1" "$__fvm_w" "$__fvm_d" "$__fvm_e" && return 0
         fi
         REPLY=plugin
+        return 1
+    fi
+    # (a place written by a kfm that had the plugin; a drive is one letter)
+    if [[ $2 == *:* ]] && fv.fm._nameOk "${2%%:*}"; then
+        fv.fm._msg 'Cannot go to %s: this kfm has no plugin %s' "$2" "${2%%:*}"
+        REPLY=text
         return 1
     fi
     if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __fvm_p=${__fvm_p//\\//}; fi
@@ -10239,13 +10270,17 @@ fv.fm.bookmarkFile() {
 }
 
 # fv.fm.recentFile NAME — RESULT = the file of a plugin's own list of recent
-# things, `SETTINGS.recent.NAME`; '' and rc 2 as fv.fm.bookmarkFile
+# things, `SETTINGS.recent.NAME`; '' and rc 2 as fv.fm.bookmarkFile. REPLY =
+# `readonly` when the settings are read only, else '': a plugin makes its
+# TRecentList so, as kfm its own (a member that answers in REPLY calls this
+# before it sets REPLY)
 fv.fm.recentFile() {
-    RESULT=''
+    RESULT='' REPLY=''
     if (( $# != 1 )) || ! fv.fm._nameOk "$1"; then
         kk.debug "Error: fv.fm.recentFile: NAME, NAME = [a-z][a-z0-9]+"
         return 2
     fi
+    if [[ -n $__FV_FM_CFGRO ]]; then REPLY=readonly; fi
     fv.fm._beside ".recent.$1"
 }
 
@@ -10266,7 +10301,9 @@ fv.fm._books() {
     fi
     fv.fm._place "$1"
     __fvm_p=$REPLY __fvm_t=${REPLY##*/}
-    if tpath.isRoot "$__fvm_p"; then __fvm_t=$__fvm_p; fi
+    # (a plugin's place is called by its title)
+    if [[ -n ${__FV_FM_PL[$1]-} ]]; then __fvm_t=${__FV_FM_PT[$1]-}
+    elif tpath.isRoot "$__fvm_p"; then __fvm_t=$__fvm_p; fi
     local -n __fvm_d=${__fvm_w}_data
     "$__FV_FM_BK.Execute" "$FV_DESKTOP" "$(( __fvm_d[OriginX] + 1 ))" "$(( __fvm_d[OriginY] + 1 ))" "$__fvm_p" "$__fvm_t" || __fvm_s=$?
     if (( __fvm_s )); then return 0; fi
@@ -10280,7 +10317,8 @@ fv.fm._books() {
 # recorded when it is left (fv.fm._go: fv.fm._rcLeft, thinned), at the first
 # thing done in it (fv.fm._did: a mark, a command, F3 / F4, a job of F5 to F8)
 # and at the session's end (fv.fm._rcEnd). A record is the place's text, with
-# the entry that had the focus as its extra
+# the entry that had the focus as its extra; a plugin's place has its title as
+# the label
 
 # fv.fm._rcObj N — REPLY = the object of panel N's list, made at the first need
 # (read only settings: a read only list). rc 1: no session, or it cannot be made
@@ -10302,12 +10340,14 @@ fv.fm._rcObj() {
     REPLY=${__FV_FM_RCO[$__fvm_k]}
 }
 
-# fv.fm._rcAdd N TEXT ENTRY — the place TEXT, its focus on ENTRY, is the newest
-# of panel N's list. What keeps a list from its file is not told here
+# fv.fm._rcAdd N TEXT ENTRY [LABEL] — the place TEXT, its focus on ENTRY, is the
+# newest of panel N's list, shown as LABEL (cut to 200 characters: a record over
+# the class's limit loses its entry first). What keeps a list from its file is
+# not told here
 fv.fm._rcAdd() {
-    local RESULT='' REPLY='' IFS=$' \t\n' __kk_return_silent=1
+    local __fvm_al=${4-} RESULT='' REPLY='' IFS=$' \t\n' __kk_return_silent=1
     fv.fm._rcObj "$1" || return 0
-    "$REPLY.Add" "$2" '' "$3" >/dev/null 2>&1 || :
+    "$REPLY.Add" "$2" "${__fvm_al:0:200}" "$3" >/dev/null 2>&1 || :
 }
 
 # fv.fm._rcAt N — REPLY = the name in panel N's focused row, '' for `..` and
@@ -10323,16 +10363,16 @@ fv.fm._rcAt() {
 }
 
 # fv.fm._did N — something is done in the place panel N shows: at the first
-# time it is recorded at once. Not without a session, nor for a folder that
-# could not be listed, nor for a plugin's place (P2c)
+# time it is recorded at once, a plugin's place with its title. Not without a
+# session, nor for a folder that could not be listed
 fv.fm._did() {
-    if [ "${__FV_FM_RCD[$1]}" = 1 ] || [[ -n ${__FV_FM_PL[$1]-} || -z $__FV_FM_APP ]] || [ "${__FV_FM_INC[$1]-}" = 2 ]; then return 0; fi
+    if [ "${__FV_FM_RCD[$1]}" = 1 ] || [[ -z $__FV_FM_APP ]] || [ "${__FV_FM_INC[$1]-}" = 2 ]; then return 0; fi
     __FV_FM_RCD[$1]=1
     local __fvm_e REPLY
     fv.fm._rcAt "$1"
     __fvm_e=$REPLY
     fv.fm._place "$1"
-    fv.fm._rcAdd "$1" "$REPLY" "$__fvm_e"
+    fv.fm._rcAdd "$1" "$REPLY" "$__fvm_e" "${__FV_FM_PT[$1]-}"
 }
 
 # fv.fm._rcBelow A B — rc 0: the place B lies below the place A, by the two
@@ -10351,43 +10391,49 @@ fv.fm._rcWay() {
     elif fv.fm._rcBelow "$2" "$1"; then REPLY=up; fi
 }
 
-# fv.fm._rcLeft N OLD ENTRY [PLUGIN] — panel N has left OLD, its focus on ENTRY, for the
-# place it shows now. OLD is recorded when something was done there, or it is
-# left by a jump, or left upwards after the panel came to it by `down` or `jump`
-# (PLAN §6.2); in every case it is held for the first row. PLUGIN, the name when
-# OLD was a plugin's place: nothing recorded or held (P2c), the way is `jump`
+# fv.fm._rcLeft N OLD ENTRY [LABEL [WAY]] — panel N has left OLD, its focus on
+# ENTRY and LABEL its title ('' for a folder), for the place it shows now, by WAY
+# (down, up, jump; '': told by the two texts, fv.fm._rcWay, as for folders). OLD
+# is recorded when something was done there, or it is left by a jump, or left
+# upwards after the panel came to it by `down` or `jump` (PLAN §6.2); in every
+# case it is held for the first row
 fv.fm._rcLeft() {
-    local REPLY
-    if [[ -n ${4-} ]]; then __FV_FM_RCW[$1]=jump __FV_FM_RCD[$1]=''; return 0; fi
-    fv.fm._place "$1"
-    fv.fm._rcWay "$2" "$REPLY"
-    if [ "${__FV_FM_RCD[$1]}" = 1 ] || [ "$REPLY" = jump ] || { [ "$REPLY" = up ] && ! [ "${__FV_FM_RCW[$1]}" = up ]; }; then
-        fv.fm._rcAdd "$1" "$2" "$3"
+    local REPLY=${5-}
+    if [[ -z $REPLY ]]; then
+        fv.fm._place "$1"
+        fv.fm._rcWay "$2" "$REPLY"
     fi
-    __FV_FM_RCP[$1]=$2 __FV_FM_RCE[$1]=$3 __FV_FM_RCW[$1]=$REPLY __FV_FM_RCD[$1]=''
+    if [ "${__FV_FM_RCD[$1]}" = 1 ] || [ "$REPLY" = jump ] || { [ "$REPLY" = up ] && ! [ "${__FV_FM_RCW[$1]}" = up ]; }; then
+        fv.fm._rcAdd "$1" "$2" "$3" "${4-}"
+    fi
+    __FV_FM_RCP[$1]=$2 __FV_FM_RCE[$1]=$3 __FV_FM_RCL[$1]=${4-} __FV_FM_RCW[$1]=$REPLY __FV_FM_RCD[$1]=''
 }
 
 # fv.fm._rcRows N ARRAY — ARRAY = value, label, extra of each row of panel N's
 # places, RESULT = the rows: the place shown just before, then the list without
-# it; the place shown now is never a row. rc 0 also without a list
+# it; the place shown now is never a row. A row's label is its text, a plugin's
+# place (`NAME:...`, whether kfm has that plugin or not) its title: a label of
+# the file counts for no other value. rc 0 also without a list
 fv.fm._rcRows() {
     local -n __fvm_ra=$2
-    local __fvm_c __fvm_h __fvm_i __fvm_j=0 REPLY IFS=$' \t\n' __kk_return_silent=1
+    local __fvm_c __fvm_h __fvm_i __fvm_j=0 __fvm_t REPLY IFS=$' \t\n' __kk_return_silent=1
     local -a __fvm_rl=()
     __fvm_ra=()
     fv.fm._place "$1"
     __fvm_c=$REPLY __fvm_h=${__FV_FM_RCP[$1]}
     if [[ -n $__fvm_h ]] && ! [ "$__fvm_h" = "$__fvm_c" ]; then
         __fvm_ra[0]=$__fvm_h
-        __fvm_ra[1]=$__fvm_h
+        __fvm_ra[1]=${__FV_FM_RCL[$1]:-$__fvm_h}
         __fvm_ra[2]=${__FV_FM_RCE[$1]}
         __fvm_j=3
     fi
     if fv.fm._rcObj "$1"; then "$REPLY.List" __fvm_rl >/dev/null 2>&1 || :; fi
     for (( __fvm_i = 0; __fvm_i + 2 < ${#__fvm_rl[@]}; __fvm_i += 3 )); do
         if [ "${__fvm_rl[__fvm_i]}" = "$__fvm_c" ] || [ "${__fvm_rl[__fvm_i]}" = "$__fvm_h" ]; then continue; fi
-        __fvm_ra[__fvm_j]=${__fvm_rl[__fvm_i]}
-        __fvm_ra[__fvm_j + 1]=${__fvm_rl[__fvm_i + 1]}
+        __fvm_t=${__fvm_rl[__fvm_i]}
+        __fvm_ra[__fvm_j]=$__fvm_t
+        __fvm_ra[__fvm_j + 1]=$__fvm_t
+        if [[ $__fvm_t == *:* ]] && fv.fm._nameOk "${__fvm_t%%:*}"; then __fvm_ra[__fvm_j + 1]=${__fvm_rl[__fvm_i + 1]}; fi
         __fvm_ra[__fvm_j + 2]=${__fvm_rl[__fvm_i + 2]}
         __fvm_j=$(( __fvm_j + 3 ))
     done
@@ -10401,11 +10447,10 @@ fv.fm._rcEnd() {
     fv.fm._beside .places
     if [[ -n $RESULT && -z $__FV_FM_CFGRO ]]; then
         for __fvm_i in 0 1; do
-            if [[ -n ${__FV_FM_PL[__fvm_i]-} ]]; then continue; fi
             fv.fm._rcAt "$__fvm_i"
             __fvm_e=$REPLY
             fv.fm._place "$__fvm_i"
-            fv.fm._rcAdd "$__fvm_i" "$REPLY" "$__fvm_e"
+            fv.fm._rcAdd "$__fvm_i" "$REPLY" "$__fvm_e" "${__FV_FM_PT[__fvm_i]-}"
         done
     fi
     for __fvm_i in a b; do
@@ -10428,7 +10473,15 @@ fv.fm._rcWhy() {
     __fvm_b=${__fvm_od[reason]-}
     "$__fvm_o.List" __fvm_rl >/dev/null 2>&1 || :
     __fvm_a=${__fvm_od[reason]-}
-    if [ "$__fvm_a" = none ]; then __fvm_a=$__fvm_b; fi
+    fv.fm._rcNote "$__fvm_b" "$__fvm_a"
+}
+
+# fv.fm._rcNote BEFORE AFTER — REPLY = the line under a list for a TRecentList's
+# `reason`, as it was before its List and after it; '' when there is nothing to
+# say. Nothing is called
+fv.fm._rcNote() {
+    local __fvm_a=${2-}
+    if [ "$__fvm_a" = none ]; then __fvm_a=${1-}; fi
     case $__fvm_a in
         foreign) REPLY='the file is not a list of kfm' ;;
         unreadable) REPLY='the file cannot be read' ;;
@@ -10446,7 +10499,7 @@ fv.fm._rcWhy() {
 # for the first row any more
 fv.fm._rcForget() {
     local RESULT='' REPLY='' IFS=$' \t\n' __kk_return_silent=1
-    if [ "${__FV_FM_RCP[$1]}" = "$2" ]; then __FV_FM_RCP[$1]='' __FV_FM_RCE[$1]=''; fi
+    if [ "${__FV_FM_RCP[$1]}" = "$2" ]; then __FV_FM_RCP[$1]='' __FV_FM_RCE[$1]='' __FV_FM_RCL[$1]=''; fi
     fv.fm._rcObj "$1" || return 0
     "$REPLY.Remove" "$2" >/dev/null 2>&1 || :
 }
@@ -10460,17 +10513,100 @@ fv.fm._cmForget() {
     "$__FV_FM_CH.Remove" "$1" >/dev/null 2>&1 || :
 }
 
-# fv.fm._recents N WHAT — the window over panel N with its places (WHAT
-# `places`) or the commands (`cmds`); Tab: the other list, round. A place is
-# gone to, the focus on the entry it was left on; one that is gone can be taken
-# out of the list. A command is put on the line, not run
+# fv.fm._plLists N — the lists of its own that the plugin of panel N has (its
+# `Lists`), into the caller's array __fvm_ls: NAME OBJECT ...; files: none, no
+# call. The member fills a global of kfm's, so that no local of kfm's stands
+# before its nameref. A pair is taken when the name is one line and not empty,
+# no pair before it has that name, and OBJECT is a name whose List and Remove are
+# functions; others are left out, an odd last element too. An error in the
+# plugin (rc not 0): none, and no box, for the key has to open the places
+fv.fm._plLists() {
+    __fvm_ls=()
+    [[ -n ${__FV_FM_PL[$1]-} ]] || return 0
+    local -
+    set +u
+    local __fvm_s=0 __fvm_i __fvm_k __fvm_g __fvm_o RESULT='' REPLY='' IFS=$' \t\n'
+    local __kk_return_silent=1
+    local __fvm_abc=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_
+    local -a __fvm_a=() __fvm_seen=()
+    unset __FMPL_lists
+    declare -ga __FMPL_lists=()
+    fv.fm._plCall "${__FV_FM_PO[$1]}" Lists __FMPL_lists || __fvm_s=$?
+    if (( ! __fvm_s )); then __fvm_a=("${__FMPL_lists[@]}"); fi
+    unset __FMPL_lists
+    __fvm_ls=()
+    for (( __fvm_i = 0; __fvm_i + 1 < ${#__fvm_a[@]}; __fvm_i += 2 )); do
+        __fvm_g=${__fvm_a[__fvm_i]} __fvm_o=${__fvm_a[__fvm_i + 1]}
+        for __fvm_k in "${__fvm_seen[@]}"; do
+            if [ "$__fvm_k" = "$__fvm_g" ]; then continue 2; fi
+        done
+        __fvm_seen+=("$__fvm_g")
+        [[ -n $__fvm_g ]] && fv.fm._plLine "$__fvm_g" || continue
+        [[ $__fvm_o == ["$__fvm_abc"]* && $__fvm_o != *[!"$__fvm_abc"0123456789]* ]] || continue
+        declare -F -- "$__fvm_o.List" >/dev/null && declare -F -- "$__fvm_o.Remove" >/dev/null || continue
+        __fvm_ls+=("$__fvm_g" "$__fvm_o")
+    done
+    return 0
+}
+
+# fv.fm._plRows OBJECT — the caller's __fvm_rw = the rows of OBJECT's List (value,
+# label, extra each), by one call through fv.fm._plDo into a global of kfm's;
+# none when it fails or gives no whole number of rows
+fv.fm._plRows() {
+    local -
+    set +u
+    local __fvm_s=0 RESULT='' REPLY='' IFS=$' \t\n'
+    local __kk_return_silent=1
+    unset __FMPL_rows
+    declare -ga __FMPL_rows=()
+    fv.fm._plDo "$1.List" __FMPL_rows || __fvm_s=$?
+    __fvm_rw=("${__FMPL_rows[@]}")
+    unset __FMPL_rows
+    if (( __fvm_s || ${#__fvm_rw[@]} % 3 )); then __fvm_rw=(); fi
+}
+
+# fv.fm._plReason OBJECT — REPLY = OBJECT's `reason` (a TRecentList's), '' when it
+# has none
+fv.fm._plReason() {
+    local -
+    set +u
+    local -n __fvm_od=${1}_data
+    REPLY=${__fvm_od[reason]-}
+}
+
+# fv.fm._plForget OBJECT VALUE — Del in a plugin's list: the record goes, by
+# OBJECT's Remove; rc 0 always
+fv.fm._plForget() {
+    local RESULT='' REPLY='' IFS=$' \t\n' __kk_return_silent=1
+    fv.fm._plDo "$1.Remove" "$2" || :
+}
+
+# fv.fm._recents N WHAT — the window over panel N with a list, and Tab to the
+# next one, round: the lists of the panel's plugin (fv.fm._plLists, asked once),
+# the places, the commands. WHAT `places` begins at the first of these, `cmds` at
+# the commands. A place is gone to, the focus on the entry it was left on; one
+# that is gone can be taken out of the list. A command is put on the line, not
+# run. A row of a plugin's list goes to the plugin (Pick), the window closed
 fv.fm._recents() {
-    local __fvm_n=$1 __fvm_wh=$2 __fvm_s __fvm_v __fvm_e __fvm_rcut __fvm_sw __fvm_sh RESULT='' REPLY=''
-    local -a __fvm_rdel=()
+    local __fvm_n=$1 __fvm_i=0 __fvm_k __fvm_s __fvm_v __fvm_e __fvm_o __fvm_b __fvm_rcut __fvm_sw __fvm_sh RESULT='' REPLY=''
+    local -a __fvm_rdel=() __fvm_ls=()
     local -a __fvm_rw=()
+    fv.fm._plLists "$__fvm_n"
+    # (the round: the plugin's lists 0 ... k-1, the places k, the commands k+1)
+    __fvm_k=$(( ${#__fvm_ls[@]} / 2 ))
+    if [ "$2" = cmds ]; then __fvm_i=$(( __fvm_k + 1 )); fi
     while :; do
         __fvm_s=0
-        if [ "$__fvm_wh" = places ]; then
+        if (( __fvm_i < __fvm_k )); then
+            __fvm_o=${__fvm_ls[2 * __fvm_i + 1]}
+            fv.fm._plReason "$__fvm_o"
+            __fvm_b=$REPLY
+            fv.fm._plRows "$__fvm_o"
+            fv.fm._plReason "$__fvm_o"
+            fv.fm._rcNote "$__fvm_b" "$REPLY"
+            __fvm_rcut=fv.fm._nm __fvm_rdel=(fv.fm._plForget "$__fvm_o")
+            fv.fm._rbox "$__fvm_n" "${__fvm_ls[2 * __fvm_i]}" 'No entries yet' __fvm_rw "$REPLY" || __fvm_s=$?
+        elif (( __fvm_i == __fvm_k )); then
             fv.fm._rcWhy "$__fvm_n"
             __fvm_e=$REPLY
             fv.fm._rcRows "$__fvm_n" __fvm_rw
@@ -10482,11 +10618,19 @@ fv.fm._recents() {
             fv.fm._rbox "$__fvm_n" Commands 'No commands yet' __fvm_rw || __fvm_s=$?
         fi
         if (( __fvm_s != 3 )); then break; fi
-        if [ "$__fvm_wh" = places ]; then __fvm_wh=cmds; else __fvm_wh=places; fi
+        __fvm_i=$(( (__fvm_i + 1) % (__fvm_k + 2) ))
     done
     if (( __fvm_s )); then return 0; fi
     __fvm_v=${__fvm_rw[3 * RESULT]} __fvm_e=${__fvm_rw[3 * RESULT + 2]}
-    if ! [ "$__fvm_wh" = places ]; then
+    if (( __fvm_i < __fvm_k )); then
+        __fvm_s=0
+        fv.fm._plCall "${__FV_FM_PO[__fvm_n]}" Pick "${__fvm_ls[2 * __fvm_i]}" "$__fvm_v" || __fvm_s=$?
+        if (( __fvm_s == 1 )) && [[ -n $RESULT ]]; then
+            fv.fm._msg 'Cannot use this entry in %s: %s' "${__FV_FM_PL[__fvm_n]}" "$RESULT"
+        fi
+        return 0
+    fi
+    if (( __fvm_i > __fvm_k )); then
         __FV_FM_HI=-1
         fv.fm._clSet "$__fvm_v"
         return 0
@@ -10987,7 +11131,7 @@ fv.fm._main() {
     __FV_FM_NCC=0 __FV_FM_CMD='' __FV_FM_PRM='' __FV_FM_PK='' __FV_FM_QN='' __FV_FM_QP='' __FV_FM_CX='' __FV_FM_HI=-1 __FV_FM_ST='' __FV_FM_SN='' __FV_FM_KM=''
     __FV_FM_COVER=0 __FV_FM_CVK='' __FV_FM_MOFF=0 __FV_FM_IDL=0 __FV_FM_BK='' __FV_FM_CH='' __FV_FM_PRV='' __FV_FM_PRC='' __FV_FM_PRW=''
     fv.fm._kpFirst
-    __FV_FM_RCK=(a b) __FV_FM_RCW=(jump jump) __FV_FM_RCD=('' '') __FV_FM_RCP=('' '') __FV_FM_RCE=('' '') __FV_FM_RCO=([a]='' [b]='')
+    __FV_FM_RCK=(a b) __FV_FM_RCW=(jump jump) __FV_FM_RCD=('' '') __FV_FM_RCP=('' '') __FV_FM_RCE=('' '') __FV_FM_RCL=('' '') __FV_FM_RCO=([a]='' [b]='')
     if [ "$REPLY" = b ]; then __FV_FM_RCK=(b a); fi
     __FV_FM_PL=('' '') __FV_FM_PO=('' '') __FV_FM_PD=('' '') __FV_FM_PT=('' '') __FV_FM_BASE=('' '')
     __FV_FM_SRP=() __FV_FM_SRK=() __FV_FM_SRO=()

@@ -24,7 +24,7 @@ ok 'the rows, `..` first, and the title' \
 ok 'no base from Open: the folder the panel was in; the folder is /dev/null/NAME; no OLD' \
     '[[ ${A0[I_BASE]} == "$D2" && ${A0[I_D]} == /dev/null/tst && ${A0[I_PDIR]} == /dev/null/tst && ${A0[I_DIR]} == /dev/null/tst && -z ${A0[I_OLD]} && ${A0[I_FOC]} == 0 ]]'
 places a
-ok 'the folder left is in the history, nothing of the plugin' '[[ $PL == "fx/other:|" ]]'
+ok "the folder left is in the history, the plugin's place shown at the end behind it" '[[ $PL == "fx/other:|tst:x:|" ]]'
 fresh
 runp 'run T_BASE=$P/zq_dir/.. T_PLACE=x/full; po 0 tst x zq_notes' 'run dump x' 'key kbDown' 'type pwd > '"$TMP"'/pwd.out' "$ENTER" 'type cd -' "$ENTER" 'run dump y'
 loadd x
@@ -92,7 +92,7 @@ while IFS= read -r a; do if [[ $a == *zq_dir* ]]; then r2=${a:0:39}; fi; done <<
 ok 'nothing of the files: no mark, and the sizes and dates are the entries'"'"' own' \
     '[[ -z ${A0[I_MARKS]} && -n $r1 && $r1 == "$r2" && $r1 == *2023-11-1[45]* ]]'
 places a
-ok 'the folder left is recorded with the entry that was focused there' '[[ $PL == *"fx/base:zq_run.sh|" ]]'
+ok 'the folder left is recorded with the entry that was focused there' '[[ $PL == *"fx/base:zq_run.sh|tst:x:zq_notes|" ]]'
 
 kt_test_section "053: every failure leaves the panel as it was"
 # try LABEL NAME DATA — one opening, with the panel written down before and after
@@ -183,7 +183,7 @@ rd PLO1 "$TMP/plo.1"
 ok 'the new one is opened and read, then the old one is closed' \
     '[[ $CALLS == "Open1 x|Read1 x|Title1 x|Open2 y|Read2 y|Title2 y|Close1|Close2|" && $PLO1 == "2:tst " && ${A0[I_PD]} == y && ${A0[I_PO]} == *fmplug2 && ${A0[I_BASE]} == "$D2" ]]'
 places a
-ok "nothing of the old plugin's place in the history" '[[ $PL == "fx/other:|" && ${A0[I_RC]} == "jump||"* ]]'
+ok "the old plugin's place is recorded, by a jump" '[[ $PL == "fx/other:|tst:x:|tst:y:zq_run.sh|" && ${A0[I_RC]} == "jump||tst:x||a" ]]'
 
 kt_test_section "053: fv.fm._plCall"
 cat > "$TMP/call.sh" <<'EOT'

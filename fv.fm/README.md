@@ -823,21 +823,25 @@ know nothing of bookmarks and serve any list of places; the last two give a plug
 
 | Function | Does |
 |---|---|
-| `fv.fm._place N` | `REPLY` = panel N's place as text, today its folder |
-| `fv.fm._goPlace N TEXT [ENTRY]` | panel N goes there, the highlight on ENTRY when it is shown; anything but an absolute path is a message; where the panel is already, only the highlight moves (but a folder that is gone is told). rc 1: the panel stayed, `REPLY` = `text` (no full path), `gone` (no folder there) or `denied` |
+| `fv.fm._place N` | `REPLY` = panel N's place as text: its folder, in a plugin's panel `NAME:PLACE` |
+| `fv.fm._goPlace N TEXT [ENTRY]` | panel N goes there, the highlight on ENTRY when it is shown: a folder by its absolute path, or `NAME:DATA` of a plugin; any other text is a message (a `NAME:` that no plugin has says so); where the panel is already, only the highlight moves (but a folder that is gone is told). rc 1: the panel stayed, `REPLY` = `text` (no place), `plugin` (the plugin did not come there), `gone` (no folder there) or `denied` |
 | `fv.fm.bookmarkFile [NAME]` | `RESULT` = the file of kfm's bookmarks, with NAME (`[a-z][a-z0-9]+`) of a list of its own beside it, `settings.bookmarks.NAME`; empty: no session runs, or it keeps nothing. rc 2: another NAME |
-| `fv.fm.recentFile NAME` | `RESULT` = the file of a plugin's own list of recent things, `settings.recent.NAME`; NAME is needed; empty and rc 2 as above |
+| `fv.fm.recentFile NAME` | `RESULT` = the file of a plugin's own list of recent things, `settings.recent.NAME`; NAME is needed; empty and rc 2 as above; `REPLY` = `readonly` when the settings are read only, else empty |
 
 **Places.** A panel's places are a `TRecentList` (`fv.fm._rcObj`, made at the first need), recorded by `fv.fm._go`
 (`_rcLeft`, thinned), by `fv.fm._did` at the first thing done in a folder and by `fv.fm._rcEnd` at the session's end.
 `fv.fm._rcRows N ARRAY` gives the rows the window shows (the place shown just before first, the present one
 never) and `fv.fm._goPlace` goes to one.
+A plugin's place is recorded the same way, with its title as the record's label (cut to 200 characters), which is
+what its row shows; a label of the file counts only for a value `NAME:...`. The texts of such places say nothing
+about the way, so the caller of `_rcLeft` names it: the plugin's `Enter` is `down`, its `Up` with rc 0 is `up`, all
+else `jump`, into a plugin and out of it too. Ctrl+D proposes the title as the name of a bookmark.
 
-**The window of the places and commands.** `fv.fm._recents N places|cmds` is the loop over the two lists (Tab: the
-other one); `fv.fm._rbox N TITLE EMPTY ROWS [NOTE]` shows one (a `TFmRecent` with a `TListBox`) and returns the
+**The window of the places and commands.** `fv.fm._recents N places|cmds` is the loop over the lists (Tab: the
+next one, round): the panel's plugin's own lists when it has any, the places, the commands. `fv.fm._rbox N TITLE EMPTY ROWS [NOTE]` shows one (a `TFmRecent` with a `TListBox`) and returns the
 chosen record's index (rc 1: nothing, 3: Tab). ROWS is value, label, extra a record, so a list of a plugin's own can
 use the same window; the caller's `__fvm_rcut` cuts a label to the row (`fv.fm._nm`, or `fv.fm._nmid` for paths).
-The note under the places comes from `fv.fm._rcWhy`.
+The note under the places comes from `fv.fm._rcWhy`, under a plugin's list from its `reason` (`fv.fm._rcNote`).
 
 **Double clicks.** `TFmApp.GetEvent` gives every mouse press to `fv.fm._press`, which drops the second and
 third press of a double or triple click whose first one came to another window (the modal view that runs, or the
@@ -982,6 +986,10 @@ then is the panel changed; a failure leaves it as it was. An object is closed
 when its panel goes to a folder or to another object, and at the end of kfm,
 after the settings and the places are written.
 
+`Lists` gives a plugin lists of its own (`fv.fm._plLists`, asked once per window): Alt+Down opens the first one,
+Tab goes on to the others, the places and the commands. Its rows come from the `TRecentList`'s `List`, Del is its
+`Remove`, and Enter closes the window and hands the value to the plugin's `Pick`; kfm does nothing else with it.
+
 In a plugin's panel Enter, `..`, Backspace and Ctrl+PgUp / PgDn ask the plugin
 (`Enter`, `Up`), and Ctrl+R and the menu's Read again read its place anew
 (`Read` gets the word `fresh`; marks, focus and top row stay). A command, F5 to
@@ -1004,9 +1012,13 @@ that file (by any name of it, a second hard link too), a folder that holds it,
 or a folder or a link in the text of its path or of a link that names it: the
 operation says why. What you do yourself is not stopped (F4 on it, a program, a
 typed `rm`), nor is a copy of it. Not protected: a link in the middle of the path
-that leads through another link (that other one; the file stays, only the
-plugin's path is dead); on Linux the folders above the original of a bind mount;
-on the Windows runtimes two spellings on a file system without file numbers
+that leads through another link (that other one and the folders that hold it;
+the file stays, only the plugin's path is dead); what a link of the path led to
+when another program has pointed it elsewhere since; on Linux the folders above
+the original of a bind mount; on the Windows runtimes the folders above the
+folder of a share or of a `subst` drive, when the file was opened through it (the
+archive `//localhost/pub/a.zip`, `pub` the folder `C:/data/pub`: F8 on `C:/data`
+removes it), two spellings on a file system without file numbers
 (FAT, some shares), and a folder reached by its short 8.3 name when its own name
 is longer than the runtime's. kfm's own files (settings, bookmarks, places) and
 those named on its command line are not looked at; neither are volumes of one
