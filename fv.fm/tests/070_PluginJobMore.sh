@@ -43,7 +43,8 @@ boxes
 ok 'after a key the box waits 4 times as long, the key goes to the panel' '[[ $REPLY == 0 && $RCS == 0 && ${A0[I_FOC]} == 1 ]]'
 # (the key counts for the runs that follow: together longer than the quiet time, far below 4 times it)
 __FV_FM_PLL=3000000
-SOME='$this.Job some; local i; for (( i = 0; i < 16; i++ )); do tjob.add -- "$T_TOOL" 0.15 0; tjob.run || break; done; tjob.end'
+# (runs for 5 s by the clock: longer than PLL, and well under 4 times that, on a slow machine too)
+SOME='$this.Job some; local s=${EPOCHREALTIME//[!0-9]/}; while (( ${EPOCHREALTIME//[!0-9]/} - s < 5000000 )); do tjob.add -- "$T_TOOL" 0.15 0; tjob.run || break; done; tjob.end'
 fresh
 jrun 'run T_READ_DO=$SOME' 'run po 0 tst x' "$DOWN" "$W" 'key kbShiftF9' 'run dump x'
 loadd x
