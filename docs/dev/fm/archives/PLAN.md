@@ -119,7 +119,7 @@ the command's words for a caller that must stay responsive.
 |---|---|
 | `kindOf FILE` | the format: the name proposes, the first bytes confirm (`.gz` and `.tgz` begin alike, so do `.zip`, `.docx` and `.jar`) |
 | `can KIND ACTION` | rc 0: ACTION (`list`, `extract`, `test`, `create`, `add`, `delete`, `rename`) works here; rc 1 and the reason with the package to install |
-| `list FILE PREFIX` | the whole archive into the arrays `PREFIX_name _kind _size _mtime _mode _ld` of the contract's `Read` ([../plugins/PLAN.md](../plugins/PLAN.md) §3.3), names with their folders, plus `_raw`, `_link` and `_flag` (`u` unsafe, `e` encrypted, `n` cannot be named) |
+| `list FILE PREFIX` | the whole archive into the arrays `PREFIX_name _kind _size _mtime _mode _ld` of the contract's `Read` ([../plugins/PLAN.md](../plugins/PLAN.md) §3.3), names with their folders, plus `_raw`, `_link` and `_flag` (`u` unsafe, `e` encrypted, `n` cannot be named, `h` hard link, `v` a folder without an entry of its own, `w` a folder that was a link or a file by an earlier entry) |
 | `listJob`, `listRead` | the same in two halves for a caller with a job of [tjob](../../../../tjob/README.md): the words that write the parsed listing to a file, and the reading of that file |
 | `folder PREFIX DIR OUT` | what one folder of a listing holds, without a tool: what a panel shows |
 | `extractJob`, `testJob`, `createJob`, `addJob`, `deleteJob`, `renameJob` | the words of the other actions; name lists go into a folder the **caller** gives and removes |

@@ -52,7 +52,7 @@ ok "a folder comes to a folder: what has one name, no more" "z d din dold ds dsx
 rows B name kind size; is "... they are together" "$R" $'d|d|\ndd|f|3\nz|f|3\nd/in|f|6\nd/old|f|3\nd/s|d|\nd/s/new|d|\nd/s/x|f|3\nd/s/new/a|f|1'
 ok "a file for a folder: all below it goes" "z d din dold ds dsx dd" "z dd" 2 '' d
 ok "... for one without an entry" "vx z vwy" "z" 1 '' v
-ok "a folder for a file" "f z up2" "z up2" 2 '' f
+ok "a folder for a file" "f z" "z" 2 '' f
 { cat p.f; f3 f/x; cat p.z; tend; } > t.tar; call list t.tar A; STAY=(z); add 2 '' f; is "... with what a hostile archive has below that" "$R" "0 0 0 3"
 { cat p.f; f3 f/x; cat p.z; tend; } > t.tar; call list t.tar A; STAY=(); add 1 '' f; is "a file for a file: that stays, and unsafe" "$R $(rows B name flag; printf %s "$R")" $'0 0 0 3 f|\nz|\nf/x|u'
 ok "in a folder" "f d din z dold" "f d z dold" 1/d d in

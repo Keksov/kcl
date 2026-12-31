@@ -83,6 +83,8 @@ B_size[1]=4; add "another size" "1 f: another size"; B_size[1]=5
 B_kind[5]=f; add "another kind" "1 d/p: another kind"; B_kind[5]=o
 B_flag[4]=v; add "a folder without its entry" "1 d/e: it is missing"; B_flag[4]=''
 ent B d/z f; add "one more" "1 d/z: it should not be there"
+unset -v 'B_name[-1]' 'B_kind[-1]' 'B_size[-1]' 'B_mtime[-1]' 'B_mode[-1]' 'B_ld[-1]' 'B_raw[-1]' 'B_link[-1]' 'B_flag[-1]'
+for i in 0 3; do B_flag[i]=u; add "unsafe there: ${B_name[i]}" "1 ${B_name[i]}: it could not be unpacked again: its name is unsafe here"; B_flag[i]=''; done
 none B; ent B d d; ent B f f '' '' 5; ent B l l '' x; ent B d/e d; ent B d/p o
 add "one is missing" "1 d/a: it is missing, 1 in all"
 ent B d/a f h f 0; add "a hard link has the size of its file" "0 6"

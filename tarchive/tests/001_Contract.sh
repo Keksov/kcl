@@ -179,7 +179,7 @@ a=$(<"$TMP/base.out")
 w=$'1:0:tar:name|2:0:zip:content|3:1::no regular file|4:2::|5:1:tar cannot rename an entry of an archive:|6:2::|7:0:1:|<a\tb;f;1;a\tb;>8:1:the listing is not there or not readable:|9:2::|10:1:no regular file:|'
 if [[ -n $TAR ]]; then w+=$'11:0:5:|<*;f;0;*;><d;d;;./d/;><l;l;;l;><t\tb;f;0;t\tb;><d/\303\251 \377x;f;3;./d/\303\251 \377x;>12:0:1:|<\303\251 \377x;f;3;./d/\303\251 \377x;>13:0:'; fi
 # (what is left of the tar and its verify, an OUT that is there, the names to pack)
-x=$'x>21:0:3:|<*;f;0;*;><d;d;;./d/;><l;l;;l;>22:0:3:|23:1:something is there already under the name of the new archive:|24:0:2:|24<*|t\tb|>25:0:1:|28<*|>26:2::|27:1:'
+x=$'x>21:0:3:|<*;f;0;*;><d;d;;./d/;><l;l;;l;>22:0:3:|23:1:something is there already under the name of the new archive:|24:0:2:|25<*|t\tb|>25:0:1:|29<*|>26:2::|27:1:'
 if [ "${a:0:${#w}}" = "$w" ] && [[ $a == *':0:1:|<0;>'*':0:1:|<t.tar/'*';f;'*'no folder of this archive:|' && ( -z $TAR || $a == *'is not there or not empty:|'* ) && ( -z $TAR || $a == *"$x"* ) && $a == *": it should not be there:|"* && $a != *STATE* && $a != *NAMES* && ! -s $TMP/base.err ]]; then kt_test_pass ok; else kt_test_fail "$(cat -v "$TMP/base.out") [$(<"$TMP/base.err")]"; fi
 
 m=0

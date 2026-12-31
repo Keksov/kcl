@@ -51,7 +51,7 @@ kk.uses ktool || return
 #   _link   a link's target; a hard link's first name, as it is in _name
 #   _ld     a link: 1 to a folder of this archive, 2 to nothing that is in it
 #   _flag   letters: u unsafe name, e encrypted, n cannot be named to the tool,
-#           h hard link, v a folder without an entry of its own
+#           h hard link, v a folder without an entry of its own, w one that was no folder by an earlier entry
 # What is not known is empty. The order: by the folder an entry is in, then by
 # its name, both in byte order; tarchive._folder relies on it.
 #
@@ -311,6 +311,7 @@ END {
     if (fold) for (i in B) LOW[tolower(NAME[i])] = 1
     for (i = 1; i <= n; i++) {
         if (!(i in K)) { K[i] = "d"; F[i] = (i in Q ? "n" : "") "v" }
+        else if (K[i] == "d" && (i in B)) F[i] = F[i] "w"
         if ((P[i] in B) || (tolower(NAME[P[i]]) in LOW)) B[i] = U[i] = 1
         if (i in U) F[i] = "u" F[i]
         if (index(NAME[i] R[i] L[i], "\007")) coded = 1
@@ -331,26 +332,30 @@ END {
     print "END"
 }
 '
+# told ARG...: an awk that reads the pipe to its end, also when it ends early itself (killed, or with enough): on the
+# runtimes of Windows who writes to a pipe that nobody reads may hang
+__TAR_SH_AWK='told() { awk "$@"; r=$?; cat >/dev/null; return "$r"; }'
 # The sh text of tar: AWK WIN TOOL ARG... , run in the C locale. The tool`s status comes as the last line,
 # after a LF of its own; an earlier line like it does not count.
 # TAR_OPTIONS: the user`s own options would change what tar says
-__TAR_SH='
+__TAR_SH=$__TAR_SH_AWK'
 a=$1 w=$2
 shift 2
 unset TAR_OPTIONS
-{ "$@" </dev/null; printf "\nE %s\n" "$?" 2>/dev/null; } | awk -v win="$w" "$a"
+{ "$@" </dev/null; printf "\nE %s\n" "$?" 2>/dev/null; } | told -v win="$w" "$a"
 '
 
 # The sh text to read a whole archive: arc PROG FILE TAR ARG... . No options out of the environment. PROG, when
 # there is one, runs here and not under tar: tar stops at its end mark and lets a PROG go that has more behind
 # it, and with it the check sum. So the rest is read too, unless tar has failed, and both must be content
-__TAR_SH_ARC='unset TAR_OPTIONS GZIP BZIP BZIP2 XZ_OPT XZ_DEFAULTS
+__TAR_SH_ARC=$__TAR_SH_AWK'
+unset TAR_OPTIONS GZIP BZIP BZIP2 XZ_OPT XZ_DEFAULTS
 arc() {
     p=$1 f=$2
     shift 2
     if [ -z "$p" ]; then "$@" -f "$f" </dev/null; return; fi
     exec 4>&1
-    r=$({ { "$p" -dc <"$f" 3>&- 4>&- || echo bad >&3; } | { if "$@" -f - 3>&- >&4 4>&-; then cat >/dev/null; echo ok >&3; else echo "t$?" >&3; fi; }; } 3>&1)
+    r=$({ { "$p" -dc <"$f" 3>&- 4>&- || echo bad >&3; } | { if "$@" -f - 3>&- >&4 4>&-; then r=ok; else r=t$?; fi; cat >/dev/null; echo "$r" >&3; }; } 3>&1)
     # (when tar has failed PROG may have been ended by that)
     case $r in ok) ;; *t*) r=${r#*t}; return "${r%%[!0-9]*}" ;; *) return 2 ;; esac
 }
@@ -360,13 +365,13 @@ __TAR_SH_RUN=$__TAR_SH_ARC'arc "$@"'
 # The sh text of 7-Zip and unzip, unpacking or testing: AWK HOW DIR INPUT TOOL ARG... , run in DIR (7-Zip
 # would put the archive`s name for a `*` in the folder of its -o). What the awk makes of the tool`s stdout
 # goes to 4, its status to 3; the rest is stderr, without the CR of Windows
-__TAR_SH_TOLD='
+__TAR_SH_TOLD=$__TAR_SH_AWK'
 a=$1 h=$2 d=$3 i=$4
 shift 4
 unset UNZIP UNZIPOPT
 cd "$d" || exit
 exec 4>&1
-r=$({ { { "$@" <"$i" 3>&- 4>&-; printf "\nE %s\n" "$?" 2>/dev/null; } | awk -v how="$h" "$a" >&4 3>&-; echo "$?" >&3; } 2>&1 | tr -d "\015" >&2; } 3>&1)
+r=$({ { { "$@" <"$i" 3>&- 4>&-; printf "\nE %s\n" "$?" 2>/dev/null; } | told -v how="$h" "$a" >&4 3>&-; echo "$?" >&3; } 2>&1 | tr -d "\015" >&2; } 3>&1)
 exit "${r:-2}"
 '
 # The sh text of a test with FreeBSD's unzip, which reads entry after entry and does not miss the directory: SH ARG...
@@ -455,7 +460,7 @@ END { if (at != NR) st = "cut"; else if (odd && st == 0) st = "odd" }
 __TAR_SH_TEST=$__TAR_SH_ARC'
 a=$1
 shift
-{ arc "$@"; printf "\nE %s\n" "$?" 2>/dev/null; } | awk "$a"
+{ arc "$@"; printf "\nE %s\n" "$?" 2>/dev/null; } | told "$a"
 r=$?
 if [ "$r" = 3 ]; then echo "tar: the archive has no end: it is cut off between two entries" >&2; fi
 exit "$r"
@@ -488,7 +493,7 @@ __TAR_SH_NEW=$__TAR_SH_ARC$__TAR_SH_PUT'
 named() { "$@" 2>&6; }
 a=$1 p=$2 o=$3
 shift 3
-{ put "$p" "$o" named "$@" </dev/null; printf "\nE %s\n" "$?" 2>/dev/null >&6; } 6>&1 | awk "$a"
+{ put "$p" "$o" named "$@" </dev/null; printf "\nE %s\n" "$?" 2>/dev/null >&6; } 6>&1 | told "$a"
 '
 __TAR_AWK_NEW='
 function say(s) {
@@ -505,11 +510,10 @@ END { if (last !~ /^E [0-9]+$/) exit 2; exit substr(last, 3) + 0 }
 # archive look whole.) The sh text: AWK NEW LIST PROG FILE OUT TAR [ARG...]. With ARGs, those of a `tar -c`, its archive
 # comes right behind the parts, in the place of their end; NEW: __TAR_AWK_NEW, as in __TAR_SH_NEW
 #   map     which blocks stay: words `SKIP:COUNT`, the last one `SKIP:0:ZEROS`; none when anything is in doubt
-#   copy    copies them out of the tar on 5
+#   copy    copies them out of the tar on 5: parts, and one piece after the other
 # A block is a line for the awk: NUL and LF are changed (to 377 and 376) and each 512 bytes get a line. The
 # tar is read three times: by tar, by the awk, by dd, which with fullblock gets whole blocks out of a pipe too.
-# (head -c takes more than it gives on macOS and FreeBSD.) Who reads a pipe reads it to its end, also when all is lost:
-# on the runtimes of Windows who writes to one that nobody reads may hang
+# (head -c takes more than it gives on macOS and FreeBSD.) Who reads a pipe reads it to its end, also when all is lost
 __TAR_SH_CUT=$__TAR_SH_ARC$__TAR_SH_PUT'
 a=$1 e=$2 l=$3 P=$4 F=$5 O=$6 T=$7
 shift 7
@@ -521,15 +525,29 @@ map() {
         arc "$P" "$F" "$T" --force-local --full-time --numeric-owner --quoting-style=escape "--quote-chars= " -P -tvR; printf "\nE %s\n" "$?"
         if [ -z "$P" ]; then cat <"$F"; else "$P" -dc <"$F"; fi | tr "\000\012" "\377\376" | fold -b -w 512
         echo
-    } | awk "$a"
+    } | told "$a"
 }
 no() { echo "tar: the parts that stay cannot be copied" >&2; return 2; }
+# piece BLOCKS ARG...: dd copies so many out of 5. What it says of that goes to 8, with the number that it must be
+piece() {
+    k=$1
+    shift
+    echo "W $k" >&8
+    dd "$@" count="$k" $x <&5 2>&8 || no
+}
+# (one awk for all of them: a $(...) for each doubles the time)
 copy() {
+    { parts "$@"; echo "S $?" >&8; } 8>&1 >&7 | told "
+        / records out/ { if (\$1 != w \"+0\") bad = 1; w = 0 }
+        /^[WS] / { if (w) bad = 1; w = \$2; st = /^S/ ? w : \"\" }
+        END { if (st == \"\") st = 2; else if (st + 0 == 0 && bad) { print \"tar: dd did not copy all that it was to\" | \"cat >&2\"; st = 2 }; exit st }"
+} 7>&1
+parts() {
     for n in $(cat); do
         s=${n%%:*} n=${n#*:} b=0 z=
         case $n in 0:*) z=${n#0:} n=0 ;; esac
         # (what is long in larger pieces; in a file dd need not read what it skips)
-        if [ -n "$P" ] && [ "$s" -gt 1024 ]; then dd bs=65536 count=$((s / 128)) $x <&5 >/dev/null 2>&1 || { no; return; }; s=$((s % 128)); fi
+        if [ -n "$P" ] && [ "$s" -gt 1024 ]; then piece $((s / 128)) bs=65536 >/dev/null || return; s=$((s % 128)); fi
         if [ "$n" -gt 1024 ]; then b=$(( (n - 1) / 128 )); n=$((n - b * 128)); fi
         if [ -n "$z" ]; then
             # (at the right place: here is the end)
@@ -537,12 +555,12 @@ copy() {
             case $r in *[!z]*) r= ;; esac
             [ ${#r} = 512 ] || { no; return; }
             # (this has an end of its own and is a multiple of 20 blocks long: the zeros behind it fill up what is in front)
-            [ $# = 0 ] || "$T" "$@" 5<&- </dev/null 2>&6 || return
-            dd if=/dev/zero bs=512 count="$z" 2>/dev/null || no
+            [ $# = 0 ] || "$T" "$@" 5<&- 7>&- 8>&- </dev/null 2>&6 || return
+            piece "$z" bs=512 if=/dev/zero
             return
         fi
-        dd bs=512 skip="$s" count="$n" $x <&5 2>/dev/null || { no; return; }
-        [ "$b" = 0 ] || dd bs=65536 count="$b" $x <&5 2>/dev/null || { no; return; }
+        piece "$n" bs=512 skip="$s" || return
+        [ "$b" = 0 ] || piece "$b" bs=65536 || return
     done
     return 2
 }
@@ -553,11 +571,13 @@ rest() {
     case $r in ok) ;; t*) r=${r#t}; return "${r%%[!0-9]*}" ;; *) return 2 ;; esac
 }
 if [ $# = 0 ]; then put "$P" "$O" rest; exit; fi
-{ put "$P" "$O" rest "$@" </dev/null; printf "\nE %s\n" "$?" 2>/dev/null >&6; } 6>&1 | awk "$e"
+{ put "$P" "$O" rest "$@" </dev/null; printf "\nE %s\n" "$?" 2>/dev/null >&6; } 6>&1 | told "$e"
 '
 # In: the names that go, a line each, and an empty one; the lines of tar -tvR, `E` and its status; the blocks.
-# The entries as tar finds them and as they are found here must be at the same places, up to the end. `add`: 1 when new
-# entries come behind them: a global header of pax holds for these too
+# The entries as tar finds them and as they are found here must be at the same places, up to the end, and of the same size:
+# else the data of one could look like the headers of the next, and the cut would be between other blocks. Where tar does not
+# print the size that is stored (sparse files, devices) only a form is taken that leaves no doubt.
+# `names`: how many go. `add`: 1 when new entries come behind them: a global header of pax holds for these too
 __TAR_AWK_MAP='
 # (no exit: see above)
 function bad(s) { if (!out) { gsub(/[\001-\037]/, "?", s); print "tar: " s | "cat >&2" }; out = 1; px = 0 }
@@ -577,26 +597,40 @@ function part(b,   k) {
     if (!stay) { S[++r] = s; K[r] = s = 0; stay = 1 }
     K[r] += k; all += k
 }
-# the records `LENGTH KEY=VALUE` of a header of pax: its size is the one that counts. Of a global one: is there more
-# than a comment
+# a name as tar takes it for a link: without what leads out of the folder
+function bare(s) { s = "/" s; sub(/^.*\/\.\.\//, "", s); sub(/^\/+/, "", s); return s }
+# has each of the K parts of a sparse file, 24 bytes each and the first length at P, a length: tar ends at one without
+function full(p, k) { while (k-- > 0) if (substr($0, p + 24 * k, 1) == "\377") return 0; return 1 }
+# the records `LENGTH KEY=VALUE` of a header of pax: its size is the one that counts; `sparse`: 2 with a map of the parts,
+# without one tar takes the size for that of the data. Of a global one: is there more than a comment or the label
 function pax(   i, k, l, h) {
     for (i = 1; i <= px; i += l) {
         h = substr(buf, i, 12); k = index(h, " "); l = substr(h, 1, k - 1)
         if (l !~ /^[0-9]+$/ || l + 0 < k + 3 || i + l > px + 1) { bad("a header of pax is damaged"); return }
-        if (gl) { if (substr(buf, i + k, 8) != "comment=") { bad("a global header in it would hold for new entries too: " substr(buf, i + k, l - k - 1)); return }; continue }
-        if (substr(buf, i + k, 11) == "GNU.sparse.") sparse = 1
-        if (substr(buf, i + k, 5) == "size=") size = substr(buf, i + k + 5, l - k - 6)
-        if (size !~ /^[0-9]*$/ || length(size) > 15) { bad("a header of pax is damaged"); return }
+        h = substr(buf, i + k, l - k - 1)
+        if (gl && add && h !~ /^(comment|GNU\.volume\.label)=/) { bad("a global header in it would hold for new entries too: " h); return }
+        if (h ~ /^[ \t]/ || gl && h ~ /^(size=|GNU\.sparse\.)/) { bad("a header of pax is not understood"); return }
+        if (gl) continue
+        if (h ~ /^GNU\.sparse\./) sparse = sparse == 2 || h ~ /^GNU\.sparse\.(major=1$|map=|numbytes=)/ ? 2 : 1
+        if (h ~ /^size=/) size = substr(h, 6)
+        if (size !~ /^[0-9]*$/) { bad("a header of pax is damaged"); return }
     }
     px = 0
 }
 BEGIN { ZERO = "\377"; while (length(ZERO) < 512) ZERO = ZERO ZERO; size = "" }
 out { next }
-!asked { if ($0 == "") asked = 1; else { GO[$0] = 1; want++ }; next }
+!asked {
+    if ($0 != "") { GO[$0] = DATA[bare($0)] = 1; want++; next }
+    asked = 1
+    if (want + 0 != names) bad("the list of the names that go is not whole")
+    next
+}
 !told {
     if ($0 == "") next
     if (/^E [0-9]+$/) { told = 1; if ($2 != 0) bad("it cannot be read whole"); next }
     if (!/^block [0-9]+: /) bad("tar listed something that is not understood")
+    # (the label of the archive: of a header at its start, or anywhere of a global one of pax, which is no entry)
+    if (/^block 0: V/) next
     AT[++m] = $2 + 0
     sub(/^block [0-9]+: /, ""); last = $0
     if (index($0, "\\")) { gsub(/\\\\/, "\033B"); gsub(/\\ /, "\033S"); gsub(/\\/, "\033") }
@@ -608,33 +642,47 @@ out { next }
 { b = nb++ }
 done { next }
 skip > 0 { skip--; if (px) { buf = buf $0; if (!skip) pax() }; next }
-ext { ext = substr($0, 505, 1) != "\377"; if (!ext) skip = data; next }
+ext {
+    ext = substr($0, 505, 1) != "\377"
+    if (ext && !full(13, 21)) bad("a sparse file in it is not understood")
+    if (!ext) skip = data
+    next
+}
 $0 == ZERO { done = 1; if (!open) part(b); next }
 {
-    t = substr($0, 157, 1); n = oct(substr($0, 125, 12))
+    t = substr($0, 157, 1); n = oct(substr($0, 125, 12)); plain = substr($0, 125, 12) ~ /^ *[0-7]+[ \377]*$/
     if (!open) { part(b); go = 0 }
     if (t ~ /[gxXLK]/) {
         # (what of these belongs to which entry is not to be guessed)
-        if (n < 0 || (add || t != "g") && t != "L" && t != "K" && n > 1048576 || t == "g" && open) bad("a header in it is not understood")
+        gl = t == "g"; k = t == "L" || t == "K"
+        if (!plain || !k && n > 1048576 || gl && open) bad("a header in it is not understood")
         skip = int((n + 511) / 512)
-        if (t != "g") open = 1
-        if (t == "L" || t == "K") long += skip + 1
-        gl = t == "g"
-        if (t == "x" || t == "X" || gl && add) { px = n; buf = "" }
+        if (!gl) open = 1
+        if (k) long += skip + 1; else { px = n; buf = "" }
+        # (of two only the second one counts)
+        if (!gl && !k) { sparse = 0; size = "" }
         next
     }
+    if (t == "V" && !b) { if (n) bad("the label of it is not understood"); next }
     if (t == "M") bad("it is a part of an archive in several")
     if (++j >= m || AT[j] != b - long) bad("block " b " of it is not what tar takes it for")
-    # (over 8 GB the header has no octal number: that of tar, which for a sparse file is another one)
-    if (size == "") size = n; else size += 0
-    if (size < 0 && substr($0, 125, 1) == "\200" && t != "S" && !sparse && SIZE[j] ~ /^[0-9]+$/) size = SIZE[j] + 0
+    # (over 8 GB the header has no octal number: that of tar, which for a sparse file is another one: see `plain`)
+    # (a hard link has no data, whatever its header says; when pax says it, tar goes by that)
+    k = t == "1" || t == "5"
+    if (size == "") size = t == "1" ? 0 : n; else { size += 0; if (k && size) bad("a link or folder in it has data") }
+    if (size < 0 && substr($0, 125, 1) == "\200" && SIZE[j] ~ /^[0-9]+$/) size = SIZE[j] + 0
     if (size < 0) bad("the size of an entry is not understood")
-    data = t == "1" || t == "5" ? 0 : int((size + 511) / 512)
+    data = k ? 0 : int((size + 511) / 512)
     ext = t == "S" && substr($0, 483, 1) != "\377"
     if (!ext) skip = data
+    if (t == "S") k = plain && !sparse && substr($0, 258, 8) == "ustar  \377" && (!ext || full(399, 4))
+    else if (sparse) k = plain && sparse == 2 && t == "0" && substr($0, 258, 6) == "ustar\377" && substr($0, 488, 1) != " "
+    else if (t == "3" || t == "4") k = !size
+    else k = size == SIZE[j] + 0
+    if (!k) bad("the size of an entry is not what tar takes it for")
     go = t != "V" && (NAME[j] in GO)
     if (go && !(NAME[j] in SEEN)) { SEEN[NAME[j]] = 1; found++ }
-    if (!go && t == "1" && (LINK[j] in GO)) bad(NAME[j] " is a hard link to " LINK[j] ", which has its data")
+    if (!go && t == "1" && (bare(LINK[j]) in DATA)) bad(NAME[j] " is a hard link to " LINK[j] ", which has its data")
     open = long = sparse = 0; size = ""
 }
 END {
@@ -656,7 +704,7 @@ END {
 # The first call, its lines with a blank in front, is for what the second cannot tell: which names
 # have a line feed (7-Zip shows it as `_`); of p7zip, which writes it as it is, how many entries there are.
 # A `*` or `?` in the name of FILE would be a pattern: -spd, which the first call cannot have for its own
-__TAR_SH_7Z='
+__TAR_SH_7Z=$__TAR_SH_AWK'
 a=$1 w=$2 z=$3 how=$4 bias=$5 f=$6
 shift 6
 lf="
@@ -670,7 +718,7 @@ case $f in *[*?]*) spd=-spd ;; *) spd= ;; esac
     echo L
     "$@" -slt -ba $spd -- "$f"
     printf "\nE %s\n" "$?" 2>/dev/null
-} </dev/null | awk -v win="$w" -v zone="$z" -v how="$how" -v bias="$bias" "$a"
+} </dev/null | told -v win="$w" -v zone="$z" -v how="$how" -v bias="$bias" "$a"
 '
 # With -slt an entry is lines `Key = value` from `Path` on, the same keys in each. Path and Comment
 # are foreign text, with p7zip of any lines. What such a line can forge: an entry (then there are more
@@ -789,10 +837,10 @@ END {
 # stand in front of a zip. All of it is foreign: each length is held against what is there.
 # The sh text: END AWK WIN ZONE FILE. Without AWK only the question: is there such a directory?
 # (tail: what the directory`s start is counted from is the end)
-__TAR_SH_ZIP='
+__TAR_SH_ZIP=$__TAR_SH_AWK'
 e=$1 a=$2 w=$3 z=$4 f=$5
 s=$(wc -c < "$f")
-set -- $(tail -c 65633 < "$f" 2>/dev/null | od -An -v -tu1 | awk -v all="$s" "$e")
+set -- $(tail -c 65633 < "$f" 2>/dev/null | od -An -v -tu1 | told -v all="$s" "$e")
 if [ "$1" = 0 ] && [ "$3" -gt 0 ]; then
     case $(tail -c "$2" < "$f" 2>/dev/null | od -An -tx1 -N4 | tr -d " \n") in 504b0102) ;; *) set -- bad ;; esac
 fi
@@ -804,7 +852,7 @@ if [ -z "$a" ]; then [ "$1" = 0 ]; exit; fi
 {
     if [ "$1" = 0 ] && [ "$3" -gt 0 ]; then tail -c "$2" < "$f" | od -An -v -tu1 -N "$3"; fi
     echo "E $1"
-} 2>/dev/null | awk -v win="$w" -v zone="$z" -v count="$4" "$a"
+} 2>/dev/null | told -v win="$w" -v zone="$z" -v count="$4" "$a"
 '
 # the number of K bytes at P, the lowest first
 __TAR_AWK_NUM='
@@ -1628,22 +1676,24 @@ tarchive._gone() {
         __tar_deep["/$__tar_x"]=1
     done
 }
-# _goes — the caller's __tar_x = the indexes that _gone finds, without folders that have no entry; rc 1: REPLY = the
+# _goes — the caller's __tar_y as by _gone, its __tar_x = these indexes without folders that have no entry; rc 1: REPLY = the
 # hard link that would stay without its data
 tarchive._goes() {
-    local __tar_i
-    local -a __tar_y=()
+    local __tar_i __tar_p
     local -A __tar_u=()
     tarchive._gone
     __tar_x=()
     for __tar_i in "${!__tar_y[@]}"; do
         # (a folder without an entry goes with what is in it)
-        if [[ ${__tar_g[__tar_i]} != *v* ]]; then __tar_x+=("$__tar_i") __tar_u["/${__tar_n[__tar_i]}"]=1; fi
+        if [[ ${__tar_g[__tar_i]} != *v* ]]; then __tar_x+=("$__tar_i") __tar_p=/${__tar_n[__tar_i]}; __tar_p=${__tar_p##*/../}; __tar_p=${__tar_p#/}; __tar_u["/${__tar_p#/}"]=1; fi
     done
-    # the data of a hard link are those of its first name
+    # the data of a hard link are those of its first name. (tar links to the name without what leads out of the folder:
+    # `/a` and `a` are one)
     if (( ! ${#__tar_x[@]} )) || [[ ${__tar_g[*]} != *h* ]]; then return 0; fi
     for __tar_i in "${!__tar_n[@]}"; do
-        if [[ ${__tar_g[__tar_i]} == *h* && -z ${__tar_y[__tar_i]-} && -n ${__tar_u["/${__tar_l[__tar_i]}"]-} ]]; then
+        if [[ ${__tar_g[__tar_i]} != *h* || -n ${__tar_y[__tar_i]-} ]]; then continue; fi
+        __tar_p=/${__tar_l[__tar_i]}; __tar_p=${__tar_p##*/../}; __tar_p=${__tar_p#/}
+        if [[ -n ${__tar_u["/${__tar_p#/}"]-} ]]; then
             REPLY="${__tar_n[__tar_i]} is a hard link to ${__tar_l[__tar_i]}, which has its data"
             REPLY=${REPLY//[[:cntrl:]]/?}
             return 1
@@ -1688,7 +1738,7 @@ tarchive._within() {
     return 1
 }
 
-# _packed DIR NAMES LISTS OUT — what is to be packed: the caller's __tar_v = the names, its __tar_p = DIR, and __tar_d and
+# _packed DIR NAMES LISTS OUT [INTO] — what is to be packed: the caller's __tar_v = the names, its __tar_p = DIR, and __tar_d and
 # __tar_f of _new. rc 2: malformed; rc 1: REPLY = the reason
 tarchive._packed() {
     local __tar_i __tar_b
@@ -1707,6 +1757,10 @@ tarchive._packed() {
     tarchive._new "$4" "$3" || return
     REPLY='the folder to pack from is not there'
     [[ -d $__tar_p/ ]] || return 1
+    # (the listing takes it for a drive, and it is unsafe)
+    if (( __TAR_WIN )) && [[ -z ${5-} ]]; then
+        for __tar_i in "${__tar_v[@]}"; do if [[ $__tar_i == [A-Za-z]:* ]]; then tarchive._differs "$__tar_i" 'it could not be unpacked again under this name on Windows'; return; fi; done
+    fi
     REPLY='the new archive would lie in what is packed'
     if tarchive._within "${__tar_d%/*}/" "$__tar_p"; then return 1; fi
     # (or be it: then the name is there as soon as the command runs)
@@ -1732,7 +1786,7 @@ tarchive._createJob() {
 # _deleteJob FILE PREFIX SEL LISTS OUT WORDS
 tarchive._deleteJob() {
     local __tar_d __tar_f
-    local -a __tar_s __tar_w __tar_x
+    local -a __tar_s __tar_w __tar_x __tar_y=()
     local -A __tar_a=()
     tarchive._entries "$2" && kk._outName "$6" __tar_ __TAR_ && tarchive._plain "$6" || return 2
     local -n __tar_n=${2}_name __tar_t=${2}_kind __tar_g=${2}_flag __tar_l=${2}_link
@@ -1749,22 +1803,51 @@ tarchive._deleteJob() {
 # from the disk: what has changed there since is a difference then
 tarchive._addJob() {
     local __tar_d __tar_f __tar_i __tar_p
-    local -a __tar_s=() __tar_v __tar_w __tar_x
+    local -a __tar_s=() __tar_v __tar_w __tar_x __tar_y=()
     local -A __tar_a=()
     tarchive._entries "$2" && kk._outName "$9" __tar_ __TAR_ && tarchive._plain "$9" || return 2
     local -n __tar_n=${2}_name __tar_t=${2}_kind __tar_g=${2}_flag __tar_l=${2}_link
-    tarchive._packed "$3" "$4" "$7" "$8" || return
+    tarchive._packed "$3" "$4" "$7" "$8" "$5" || return
     tarchive._added "$6" "$5" || return
     local -n __tar_ar=${6}_r __tar_ak=${6}_k
     [[ ${#__tar_ar[@]} == "${#__tar_v[@]}" ]] || return 2
     for __tar_i in "${!__tar_v[@]}"; do [[ ${__tar_ar[__tar_i]##*/} == "${__tar_v[__tar_i]}" ]] || return 2; done
     if [[ -n $5 ]]; then
         tarchive._isFolder "$5" || return 1
-        if [[ ${__tar_g[REPLY]} == *u* ]]; then REPLY='nothing is put into a folder with an unsafe name'; return 1; fi
+        case ${__tar_g[REPLY]} in
+            *u*) REPLY='nothing is put into a folder with an unsafe name'; return 1 ;;
+            *w*) tarchive._differs "$5" 'an earlier entry of this name is no folder, nothing is unpacked below it'; return ;;
+        esac
     fi
-    tarchive._goes && tarchive._words "$1" add "$__tar_f" "$__tar_d" "$__tar_p" "$5" || return 1
+    tarchive._goes || return 1
+    if (( __TAR_FOLD )); then tarchive._below || return 1; fi
+    tarchive._words "$1" add "$__tar_f" "$__tar_d" "$__tar_p" "$5" || return 1
     local -n __tar_r=$9
     __tar_r=("${__tar_w[@]}")
+}
+# _below — for _addJob, where `A` and `a` are one name: rc 1: REPLY = an entry that would be unsafe in the new archive, for
+# what comes together in it: below something that is no folder (or was one by an earlier entry). In __tar_low: these, /NAME in
+# small letters
+tarchive._below() {
+    local __tar_i __tar_x __tar_c=''
+    local -A __tar_low=()
+    for __tar_x in "${!__tar_a[@]}"; do if [[ ${__tar_ak[__tar_a["$__tar_x"]]} != d ]]; then __tar_low["${__tar_x,,}"]=$__tar_x; fi; done
+    for __tar_i in "${!__tar_n[@]}"; do
+        __tar_x=/${__tar_n[__tar_i]}
+        if [[ -n ${__tar_y[__tar_i]-} || ${__tar_g[__tar_i]} == *u* || ${__tar_x%/*} == "$__tar_c" ]]; then continue; fi
+        __tar_c=${__tar_x%/*}
+        tarchive._over "$__tar_x" || return
+    done
+    for __tar_i in "${!__tar_n[@]}"; do
+        if [[ -z ${__tar_y[__tar_i]-} && ${__tar_t[__tar_i]}${__tar_g[__tar_i]} != d*([!w]) ]]; then __tar_x=/${__tar_n[__tar_i]}; __tar_low["${__tar_x,,}"]=$__tar_x; fi
+    done
+    for __tar_x in "${!__tar_a[@]}"; do tarchive._over "$__tar_x" || return; done
+}
+# _over /NAME — rc 1: the folder it is in is in the caller's __tar_low
+tarchive._over() {
+    local __tar_p=${1%/*}
+    __tar_p=${__tar_p:+${__tar_low["${__tar_p,,}"]-}}
+    [[ -z $__tar_p ]] || tarchive._differs "$1" "it would be below ${__tar_p#/}, which is no folder"
 }
 
 # _verify OLD GONE NEW ADDED INTO. In the hashes a name has a / in front. __tar_u: of each name that must be there its
@@ -1805,6 +1888,7 @@ tarchive._verify() {
                 # (a pipe or a device is `o` in a listing; what else find knows is not in a tar)
                 case ${__tar_ng[__tar_i]}/${__tar_ak[__tar_k]}${__tar_nt[__tar_i]} in
                     *v*/*) tarchive._differs "$__tar_x" 'it is missing'; return ;;
+                    *u*/*) tarchive._differs "$__tar_x" 'it could not be unpacked again: its name is unsafe here'; return ;;
                     */ff) if [[ -z ${__tar_az[__tar_k]} || ${__tar_az[__tar_k]} != "${__tar_nz[__tar_i]}" ]]; then tarchive._differs "$__tar_x" 'another size'; return; fi ;;
                     */dd|*/ll|*/[pbc]o) ;;
                     *) tarchive._differs "$__tar_x" 'another kind'; return ;;
@@ -1923,13 +2007,14 @@ TTarDriver.createCommand() {
     REPLY=${#__tar_v[@]}
 }
 # _tarNew DIR LIST INTO — the caller's __tar_e = the arguments of tar that pack its __tar_v, names in DIR, into the folder
-# INTO; they are in the file LIST then. (S: what a link leads to stays; a hard link's first name is one of the entries)
+# INTO; they are in the file LIST then. (S: what a link leads to stays; a hard link's first name is one of the entries.
+# -P: on Windows tar would take the `c:` of a name `c:x` for a drive; a name in DIR has nothing else that it would drop)
 tarchive._tarNew() {
     local __tar_i=$3
     REPLY='the list of the names cannot be written'
     { printf '%s\0' "${__tar_v[@]}" > "$2"; } 2>/dev/null || return 1
     __tar_i=${__tar_i//'\'/'\\'}; __tar_i=${__tar_i//'&'/'\&'}; __tar_i=${__tar_i//'|'/'\|'}
-    __tar_e=(-c -v --format=gnu --force-local --quoting-style=escape --null --no-unquote --verbatim-files-from -C "$1")
+    __tar_e=(-c -v --format=gnu --force-local --quoting-style=escape -P --null --no-unquote --verbatim-files-from -C "$1")
     if [[ -n $3 ]]; then __tar_e+=("--transform=s|^|$__tar_i/|S"); fi
     __tar_e+=(-T "$2" -f -)
 }
@@ -1956,7 +2041,7 @@ tarchive._tarCut() {
     __tar_a=("${__tar_a[@]//$'\n'/$'\a4'}")
     REPLY='the list of the names cannot be written'
     { if (( ${#__tar_a[@]} )); then printf '%s\n' "${__tar_a[@]}"; fi > "$3"; } 2>/dev/null || return 1
-    tarchive._awk "BEGIN { add = ${5:-0} }$__TAR_AWK_TEXT" "$__TAR_AWK_MAP"
+    tarchive._awk "BEGIN { add = ${5:-0}; names = ${#__tar_a[@]} }$__TAR_AWK_TEXT" "$__TAR_AWK_MAP"
     __tar_w=(env LC_ALL=C sh -c "$__TAR_SH_CUT" sh "$REPLY" "$__TAR_AWK_NEW" "$3" "${__TAR_PROG[$1]-}" "$2" "$4" "$RESULT")
 }
 

@@ -92,6 +92,8 @@ no "no archive" "1 no regular file" nope A "$D" N '' M "$L" "$O"
 E='1 no folder of this archive'
 for i in nope f z d/ ./d /d D; do no "INTO $i" "$E" t.tar A "$D" N "$i" M "$L" "$O"; done
 no "INTO an unsafe one" "1 nothing is put into a folder with an unsafe name" t.tar A "$D" N .. M "$L" "$O"
+{ hd was 2 0 ../out; hd was/ 5 0 ''; tend; } > w.tar; call list w.tar C
+no "INTO a folder that was a link" "1 was: an earlier entry of this name is no folder, nothing is unpacked below it" w.tar C "$D" N was M "$L" "$O"
 man X "$D/gone"; NX=(gone); no "M knows of a source that is gone" "1 gone: this source is not there or was not read whole" t.tar A "$D" NX '' X "$L" "$O"
 KCL_GNU_TAR=/nowhere/tar call addJob t.tar A "$D" N '' M "$L" "$O" W; is "no tar" "${R%%: *}" "1 no GNU tar"
 zinit; ze a d=x; zend > z.zip; call list z.zip Q; call addJob z.zip Q "$D" N '' M "$L" "$TMP/out/z.zip" W

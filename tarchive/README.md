@@ -70,6 +70,7 @@ The order: by the folder an entry is in, then by its name, both in byte order.
 | `n` | the tool cannot be asked for it by its name, and the name shown may differ from the true one: see the drivers |
 | `h` | a hard link |
 | `v` | a folder that has no entry of its own: it is only a part of names |
+| `w` | a folder that was a link or a file by an earlier entry of the same name: what is in it is unsafe |
 
 An entry that is there twice is listed once, the last one. In a zip, a 7z and a rar two entries whose
 names in the archive differ can be shown under one name (`./a` and `a`; a line feed and `_`): the last
@@ -155,9 +156,13 @@ tarchive.deleteJob "$file" A sel "$lists" "$new" W || echo "$RESULT"
 tjob.add -- "${W[@]}" && tjob.run && failed=$RESULT
 tarchive.testJob "$new" T && "${T[@]}" >/dev/null && tested=1
 if (( failed == 0 && tested )) && tarchive.list "$new" B && tarchive.verify A sel B '' ''; then
+    chmod --reference="$file" -- "$new"            # (GNU chmod; elsewhere: stat, chmod)
     mv -f -- "$new" "$file"                        # complete
 else echo "$RESULT"; fi
 ```
+
+The new archive is a new file: its rights come from the caller's umask, and it is the caller's own. When the old one was
+`600`, or somebody else's, that is the caller's to put back in front of the `mv`, as in the example (`chown` for the owner).
 
 A new archive out of `a` and `b` in the folder `$dir`:
 
@@ -193,7 +198,8 @@ with all that is in it, a link as a link. rc 1, too, when OUT or the list would 
   extended attributes. Owners and rights are stored as they are, the set-uid bits too.
 * What cannot be read makes the command fail. A socket is left out by tar with status 0; `verify` says so, as of
   a file that has another size than the manifest.
-* On Windows the rights and links are those that the runtime shows.
+* On Windows the rights and links are those that the runtime shows. A name like `c:x` is refused at the top of an archive there (rc 1):
+  `list` takes it for a drive, and it could not be unpacked again. In a folder it keeps its name.
 
 **`deleteJob`**: PREFIX are the arrays of `list` for this FILE as it is now. A folder without an entry of its own goes with
 what is in it. All entries go that have the name as `list` shows it: `./a` and `a`, and each copy of an entry that is there
@@ -205,11 +211,14 @@ twice.
   the next 10240 bytes.
 * `tar --delete` is not used: with GNU tar 1.35 it damaged sparse files and what is behind them, dropped global headers, and
   gave an archive that was cut off a proper end, all with status 0.
-* rc 1: `X is a hard link to Y, which has its data`: Y would go and X stay. Delete both, or neither. A link that the listing
+* rc 1: `X is a hard link to Y, which has its data`: Y would go and X stay. Delete both, or neither. `/a`, `../a` and `a` are one
+  here, for tar unpacks them as one. A link that the listing
   does not show, for another entry of its name comes later, is found by the command, which then fails.
-* The command holds its own reading of the tar against that of GNU tar, entry by entry and up to the end. It fails when they differ, when the tar
-  is cut off or damaged, when it is one part of several, and when a header is not understood. Over 8 GB the size of an entry is the one that tar
-  prints; a sparse file with a size like that is refused.
+* The command holds its own reading of the tar against that of GNU tar, entry by entry and up to the end: the place of each, and its
+  size. It fails when they differ, when the tar is cut off or damaged, when it is one part of several, and when a header is not understood. Over
+  8 GB the size of an entry is the one that tar prints; a sparse file with a size like that is refused. So are forms that no `tar`
+  writes and that can be read in two ways: a hard link, a folder or a device with data, a sparse file that says it has more parts than it has,
+  a size for all entries in a global header.
 * A compressed tar is unpacked three times, and packed again with the usual level of its program. So is a stream of several
   parts: it becomes one.
 * It needs a `dd` that knows `iflag=fullblock` (all systems of the tests have one); without it the command fails.
@@ -217,8 +226,8 @@ twice.
 **`addJob`**: the entries that stay are copied as by `deleteJob`, and what `createJob`'s command would write comes right behind them, all
 in one stream; nothing uncompressed is put on the disk. What is said above of both holds here too.
 
-* INTO is a folder of the listing, by its name there, with an entry of its own or without one. rc 1: there is no such folder, or
-  its name is unsafe.
+* INTO is a folder of the listing, by its name there, with an entry of its own or without one. rc 1: there is no such folder, its
+  name is unsafe, or it was a link or a file by an earlier entry (flag `w`).
 * M has the sources in the order of NAMES. rc 2: it is of others; rc 1: a source was not there or not read whole when it was made.
 * **What gives way** is worked out from M: an entry of the name of a new one. A folder comes to a folder: what is in both is
   replaced, the rest stays. When only one of the two is a folder, the old one goes with all that is below it. As with `deleteJob` it is
@@ -228,16 +237,19 @@ in one stream; nothing uncompressed is put on the disk. What is said above of bo
   sees the new one.
 * What was there keeps its order, new entries come at the end; so an entry that is replaced moves there.
 * Names that differ in their letters only (`A`, `a`) are two for the archive, also on Windows and macOS, where one of them would be
-  written over the other. A folder put beside a link or a file of such a name is unsafe there for `list` (`u`).
+  written over the other. But a folder beside a link or a file of such a name is rc 1 there: `docs/x: it would be below Docs, which is
+  no folder`. What is in it, new or old, could not be unpacked again.
 * A global header of pax would hold for the new entries too: GNU tar gives them its `mtime`, `path`, `size` or `uid`. So the command
-  fails when there is one with more than a `comment` (that of `git archive` has no more). 7-Zip does not heed them.
+  fails when there is one with more than a `comment` (that of `git archive` has no more) and a label
+  (`tar --format=posix -V`), which does nothing to an entry. 7-Zip does not heed them.
 
 **`verify`**: OLD and NEW are the names of two listings, GONE an array of indexes into OLD (as SEL was), ADDED a manifest of
 [ttreecmp](../ttreecmp/README.md) of what was packed, INTO the folder of the archive it is in (`''`: the top). `''` for
 OLD, GONE, ADDED: none. NEW must have each entry of OLD but those that go, the same in kind, size, time, rights, target,
 flags and spelling; what was added, by name, kind and size; and nothing else. What gives way to it is what `addJob` lets go, so its
 entries need not be in GONE. An
-entry that was unsafe only for being below a link or a file that has gone may lose the flag `u`.
+entry that was unsafe only for being below a link or a file that has gone may lose the flag `u`. Something added that is unsafe
+in NEW is a difference: `it could not be unpacked again`.
 rc 2: an index, listing or manifest that is none.
 
 What it does not see: what is in the files; times, rights and targets of what was added; whether a link leads into the archive
