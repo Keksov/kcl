@@ -48,10 +48,17 @@ if (( WIN )); then
 fi
 TZ=UTC0; ti "a zone without a summer" u zip $J $S; unset -v TZ
 
-# (no time: only that for Windows was seen; it makes the first moment of 1980 of it, by the clock of now)
+# (no time: all make the first moment of 1980 of it, a time of DOS: by what the zone added then, not now. Singapore has
+# changed that for good; not every system knows it)
 clear; en q f; en j f; en o f; A_mtime=('' 5 '')
-for i in u o p f; do KCL_7Z=$TMP/$i/7z; call renamed A zip 0 k N; is "no time: $i" "$R|${N_mtime[0]}|${N_mtime[1]}" "0 1||5"; done
+for z in CET-1CEST,M3.5.0,M10.5.0/3 Asia/Singapore; do
+    export TZ=$z; case $z in CET*) n=3600 ;; *) printf -v x '%(%H%M)T' 315532800; if [[ $x != 0730 ]]; then skip "no time: $z" "it is not known here"; continue; fi; n=27000 ;; esac
+    for i in u f o p; do KCL_7Z=$TMP/$i/7z; call renamed A zip 0 k N; is "no time: $i, $z" "$R|${N_mtime[0]}|${N_mtime[1]}|${N_mtime[2]}" "0 1| $(( 315532800 - n ))|5|"; done
+done
+unset -v TZ
+KCL_7Z=$TMP/b/7z; call renamed A zip 0 k N; is "... 22.01: nobody asked it" "$R|${N_mtime[0]}" "0 1|"
 if (( WIN )); then
+    printf -v x '%(%Y %H %M)T' 315532800; read -r x y n <<< "$x"; n=$(( 10#$y * 3600 + 10#$n * 60 )); if (( x == 1979 )); then n=$(( n - 86400 )); fi
     KCL_7Z=$TMP/w/7z; call renamed A 7z 0 k N; is "no time: 7-Zip for Windows, a 7z" "${N_mtime[0]}" ''
     call renamed A zip 0 k N; is "... a zip" "$R|${N_mtime[0]}|${N_mtime[1]}|${N_mtime[2]}" "0 1| $(( 315532800 - n ))|5|"
     unset -v ${!B_*}; for f in name kind size mtime mode flag link raw ld; do declare -n a=N_$f b=B_$f; b=("${a[@]}"); unset -n a b; done

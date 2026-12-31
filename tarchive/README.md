@@ -360,8 +360,8 @@ the arrays do not tell a zip from a 7z, where the time stays; and the 7-Zip that
 
 * 7-Zip from 23.01 on, and that for Windows: an entry that has only a time of DOS gets one of NTFS, worked out with the offset that the zone has **today**. In a zone with a
   summer time an entry of July that is renamed in December is **an hour off for good**. 7-Zip for Windows goes by the zone of Windows.
-* An entry without a time (its time of DOS is 0, which is no day: the zip package of Go writes such) gets one from 7-Zip for Windows: 1980-01-01, 0 h by the clock of Windows. `verify` takes that. What
-  the others make of it was not seen: there any time is a difference.
+* An entry without a time (its time of DOS is 0, which is no day: the zip package of Go writes such) gets one from every 7-Zip: 1980-01-01, 0 h, a time of DOS, which has no zone.
+  `verify` takes that.
 * 7-Zip up to 21.07 and p7zip make a time of DOS out of one of Unix: without a zone, in steps of 2 seconds, so it may be a second later. In a zone with a summer time it may be more: then `verify`
   says `another time`, though nothing else is wrong.
 * A 7-Zip between these two was not tried: there any other time is a difference.

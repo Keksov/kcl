@@ -2064,23 +2064,22 @@ tarchive._renamed() {
 # _times TIME — REPLY = the times that an entry of a zip with this one may have when it was renamed, for _verify. 7-Zip up to 21.07
 # and p7zip make a time of DOS of it: 2 seconds a step, rounded up. Those from 23.01 on write one of NTFS, and make it of a
 # time of DOS with the offset that the zone has today: that for Windows with the one of Windows. (Between the two: not known)
-# TIME may be empty, when the time of DOS is 0 and no day: that for Windows makes the first moment of 1980 of it. (The blank
-# in front: none is right, too)
+# TIME may be empty, when the time of DOS is 0 and no day: all write that of the first moment of 1980 then, with none of NTFS, so
+# it is read by the zone of this shell. (The blank in front: none is right, too)
 tarchive._times() {
     local __tar_x
     REPLY=$1
+    if [[ -z $1 ]]; then
+        if [[ -n ${__TAR_7Z[time]} ]]; then tarchive._offset 315532800; REPLY=" $(( 315532800 - REPLY ))"; fi
+        return
+    fi
     case ${__TAR_7Z[time]} in
-        second) if [[ -n $1 ]] && (( $1 % 2 )); then REPLY+=" $(( $1 + 1 ))"; fi ;;
+        second) if (( $1 % 2 )); then REPLY+=" $(( $1 + 1 ))"; fi ;;
         zone)
             if [[ ${__TAR_7Z[how]} != native ]]; then printf -v __tar_x '%(%s)T' -1; tarchive._offset "$__tar_x"
             elif [[ -z ${__TAR_7Z[bias]-} ]]; then if ! tarchive._bias; then REPLY=$1; return; fi
             else REPLY=${__TAR_7Z[bias]}; fi
             __tar_x=$REPLY
-            if [[ -z $1 ]]; then
-                REPLY=''
-                if [[ ${__TAR_7Z[how]} == native ]]; then REPLY=" $(( 315532800 - __tar_x ))"; fi
-                return
-            fi
             tarchive._offset "$1"
             __tar_x=$(( $1 + REPLY - __tar_x )) REPLY=$1
             if (( __tar_x != $1 )); then REPLY+=" $__tar_x"; fi ;;
