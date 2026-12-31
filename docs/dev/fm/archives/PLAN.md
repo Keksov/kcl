@@ -1,6 +1,6 @@
 # Archives in kfm, and `tarchive`, the kcl unit under them
 
-Status: **revision 3, 2026-12-31: stages A0 (§2.2), A1 (§2.3) and A2 (§2.4) done, A3 next ([A3_CARD.md](A3_CARD.md)). The hold of AR-D5 is over for `tarchive`
+Status: **revision 3, 2026-12-31: stages A0 (§2.2), A1 (§2.3), A2 (§2.4), A3 (§2.5) and the probe A4a (§2.6) done, A4b next ([A4_CARD.md](A4_CARD.md)). The hold of AR-D5 is over for `tarchive`
 (A0–A4): the owner approved the plugin contract and "tarchive at once" (AR-D7; [../plugins/PLAN.md](../plugins/PLAN.md) PL-D11, PL-D12).
 K0 is built with the plugin stages, K1–K8 wait for them (§5).** The owner's request (2026-12-26): work with archive files in kfm as in Total
 Commander, probably over a wrapper in kcl. This is the "own plan" that row 10 of
@@ -109,6 +109,21 @@ belongs in `awk`, and its output in a file, not in the runner's pipe (F13). On C
 | F45 | MSYS2's runtime makes no link to nothing (`nativestrict`); tar reports it, unzip only on stderr |
 | F46 | A wrong check sum leaves a file of the right size: status not 0, and nothing for the comparison |
 | F47 | (A3, GNU tar 1.35 of Git-bash and Cygwin) **`tar --delete` as a filter is not safe**: with pax sparse files it crashes or loses entries with status 0; it always drops a pax global header (the commit id of `git archive`); of a folder with a size it takes the next entry too; a cut-off or damaged archive comes out as a whole one. F11 holds only without these. So `deleteJob` copies the kept parts itself |
+
+### 2.5 From stage A3 (CI runs 52863058384, 52876590050, 52898659046, 52902532088)
+
+| # | fact |
+|---|---|
+| F94 | **A tar can be read in two ways** (found by the critic): with two pax headers in a row, a size in pax for a hard link, a size in a global header and the like, our reading and GNU tar's parted, and an entry that stays was changed with all three checks saying yes. Now the size of each entry is held against the one tar prints, and what stays unclear is refused. No program is known that writes such a tar |
+| F95 | The tar of Ubuntu says 0 as the size of a folder whose header has one, since its security updates of 2026; other tars print the size. No tar takes data for it |
+| F96 | A global header of pax holds for entries that are put behind it: GNU tar gives them its `mtime`, `path`, `uid`. So adding is refused there, but for a comment and a label |
+| F97 | Ubuntu's `busybox awk` is built without math: `^` ends it. FreeBSD's and macOS' `cmp -n` says 1 when the lengths differ |
+| F98 | On Windows a program that writes into a pipe which nobody reads may hang: each text reads its pipe to the end, also when its awk has ended early |
+| F99 | A folder `Docs` put beside a file `docs` cannot be unpacked on Windows and macOS: refused beforehand, with both names |
+
+### 2.6 From stage A4a (CI run 52902540770)
+
+F48 to F93, what 7-Zip does when it changes a zip or a 7z, are in [A4_FACTS.md](A4_FACTS.md).
 
 ## 3. The unit `kcl/tarchive`
 
@@ -247,7 +262,7 @@ would not get back into it.
 * **The status alone proves nothing, and neither does a comparison alone** (F6, F39, F46, §4.3): the runner has to hand the status of each command to the caller, also after a run
   with other failures, and a cancelled run must not look like status 0.
 * **A cancel** meets a tree of processes (`env`, `sh`, tar, the unpacker, `awk`, `dd`): all of it has to go before the folder is removed. What is left of a new archive (OUT) is in the staging folder and goes with it.
-* **Changing** needs room for one more archive in its own folder, so the staging folder is beside the real file, not in `TMPDIR`. OUT must have the ending of the kind (`x.tar.gz`, not `x.tmp`), or
+* **Changing** needs room for one more archive in its own folder (for a zip or a 7z two: 7-Zip works in `OUT.tmp` beside OUT, F90), so the staging folder is beside the real file, not in `TMPDIR`. OUT must have the ending of the kind (`x.tar.gz`, not `x.tmp`), or
   `testJob` and `list` do not know it.
 * A listing is of the file as it was: identity (device, inode, size, times) is taken **before** `listJob` runs and compared before each later command.
 * A listing can be refused (F32: too long or too many names) or need no program at all (a zip); `can KIND ACTION` says beforehand what works here, and which package is missing.
@@ -262,8 +277,8 @@ after the core ones.
 | **A0** done | probes on all CI rows in the runner's environment: tools, options, F1–F14, links, old zips with non-UTF-8 names; the packages (7-Zip, unzip, zip, GNU tar) added to CI, with a table of the rows where each format must run and may not skip | — |
 | **A1** done | `ktool`'s `tar` family (done, kkore c811ebd); `tarchive`: kind, the abstract driver and the three drivers' `can` and listing (§3.1) | yes |
 | **A2** done | `tarchive`: extract, test, the comparison with the listing | yes |
-| **A3** | `tarchive` with tar: create, add, delete | yes |
-| **A4** | `tarchive` with 7-Zip : create, add, delete, rename | yes |
+| **A3** done | `tarchive` with tar: create, add, delete | yes |
+| **A4** (A4a done) | `tarchive` with 7-Zip: create, add, delete, rename | yes |
 | **K0** | the job runner: a private temporary folder, a listing batch whose output is a file (F13), cancel | yes |
 | **K1** | kfm: the panel state and the gate; Enter, Ctrl+PgDn, `..`, sort, marks, search, Space, Ctrl+L | yes |
 | **K2** | F3 inside, test | — |

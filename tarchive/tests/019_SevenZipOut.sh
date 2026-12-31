@@ -47,7 +47,7 @@ is "a line per name; its status; stderr" "$r $(tr '\n\r' '|<' < told) $(tr '\n\r
 echo 255 > f/rc; r=0; "${W[@]}" > /dev/null 2>&1 || r=$?; is "status 255" "$r" 255
 call testJob r.zip W; echo 0 > f/rc; r=0; "${W[@]}" > told 2>&1 || r=$?
 is "a test" "$r $(tail -n +2 f/calls | tr '\n' ' ')" "0 t -spd -p -bb1 -bsp0 -sccUTF-8 -- $TMP/r.zip "
-mkdir "f=g"; cp f/* f=g; KCL_7Z=$TMP/f=g/7z; call testJob r.zip W; r=0; "${W[@]}" > told 2>&1 || r=$?; is "it is in a folder with a = in its name" "$r $(sed 1q told)" "0 a b"
+mkdir "f=g"; cp f/* f=g; KCL_7Z=$TMP/f=g/7z; call testJob r.zip W; r=0; "${W[@]}" > told 2> told.err || r=$?; is "it is in a folder with a = in its name" "$r $(sed 1q told)" "0 a b"
 room; call extractJob r.zip A P "$IN" "$TMP/u/w/l" W; rm -r "$IN"; r=0; "${W[@]}" > /dev/null 2>&1 || r=$?; is "DIR is gone" "$(( r > 0 ))" 1
 SEVEN=$SEVEN_ IN=$TMP/u/w/in
 
