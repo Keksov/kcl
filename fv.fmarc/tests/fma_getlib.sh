@@ -32,7 +32,7 @@ tree_() {
             t+="$f/ "
             if [[ -z $MODE_ ]]; then MODE_=$(command ls -ld -- "$D/$f"); MODE_=${MODE_:0:10}; fi
         else t+="$f=$(<"$D/$f") "; fi
-    done < <(cd -- "$D" && find . ! -name . -print0 | tr '\n\0' '\001\n' | LC_ALL=C sort)
+    done < <(cd -- "$D" && find . ! -name . -print0 | LC_ALL=C tr '\n\0' '\001\n' | LC_ALL=C sort)
     REPLY=$t
 }
 g() {

@@ -61,9 +61,11 @@ F a.txt; A_=$REPLY; F -x; X_=$REPLY; F docs; D_=$REPLY; F b; B_=$REPLY
 gv "${ZIP[@]}" "$A_" 'key kbIns' "$A_" 'run pan 0' "$V" "$W" 'run pan 1' "$X_" "$V" "$W" "$D_" "$V" "$W" "$B_" "$V" "$W" 'run pan 2'
 k "a text: the copy, in the folder that holds the archive; mark and focus stay" 'same && [[ $SAW == "z:1:own:a.txt:text|"* && $MARKS == 1 && $FOC_ == a.txt && -z $Q ]]'
 k "a name like an option; a folder is entered, and a file in it" '[[ $SAW == "z:1:own:a.txt:text|z:1:own:-x:dash|z:1:own:b:in-docs|" ]] && on 2 && arc_at z/m.zip//docs b'
+if ! ktool.gnu tar; then skip "a tar" "no GNU tar"; else
 F hard; H_=$REPLY; F ln; N_=$REPLY
 gv "${TAR[@]}" "$A_" "$V" "$W" "$H_" "$V" "$W" "$N_" "$V" "$W"
 k "a tar: a file, a hard link; a link is not followed, the box says where it leads" '[[ $SAW == "z:1:own:a.txt:tar-text|z:1:own:hard:tar-text|" && $Q == "msg Cannot view ln: it is a link to a.txt|" ]]'
+fi
 gv 'run export VWRC=3' "${ZIP[@]}" "$A_" "$V" "$W" 'snap v'
 load v; k "the viewer has failed: its status" '[[ $SAW == "z:1:own:a.txt:text|" && $TXT == *"Exit status 3"* && -z $Q ]]'
 

@@ -11,20 +11,24 @@ zinit; ze a.txt d=text; ze bad d=12345 crc=7; zend > crc.zip
 zinit; ze a.txt d=text; ze s fl=1 d=1234567890123; zend > enc.zip
 { th d/ 5 '' '' 755; th d/f 0 '' 1234 644; tend; } > t.tar
 { th d/f 0 '' 1234 644; } > cut.tar
+zinit; ze d/f d=1234; zend > t.zip
 ARCS
+head -c 40 "$L/t.zip" > "$L/cut.zip"
 echo text > "$L/plain"
 T='cmd cmFmTest'
 
 obj
 if ! tarchive.can zip test; then skip "zips" "$RESULT"; else
 kt_test_section "029: archives as they are"
-F m.zip t.tar
+# (X: zips in the place of the tars where there is no GNU tar)
+X=tar; if ! ktool.gnu tar; then X=zip; fi
+F m.zip "t.$X"
 cp_ "${STEPS_[@]}" "$T" "$W" 'run pan 1'
-on 1; c5 "a zip and a tar: whole, the marks stay" '[[ $Q == "msg 2 archives are whole.|" && -z $ERR && $T_ == "keep=keep " && $MARKS == 2 ]]'
-F m.zip crc.zip enc.zip cut.tar plain
+on 1; c5 "a zip and a $X: whole, the marks stay" '[[ $Q == "msg 2 archives are whole.|" && -z $ERR && $T_ == "keep=keep " && $MARKS == 2 ]]'
+F m.zip crc.zip enc.zip "cut.$X" plain
 cp_ "${STEPS_[@]}" "$T" "$W" "$ESC"
-c5 "a wrong check sum, an encrypted one, a cut tar, a text: a row each, the whole one has none" \
-    '[[ -z $Q && $ERR == "Whole: 5 "*";" && $ERR != *";"*";" && $ERR != *m.zip=* && $ERR == *crc.zip=*"|"* && $ERR == *enc.zip=*"|"* && $ERR == *cut.tar=*"|"* && $ERR == *plain=*"|"* && $T_ == "keep=keep " ]]'
+c5 "a wrong check sum, an encrypted one, a cut $X, a text: a row each, the whole one has none" \
+    '[[ -z $Q && $ERR == "Whole: 5 "*";" && $ERR != *";"*";" && $ERR != *m.zip=* && $ERR == *crc.zip=*"|"* && $ERR == *enc.zip=*"|"* && $ERR == *cut.$X=*"|"* && $ERR == *plain=*"|"* && $T_ == "keep=keep " ]]'
 
 kt_test_section "029: in the archive's own panel"
 cp_ "${ZIP[@]}" 'run fv.fm._focus 0 docs' "$ENTER" "$W" "$T" "$W" 'key kbF4' 'run pan 1'

@@ -30,7 +30,7 @@ tree_() {
         if [[ -L $1/$f ]]; then t+="$f@ "
         elif [[ -d $1/$f ]]; then t+="$f/ "
         else t+="$f=$(<"$1/$f") "; fi
-    done < <(cd -- "$1" && find . ! -name . -print0 | tr '\n\0' '\001\n' | LC_ALL=C sort)
+    done < <(cd -- "$1" && find . ! -name . -print0 | LC_ALL=C tr '\n\0' '\001\n' | LC_ALL=C sort)
     REPLY=$t
 }
 around_() {
@@ -49,10 +49,12 @@ cp_() {
     go "$@"
     R=$TMP/o/t
     : > "$TMP/exec"; : > "$TMP/left"
-    around_; OUTS=$(diff <(printf '%s\n' "$a") <(printf '%s\n' "$REPLY") | grep '^[<>]')
+    # (files and no `<(…)`: on FreeBSD that is a FIFO in TMPDIR, and bash leaves it there)
+    around_; printf '%s\n' "$a" > "$TMP/ar0"; printf '%s\n' "$REPLY" > "$TMP/ar1"
+    OUTS=$(diff "$TMP/ar0" "$TMP/ar1" | grep '^[<>]')
     tree_ "$R"; T_=$REPLY
     ERR=$(<"$TMP/errs") ASK=$(<"$TMP/asks") ONS=0
-    s=$(tr -d '\000' < "$FVW_TMP/fm.out")
+    s=$(LC_ALL=C tr -d '\000' < "$FVW_TMP/fm.out")
     if [[ $s$Q$ERR$ASK == *kfm-un* ]]; then ONS=1; fi
     ON_T=''
 }

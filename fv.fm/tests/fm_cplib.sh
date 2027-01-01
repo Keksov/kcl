@@ -32,7 +32,7 @@ go() {
     runp "$@"
     rd E "$TMP/errs"
     LEFT=$(find "$FX" "$TMP/jt" -name '.kfm-*')
-    s=$(tr -d '\000' < "$FVW_TMP/fm.out") ONS=0
+    s=$(LC_ALL=C tr -d '\000' < "$FVW_TMP/fm.out") ONS=0
     if [[ $s$Q$E == *kfm-un* ]]; then ONS=1; fi
 }
 # mk NAME - a step's: `COUNT/ROWS:` and the marked names of panel 0
