@@ -143,3 +143,7 @@ Nothing was cut off. Kfm's side: `fv.fm._plMove`, `_plBase`, `_plGone` (into), `
 ## The critic (2027-01-01)
 
 One, for the finished code of KB1 to KB4. One finding that had to be fixed: a junction into a zip or 7z on Windows lost where it leads, and F6 deleted it then. `verify` refuses it now (flag `x` of a listing by 7-Zip: a link without data; tarchive 045, fv.fmarc 048). No hang, no security fault. The rare ones are in ledger FM-N66.
+
+## Closed (2027-01-01)
+
+Runs: 53088333913 (KB1 to KB3, with both FreeBSD rows), 53097098031 (all suites of the closing list; red only in kfm test 052, which waited for an F6 that does nothing), 53102080326 (after the critic: Debian, Alpine, macOS, FreeBSD with GNU tools, Git-bash; green). Second tries on Git-bash: 077 and 073, each the runtime's own death (`died:4`).

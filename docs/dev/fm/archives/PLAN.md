@@ -2,7 +2,7 @@
 
 Status: **revision 4, 2026-12-31 (§4.1, §4.2 and K1 rewritten for the plugin contract; its critic worked in, §8.1): `tarchive` is complete: stages A0 (§2.2), A1 (§2.3), A2 (§2.4), A3 (§2.5) and A4 (§2.6, §2.7, [A4_CARD.md](A4_CARD.md)) done. The hold of AR-D5 is over for `tarchive`
 (A0–A4): the owner approved the plugin contract and "tarchive at once" (AR-D7; [../plugins/PLAN.md](../plugins/PLAN.md) PL-D11, PL-D12).
-K0, the plugin stages up to P3, K1 ([K1_CARD.md](K1_CARD.md)) and KA ([KA_CARD.md](KA_CARD.md), closed 2027-01-01) are done; KB ([KB_CARD.md](KB_CARD.md)) is in work, then KC (§5).** The owner's request (2026-12-26): work with archive files in kfm as in Total
+K0, the plugin stages up to P3, K1 ([K1_CARD.md](K1_CARD.md)), KA ([KA_CARD.md](KA_CARD.md)), KB ([KB_CARD.md](KB_CARD.md)) and KC are done, closed 2027-01-01: the plan is built. Left: the owner's live check, part 11 of [../live/LIVE_FM.md](../live/LIVE_FM.md).** The owner's request (2026-12-26): work with archive files in kfm as in Total
 Commander, probably over a wrapper in kcl. This is the "own plan" that row 10 of
 [../PLAN.md §2.4](../PLAN.md) asks for.
 
@@ -359,14 +359,14 @@ after the core ones.
 | **K0** | the job runner: a private temporary folder, a listing batch whose output is a file (F13), cancel | yes |
 | **K1** done | the plugin `arc` (§4.1): open, list, enter, up, title, source; its row in the registry, Enter by the ending and Ctrl+PgDn by the content (§4.2). The panel state, the gate, `..`, sort, marks and search came with P1a to P2c. Space on a folder and Ctrl+L by the new member `Count` (§4.2, AR-D8), with the contract, `_can`, `_space`, `_stats` and the tests 057, 058, 060 | yes |
 | **KA** done | K2 + K3 + K4, out of an archive: F3 inside, F5 out (unpack, compare, place, questions), Alt+F9 and its menu item, the test ([KA_CARD.md](KA_CARD.md)) | yes |
-| **KB** | K5 + K6 + K7, changing: Alt+F5 and its menu item, F5 into an archive, F8, Shift+F6 and F7 inside, F6 in and out | yes |
-| **KC** | K8: key list, manual, speed rows, the live check list | — |
+| **KB** done | K5 + K6 + K7, changing: Alt+F5 and its menu item, F5 into an archive, F8, Shift+F6 and F7 inside, F6 in and out ([KB_CARD.md](KB_CARD.md)) | yes |
+| **KC** done | K8: key list, manual, speed rows (kbool's `tools/bench/kfmcases.sh`, `fm-arc-open` and `fm-arc-copy`; bench run 53103002308), the live check list (part 11) | — |
 
 **K2 to K8 became three stages** (the owner, 2026-12-31, relayed by the coordinating session; elsewhere in this plan the old names stand): one card, one critic, for the finished code, and one closing run each, on
 `linux-debian-13 linux-alpine-51 macos-bsd windows-git-bash`; all rows once, before main. Mutants only for code that can lose or damage the user's data. Fixed at once: loss of data, a hang, security, faults in everyday use;
 everything rarer is a line in the ledger. A part of KB that turns out unsafe to build in one piece is cut off.
 
-**K0 is done**, with the plugin stages ([../plugins/K0_CARD.md](../plugins/K0_CARD.md)). P3 is closed (kcl 5aa3290), and so are K1 (kcl c3b9e65, ledger FM-N59) and KA (kcl 3f1739d, ledger FM-N60); what KA built otherwise than its card said stands in the card under "As built".
+**K0 is done**, with the plugin stages ([../plugins/K0_CARD.md](../plugins/K0_CARD.md)). P3 is closed (kcl 5aa3290), and so are K1 (kcl c3b9e65, ledger FM-N59), KA (kcl 3f1739d, ledger FM-N60) and KB (kcl f90f2a4, ledger FM-N62 to FM-N66; run 53102080326); what KA built otherwise than its card said stands in the card under "As built".
 FM-N24 is done: `tjob`, `ttreecmp` and `tlinefile` are units of kcl.
 
 A0–A4 do not touch kfm. The K stages build on the runner and the tree compare that ledger FM-N24 moves
