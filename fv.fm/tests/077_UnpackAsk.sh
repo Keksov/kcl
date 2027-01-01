@@ -29,4 +29,21 @@ u '... Yes: it is there, and the row; the mark stays' '[[ $E == "Unpacked 3 b=on
 un "$(f9 b.tst)" "run mkdir $D2/b; echo mine > $D2/b/mine; echo old > $D2/b/one" "$A9" 'key kbAltO o' "$ENTER" "$W" 'snap 1' 'key kbChar o' "$W"
 load 1; u 'a folder of that name is there: merged, with the question' '[[ -z $E$Q && $TXT == *exists* ]] && tree "b/ b/mine=mine b/one=one of b.tst b/two=two of b.tst $T0"'
 
+kt_test_section "077: a file in a folder that is there keeps its place: the archive keeps its mark"
+# (the folders a, b and c are there, each with an old `one`; that of b/one is newer than the archive's, b/two is older)
+cat > "$TMP/there" <<'THERE'
+mkdir "$D2/a" "$D2/b" "$D2/c"
+for n in a b c; do echo "old $n" > "$D2/$n/one"; done
+echo 'old b' > "$D2/b/two"
+touch -t 203001010000 "$D2/b/one"; touch -t 200101010000 "$D2/b/two"
+THERE
+un "$ALL3" 'run source $TMP/there' "${G9[@]}" 'key kbChar s' "$W" 'key kbChar l' "$W" 'key kbChar o' "$W"
+u '"Skip all", "Overwrite older" with one that is newer, "Overwrite all": the third alone loses its mark' \
+    '[[ -z $E$Q && $M == "a.tar.tst b.tst " ]] && tree "a/ a/one=old a a/two=two of a.tar.tst b/ b/one=old b b/two=two of b.tst $OC $T0"'
+un "$ALL3" 'run source $TMP/there' "run rm $D2/c/one; mkdir $D2/c/one" "${G9[@]}" 'key kbChar a' "$W" 'key kbChar s' "$W" 'key kbChar a' "$W" 'key kbChar o' "$W" 'key kbChar o' "$W" "$ESC"
+u 'asked for each, one skipped; both overwritten; a folder in the place of a file' \
+    '[[ $E == "Unpacked 3 c="*"|"*";" && $E != *";"*";"* && $M == "a.tar.tst c.tst " ]] && tree "a/ a/one=old a a/two=two of a.tar.tst b/ b/one=one of b.tst b/two=two of b.tst c/ c/one/ c/two=two of c.tst $T0"'
+un "$(f9 b.tst)" 'run fv.fm._mark 0 1 b.tst' "run mkdir -p $D2/b/one" "$A9" 'key kbAltO o' "$ENTER" "$W" "run rmdir $D2/b/one; echo old > $D2/b/one" 'key kbAltR r' "$W" 'key kbChar s' "$W"
+u 'skipped in a Retry' '[[ $E == "Unpacked 1 b="*"| retry;" && -z $Q && $M == "b.tst " ]] && tree "b/ b/one=old b/two=two of b.tst $T0"'
+
 kt_test_log "077_UnpackAsk.sh completed"

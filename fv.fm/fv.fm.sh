@@ -6414,7 +6414,7 @@ fv.fm._cpItems() {
     else for __fvm_k in 0 1; do if [[ -n ${__FV_FM_D[__fvm_k]-} ]]; then fv.fm._reread "$__fvm_k"; fi; done; fi
     # (Alt+F9 gathers: what it has to know is handed back)
     if [[ -n ${__fvmc_ug-} ]]; then
-        __fvmc_us=$__fvmc_sn
+        __fvmc_us=$(( __fvmc_us + __fvmc_sn ))
         if (( __fvmc_cx || __fvmc_no || __fvm_r == 3 )); then __fvmc_ux=1; fi
     else fv.fm._cpNotes; fi
     # (Cancel or Esc in a question and nothing else to tell: no box, as in MC; the list is kept)
@@ -8275,7 +8275,10 @@ fv.fm._cfW() {
                 __fvmw_in[k$__fvm_p]=1
                 continue ;;
             conflicto) __fvm_a=f ;;
-            conflicts) __fvmc_sk[__fvm_k]=1; continue ;;
+            conflicts)
+                __fvmc_sk[__fvm_k]=1
+                if [[ -n ${__fvmc_ug-} ]]; then __fvmc_us=1; fi
+                continue ;;
             *)
                 # (not asked about, or it was something else then)
                 if [[ -z $__fvm_a ]]; then __fvm_w=late; elif ! [ "$__fvm_w" = twice ]; then __fvm_w=changed; fi
@@ -9820,7 +9823,7 @@ fv.fm._unMarks() {
 #    own: `Get` fills U/new/K/NAME, and that folder is the one item; what is not whole in it is
 #    its WHY with a `?`, so it is asked about.
 # 2. The rows of all go into one error box at the end. __fvmc_ug, set by fv.fm._ufPut and _ufRetry alone, makes the engine
-#    show none: fv.fm.errEnd leaves its total there; _us how many items were skipped, _ux 1 the user
+#    show none: fv.fm.errEnd leaves its total there; _us not 0: something was skipped, an item or what is in a merged folder, _ux 1 the user
 #    ended it, which ends all. fmuf_p _m _t the rows gathered (as EP EM ET), _k[k PATH] _w[k PATH] KIND
 #    and WHY for a Retry (as fv.fm._cpRetry has them), _po[K] its policy, _n the total.
 # 3. A row with the archive's own path (or one below it) is one for all of it (it cannot be opened, or lacks what no panel shows); a

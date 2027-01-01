@@ -45,6 +45,7 @@ is written while it is listed is listed again next time.
 **What `Get` leaves out**: unsafe names, encrypted entries, devices, pipes and sockets, a hard link whose file is not among what is asked for, a name that the
 tool cannot be asked for. In a folder they are its WHY. When the tool fails, up to 64 entries are unpacked again one by one, so that the good ones are found. A folder with a damaged file is brought into DIR with a WHY that
 begins with `?`: kfm asks before it places it. The place for unpacking is a folder beside DIR.
+On Windows what another program (a virus scanner) has open at that moment is tried again, 4 times, half a second apart.
 
 **When the new list does not have the folder**, the panel keeps the rows of the old one. `Enter`, `Count` and `Get` are then refused, `the archive has changed: Ctrl+R`: the rows and the
 list would not be of one archive.
@@ -86,5 +87,6 @@ tarchive when it lists, unpacks or tests, and for `Get` `mkdir`, `chmod`, `mv`, 
 | 025_CopyOut to 027_CopyOutTar | F5 out of an archive |
 | 028_Unpack | Alt+F9 |
 | 029_Test | `Test archive` |
+| 030_GetHeld | `Get` when another program has a new file open |
 
 `fma_testlib.sh`, `fma_steplib.sh`, `fma_getlib.sh` and `fma_cplib.sh` are shared by them.

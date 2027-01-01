@@ -861,16 +861,33 @@ fv.fmarc._got() {
     __fa_c=(chmod u+w) __fa_e=()
     tjob.batches __fa_c __fa_e __fa_u || return 1
     # (-n: where two names are one, the second does not go over the first)
-    __fa_c=(mv -n --) __fa_e=("$1/")
-    tjob.batches __fa_c __fa_e __fa_l || return 1
-    __fa_c=(chmod u-w) __fa_e=()
-    tjob.batches __fa_c __fa_e __fa_v || return 1
-    fv.fmarc._run || return
+    __fa_one=("${__fa_l[@]}")
+    for (( __fa_j = 0; ; __fa_j++ )); do
+        __fa_c=(mv -n --) __fa_e=("$1/")
+        tjob.batches __fa_c __fa_e __fa_one || return 1
+        __fa_c=(chmod u-w) __fa_e=()
+        tjob.batches __fa_c __fa_e __fa_v || return 1
+        fv.fmarc._run || return
+        if (( __fa_j == 4 || ! __FV_FA_WIN )); then break; fi
+        # (Windows moves nothing that a program has open: a scanner looks at each new file for a moment. What has
+        # not moved, and not for its name, is tried again, 4 times, half a second apart, as fv.fm._cpFinish does)
+        __fa_one=()
+        for __fa_n in "${__fa_l[@]}"; do
+            __fa_y=$1/${__fa_n##*/}
+            if [[ ( -e $__fa_n || -L $__fa_n ) && ! -e $__fa_y && ! -L $__fa_y ]]; then __fa_one+=("$__fa_n"); fi
+        done
+        if (( ! ${#__fa_one[@]} )); then break; fi
+        tjob.add -- sleep 0.5 || break
+        fv.fmarc._run || return
+    done
     for __fa_i in "${!__fa_l[@]}"; do
-        __fa_n=${__fa_l[__fa_i]} __fa_y=$1/${__fa_l[__fa_i]##*/}
-        if [[ ! -e $__fa_n && ! -L $__fa_n && ( -e $__fa_y || -L $__fa_y ) ]]; then continue; fi
-        __fa_k=${__fa_h[__fa_i]}
-        __fa_why[__fa_to[__fa_k]]='it cannot be brought into the folder; another entry may have its name here'
+        __fa_n=${__fa_l[__fa_i]} __fa_y=$1/${__fa_l[__fa_i]##*/} __fa_k=${__fa_h[__fa_i]}
+        __fa_r='it cannot be brought into the folder'
+        if [[ -e $__fa_y || -L $__fa_y ]]; then
+            if [[ ! -e $__fa_n && ! -L $__fa_n ]]; then continue; fi
+            __fa_r+='; another entry may have its name here'
+        elif (( __FV_FA_WIN )) && [[ -e $__fa_n || -L $__fa_n ]]; then __fa_r+=': another program may have it open'; fi
+        __fa_why[__fa_to[__fa_k]]=$__fa_r
     done
     __fa_r=''
 }
