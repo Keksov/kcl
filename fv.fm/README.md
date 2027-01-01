@@ -51,7 +51,7 @@ delete, copy, move, path checks, the job runner, verify and errors, tests.
 * **A pager and an editor** for F3 and F4: the ones [set in kfm](#programs-set-in-kfm), else
   `$PAGER` or `less`, `$VISUAL`, `$EDITOR` or `vi`.
 * **For [archives](#archives)**: GNU tar for a tar (with the program of its compression), 7-Zip for a 7z or a rar; a zip can be looked
-  at without either.
+  at without either, to unpack or test one takes 7-Zip or Info-ZIP's `unzip`.
 * **A terminal.** A terminal on Linux, macOS or FreeBSD, or Windows Terminal, the classic console
   window or mintty (the window of Git-bash, MSYS2 and Cygwin). Some terminals keep a few keys for
   themselves; the menu does the same things ([Windows notes](#windows-notes)).
@@ -136,6 +136,7 @@ F1 lists every key. F9 opens the menu. A key your terminal swallows has a menu i
 | F6 / Shift+F6, a click on `6RenMov` | [move or rename / rename](#move-and-rename-f6-shiftf6) |
 | F7, a click on `7Mkdir` | [make a folder](#new-folder-and-delete-f7-f8) |
 | F8, a click on `8Delete` | [delete](#new-folder-and-delete-f7-f8), after asking |
+| Alt+F9 | [unpack](#out-of-an-archive) the highlighted archive or the marked ones; also File, `Unpack...` |
 | F9, a click on `9PullDn` | [the menu](#menu-f9) |
 | F10, Alt+X, a click on `10Quit` | quit |
 | Ctrl+C | a key, it never quits: it empties the command line, closes a box, cancels a job, stops a folder read |
@@ -152,21 +153,21 @@ Esc, Enter, F1, F10, Ctrl+C and OK close it). On a screen under 76 columns its r
 The bar (`Left File Command Options Help Right`, `Cmd` for `Command` below 43 columns) is over the
 top row only while the menu is open; the panels do not move. The first highlighted item is `Left` or
 `Right`, the side of the active panel. Arrows, Enter, Esc and the hot letters choose; an F-key
-shown in a menu (F1, F3-F8, Shift+F4, Shift+F6) chooses its item. Esc, F9, F10 and Ctrl+C
+shown in a menu (F1, F3-F8, Shift+F4, Shift+F6, Alt+F9) chooses its item. Esc, F9, F10 and Ctrl+C
 close the menu (F10 does not quit from it). While a dialog, a question or a progress box is open
 there is no menu.
 
 | Menu | Items |
 |---|---|
 | Left, Right (that panel, whichever is active) | Full list, Brief list; Name, Extension, Size, Time order; Reverse order, Folders first, Show dot files (`* ` marks what is on); Read again; Drive... (Git-bash, MSYS2, Cygwin) |
-| File | View, Edit, New file, Copy, Rename or move, Rename, New folder, Delete; Select group, Unselect group, Invert selection, Statistics (these work with text on the command line too); Quit |
+| File | View, Edit, New file, Copy, Rename or move, Rename, New folder, Delete; Unpack..., Test archive ([archives](#out-of-an-archive)); Select group, Unselect group, Invert selection, Statistics (these work with text on the command line too); Quit |
 | Command | Swap panels, Quick search, Main screen, Places shown before, Command history, Bookmarks; Insert name, Insert marked names, Insert other panel's name, Insert its marked names |
 | Options | Viewer and editor... (the [programs of F3 and F4](#programs-set-in-kfm), in a box) |
 | Help | Keys, About |
 
-A menu item does what its key does. On few rows a box that would cover the key bar loses its
+A menu item does what its key does; Test archive has no key. On few rows a box that would cover the key bar loses its
 separators; still too high, part of it goes into submenus: the four orders into `Order`, reverse /
-folders first / dot files into `Display` (Left, Right), New file, New folder and Rename into `New`,
+folders first / dot files into `Display` (Left, Right), New file, New folder, Rename, Unpack and Test archive into `New`,
 the selection commands into `Select` (File), the four Insert commands into `Insert` (Command). At 40 x 12 every box fits and every command is there.
 Under 50 columns two names of the Command menu are shorter. A resize closes an open menu, nothing
 chosen.
@@ -337,7 +338,7 @@ list to the other. (In Windows Terminal Alt+Down may move between split panes: u
 
 ## Archives
 
-Enter on `a.zip` shows what is in the archive, like a folder. Nothing is unpacked for it. `..`, Backspace and Ctrl+PgUp go up, and at the
+Enter on `a.zip` shows what is in the archive, like a folder. Nothing is unpacked to show it. `..`, Backspace and Ctrl+PgUp go up, and at the
 top out again, the highlight on the archive.
 
 | Key | Opens |
@@ -348,9 +349,9 @@ top out again, the highlight on the archive.
 
 * **A script or a program with such a name is not run by Enter any more**: kfm looks into it, or says in a box why it cannot. To run it, type
   `./NAME` on the command line. (On a disk where every file is executable Enter would run `./a.zip` otherwise.)
-* **It can only be looked at so far.** View, edit, copy out of it and into it, move, delete, rename and new folder do not work in an archive: a box says so. Moving
-  around, the orders, marks, quick search, bookmarks and Alt+Down work as in a folder, and a
-  command you type runs in the folder that holds the archive.
+* **What works in an archive**: F3 and F5 ([below](#out-of-an-archive)); moving around, the orders, marks, quick search, bookmarks and Alt+Down as in
+  a folder. A command you type runs in the folder that holds the archive.
+* **An archive cannot be changed yet.** F4, F6, F7, F8, a new file, a rename and a copy into it do not work: a box says so.
 * **`cd NAME`, `cd ..` and every command you type are about the folder that holds the archive**, not about what the panel shows: `cd docs` goes to a real
   folder `docs` beside the archive. Into the archive's `docs` goes Enter, or `cd arc:/path/a.zip//docs`.
 * **Space on a folder and Ctrl+L** count from the list of the archive, at once and without unpacking. The sizes are those of the unpacked files. At
@@ -365,6 +366,27 @@ top out again, the highlight on the archive.
 * The list of a big archive takes its time: a box comes after 0.3 s, and Esc leaves the panel as it was. After an Esc on an archive that has changed `..` leads out of it.
 * While an archive is open in a panel, kfm does not delete, move or replace it, nor a folder that holds it.
 * What is needed for which kind, and what a listing cannot tell: [tarchive](../tarchive/README.md#who-does-it).
+
+### Out of an archive
+
+| In | Key | Does |
+|---|---|---|
+| an archive | F3 | shows a file: it is unpacked into a temporary folder, which is removed when the viewer ends |
+| an archive | F5 | copies the marked entries, else the highlighted one, folders with all that is in them. The box is that of [Copy](#copy-f5): a folder, or for one entry a new name |
+| a folder | Alt+F9, or File, `Unpack...` | unpacks the marked archives, else the highlighted one, whole. With `Each into a folder of its own` (on when there are several) `a.tar.gz` goes into a folder `a`, a file without a known ending into `NAME.unpacked` |
+| both | File, `Test archive` | reads all of the archive and says whether it is whole. Nothing is written |
+
+* Some terminals, mintty among them, may not send Alt+F9: use the menu.
+* Any file can be tried, whatever its name; one that is no archive is listed with the reason.
+* **What is there already** in the target is asked about as in [Conflicts](#conflicts), for each archive anew. A folder that is there is merged with the new one.
+* **Only what is whole goes to its place without a question.** Everything is unpacked beside it first, in a folder `.kfm-un-…` in the target, and compared with
+  the archive's list. A damaged file, an encrypted one (kfm asks for no password), a device, and a name that leads out of the archive (`../x`) are
+  not copied: a list at the end says which and why. For a folder in which something is damaged or missing kfm asks, and the answer is No unless you say Yes; then
+  it is copied as it is, the damaged file too.
+* What was copied or unpacked whole loses its mark; the rest keeps it.
+* Several archives: one that is damaged does not stop the others, and there is one list at the end. Esc stops all; what is in its place by then stays.
+* `Test archive` finds a wrong check sum and an archive that is cut off. A plain tar has no check sums of its files' contents: a
+  changed byte there is not found. An encrypted archive is never called whole: it cannot be read without its password.
 
 ## Quick search
 
@@ -732,7 +754,8 @@ What kfm does with your files when something goes wrong.
 * **A killed kfm** (a closed window, `kill`, also `kill -9`) also ends the running tool, and the
   `.kfm-job-…` folder is removed. After a power cut, or when something stops kfm's helper process
   too, such a folder may stay: it can be deleted. Look into both sides of a move that was cut
-  short before you delete either.
+  short before you delete either. `.kfm-un-…`, the folder for what comes out of an archive, is removed in the same way and may
+  stay in the same cases.
 * **The jail.** With `KFM_JAIL=DIR` kfm's own changes (F5 to F8) stay inside DIR. It does not hold
   back a command you type, or your editor.
 * **Whoever can write the settings file chooses what F3 and F4 run**
@@ -754,7 +777,7 @@ Git-bash, MSYS2 and Cygwin.
   copy of what it points to. MSYS2 and Cygwin cannot make a link whose target does not exist at
   that moment, so a dangling link may fail there.
 * **Drives.** Alt+F1 and Alt+F2 list the drives of the left and right panel. mintty does not send
-  them: use F9, then Left or Right, then `Drive...`.
+  them: use F9, then Left or Right, then `Drive...`. The same for Alt+F9: F9, File, `Unpack...`.
 * **Alt+Enter** is full screen in Windows Terminal and the classic console; use Ctrl+X p.
 * **Ctrl+C** is a key in kfm: it clears the command line and cancels a job. Checked in Windows
   Terminal, the classic console and mintty with Git-bash. **In MSYS2 with runtime 3.6.9** (`uname -r`)
@@ -798,7 +821,7 @@ kfm does not have:
 
 * an internal viewer or editor (F3 and F4 run yours; without a pager F3 shows text files up to
   1 MiB in a box);
-* a way to unpack, make or change an archive: it can be [looked at](#archives) only;
+* a way to make an archive or to change one ([what works](#archives)), or to give a password for one;
 * remote (ssh, ftp) panels;
 * a trash: delete is permanent;
 * editing of owners, groups or permissions, or creation of links;
@@ -1023,7 +1046,7 @@ then is the panel changed; a failure leaves it as it was. An object is closed
 when its panel goes to a folder or to another object, and at the end of kfm,
 after the settings and the places are written.
 
-A member whose tool takes time (`Open`, `Read`) runs it in a job that it opens by
+A member whose tool takes time (`Open`, `Read`, `Get`, `Test`) runs it in a job that it opens by
 `$this.Job TITLE`, not by `tjob.new`: kfm's job box, without a terminal for the
 tool (`tjob.new -t`), shown when the job, from its first tool on, runs longer than 0.3 s. The box shows the
 tool's progress line (else what the plugin said, else the tool's name) and, for one
@@ -1047,8 +1070,10 @@ only reads.
 
 In a plugin's panel kfm's own view, edit, new file, new folder, delete, rename,
 count, copy, move and names on the command line never run; a box says why
-(`fv.fm._gate`, `fv.fm._can`). Where `Can` says yes the plugin's own member does it; so far that is `count`
-alone: `fv.fm._plCount` asks `Count` for `FILES FOLDERS OTHERS BYTES PARTIAL`, at Space on a folder and at Ctrl+L, and takes nothing else for an answer. What an event can turn into has a row in the
+(`fv.fm._gate`, `fv.fm._can`). Where `Can` says yes the plugin's own member does it; so far that is `count`,
+`view`, `copyout` and `test`. `fv.fm._plCount` asks `Count` for `FILES FOLDERS OTHERS BYTES PARTIAL`, at Space on a folder and at Ctrl+L, and takes nothing else for an answer. `Get` puts entries into a folder of kfm's: for F3 a temporary
+one, for F5 and Alt+F9 one inside the target, from where the code of a move places them ("out of a plugin" and "whole archives" in `fv.fm.sh`).
+`Test` reads all of what the plugin stands on. Alt+F9 and `Test archive` in a folder's panel open an object of their own for each file, which no panel shows. What an event can turn into has a row in the
 table `__FV_FM_GATE`: **a new key, command or menu item needs its row**, else
 `057_Gate.sh` fails and a plugin's panel refuses it. The box of F5 / F6 takes no
 text that begins with a plugin's `NAME:` as a file name; `./NAME:...` is one,

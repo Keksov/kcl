@@ -2,7 +2,7 @@
 
 `TFmArchive` is the plugin `arc` of the file manager [kfm](../fv.fm/README.md): it shows a zip, 7z, rar, tar or compressed tar in a panel
 like a folder. How it is used: [Archives](../fv.fm/README.md#archives) in kfm's manual. What is in an archive tells [tarchive](../tarchive/README.md).
-Archives can only be looked at so far: nothing is unpacked or changed.
+It can view a file, copy out, unpack and test; nothing in an archive is changed yet.
 
 The unit does not load alone: its parent class `TFmPlugin` is in `fv.fm`, and kfm loads this unit at the first archive. It has no
 functions for other programs; to list an archive in a script use tarchive.
@@ -31,8 +31,10 @@ What each has to answer is written above `class TFmPlugin` in `fv.fm.sh`.
 | `Up PLACE` | the nearest folder above that the archive has; at the top out, and so when the archive cannot be read any more, or has changed and an Esc ended its new listing |
 | `Title PLACE` | `FILE/FOLDER`, with ` (part)` when the folder has entries that no panel can show |
 | `Source` | the archive: kfm does not delete, move or replace it meanwhile |
-| `Can WORD` | yes for `count`, and for `view` and `copyout` when there is a program that unpacks it |
+| `Can WORD` | yes for `count`; for `view` and `copyout` when there is a program that unpacks this kind; for `test` when there is one that tests it. Else the reason, for what would change it `archives cannot be changed yet` |
 | `Count PLACE NAMES` | files, folders, others and bytes of these entries and all below them, from the kept list, no job. PARTIAL is 1 when a size is not known or an entry was left out |
+| `Get PLACE NAMES DIR WHY` | these entries of the folder, or all of it, unpacked into DIR by a job. Each one is compared with the list, and only a whole one is brought into DIR; WHY has the reason for the others |
+| `Test` | the whole archive read by its tool in a job, nothing written, no list needed. Whole only when the tool's status is 0 and the file is the same after it |
 | `Close` | frees all |
 
 **Is it still the same file**: device, inode, size and the times of change, with their fractions where `stat` has them. A file that
@@ -40,7 +42,11 @@ is written while it is listed is listed again next time.
 
 **When it cannot be read** the box has tarchive's reason, or that of the tool. The list that was there stays, so the panel does too.
 
-**When the new list does not have the folder**, the panel keeps the rows of the old one. `Enter` and `Count` are then refused, `the archive has changed: Ctrl+R`: the rows and the
+**What `Get` leaves out**: unsafe names, encrypted entries, devices, pipes and sockets, a hard link whose file is not among what is asked for, a name that the
+tool cannot be asked for. In a folder they are its WHY. When the tool fails, up to 64 entries are unpacked again one by one, so that the good ones are found. A folder with a damaged file is brought into DIR with a WHY that
+begins with `?`: kfm asks before it places it. The place for unpacking is a folder beside DIR.
+
+**When the new list does not have the folder**, the panel keeps the rows of the old one. `Enter`, `Count` and `Get` are then refused, `the archive has changed: Ctrl+R`: the rows and the
 list would not be of one archive.
 
 ## Limits
@@ -55,8 +61,8 @@ list would not be of one archive.
 
 Functions `fv.fmarc._*`, locals `__fa_*`, globals `__FV_FA_*`; an object's data in arrays with its name in theirs, gone after `Close`. A member answers by
 `RESULT` and `REPLY` and prints nothing. The caller's IFS, `nocasematch`, `nullglob`, `failglob`, `noglob`, `set -eu`, posix mode and locale neither change the result nor are changed.
-Names in an archive are foreign data: never run, never expanded, never a subscript. Processes: `stat` at each look at the file, and those of
-tarchive when it lists.
+Names in an archive are foreign data: never run, never expanded, never a subscript. Processes: `stat` at each look at the file, those of
+tarchive when it lists, unpacks or tests, and for `Get` `mkdir`, `chmod`, `mv`, `rm` and those of ttreecmp.
 
 ## Tests
 
@@ -75,5 +81,10 @@ tarchive when it lists.
 | 014_Esc | Esc in a listing |
 | 015_Gate | what kfm refuses in an archive, and with its file |
 | 016_Count | Space on a folder and Ctrl+L |
+| 020_Get to 023_GetStop | `Get`: from a zip and a 7z, from tars, with faults, stopped |
+| 024_View | F3 in an archive |
+| 025_CopyOut to 027_CopyOutTar | F5 out of an archive |
+| 028_Unpack | Alt+F9 |
+| 029_Test | `Test archive` |
 
-`fma_testlib.sh` and `fma_steplib.sh` are shared by them.
+`fma_testlib.sh`, `fma_steplib.sh`, `fma_getlib.sh` and `fma_cplib.sh` are shared by them.

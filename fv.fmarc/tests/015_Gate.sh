@@ -25,7 +25,7 @@ gt() {
     SAME=0
     if [[ $t_a == "$t_b" && $t_a == *sub/docs/b* ]]; then SAME=1; fi
 }
-NOT='archives can only be looked at so far|'
+NOT='archives cannot be changed yet|'
 
 kt_test_section "015: each action once"
 # (what follows a key would say yes to its box; without a box `y` is a command, noted in EX)

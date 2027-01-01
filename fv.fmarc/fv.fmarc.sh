@@ -41,6 +41,7 @@ class TFmArchive : TFmPlugin
         nofields override func Can
         nofields override func Count
         nofields override func Get
+        nofields override func Test
         nofields override proc Close
 end
 
@@ -504,10 +505,10 @@ fv.fmarc._find() {
     [[ -n $1 ]] && [ "${__fa_c[a]-}" = "$1" ]
 }
 
-# (is there a program that unpacks it)
-fv.fmarc._views() {
+# (is there a program for it: extract, test)
+fv.fmarc._able() {
     local -n __fa_o=__FV_FA_O_$this
-    tarchive.can "${__fa_o[kind]}" extract || { __fa_r=$RESULT; return 1; }
+    tarchive.can "${__fa_o[kind]}" "$1" || { __fa_r=$RESULT; return 1; }
 }
 
 # (FILES FOLDERS OTHERS BYTES PARTIAL of NAMES, entries of the folder shown, and of all below them.
@@ -897,6 +898,38 @@ fv.fmarc._get() {
     return "$__fa_z"
 }
 
+# (Test: the tool reads all of the archive. Its status alone says whole, and the file has to be the same after it)
+fv.fmarc._test() {
+    local __fa_f __fa_i __fa_b='' __fa_z=1
+    local -a __fa_w=()
+    local -n __fa_o=__FV_FA_O_$this
+    __fa_f=${__fa_o[file]}
+    if ! fv.fmarc._there "$__fa_f"; then __fa_r=$REPLY; return 1; fi
+    fv.fmarc._ident "$__fa_f"; __fa_i=$REPLY
+    tarchive.testJob "$__fa_f" __fa_w || { __fa_r=${RESULT:-the tool cannot be asked for it}; return 1; }
+    __fa_r='another job is open'
+    "$this.Job" "Testing ${__fa_f##*/}" || return 1
+    __fa_r='no temporary folder can be made'
+    # (its stdout is a line per name, and would be taken for what it says of a failure)
+    if tjob.stage -p && tjob.sink; then
+        __fa_r='the tool cannot be started'
+        if tjob.add -o "$RESULT" -- "${__fa_w[@]}"; then
+            __fa_b=$RESULT __fa_z=0
+            fv.fmarc._run || __fa_z=$?
+        fi
+    fi
+    if (( ! __fa_z )); then
+        __fa_r=''
+        if ! [ "${TJOB_STATUS[__fa_b]-}" = 0 ]; then fv.fmarc._said "$__fa_b"; __fa_r=$REPLY __fa_z=1; fi
+    fi
+    if tjob.isCancelled; then __fa_z=2; fi
+    tjob.end || :
+    if (( __fa_z == 2 )); then __fa_r=''; fi
+    if (( __fa_z )); then return "$__fa_z"; fi
+    fv.fmarc._ident "$__fa_f"
+    if ! [ "$REPLY" = "$__fa_i" ]; then __fa_r='the archive has changed while it was tested'; return 1; fi
+}
+
 fv.fmarc._close() {
     fv.fmarc._drop "__FV_FA_L0_$this"
     fv.fmarc._drop "__FV_FA_L1_$this"
@@ -922,11 +955,13 @@ TFmArchive.Title() { fv.fmarc._answer _c _title "${1-}"; }
 TFmArchive.Source() { fv.fmarc._answer _source; }
 TFmArchive.Can() {
     if [ "${1-}" = count ]; then kk._return ''; return 0; fi
-    if [[ ${1-} == view || ${1-} == copyout ]]; then fv.fmarc._answer _views; return; fi
-    kk._return 'archives can only be looked at so far'
+    if [[ ${1-} == view || ${1-} == copyout ]]; then fv.fmarc._answer _able extract; return; fi
+    if [ "${1-}" = test ]; then fv.fmarc._answer _able test; return; fi
+    kk._return 'archives cannot be changed yet'
     return 1
 }
 TFmArchive.Count() { fv.fmarc._answer _c _count "$@"; }
 TFmArchive.Get() { fv.fmarc._answer _get "$@"; }
+TFmArchive.Test() { fv.fmarc._answer _test; }
 TFmArchive.Close() { fv.fmarc._do _close; }
 build TFmArchive

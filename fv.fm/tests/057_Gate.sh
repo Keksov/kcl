@@ -45,6 +45,7 @@ row copyout c:cmFmCopy
 row moveout c:cmFmRenMov
 row rename c:cmFmRename
 row unpack c:cmFmUnpack
+row test c:cmFmTest
 row app c:cmMenu c:cmFmHelp c:cmFmAbout c:cmFmOpt c:cmFmUserMenu c:cmFmScreen a:kbCtrlO
 row move a:kbTab
 row skip p:drop l:drop l:bad c:cmQuit c:cmResizeApp c:cmPasteText
@@ -276,6 +277,7 @@ def c:cmFmAbout @ 'cmd cmFmAbout' "$ESC"
 fv.fm._cfgRow "${__FV_FM_CFGG[0]}"
 def c:cmFmOpt @ "cmd cmFmOpt_${__fvm_rf[0]}" "$ESC"
 def c:cmFmScreen @ 'cmd cmFmScreen' "$ESC"
+def c:cmFmTest @ 'cmd cmFmTest' "$ESC"
 def c:cmFmStat @ 'cmd cmFmStat' "$ESC"
 def c:cmFmSel0 @ 'cmd cmFmSel0' "$ENTER"
 def c:cmFmSel1 @ 'cmd cmFmSel1' "$ENTER"
@@ -395,7 +397,7 @@ chk1() {
 }
 
 declare -A PHRASE=([view]='view in' [edit]='edit in' [new]='make a file in' [mkdir]='make a folder in' [delete]='delete in'
-    [rename]='rename in' [count]='count in' [copyout]='copy from' [moveout]='move from' [names]='insert names from' [unpack]='unpack in')
+    [rename]='rename in' [count]='count in' [copyout]='copy from' [moveout]='move from' [names]='insert names from' [unpack]='unpack in' [test]=test)
 YES=' move enter up mark list go line app skip '
 
 # rowrun NAME PLUGIN CANRC ID... — the steps of the IDs in one run, the plugin in
@@ -468,6 +470,8 @@ rowrun() {
             fi
             if [[ $want == *'copy out' ]]; then want="msg Cannot view zq_notes: $want|"
             else want="msg Cannot ${PHRASE[$word]} tst: $want|"; fi
+            # (one for test: its Test, and the reason in the error box)
+            if (( ! canrc )) && [[ $word == test ]]; then ec+='Test1|' want=''; fi
             # (one for copyout: kfm's own box, left by Esc, and nothing asked of the plugin before its Enter)
             if (( ! canrc )) && [[ $word == copyout ]]; then
                 want=''

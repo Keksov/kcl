@@ -19,7 +19,7 @@
 #   T_GET_RC 1, T_GET `the plugin cannot copy out`; with 0 each of the NAMES becomes a file in DIR
 #     that holds `copy of NAME`; T_GET_DO: run first, DIR in $3, the caller's WHY as __tw; logged as
 #     `GetK PLACE NAME...`
-#   T_TEST_RC 1, T_TEST `the plugin cannot test`; logged as `TestK`
+#   T_TEST_RC 1, T_TEST `the plugin cannot test`; T_TEST_DO: run first; logged as `TestK`
 #   T_SRC '' (Source), T_SRC_RC 0, T_SRC_BAD (as T_CAN_BAD); `Source` is logged
 #     only when one of the three is set
 #   T_OPEN_DO, T_READ_DO, T_TITLE_DO, T_CLOSE_DO, T_PICK_DO: run by the member
@@ -144,7 +144,7 @@ TTstPlugin.Get() {
     if (( ${T_GET_RC-1} )); then kk._return "${T_GET-the plugin cannot copy out}"; return "${T_GET_RC-1}"; fi
     for n in "${__tn[@]}"; do printf 'copy of %s' "$n" > "$3/$n"; done
 }
-TTstPlugin.Test() { tst_log Test "$this"; kk._return "${T_TEST-the plugin cannot test}"; return "${T_TEST_RC-1}"; }
+TTstPlugin.Test() { tst_log Test "$this"; eval "${T_TEST_DO-}"; kk._return "${T_TEST-the plugin cannot test}"; return "${T_TEST_RC-1}"; }
 TTstPlugin.Source() {
     if [[ -n ${T_SRC+x}${T_SRC_RC+x}${T_SRC_BAD+x} ]]; then tst_log Src "$this"; fi
     if [[ -n ${T_SRC_BAD-} ]]; then local v=08 x; x=$(( v + 1 )); fi

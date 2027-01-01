@@ -547,7 +547,7 @@ build TFmSettings
 # holds what is open, not where the panel is: the place is an argument. kfm calls
 # a member once per action, through fv.fm._plCall only. A member answers by
 # `kk._return TEXT`, also with rc 1 (a plain `RESULT=TEXT; return 1` is lost); rc 2
-# of Open and Read: the user pressed Esc (after an Esc in a job's box kfm takes the
+# of Open, Read, Get and Test: the user pressed Esc (after an Esc in a job's box kfm takes the
 # call as a 2 whatever the member returned: "Job" below). Stdin, stdout and stderr
 # are /dev/null.
 # An error of bash's own (`$(( 08 ))`, a readonly variable set) ends the member with
@@ -581,8 +581,9 @@ build TFmSettings
 #   Can ACTION PLACE  rc 0: it can; rc 1 and a reason (the default). ACTION: view
 #                edit new mkdir delete rename count copyout moveout copyin movein test.
 #                Asked on the key itself, so it has to be quick. A yes for count
-#                calls Count, one for view or copyout Get; in this version a yes for
-#                another one is a refusal too
+#                calls Count, one for view or copyout Get, one for test Test; in this
+#                version a yes for another one is a refusal too. Alt+F9 (Get) and
+#                `Test archive` ask it of an object that no panel shows, too
 #   Count PLACE NAMES  NAMES an array of entries' names in PLACE, empty: all that is
 #                in it. RESULT = `FILES FOLDERS OTHERS BYTES PARTIAL`, the sum of these
 #                entries and all below them: numbers of at most 18 digits; a link is
@@ -602,8 +603,9 @@ build TFmSettings
 #                `?` in front: a folder that may not be whole, and kfm asks before it places it.
 #                Not set: whole. rc 1 and a reason: nothing at all (the default); rc 2 Esc; kfm
 #                removes DIR then. The names of its arguments do not begin with `__fvmpl_`
-#   Test         reads all of what Open stands on, and writes nothing. rc 0: whole; rc 1
-#                and the reason (the default); rc 2 Esc
+#   Test         reads all of what Open stands on, and changes nothing there, by a job
+#                of its own (Job); no Read may have been before. rc 0: whole, only when
+#                all of it was read and nothing was wrong; rc 1 and the reason (the default); rc 2 Esc
 #   Lists ARRAY  its own history lists, two elements each: the name shown (one
 #                line, no two alike), the TRecentList object. Default: none.
 #                Asked on the key itself (Alt+Down, Alt+H), so quick, no job, no
@@ -620,7 +622,7 @@ build TFmSettings
 #                would delete the object whose member is running) and never
 #                touches the command line; the panel is not read again after it
 #   Close        the panel leaves it, or kfm ends; once for each good Open
-#   Job [TITLE]  not to be overridden: a job of kfm's for Open and Read, with its
+#   Job [TITLE]  not to be overridden: a job of kfm's for Open, Read, Get and Test, with its
 #                box; rc 1: one is open, or the user has cancelled a job of this
 #                call. The plugin ends it with tjob.end. TITLE empty: `Reading`.
 #                Its tools have no terminal (tjob.new -t)
@@ -3170,7 +3172,7 @@ declare -gA __FV_FM_GATE=(
     [l:key]=line [l:paste]=line [l:clip]=line [l:cx]=line [l:old]=line [l:new]=line [l:list]=line [l:run]=line
     [l:p]=names [l:t]=names [l:P]=names [l:T]=names [l:drop]=skip [l:bad]=skip
     [c:cmFmView]=view [c:cmFmEdit]=edit [c:cmFmNew]=new [c:cmFmMkdir]=mkdir [c:cmFmDelete]=delete
-    [c:cmFmCopy]=copyout [c:cmFmRenMov]=moveout [c:cmFmRename]=rename [c:cmFmUnpack]=unpack [c:cmFmStat]=count
+    [c:cmFmCopy]=copyout [c:cmFmRenMov]=moveout [c:cmFmRename]=rename [c:cmFmUnpack]=unpack [c:cmFmTest]=test [c:cmFmStat]=count
     [c:cmFmNamesp]=names [c:cmFmNamest]=names [c:cmFmOtherp]=names [c:cmFmOthert]=names
     [c:cmFmSel0]=mark [c:cmFmSel1]=mark [c:cmFmSeli]=mark
     [c:cmFmSet0]=list [c:cmFmSet1]=list [c:cmFmRead0]=list [c:cmFmRead1]=list [c:cmFmSwap]=list [c:cmFmSearch]=list
@@ -3195,7 +3197,7 @@ fv.fm._can() {
     if [ "$2" = names ]; then REPLY='its names are no files'
     elif [ "$2" = unpack ]; then REPLY='F5 copies out of an archive'
     elif [[ ' view edit new mkdir delete rename count copyout moveout copyin movein test ' == *" $2 "* ]]; then
-        local RESULT='' __fvm_cs=0 __fvm_cm=' count view copyout '
+        local RESULT='' __fvm_cs=0 __fvm_cm=' count view copyout test '
         fv.fm._plCall "${__FV_FM_PO[$1]}" Can "$2" "${__FV_FM_PD[$1]-}" || __fvm_cs=$?
         if (( ! __fvm_cs )) && [[ $__fvm_cm == *" $2 "* ]]; then return 0; fi
         if (( ! __fvm_cs )); then REPLY='kfm cannot do this in a plugin yet'
@@ -3231,6 +3233,7 @@ fv.fm._gate() {
         moveout) __fvm_gp='move from' ;;
         names) __fvm_gp='insert names from' ;;
         unpack) __fvm_gp='unpack in' ;;
+        test) __fvm_gp=test ;;
     esac
     fv.fm._msg 'Cannot %s %s: %s' "$__fvm_gp" "${__FV_FM_PL[$1]}" "$REPLY"
     return 1
@@ -9810,8 +9813,8 @@ fv.fm._unMarks() {
 
 # ---- whole archives (archives KA3, docs/dev/fm/archives/KA_CARD.md "Alt+F9") ------------------------
 # Alt+F9 and `File`, `Unpack...` in a folder's panel (fv.fm._unpack; in a plugin's the gate refuses it): the marked
-# files, else the focused one, each opened by an object of a plugin that no panel shows, and all that
-# is in it placed as F5 out of a plugin's panel does it ("out of a plugin" above), one archive after the other:
+# files, else the focused one, each opened by an object of a plugin that no panel shows (fv.fm._ufOne, also for "the test"
+# below), and all that is in it placed as F5 out of a plugin's panel does it ("out of a plugin" above), one archive after the other:
 #
 # 1. One U for all. An archive K has U/new/K, which is the _un of its placing, and _ut its path. Into a folder of its
 #    own: `Get` fills U/new/K/NAME, and that folder is the one item; what is not whole in it is
@@ -9827,24 +9830,13 @@ fv.fm._unMarks() {
 
 # fv.fm._unpack — Alt+F9 in the active panel
 fv.fm._unpack() {
-    local __fvm_an __fvm_e __fvm_o __fvm_lb __fvm_nt='' __fvmc_to='' __fvmc_as='' __fvmc_own=0 RESULT='' REPLY='' __fvm_sw __fvm_sh
-    local -a __fvm_tg=() fmuf_it=() fmuf_nm=() __fvml_fn=() __fvml_du=()
+    local __fvm_an __fvm_e __fvm_o __fvm_lb __fvm_nt='' __fvmc_to='' __fvmc_as='' __fvmc_own=0 RESULT='' REPLY=''
+    local -a fmuf_it=() fmuf_nm=()
     fv.fm._act
     if [[ -z $__fvm_an || -n ${__FV_FM_PL[$__fvm_an]-} ]]; then return 0; fi
-    fv.fm._targets "$__fvm_an" __fvm_tg all || return 0
-    local -n __fvm_yn=__FMFV_${__fvm_an}_name
-    fv.fm._lgNames "$__fvm_an" __fvm_tg
-    for __fvm_e in "${__fvm_tg[@]}"; do
-        if fv.fm._lgPath "$__fvm_an" "$__fvm_e"; then fmuf_it+=("$REPLY") fmuf_nm+=("${__fvm_yn[__fvm_e]}"); fi
-    done
-    if (( ! ${#fmuf_it[@]} )); then return 0; fi
-    fv.fm._scr
-    __fvm_o=$(( 1 - __fvm_an )) __fvm_lb="${#fmuf_it[@]} archives"
-    if (( ${#fmuf_it[@]} == 1 )); then
-        fv.fm._nm "${fmuf_nm[0]}" "$(( (__fvm_sw > 64 ? 64 : __fvm_sw) - 17 ))"
-        __fvm_lb=$REPLY
-        if ! [[ -f ${fmuf_it[0]} ]]; then fv.fm._msg 'Cannot unpack %s: it is not a file' "$__fvm_lb"; return 0; fi
-    else __fvmc_own=1; fi
+    fv.fm._ufSel "$__fvm_an" unpack || return 0
+    if (( ${#fmuf_it[@]} > 1 )); then __fvmc_own=1; fi
+    __fvm_o=$(( 1 - __fvm_an ))
     __fvm_e=${__FV_FM_D[__fvm_o]-}
     if [[ -n ${__FV_FM_PL[__fvm_o]-} ]]; then __fvm_e='' __fvm_nt="Not into ${__FV_FM_PL[__fvm_o]}: only into a folder"; fi
     fv.fm._cpDlg "Unpack $__fvm_lb to:" "$__fvm_e" Unpack "$__fvm_nt" 'Each into a folder of its ~o~wn' || return 0
@@ -9854,6 +9846,26 @@ fv.fm._unpack() {
     fv.fm._did "$__fvm_an"
     if [[ $__fvmc_to -ef ${__FV_FM_D[__fvm_o]-} ]]; then fv.fm._did "$__fvm_o"; fi
     fv.fm._ufAll "$__fvm_an" "$__fvmc_to"
+}
+
+# fv.fm._ufSel N VERB — the caller's fmuf_it = the paths of the marked entries of panel N, a folder's, else of the focused one,
+# fmuf_nm their names there, __fvm_lb what a box calls them. rc 1: none, or one that is no file (a box: `Cannot VERB`)
+fv.fm._ufSel() {
+    local __fvm_e __fvm_sw __fvm_sh
+    local -a __fvm_tg=() __fvml_fn=() __fvml_du=()
+    fv.fm._targets "$1" __fvm_tg all || return 1
+    local -n __fvm_yn=__FMFV_${1}_name
+    fv.fm._lgNames "$1" __fvm_tg
+    for __fvm_e in "${__fvm_tg[@]}"; do
+        if fv.fm._lgPath "$1" "$__fvm_e"; then fmuf_it+=("$REPLY") fmuf_nm+=("${__fvm_yn[__fvm_e]}"); fi
+    done
+    if (( ! ${#fmuf_it[@]} )); then return 1; fi
+    __fvm_lb="${#fmuf_it[@]} archives"
+    if (( ${#fmuf_it[@]} > 1 )); then return 0; fi
+    fv.fm._scr
+    fv.fm._nm "${fmuf_nm[0]}" "$(( (__fvm_sw > 64 ? 64 : __fvm_sw) - 17 ))"
+    __fvm_lb=$REPLY
+    if ! [[ -f ${fmuf_it[0]} ]]; then fv.fm._msg 'Cannot %s %s: it is not a file' "$2" "$__fvm_lb"; return 1; fi
 }
 
 # fv.fm._ufAll N T — in fv.fm._unpack: the archives fmuf_it (their names in panel N: fmuf_nm) into the folder T
@@ -9889,13 +9901,15 @@ fv.fm._ufAll() {
     if [[ -n $__fvmc_fd ]]; then exec {__fvmc_fd}<&-; fi
 }
 
-# fv.fm._ufOne K — the archive K: opened, unpacked, placed, closed. rc 1: the user's Esc
+# fv.fm._ufOne K [test] — the archive K: opened, unpacked and placed (test: tested), closed. rc 1: the user's Esc
 fv.fm._ufOne() {
     local __fvm_f=${fmuf_it[$1]} __fvm_g __fvm_o='' __fvm_pl='' __fvm_b='' __fvm_s=0 RESULT='' REPLY=''
     local __kk_return_silent=1
-    __fvmc_un=$__fvmc_s/new/$1 __fvmc_ut=$__fvm_f __fvmc_ua=()
-    fv.fm._cpTw
-    if [[ -n $REPLY ]]; then fv.fm._ufRow "$1" "$REPLY"; return 0; fi
+    if [[ -z ${2-} ]]; then
+        __fvmc_un=$__fvmc_s/new/$1 __fvmc_ut=$__fvm_f __fvmc_ua=()
+        fv.fm._cpTw
+        if [[ -n $REPLY ]]; then fv.fm._ufRow "$1" "$REPLY"; return 0; fi
+    fi
     if ! [[ -f $__fvm_f ]]; then fv.fm._ufRow "$1" 'it is not a file'; return 0; fi
     if ! fv.fm._plOf "${__fvm_f##*/}" 1 && ! fv.fm._plOf '' 0; then fv.fm._ufRow "$1" 'no plugin opens it'; return 0; fi
     __fvm_g=$REPLY
@@ -9903,7 +9917,8 @@ fv.fm._ufOne() {
     fv.fm._plNew "$__fvm_g" "$__fvm_f" || __fvm_s=$?
     if (( __fvm_s == 2 )); then return 1; fi
     if (( __fvm_s )); then fv.fm._ufRow "$1" "$REPLY"; return 0; fi
-    fv.fm._ufGet "$1" || __fvm_s=1
+    if [[ -n ${2-} ]]; then fv.fm._ufTest "$1" "$__fvm_o" "$__fvm_pl" || __fvm_s=1
+    else fv.fm._ufGet "$1" || __fvm_s=1; fi
     fv.fm._plClose "$__fvm_o"
     return "$__fvm_s"
 }
@@ -10061,6 +10076,48 @@ fv.fm._ufWhy() {
     REPLY=$__fvm_t
 }
 
+# ---- the test (archives KA4, KA_CARD.md "The test") -------------------------------------------------
+# `File`, `Test archive`, no key: in a folder's panel the files of Alt+F9, one after the other by fv.fm._ufOne; in a
+# plugin's what it stands on, by the panel's object (the gate has asked `Can test`). One box at the end: whole, or a row
+# with the reason for each that is not, or could not be tested. Esc ends it without a box. Nothing is
+# written, no mark changes. `Whole` is said only after rc 0 of each `Test`.
+
+# fv.fm._test — `Test archive` in the active panel
+fv.fm._test() {
+    local __fvm_an __fvm_lb='' __fvm_k __fvm_sw __fvm_sh fmuf_n=0 RESULT='' REPLY=''
+    local -a fmuf_it=() fmuf_nm=() fmuf_p=() fmuf_m=() fmuf_t=() fmuf_bad=()
+    local -A fmuf_k=() fmuf_w=()
+    fv.fm._act
+    if [[ -z $__fvm_an ]] || tjob.isOpen; then return 0; fi
+    if [[ -n ${__FV_FM_PL[$__fvm_an]-} ]]; then
+        __fvm_k=${__FV_FM_PO[$__fvm_an]}
+        fv.fm._plCall "$__fvm_k" Source || RESULT=''
+        fmuf_it=("${RESULT:-${__FV_FM_PT[$__fvm_an]}}")
+        fv.fm._scr
+        fv.fm._nm "${fmuf_it[0]##*/}" "$(( (__fvm_sw > 64 ? 64 : __fvm_sw) - 17 ))"
+        __fvm_lb=$REPLY
+        fv.fm._ufTest 0 "$__fvm_k" || return 0
+    else
+        fv.fm._ufSel "$__fvm_an" test || return 0
+        for __fvm_k in "${!fmuf_it[@]}"; do fv.fm._ufOne "$__fvm_k" test || return 0; done
+    fi
+    if (( ${#fmuf_p[@]} )); then
+        fv.fm._ufList
+        fv.fm.errEnd Whole: "${#fmuf_it[@]}"
+    elif (( ${#fmuf_it[@]} == 1 )); then fv.fm._msg -i 64 '%s is whole.' "$__fvm_lb"
+    else fv.fm._msg -i 64 '%s are whole.' "$__fvm_lb"; fi
+}
+
+# fv.fm._ufTest K OBJECT [PLACE] — the archive K tested by its OBJECT, open; with PLACE `Can test` is asked before. A row
+# when it is not whole. rc 1: the user's Esc
+fv.fm._ufTest() {
+    local __fvm_s=0
+    if [[ -n ${3-} ]]; then fv.fm._plCall "$2" Can test "$3" || __fvm_s=$?; fi
+    if (( ! __fvm_s )); then fv.fm._plCall "$2" Test || __fvm_s=$?; fi
+    if (( __fvm_s == 1 )); then fv.fm._ufRow "$1" "${RESULT:-no reason given}"; fi
+    (( __fvm_s < 2 ))
+}
+
 # ---- the panels ------------------------------------------------------------------------
 
 # fv.fm._abs DIR — REPLY = DIR as an absolute path, logically (as `cd -L`
@@ -10210,7 +10267,7 @@ fv.fm._mlist() {
     # (a narrow screen: the two widest names shortened, so that Command fits)
     local __fvm_on="Insert ~o~ther panel's name" __fvm_im='Insert ~i~ts marked names'
     if (( ${__fvm_md[SizeX]:-80} < 50 )); then __fvm_on='Insert ~o~ther name' __fvm_im='Insert ~i~ts marked'; fi
-    if (( __fvm_av >= 18 )); then __fvm_fl=(line); fi
+    if (( __fvm_av >= 19 )); then __fvm_fl=(line); fi
     if (( __fvm_av >= 13 )); then __fvm_cl=(line); fi
     local -a __fvm_in=(item 'Insert ~n~ame' 'Ctrl+X p' '' cmFmNamesp ''
         item 'Insert mar~k~ed names' 'Ctrl+X t' '' cmFmNamest ''
@@ -10227,16 +10284,17 @@ fv.fm._mlist() {
         sub '~F~ile'
             item '~V~iew' F3 kbF3 cmFmView ''
             item '~E~dit' F4 kbF4 cmFmEdit '')
-    if (( __fvm_av >= 16 )); then
+    if (( __fvm_av >= 17 )); then
         __fvm_l+=(item 'Ne~w~ file' Shift+F4 kbShiftF4 cmFmNew '')
     fi
     __fvm_l+=(item '~C~opy' F5 kbF5 cmFmCopy ''
             item '~R~ename or move' F6 kbF6 cmFmRenMov '')
-    if (( __fvm_av >= 16 )); then
+    if (( __fvm_av >= 17 )); then
         __fvm_l+=(item 'Re~n~ame' Shift+F6 kbShiftF6 cmFmRename ''
             item 'New ~f~older' F7 kbF7 cmFmMkdir ''
             item '~D~elete' F8 kbF8 cmFmDelete ''
             item 'Un~p~ack...' Alt+F9 kbAltF9 cmFmUnpack ''
+            item 'Test arc~h~ive' '' '' cmFmTest ''
             ${__fvm_fl[@]+"${__fvm_fl[@]}"}
             item '~S~elect group' + '' cmFmSel1 ''
             item '~U~nselect group' - '' cmFmSel0 ''
@@ -10250,6 +10308,7 @@ fv.fm._mlist() {
                 item 'New ~f~older' F7 kbF7 cmFmMkdir ''
                 item 'Re~n~ame' Shift+F6 kbShiftF6 cmFmRename ''
                 item 'Un~p~ack...' Alt+F9 kbAltF9 cmFmUnpack ''
+                item 'Test arc~h~ive' '' '' cmFmTest ''
             end
             sub '~S~elect'
                 item '~S~elect group' + '' cmFmSel1 ''
@@ -10334,6 +10393,7 @@ fv.fm._mcmd() {
         cmFmDrive[01]) fv.fm._drive "${2: -1}" || : ;;
         cmFmSel[01i]) fv.fm._sel "$__fvm_an" "${2: -1}" ;;
         cmFmStat) fv.fm._stats "$__fvm_an" ;;
+        cmFmTest) fv.fm._test ;;
         cmFmSwap) fv.fm._swap ;;
         cmFmSearch)
             # (the search's own start, as the key makes it)
@@ -10412,6 +10472,7 @@ fv.fm._klist() {
         '  F6, Shift+F6            move or rename / rename'
         '  F7                      make a folder'
         '  F8                      delete'
+        '  Alt+F9                  unpack the archive, or the marked ones'
         '  Esc, Ctrl+C             in a progress box: cancel the job'
         ''
         'Command line'
@@ -10440,7 +10501,10 @@ fv.fm._klist() {
         'Good to know'
         '  A file named like an archive (.zip, .tar.gz ...) is never run by'
         '  Enter. Ctrl+PgDn on a file that is no archive: a box says so.'
-        '  An archive can only be looked at so far.'
+        '  In an archive F3 views a file and F5 copies files out of it.'
+        '  File, Test archive in the menu checks one. An archive cannot be'
+        '  changed yet: F4, F6, F7, F8 and a copy into it do nothing there.'
+        '  mintty may not send Alt+F9: File, Unpack... in the menu does it.'
         '  A copy of a hard-linked file is a separate file.'
         '  Delete is permanent.'
         '  A move to another disk compares names, kinds and sizes, not the'
