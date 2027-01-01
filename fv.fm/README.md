@@ -927,7 +927,7 @@ file they are in. A part is not a unit of its own: `kk.uses fv.fm`, never `kk.us
 | `fv.fm.panel.sh` | the panel model, details on demand, the painter, navigation, marks, counting, quick search, the command line, F3 / F4 |
 | `fv.fm.ops.sh` | path checks, the questions of F7 and F8, the jobs, verify and errors, delete |
 | `fv.fm.copy.sh` | copy, long names, conflicts, move and rename |
-| `fv.fm.plug.sh` | plugins, the gate, F5 out of a plugin, whole archives |
+| `fv.fm.plug.sh` | plugins, the gate with the handler of the panel's keys (`fv.fm._pAct`), F5 out of a plugin, whole archives |
 | `fv.fm.box.sh` | the menu, the key list, the settings and their box, bookmarks, places |
 
 `fv.fm.main ARG…` is the command's face. Classes: `TFmApp` (TApplication:

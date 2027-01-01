@@ -20,7 +20,9 @@ kk.unit fv.fm || return $__kk_unit_rc
 #   fv.fm.ops.sh    path checks, F7 and F8's questions, the jobs, verify and
 #                   errors, delete
 #   fv.fm.copy.sh   copy, long names, conflicts, move and rename
-#   fv.fm.plug.sh   plugins, the gate, F5 out of a plugin, whole archives
+#   fv.fm.plug.sh   plugins, the gate (the panel's keys and the menu's commands
+#                   go through it: fv.fm._pAct), F5 out of a plugin, whole
+#                   archives
 #   fv.fm.box.sh    the menu, the key list, the settings, bookmarks, places
 # `"delete" below` in a comment is the section of that title, here or in a part.
 #

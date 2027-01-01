@@ -1,8 +1,8 @@
 # Dividing `fv.fm.sh` into files
 
-Revision 2, 2027-01-01, measured on kcl 64709d2; one critic's round is worked in (§10). A plan only: no
-code of kfm changes before the owner's yes. The probes ran in separate copies; their scripts are in
-`docs/dev/fm/.tmp/split/` on the laptop (not in git; S1 commits the ones it needs).
+Revision 3, 2027-01-01. **The owner said yes to questions 1 and 2; S0 and S1 are done (§11).** S2 and S3 are not
+begun: the owner decides after S1. §0 to §10 are the plan as it was approved, measured on kcl 64709d2. Its
+scripts are in `docs/dev/fm/split/`.
 
 ## 0. Answer
 
@@ -164,8 +164,8 @@ each test file, which the runner does not write down yet. The division changes n
 
 | stage | what | closes on | time |
 |---|---|---|---|
-| S0 | the recipe of §3 as a script, its rules in the working rules | one trial by a second session | about 0.5 h |
-| S1 | the six files, and everything in §5 | `rows=stage`, one critic | 2.5 to 3.5 h to local main |
+| S0, done | the recipe of §3 as a script, its rules in the working rules | one trial by a second session | about 0.5 h |
+| S1, done | the six files, and everything in §5 | `rows=stage`, one critic | 2.5 to 3.5 h to local main |
 | S2, optional | each part takes its own state and its part of the head's comment | `rows=stage` | about 1.5 h |
 | S3, optional | the parts of the CI run (§7) | `rows=stage` | about 1.5 h |
 
@@ -203,3 +203,29 @@ One critic, 2027-01-01, on revision 1, read only. Confirmed: the numbers of §1 
 let two sessions build at once. Corrected after it: the copy had no recipe that works without GitHub; the scripts were not to be
 in git; the gain of evener halves was stated for one run of five; the full run was missing from the time; one silent scan
 was named wrongly; a mutant of a part cannot be loaded the way one of `tjob.sh` is; the order of the two commits; points 3 and 4 of §6.
+
+## 11. Done
+
+**S0** (kbool 64ac39c): `tools/sessioncopy.sh make | update | land NAME`, the rules in `docs/dev/SESSION_COPIES.md`. Other than
+in §3, a copy starts from the end of each repository's local `main`, not from the commit kbool names.
+
+**S1**, in a copy made by that script: afeb247 the cut, by the script alone; 5dbad12 the repairs of §5.
+
+| proof of §6 | result |
+|---|---|
+| 1. joined again | the old file, byte for byte (`split.py check`) |
+| 2. the shell's state | the same but for the loader's tables, line numbers of classes, process numbers, `OLDPWD` (`state.sh --cmp`): Git-bash 5.3, bash 5.1.16 on Ubuntu 22.04 and Alpine, 5.2.37 on Debian 13 (run 53181364964) |
+| 3. the tests | STAGE_RESULT |
+| the scans of `001` | the old numbers and 53 added lines (12,804); each was red on a fault planted in a part |
+| 4. the start | 581 and 583 ms against 604 from the image, 1,606 and 1,685 ms against 1,701 without one: not slower (Git-bash, 5 starts each) |
+| 5. the full run | open, before GitHub main |
+
+Work begun on the one file is taken over by `split.py carry`: in 10 of 10 replays of real commits it gave the text that
+merging the whole file and cutting it gives.
+
+One critic read the finished code: no fault in the division. What it found in the scripts and one comment is corrected:
+`land` now refuses a file never added to git, an unfinished merge and a file ignored in the main folder; `carry` refuses a
+base the branch did not begin at, which had undone newer work without a word.
+
+Noticed, not changed: a part that was missing at the first load stays "not found" in the same shell after it is put back (the
+loader's own lookup cache, as for every unit).

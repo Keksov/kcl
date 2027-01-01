@@ -6,13 +6,15 @@
       work made on the one-file unit, taken over the division: REPO's commits BASE and BRANCH (both one file)
       are cut too, and BASE -> BRANCH is merged into each part as it is in DIR now. Files are written only
       without `--dry`; a conflict stands in the file as git writes it. Status 1 when there is one.
+      BASE is the commit BRANCH began at (git merge-base). Only fv.fm.sh is taken over; the other
+      files the branch changed are named.
 
 Nothing of the old text is rewritten; added are the heads of the parts and, in the core, two lines."""
 import os, re, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SEC = re.compile(r'^# -{4} (.*?) ?-*$')
-USES = 'kk.uses kklass_pascal fv.app fv.msgbox fv.dialogs fv.histlist tdirectory tpath tformat tjob ttreecmp trecentlist || return'
+USES = 'kk.uses kklass_pascal fv.app '   # (how the line begins after which the parts are loaded)
 WHAT = {
     'panel': ['the panel\'s model and painter, details on demand, navigation, selection,', 'counting, quick search, the command line, F3 / F4'],
     'ops': ['the path checks, F7 and F8\'s questions, the jobs, verify and errors,', 'delete'],
@@ -62,6 +64,17 @@ def head(p):
             *('# ' + w for w in WHAT[p]), '']
 
 
+def sect(l):
+    return SEC.match(l) if len(l) > 60 or l.endswith('---') else None
+
+
+def uses_at(lines):
+    at = [i for i, l in enumerate(lines) if l.startswith(USES)]
+    if len(at) != 1:
+        sys.exit('split.py: %d lines begin with "%s"' % (len(at), USES))
+    return at[0]
+
+
 def uses():
     return ['# (the parts of this unit, each in a file of its own: see its head)',
             'kk.uses ' + ' '.join('fv.fm.' + p for p in ORDER if p != 'core') + ' || return']
@@ -69,7 +82,7 @@ def uses():
 
 def sections(lines):
     """[(title key, first line, end)] of the one-file unit"""
-    s = [(0, 'head')] + [(i, key(SEC.match(l).group(1))) for i, l in enumerate(lines) if len(l) > 60 and SEC.match(l)]
+    s = [(0, 'head')] + [(i, key(sect(l).group(1))) for i, l in enumerate(lines) if sect(l)]
     bad = [k for _, k in s if k not in PART]
     if bad or len({k for _, k in s}) != len(s):
         sys.exit('split.py: a section not in parts.txt, or one twice: %s' % (bad or [k for _, k in s]))
@@ -82,7 +95,7 @@ def cut(text):
     buf = {p: [] if p == 'core' else head(p) for p in ORDER}
     for k, a, b in sections(lines):
         buf[PART[k]] += lines[a:b]
-    i = buf['core'].index(USES)
+    i = uses_at(buf['core'])
     buf['core'][i + 1:i + 1] = uses()
     out = {}
     for p, l in buf.items():
@@ -97,7 +110,7 @@ def check(text, d):
     for p in ORDER:
         t = read(os.path.join(d, name(p))).split('\n')
         if p == 'core':
-            i = t.index(USES)
+            i = uses_at(t)
             assert t[i + 1:i + 3] == uses(), 'the core: other lines added'
             del t[i + 1:i + 3]
         else:
@@ -122,7 +135,20 @@ def carry(repo, base, branch, d, dry):
         if r.returncode:
             sys.exit(r.stderr.decode())
         return cut(r.stdout.decode('utf-8'))
+
+    def git(*a):
+        return subprocess.run(['git', '-C', repo, *a], stdin=subprocess.DEVNULL, capture_output=True)
+    if git('merge-base', '--is-ancestor', base, branch).returncode:
+        sys.exit('split.py: %s is not an ancestor of %s: give the commit the branch began at' % (base, branch))
+    gone = [name(p) for p in ORDER if not os.path.isfile(os.path.join(d, name(p)))]
+    if gone:
+        sys.exit('split.py: not in %s: %s' % (d, ' '.join(gone)))
+    other = git('diff', '--name-only', base, branch, '--', ':/', ':!fv.fm/fv.fm.sh').stdout.decode('utf-8').split('\n')[:-1]
+    if other:
+        print('not taken over by this script, %d other files the branch changed: %s' % (len(other), ' '.join(other)))
     b, x, bad = show(base), show(branch), 0
+    if b == x:
+        print('fv.fm.sh is the same in both')
     with tempfile.TemporaryDirectory() as tmp:
         for p in ORDER:
             if b[p] == x[p]:

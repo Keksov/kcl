@@ -760,7 +760,7 @@ fv.fm._drive() {
 }
 
 # fv.fm._pAct V — the panel's own keys (§8.1) and its double click, before
-# TListViewer's (the table above). The event is cleared when taken. rc 0
+# TListViewer's (the table in "navigation", fv.fm.panel.sh). The event is cleared when taken. rc 0
 # taken, the panel and the bars drawn; 2 taken, the focus may have moved
 # (fv.fm._pEvent draws the mini status); 1 not the panel's
 fv.fm._pAct() {
