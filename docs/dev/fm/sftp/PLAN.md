@@ -89,6 +89,7 @@ Git-bash). Times are single runs or three. "50 ms away" is a delay of 25 ms in e
 | F20 | A changed host key: ssh refuses, whatever the answer |
 | F27 | **With `ProxyJump` there is a second ssh, and it asks by itself**: `BatchMode=yes` of the command line is not handed on to it, the environment is; `-v` then shows two `Server host key:` lines (c) |
 | F28 | Settings of the user can break the kept shell: with `RemoteCommand` ssh refuses (`Cannot execute command-line and remote command`), `RequestTTY` changes line ends. The fixed list of §3.2 overrides them. The options `StdinNull`, `SessionType`, `ForkAfterAuthentication` were taken by all versions seen (8.9 and later); an older ssh refuses an unknown one |
+| F30 | **The sh of macOS (bash 3.2) aborts when it has a copy of the stdin it reads its script from** (`exec 3<&0`): it frees the buffer twice, in a child that closes the copy and at a `read <&3` (CI 2027-01-02, 40 of 40; libmalloc: `not an allocated block`). Reading the plain stdin is right everywhere, for the turns are strict. No text for the other end may copy fd 0 |
 
 Not measured: a login by password (the sshd of an ordinary user cannot check one; on CI a container can, stage SA), one-time codes,
 a Windows server, real servers far away, `tc` delays on other systems than Linux.
