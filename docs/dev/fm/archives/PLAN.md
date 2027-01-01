@@ -2,7 +2,7 @@
 
 Status: **revision 4, 2026-12-31 (§4.1, §4.2 and K1 rewritten for the plugin contract; its critic worked in, §8.1): `tarchive` is complete: stages A0 (§2.2), A1 (§2.3), A2 (§2.4), A3 (§2.5) and A4 (§2.6, §2.7, [A4_CARD.md](A4_CARD.md)) done. The hold of AR-D5 is over for `tarchive`
 (A0–A4): the owner approved the plugin contract and "tarchive at once" (AR-D7; [../plugins/PLAN.md](../plugins/PLAN.md) PL-D11, PL-D12).
-K0, the plugin stages up to P3, K1 ([K1_CARD.md](K1_CARD.md)) and KA ([KA_CARD.md](KA_CARD.md), closed 2027-01-01) are done; next is KB, then KC (§5).** The owner's request (2026-12-26): work with archive files in kfm as in Total
+K0, the plugin stages up to P3, K1 ([K1_CARD.md](K1_CARD.md)) and KA ([KA_CARD.md](KA_CARD.md), closed 2027-01-01) are done; KB ([KB_CARD.md](KB_CARD.md)) is in work, then KC (§5).** The owner's request (2026-12-26): work with archive files in kfm as in Total
 Commander, probably over a wrapper in kcl. This is the "own plan" that row 10 of
 [../PLAN.md §2.4](../PLAN.md) asks for.
 
