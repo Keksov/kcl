@@ -64,10 +64,10 @@ Each rule that, taken out, would pass a wrong listing for a right one has a test
 * `Connect [ASK]`: ASK a function of the caller, called with the kind and the text, its `RESULT` the answer, rc 1 for no.
 * A changed host key: rc 1 with a reason that says so and names the file and line; never rc 3.
 * **The real sshd** in the library, as in `turnsprobe.sh`: 127.0.0.1, own keys and settings in a temporary folder, a port that is free (tried, not fixed), ended at the end of the file whatever happens. Nothing of `~/.ssh` is read or written: a check before and after on `known_hosts` by time and size only, when it exists, without reading it.
-  `KT_SSHD_MUST=1` in the environment: no sshd is a failure, not a skip (the supervisor sets it in the CI rows).
+  `KT_SSHD_MUST=1` in the environment: no sshd is a failure, not a skip (the CI rows set it, `.github/ci/sshtools.sh`). `KT_SSHD` names the program when it is not in the usual places: on the Git-bash row it is the sshd.exe of another MSYS2, whose `/tmp` is another folder, so its files go by paths that mean the same to both (`/c/...`).
 * Tests with it: the whole of SA1's listing test once over the real thing; an unknown key, yes and no; a key that is not the one shown; a changed key; a key with a pass phrase, right and wrong, kept and not kept; **a jump host** (the same sshd twice) with an unknown key at the jump, and with a pass phrase; each fixed option against a bad setting of the user;
   an Esc during a long count, and what runs at the other end a second later. On Git-bash with its own ssh, and with `ssh.exe` where it is there.
-* A login by password: a file of its own, which runs only where `KT_SSHD_USER` names a user made for it with `KT_SSHD_PASS` (a container on CI; the supervisor's part).
+* A login by password: a file of its own, which runs only where `KT_SSHD_USER` names a user made for it, with `KT_SSHD_PASS`, on 127.0.0.1:`KT_SSHD_PORT`, the host key's public half in `/etc/ssh/kt_host.pub` (the apt containers on CI have it, `.github/ci/sshtools.sh -u`).
 * Mutants, by the supervisor's order: a wrong fingerprint taken; a secret given to another question; the host key checking off.
 * `tremote/README.md`; the rows in `tests/kcl_units.sh`, `kcl/README.md`; `CHANGELOG.md` under Unreleased.
 
