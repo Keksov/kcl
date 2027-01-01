@@ -136,6 +136,7 @@ F1 lists every key. F9 opens the menu. A key your terminal swallows has a menu i
 | F6 / Shift+F6, a click on `6RenMov` | [move or rename / rename](#move-and-rename-f6-shiftf6) |
 | F7, a click on `7Mkdir` | [make a folder](#new-folder-and-delete-f7-f8) |
 | F8, a click on `8Delete` | [delete](#new-folder-and-delete-f7-f8), after asking |
+| Alt+F5 | [pack](#a-new-archive) the highlighted entry or the marked ones into a new archive; also File, `Pack...` |
 | Alt+F9 | [unpack](#out-of-an-archive) the highlighted archive or the marked ones; also File, `Unpack...` |
 | F9, a click on `9PullDn` | [the menu](#menu-f9) |
 | F10, Alt+X, a click on `10Quit` | quit |
@@ -153,21 +154,21 @@ Esc, Enter, F1, F10, Ctrl+C and OK close it). On a screen under 76 columns its r
 The bar (`Left File Command Options Help Right`, `Cmd` for `Command` below 43 columns) is over the
 top row only while the menu is open; the panels do not move. The first highlighted item is `Left` or
 `Right`, the side of the active panel. Arrows, Enter, Esc and the hot letters choose; an F-key
-shown in a menu (F1, F3-F8, Shift+F4, Shift+F6, Alt+F9) chooses its item. Esc, F9, F10 and Ctrl+C
+shown in a menu (F1, F3-F8, Shift+F4, Shift+F6, Alt+F5, Alt+F9) chooses its item. Esc, F9, F10 and Ctrl+C
 close the menu (F10 does not quit from it). While a dialog, a question or a progress box is open
 there is no menu.
 
 | Menu | Items |
 |---|---|
 | Left, Right (that panel, whichever is active) | Full list, Brief list; Name, Extension, Size, Time order; Reverse order, Folders first, Show dot files (`* ` marks what is on); Read again; Drive... (Git-bash, MSYS2, Cygwin) |
-| File | View, Edit, New file, Copy, Rename or move, Rename, New folder, Delete; Unpack..., Test archive ([archives](#out-of-an-archive)); Select group, Unselect group, Invert selection, Statistics (these work with text on the command line too); Quit |
+| File | View, Edit, New file, Copy, Rename or move, Rename, New folder, Delete; Pack..., Unpack..., Test archive ([archives](#archives)); Select group, Unselect group, Invert selection, Statistics (these work with text on the command line too); Quit |
 | Command | Swap panels, Quick search, Main screen, Places shown before, Command history, Bookmarks; Insert name, Insert marked names, Insert other panel's name, Insert its marked names |
 | Options | Viewer and editor... (the [programs of F3 and F4](#programs-set-in-kfm), in a box) |
 | Help | Keys, About |
 
 A menu item does what its key does; Test archive has no key. On few rows a box that would cover the key bar loses its
 separators; still too high, part of it goes into submenus: the four orders into `Order`, reverse /
-folders first / dot files into `Display` (Left, Right), New file, New folder, Rename, Unpack and Test archive into `New`,
+folders first / dot files into `Display` (Left, Right), New file, New folder, Rename, Pack, Unpack and Test archive into `New`,
 the selection commands into `Select` (File), the four Insert commands into `Insert` (Command). At 40 x 12 every box fits and every command is there.
 Under 50 columns two names of the Command menu are shorter. A resize closes an open menu, nothing
 chosen.
@@ -386,6 +387,21 @@ With an archive in the other panel F5 copies the marked entries, else the highli
   meanwhile and that keeps its size: the copy may be half old and half new then, as with any copy.
 * The archive itself, and a folder that holds it, cannot be copied into it. From one archive into another: copy it to a folder first.
 * When it is done, the marks go, and both panels are read again.
+
+### A new archive
+
+Alt+F5, or File, `Pack...`, packs the marked entries, else the highlighted one, folders with all that is in them, into a new archive. The box offers the other panel's
+folder (this one's, when an archive is shown there) and the entry's name, for several that of their folder, with `.zip` behind it, `.tar.gz` without 7-Zip.
+
+* **The ending is the format.** The row under the line names those that work here, such as `.zip .7z .tar.gz .tar.xz .tar.zst .tar.bz2 .tar`; `.tgz` and the other short ones do too. With no ending, another
+  one, or one whose program is missing, a box says so and nothing is made.
+* A name without a folder is one in this panel's folder.
+* **A file of that name is there**: `a.zip is there already. Replace it?`, and No is the default. After a Yes the old file stays until the new archive is made, read by its tool
+  and compared with the sources; then it takes its place at once, with the rights of the old one. A file that comes under that name while kfm packs is never replaced: a box says so.
+* All or nothing, as [into an archive](#into-an-archive), and the same is not seen. Esc leaves no archive behind.
+* Refused: an archive that a panel shows, a file among the sources, a name below one of them (`x` into `x/a.zip`), a folder of that name, a file with two names (hard links) or of another user.
+* When it is done, the marks go, and both panels are read again. From an archive's panel: copy it to a folder first.
+* Some terminals, mintty among them, may not send Alt+F5: use the menu.
 
 ### Out of an archive
 
@@ -797,7 +813,7 @@ Git-bash, MSYS2 and Cygwin.
   copy of what it points to. MSYS2 and Cygwin cannot make a link whose target does not exist at
   that moment, so a dangling link may fail there.
 * **Drives.** Alt+F1 and Alt+F2 list the drives of the left and right panel. mintty does not send
-  them: use F9, then Left or Right, then `Drive...`. The same for Alt+F9: F9, File, `Unpack...`.
+  them: use F9, then Left or Right, then `Drive...`. The same for Alt+F5 and Alt+F9: F9, File, `Pack...` or `Unpack...`.
 * **Alt+Enter** is full screen in Windows Terminal and the classic console; use Ctrl+X p.
 * **Ctrl+C** is a key in kfm: it clears the command line and cancels a job. Checked in Windows
   Terminal, the classic console and mintty with Git-bash. **In MSYS2 with runtime 3.6.9** (`uname -r`)
@@ -1066,7 +1082,7 @@ then is the panel changed; a failure leaves it as it was. An object is closed
 when its panel goes to a folder or to another object, and at the end of kfm,
 after the settings and the places are written.
 
-A member whose tool takes time (`Open`, `Read`, `Get`, `Test`, `Remove`, `MakeDir`, `Rename`, `Put`) runs it in a job that it opens by
+A member whose tool takes time (`Open`, `Read`, `Get`, `Test`, `Remove`, `MakeDir`, `Rename`, `Put`, `Pack`) runs it in a job that it opens by
 `$this.Job TITLE`, not by `tjob.new`: kfm's job box, without a terminal for the
 tool (`tjob.new -t`), shown when the job, from its first tool on, runs longer than 0.3 s. The box shows the
 tool's progress line (else what the plugin said, else the tool's name) and, for one
@@ -1092,7 +1108,7 @@ In a plugin's panel kfm's own view, edit, new file, new folder, delete, rename,
 count, copy, move and names on the command line never run; a box says why
 (`fv.fm._gate`, `fv.fm._can`). Where `Can` says yes the plugin's own member does it; so far that is `count`,
 `view`, `copyout`, `test`, `delete` (`Remove`, after kfm's question), `mkdir` (`MakeDir`), `rename` (`Rename`) and `copyin` (`Put`, F5 from the other panel). What `Put` would replace it tells by rc 3 and does nothing; kfm asks, and
-calls again with that answer, so a yes stands for these files only (`fv.fm._plAct`). `fv.fm._plCount` asks `Count` for `FILES FOLDERS OTHERS BYTES PARTIAL`, at Space on a folder and at Ctrl+L, and takes nothing else for an answer. `Get` puts entries into a folder of kfm's: for F3 a temporary
+calls again with that answer, so a yes stands for these files only (`fv.fm._plAct`). `Pack` (Alt+F5, `fv.fm._pack`) is asked of an object that was made, not opened, and that no panel shows; a file that is there is rc 3 too. `fv.fm._plCount` asks `Count` for `FILES FOLDERS OTHERS BYTES PARTIAL`, at Space on a folder and at Ctrl+L, and takes nothing else for an answer. `Get` puts entries into a folder of kfm's: for F3 a temporary
 one, for F5 and Alt+F9 one inside the target, from where the code of a move places them ("out of a plugin" and "whole archives" in `fv.fm.sh`).
 `Test` reads all of what the plugin stands on. Alt+F9 and `Test archive` in a folder's panel open an object of their own for each file, which no panel shows. What an event can turn into has a row in the
 table `__FV_FM_GATE`: **a new key, command or menu item needs its row**, else

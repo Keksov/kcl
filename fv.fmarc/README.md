@@ -2,7 +2,7 @@
 
 `TFmArchive` is the plugin `arc` of the file manager [kfm](../fv.fm/README.md): it shows a zip, 7z, rar, tar or compressed tar in a panel
 like a folder. How it is used: [Archives](../fv.fm/README.md#archives) in kfm's manual. What is in an archive tells [tarchive](../tarchive/README.md).
-It can view a file, copy out, unpack, test, copy files in, rename and delete entries and make a folder; an entry cannot be edited or moved yet.
+It can view a file, copy out, unpack, test, copy files in, rename and delete entries, make a folder, and make a new archive; an entry cannot be edited or moved yet.
 
 The unit does not load alone: its parent class `TFmPlugin` is in `fv.fm`, and kfm loads this unit at the first archive. It has no
 functions for other programs; to list an archive in a script use tarchive.
@@ -39,6 +39,7 @@ What each has to answer is written above `class TFmPlugin` in `fv.fm.sh`.
 | `MakeDir PLACE NAME` | an empty folder in the folder |
 | `Rename PLACE NAME NEW` | another name for an entry of the folder, which nothing there has yet; zip and 7z |
 | `Put PLACE DIR NAMES [replace SEEN]` | these entries of the real folder DIR packed into the folder. Files of it that would be replaced: rc 3 with their names, nothing is packed; with `replace` and what was told then, they are, and no others |
+| `Pack FILE DIR NAMES [replace SEEN]` | on an object that is not opened: a new archive FILE of these entries of the real folder DIR, [below](#a-new-archive). `Can pack FILE` says whether its ending is one that can be made here, `Can pack ''` which these are |
 | `Close` | frees all |
 
 **Is it still the same file**: device, inode, size and the times of change, with their fractions where `stat` has them. A file that
@@ -69,6 +70,14 @@ while it is packed and keeps its size.
 An Esc before step 3 ends it, and nothing is changed. **Rights**: the new file never has wider ones than the old one had. `cp --attributes-only` of GNU gives it mode, owner, group and ACL;
 elsewhere `chgrp` or `chown` and `chmod`, and an ACL is refused. Both files are compared afterwards, a difference refuses. In Git-bash and MSYS2, which do not show rights, `icacls` must list none
 but inherited ones. What is not kept: extended attributes, alternate data streams and attributes of Windows like `hidden`.
+
+### A new archive
+
+`Pack` goes the same way, by the steps 2 and 3 above (`fv.fmarc._work`), with the sources read before as by `Put`, and everything in the archive has to be one of them.
+
+* **FILE is not there**: the new one gets its name by `mv -n`, and what has come under that name meanwhile stays, with a reason. It is made with the user's own umask, so it has the rights of any new file there.
+* **FILE is there**: rc 3, and nothing is done; REPLY says what it is. With `replace` and that, and the file still the same, it is replaced like an archive that is changed: looked at once more right before the one rename, the same rights.
+  It need not be an archive. What a change refuses (two names, rights of its own, another user's, outside the jail) is refused here, before the question. A link stays one, and its file must have an ending of the same kind.
 
 ## Limits
 
@@ -115,5 +124,8 @@ tarchive when it lists, unpacks, tests or changes, for `Get` `mkdir`, `chmod`, `
 | 036_Put | `Put` on real archives; what would be replaced; what is refused |
 | 037_PutFault | `Put` when the sources, the archive or the answer change meanwhile, and on Esc; `Rename` |
 | 038_PutKeys | F5 into an archive and Shift+F6 in kfm, by keys |
+| 039_Pack | `Pack` with real tools: what is in it, its rights, what it replaces, what is refused; the endings |
+| 040_PackFault | `Pack` that fails or is stopped; a file that gets the name meanwhile |
+| 041_PackKeys | Alt+F5 in kfm, by keys |
 
 `fma_testlib.sh`, `fma_steplib.sh`, `fma_getlib.sh`, `fma_cplib.sh` and `fma_chglib.sh` are shared by them.

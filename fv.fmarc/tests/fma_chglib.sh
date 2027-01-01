@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# fma_chglib.sh - what the tests of a change share (Remove, MakeDir, Put, Rename). Not a test file. Sourced after fma_init and
+# fma_chglib.sh - what the tests of a change share (Remove, MakeDir, Put, Rename, Pack). Not a test file. Sourced after fma_init and
 # fma_getlib.sh, whose AT, DO, RUNS are used here: 1 the run that writes the new archive, 2 that tests it, 3 that lists it.
 #
 #   mka KIND...       the archives @/a/x.KIND, made by the tools from the files of `src_`, those whose tool is here; KINDS = these
@@ -11,6 +11,9 @@
 #   md_ NAME          MakeDir in P
 #   put_ NAME...      Put these of the folder S into P, with the words of REPL (a `replace` and what SEEN says); SEEN = its REPLY
 #   ren_ NAME NEW     Rename in P
+#   pk_ FILE NAME...  Pack these of the folder S into FILE of the folder A, by an object that is not opened; REPL, SEEN as of put_
+#   hold_ [FILE]      remembers the folder A, and FILE of it; stays WHAT WANT: a test, R is WANT, a pattern, A has the names it had,
+#                     FILE is as it was to the byte, and nothing of an object or a job is left
 #   ents              R = the rows of P read again (no `fresh`), ` +N` when that was by a job
 #   un_ KIND FILE     REPLY = what its tool unpacks from FILE, as tree_ has it
 #   keep_ FILE        remembers FILE; kept WHAT WANT: a test, R is WANT, a pattern, FILE is as it was to the byte,
@@ -62,6 +65,17 @@ md_() { RUNS=0; c MakeDir "$P" "$1"; did_; }
 S=$TMP/s SEEN='' REPL=()
 put_() { GN=("$@") RUNS=0; c Put "$P" "$S" GN "${REPL[@]}"; SEEN=$REPLY; did_; }
 ren_() { RUNS=0; c Rename "$P" "$1" "$2"; did_; }
+pk_() { GN=("${@:2}") RUNS=0; c Pack "$A/$1" "$S" GN "${REPL[@]}"; SEEN=$REPLY; did_; }
+hold_() { HF=${1:+$A/$1} HS='' HL=$(ls -A "$A"); if [[ -n $HF ]]; then HS=$(cksum < "$HF"); fi; }
+stays() {
+    local r=$R w=''
+    if [[ $r != $2 ]]; then w+=" said [$r] want [$2]"; fi
+    if [[ -n $HF && $(cksum < "$HF") != "$HS" ]]; then w+=' the file is another'; fi
+    if [[ $(ls -A "$A") != "$HL" ]]; then w+=" there is [$(ls -A "$A")]"; fi
+    left; w+=$R
+    kt_test_start "$1"
+    if [[ -z $w ]]; then kt_test_pass ok; else kt_test_fail "$1:$w"; fi
+}
 ents() { RUNS=0; rd "$P"; did_; }
 un_() {
     D=$TMP/un/$(( ++UNO ))

@@ -117,3 +117,13 @@ Look whether a name is taken before you give it to a function.
 * Two source names that are one name here are refused too. Another size, a file more or less after the reading: `verify` refuses. **Not seen**: a source that is written to while it is packed and keeps its size (the manifest has names, kinds and sizes). For F6 into an archive (KB4) that is not enough: there the times count too.
 * A plugin's place typed into the line of F5 is refused: `a plugin's place is not typed here: show it in the other panel; ./ before it makes it a file name`.
 * Times (F5 of a file of 20 KB into 50 entries, 1 MB): tar.gz 2.4 s, zip 2.8 s.
+
+## As built: KB3 (2027-01-01)
+
+`Pack FILE DIR NAMES [replace SEEN]`, and `Can pack ''` (the endings that work here) and `Can pack FILE`. Kfm's side: `fv.fm._pack`, `_pkEnds`, `_pkTo`. The job part of `_change` is now `_work TITLE MAKE PLACE`, which `Pack` uses too; `_may` = `_mayin` (the folder) and `_mayon` (the file that is replaced).
+
+* A new name: `_fresh`, `mv -n` into the folder, then a look whether it has moved. What has come under that name meanwhile is never replaced, and a folder of that name takes nothing in. Made with the user's umask in a plain job folder, so it has the rights of any new file there.
+* A file that is there: rc 3 and its identity as SEEN, asked by kfm, then `_placed` and `_alike` as for a change; what `_may` refuses is refused before the question. It need not be an archive.
+* The box has no history list (names of archives would come into that of F5). The name is literal: `a.txt` is offered as `a.txt.zip`.
+* The File menu has one row more: its separators need 22 rows, the short form with `New` begins below 20.
+* Times (50 files, 1 MB): zip 1.7 s, tar.gz 1.3 s.

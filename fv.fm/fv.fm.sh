@@ -27,7 +27,7 @@ kk.unit fv.fm || return $__kk_unit_rc
 # stage 14: fv.fm._mkdir, fv.fm._delete — which deletes since stage 17 —, and
 # cmFmCopy since stage 18: fv.fm._copy, which takes cmFmRenMov and Shift+F6's
 # cmFmRename too since stage 20; cmFmHelp, cmFmUserMenu and cmMenu since stage
-# 21: fv.fm._mcmd, fv.fm._menu; Alt+F9 is a key-only binding of cmFmUnpack: fv.fm._unpack); F10 and Alt+X post cmQuit.
+# 21: fv.fm._mcmd, fv.fm._menu; Alt+F9 and Alt+F5 are key-only bindings of cmFmUnpack and cmFmPack: fv.fm._unpack, fv.fm._pack); F10 and Alt+X post cmQuit.
 #
 # The panels (X9): the left one shows DIR1, the right one DIR2 (default
 # DIR1). A panel is a TListViewer over the panel model (stage
@@ -547,7 +547,7 @@ build TFmSettings
 # holds what is open, not where the panel is: the place is an argument. kfm calls
 # a member once per action, through fv.fm._plCall only. A member answers by
 # `kk._return TEXT`, also with rc 1 (a plain `RESULT=TEXT; return 1` is lost); rc 2
-# of Open, Read, Get, Test, Remove, MakeDir, Rename and Put: the user pressed Esc (after an Esc in a job's box kfm takes the
+# of Open, Read, Get, Test, Remove, MakeDir, Rename, Put and Pack: the user pressed Esc (after an Esc in a job's box kfm takes the
 # call as a 2 whatever the member returned: "Job" below). Stdin, stdout and stderr
 # are /dev/null.
 # An error of bash's own (`$(( 08 ))`, a readonly variable set) ends the member with
@@ -579,7 +579,7 @@ build TFmSettings
 #                that is there, with `/` on Windows too. kfm then never
 #                replaces, moves or removes it (fv.fm._srcHit)
 #   Can ACTION PLACE  rc 0: it can; rc 1 and a reason (the default). ACTION: view
-#                edit new mkdir delete rename count copyout moveout copyin movein test.
+#                edit new mkdir delete rename count copyout moveout copyin movein test; pack: see Pack.
 #                Asked on the key itself, so it has to be quick. A yes for count
 #                calls Count, one for view or copyout Get, one for test Test, for delete Remove, for
 #                mkdir MakeDir, for rename Rename, for copyin Put; in this version a yes for another one is a refusal too. Alt+F9 (Get) and
@@ -622,6 +622,16 @@ build TFmSettings
 #                what is to be replaced, all of it, in any form. kfm asks, and calls again with the word `replace` and
 #                that REPLY as SEEN. The plugin works it out anew then: only what SEEN says may be
 #                replaced, anything else is rc 3 again, with the new answer. The rest as with Remove
+#   Pack FILE DIR NAMES [replace SEEN]  (Alt+F5) a new file FILE, absolute, with the entries NAMES (an array, never empty) of the
+#                real folder DIR, absolute, and all that is below them. Its object was made and not opened, and is deleted
+#                after the call without a Close; the same holds when it is asked `Can pack ''` (rc 0: RESULT = the
+#                endings of the files that it can make here, `.zip .tar.gz`, the one to offer first; such an ending is also
+#                one of the plugin's row in PLE) and `Can pack FILE`, which looks at the name only. FILE is there: rc 3, nothing is
+#                done, REPLY = what it is, in any form; kfm asks, and calls again with `replace` and that REPLY as SEEN. Another file by
+#                then is rc 3 again. What was not there at the call and is at the end is never replaced: a
+#                reason. FILE has its name only when it is whole and right; the one before it is there until then,
+#                and after every rc but 0. What FILE may not be (below one of the NAMES, a folder, outside the jail) is a
+#                reason; that no panel stands on it kfm has looked at. The rest as with Remove
 #   Lists ARRAY  its own history lists, two elements each: the name shown (one
 #                line, no two alike), the TRecentList object. Default: none.
 #                Asked on the key itself (Alt+Down, Alt+H), so quick, no job, no
@@ -638,7 +648,7 @@ build TFmSettings
 #                would delete the object whose member is running) and never
 #                touches the command line; the panel is not read again after it
 #   Close        the panel leaves it, or kfm ends; once for each good Open
-#   Job [TITLE]  not to be overridden: a job of kfm's for Open, Read, Get, Test, Remove, MakeDir, Rename and Put, with its
+#   Job [TITLE]  not to be overridden: a job of kfm's for Open, Read, Get, Test, Remove, MakeDir, Rename, Put and Pack, with its
 #                box; rc 1: one is open, or the user has cancelled a job of this
 #                call. The plugin ends it with tjob.end. TITLE empty: `Reading`.
 #                Its tools have no terminal (tjob.new -t)
@@ -688,6 +698,7 @@ class TFmPlugin
         nofields func MakeDir
         nofields func Rename
         nofields func Put
+        nofields func Pack
         nofields proc Lists
         nofields proc Pick
         nofields proc Close
@@ -709,6 +720,7 @@ TFmPlugin.Remove() { kk._return 'the plugin cannot do this'; return 1; }
 TFmPlugin.MakeDir() { kk._return 'the plugin cannot do this'; return 1; }
 TFmPlugin.Rename() { kk._return 'the plugin cannot do this'; return 1; }
 TFmPlugin.Put() { kk._return 'the plugin cannot do this'; return 1; }
+TFmPlugin.Pack() { kk._return 'the plugin cannot do this'; return 1; }
 TFmPlugin.Lists() { local -n __fvmpl_a=$1; __fvmpl_a=(); }
 TFmPlugin.Pick() { :; }
 TFmPlugin.Close() { :; }
@@ -757,7 +769,7 @@ fv.fm._initStatus() {
         '~1~Help' kbF1 cmFmHelp '~2~Menu' kbF2 cmFmUserMenu '~3~View' kbF3 cmFmView '~4~Edit' kbF4 cmFmEdit \
         '~5~Copy' kbF5 cmFmCopy '~6~RenMov' kbF6 cmFmRenMov '~7~Mkdir' kbF7 cmFmMkdir '~8~Delete' kbF8 cmFmDelete \
         '~9~PullDn' kbF9 cmMenu '~10~Quit' kbF10 cmQuit '' kbAltX cmQuit '' kbShiftF4 cmFmNew '' kbShiftF6 cmFmRename \
-        '' kbAltF9 cmFmUnpack; then
+        '' kbAltF9 cmFmUnpack '' kbAltF5 cmFmPack; then
         FV_STATUSLINE=$RESULT
     fi
     RESULT=$__fvm_r
@@ -829,6 +841,7 @@ fv.fm._appEvent() {
             cmFmRenMov) fv.fm._copy mv; fv.views.clearEvent "$1" ;;
             cmFmRename) fv.fm._copy ren; fv.views.clearEvent "$1" ;;
             cmFmUnpack) fv.fm._unpack; fv.views.clearEvent "$1" ;;
+            cmFmPack) fv.fm._pack; fv.views.clearEvent "$1" ;;
             cmMenu) fv.fm._menu; fv.views.clearEvent "$1" ;;
             cmFm*) fv.fm._mcmd "$1" "$FV_EV_COMMAND"; fv.views.clearEvent "$1" ;;
         esac
@@ -2686,7 +2699,7 @@ fv.fm._plDo() {
 }
 
 # fv.fm._plCall OBJECT MEMBER ARG... — the only way kfm calls a member
-# (fv.fm._plDo): RESULT and REPLY emptied before. rc the member's 0 or 2, a 3 of Put, else 1;
+# (fv.fm._plDo): RESULT and REPLY emptied before. rc the member's 0 or 2, a 3 of Put and Pack, else 1;
 # its RESULT and REPLY, but a RESULT with rc not 0 (a reason, for a box) cut to
 # 1000 characters. When no job was open before, what the member has left of
 # one is ended, its box too. The user has cancelled a job of the call (PLX): rc 2
@@ -2712,7 +2725,7 @@ fv.fm._plCall() {
     __FV_FM_PLR=''
     if [[ -n $__FV_FM_PLX ]]; then __FV_FM_PLR=$(( __fvm_s != 0 )) __fvm_s=2; fi
     __FV_FM_PLX=$__fvm_px __FV_FM_PLJ=$__fvm_pj
-    if (( __fvm_s && __fvm_s != 2 )) && ! [ "$__fvm_m$__fvm_s" = Put3 ]; then __fvm_s=1; fi
+    if (( __fvm_s && __fvm_s != 2 )) && ! [ "$__fvm_m$__fvm_s" = Put3 ] && ! [ "$__fvm_m$__fvm_s" = Pack3 ]; then __fvm_s=1; fi
     # (a box of 20 KB takes seconds)
     if (( __fvm_s )); then __fvm_r=${RESULT-}; RESULT=${__fvm_r:0:1000}; fi
     return "$__fvm_s"
@@ -2786,16 +2799,21 @@ fv.fm._plOpen() {
     return 0
 }
 
-# fv.fm._plNew NAME DATA — a new object of the plugin NAME (fv.fm._plLoad: loaded) opened for DATA, its Source's rows
-# made; the caller's __fvm_o = the object, _pl = its place, _b = the REPLY of `Open`. Shown nowhere:
-# fv.fm._plClose ends it. rc 1 and REPLY = the reason, 2 the user's Esc: the object is gone
-fv.fm._plNew() {
-    local __fvm_s=0 __fvm_r
+# fv.fm._plMake NAME — the caller's __fvm_o = a new object of the plugin NAME, loaded; not opened. rc 1, REPLY = the reason
+fv.fm._plMake() {
     # (K only grows: there are two objects of a panel for a while, Ctrl+U moves
     # them, and a name used twice would take the first one's place)
     __FV_FM_PLK=$(( __FV_FM_PLK + 1 ))
     if ! fv.fm._plDo fv.views._newReserved '' "fmplug$__FV_FM_PLK" "${__FV_FM_PLC[$1]}"; then REPLY='the plugin cannot be made'; return 1; fi
     __fvm_o=$RESULT
+}
+
+# fv.fm._plNew NAME DATA — a new object of the plugin NAME (fv.fm._plLoad: loaded) opened for DATA, its Source's rows
+# made; the caller's __fvm_o = the object, _pl = its place, _b = the REPLY of `Open`. Shown nowhere:
+# fv.fm._plClose ends it. rc 1 and REPLY = the reason, 2 the user's Esc: the object is gone
+fv.fm._plNew() {
+    local __fvm_s=0 __fvm_r
+    fv.fm._plMake "$1" || return 1
     fv.fm._plCall "$__fvm_o" Open "$2" || __fvm_s=$?
     if (( __fvm_s )); then
         # (never opened: no Close. But an Esc in the job of an Open that returned 0:
@@ -3241,7 +3259,7 @@ declare -gA __FV_FM_GATE=(
     [l:key]=line [l:paste]=line [l:clip]=line [l:cx]=line [l:old]=line [l:new]=line [l:list]=line [l:run]=line
     [l:p]=names [l:t]=names [l:P]=names [l:T]=names [l:drop]=skip [l:bad]=skip
     [c:cmFmView]=view [c:cmFmEdit]=edit [c:cmFmNew]=new [c:cmFmMkdir]=mkdir [c:cmFmDelete]=delete
-    [c:cmFmCopy]=copyout [c:cmFmRenMov]=moveout [c:cmFmRename]=rename [c:cmFmUnpack]=unpack [c:cmFmTest]=test [c:cmFmStat]=count
+    [c:cmFmCopy]=copyout [c:cmFmRenMov]=moveout [c:cmFmRename]=rename [c:cmFmUnpack]=unpack [c:cmFmPack]=pack [c:cmFmTest]=test [c:cmFmStat]=count
     [c:cmFmNamesp]=names [c:cmFmNamest]=names [c:cmFmOtherp]=names [c:cmFmOthert]=names
     [c:cmFmSel0]=mark [c:cmFmSel1]=mark [c:cmFmSeli]=mark
     [c:cmFmSet0]=list [c:cmFmSet1]=list [c:cmFmRead0]=list [c:cmFmRead1]=list [c:cmFmSwap]=list [c:cmFmSearch]=list
@@ -3265,6 +3283,7 @@ fv.fm._can() {
     [[ ' move enter up mark list go line app skip ' != *" $2 "* ]] || return 0
     if [ "$2" = names ]; then REPLY='its names are no files'
     elif [ "$2" = unpack ]; then REPLY='F5 copies out of an archive'
+    elif [ "$2" = pack ]; then REPLY='copy it to a folder first (F5)'
     elif [[ ' view edit new mkdir delete rename count copyout moveout copyin movein test ' == *" $2 "* ]]; then
         local RESULT='' __fvm_cs=0 __fvm_cm=' count view copyout test delete mkdir rename copyin '
         fv.fm._plCall "${__FV_FM_PO[$1]}" Can "$2" "${__FV_FM_PD[$1]-}" || __fvm_cs=$?
@@ -3302,6 +3321,7 @@ fv.fm._gate() {
         moveout) __fvm_gp='move from' ;;
         names) __fvm_gp='insert names from' ;;
         unpack) __fvm_gp='unpack in' ;;
+        pack) __fvm_gp='pack from' ;;
         test) __fvm_gp=test ;;
     esac
     fv.fm._msg 'Cannot %s %s: %s' "$__fvm_gp" "${__FV_FM_PL[$1]}" "$REPLY"
@@ -4770,21 +4790,35 @@ fv.fm._plRename() {
 # member Put. Refused is the file that the plugin stands on (by what it is, not by its name), what holds it, and what a copy
 # into a folder refuses, too: a name that is too long here, a source outside the jail. Done: their marks go
 fv.fm._plPut() {
-    local __fvm_p __fvm_w='' __fvmc_pn=$2 RESULT='' REPLY=''
+    local RESULT='' REPLY=''
     local -a fmpd_n=()
-    local -n __fvm_mk=__FMFV_${2}_marks
+    fv.fm._plSrcs "${__FV_FM_PT[$1]}" || return 0
+    fv.fm._plAct "$1" "Cannot copy to ${__FV_FM_PT[$1]}" Put "${__FV_FM_D[$2]}" fmpd_n || return 0
+    fv.fm._did "$2"
+    fv.fm._plTaken "$2"
+}
+
+# fv.fm._plSrcs [TITLE] — the caller's fmcp_it, paths of entries of one folder, can be copied into the plugin's panel TITLE (refused is
+# also what a panel has open), or packed: its fmpd_n = their names. rc 1: a box with a name and the reason
+fv.fm._plSrcs() {
+    local __fvm_p __fvm_w=''
     for __fvm_p in "${fmcp_it[@]}"; do
         if fv.fm._lgIs "$__fvm_p"; then __fvm_w=$__FV_FM_LONGNM
-        elif ! fv.fm._jail "$__fvm_p" || { [[ ! -L $__fvm_p ]] && fv.fm._srcHit "$__fvm_p"; }; then fv.fm._delWhy "$REPLY"; __fvm_w=${REPLY#refused: }; fi
+        elif ! fv.fm._jail "$__fvm_p" || { [[ -n ${1-} && ! -L $__fvm_p ]] && fv.fm._srcHit "$__fvm_p"; }; then fv.fm._delWhy "$REPLY"; __fvm_w=${REPLY#refused: }; fi
         if [[ -n $__fvm_w ]]; then
             fv.fm._nm "${__fvm_p##*/}" 40
-            fv.fm._msg 'Cannot copy %s to %s: %s' "$REPLY" "${__FV_FM_PT[$1]}" "$__fvm_w"
-            return 0
+            if [[ -n ${1-} ]]; then fv.fm._msg 'Cannot copy %s to %s: %s' "$REPLY" "$1" "$__fvm_w"
+            else fv.fm._msg 'Cannot pack %s: %s' "$REPLY" "$__fvm_w"; fi
+            return 1
         fi
         fmpd_n+=("${__fvm_p##*/}")
     done
-    fv.fm._plAct "$1" "Cannot copy to ${__FV_FM_PT[$1]}" Put "${__FV_FM_D[$2]}" fmpd_n || return 0
-    fv.fm._did "$2"
+}
+
+# fv.fm._plTaken N — the marks go from the entries fmpd_n of panel N
+fv.fm._plTaken() {
+    local __fvm_p __fvmc_pn=$1
+    local -n __fvm_mk=__FMFV_${1}_marks
     for __fvm_p in "${fmpd_n[@]}"; do if [[ -n ${__fvm_mk[$__fvm_p]-} ]]; then __fvm_mk["$__fvm_p"]=''; fi; done
     fv.fm._unMarks
 }
@@ -7653,7 +7687,7 @@ fv.fm._cpTo() {
 }
 
 # fv.fm._cpDlg LABEL DIR [TITLE [NOTE [CHECK]]] — F5's box (TITLE Copy; F6's; Shift+F6's
-# Rename: no history) (64 wide at most, 9 high; fv.fm._msg's
+# Rename and Alt+F5's Pack: no history) (64 wide at most, 9 high; fv.fm._msg's
 # frame): LABEL over an input line that holds DIR, all selected, with a
 # history (list HLC: Down on the line; OK records it), [OK] (the default) and
 # [Cancel]. rc 0, REPLY = the text; 1: Cancel, Esc, Ctrl+C, nothing in the
@@ -7681,7 +7715,7 @@ fv.fm._cpDlg() {
     fv.dialogs.setText "$__fvm_i" "$2" || :
     fv.dialogs.getText "$__fvm_i" || :
     __fvm_s=$RESULT
-    if [ "$__fvm_s" = "$2" ] && ! [ "${3-}" = Rename ]; then
+    if [ "$__fvm_s" = "$2" ] && ! [ "${3-}" = Rename ] && ! [ "${3-}" = Pack ]; then
         fv.views._newReserved "$__fvm_d" hist THistory "$(( __fvm_w - 6 ))" 3 "$(( __fvm_w - 3 ))" 4 "$__fvm_i" "$__FV_FM_HLC" || :
         fv.views.insert "$__fvm_d" "$RESULT" || :
     fi
@@ -10268,6 +10302,109 @@ fv.fm._ufWhy() {
     REPLY=$__fvm_t
 }
 
+# ---- a new archive (archives KB3, docs/dev/fm/archives/KB_CARD.md "Alt+F5") ----------------------------
+# Alt+F5 and `File`, `Pack...` in a folder's panel (in a plugin's the gate refuses it): the marked entries, else the focused one, by
+# the member Pack of an object that no panel shows. The ending of the typed name says which plugin, and to it which format.
+
+# fv.fm._pack — Alt+F5 in the active panel
+fv.fm._pack() {
+    local __fvm_an __fvm_e __fvm_o __fvm_n __fvm_lb __fvm_x __fvm_sw __fvm_sh __fvmc_to='' __fvmc_as='' RESULT='' REPLY='' IFS=$' \t\n'
+    local __kk_return_silent=1
+    local -a __fvm_tg=() fmcp_it=() fmpd_n=() fmpk_x=() __fvml_fn=() __fvml_du=()
+    fv.fm._act
+    if [[ -z $__fvm_an || -n ${__FV_FM_PL[$__fvm_an]-} ]] || tjob.isOpen; then return 0; fi
+    fv.fm._targets "$__fvm_an" __fvm_tg all || return 0
+    fv.fm._lgNames "$__fvm_an" __fvm_tg
+    for __fvm_e in "${__fvm_tg[@]}"; do if fv.fm._lgPath "$__fvm_an" "$__fvm_e"; then fmcp_it+=("$REPLY"); fi; done
+    if (( ! ${#fmcp_it[@]} )); then return 0; fi
+    if ! fv.fm._pkEnds; then fv.fm._msg 'Cannot pack: %s' "$REPLY"; return 0; fi
+    # (the offer: the entry's name, of several that of their folder)
+    __fvm_n=${__FV_FM_D[$__fvm_an]} __fvm_x=$__fvm_n
+    if [[ -n ${__FV_FM_D[1 - __fvm_an]-} && -z ${__FV_FM_PL[1 - __fvm_an]-} ]]; then __fvm_x=${__FV_FM_D[1 - __fvm_an]}; fi
+    __fvm_n=${__fvm_n%"${__fvm_n##*[!/]}"} __fvm_n=${__fvm_n##*/} __fvm_lb="${#fmcp_it[@]} entries"
+    if [[ -z $__fvm_n || $__fvm_n == [A-Za-z]: ]]; then __fvm_n=archive; fi
+    if (( ${#fmcp_it[@]} == 1 )); then
+        __fvm_n=${fmcp_it[0]##*/}
+        fv.fm._scr
+        fv.fm._nm "$__fvm_n" "$(( (__fvm_sw > 64 ? 64 : __fvm_sw) - 15 ))"
+        __fvm_lb=$REPLY
+    fi
+    fv.fm._join "$__fvm_x" "$__fvm_n${fmpk_x[0]}"
+    fv.fm._cpDlg "Pack $__fvm_lb to:" "$REPLY" Pack "Endings: ${fmpk_x[*]}" || return 0
+    __fvm_x=$REPLY
+    if fv.fm._cpTo "$__fvm_an" "$__fvm_x" 1; then
+        REPLY='it is a folder, and the name of a new archive is wanted'
+        if [[ -n $__fvmc_as ]]; then
+            REPLY="its ending has to say the format: ${fmpk_x[*]}"
+            if fv.fm._plOf "$__fvmc_as" 1; then __fvm_n=$REPLY; fv.fm._join "$__fvmc_to" "$__fvmc_as"; fv.fm._pkTo "$__fvm_n" "$REPLY" || return 0; fi
+        fi
+    fi
+    if [[ -n $REPLY ]]; then
+        __fvm_lb=$REPLY
+        fv.fm._nm "$__fvm_x" 300
+        fv.fm._msg 'Cannot pack to %s: %s' "$REPLY" "$__fvm_lb"
+        return 0
+    fi
+    fv.fm._did "$__fvm_an"
+    if [[ $__fvmc_to -ef ${__FV_FM_D[1 - __fvm_an]-} ]]; then fv.fm._did "$(( 1 - __fvm_an ))"; fi
+    fv.fm._plTaken "$__fvm_an"
+    fv.fm._reread 0
+    fv.fm._reread 1
+}
+
+# fv.fm._pkEnds — the caller's fmpk_x = the endings of the archives that can be made here, the one to offer first. rc 1: none, REPLY = why
+fv.fm._pkEnds() {
+    local __fvm_g __fvm_o __fvm_w='no plugin does it' __fvm_s __fvm_y
+    for __fvm_g in "${!__FV_FM_PLE[@]}"; do
+        fv.fm._plLoad "$__fvm_g" quiet || { __fvm_w="its plugin cannot be loaded: $__fvm_g"; continue; }
+        fv.fm._plMake "$__fvm_g" || { __fvm_w=$REPLY; continue; }
+        __fvm_s=0
+        fv.fm._plCall "$__fvm_o" Can pack '' || __fvm_s=$?
+        if (( __fvm_s )); then __fvm_w=${RESULT:-the plugin cannot do this}
+        else
+            fv.fm._nm "$RESULT" 300
+            # (a word each; no split by bash, which would expand a `*`)
+            __fvm_y=$REPLY
+            while [[ -n $__fvm_y ]]; do
+                if [[ $__fvm_y != ' '* ]]; then fmpk_x+=("${__fvm_y%% *}") __fvm_y=${__fvm_y#"${__fvm_y%% *}"}; fi
+                __fvm_y=${__fvm_y# }
+            done
+        fi
+        fv.fm._plDo "$__fvm_o.delete" || :
+    done
+    REPLY=$__fvm_w
+    (( ${#fmpk_x[@]} ))
+}
+
+# fv.fm._pkTo NAME FILE — in fv.fm._pack: FILE made by the plugin NAME. rc 0: REPLY = the reason why not, '' it is; rc 1: a box
+# has said why not, or the user has said No or Esc
+fv.fm._pkTo() {
+    local __fvm_o __fvm_i __fvm_s=0
+    local -a __fvm_r=()
+    for __fvm_i in "${!__FV_FM_SRP[@]}"; do
+        if [[ ${__FV_FM_SRK[__fvm_i]} == f && $2 -ef ${__FV_FM_SRP[__fvm_i]} ]]; then REPLY='a panel has this file open'; return 0; fi
+    done
+    fv.fm._plSrcs || return 1
+    fv.fm._plMake "$1" || return 0
+    fv.fm._plCall "$__fvm_o" Can pack "$2" || __fvm_s=$?
+    if (( ! __fvm_s )); then
+        while :; do
+            __fvm_s=0
+            fv.fm._plCall "$__fvm_o" Pack "$2" "${__FV_FM_D[__fvm_an]}" fmpd_n ${__fvm_r[@]+"${__fvm_r[@]}"} || __fvm_s=$?
+            if (( __fvm_s != 3 )); then break; fi
+            __fvm_r=(replace "$REPLY")
+            fv.fm._nm "${2##*/}" 48
+            fv.fm._ask Pack "$REPLY is there already. Replace it?" || { __fvm_s=4; break; }
+        done
+    fi
+    __fvm_i=$RESULT
+    fv.fm._plDo "$__fvm_o.delete" || :
+    REPLY=''
+    if (( __fvm_s == 1 )); then REPLY=${__fvm_i:-no reason given}; return 0; fi
+    # (an Esc, and the member says that it is done all the same)
+    (( ! __fvm_s )) || { (( __fvm_s == 2 )) && [ "$__FV_FM_PLR" = 0 ]; }
+}
+
 # ---- the test (archives KA4, KA_CARD.md "The test") -------------------------------------------------
 # `File`, `Test archive`, no key: in a folder's panel the files of Alt+F9, one after the other by fv.fm._ufOne; in a
 # plugin's what it stands on, by the panel's object (the gate has asked `Can test`). One box at the end: whole, or a row
@@ -10459,7 +10596,7 @@ fv.fm._mlist() {
     # (a narrow screen: the two widest names shortened, so that Command fits)
     local __fvm_on="Insert ~o~ther panel's name" __fvm_im='Insert ~i~ts marked names'
     if (( ${__fvm_md[SizeX]:-80} < 50 )); then __fvm_on='Insert ~o~ther name' __fvm_im='Insert ~i~ts marked'; fi
-    if (( __fvm_av >= 19 )); then __fvm_fl=(line); fi
+    if (( __fvm_av >= 20 )); then __fvm_fl=(line); fi
     if (( __fvm_av >= 13 )); then __fvm_cl=(line); fi
     local -a __fvm_in=(item 'Insert ~n~ame' 'Ctrl+X p' '' cmFmNamesp ''
         item 'Insert mar~k~ed names' 'Ctrl+X t' '' cmFmNamest ''
@@ -10476,15 +10613,16 @@ fv.fm._mlist() {
         sub '~F~ile'
             item '~V~iew' F3 kbF3 cmFmView ''
             item '~E~dit' F4 kbF4 cmFmEdit '')
-    if (( __fvm_av >= 17 )); then
+    if (( __fvm_av >= 18 )); then
         __fvm_l+=(item 'Ne~w~ file' Shift+F4 kbShiftF4 cmFmNew '')
     fi
     __fvm_l+=(item '~C~opy' F5 kbF5 cmFmCopy ''
             item '~R~ename or move' F6 kbF6 cmFmRenMov '')
-    if (( __fvm_av >= 17 )); then
+    if (( __fvm_av >= 18 )); then
         __fvm_l+=(item 'Re~n~ame' Shift+F6 kbShiftF6 cmFmRename ''
             item 'New ~f~older' F7 kbF7 cmFmMkdir ''
             item '~D~elete' F8 kbF8 cmFmDelete ''
+            item 'Pac~k~...' Alt+F5 kbAltF5 cmFmPack ''
             item 'Un~p~ack...' Alt+F9 kbAltF9 cmFmUnpack ''
             item 'Test arc~h~ive' '' '' cmFmTest ''
             ${__fvm_fl[@]+"${__fvm_fl[@]}"}
@@ -10499,6 +10637,7 @@ fv.fm._mlist() {
                 item 'Ne~w~ file' Shift+F4 kbShiftF4 cmFmNew ''
                 item 'New ~f~older' F7 kbF7 cmFmMkdir ''
                 item 'Re~n~ame' Shift+F6 kbShiftF6 cmFmRename ''
+                item 'Pac~k~...' Alt+F5 kbAltF5 cmFmPack ''
                 item 'Un~p~ack...' Alt+F9 kbAltF9 cmFmUnpack ''
                 item 'Test arc~h~ive' '' '' cmFmTest ''
             end
@@ -10664,6 +10803,7 @@ fv.fm._klist() {
         '  F6, Shift+F6            move or rename / rename'
         '  F7                      make a folder'
         '  F8                      delete'
+        '  Alt+F5                  pack the entry, or the marked ones'
         '  Alt+F9                  unpack the archive, or the marked ones'
         '  Esc, Ctrl+C             in a progress box: cancel the job'
         ''
@@ -10696,7 +10836,7 @@ fv.fm._klist() {
         '  In an archive F3 views a file, F5 copies out, F7 makes a folder,'
         '  F8 deletes, F5 in a folder copies into it. Not yet: F4, F6.'
         '  File, Test archive in the menu checks one.'
-        '  mintty may not send Alt+F9: File, Unpack... in the menu does it.'
+        '  mintty may not send Alt+F5 and Alt+F9: the menu File has them.'
         '  A copy of a hard-linked file is a separate file.'
         '  Delete is permanent.'
         '  A move to another disk compares names, kinds and sizes, not the'

@@ -46,6 +46,7 @@ class TFmArchive : TFmPlugin
         nofields override func MakeDir
         nofields override func Rename
         nofields override func Put
+        nofields override func Pack
         nofields override proc Close
 end
 
@@ -522,6 +523,7 @@ fv.fmarc._can() {
         mkdir|copyin) __fa_a=add ;;
         rename) __fa_a=rename
             if [[ ${__fa_o[kind]} == tar* ]]; then __fa_r='a tar cannot have an entry renamed: copy it out and in again'; return 1; fi ;;
+        pack) fv.fmarc._news "${2-}"; return ;;
         *) __fa_r='this cannot be done in an archive yet'; return 1 ;;
     esac
     tarchive.can "${__fa_o[kind]}" "$__fa_a" || { __fa_r=$RESULT; return 1; }
@@ -985,11 +987,15 @@ fv.fmarc._real() {
         if [[ $x != /* ]] && ! { (( __FV_FA_WIN )) && [[ $x == [A-Za-z]:/* ]]; }; then x=${f%/*}/$x; fi
         f=$x
     done
+    fv.fmarc._beside "$f" && [[ -f $REPLY && ! -L $REPLY && $REPLY -ef $1 ]]
+}
+# _beside PATH — REPLY = PATH, the links of its folder followed; rc 1: that folder is not there
+fv.fmarc._beside() {
+    local x
     # (on Cygwin a path like `C:/x` shows no rights)
-    x=$(builtin cd -P -- "${f%/*}/" >/dev/null 2>&1 && builtin pwd -P && printf x) || return 1
+    x=$(builtin cd -P -- "${1%/*}/" >/dev/null 2>&1 && builtin pwd -P && printf x) || return 1
     x=${x%$'\n'x}
-    REPLY=${x%/}/${f##*/}
-    [[ -f $REPLY && ! -L $REPLY && $REPLY -ef $1 ]]
+    REPLY=${x%/}/${1##*/}
 }
 # _modeless FILE — rc 0: on Windows, where the runtime does not show the rights of FILE (Git-bash, MSYS2), or it cannot
 # be told whether it does; REPLY = the kind of its file system, '' not known
@@ -1057,24 +1063,32 @@ fv.fmarc._rights() {
 # _may — may the file of the archive be changed here; the caller's __fa_real = the file itself, __fa_modeless = 1 where
 # the runtime does not show its rights. What can be known is asked before the work. rc 1: __fa_r = why not
 fv.fmarc._may() {
-    local d g
-    local -a a=()
     __fa_r='the archive has changed: Ctrl+R'
     fv.fmarc._same || return 1
     __fa_r='the file that it is cannot be found'
     fv.fmarc._real "${__fa_o[file]}" || return 1
-    __fa_real=$REPLY d=${REPLY%/*}
-    d=${d:-/}
+    __fa_real=$REPLY
     # (a link of another name)
     if ! tarchive.kindOf "$__fa_real" || ! [ "$RESULT $REPLY" = "${__fa_o[kind]} name" ]; then __fa_r=$__FV_FA_DOC; return 1; fi
+    fv.fmarc._mayin && fv.fmarc._mayon
+}
+# _mayin — may a file come into the folder of __fa_real. rc 1: __fa_r = why not
+fv.fmarc._mayin() {
+    local d=${__fa_real%/*}
+    d=${d:-/}
     if ! fv.fm._jailD "$d"; then
         __fa_r="the jail check refused it ($REPLY)"
         if [ "$REPLY" = outside ]; then __fa_r='it is outside the jail (KFM_JAIL)'; fi
         return 1
     fi
-    if ! [[ -w $__fa_real ]]; then __fa_r='it is write-protected'; return 1; fi
     if ! [[ -w $d && -x $d ]]; then __fa_r='its folder cannot be written'; return 1; fi
-    g=''
+}
+# _mayon — may another file take the place of __fa_real, with its rights. rc 1: __fa_r = why not
+fv.fmarc._mayon() {
+    local d=${__fa_real%/*} g=''
+    local -a a=()
+    d=${d:-/}
+    if ! [[ -w $__fa_real ]]; then __fa_r='it is write-protected'; return 1; fi
     if fv.fmarc._modeless "$__fa_real"; then __fa_modeless=1 g=$REPLY; fi
     __fa_r='its rights cannot be read'
     fv.fmarc._rights "$__fa_real" || return 1
@@ -1138,8 +1152,9 @@ fv.fmarc._step() {
     tjob.sink || return 1
     __fa_t=$RESULT
     __fa_r='the tool cannot be started'
-    # (nobody else reads the new archive before it has the rights of the old one)
-    tjob.add -o "$__fa_t" -- sh -c 'umask 077; exec "$@"' sh "${@:3}" || return 1
+    # (nobody else reads the new archive before it has the rights of the old one. Where there is none it has those of any
+    # new file of the user's: _pack)
+    tjob.add -o "$__fa_t" -- sh -c 'if [ -z "$1" ]; then umask 077; fi; shift; exec "$@"' sh "$__fa_any" "${@:3}" || return 1
     b=$RESULT
     fv.fmarc._run || return
     if tjob.isCancelled; then return 2; fi
@@ -1149,7 +1164,7 @@ fv.fmarc._step() {
     else fv.fmarc._said "$b"; __fa_r=$2$REPLY; fi
     return 1
 }
-# _made MAKE — in the job: the new archive, the caller's __fa_out, in a folder beside the old one; tested, listed into
+# _made MAKE — in the job: the new archive, the caller's __fa_out, in a folder beside __fa_real; tested, listed into
 # the arrays __fa_new and compared with what it has to be. MAKE gives the command, __fa_w, and the arguments of
 # tarchive.verify, __fa_v: OLD GONE ADDED INTO; its rc 1 and 3 are also this one's. rc as _run's; only 0 says that it is right
 fv.fmarc._made() {
@@ -1157,7 +1172,7 @@ fv.fmarc._made() {
     local -a __fa_w=() __fa_v=()
     __fa_r='no folder can be made beside the archive'
     # (where _alike gives no rights the new file would keep those of a private one)
-    if [[ -n $__fa_modeless ]]; then __fa_p=''; fi
+    if [[ -n $__fa_modeless$__fa_any ]]; then __fa_p=''; fi
     tjob.stage $__fa_p "${__fa_s:-/}" || return 1
     # (a compressed tar is known only by its ending)
     __fa_out=$RESULT/new.${__fa_o[kind]}
@@ -1201,25 +1216,30 @@ fv.fmarc._placed() {
     __fa_r="the new archive cannot take its place: ${w:-the rename has failed}"
     return 1
 }
-# _change TITLE MAKE — the archive changed by what MAKE says (_made). rc 0: it is, and the listing is the new one's;
-# rc 1, __fa_r = the reason, rc 2, an Esc, and rc 3, of MAKE: nothing is. The caller has __fa_o and __fa_x, and looked whether
-# its rows are of this listing
-fv.fmarc._change() {
-    local __fa_z=0 __fa_real='' __fa_modeless='' __fa_lists='' __fa_out='' __fa_id='' __fa_at=$(( ! ${__fa_o[at]} ))
-    local __fa_new=__FV_FA_L${__fa_at}_$this
-    fv.fmarc._may || return 1
+# _work TITLE MAKE PLACE — a job of its own: _made by MAKE, and then PLACE. rc 0: both are done; else nothing is changed, and the
+# listing __fa_new is gone: rc 1, __fa_r = the reason, rc 2, an Esc, and rc 3, of MAKE. The caller has __fa_o, __fa_real,
+# __fa_modeless, __fa_new and __fa_any
+fv.fmarc._work() {
+    local __fa_z=0 __fa_lists='' __fa_out=''
     __fa_r='another job is open'
     "$this.Job" "$1" || return 1
     fv.fmarc._made "$2" || __fa_z=$?
     if tjob.isCancelled; then __fa_z=2; fi
-    if (( ! __fa_z )); then fv.fmarc._placed || __fa_z=$?; fi
+    if (( ! __fa_z )); then "$3" || __fa_z=$?; fi
     tjob.end || :
-    if (( __fa_z )); then
-        fv.fmarc._drop "$__fa_new"
-        if (( __fa_z == 2 )); then __fa_r=''; fi
-        __fa_r=${__fa_r//["$__FV_FA_CTL"]/?}
-        return "$__fa_z"
-    fi
+    if (( ! __fa_z )); then return 0; fi
+    fv.fmarc._drop "$__fa_new"
+    if (( __fa_z == 2 )); then __fa_r=''; fi
+    __fa_r=${__fa_r//["$__FV_FA_CTL"]/?}
+    return "$__fa_z"
+}
+# _change TITLE MAKE — the archive changed by what MAKE says. rc 0: it is, and the listing is the new one's; else
+# nothing is, rc and __fa_r as _work's. The caller has __fa_o and __fa_x, and looked whether its rows are of this listing
+fv.fmarc._change() {
+    local __fa_real='' __fa_modeless='' __fa_any='' __fa_id='' __fa_at=$(( ! ${__fa_o[at]} ))
+    local __fa_new=__FV_FA_L${__fa_at}_$this
+    fv.fmarc._may || return 1
+    fv.fmarc._work "$1" "$2" fv.fmarc._placed || return
     fv.fmarc._drop "$__fa_x"
     __fa_o[at]=$__fa_at __fa_o[id]=$__fa_id __fa_o[no]=$(( __fa_o[no] + 1 )) __fa_o[bad]='' __fa_o[esc]=''
     fv.fmarc._c _hide
@@ -1367,6 +1387,131 @@ fv.fmarc._put() {
     fv.fmarc._change "Copying into ${__fa_o[file]##*/}" fv.fmarc._puts
 }
 
+# ---- a new one -----------------------------------------------------------------
+# (Pack, on an object without an archive of its own: what _change has in __FV_FA_O is in a local __fa_o)
+# _ending NAME — REPLY = the kind of archive that a file called NAME is to be, '' none; the endings are kfm's (PLE[arc])
+fv.fmarc._ending() {
+    case ${1,,} in
+        ?*.zip) REPLY=zip ;;
+        ?*.7z) REPLY=7z ;;
+        ?*.rar) REPLY=rar ;;
+        ?*.tar) REPLY=tar ;;
+        ?*.tar.gz|?*.tgz) REPLY=tar.gz ;;
+        ?*.tar.bz2|?*.tbz2|?*.tbz) REPLY=tar.bz2 ;;
+        ?*.tar.xz|?*.txz) REPLY=tar.xz ;;
+        ?*.tar.zst|?*.tzst) REPLY=tar.zst ;;
+        *) REPLY='' ;;
+    esac
+}
+# _news FILE — can FILE be made here (Can pack): rc 1: __fa_r = why not. FILE '': __fa_r = the endings of all that can be, the
+# one to offer first
+fv.fmarc._news() {
+    local k y=''
+    if [[ -n $1 ]]; then
+        fv.fmarc._ending "${1##*/}"
+        __fa_r='its name does not say what kind of archive it is to be'
+        [[ -n $REPLY ]] || return 1
+        __fa_r='a rar can only be read'
+        if [ "$REPLY" = rar ]; then return 1; fi
+        __fa_r=''
+        tarchive.can "$REPLY" create || { __fa_r=$RESULT; return 1; }
+        return 0
+    fi
+    for k in zip 7z tar.gz tar.xz tar.zst tar.bz2 tar; do
+        if tarchive.can "$k" create; then __fa_r+="${__fa_r:+ }.$k"; else y=${y:-$RESULT}; fi
+    done
+    if [[ -z $__fa_r ]]; then __fa_r=$y; return 1; fi
+}
+# _holds FROM — __fa_real lies below one of __fa_n, entries of the folder FROM: REPLY = that; rc 1: no
+fv.fmarc._holds() {
+    local a=${__fa_real%/*} b
+    while [[ -n $a ]]; do
+        b=${a%/*}
+        if [[ ${b:-/} -ef $1 ]]; then
+            for REPLY in "${__fa_n[@]}"; do if [[ $a -ef ${1%/}/$REPLY && ! -L ${1%/}/$REPLY ]]; then return 0; fi; done
+        fi
+        a=$b
+    done
+    return 1
+}
+# (the command: what the sources are is read before, as by _puts)
+fv.fmarc._packs() {
+    fv.fm._jbsay Reading
+    __fa_r='the files cannot be read'
+    ttreecmp.read __fa_to __fa_m || return 1
+    tarchive.createJob "${__fa_o[kind]}" "$__fa_from" __fa_n "$__fa_lists" "$__fa_out" __fa_w \
+        || { __fa_r=${RESULT:-the tool cannot be asked for it}; return 1; }
+    __fa_v=('' '' __fa_m '')
+}
+# _fresh — the new archive gets the name __fa_real, which nothing had when it was asked for. Nothing that has it by now is
+# replaced: `mv -n`, and into the folder, so that it does not go into a folder of that name either. rc 1: __fa_r = why not
+fv.fmarc._fresh() {
+    local i t o='' n=${__fa_out%/*}/${__fa_real##*/} w='another program may have it open'
+    local -a l=()
+    __fa_r='no temporary file can be made'
+    tjob.sink || return 1
+    t=$RESULT
+    # (Windows renames nothing that a program has open: as in _placed)
+    for i in 1 2 3 4; do
+        if [[ -z $o ]] && { [ "$n" = "$__fa_out" ] || tjob.tool "$t" mv -f -- "$__fa_out" "$n"; } && [[ -f $n ]]; then o=$n; fi
+        if [[ -n $o ]]; then
+            tjob.tool "$t" mv -n -- "$o" "${__fa_real%/*}/" || :
+            if [[ ! -e $o && ! -L $o && -f $__fa_real ]]; then __fa_r=''; return 0; fi
+        fi
+        if [[ -e $__fa_real || -L $__fa_real ]]; then __fa_r='something has this name by now, and it is not replaced'; return 1; fi
+        if (( i == 4 || ! __FV_FA_WIN )); then break; fi
+        tjob.tool /dev/null sleep 0.5 || :
+    done
+    if (( ! __FV_FA_WIN )); then
+        mapfile -t -n 1 l < "$t" || :
+        w=${l[0]-} w=${w##*: }
+    fi
+    __fa_r="the new archive cannot get its name: ${w:-the rename has failed}"
+    return 1
+}
+# _pack FILE DIR NAMES [replace SEEN] — FILE is there: rc 3 and __fa_y = what it is, by _ident, and only that is replaced, as _placed
+# replaces an archive that was changed. It is not: then it is not replaced, should it be there at the end
+fv.fmarc._pack() {
+    local __fa_real='' __fa_modeless='' __fa_any='' __fa_id='' __fa_new=__FV_FA_L0_$this __fa_i __fa_from=$2 __fa_f=$1
+    local -a __fa_n=() __fa_to=() __fa_m_r __fa_m_x __fa_m_i __fa_m_p __fa_m_k __fa_m_z
+    local -A __fa_o=()
+    local -n __fa_q=$3
+    if (( __FV_FA_WIN )); then __fa_f=${__fa_f//\\//}; fi
+    fv.fmarc._news "$__fa_f" || return 1
+    fv.fmarc._ending "${__fa_f##*/}"
+    __fa_o[file]=$__fa_f __fa_o[kind]=$REPLY __fa_o[id]=''
+    if (( ! ${#__fa_q[@]} )); then __fa_r='nothing is named'; return 1; fi
+    for __fa_i in "${__fa_q[@]}"; do __fa_n+=("$__fa_i") __fa_to+=("${__fa_from%/}/$__fa_i"); done
+    if [[ -e $__fa_f || -L $__fa_f ]]; then
+        if [[ -d $__fa_f ]]; then __fa_r='a folder has this name'; return 1; fi
+        if ! [[ -e $__fa_f ]]; then __fa_r='a link that leads to nothing has this name'; return 1; fi
+        if ! [[ -f $__fa_f ]]; then __fa_r='it is no regular file'; return 1; fi
+        __fa_r='it cannot be told what it is'
+        fv.fmarc._ident "$__fa_f"
+        __fa_o[id]=$REPLY
+        [[ -n $REPLY ]] && fv.fmarc._real "$__fa_f" || return 1
+        __fa_real=$REPLY
+        # (what is replaced is the file, and that by one of its kind)
+        fv.fmarc._ending "${__fa_real##*/}"
+        if ! [ "$REPLY" = "${__fa_o[kind]}" ]; then __fa_r="it is a link to ${__fa_real##*/}, a file of another kind"; return 1; fi
+    else
+        __fa_r='its folder is not there'
+        fv.fmarc._beside "$__fa_f" || return 1
+        __fa_real=$REPLY __fa_any=1
+    fi
+    fv.fmarc._mayin || return 1
+    for __fa_i in "${!__fa_n[@]}"; do
+        if [[ ! -L ${__fa_to[__fa_i]} && ${__fa_to[__fa_i]} -ef $__fa_real ]]; then __fa_r="${__fa_n[__fa_i]} is what is to be replaced"; return 1; fi
+    done
+    if fv.fmarc._holds "$__fa_from"; then __fa_r="it would lie in $REPLY, which is packed"; return 1; fi
+    if [[ -z $__fa_any ]]; then
+        fv.fmarc._mayon || return 1
+        if ! { [ "${4-}" = replace ] && [ "${5-}" = "${__fa_o[id]}" ]; }; then __fa_y=${__fa_o[id]} __fa_r=''; return 3; fi
+        fv.fmarc._work "Packing ${__fa_f##*/}" fv.fmarc._packs fv.fmarc._placed || return
+    else fv.fmarc._work "Packing ${__fa_f##*/}" fv.fmarc._packs fv.fmarc._fresh || return; fi
+    fv.fmarc._drop "$__fa_new"
+}
+
 fv.fmarc._close() {
     fv.fmarc._drop "__FV_FA_L0_$this"
     fv.fmarc._drop "__FV_FA_L1_$this"
@@ -1390,7 +1535,7 @@ TFmArchive.Enter() { fv.fmarc._answer _c _enter "$@"; }
 TFmArchive.Up() { fv.fmarc._answer _c _up "${1-}"; }
 TFmArchive.Title() { fv.fmarc._answer _c _title "${1-}"; }
 TFmArchive.Source() { fv.fmarc._answer _source; }
-TFmArchive.Can() { fv.fmarc._answer _can "${1-}"; }
+TFmArchive.Can() { fv.fmarc._answer _can "$@"; }
 TFmArchive.Count() { fv.fmarc._answer _c _count "$@"; }
 TFmArchive.Get() { fv.fmarc._answer _get "$@"; }
 TFmArchive.Test() { fv.fmarc._answer _test; }
@@ -1398,5 +1543,6 @@ TFmArchive.Remove() { fv.fmarc._answer _remove "$@"; }
 TFmArchive.MakeDir() { fv.fmarc._answer _makedir "$1" "${2-}"; }
 TFmArchive.Rename() { fv.fmarc._answer _rename "$1" "${2-}" "${3-}"; }
 TFmArchive.Put() { fv.fmarc._answer _put "$@"; }
+TFmArchive.Pack() { fv.fmarc._answer _pack "$@"; }
 TFmArchive.Close() { fv.fmarc._do _close; }
 build TFmArchive

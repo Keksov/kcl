@@ -25,6 +25,7 @@
 #   T_REN_RC, T_REN, T_REN_DO the same for Rename, its names in $2 and $3; `RenameK PLACE NAME|NEW`
 #   T_PUT_RC, T_PUT, T_PUT_DO the same for Put, NAMES as __tn, `replace` and SEEN in $4 and $5; T_PUTR its REPLY;
 #     `PutK PLACE DIR NAME|NAME...[ replace SEEN]`
+#   T_PAK_RC, T_PAK, T_PAK_DO, T_PAKR the same for Pack, the new file in $1; `PackK FILE DIR NAME|NAME...[ replace SEEN]`
 #   T_SRC '' (Source), T_SRC_RC 0, T_SRC_BAD (as T_CAN_BAD); `Source` is logged
 #     only when one of the three is set
 #   T_OPEN_DO, T_READ_DO, T_TITLE_DO, T_CLOSE_DO, T_PICK_DO: run by the member
@@ -73,6 +74,7 @@ class TTstPlugin : TFmPlugin
         nofields override func MakeDir
         nofields override func Rename
         nofields override func Put
+        nofields override func Pack
         nofields override func Source
         nofields override proc Close
         nofields override proc Pick
@@ -182,6 +184,15 @@ TTstPlugin.Put() {
     REPLY=${T_PUTR-}
     kk._return "${T_PUT-the plugin cannot do this}"
     return "${T_PUT_RC-1}"
+}
+TTstPlugin.Pack() {
+    local -n __tn=$3
+    local IFS='|'
+    tst_log Pack "$this" "$1 $2 ${__tn[*]}${4:+ $4 ${5-}}"
+    eval "${T_PAK_DO-}"
+    REPLY=${T_PAKR-}
+    kk._return "${T_PAK-the plugin cannot do this}"
+    return "${T_PAK_RC-1}"
 }
 TTstPlugin.Source() {
     if [[ -n ${T_SRC+x}${T_SRC_RC+x}${T_SRC_BAD+x} ]]; then tst_log Src "$this"; fi

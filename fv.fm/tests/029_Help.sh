@@ -127,7 +127,7 @@ declare -A BY=([Tab]=$'\t' [Up]=${CSX}A [Down]=${CSX}B [Right]=${CSX}C [Left]=${
     [Ctrl+R]=$'\x12' [Ctrl+U]=$'\x15' [Ctrl+L]=$'\x0c' [Alt+.]=$ESCB. [Alt+F1]="${CSX}1;3P" [Alt+F2]="${CSX}1;3Q" [Ctrl+S]=$'\x13'
     [Alt+letter]=${ESCB}f [Esc]=$'\x13'"${CSX}27u" [Ins]=${CSX}2~ [+]=+ [-]=- ['*']='*' [F1]=${ESCB}OP [F2]=${ESCB}OQ
     [F3]=${ESCB}OR [F4]=${ESCB}OS [Shift+F4]="${CSX}1;2S" [F5]=${CSX}15~ [F6]=${CSX}17~ [Shift+F6]="${CSX}17;2~"
-    [F7]=${CSX}18~ [F8]=${CSX}19~ [F9]=${CSX}20~ [Alt+F9]="${CSX}20;3~" [letters]=q [Space]=' ' [Ctrl+Left]="${CSX}1;5D" [Ctrl+Right]="${CSX}1;5C"
+    [F7]=${CSX}18~ [F8]=${CSX}19~ [F9]=${CSX}20~ [Alt+F9]="${CSX}20;3~" [Alt+F5]="${CSX}15;3~" [letters]=q [Space]=' ' [Ctrl+Left]="${CSX}1;5D" [Ctrl+Right]="${CSX}1;5C"
     [Del]=${CSX}3~ [Ctrl+Y]=$'\x19' [Ctrl+C]=$'\x03' [Shift+Ins]="${CSX}2;2~" ['Ctrl+X p']=$'\x18p' 
     ['Ctrl+X t']=$'\x18t' ['Ctrl+X Ctrl+P']=$'\x18\x10' ['Ctrl+X Ctrl+T']=$'\x18\x14' [Alt+P]=${ESCB}p [Alt+N]=${ESCB}n
     [Alt+H]=${ESCB}h [Ctrl+O]=$'\x0f' [Ctrl+D]=$'\x04' [Alt+Down]="${CSX}1;3B")
@@ -153,7 +153,7 @@ for t in "${TOK[@]}"; do
     NM+=("$s $k")
 done
 
-STUBS=(_open _copy _mkdir _delete _sel _space _stats _swap _recents _names _set _reread _drive _hist _run _menu _mcmd _up _enter _books _unpack)
+STUBS=(_open _copy _mkdir _delete _sel _space _stats _swap _recents _names _set _reread _drive _hist _run _menu _mcmd _up _enter _books _unpack _pack)
 NM_=${#NM[@]}
 HK[kbF11]='local __fvm_an; set +u; eval "${PRE[PN]}"; PN=$(( PN + 1 ))'
 HK[kbF12]='rec'
