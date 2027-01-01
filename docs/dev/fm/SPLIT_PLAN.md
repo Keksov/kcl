@@ -215,7 +215,7 @@ in §3, a copy starts from the end of each repository's local `main`, not from t
 |---|---|
 | 1. joined again | the old file, byte for byte (`split.py check`) |
 | 2. the shell's state | the same but for the loader's tables, line numbers of classes, process numbers, `OLDPWD` (`state.sh --cmp`): Git-bash 5.3, bash 5.1.16 on Ubuntu 22.04 and Alpine, 5.2.37 on Debian 13 (run 53181364964) |
-| 3. the tests | STAGE_RESULT |
+| 3. the tests | run 53181301049, `rows=stage`, on 5dbad12: green on all four rows. Against the last full run (53136572493) the same number of checks in kcl/fv.fm, fileops and kcl/fv.fmarc on the three rows without a retry; kcl/tests 823, before 788, from the five new rows. Git-bash: 068, 076 and 044 of fv.fmarc died with status 4 and passed on their second try (the known fault of the runtime, §5). After it only comments, documents and the scripts changed; 001 of kfm and of kcl/tests ran again |
 | the scans of `001` | the old numbers and 53 added lines (12,804); each was red on a fault planted in a part |
 | 4. the start | 581 and 583 ms against 604 from the image, 1,606 and 1,685 ms against 1,701 without one: not slower (Git-bash, 5 starts each) |
 | 5. the full run | open, before GitHub main |
