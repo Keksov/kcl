@@ -1,0 +1,91 @@
+# LIVE_FM part 11 in conhost and mintty: 11.2, 11.4, 11.6, 11.10 (the archive is made by the menu: Alt+F5 may not arrive)
+cmd . kcl/docs/dev/fm/live/fmdrive/part11_prep.sh
+file prep.txt 60
+cmd bin/kfm "$T/arc/from" "$T/arc/to"; echo "rc=$?" > "$R/rc1.txt"
+wait 12000
+key Home Down Ins Down Ins Ins
+shot c.01_marks
+key F9 f
+shot c.01_menu
+key k
+wait 1500
+shot c.01_box
+key Enter
+wait 6000
+shot c.01_packed
+key Tab Home Down Enter
+wait 3000
+shot c.02_in
+key Home Down Enter
+wait 1000
+shot c.02_docs
+key Backspace
+wait 1000
+key Backspace
+wait 1000
+shot c.02_out
+key Enter
+wait 2000
+key F7
+wait 800
+type new folder
+key Enter
+wait 6000
+shot c.04_folder
+key Home Down*3 Shift+F6
+wait 800
+shot c.04_renbox
+type note two.txt
+key Enter
+wait 6000
+shot c.04_renamed
+key F8
+wait 800
+type y
+wait 6000
+shot c.04_gone
+line bash "$R/st.sh" st4
+file st4 20
+key Tab Home Down*4
+shot c.06_focus
+key F6
+wait 800
+shot c.06_box
+key Enter
+wait 1500
+shot c.06_question
+type y
+wait 9000
+shot c.06_in
+line bash "$R/st.sh" st6in
+file st6in 20
+key Tab Home Down*3
+shot c.06_rfocus
+key F6
+wait 800
+shot c.06_outbox
+key Enter
+wait 9000
+shot c.06_out
+line bash "$R/st.sh" st6out
+file st6out 20
+key F1
+wait 800
+key End
+shot c.10_keys
+key Esc
+wait 700
+key F10
+file rc1.txt 20
+cmd bash "$R/st.sh" st10
+file st10 20
+# the window closed at a question: what stays in the target folder
+cmd bin/kfm "$T/arc/from" "$T/arc/to"; echo "rc=$?" > "$R/rc2.txt"
+wait 7000
+key Tab Home Down Enter
+wait 3000
+key Home Down F5
+wait 800
+key Enter
+wait 5000
+shot c.12_question

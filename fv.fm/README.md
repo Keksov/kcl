@@ -807,7 +807,7 @@ What kfm does with your files when something goes wrong.
 * **Delete is permanent.** A cancel stops it: what is deleted by then is gone, the rest stays.
 * **A killed kfm** (a closed window, `kill`, also `kill -9`) also ends the running tool, and the
   `.kfm-job-…` folder is removed. After a power cut, or when something stops kfm's helper process
-  too, such a folder may stay: it can be deleted. Look into both sides of a move that was cut
+  too (Windows Terminal may, when its window is closed), such a folder may stay: it can be deleted. Look into both sides of a move that was cut
   short before you delete either. `.kfm-un-…`, the folder for what comes out of an archive, is removed in the same way and may
   stay in the same cases.
 * **The jail.** With `KFM_JAIL=DIR` kfm's own changes (F5 to F8) stay inside DIR. It does not hold

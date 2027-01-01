@@ -91,7 +91,7 @@ $script:FmKeyName = @{ '.' = 'O_Period'; '0' = 'D_0'; '+' = 'O_Equal'; '=' = 'O_
 $script:FmPlain = @('Enter', 'Tab', 'Esc', 'Space', 'Backspace', 'Up', 'Down', 'Left', 'Right', 'Home', 'End', 'PgUp', 'PgDn', 'Ins', 'Del') + (1..10 | ForEach-Object { "F$_" })
 $script:FmCombos = @{
     LCtrl  = @('L_C', 'L_D', 'L_S', 'L_O', 'L_U', 'L_R', 'L_X', 'PgUp', 'PgDn', 'D_0', 'O_Equal', 'O_Minus')
-    LAlt   = @('L_X', 'L_P', 'L_N', 'L_H', 'Down', 'O_Period', 'Enter')
+    LAlt   = @('L_X', 'L_P', 'L_N', 'L_H', 'L_O', 'Down', 'O_Period', 'Enter', 'F5', 'F9')
 }
 function Get-NamedKeyBatch([string]$name) {
     $mods = @(); $k = $name

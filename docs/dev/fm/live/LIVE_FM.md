@@ -4,7 +4,8 @@ Checks that need a real terminal window. Parts 1 to 11 take 10-15 minutes each a
 (each starts with the "session block" below). Write the result of each numbered step as **OK** or what
 was seen (a screenshot helps for anything odd), and send the list back.
 
-**Not done yet:** Part 11, archives.
+**Done on 2027-01-01** by the same script: Part 11, archives, in WT, and 11.2, 11.4, 11.6 and 11.10 in conhost and mintty
+(results in `RESULTS_2027-01-01.md`). **Left for a person:** 11.A to 11.D.
 
 **Done on 2026-12-28** by the same script: Part 8, the bookmarks (`Ctrl+D`), in WT, conhost and mintty
 (results in `RESULTS_2026-12-28.md`). The same day: Part 9; `Ctrl+D` in MSYS2 and Cygwin; Parts 4, 8 and 9 in VS Code,
@@ -462,7 +463,7 @@ Right panel: press `Ctrl+R`. **The archive is as it was?**
 Unpack and test:
 
 11.8. Right panel: `Backspace` until `from.zip` is highlighted. Press `Alt+F9` (else `F9`, `f`, `Unpack...`). **A box `Unpack from.zip to:` with the other panel's folder?** Put a cross at
-`Each into a folder of its own` (`Alt+W`, or `Tab` and `Space`), `Enter`. **A folder `from` on the left, with `docs` in it?**
+`Each into a folder of its own` (`Alt+O`, or `Tab` and `Space`), `Enter`. **A folder `from` on the left, with `docs` in it?**
 11.9. Right panel, on `from.zip`: `F9`, `f`, `Test archive`. **`from.zip is whole.`?** `Enter`.
 11.10. Press `F1`, `End`. **The archives are named in the last part?** `Esc`, `F10`. Type `ls -A "$T/arc/to"`. **Only `from.zip`, nothing with `.kfm` in its name?**
 

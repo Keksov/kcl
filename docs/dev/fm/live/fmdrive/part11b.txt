@@ -1,0 +1,70 @@
+# LIVE_FM part 11, 11.8 to 11.11 alone (an archive made anew)
+cmd . kcl/docs/dev/fm/live/fmdrive/part11_prep.sh
+file prep.txt 60
+cmd bin/kfm "$T/arc/from" "$T/arc/to"; echo "rc=$?" > "$R/rc1.txt"
+wait 12000
+key Home Down Ins Down Ins Ins
+key Alt+F5
+wait 1500
+key Enter
+wait 6000
+key Tab Home Down
+key Alt+F9
+wait 1000
+shot 11.08_box
+key Alt+O
+shot 11.08_cross
+key Enter
+wait 8000
+shot 11.08_done
+line bash "$R/st.sh" st8
+file st8 20
+key F9 f
+shot 11.09_menu
+key h
+wait 3500
+shot 11.09_test
+key Enter
+wait 500
+key F1
+wait 800
+key End
+shot 11.10_keys
+key Esc
+wait 700
+key F10
+file rc1.txt 20
+cmd bash "$R/st.sh" st10
+file st10 20
+cmd bin/kfm "$T/arc/from" "$T/arc/to"; echo "rc=$?" > "$R/rc2.txt"
+wait 7000
+key Home Down
+shot 11.11_start
+key Alt+F5
+wait 1000
+key End Backspace*4
+type .tar.gz
+shot 11.11_box
+key Enter
+wait 7000
+shot 11.11_packed
+key Tab Home Down Enter
+wait 3500
+key Home Down Enter
+wait 1000
+shot 11.11_docs
+key Home Down Down F8
+wait 800
+shot 11.11_del
+type y
+wait 7000
+shot 11.11_gone
+key Home Down Down Shift+F6
+wait 1000
+shot 11.11_rename
+key Enter
+wait 800
+key F10
+file rc2.txt 20
+cmd bash "$R/st.sh" st11
+file st11 20

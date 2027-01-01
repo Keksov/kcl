@@ -1,0 +1,190 @@
+# LIVE_FM part 11 (archives), 11.1 to 11.11, by keys
+cmd . kcl/docs/dev/fm/live/fmdrive/part11_prep.sh
+file prep.txt 60
+cmd bin/kfm "$T/arc/from" "$T/arc/to"; echo "rc=$?" > "$R/rc1.txt"
+wait 12000
+shot 11.01_start
+key Home Down Ins Down Ins Ins
+shot 11.01_marks
+key Alt+F5
+wait 1500
+shot 11.01_box
+key End
+shot 11.01_end
+key Enter
+wait 6000
+shot 11.01_packed
+key Tab Home Down
+shot 11.02_focus
+key Enter
+wait 3000
+shot 11.02_in
+key Home Down Enter
+wait 1000
+shot 11.02_docs
+key Backspace
+wait 1000
+key Backspace
+wait 1000
+shot 11.02_out
+key Enter
+wait 2000
+key Home Down Down F3
+wait 4000
+shot 11.03_view
+type q
+wait 2000
+shot 11.03_back
+key Home Down Space
+wait 800
+shot 11.03_size
+key Home Down Space
+wait 800
+key F4
+wait 800
+shot 11.03_f4
+key Esc
+wait 500
+key F7
+wait 800
+type new folder
+key Enter
+wait 6000
+shot 11.04_folder
+key Home Down*3 Shift+F6
+wait 800
+shot 11.04_renbox
+type note two.txt
+key Enter
+wait 6000
+shot 11.04_renamed
+key F8
+wait 800
+shot 11.04_del
+key Enter
+wait 1500
+shot 11.04_still
+key F8
+wait 800
+type y
+wait 6000
+shot 11.04_gone
+line bash "$R/st.sh" st4
+file st4 20
+key Tab Home Down*3 F5
+wait 800
+shot 11.05_box
+key Enter
+wait 7000
+shot 11.05_in
+key Home Down*3 F5
+wait 800
+key Enter
+wait 1500
+shot 11.05_question
+key Esc
+wait 1000
+shot 11.05_after
+key Home Down*4 F6
+wait 800
+shot 11.06_box
+key Enter
+wait 1500
+shot 11.06_question
+type y
+wait 9000
+shot 11.06_in
+line bash "$R/st.sh" st6in
+file st6in 20
+key Tab Home Down*4 F6
+wait 800
+shot 11.06_outbox
+key Enter
+wait 9000
+shot 11.06_out
+line bash "$R/st.sh" st6out
+file st6out 20
+key Tab Home Down*4 F3
+wait 2500
+shot 11.06_view
+type q
+wait 1500
+key Home Down Down F5
+wait 800
+key Enter
+wait 700
+now 11.07_packing
+wait 400
+now 11.07_packing2
+key Esc
+wait 1000
+now 11.07_second
+wait 1500
+shot 11.07_after
+key Tab Ctrl+R
+wait 1500
+shot 11.07_right
+line bash "$R/st.sh" st7
+file st7 20
+key Backspace
+wait 1000
+shot 11.08_out
+key Alt+F9
+wait 1000
+shot 11.08_box
+key Alt+O
+shot 11.08_cross
+key Enter
+wait 8000
+shot 11.08_done
+line bash "$R/st.sh" st8
+file st8 20
+key F9 f
+shot 11.09_menu
+key h
+wait 3500
+shot 11.09_test
+key Enter
+wait 500
+key F1
+wait 800
+key End
+shot 11.10_keys
+key Esc
+wait 700
+key F10
+file rc1.txt 20
+cmd bash "$R/st.sh" st10
+file st10 20
+cmd bin/kfm "$T/arc/from" "$T/arc/to"; echo "rc=$?" > "$R/rc2.txt"
+wait 7000
+key Home Down
+shot 11.11_start
+key Alt+F5
+wait 1000
+key End Backspace*4
+type .tar.gz
+shot 11.11_box
+key Enter
+wait 7000
+shot 11.11_packed
+key Tab Home Down Enter
+wait 3500
+key Home Down Enter
+wait 1000
+shot 11.11_docs
+key Home Down Down F8
+wait 800
+shot 11.11_del
+type y
+wait 7000
+shot 11.11_gone
+key Home Down Down Shift+F6
+wait 1000
+shot 11.11_rename
+key Enter
+wait 800
+key F10
+file rc2.txt 20
+cmd bash "$R/st.sh" st11
+file st11 20
