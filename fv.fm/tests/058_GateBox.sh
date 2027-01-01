@@ -91,6 +91,7 @@ ok '`*`, `-`, `+` and a right click mark; no box, the plugin not asked' \
 
 kt_test_section "058: F5 / F6 from files into a plugin's panel"
 L=$D2 R=$P
+NOTYP="a plugin's place is not typed here: show it in the other panel; ./ before it makes it a file name"
 PO1=('run T_BASE=$P' 'run po 1 tst x' 'run fv.fm._focus 0 zq_other')
 # thebox KEY — the box of KEY as it is, then Esc; BR[] its rows
 thebox() {
@@ -113,7 +114,7 @@ for k in 'kbF5 Copy copyin' 'kbF6 Move movein'; do
     low=${verb,,}
     go "${PO1[@]}" "key $key" 'type tst:x' "$ENTER" 'wait x'
     ok "$verb: a place of the plugin typed is refused, no file of that name" \
-        '[[ $Q == "msg Cannot $low to tst:x: kfm cannot copy or move into a plugin yet; ./ before it makes it a file name|" && $SAME == 1 ]]'
+        '[[ $Q == "msg Cannot $low to tst:x: $NOTYP|" && $SAME == 1 ]]'
 done
 # (a name with a `:`, where the system allows one)
 can=0
@@ -139,7 +140,7 @@ box b || :
 ok 'a reason with a line break: one row' '[[ ${BR[3]} == " Not into tst: one?two" && ${BR[4]} == *OK*Cancel* ]]'
 go "${PO1[@]}" 'run fv.fm._can() { return 0; }' 'key kbF5' 'snap b' "$ESC"
 box b || :
-ok "when kfm can copy in, the line holds the plugin's place" '[[ ${BR[2]} == *"tst:x "*▐?▌ && ${BR[3]} != *"Not into"* && $SAME == 1 ]]'
+ok "when kfm can copy in, the line holds the panel's title" '[[ ${BR[2]} == *"Tst x "*▐?▌ && ${BR[3]} != *"Not into"* && $SAME == 1 ]]'
 
 kt_test_section "058: what the gate does not know"
 L=$P R=$D2

@@ -22,6 +22,9 @@
 #   T_TEST_RC 1, T_TEST `the plugin cannot test`; T_TEST_DO: run first; logged as `TestK`
 #   T_DEL_RC 1, T_DEL `the plugin cannot do this`; T_DEL_DO: run first, NAMES as __tn; logged as `RemoveK PLACE
 #     NAME|NAME...`. T_MKD_RC, T_MKD, T_MKD_DO the same for MakeDir, its NAME in $2; `MakeDirK PLACE NAME`
+#   T_REN_RC, T_REN, T_REN_DO the same for Rename, its names in $2 and $3; `RenameK PLACE NAME|NEW`
+#   T_PUT_RC, T_PUT, T_PUT_DO the same for Put, NAMES as __tn, `replace` and SEEN in $4 and $5; T_PUTR its REPLY;
+#     `PutK PLACE DIR NAME|NAME...[ replace SEEN]`
 #   T_SRC '' (Source), T_SRC_RC 0, T_SRC_BAD (as T_CAN_BAD); `Source` is logged
 #     only when one of the three is set
 #   T_OPEN_DO, T_READ_DO, T_TITLE_DO, T_CLOSE_DO, T_PICK_DO: run by the member
@@ -68,6 +71,8 @@ class TTstPlugin : TFmPlugin
         nofields override func Test
         nofields override func Remove
         nofields override func MakeDir
+        nofields override func Rename
+        nofields override func Put
         nofields override func Source
         nofields override proc Close
         nofields override proc Pick
@@ -162,6 +167,21 @@ TTstPlugin.MakeDir() {
     eval "${T_MKD_DO-}"
     kk._return "${T_MKD-the plugin cannot do this}"
     return "${T_MKD_RC-1}"
+}
+TTstPlugin.Rename() {
+    tst_log Rename "$this" "$1 $2|$3"
+    eval "${T_REN_DO-}"
+    kk._return "${T_REN-the plugin cannot do this}"
+    return "${T_REN_RC-1}"
+}
+TTstPlugin.Put() {
+    local -n __tn=$3
+    local IFS='|'
+    tst_log Put "$this" "$1 $2 ${__tn[*]}${4:+ $4 ${5-}}"
+    eval "${T_PUT_DO-}"
+    REPLY=${T_PUTR-}
+    kk._return "${T_PUT-the plugin cannot do this}"
+    return "${T_PUT_RC-1}"
 }
 TTstPlugin.Source() {
     if [[ -n ${T_SRC+x}${T_SRC_RC+x}${T_SRC_BAD+x} ]]; then tst_log Src "$this"; fi

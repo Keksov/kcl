@@ -110,7 +110,7 @@ if mkdir -- "$TMP/pr:obe" 2>/dev/null && compgen -G "$TMP/pr:obe" > /dev/null; t
     MK='run mkdir -- "$D2/tst:x"; cd -- "$D2"'
     go "${PO1[@]}" "$MK" 'key kbF5' 'type tst:x' "$ENTER" 'wait x'
     ok 'typed, it is refused: nothing is copied into it' \
-        '[[ $Q == "msg Cannot copy to tst:x: kfm cannot copy or move into a plugin yet; ./ before it makes it a file name|" && -d $D2/tst:x && ! -e $D2/tst:x/zq_other ]]'
+        '[[ $Q == "msg Cannot copy to tst:x: a plugin"?"s place is not typed here: "*"|" && -d $D2/tst:x && ! -e $D2/tst:x/zq_other ]]'
     go "${PO1[@]}" "$MK" 'key kbF5' 'type ./tst:x' "$ENTER" 'wait x'
     ok '`./tst:x` goes into it' '[[ -z $Q && -f $D2/tst:x/zq_other ]]'
 fi

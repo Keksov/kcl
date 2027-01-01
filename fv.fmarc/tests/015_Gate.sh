@@ -39,7 +39,6 @@ done <<'KEYS'
 kbF4 edit in
 kbShiftF4 make a file in
 kbF6 move from
-kbShiftF6 rename in
 KEYS
 gt "${steps[@]}" 'run pan 0'
 on 0; k "a box each, on a file and on a folder" '[[ $Q == "$WANT" && $EX == "$RAN" ]] && arc_at z/sub/m.zip// docs'
@@ -55,7 +54,7 @@ kt_test_section "015: from the other panel"
 OTH=("$ONE" "$ENTER" "$W" 'key kbTab')
 EXECS=''
 gt "${OTH[@]}" "$OT" 'key kbF5' "type arc:$L/m.zip//docs" "$ENTER" "$W" "$OT" 'key kbF6' "type arc:$L/m.zip//docs" "$ENTER" "$W" 'run pan 0'
-on 0; k "F5 and F6 into it: a box each" '[[ $Q == "msg Cannot "*": kfm cannot copy or move into a plugin yet;"*"|msg Cannot "*": kfm cannot copy or move into a plugin yet;"*"|" && $SAME == 1 && -z $EX$LOG ]]'
+on 0; k "F5 and F6 to its place, typed: a box each" '[[ $Q == "msg Cannot "*"s place is not typed here: "*"|msg Cannot "*"s place is not typed here: "*"|" && $SAME == 1 && -z $EX$LOG ]]'
 # rf NAME WHY - F8, F6, Shift+F6 on the focused NAME of the right panel: a box each, no question
 # (where one asked, `x` would be its new name; so it is a command, noted in EX)
 RF=('key kbF8' 'type y' "$ENTER" "$W" 'key kbF6' 'type x' "$ENTER" "$W" 'cmd cmFmRename' 'type x' "$ENTER" "$W" 'run pan 0')

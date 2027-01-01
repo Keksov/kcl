@@ -547,7 +547,7 @@ build TFmSettings
 # holds what is open, not where the panel is: the place is an argument. kfm calls
 # a member once per action, through fv.fm._plCall only. A member answers by
 # `kk._return TEXT`, also with rc 1 (a plain `RESULT=TEXT; return 1` is lost); rc 2
-# of Open, Read, Get, Test, Remove and MakeDir: the user pressed Esc (after an Esc in a job's box kfm takes the
+# of Open, Read, Get, Test, Remove, MakeDir, Rename and Put: the user pressed Esc (after an Esc in a job's box kfm takes the
 # call as a 2 whatever the member returned: "Job" below). Stdin, stdout and stderr
 # are /dev/null.
 # An error of bash's own (`$(( 08 ))`, a readonly variable set) ends the member with
@@ -582,7 +582,7 @@ build TFmSettings
 #                edit new mkdir delete rename count copyout moveout copyin movein test.
 #                Asked on the key itself, so it has to be quick. A yes for count
 #                calls Count, one for view or copyout Get, one for test Test, for delete Remove, for
-#                mkdir MakeDir; in this version a yes for another one is a refusal too. Alt+F9 (Get) and
+#                mkdir MakeDir, for rename Rename, for copyin Put; in this version a yes for another one is a refusal too. Alt+F9 (Get) and
 #                `Test archive` ask it of an object that no panel shows, too
 #   Count PLACE NAMES  NAMES an array of entries' names in PLACE, empty: all that is
 #                in it. RESULT = `FILES FOLDERS OTHERS BYTES PARTIAL`, the sum of these
@@ -613,6 +613,15 @@ build TFmSettings
 #                is never for a moment neither the old state nor the new one
 #   MakeDir PLACE NAME  a new empty folder NAME in PLACE: one name; something of that
 #                name is there: a reason. The rest as with Remove
+#   Rename PLACE NAME NEW  the entry NAME of PLACE gets the name NEW, one name. Something else has it: a
+#                reason, never replaced; NEW may be NAME in other letters. The rest as with Remove
+#   Put PLACE DIR NAMES [replace SEEN]  the entries NAMES (an array, never empty) of the real folder DIR, absolute, with
+#                all that is below them, copied into PLACE. DIR stays as it is. A folder comes to one that is there; a
+#                folder and something else never replace each other: a reason. Files would be replaced: rc 3,
+#                nothing is done, RESULT = `3 files: a, docs/b, docs/c` for the user, five names at most, REPLY =
+#                what is to be replaced, all of it, in any form. kfm asks, and calls again with the word `replace` and
+#                that REPLY as SEEN. The plugin works it out anew then: only what SEEN says may be
+#                replaced, anything else is rc 3 again, with the new answer. The rest as with Remove
 #   Lists ARRAY  its own history lists, two elements each: the name shown (one
 #                line, no two alike), the TRecentList object. Default: none.
 #                Asked on the key itself (Alt+Down, Alt+H), so quick, no job, no
@@ -629,7 +638,7 @@ build TFmSettings
 #                would delete the object whose member is running) and never
 #                touches the command line; the panel is not read again after it
 #   Close        the panel leaves it, or kfm ends; once for each good Open
-#   Job [TITLE]  not to be overridden: a job of kfm's for Open, Read, Get, Test, Remove and MakeDir, with its
+#   Job [TITLE]  not to be overridden: a job of kfm's for Open, Read, Get, Test, Remove, MakeDir, Rename and Put, with its
 #                box; rc 1: one is open, or the user has cancelled a job of this
 #                call. The plugin ends it with tjob.end. TITLE empty: `Reading`.
 #                Its tools have no terminal (tjob.new -t)
@@ -677,6 +686,8 @@ class TFmPlugin
         nofields func Test
         nofields func Remove
         nofields func MakeDir
+        nofields func Rename
+        nofields func Put
         nofields proc Lists
         nofields proc Pick
         nofields proc Close
@@ -696,6 +707,8 @@ TFmPlugin.Get() { kk._return 'the plugin cannot copy out'; return 1; }
 TFmPlugin.Test() { kk._return 'the plugin cannot test'; return 1; }
 TFmPlugin.Remove() { kk._return 'the plugin cannot do this'; return 1; }
 TFmPlugin.MakeDir() { kk._return 'the plugin cannot do this'; return 1; }
+TFmPlugin.Rename() { kk._return 'the plugin cannot do this'; return 1; }
+TFmPlugin.Put() { kk._return 'the plugin cannot do this'; return 1; }
 TFmPlugin.Lists() { local -n __fvmpl_a=$1; __fvmpl_a=(); }
 TFmPlugin.Pick() { :; }
 TFmPlugin.Close() { :; }
@@ -2673,7 +2686,7 @@ fv.fm._plDo() {
 }
 
 # fv.fm._plCall OBJECT MEMBER ARG... — the only way kfm calls a member
-# (fv.fm._plDo): RESULT and REPLY emptied before. rc the member's 0 or 2, else 1;
+# (fv.fm._plDo): RESULT and REPLY emptied before. rc the member's 0 or 2, a 3 of Put, else 1;
 # its RESULT and REPLY, but a RESULT with rc not 0 (a reason, for a box) cut to
 # 1000 characters. When no job was open before, what the member has left of
 # one is ended, its box too. The user has cancelled a job of the call (PLX): rc 2
@@ -2699,7 +2712,7 @@ fv.fm._plCall() {
     __FV_FM_PLR=''
     if [[ -n $__FV_FM_PLX ]]; then __FV_FM_PLR=$(( __fvm_s != 0 )) __fvm_s=2; fi
     __FV_FM_PLX=$__fvm_px __FV_FM_PLJ=$__fvm_pj
-    if (( __fvm_s && __fvm_s != 2 )); then __fvm_s=1; fi
+    if (( __fvm_s && __fvm_s != 2 )) && ! [ "$__fvm_m$__fvm_s" = Put3 ]; then __fvm_s=1; fi
     # (a box of 20 KB takes seconds)
     if (( __fvm_s )); then __fvm_r=${RESULT-}; RESULT=${__fvm_r:0:1000}; fi
     return "$__fvm_s"
@@ -2918,7 +2931,7 @@ fv.fm._plFresh() {
     return 0
 }
 
-# fv.fm._plDone N — the plugin of panel N has changed something in its place (F7, F8): panel N is
+# fv.fm._plDone N — the plugin of panel N has changed something in its place (fv.fm._plAct): panel N is
 # read again, and the other one, when it shows the same file or is a folder's (the file has another
 # size now). The user has asked for nothing else, so no place is recorded
 fv.fm._plDone() {
@@ -3253,7 +3266,7 @@ fv.fm._can() {
     if [ "$2" = names ]; then REPLY='its names are no files'
     elif [ "$2" = unpack ]; then REPLY='F5 copies out of an archive'
     elif [[ ' view edit new mkdir delete rename count copyout moveout copyin movein test ' == *" $2 "* ]]; then
-        local RESULT='' __fvm_cs=0 __fvm_cm=' count view copyout test delete mkdir '
+        local RESULT='' __fvm_cs=0 __fvm_cm=' count view copyout test delete mkdir rename copyin '
         fv.fm._plCall "${__FV_FM_PO[$1]}" Can "$2" "${__FV_FM_PD[$1]-}" || __fvm_cs=$?
         if (( ! __fvm_cs )) && [[ $__fvm_cm == *" $2 "* ]]; then return 0; fi
         if (( ! __fvm_cs )); then REPLY='kfm cannot do this in a plugin yet'
@@ -4674,11 +4687,27 @@ fv.fm._confirm() {
     (( ${#__fvm_cl[@]} ))
 }
 
-# fv.fm._plAct N WHAT MEMBER ARG — a member that changes something in the place of panel N, called with the place
-# and ARG: done, rc 0 and the panels read again; else rc 1: a box with WHAT and the reason, no box after an Esc
+# fv.fm._plAct N WHAT MEMBER ARG... — a member that changes something in the place of panel N, called with the place
+# and the ARGs: done, rc 0 and the panels read again; else rc 1: a box with WHAT and the reason, no box after an Esc.
+# Put's rc 3: the user is asked, and a Yes stands for what was in the question and for nothing more: with another
+# answer of the second call (what is there, or the files, have changed meanwhile) the question comes again
 fv.fm._plAct() {
-    local __fvm_s=0 RESULT='' REPLY=''
-    fv.fm._plCall "${__FV_FM_PO[$1]}" "$3" "${__FV_FM_PD[$1]-}" "$4" || __fvm_s=$?
+    local __fvm_s __fvm_t __fvm_n RESULT='' REPLY=''
+    local -a __fvm_r=()
+    while :; do
+        __fvm_s=0
+        fv.fm._plCall "${__FV_FM_PO[$1]}" "$3" "${__FV_FM_PD[$1]-}" "${@:4}" ${__fvm_r[@]+"${__fvm_r[@]}"} || __fvm_s=$?
+        if (( __fvm_s != 3 )); then break; fi
+        __fvm_r=(replace "$REPLY")
+        __fvm_t=$RESULT
+        if [[ $__fvm_t != *?': '?* ]]; then __fvm_t='files: no names given'; fi
+        fv.fm._nm "${__fvm_t#*: }" 300
+        __fvm_n=$REPLY
+        fv.fm._nm "${__fvm_t%%: *}" 40
+        if [[ $REPLY == '1 '* ]]; then __fvm_t="$REPLY is in the archive already: $__fvm_n. Replace it?"
+        else __fvm_t="$REPLY are in the archive already: $__fvm_n. Replace them?"; fi
+        fv.fm._ask Copy "$__fvm_t" || return 1
+    done
     if (( __fvm_s == 1 )); then fv.fm._msg '%s: %s' "$2" "${RESULT:-no reason given}"; return 1; fi
     # (an Esc, and the member says that it has done it all the same)
     if (( __fvm_s )) && ! [ "$__FV_FM_PLR" = 0 ]; then return 1; fi
@@ -4718,6 +4747,46 @@ fv.fm._plDelete() {
     if (( ${#fmpd_n[@]} == 1 )); then fv.fm._nm "${fmpd_n[0]}" 48; else REPLY="${#fmpd_n[@]} entries"; fi
     fv.fm._ask Delete "Delete $REPLY$__fvm_w from $__fvm_t?" 'No undo.' || return 0
     fv.fm._plAct "$1" "Cannot delete from $__fvm_t" Remove fmpd_n || :
+}
+
+# fv.fm._plRename N — Shift+F6 in panel N, a plugin's: the focused entry, by its member Rename
+fv.fm._plRename() {
+    local __fvm_e __fvm_o __fvm_x __fvm_sw __fvm_sh RESULT='' REPLY=''
+    local -n __fvm_or=__FMFV_${1}_ord __fvm_nn=__FMFV_${1}_name
+    fv.fm._pull "$1"
+    __fvm_e=${__fvm_or[${__FV_FM_FOC[$1]:-0}]-}
+    if [[ -z $__fvm_e ]] || fv.fm._isUp "$1" "$__fvm_e"; then return 0; fi
+    __fvm_o=${__fvm_nn[__fvm_e]}
+    fv.fm._scr
+    fv.fm._nm "$__fvm_o" "$(( __fvm_sw > 64 ? 47 : __fvm_sw - 17 ))"
+    fv.fm._cpDlg "Rename $REPLY to:" "$__fvm_o" Rename || return 0
+    __fvm_x=$REPLY
+    if [ "$__fvm_x" = "$__fvm_o" ]; then return 0; fi
+    fv.fm._nm "$__fvm_x" 40
+    if fv.fm._plAct "$1" "Cannot rename to $REPLY" Rename "$__fvm_o" "$__fvm_x"; then fv.fm._focus "$1" "$__fvm_x" || :; fi
+}
+
+# fv.fm._plPut N O — F5 from panel O, a folder's, into panel N, a plugin's: the caller's fmcp_it, paths of entries of O, by the
+# member Put. Refused is the file that the plugin stands on (by what it is, not by its name), what holds it, and what a copy
+# into a folder refuses, too: a name that is too long here, a source outside the jail. Done: their marks go
+fv.fm._plPut() {
+    local __fvm_p __fvm_w='' __fvmc_pn=$2 RESULT='' REPLY=''
+    local -a fmpd_n=()
+    local -n __fvm_mk=__FMFV_${2}_marks
+    for __fvm_p in "${fmcp_it[@]}"; do
+        if fv.fm._lgIs "$__fvm_p"; then __fvm_w=$__FV_FM_LONGNM
+        elif ! fv.fm._jail "$__fvm_p" || { [[ ! -L $__fvm_p ]] && fv.fm._srcHit "$__fvm_p"; }; then fv.fm._delWhy "$REPLY"; __fvm_w=${REPLY#refused: }; fi
+        if [[ -n $__fvm_w ]]; then
+            fv.fm._nm "${__fvm_p##*/}" 40
+            fv.fm._msg 'Cannot copy %s to %s: %s' "$REPLY" "${__FV_FM_PT[$1]}" "$__fvm_w"
+            return 0
+        fi
+        fmpd_n+=("${__fvm_p##*/}")
+    done
+    fv.fm._plAct "$1" "Cannot copy to ${__FV_FM_PT[$1]}" Put "${__FV_FM_D[$2]}" fmpd_n || return 0
+    fv.fm._did "$2"
+    for __fvm_p in "${fmpd_n[@]}"; do if [[ -n ${__fvm_mk[$__fvm_p]-} ]]; then __fvm_mk["$__fvm_p"]=''; fi; done
+    fv.fm._unMarks
 }
 
 # fv.fm._delete — F8 in the active panel (stage 17; in a plugin's: fv.fm._plDelete): fv.fm._targets, then
@@ -7456,6 +7525,7 @@ fv.fm._cpKey() {
     local -a __fvm_tg=() fmcp_it=() __fvml_fn=() __fvml_du=()
     fv.fm._act
     if [[ -z $__fvm_an ]]; then return 0; fi
+    if [ "$1" = ren ] && [[ -n ${__FV_FM_PL[__fvm_an]-} ]]; then fv.fm._plRename "$__fvm_an"; return 0; fi
     __fvmc_pn=$__fvm_an
     if [ "$1" = copy ]; then __fvm_v=copy; fv.fm._targets "$__fvm_an" __fvm_tg all || return 0
     else
@@ -7501,15 +7571,18 @@ fv.fm._cpKey() {
             return 0
         fi
     else
-        local __fvm_lb="${__fvm_v^} $REPLY to:" __fvm_o=$(( 1 - __fvm_an )) __fvm_nt=''
+        local __fvm_lb="${__fvm_v^} $REPLY to:" __fvm_o=$(( 1 - __fvm_an )) __fvm_nt='' __fvm_pi=''
         local __fvm_to=${__FV_FM_D[__fvm_o]-}
-        # (into a plugin: its place when kfm can do that, else no target and why. After the label: fv.fm._can answers in REPLY)
+        # (into a plugin: the panel's title stands for its place when kfm can do that, else no target and why. After the
+        # label: fv.fm._can answers in REPLY)
         if [[ -n ${__FV_FM_PL[__fvm_o]-} ]]; then
-            if fv.fm._can "$__fvm_o" "${__fvm_v}in"; then fv.fm._place "$__fvm_o"; __fvm_to=$REPLY
-            else __fvm_to='' __fvm_nt=${REPLY:+"Not into ${__FV_FM_PL[__fvm_o]}: $REPLY"}; fi
+            if fv.fm._can "$__fvm_o" "${__fvm_v}in"; then __fvm_pi=1 REPLY='copy it to a folder first'; fi
+            if [[ -n $__fvm_pi && -z ${__FV_FM_PL[__fvm_an]-} ]]; then __fvm_to=${__FV_FM_PT[__fvm_o]}
+            else __fvm_pi='' __fvm_to='' __fvm_nt=${REPLY:+"Not into ${__FV_FM_PL[__fvm_o]}: $REPLY"}; fi
         fi
         fv.fm._cpDlg "$__fvm_lb" "$__fvm_to" "${__fvm_v^}" "$__fvm_nt" || return 0
         __fvm_x=$REPLY
+        if [[ -n $__fvm_pi ]] && [ "$__fvm_x" = "$__fvm_to" ]; then fv.fm._plPut "$__fvm_o" "$__fvm_an"; return 0; fi
         if ! fv.fm._cpTo "$__fvm_an" "$__fvm_x" "${#fmcp_it[@]}"; then
             fv.fm._msg "Cannot $__fvm_v to %s: %s" "$__fvm_x" "$REPLY"
             return 0
@@ -7557,7 +7630,7 @@ fv.fm._rnTo() {
 fv.fm._cpTo() {
     local __fvm_p=$2 __fvm_d __fvm_c __fvm_l=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz __fvm_a=0
     __fvmc_to='' __fvmc_as=''
-    if fv.fm._plName "$2"; then REPLY='kfm cannot copy or move into a plugin yet; ./ before it makes it a file name'; return 1; fi
+    if fv.fm._plName "$2"; then REPLY="a plugin's place is not typed here: show it in the other panel; ./ before it makes it a file name"; return 1; fi
     if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then
         __fvm_p=${__fvm_p//\\//}
         if [[ $__fvm_p == ["$__fvm_l"]: || $__fvm_p == ["$__fvm_l"]:/* ]]; then __fvm_a=1
@@ -10621,7 +10694,7 @@ fv.fm._klist() {
         '  A file named like an archive (.zip, .tar.gz ...) is never run by'
         '  Enter. Ctrl+PgDn on a file that is no archive: a box says so.'
         '  In an archive F3 views a file, F5 copies out, F7 makes a folder,'
-        '  F8 deletes. F4, F6 and a copy into it do nothing there yet.'
+        '  F8 deletes, F5 in a folder copies into it. Not yet: F4, F6.'
         '  File, Test archive in the menu checks one.'
         '  mintty may not send Alt+F9: File, Unpack... in the menu does it.'
         '  A copy of a hard-linked file is a separate file.'

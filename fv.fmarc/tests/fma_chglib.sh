@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# fma_chglib.sh - what the tests of a change share (Remove, MakeDir). Not a test file. Sourced after fma_init and
+# fma_chglib.sh - what the tests of a change share (Remove, MakeDir, Put, Rename). Not a test file. Sourced after fma_init and
 # fma_getlib.sh, whose AT, DO, RUNS are used here: 1 the run that writes the new archive, 2 that tests it, 3 that lists it.
 #
 #   mka KIND...       the archives @/a/x.KIND, made by the tools from the files of `src_`, those whose tool is here; KINDS = these
@@ -9,6 +9,8 @@
 #   at_ FILE [DIR]    an object on FILE, its folder DIR read; P the place
 #   rm_ NAME...       Remove in P; R as of `c`, and ` +N` when it has run a job N times
 #   md_ NAME          MakeDir in P
+#   put_ NAME...      Put these of the folder S into P, with the words of REPL (a `replace` and what SEEN says); SEEN = its REPLY
+#   ren_ NAME NEW     Rename in P
 #   ents              R = the rows of P read again (no `fresh`), ` +N` when that was by a job
 #   un_ KIND FILE     REPLY = what its tool unpacks from FILE, as tree_ has it
 #   keep_ FILE        remembers FILE; kept WHAT WANT: a test, R is WANT, a pattern, FILE is as it was to the byte,
@@ -57,6 +59,9 @@ at_() {
 did_() { if (( RUNS )); then R+=" +$RUNS"; fi; }
 rm_() { GN=("$@") RUNS=0; c Remove "$P" GN; did_; }
 md_() { RUNS=0; c MakeDir "$P" "$1"; did_; }
+S=$TMP/s SEEN='' REPL=()
+put_() { GN=("$@") RUNS=0; c Put "$P" "$S" GN "${REPL[@]}"; SEEN=$REPLY; did_; }
+ren_() { RUNS=0; c Rename "$P" "$1" "$2"; did_; }
 ents() { RUNS=0; rd "$P"; did_; }
 un_() {
     D=$TMP/un/$(( ++UNO ))
@@ -71,11 +76,12 @@ un_() {
 UNO=0 KF='' KS='' KL=''
 keep_() { KF=$1 KS=$(cksum < "$1") KL=$(ls -A "${1%/*}"); ents; KR=$R; }
 kept() {
-    local r=$R w=''
+    local r=$R w='' REPLY
     if [[ $r != $2 ]]; then w+=" said [$r] want [$2]"; fi
     if [[ $(cksum < "$KF") != "$KS" ]]; then w+=' the archive is another'; fi
     if [[ $(ls -A "${KF%/*}") != "$KL" ]]; then w+=" beside it [$(ls -A "${KF%/*}")]"; fi
-    if [[ -n $(ls -A "$TMP/jt") ]] || tjob.isOpen; then w+=' a job is left'; fi
+    jt_
+    if [[ -n $REPLY ]] || tjob.isOpen; then w+=' a job is left'; fi
     ents
     if [[ $R != "$KR" ]]; then w+=" it reads [$R] want [$KR]"; fi
     kt_test_start "$1"

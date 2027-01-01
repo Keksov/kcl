@@ -107,3 +107,13 @@ Look whether a name is taken before you give it to a function.
 * What is not there yet says `this cannot be done in an archive yet`. F7 refuses a name that differs only in its letters, on Windows and macOS.
 * Times (Git-bash, median of 5, one of 50 entries, 1 MB): tar.gz 2.2 s, zip 2.3 s. Five mutants of the list and two for the rights are caught (033, 034).
 * No test sets a right of Windows by `icacls`; 034 gives kfm a list of its own instead.
+
+## As built: KB2 (2027-01-01)
+
+`Put` and `Rename` are each a MAKE for `_change`; `_made` gives a rc 3 of MAKE through. Kfm's side: `fv.fm._plPut`, `_plRename`, the question in `_plAct`.
+
+* **`Put PLACE DIR NAMES [replace SEEN]`**: with rc 3 REPLY is all that would be replaced, and kfm gives it back as SEEN. The plugin works it out anew; any difference is rc 3 again, so a Yes stands only for what was in the question.
+* What is there already is looked at after the sources were read, in the job, before the tool runs. A name that differs from one in the archive only in its letters is refused on Windows and macOS.
+* Two source names that are one name here are refused too. Another size, a file more or less after the reading: `verify` refuses. **Not seen**: a source that is written to while it is packed and keeps its size (the manifest has names, kinds and sizes). For F6 into an archive (KB4) that is not enough: there the times count too.
+* A plugin's place typed into the line of F5 is refused: `a plugin's place is not typed here: show it in the other panel; ./ before it makes it a file name`.
+* Times (F5 of a file of 20 KB into 50 entries, 1 MB): tar.gz 2.4 s, zip 2.8 s.

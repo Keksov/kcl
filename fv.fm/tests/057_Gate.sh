@@ -477,6 +477,11 @@ rowrun() {
                 want=''
                 if [[ $st == 'fv.fm._cpDlg|' ]]; then st=''; else why+=' no box of F5'; fi
             fi
+            # (one for rename: the box for the new name)
+            if (( ! canrc )) && [[ $word == rename ]]; then
+                want=''
+                if [[ $st == 'fv.fm._cpDlg|' ]]; then st=''; else why+=' no box of Shift+F6'; fi
+            fi
             # (one for mkdir: the box for the name; one for delete: what is marked is counted for the question)
             if (( ! canrc )) && [[ $word == mkdir ]]; then
                 want=''

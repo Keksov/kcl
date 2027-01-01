@@ -44,6 +44,8 @@ class TFmArchive : TFmPlugin
         nofields override func Test
         nofields override func Remove
         nofields override func MakeDir
+        nofields override func Rename
+        nofields override func Put
         nofields override proc Close
 end
 
@@ -517,7 +519,9 @@ fv.fmarc._can() {
         view|copyout) __fa_a=extract ;;
         test) __fa_a=test ;;
         delete) __fa_a=delete ;;
-        mkdir) __fa_a=add ;;
+        mkdir|copyin) __fa_a=add ;;
+        rename) __fa_a=rename
+            if [[ ${__fa_o[kind]} == tar* ]]; then __fa_r='a tar cannot have an entry renamed: copy it out and in again'; return 1; fi ;;
         *) __fa_r='this cannot be done in an archive yet'; return 1 ;;
     esac
     tarchive.can "${__fa_o[kind]}" "$__fa_a" || { __fa_r=$RESULT; return 1; }
@@ -1147,7 +1151,7 @@ fv.fmarc._step() {
 }
 # _made MAKE — in the job: the new archive, the caller's __fa_out, in a folder beside the old one; tested, listed into
 # the arrays __fa_new and compared with what it has to be. MAKE gives the command, __fa_w, and the arguments of
-# tarchive.verify, __fa_v: OLD GONE ADDED INTO. rc as _run's; only 0 says that it is right
+# tarchive.verify, __fa_v: OLD GONE ADDED INTO; its rc 1 and 3 are also this one's. rc as _run's; only 0 says that it is right
 fv.fmarc._made() {
     local __fa_s=${__fa_real%/*} __fa_t __fa_p=-p
     local -a __fa_w=() __fa_v=()
@@ -1160,7 +1164,7 @@ fv.fmarc._made() {
     tjob.folder || return 1
     __fa_lists=$RESULT
     __fa_r='the tool cannot be asked for it'
-    "$1" || return 1
+    "$1" || return
     fv.fmarc._step Packing '' "${__fa_w[@]}" || return
     __fa_s='the new archive is not whole: '
     tarchive.testJob "$__fa_out" __fa_w || { __fa_r=$__fa_s${RESULT:-it cannot be tested}; return 1; }
@@ -1198,7 +1202,7 @@ fv.fmarc._placed() {
     return 1
 }
 # _change TITLE MAKE — the archive changed by what MAKE says (_made). rc 0: it is, and the listing is the new one's;
-# rc 1, __fa_r = the reason, and rc 2, an Esc: nothing is. The caller has __fa_o and __fa_x, and looked whether
+# rc 1, __fa_r = the reason, rc 2, an Esc, and rc 3, of MAKE: nothing is. The caller has __fa_o and __fa_x, and looked whether
 # its rows are of this listing
 fv.fmarc._change() {
     local __fa_z=0 __fa_real='' __fa_modeless='' __fa_lists='' __fa_out='' __fa_id='' __fa_at=$(( ! ${__fa_o[at]} ))
@@ -1238,6 +1242,22 @@ fv.fmarc._remove() {
     fv.fmarc._change "Deleting from ${__fa_o[file]##*/}" fv.fmarc._gone
 }
 
+# _fold — rc 0: here two names that differ only in their letters are one
+fv.fmarc._fold() { [[ $__FV_FA_WIN == 1 || $OSTYPE == darwin* ]]; }
+# _free NAME [BUT] — rc 0: NAME is a name, and nothing in the folder shown has it, but for its entry BUT; rc 1: __fa_r = the reason
+fv.fmarc._free() {
+    local i f=''
+    local -n c=__FV_FA_D_${this}_name
+    __fa_r='one name is wanted, without a /'
+    if [[ -z $1 || $1 == */* || $1 == . || $1 == .. ]] || { (( __FV_FA_WIN )) && [[ $1 == *\\* ]]; }; then return 1; fi
+    if fv.fmarc._fold; then f=1; fi
+    for i in "${c[@]}"; do
+        if [[ -n ${2-} ]] && [ "$i" = "$2" ]; then continue; fi
+        # (where the letters do not count it would be unpacked into the other one)
+        if [ "$i" = "$1" ] || { [[ -n $f ]] && [ "${i,,}" = "${1,,}" ]; }; then __fa_r="$i is there already"; return 1; fi
+    done
+}
+
 # (MakeDir: the folder is made beside the lists and packed from there)
 fv.fmarc._comes() {
     __fa_r='no temporary folder can be made'
@@ -1252,20 +1272,99 @@ fv.fmarc._comes() {
 fv.fmarc._makedir() {
     local __fa_f __fa_d='' __fa_x __fa_i
     local -a __fa_n=() __fa_to=() __fa_m_r __fa_m_x __fa_m_i __fa_m_p __fa_m_k __fa_m_z
-    local -n __fa_o=__FV_FA_O_$this __fa_c=__FV_FA_D_${this}_name
+    local -n __fa_o=__FV_FA_O_$this
     __fa_n=("$2")
     fv.fmarc._c _here "$1" || return 1
-    __fa_r='one name is wanted, without a /'
-    if [[ -z $2 || $2 == */* || $2 == . || $2 == .. ]] || { (( __FV_FA_WIN )) && [[ $2 == *\\* ]]; }; then return 1; fi
-    for __fa_i in "${__fa_c[@]}"; do
-        # (where the letters do not count it would be unpacked into the other one)
-        if [ "$__fa_i" = "$2" ] || { [[ $__FV_FA_WIN == 1 || $OSTYPE == darwin* ]] && [ "${__fa_i,,}" = "${2,,}" ]; }; then
-            __fa_r="$__fa_i is there already"
-            return 1
-        fi
-    done
+    fv.fmarc._free "$2" || return 1
     __fa_x=__FV_FA_L${__fa_o[at]}_$this
     fv.fmarc._change "Changing ${__fa_o[file]##*/}" fv.fmarc._comes
+}
+
+# (Rename)
+fv.fmarc._named() {
+    tarchive.renameJob "$__fa_real" "$__fa_x" "$__fa_i" "$__fa_to" "$__fa_lists" "$__fa_out" __fa_w && tarchive.renamed "$__fa_x" "${__fa_o[kind]}" "$__fa_i" "$__fa_to" __FV_FA_T \
+        || { __fa_r=${RESULT:-$__fa_r}; return 1; }
+    __fa_v=(__FV_FA_T '' '' '')
+}
+fv.fmarc._rename() {
+    local __fa_f __fa_d='' __fa_x __fa_i __fa_to __fa_z=0
+    local -n __fa_o=__FV_FA_O_$this
+    fv.fmarc._c _here "$1" || return 1
+    fv.fmarc._free "$3" "$2" || return 1
+    __fa_x=__FV_FA_L${__fa_o[at]}_$this __fa_to=${__fa_d:+$__fa_d/}$3
+    local -n __fa_a=${__fa_x}_name
+    if ! fv.fmarc._c _index "${__fa_d:+$__fa_d/}$2"; then __fa_r='the archive has changed: Ctrl+R'; return 1; fi
+    __fa_i=$REPLY
+    fv.fmarc._change "Changing ${__fa_o[file]##*/}" fv.fmarc._named || __fa_z=$?
+    fv.fmarc._drop __FV_FA_T
+    return "$__fa_z"
+}
+
+# (Put: what the sources are is read before the tool sees them, and the new archive is held against that. So one that
+# is changed, comes or goes before it is packed is a difference, but not when it keeps its size)
+fv.fmarc._puts() {
+    fv.fm._jbsay Reading
+    __fa_r='the files cannot be read'
+    ttreecmp.read __fa_to __fa_m || return 1
+    tarchive.addJob "$__fa_real" "$__fa_x" "$__fa_from" __fa_n "$__fa_d" __fa_m "$__fa_lists" "$__fa_out" __fa_w \
+        || { __fa_r=${RESULT:-the tool cannot be asked for it}; return 1; }
+    fv.fmarc._met || return
+    __fa_v=("$__fa_x" '' __fa_m "$__fa_d")
+}
+# _met — what of the sources, __fa_m, is in the archive already. rc 1: __fa_r = what is never replaced; rc 3: files that the user
+# has not been asked about: __fa_r = these for a question, __fa_y = all of them, for `Put ... replace SEEN`
+fv.fmarc._met() {
+    local i k x y f='' p=${__fa_d:+$__fa_d/} n=0 t='' s=''
+    local -A w=()
+    local -a m=()
+    local -n a=${__fa_x}_name b=${__fa_x}_kind
+    if fv.fmarc._fold; then f=1; fi
+    for i in "${!__fa_m_i[@]}"; do
+        x=${__fa_n[__fa_m_i[i]]}${__fa_m_p[i]:+/${__fa_m_p[i]}}
+        m[i]=$x y=$x
+        if [[ -n $f ]]; then y=${x,,}; fi
+        if [[ -n ${w["/$y"]-} ]]; then __fa_r="$x and ${m[${w["/$y"]}]} are one name here"; return 1; fi
+        w["/$y"]=$i
+    done
+    for i in "${!a[@]}"; do
+        x=${a[i]}
+        if [[ -n $p ]]; then
+            if [[ $x != "$p"* ]]; then continue; fi
+            x=${x#"$p"}
+        fi
+        y=$x
+        if [[ -n $f ]]; then y=${x,,}; fi
+        k=${w["/$y"]-}
+        if [[ -z $k ]]; then continue; fi
+        if ! [ "$x" = "${m[k]}" ]; then __fa_r="$x is there already"; return 1; fi
+        case ${b[i]}${__fa_m_k[k]} in
+            dd) continue ;;
+            d*) __fa_r="$x is a folder in the archive, and a folder is not replaced by a file"; return 1 ;;
+            *d) __fa_r="$x is a file in the archive, and a file is not replaced by a folder"; return 1 ;;
+        esac
+        n=$(( n + 1 )) s+=/$x/
+        if (( n <= 5 )); then t+=", $x"; elif (( n == 6 )); then t+=', ...'; fi
+    done
+    if (( ! n )) || { [[ -n $__fa_yes ]] && [ "$__fa_seen" = "$s" ]; }; then return 0; fi
+    __fa_y=$s __fa_r="$n files: ${t#, }"
+    if (( n == 1 )); then __fa_r="1 file: ${t#, }"; fi
+    return 3
+}
+fv.fmarc._put() {
+    local __fa_f __fa_d='' __fa_x __fa_i __fa_from=$2 __fa_yes='' __fa_seen=${5-}
+    local -a __fa_n=() __fa_to=() __fa_m_r __fa_m_x __fa_m_i __fa_m_p __fa_m_k __fa_m_z
+    local -n __fa_o=__FV_FA_O_$this __fa_q=$3
+    if [ "${4-}" = replace ]; then __fa_yes=1; fi
+    fv.fmarc._c _here "$1" || return 1
+    if (( ! ${#__fa_q[@]} )); then __fa_r='nothing is named'; return 1; fi
+    for __fa_i in "${__fa_q[@]}"; do
+        __fa_f=${__fa_from%/}/$__fa_i
+        # (a folder that holds it: tarchive.addJob, for the new archive is made in there too)
+        if [[ ! -L $__fa_f && $__fa_f -ef ${__fa_o[file]} ]]; then __fa_r="$__fa_i is the archive itself"; return 1; fi
+        __fa_n+=("$__fa_i") __fa_to+=("$__fa_f")
+    done
+    __fa_x=__FV_FA_L${__fa_o[at]}_$this
+    fv.fmarc._change "Copying into ${__fa_o[file]##*/}" fv.fmarc._puts
 }
 
 fv.fmarc._close() {
@@ -1297,5 +1396,7 @@ TFmArchive.Get() { fv.fmarc._answer _get "$@"; }
 TFmArchive.Test() { fv.fmarc._answer _test; }
 TFmArchive.Remove() { fv.fmarc._answer _remove "$@"; }
 TFmArchive.MakeDir() { fv.fmarc._answer _makedir "$1" "${2-}"; }
+TFmArchive.Rename() { fv.fmarc._answer _rename "$1" "${2-}" "${3-}"; }
+TFmArchive.Put() { fv.fmarc._answer _put "$@"; }
 TFmArchive.Close() { fv.fmarc._do _close; }
 build TFmArchive
