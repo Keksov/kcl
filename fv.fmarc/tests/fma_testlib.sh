@@ -18,6 +18,8 @@
 #   rd PLACE [fresh]      Read into the arrays N_name ...: R = "rc RESULT", then the names, ` ` between
 #                         them, or that fv.fm._plBad refuses it
 #   sh TEXT               R = TEXT with $TMP as @, TAB LF CR as <T> <L> <C>
+#   jt_                   REPLY = what is in TMPDIR, but for the FIFO of a `> >(…)` (FreeBSD): bash itself removes
+#                         it, some time after its process has ended
 #   left [OBJECT]         R = the variables of objects (of that one) that are there, and jobs and their folders
 
 FM_SUITE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -87,10 +89,15 @@ rd() {
         if fv.fm._plBad N; then R="refused: $REPLY"; else local IFS=' '; sh "0 ${N_name[*]}"; fi
     fi
 }
+jt_() {
+    local f
+    REPLY=''
+    while IFS= read -r f; do if [[ -n $f && $f != sh-np.* ]]; then REPLY+="$f "; fi; done <<< "$(ls -A "$TMP/jt")"
+}
 left() {
-    local v
+    local v REPLY
     R=''
     for v in "${!__FV_FA_@}"; do if [[ $v == *"${1-fmplug}"* || $v == __FV_FA_T* ]]; then R+="$v "; fi; done
-    R+=$(ls -A "$TMP/jt")
+    jt_; R+=$REPLY
     if tjob.isOpen; then R+='a job'; fi
 }

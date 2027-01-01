@@ -33,6 +33,8 @@ go() {
     EX='' LEFT=none
     { IFS= read -r -d '' EX < "$TMP/exec" || :; } 2>/dev/null
     { IFS= read -r -d '' LEFT < "$TMP/left" || :; } 2>/dev/null
+    # (kfm has ended: now none of its FIFOs is there either, as jt_ has it)
+    LEFT+=$(ls -A "$TMP/jt")
     sh "$Q"
     Q=$R R=$TMP/two
 }

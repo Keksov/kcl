@@ -74,6 +74,8 @@ chmod +x "$TMP/bin/mv"
 PATH=$TMP/bin:$PATH; hash -r
 mv_() { : > "$MV_LOG"; MV_BAD=$1 MV_HOW=${2-}; rm_ keep; R+=" mv $(grep -c . "$MV_LOG")"; }
 NP='1 the new archive cannot take its place: ' OWN=$__FV_FA_WIN
+# (elsewhere than on Windows there are no rights to ask for)
+if (( ! OWN )); then fv.fmarc._modeless() { return 1; }; fi
 __FV_FA_WIN=1
 mv_ 9; kept "as on Windows: it fails for ever" "${NP}another program may have it open +3 mv 4"
 mv_ 9 touch; KR+=' +1'; kept "... the file is changed between two tries" '1 the archive has changed meanwhile +3 mv 1'
