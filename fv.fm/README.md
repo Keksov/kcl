@@ -853,7 +853,9 @@ Git-bash, MSYS2 and Cygwin.
 ## Speed
 
 Measured by kbool's bench on a CI Linux host, 80 x 24 screen (run 51719420290, a slow host; other
-runs are about 20 % faster). Windows and macOS are slower.
+runs are about 20 % faster). Windows and macOS are slower. The rows of archives are from run 53103002308 (Ubuntu host);
+on a Windows laptop with Git-bash they take three to five times as long: opening 1 to 2 s, F5 2 to 3 s, F6 out of a tar.gz 4.4 s.
+A change packs, tests and compares the whole archive, so a big one takes longer.
 
 | What | Time |
 |---|---|
@@ -867,6 +869,11 @@ runs are about 20 % faster). Windows and macOS are slower.
 | sort 10 000 files by size | 0.24 s |
 | copy 1 000 small files | 0.5 s (`cp -r`: 0.04 s) |
 | copy 10 000 small files | 1.3 s (`cp -r`: 0.35 s) |
+| open an archive of 1 000 files (zip / tar.gz) | 0.2 s, the first one after the start 0.45 s |
+| open a zip of 10 000 files | 0.75 s |
+| F5 of one file out of an archive of 1 MB | 0.6 s |
+| F5 of one file into it | 0.5 s |
+| F6 of one file out of it | 0.95 s |
 | idle, CPU used in 10 s | 0.07 s (Git-bash, Cygwin: 0.125 s; MSYS2: 0.19 s) |
 
 ## Limits
