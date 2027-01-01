@@ -478,10 +478,10 @@ rowrun() {
             else want="msg Cannot ${PHRASE[$word]} tst: $want|"; fi
             # (one for test: its Test, and the reason in the error box)
             if (( ! canrc )) && [[ $word == test ]]; then ec+='Test1|' want=''; fi
-            # (one for copyout: kfm's own box, left by Esc, and nothing asked of the plugin before its Enter)
-            if (( ! canrc )) && [[ $word == copyout ]]; then
+            # (one for copyout or moveout: kfm's own box, left by Esc, and nothing asked of the plugin before its Enter)
+            if (( ! canrc )) && [[ $word == copyout || $word == moveout ]]; then
                 want=''
-                if [[ $st == 'fv.fm._cpDlg|' ]]; then st=''; else why+=' no box of F5'; fi
+                if [[ $st == 'fv.fm._cpDlg|' ]]; then st=''; else why+=' no box of F5 or F6'; fi
             fi
             # (one for rename: the box for the new name)
             if (( ! canrc )) && [[ $word == rename ]]; then

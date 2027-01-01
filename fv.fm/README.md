@@ -350,15 +350,15 @@ top out again, the highlight on the archive.
 
 * **A script or a program with such a name is not run by Enter any more**: kfm looks into it, or says in a box why it cannot. To run it, type
   `./NAME` on the command line. (On a disk where every file is executable Enter would run `./a.zip` otherwise.)
-* **What works in an archive**: F3 and F5 ([below](#out-of-an-archive)); moving around, the orders, marks, quick search, bookmarks and Alt+Down as in
+* **What works in an archive**: F3, F5 and F6 ([below](#out-of-an-archive)); moving around, the orders, marks, quick search, bookmarks and Alt+Down as in
   a folder. A command you type runs in the folder that holds the archive.
-* **F8 deletes from an archive, F7 makes a folder in it, Shift+F6 renames an entry**, [F5 copies into it](#into-an-archive). F8 asks once, also for a folder that is not empty: the question says how much is in it.
+* **F8 deletes from an archive, F7 makes a folder in it, Shift+F6 renames an entry**, [F5 copies into it and F6 moves](#into-an-archive). F8 asks once, also for a folder that is not empty: the question says how much is in it.
   A new name that something has already is refused; a tar (also a compressed one) cannot have an entry renamed: copy it out and in again.
 * **How an archive is changed**: the archive is packed anew into a file beside it, which is tested and compared with the old one, and only then takes its place. So until the end the old one
   is untouched, and when anything fails, or after Esc, it stays. There is room needed for a second one (a zip and a 7z: a third for a moment).
 * **Where it refuses**, with a reason in a box: a `.rar`; a zip or 7z without 7-Zip; a file that is an archive only by its content (`.docx`, `.jar`, a program); one part of several; a file with several
   names (hard links), one that is somebody else's or write-protected, one with rights that kfm cannot give to a new file. Viewing and copying out work all the same.
-* **F4, F6 and a new file do not work in an archive yet**: a box says so.
+* **F4 and a new file do not work in an archive yet**: a box says so.
 * **`cd NAME`, `cd ..` and every command you type are about the folder that holds the archive**, not about what the panel shows: `cd docs` goes to a real
   folder `docs` beside the archive. Into the archive's `docs` goes Enter, or `cd arc:/path/a.zip//docs`.
 * **Space on a folder and Ctrl+L** count from the list of the archive, at once and without unpacking. The sizes are those of the unpacked files. At
@@ -388,6 +388,17 @@ With an archive in the other panel F5 copies the marked entries, else the highli
 * The archive itself, and a folder that holds it, cannot be copied into it. From one archive into another: copy it to a folder first.
 * When it is done, the marks go, and both panels are read again.
 
+**F6 moves into it**: the same, and then the sources are deleted. What they are is noted before they are packed, and only when the new archive has been tested, compared and put in its place,
+kfm deletes what is still that: the same file, its size and its times.
+
+* A source that was changed meanwhile stays, and the list at the end says both: `it is in the archive now; source kept: it changed during the move`. So does one that cannot be deleted. Of a folder to which
+  something came, or from which something went, all stays; of one in which a file was written to, that file.
+* After an Esc, a No, or any fault before that, no source is touched. Esc while the sources are deleted: they are all in the archive, and the list names those that are left.
+* Refused before anything is packed: a folder with a pipe, a socket or a device in it, for these do not come out of an archive again; one with a mount point in it, or with a folder that you may not write to; a source whose folder you
+  may not write to; what F6 refuses elsewhere.
+* **What an archive does not keep**, and what is gone with the source: ACLs, extended attributes, alternate data streams and attributes of Windows; that two names were one file (a tar keeps it, when both go into it at once). A zip and a 7z
+  have no owners, on Windows no rights either; a tar has whole seconds only. To keep these copy with F5, and delete by yourself.
+
 ### A new archive
 
 Alt+F5, or File, `Pack...`, packs the marked entries, else the highlighted one, folders with all that is in them, into a new archive. The box offers the other panel's
@@ -409,6 +420,7 @@ folder (this one's, when an archive is shown there) and the entry's name, for se
 |---|---|---|
 | an archive | F3 | shows a file: it is unpacked into a temporary folder, which is removed when the viewer ends |
 | an archive | F5 | copies the marked entries, else the highlighted one, folders with all that is in them. The box is that of [Copy](#copy-f5): a folder, or for one entry a new name |
+| an archive | F6 | the same as F5, and what came out whole is then deleted from the archive, all at once |
 | a folder | Alt+F9, or File, `Unpack...` | unpacks the marked archives, else the highlighted one, whole. With `Each into a folder of its own` (on when there are several) `a.tar.gz` goes into a folder `a`, a file without a known ending into `NAME.unpacked` |
 | both | File, `Test archive` | reads all of the archive and says whether it is whole. Nothing is written |
 
@@ -420,6 +432,12 @@ folder (this one's, when an archive is shown there) and the entry's name, for se
   not copied: a list at the end says which and why. For a folder in which something is damaged or missing kfm asks, and the answer is No unless you say Yes; then
   it is copied as it is, the damaged file too.
 * What was copied or unpacked whole loses its mark; the rest keeps it.
+* **F6 deletes from the archive only what is whole in the target**, and only after all is there. An entry with any word against it stays in the archive: one that was skipped, or a folder in which something was skipped, one that could not be placed,
+  a folder that was copied with something missing, and all of them after an Esc. What is below such a folder stays with it. Two more stay, and the list says so: a link in a zip or a 7z (nobody can say where it leads, so
+  kfm cannot compare it), and an entry that the archive has more than once (only the last one comes out). F5 copies both.
+* When the archive cannot be changed then, or is another one by that time: `The files are copied. They are still in the archive: REASON`. Nothing is lost, and the marks are gone, as after F5. Where nothing can be deleted
+  from an archive, a `.rar` for one, F6 says so before its box. The owner, and the set-uid, set-gid and sticky bits of a file do not come out.
+* From an archive into another one: copy to a folder first. The box says so, and takes a folder.
 * Several archives: one that is damaged does not stop the others, and there is one list at the end. Esc stops all; what is in its place by then stays.
 * `Test archive` finds a wrong check sum and an archive that is cut off. A plain tar has no check sums of its files' contents: a
   changed byte there is not found. An encrypted archive is never called whole: it cannot be read without its password.
@@ -1099,7 +1117,7 @@ Tab goes on to the others, the places and the commands. Its rows come from the `
 In a plugin's panel Enter, `..`, Backspace and Ctrl+PgUp / PgDn ask the plugin
 (`Enter`, `Up`), and Ctrl+R and the menu's Read again read its place anew
 (`Read` gets the word `fresh`; marks, focus and top row stay). A command, F5 to
-F8 and the end of a job never read a plugin, but when its own place was changed (F7, F8, Shift+F6, F5 into it): then that is read again, without `fresh`, and the other panel when it stands on the same file (`fv.fm._plDone`). A place written `NAME:DATA` can be
+F8 and the end of a job never read a plugin, but when its own place was changed (F7, F8, Shift+F6, F5 and F6 into it, F6 out of it): then that is read again, without `fresh`, and the other panel when it stands on the same file (`fv.fm._plDone`). A place written `NAME:DATA` can be
 gone to by `fv.fm._goPlace N TEXT` and by a typed `cd NAME:DATA`; `cd ./NAME:x`
 is the folder of that name. When the panel's own object serves DATA (`Has`), it
 only reads.
@@ -1107,9 +1125,11 @@ only reads.
 In a plugin's panel kfm's own view, edit, new file, new folder, delete, rename,
 count, copy, move and names on the command line never run; a box says why
 (`fv.fm._gate`, `fv.fm._can`). Where `Can` says yes the plugin's own member does it; so far that is `count`,
-`view`, `copyout`, `test`, `delete` (`Remove`, after kfm's question), `mkdir` (`MakeDir`), `rename` (`Rename`) and `copyin` (`Put`, F5 from the other panel). What `Put` would replace it tells by rc 3 and does nothing; kfm asks, and
-calls again with that answer, so a yes stands for these files only (`fv.fm._plAct`). `Pack` (Alt+F5, `fv.fm._pack`) is asked of an object that was made, not opened, and that no panel shows; a file that is there is rc 3 too. `fv.fm._plCount` asks `Count` for `FILES FOLDERS OTHERS BYTES PARTIAL`, at Space on a folder and at Ctrl+L, and takes nothing else for an answer. `Get` puts entries into a folder of kfm's: for F3 a temporary
-one, for F5 and Alt+F9 one inside the target, from where the code of a move places them ("out of a plugin" and "whole archives" in `fv.fm.sh`).
+`view`, `copyout`, `test`, `delete` (`Remove`, after kfm's question), `mkdir` (`MakeDir`), `rename` (`Rename`), `copyin` (`Put`, F5 from the other panel), `movein` (`Put`, F6) and `moveout` (`Get`, then `Remove`, F6). What `Put` would replace it tells by rc 3 and does nothing; kfm asks, and
+calls again with that answer, so a yes stands for these files only (`fv.fm._plAsk`). F6 into a plugin (`fv.fm._plMove`) notes the sources as a move to another disk does, before `Put`, and deletes them by the same code (`fv.fm._mvBase`, `_mvFold`, `_mvDw`) only after its rc 0; an Esc
+that `Put` has answered with 0 deletes nothing. F6 out of one (`fv.fm._unOut` with `move`, `fv.fm._unGone`): `Get` gets the word `move` and has to have a WHY for all that it cannot answer for, then one `Remove` with `moved` of the
+entries that were placed whole, by renames alone; no panel is read between the two, and the plugin refuses when what is there is not what `Get` read. `Pack` (Alt+F5, `fv.fm._pack`) is asked of an object that was made, not opened, and that no panel shows; a file that is there is rc 3 too. `fv.fm._plCount` asks `Count` for `FILES FOLDERS OTHERS BYTES PARTIAL`, at Space on a folder and at Ctrl+L, and takes nothing else for an answer. `Get` puts entries into a folder of kfm's: for F3 a temporary
+one, for F5, F6 and Alt+F9 one inside the target, from where the code of a move places them ("out of a plugin" and "whole archives" in `fv.fm.sh`).
 `Test` reads all of what the plugin stands on. Alt+F9 and `Test archive` in a folder's panel open an object of their own for each file, which no panel shows. What an event can turn into has a row in the
 table `__FV_FM_GATE`: **a new key, command or menu item needs its row**, else
 `057_Gate.sh` fails and a plugin's panel refuses it. The box of F5 / F6 takes no

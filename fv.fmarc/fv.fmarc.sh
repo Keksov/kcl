@@ -520,7 +520,9 @@ fv.fmarc._can() {
         view|copyout) __fa_a=extract ;;
         test) __fa_a=test ;;
         delete) __fa_a=delete ;;
-        mkdir|copyin) __fa_a=add ;;
+        mkdir|copyin|movein) __fa_a=add ;;
+        moveout) tarchive.can "${__fa_o[kind]}" extract || { __fa_r=$RESULT; return 1; }
+            __fa_a=delete ;;
         rename) __fa_a=rename
             if [[ ${__fa_o[kind]} == tar* ]]; then __fa_r='a tar cannot have an entry renamed: copy it out and in again'; return 1; fi ;;
         pack) fv.fmarc._news "${2-}"; return ;;
@@ -636,6 +638,8 @@ fv.fmarc._letter() {
         n) REPLY='a name that the tool cannot be asked for' ;;
         o) REPLY='a device, a pipe or a socket' ;;
         h) REPLY='a hard link whose file is not here' ;;
+        l) REPLY='a link: where it leads cannot be compared' ;;
+        t) REPLY='there is more than one of this name' ;;
         b) REPLY='what is below it cannot be unpacked' ;;
         *) REPLY='left out' ;;
     esac
@@ -797,6 +801,38 @@ fv.fmarc._left() {
     done
     __fa_sel=("${__fa_l[@]}") __fa_to=("${__fa_u[@]}") __fa_less=("${__fa_j[@]}")
 }
+# _stays — for a move, after _left: what would go from the archive and is not known to be in what comes out stays there. The entry
+# itself: not unpacked; a folder that holds it: into its __fa_less. So a link, when the listing does not know where it leads (7-Zip
+# may write another target); an entry that is there more than once, for only the last comes out; what is below a file
+fv.fmarc._stays() {
+    local i k n t x=${__fa_d:+$__fa_d/} y=''
+    local -A h=() s=()
+    local -a l=() u=() e=()
+    if [[ ${__fa_o[kind]} != tar* && ${__fa_kind[*]} == *l* ]]; then y=l; fi
+    if [[ -z $y && ${__fa_g[*]} != *[tu]* ]]; then return 0; fi
+    for k in "${!__fa_sel[@]}"; do n=${__fa_a[__fa_sel[k]]}; h["n${n:${#x}}"]=$k; done
+    for i in "${!__fa_a[@]}"; do
+        if [[ ${__fa_g[i]} == *u* ]]; then t=u
+        elif [ "${__fa_kind[i]}" = d ]; then continue
+        elif [[ ${__fa_g[i]} == *t* ]]; then t=t
+        elif [[ -n $y && ${__fa_kind[i]} == l ]]; then t=l
+        else continue; fi
+        if [[ ${__fa_a[i]} != "$x"* ]]; then continue; fi
+        n=${__fa_a[i]:${#x}}
+        k=${h["n${n%%/*}"]-}
+        if [[ -n $k ]]; then s[$k]+=" $t $i"; fi
+    done
+    for k in "${!__fa_sel[@]}"; do
+        if [[ -n ${s[$k]-} && -z ${__fa_less[k]-} ]]; then
+            fv.fmarc._without "${#x}" ${s[$k]}
+            n="it stays in the archive: ${REPLY#*: }"
+            if ! [ "${__fa_kind[__fa_sel[k]]}" = d ]; then __fa_why[__fa_to[k]]=$n; continue; fi
+            __fa_less[k]=$n
+        fi
+        l+=("${__fa_sel[k]}") u+=("${__fa_to[k]}") e+=("${__fa_less[k]-}")
+    done
+    __fa_sel=("${l[@]}") __fa_to=("${u[@]}") __fa_less=("${e[@]}")
+}
 # _unpack DIR P — a batch that unpacks what `pick` gave as P into the new folder DIR; REPLY = its number. rc 1: __fa_r = why not
 fv.fmarc._unpack() {
     local __fa_u
@@ -931,6 +967,15 @@ fv.fmarc._get() {
         tarchive.pick "$__fa_x" "${__fa_o[kind]}" __fa_sel __fa_p || { __fa_r='the archive has changed: Ctrl+R'; return 1; }
     fi
     fv.fmarc._c _left
+    # (Remove then wants this very listing: _remove)
+    if [ "${5-}" = move ]; then
+        __fa_o[got]=${__fa_o[no]} __fa_z=${#__fa_sel[@]}
+        fv.fmarc._c _stays
+        if (( ${#__fa_sel[@]} && __fa_z != ${#__fa_sel[@]} )); then
+            tarchive.pick "$__fa_x" "${__fa_o[kind]}" __fa_sel __fa_p || { __fa_r='the archive has changed: Ctrl+R'; return 1; }
+        fi
+        __fa_z=0
+    fi
     if (( ! ${#__fa_sel[@]} )); then return 0; fi
     __fa_r='another job is open'
     "$this.Job" "Unpacking ${__fa_o[file]##*/}" || return 1
@@ -1256,6 +1301,7 @@ fv.fmarc._remove() {
     local -n __fa_o=__FV_FA_O_$this __fa_n=$2
     # (never `all of it` by an empty array)
     if (( ! ${#__fa_n[@]} )); then __fa_r='nothing is named'; return 1; fi
+    if [ "${3-}" = moved ] && ! [ "${__fa_o[got]-}" = "${__fa_o[no]}" ]; then __fa_r='the archive has changed: Ctrl+R'; return 1; fi
     __fa_x=__FV_FA_L${__fa_o[at]}_$this
     local -n __fa_a=${__fa_x}_name
     fv.fmarc._c _wanted "$1" "$2" || return 1

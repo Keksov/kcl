@@ -44,8 +44,6 @@ kt_test_section "075: a cancel"
 JB="if $JOB; then :; fi"
 go "${PO[@]}" "run rm -f $FLAG; $HOLD" "$(gd ": > \"\$3/zq_notes\"; tst_job || { r=\$?; if [[ \$REPLY == '' ]]; then return 2; fi; kk._return \"\$REPLY\"; return 1; }")" "$V" "$ENTER" 'tick 30' "$ESC" "$W"
 k "Esc in the plugin's job: nothing is left, no box of an error" '[[ -z $E ]] && tree "zq_other=other zq_sub/"'
-go "${PO[@]}" 'key kbF6' 'snap 1' "$ESC"
-k 'F6 is still refused' '[[ $CALLS == *"Can1 moveout x|"* && $CALLS != *Get* && -n $Q ]] && tree "zq_other=other zq_sub/"'
 
 kt_test_section "075: the target"
 cat > "$TMP/ro" <<'RO'

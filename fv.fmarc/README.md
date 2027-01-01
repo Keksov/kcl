@@ -2,7 +2,7 @@
 
 `TFmArchive` is the plugin `arc` of the file manager [kfm](../fv.fm/README.md): it shows a zip, 7z, rar, tar or compressed tar in a panel
 like a folder. How it is used: [Archives](../fv.fm/README.md#archives) in kfm's manual. What is in an archive tells [tarchive](../tarchive/README.md).
-It can view a file, copy out, unpack, test, copy files in, rename and delete entries, make a folder, and make a new archive; an entry cannot be edited or moved yet.
+It can view a file, copy and move out, unpack, test, copy and move files in, rename and delete entries, make a folder, and make a new archive; an entry cannot be edited yet.
 
 The unit does not load alone: its parent class `TFmPlugin` is in `fv.fm`, and kfm loads this unit at the first archive. It has no
 functions for other programs; to list an archive in a script use tarchive.
@@ -31,11 +31,11 @@ What each has to answer is written above `class TFmPlugin` in `fv.fm.sh`.
 | `Up PLACE` | the nearest folder above that the archive has; at the top out, and so when the archive cannot be read any more, or has changed and an Esc ended its new listing |
 | `Title PLACE` | `FILE/FOLDER`, with ` (part)` when the folder has entries that no panel can show |
 | `Source` | the archive: kfm does not delete, move or replace it meanwhile |
-| `Can WORD` | yes for `count`; for `view` and `copyout` when there is a program that unpacks this kind; for `test` when there is one that tests it; for `delete`, `mkdir`, `copyin` and `rename` (not in a tar) when there is one that changes it, the file has the name of its kind and is not one part of several. Else the reason |
+| `Can WORD` | yes for `count`; for `view` and `copyout` when there is a program that unpacks this kind; for `test` when there is one that tests it; for `delete`, `mkdir`, `copyin`, `movein` and `rename` (not in a tar) when there is one that changes it, the file has the name of its kind and is not one part of several; for `moveout` when both `copyout` and `delete` are a yes. Else the reason |
 | `Count PLACE NAMES` | files, folders, others and bytes of these entries and all below them, from the kept list, no job. PARTIAL is 1 when a size is not known or an entry was left out |
-| `Get PLACE NAMES DIR WHY` | these entries of the folder, or all of it, unpacked into DIR by a job. Each one is compared with the list, and only a whole one is brought into DIR; WHY has the reason for the others |
+| `Get PLACE NAMES DIR WHY [move]` | these entries of the folder, or all of it, unpacked into DIR by a job. Each one is compared with the list, and only a whole one is brought into DIR; WHY has the reason for the others. With `move` more has one, [below](#moving-out) |
 | `Test` | the whole archive read by its tool in a job, nothing written, no list needed. Whole only when the tool's status is 0 and the file is the same after it |
-| `Remove PLACE NAMES` | these entries of the folder, and all below them, deleted from the archive: [Changing](#changing) |
+| `Remove PLACE NAMES [moved]` | these entries of the folder, and all below them, deleted from the archive: [Changing](#changing). With `moved` only when the list is still the one of the last `Get` with `move` |
 | `MakeDir PLACE NAME` | an empty folder in the folder |
 | `Rename PLACE NAME NEW` | another name for an entry of the folder, which nothing there has yet; zip and 7z |
 | `Put PLACE DIR NAMES [replace SEEN]` | these entries of the real folder DIR packed into the folder. Files of it that would be replaced: rc 3 with their names, nothing is packed; with `replace` and what was told then, they are, and no others |
@@ -54,6 +54,17 @@ On Windows what another program (a virus scanner) has open at that moment is tri
 
 **When the new list does not have the folder**, the panel keeps the rows of the old one. `Enter`, `Count` and `Get` are then refused, `the archive has changed: Ctrl+R`: the rows and the
 list would not be of one archive.
+
+### Moving out
+
+F6 is `Get` with `move`, and when kfm has placed the files `Remove` with `moved`. What `Remove` would take away and nobody has compared gets a WHY, `it stays in the archive: NAME (REASON)`, so that kfm does not ask for it:
+
+* a link in a zip or a 7z: the list does not say where it leads, and some versions of 7-Zip write another target than the archive has;
+* an entry that is there more than once: only the last one comes out, and all would go;
+* what is below a file or a link, and everything else that `Get` leaves out.
+
+Such a file is not unpacked; a folder that holds such a thing is, and stays in the archive whole. Before, in between and after that the file has to be the one that was listed: `Get` looks at it when it has unpacked, `Remove` before it
+begins and right before the rename.
 
 ## Changing
 
@@ -127,5 +138,8 @@ tarchive when it lists, unpacks, tests or changes, for `Get` `mkdir`, `chmod`, `
 | 039_Pack | `Pack` with real tools: what is in it, its rights, what it replaces, what is refused; the endings |
 | 040_PackFault | `Pack` that fails or is stopped; a file that gets the name meanwhile |
 | 041_PackKeys | Alt+F5 in kfm, by keys |
+| 042_MoveIn, 043_MoveInFault, 047_MoveInMore | F6 into an archive, by keys: the sources are in it and gone; sources and archives that change meanwhile |
+| 044_MoveOut, 045_MoveOutFault | F6 out of an archive, by keys: what goes from it and what stays; an archive that changes meanwhile or says no |
+| 046_MoveOutMore | `Get` with `move` and `Remove` with `moved` |
 
-`fma_testlib.sh`, `fma_steplib.sh`, `fma_getlib.sh`, `fma_cplib.sh` and `fma_chglib.sh` are shared by them.
+`fma_testlib.sh`, `fma_steplib.sh`, `fma_getlib.sh`, `fma_cplib.sh`, `fma_chglib.sh` and `fma_mvlib.sh` are shared by them.

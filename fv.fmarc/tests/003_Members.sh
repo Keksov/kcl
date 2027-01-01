@@ -45,12 +45,15 @@ rd "$A/a.zip//a.txt"; is "... a file is none" "$R" "1 this folder is not in the 
 rd "$A/a.zip//docs/.."; is "a place that is none" "$R" "1 this is no place in the archive"
 rd "$A/part.zip//"; is "a place on another file" "$R $JOBS" "1 this is no place in the archive 2"
 c Source; is "Source" "$R" "0 @/a/a.zip"
-out=''; for w in edit new moveout movein; do c Can "$w" "$P0"; if [[ $R != '1 this cannot be done in an archive yet' ]]; then out+="$w "; fi; done
+out=''; for w in edit new; do c Can "$w" "$P0"; if [[ $R != '1 this cannot be done in an archive yet' ]]; then out+="$w "; fi; done
 is "Can: a no with its reason for each word" "$out" ''
 w=0; tarchive.can zip extract || w="1 $RESULT"
 c Can view "$P0"; r=$R; r+="|$( tarchive.can() { RESULT='no unzip here'; return 1; }; c Can view "$P0"; echo "$R" )"
 is "... but view: when there is a program that unpacks it" "$r" "$w|1 no unzip here"
 c Can copyout "$P0"; is "... and copyout" "$R" "$w"
+m=$( tarchive.can() { RESULT="no $2"; [[ $2 != "$NO_" ]]; }
+    for NO_ in extract delete add; do for v in moveout movein; do c Can "$v" "$P0"; printf '%s|' "$R"; done; done )
+is "F6 out of it: unpack and delete; into it: add" "$m" "1 no extract|0|1 no delete|0|0|1 no add|"
 for n in ln a.txt docs none; do c Enter "$P0" "$n" view; r+="|$R"; done
 is "Enter for F3: no word more for a link of a zip" "$r" "$w|1 no unzip here|1|1|0 @/a/a.zip//docs|1"
 

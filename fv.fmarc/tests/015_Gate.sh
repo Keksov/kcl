@@ -38,7 +38,6 @@ while read -r key what; do
 done <<'KEYS'
 kbF4 edit in
 kbShiftF4 make a file in
-kbF6 move from
 KEYS
 gt "${steps[@]}" 'run pan 0'
 on 0; k "a box each, on a file and on a folder" '[[ $Q == "$WANT" && $EX == "$RAN" ]] && arc_at z/sub/m.zip// docs'

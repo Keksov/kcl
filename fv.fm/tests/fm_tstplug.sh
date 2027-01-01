@@ -18,10 +18,10 @@
 #     logged as `CountK PLACE NAME...`; T_COUNT_BAD (as T_CAN_BAD)
 #   T_GET_RC 1, T_GET `the plugin cannot copy out`; with 0 each of the NAMES becomes a file in DIR
 #     that holds `copy of NAME`; T_GET_DO: run first, DIR in $3, the caller's WHY as __tw; logged as
-#     `GetK PLACE NAME...`
+#     `GetK PLACE NAME...[ [move]]`
 #   T_TEST_RC 1, T_TEST `the plugin cannot test`; T_TEST_DO: run first; logged as `TestK`
 #   T_DEL_RC 1, T_DEL `the plugin cannot do this`; T_DEL_DO: run first, NAMES as __tn; logged as `RemoveK PLACE
-#     NAME|NAME...`. T_MKD_RC, T_MKD, T_MKD_DO the same for MakeDir, its NAME in $2; `MakeDirK PLACE NAME`
+#     NAME|NAME...[ [moved]]`. T_MKD_RC, T_MKD, T_MKD_DO the same for MakeDir, its NAME in $2; `MakeDirK PLACE NAME`
 #   T_REN_RC, T_REN, T_REN_DO the same for Rename, its names in $2 and $3; `RenameK PLACE NAME|NEW`
 #   T_PUT_RC, T_PUT, T_PUT_DO the same for Put, NAMES as __tn, `replace` and SEEN in $4 and $5; T_PUTR its REPLY;
 #     `PutK PLACE DIR NAME|NAME...[ replace SEEN]`
@@ -149,7 +149,7 @@ TTstPlugin.Count() {
 TTstPlugin.Get() {
     local -n __tn=$2 __tw=$4
     local IFS=' ' n
-    tst_log Get "$this" "$1${__tn[*]:+ ${__tn[*]}}"
+    tst_log Get "$this" "$1${__tn[*]:+ ${__tn[*]}}${5:+ [$5]}"
     __tw=()
     eval "${T_GET_DO-}"
     if (( ${T_GET_RC-1} )); then kk._return "${T_GET-the plugin cannot copy out}"; return "${T_GET_RC-1}"; fi
@@ -159,7 +159,7 @@ TTstPlugin.Test() { tst_log Test "$this"; eval "${T_TEST_DO-}"; kk._return "${T_
 TTstPlugin.Remove() {
     local -n __tn=$2
     local IFS='|'
-    tst_log Remove "$this" "$1 ${__tn[*]}"
+    tst_log Remove "$this" "$1 ${__tn[*]}${3:+ [$3]}"
     eval "${T_DEL_DO-}"
     kk._return "${T_DEL-the plugin cannot do this}"
     return "${T_DEL_RC-1}"
