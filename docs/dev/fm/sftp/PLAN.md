@@ -1,6 +1,6 @@
 # Files on a remote computer in kfm: the plugin `sftp`
 
-Status: **revision 2, 2027-01-01, after the critic's round (§9). A plan only: no code before the owner's answers (§8).** The owner chose sftp as
+Status: **revision 3, 2027-01-01: the owner has answered (§8), stage SA may begin.** Revision 2 took in the critic's round (§9). The owner chose sftp as
 the next function of kfm on 2027-01-01 (relayed by the coordinating session). It is a list plugin of the contract ([../plugins/PLAN.md](../plugins/PLAN.md),
 revision 8); the pattern is [../archives/PLAN.md](../archives/PLAN.md). Measured facts are marked F, design points that follow from them say so.
 
@@ -12,10 +12,10 @@ revision 8); the pattern is [../archives/PLAN.md](../archives/PLAN.md). Measured
 2. **Files travel over the same connection**, in pieces with their length in front, strictly in turns (F21 to F24). So there is one login, everywhere.
    They go into a private folder first; a file gets its name only when it has arrived whole and was compared.
 3. **The program `sftp` is needed only for servers without a shell** (web hosting, Windows, some NAS). Its listing is not exact (F6), so it is a
-   second way with limits, built last and for looking and fetching only.
+   second way with limits, built last: looking and fetching, then sending files there (SE).
 4. ssh does the login: its keys, its agent, its `~/.ssh/config`. kfm adds two boxes: an unknown host key, and a password.
-5. The contract needs six small additions (§6). They are the owner's decision.
-6. Four stages, 20 to 26 hours of work in all (§7).
+5. The contract gets six small additions (§6), approved by the owner.
+6. Four stages, 20 to 26 hours of work in all, and a fifth, SE, whose time its probe will tell (§7).
 
 ## 1. What the user gets
 
@@ -194,7 +194,11 @@ An existing file keeps its rights and, where the user may do that, its owner; ac
 The second way, `sftp -b` with one connection per action, is taken **only on a definite sign**: the server's text (`This service allows sftp connections only`) or the end of the connection after a good login, and `sftp` then works. Never after a time-out: a slow server is not one without a shell.
 
 **SD gives looking and fetching only** (walk, F3, F5 here, F6 not): times to the minute, names with a line feed or a backslash and digits shown but not touched, no counting. Whether links lead to a folder is asked one by one.
-Changes by `sftp` need a design and a probe of their own (its `rename` replaces or refuses by the server's version, `put` writes straight to the name) and are not in this plan. Each refusal has its reason.
+Each refusal has its reason.
+
+**SE, sending files there** (the owner, 2027-01-01: looking and fetching alone is not enough). It begins with a probe and a design of its own. What is settled:
+the file goes under a name of its own beside the target, its size is compared, then it is renamed. A new name can be sent to every such server. An existing file is replaced only where the server renames over it in one step;
+elsewhere kfm refuses with the reason, for deleting first would leave a moment without any file. That OpenSSH's `sftp` asks for such a rename, and that others may lack it, is to be measured. Deleting, renaming, F4 and F6 there stay out.
 
 ### 3.9 Rejected
 
@@ -246,7 +250,7 @@ An Esc reaches the other end through the connection. Where the network is dead a
 
 ## 6. What the contract needs
 
-Revision 8 is enough for open, list, enter, up, title, F3, F5 here, F7 and Shift+F6 as long as nothing breaks. Six additions, each small; **the contract changes only by the owner's decision (SF-D6)**:
+Revision 8 is enough for open, list, enter, up, title, F3, F5 here, F7 and Shift+F6 as long as nothing breaks. Six additions, each small; **all six approved by the owner on 2027-01-01 (SF-D6)**; each is written into the contract by the stage that builds it:
 
 | # | addition | why | without it |
 |---|---|---|---|
@@ -270,11 +274,24 @@ the card to the closed stage, with CI) and from what the critic's round has adde
 | **SB** | C1, C4, C5, C6; the plugin: connect, walk, places, F3, F5 here; `dosShell` closes kfm's descriptors; kfm can be used for looking and fetching | 5 to 6 |
 | **SC** | C2, C3; F5 there, F7, Shift+F6, F8, F6 both ways, F4 (for archives too); texts that today say `in the archive`, F8's question with host and folder | 6 to 8 |
 | **SD** | servers without a shell, looking and fetching (SF-D1); manual, key list, speed rows, the live check's list | 3 to 4 |
+| **SE** | sending files to a server without a shell (§3.8): probe, design, code | after its probe |
 
 After SB there is something to use. The code goes into the copy `kbool-sftp` ([../SPLIT_PLAN.md](../SPLIT_PLAN.md) §3); SB and SC touch `fv.fm.sh`, so they begin after the division S1 has landed. SA does not touch kfm and can begin at once.
 Order of landing: `update`, tests, `land`, as `docs/dev/SESSION_COPIES.md` of kbool says.
 
-## 8. Questions to the owner
+## 8. Questions to the owner: answered 2027-01-01
+
+| # | answer |
+|---|---|
+| SF-D1 | (a), **and sending files there too**: stage SE |
+| SF-D2 | (a): kept in memory until the panel leaves the server. The owner asked who can read it there: an administrator, and on Windows a program of the same user; another ordinary user cannot. The manual says so, and that a key with ssh-agent avoids it |
+| SF-D3 | (a) |
+| SF-D4 | (a) |
+| SF-D5 | (a) |
+| SF-D6 | (a): C1 to C6 |
+| SF-D7 | (b) |
+
+The questions as they were asked:
 
 | # | question | choices, each with an example | recommended |
 |---|---|---|---|
@@ -304,7 +321,7 @@ One critic, 2027-01-01, on revision 1, with own probes on the laptop: 15 finding
 | 10, 11 | transfers had an ssh of their own that could not ask, and a stream without lengths | §3.2 (3), §3.5, §3.9, F21 to F23 |
 | 12 | `stat` for all names at once | §3.5 (1) |
 | 13 | socket path on macOS; the private folder without a watchdog; `-v` in every login | §3.9, §3.2 (1), §3.3 (2) |
-| 14 | changes by `sftp` were not designed | §3.8: not in this plan |
+| 14 | changes by `sftp` were not designed | §3.8: stage SE, with a probe of its own |
 | 15 | texts of SF-D2, SF-D6, SF-D7 | §8 |
 
 The one-connection design of revision 2 came after the critic; the probe of F21 to F24 is its check, and the critic of stage SA's code reads it again.
