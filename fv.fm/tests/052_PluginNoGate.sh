@@ -78,11 +78,9 @@ both 'F4' zq_notes tree "$NODIR" 'key kbF4'
 both 'Shift+F4, a name' zq_notes tree "$NODIR" 'key kbShiftF4' 'type zq_new' 'key kbEnter'
 
 kt_test_section "052: copy and move, out of the panel and into it"
-# (F5 asks the plugin for the file)
+# (F5 and F6 ask the plugin for the file)
 both 'F5 out of the panel' zq_notes tree '[[ $Q == "msg Cannot copy from tst: no reason given|" ]]' 'key kbF5' 'key kbEnter' 'wait x'
-# (F6 and Shift+F6 know no way out of a plugin: they do nothing,
-# so the name is typed only where there is a box)
-both 'F6 out of the panel' zq_notes tree "$QUIET" 'key kbF6' 'key kbEnter' 'wait x'
+both 'F6 out of the panel' zq_notes tree '[[ $Q == "msg Cannot move from tst: no reason given|" ]]' 'key kbF6' 'key kbEnter' 'wait x'
 # (into the plugin's panel the box offers nothing: its folder is typed; on files
 # the offered folder is taken)
 INTO='run if [[ $mode == plug ]]; then TQ=/dev/null/tst; fi'
@@ -96,6 +94,7 @@ both 'F7, a name' zq_notes tree '[[ $Q == "msg Cannot create folder zq_new: "* ]
 # (there F8 asks the plugin, which is none here)
 both 'F8 on a file, yes' zq_notes tree '[[ $Q == "msg Cannot delete from tst: no reason given|" ]]' 'key kbF8' 'key kbChar y' 'wait x'
 both 'F8 on a folder, yes' zq_dir tree '[[ $Q == "msg Cannot count in tst: no reason given|" ]]' 'key kbF8' 'key kbChar y' 'key kbChar y' 'wait x'
+# (Shift+F6 asks the plugin, which is none here: the name is typed only where there is a box)
 both 'Shift+F6, a name' zq_notes tree "$QUIET" \
     'key kbShiftF6' 'run if [[ $mode == ctl ]]; then TQ=zq_renamed; fi' 'key kbEnter' 'wait x'
 # (Ctrl+L and Space change nothing in files either: the control is what the
