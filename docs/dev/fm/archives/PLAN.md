@@ -394,6 +394,7 @@ to kcl. FM-N23 (kfm's shell ended by a Hangup near a cancel) is closed since 202
 | AR-D6 | **Drivers** (2026-12-28): behind the static class `tarchive` one driver class per program, over an abstract `TArchiveDriver` (§3.1) | one flat class; a class per format |
 | AR-D7 | `tarchive` (A0–A4) at once, 2026-12-30, with the approval of the plugin contract (PL-D11, PL-D12); replaces AR-D5 for these stages | it waits for the plugin stages |
 | AR-D8 | **`Count` joins the plugin contract as part of K1** (2026-12-31, relayed by the coordinating session): `RESULT` = `FILES FOLDERS OTHERS BYTES PARTIAL`, for Space on a folder and Ctrl+L (§4.2) | without it: Space only marks, Ctrl+L gives a reason |
+| AR-D9 | **`Pack` in the plugin contract is approved** as built in KB3 (2027-01-01, relayed by the coordinating session): `Pack FILE DIR NAMES [replace SEEN]`, for Alt+F5 ([../plugins/PLAN.md](../plugins/PLAN.md) §3.3, PL-D13) | — |
 
 ## 8. Critic round 1 (2026-12-26, read only, Git-bash)
 

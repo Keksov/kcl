@@ -1,6 +1,6 @@
 # Plugins in kfm: the contract, and the history of places (Alt+Down)
 
-Status: **revision 8, 2027-01-01: the members that change something, `Remove`, `MakeDir`, `Rename`, `Put` and `Pack`, and the words `move` and `moved` (§3.3; built in the archives' stage KB).
+Status: **revision 8, 2027-01-01: the members that change something, `Remove`, `MakeDir`, `Rename`, `Put` and `Pack`, and the words `move` and `moved` (§3.3; built in the archives' stage KB); `Pack` approved by the owner the same day, PL-D13.
 Revision 7, 2027-01-01: the members `Get` and `Test`, the third word of `Enter` (§3.3; built in the archives' stage KA).
 Revision 6, 2026-12-31: the member `Count` (§3.3, the owner's decision AR-D8 of [../archives/PLAN.md](../archives/PLAN.md); built in K1). P1a to P3 are built.
 Revision 5, 2026-12-30: the contract brought up to the code after H3 and through critic's round 3 (§13); before that rounds 1 and 2
@@ -512,6 +512,12 @@ PL-D8 to D10: answered 2026-12-27 in another session and passed on by it.
 |---|---|---|
 | PL-D11 | The contract, revision 5, is approved; P1a starts | — |
 | PL-D12 | `tarchive` A0–A4 starts at once, beside the stages of the contract (instead of PL-D9) | after P3 |
+
+2027-01-01, relayed by the coordinating session, after the stages KB and KC:
+
+| # | decision | not chosen |
+|---|---|---|
+| PL-D13 | The member `Pack` of the contract (§3.3, revision 8) is approved as built (AR-D9 of [../archives/PLAN.md](../archives/PLAN.md)) | — |
 
 ## 10. Defaults (the owner may change any)
 
