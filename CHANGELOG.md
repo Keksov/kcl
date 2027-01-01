@@ -8,12 +8,21 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### kfm: changing an archive (2027-01-01)
+
+* **kfm**: in a zip, 7z, tar or compressed tar F8 deletes, F7 makes a folder, Shift+F6 renames (not in a tar).
+* **kfm**: F5 and F6 in a folder copy and move into the archive of the other panel; F6 in an archive moves out of it.
+* **kfm**: Alt+F5, or File, `Pack...`, packs the marked files into a new archive; the ending of its name is its format.
+* The new archive is made beside the old one, tested and compared, and only then takes its place. When something goes wrong, or after an Esc,
+  the old one is there as it was. F6 deletes a source only when it is in the archive and has not changed meanwhile.
+* Not yet: F4 in an archive, and copying from one archive straight into another. A rar is read only.
+
 ### kfm: out of an archive (2027-01-01)
 
 * **kfm**: in an archive F3 shows a file, and F5 copies files and folders out of it, with the questions of an ordinary copy.
 * **kfm**: Alt+F9, or File, `Unpack...`, unpacks the marked archives, or the highlighted one, each into a folder of its own when you want that.
 * **kfm**: File, `Test archive` says whether an archive is whole.
-* A damaged file is not copied; for a folder in which something is damaged or missing kfm asks first. An archive cannot be changed yet, and no password can be given.
+* A damaged file is not copied; for a folder in which something is damaged or missing kfm asks first. No password can be given.
 * To unpack or test a zip takes 7-Zip or Info-ZIP's `unzip`.
 
 ### kfm: a look into archives (2026-12-31)

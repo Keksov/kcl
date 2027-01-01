@@ -127,3 +127,19 @@ Look whether a name is taken before you give it to a function.
 * The box has no history list (names of archives would come into that of F5). The name is literal: `a.txt` is offered as `a.txt.zip`.
 * The File menu has one row more: its separators need 22 rows, the short form with `New` begins below 20.
 * Times (50 files, 1 MB): zip 1.7 s, tar.gz 1.3 s.
+
+## As built: KB4 (2027-01-01)
+
+Nothing was cut off. Kfm's side: `fv.fm._plMove`, `_plBase`, `_plGone` (into), `_unOut … move` and `_unGone` (out); `_plAct` is now `_plAsk` and the reading of the panels. The plugin's: `_stays`, and the words `move` and `moved`.
+
+* **Into**: `_mvBase` reads what the sources are before `Put`; after a true rc 0 without an Esc `_mvFold`, `_mvDw` and `_mvRmd` delete them, which look at each batch once more right before its `rm`. An Esc that `Put` answered with 0: the archive is changed, all sources stay, and the list says so. A source written to while it was packed stays, also when its size is the same.
+* Refused before `Put`: a pipe, a socket or a device, also deep inside; a mount point; a folder that cannot be written or read whole; whatever F6 refuses today.
+* **Out**: one `Remove` of the names that are whole in the target, each looked up there again. No panel is read between `Get` and `Remove`; the plugin refuses when its listing is not the one of that `Get`. `Remove` refuses or is stopped: `The files are copied. They are still in the archive: REASON`, and the marks go as after F5.
+* Stays in the archive and is told: a link in a zip or 7z (the listing does not say where it leads), an entry that is there twice (only the last comes out, `Remove` would take all).
+* No Retry for sources that are left: it would copy them again. ACLs, extended attributes, streams and owners are not kept by an archive, the README says so; no question.
+* Mutants, all caught: the sources deleted after rc 1 of `Put` (083), an entry removed that was not placed whole (085, 086), the identity not looked at before the deletion (084).
+* Times (Git-bash, 20 KB, an archive of 50 entries and 1 MB): into tar.gz 3.6 s, zip 3.9 s; out of tar.gz 4.1 s, zip 4.4 s. Out is above 4 s because the archive is written and tested anew for `Remove` after everything F5 does.
+
+## The critic (2027-01-01)
+
+One, for the finished code of KB1 to KB4. One finding that had to be fixed: a junction into a zip or 7z on Windows lost where it leads, and F6 deleted it then. `verify` refuses it now (flag `x` of a listing by 7-Zip: a link without data; tarchive 045, fv.fmarc 048). No hang, no security fault. The rare ones are in ledger FM-N66.
