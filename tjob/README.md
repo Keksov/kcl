@@ -107,7 +107,7 @@ clean-up may call them at any time.
 | `tjob.scan [-d HOW] ITEMS [TOP]` | the pre-scan of the absolute paths in the array ITEMS: batches of `find -P`, run at once like any batch (a cancel works). Per item k: `TJOB_ENTRIES[k]` its entries (itself too; 0 not there), `TJOB_BYTES[k]` the bytes of its files (only where find has `-printf`, else `''`), `TJOB_MOUNTS[k]` 1 a mount point inside (an entry on another device), 2 the item itself on another device than TOP (an absolute folder, the items' own), 0 neither, `''` not known. Devices are read by `find -printf`, else by the `stat` HOW names: 1 GNU's `-c %d`, 2 BSD's `-f %d`, 0 or none: not read. The total: `tjob.get ents` | the first scan batch's status that is not 0, or 0 | 1 cancelled; 2 no such array, a hole in it, a path that is not absolute, another HOW; 3 no open job, one cancelled before, one that runs, or batches waiting |
 | `tjob.split ITEMS [N [B]]` | `TJOB_SPLIT` = each batch's first index, then the count: at most N items (200) and B bytes (65536, C-locale bytes + 1 each); an item is never split, one over B is a batch alone | how many batches | 2 no such array, an N or B that is no number |
 | `tjob.batches [-s] PRE POST ITEMS` | a batch per split: the words of PRE, the items, the words of POST (arrays by name); weight the item count, `-s` the scan's entries | the first one's number; with no item none is made and it is the next one's | 2, none added |
-| `tjob.add [-w W] [-c DIR FD] [-k] [-o FILE] [-i] [-l FUNC] [-P FUNC] [-p FUNC] [-q FUNC] [--] TOOL ARG…` | one batch, of an open job that does not run or, from the job's own work function (`tjob.work`), of the running one; the options: below | its number | 2, nothing added: a W that is no number, an FD that is not open or not on a folder (where `tjob.heldTells` says no, macOS: any FD that is not `tjob.hold`'s), a FILE that is no absolute path, an option without its word, no function FUNC, `-q` without `-c`, TOOL empty, `-…`, `…=…`; no open job, a cancelled one, one that runs (but for its work function) |
+| `tjob.add [-w W] [-c DIR FD] [-k] [-o FILE] [-f FD [-f FD]] [-i] [-l FUNC] [-P FUNC] [-p FUNC] [-q FUNC] [--] TOOL ARG…` | one batch, of an open job that does not run or, from the job's own work function (`tjob.work`), of the running one; the options: below | its number | 2, nothing added: a W that is no number, an FD that is not open or not on a folder (where `tjob.heldTells` says no, macOS: any FD that is not `tjob.hold`'s), a FILE that is no absolute path, an FD of `-f` that is no number or not open, a third `-f`, an option without its word, no function FUNC, `-q` without `-c`, TOOL empty, `-…`, `…=…`; no open job, a cancelled one, one that runs (but for its work function) |
 | `tjob.workAdd FN` | a work batch: FN, a function of this shell, a part of the work a poll (`tjob.work`) | its number | 2 no function FN, or as `add` |
 | `tjob.run` | the batches not run yet | how many of the job's tools failed | 1 cancelled; 2 stopped (`-s`: how many, `tjob.get fail`); 3 no open job, or one that runs |
 | `tjob.poll [0\|1]` | one poll of the running batch: its output read, at its end the next batch started. 0 (or none): does not wait for output, about 30 ms at most; 1: waits up to 0.25 s for it | — | 2 another word |
@@ -189,7 +189,7 @@ status 2).
 Each batch is one tool run, `exec env __TJOB=TAG LC_ALL=C MSYS=winsymlinks:nativestrict
 CYGWIN=winsymlinks:nativestrict [PREFIX] [stdbuf -oL] TOOL ARG… 2>&1 </dev/null` in a process substitution (PREFIX: in a
 job of `tjob.new -t`, below). It has no fd of the
-script's but 0–2; stdin is `/dev/null`; the C locale; on the Windows runtimes a link it cannot make as a link is a
+script's but 0–2 and those given by `-f`; stdin is `/dev/null`; the C locale; on the Windows runtimes a link it cannot make as a link is a
 failure, not a copy. `stdbuf -oL` is for a tool's batch where `type -P` finds it, not on macOS and not for an inner
 batch: GNU cp's `-v` line then comes before the copy, not after it. Where `stdbuf` is that of uutils (Ubuntu since
 25.10), which leaves a folder in `$TMPDIR` at each call, it is `env LD_PRELOAD=ITS-LIBRARY _STDBUF_O=L`. TOOL is a program on
@@ -224,6 +224,7 @@ The options of `tjob.add`, in any order:
 | `-c DIR FD` | run in DIR, which must be the folder the fd FD holds (`tjob.hold`), else status 125 and nothing run; give the operands relative to it (`./NAME`) |
 | `-k` | with `-c`: the operands are left as they are, none held or taken out (a copy's) |
 | `-o FILE` | stdout into FILE, a plain file that is there (`tjob.sink` makes one; else the batch is status 126), by its absolute path; stderr still is the job's messages |
+| `-f FD` | the script's open fd FD is the tool's fd 3, that of a second `-f` its fd 4, whatever numbers they have in the script: both ends of a program the script keeps, say. No other batch has them, nor the watchdog. Taken when the batch starts: one closed by then is status 125, nothing run |
 | `-i` | an inner batch, a question of the job's own (a `find`, a `stat`): its status is no failure of the job |
 | `-l FUNC` | `FUNC LINE` gets each of its lines; where it returns 1 the line is kept as a message. It may cancel the job (`tjob.cancel`): it gets no more lines then and no other batch starts; it must not end the job or open another |
 | `-P`, `-p`, `-q FUNC` | FUNC called in the batch's own process, before the tool (below) |
@@ -240,12 +241,13 @@ of the array with the tool's words (FUNC may take operands out), for `-q` the fd
 
 1. the watchdog is told of the process;
 2. `-P`, with every fd of the script's still open (stdin is `/dev/null`);
-3. the fds are closed but the one of `-c`; stderr joins the batch's lines, stdin is `/dev/null`;
+3. the fds are closed but those of `-c` and `-f`; stderr joins the batch's lines, stdin is `/dev/null`;
 4. `-p`: an fd opened by it reaches the tool;
 5. the folder of `-c` is entered and its operands held;
 6. `-q`;
 7. the output file is opened;
-8. the tool.
+8. the fds of `-f` become 3 and 4;
+9. the tool.
 
 When a function returns a status that is not 0, leaves no word, or does not return (`exit`, with any status, `set -e`,
 `${x?}`), the tool is not run and the batch's status is 125; what it prints is among the batch's lines. It must set no

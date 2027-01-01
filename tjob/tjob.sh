@@ -55,7 +55,7 @@ kk.uses tpath kproc || return
 # (its pid, the time by which it ends: the next one waits for it); __TJ_WK 1 once its USR1 came (tjob._wait).
 # Per batch __TJ_CD[b] / __TJ_CH[b] the folder it runs in
 # and the fd that folder must be (tjob.add -c, tjob._cd; '' none), __TJ_CK[b] 1:
-# tjob.add -k, __TJ_HO[b] / __TJ_HC[b] / __TJ_HF[b] the function of its -P / -p / -q; __TJ_FDP the folder of the
+# tjob.add -k, __TJ_FI[b] the fds of its -f (tjob._fds), __TJ_HO[b] / __TJ_HC[b] / __TJ_HF[b] the function of its -P / -p / -q; __TJ_FDP the folder of the
 # fd paths (/dev/fd; a seam), __TJ_FD whether they name a folder here (tjob._fd), __TJ_HP[FD] the
 # physical path kept with a held fd where they do not (tjob.hold); __TJ_SES how a tool loses the
 # terminal (tjob.new -t; empty: not asked yet, tjob._session; else the word of tjob.get session and the
@@ -70,7 +70,7 @@ declare -ga __TJ_CK
 __TJ_CK+=()
 declare -ga TJOB_STATUS=() TJOB_LINES=() TJOB_LINES_BATCH=() TJOB_ENTRIES=() TJOB_BYTES=() TJOB_MOUNTS=() TJOB_SPLIT=()
 declare -ga __TJ_A __TJ_O __TJ_N __TJ_W __TJ_Q __TJ_ST __TJ_EN \
-    __TJ_I __TJ_IP __TJ_OF __TJ_CD __TJ_CH __TJ_SI __TJ_SN __TJ_ZC __TJ_LV __TJ_LF __TJ_HO __TJ_HC __TJ_HF
+    __TJ_I __TJ_IP __TJ_OF __TJ_CD __TJ_CH __TJ_SI __TJ_SN __TJ_ZC __TJ_LV __TJ_LF __TJ_HO __TJ_HC __TJ_HF __TJ_FI
 declare -g __TJ_K=0 __TJ_SB='' __TJ_SBL='' __TJ_PF='' __TJ_FG='' __TJ_MN=200 __TJ_MB=65536 __TJ_LMAX=1000 __TJ_PS='' __TJ_FD='' __TJ_WP='' __TJ_WE=0
 __TJ_A+=() __TJ_O+=() __TJ_N+=() __TJ_W+=() __TJ_Q+=() __TJ_ST+=() __TJ_EN+=()
 declare -g __TJ_WK=0
@@ -79,7 +79,7 @@ declare -g __TJ_NG=$(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 502 )); if [[
 __TJ_I+=() __TJ_IP+=()
 __TJ_OF+=()
 __TJ_CD+=() __TJ_CH+=() __TJ_SI+=() __TJ_SN+=() __TJ_ZC+=() __TJ_LV+=() __TJ_LF+=()
-__TJ_HO+=() __TJ_HC+=() __TJ_HF+=()
+__TJ_HO+=() __TJ_HC+=() __TJ_HF+=() __TJ_FI+=()
 declare -ga __TJ_SES=()
 # (perl's own setsid: a session of its own, then the tool, never through a shell; one that cannot start is said
 # with its name, with the status a shell gives it. A batch runs in any folder, also a foreign one: relative
@@ -160,7 +160,8 @@ declare -g __TJ_PL='BEGIN { @INC = grep { m{^/} } @INC } no warnings; use POSIX 
 #   tjob.split ITEMS [N [B]]  the splitter: TJOB_SPLIT = the batches' first
 #                indexes into ITEMS, then its length; RESULT = how many batches
 #   tjob.batches [-s] PRE POST ITEMS  the batches over ITEMS; RESULT = the first one's number
-#   tjob.add [-w W] [-c DIR FD] [-k] [-o FILE] [-i] [-l FUNC] [-P FUNC] [-p FUNC] [-q FUNC] [--] TOOL ARGS…
+#   tjob.add [-w W] [-c DIR FD] [-k] [-o FILE] [-f FD [-f FD]] [-i] [-l FUNC] [-P FUNC] [-p FUNC] [-q FUNC] [--]
+#                TOOL ARGS…
 #                one batch (the options: there), RESULT = its number; of an open job that does not
 #                run, or by its own work function
 #   tjob.run               the batches not run yet (each below); RESULT = how many tools have failed
@@ -274,7 +275,8 @@ tjob._find() {
 # running it (`PREFIX true`, status 0 and not a word: a perl without POSIX, or a PERL5OPT that names a module
 # that is not there, would end every batch with 2, and what it says would be among every batch's lines);
 # neither: (''). The trial is a $( ): its process leads no process group,
-# as a batch's leads none, so setsid does not fork. One fork a program tried, never in a poll
+# as a batch's leads none, so setsid does not fork. One fork a program tried, never in a poll. (kcl/tremote starts its ssh
+# by __TJ_SES too, and asks by tjob._abs and tjob._word)
 tjob._session() {
     local __tj_n __tj_o REPLY=''
     local -a __tj_c=()
@@ -306,7 +308,7 @@ tjob.new() {
         [mark]=$BASHPID-${EPOCHREALTIME//[!0123456789]/}-${SRANDOM:-$RANDOM}$RANDOM$RANDOM)
     __TJ_A=() __TJ_O=() __TJ_N=() __TJ_W=() __TJ_Q=() TJOB_STATUS=() __TJ_ST=() __TJ_EN=()
     TJOB_LINES=() TJOB_LINES_BATCH=() TJOB_ENTRIES=() TJOB_BYTES=() TJOB_MOUNTS=() __TJ_I=() __TJ_IP=() __TJ_OF=()
-    __TJ_CD=() __TJ_CH=() __TJ_CK=() __TJ_LV=() __TJ_LF=() __TJ_HO=() __TJ_HC=() __TJ_HF=()
+    __TJ_CD=() __TJ_CH=() __TJ_CK=() __TJ_LV=() __TJ_LF=() __TJ_HO=() __TJ_HC=() __TJ_HF=() __TJ_FI=()
     if (( __tj_t )); then tjob._session; __TJ_JOB[session]=${__TJ_SES[0]}; fi
 }
 
@@ -429,7 +431,7 @@ tjob.isReady() { tjob._open && (( __TJ_JOB[b] >= ${#__TJ_O[@]} )); }
 # tjob._open — rc 0: a job is open and not running (st new, done, stop)
 tjob._open() { [[ ${__TJ_JOB[st]:-idle} == new || ${__TJ_JOB[st]} == done || ${__TJ_JOB[st]} == stop ]]; }
 
-# tjob.add [-w W] [-c DIR FD] [-k] [-o FILE] [-i] [-l FUNC] [-P FUNC] [-p FUNC]
+# tjob.add [-w W] [-c DIR FD] [-k] [-o FILE] [-f FD [-f FD]] [-i] [-l FUNC] [-P FUNC] [-p FUNC]
 # [-q FUNC] [--] TOOL ARGS… — one batch appended, RESULT = its number, to a job that is new,
 # done or stopped, or, by a work function (tjob.work), to the one that runs it:
 # the batches run after that function is done. The options, in any order:
@@ -441,6 +443,9 @@ tjob._open() { [[ ${__TJ_JOB[st]:-idle} == new || ${__TJ_JOB[st]} == done || ${_
 #              copy's: tjob._cd)
 #   -o FILE    its stdout goes to FILE, a plain file that is there, by its absolute path
 #              (tjob.sink), not into the job's lines; its stderr does
+#   -f FD      the open fd FD of this shell is the tool's fd 3, that of a second -f its fd 4, whatever they are
+#              here; no other batch gets them, nor the watchdog. They are taken when the batch starts: one
+#              closed by then, the tool is not run, status 125
 #   -i         an inner batch, one of the job's own questions (a find, a
 #              stat): a status that is not 0 is no failure of the job (RESULT of
 #              tjob.run, -s), and no stdbuf; the box says `Verifying…`
@@ -454,18 +459,18 @@ tjob._open() { [[ ${__TJ_JOB[st]:-idle} == new || ${__TJ_JOB[st]} == done || ${_
 #              there: the watchdog told; -P (every fd of kfm's still open, but stdin /dev/null); the fds
 #              closed but the one of -c; stderr to the job's lines, stdin /dev/null;
 #              -p (an fd opened by it reaches the tool); the folder of -c entered,
-#              its operands held; -q (with -c only); -o's file opened; the tool.
+#              its operands held; -q (with -c only); -o's file opened; the fds of -f at 3 and 4; the tool.
 #              A status that is not 0, no word left, or a FUNC that does not return (`exit`,
 #              whatever its status, `set -e`, `${x?}`): the tool is not run, status
 #              125 (tjob._hook). What FUNC prints is among the batch's lines. It must not
 #              `exec` a program nor set an EXIT trap: its status would pass for the tool's
 # rc 2, nothing added: a W that is no number, no DIR,
 # FD or FILE, an FD that is no number, not open or not on a folder (where that can be told), a FILE that is no
-# absolute path (the tool may run in another folder), no function FUNC, -q without -c, no TOOL, a TOOL with `=` or
+# absolute path (the tool may run in another folder), an FD of -f that is no number or not open, a third -f, no function FUNC, -q without -c, no TOOL, a TOOL with `=` or
 # a leading `-` (env would take it for its own), no open job, one that was
 # cancelled, one that runs (but for its work function)
 tjob.add() {
-    local __tj_w=1 __tj_cd='' __tj_ch='' __tj_ck='' __tj_of='' __tj_lf='' __tj_q=0 __tj_b __tj_ho='' __tj_hc='' __tj_hf=''
+    local __tj_w=1 __tj_cd='' __tj_ch='' __tj_ck='' __tj_of='' __tj_lf='' __tj_q=0 __tj_b __tj_ho='' __tj_hc='' __tj_hf='' __tj_fi=''
     RESULT=''
     while :; do
         if [ "${1-}" = -w ]; then
@@ -478,6 +483,9 @@ tjob.add() {
         elif [ "${1-}" = -o ]; then
             if ! tjob._abs "${2-}"; then return 2; fi
             __tj_of=$2; shift 2
+        elif [ "${1-}" = -f ]; then
+            if ! tjob._isFd "${2-}" || [[ $__tj_fi == *' '* ]]; then return 2; fi
+            __tj_fi+=${__tj_fi:+ }$2; shift 2
         elif [ "${1-}" = -l ]; then
             if [[ -z ${2-} ]] || ! declare -F -- "$2" >/dev/null; then return 2; fi
             __tj_lf=$2; shift 2
@@ -495,12 +503,16 @@ tjob.add() {
     __tj_b=$(( ${#__TJ_O[@]} - 1 ))
     if [[ -n $__tj_cd ]]; then __TJ_CD[__tj_b]=$__tj_cd __TJ_CH[__tj_b]=$__tj_ch __TJ_CK[__tj_b]=$__tj_ck; fi
     if [[ -n $__tj_of ]]; then __TJ_OF[__tj_b]=$__tj_of; fi
+    if [[ -n $__tj_fi ]]; then __TJ_FI[__tj_b]=$__tj_fi; fi
     if [[ -n $__tj_lf ]]; then __TJ_LF[__tj_b]=$__tj_lf; fi
     if [[ -n $__tj_ho ]]; then __TJ_HO[__tj_b]=$__tj_ho; fi
     if [[ -n $__tj_hc ]]; then __TJ_HC[__tj_b]=$__tj_hc; fi
     if [[ -n $__tj_hf ]]; then __TJ_HF[__tj_b]=$__tj_hf; fi
     RESULT=$__tj_b
 }
+# tjob._isFd FD — rc 0: FD is the number of an open fd of this shell. A fork only where no path tells: in this
+# process a `{ … <&$1; } 2>/dev/null` puts the old stderr at the first free number, maybe this very one
+tjob._isFd() { local IFS=''; tjob._num "${1-}" && [[ $1 != 0?* ]] && { [[ -e $__TJ_FDP/$1 || -L $__TJ_FDP/$1 ]] || ( exec 2>/dev/null; true <&$1 ); }; }
 # tjob._dirfd FD — rc 0: FD is an fd of this shell on a folder. Where a path of an fd tells nothing
 # (tjob._fd: macOS) only one of tjob.hold's is: no batch could tell its folder by another. One without a
 # path (a folder that was moved since, on the Windows runtimes) is taken for one: tjob._cd, in the
@@ -1301,12 +1313,12 @@ tjob._wait() {
 # tjob._tail); one that cannot be opened, or is no plain file any more, is
 # not used: the output comes through the pipe. A batch
 # of tjob.add -c first goes to its folder (tjob._cd; refused: status 125,
-# the tool not run), the fd it checks against kept open for it. Its functions
+# the tool not run), the fd it checks against kept open for it, and so those of -f (tjob._fds). Its functions
 # (tjob.add -P, -p, -q) are called in the order told there, by tjob._hook. A work
 # batch (__TJ_Q 3, stage 16: tjob.work): JOB[wk] its function, nothing forked
 tjob._start() {
     local __tj_b=${__TJ_JOB[b]} __tj_k __tj_o __tj_f='' __tj_x __tj_cd=${__TJ_CD[${__TJ_JOB[b]}]-} __tj_ch=${__TJ_CH[${__TJ_JOB[b]}]-} __tj_t=''
-    local __tj_ho=${__TJ_HO[${__TJ_JOB[b]}]-} __tj_hc=${__TJ_HC[${__TJ_JOB[b]}]-} __tj_hf=${__TJ_HF[${__TJ_JOB[b]}]-}
+    local __tj_ho=${__TJ_HO[${__TJ_JOB[b]}]-} __tj_hc=${__TJ_HC[${__TJ_JOB[b]}]-} __tj_hf=${__TJ_HF[${__TJ_JOB[b]}]-} __tj_fi=${__TJ_FI[${__TJ_JOB[b]}]-} __tj_fo=''
     local -a __tj_a=() __tj_s=() __tj_pf=()
     __tj_o=${__TJ_O[__tj_b]} __tj_x=${__TJ_OF[__tj_b]-}
     if [[ -n ${__TJ_JOB[session]} ]] && (( __TJ_Q[__tj_b] != 1 )); then __tj_pf=("${__TJ_SES[@]:1}"); fi
@@ -1321,10 +1333,26 @@ tjob._start() {
         else __tj_x='' __tj_t=''; fi
     fi
     if [[ -n $__tj_x ]] && { [[ -L $__tj_x ]] || ! [[ -f $__tj_x ]]; }; then tjob._line "${__TJ_JOB[tool]}: no output file"; tjob._tend; return 126; fi
-    { exec {__tj_f}< <(tjob._tell; if [[ -n $__tj_ho ]]; then tjob._hook "$__tj_ho" "$__tj_b" __tj_a </dev/null 2>&1; fi; kproc.closeFds "$__tj_ch"; exec 2>&1 </dev/null; if [[ -n $__tj_hc ]]; then tjob._hook "$__tj_hc" "$__tj_b" __tj_a; fi; if [[ -n $__tj_cd ]]; then tjob._cd "$__tj_cd" "$__tj_ch" __tj_a || exit 125; fi; if [[ -n $__tj_hf ]]; then tjob._hook "$__tj_hf" "$__tj_b" __tj_a "$__tj_ch"; fi; if [[ -n $__tj_x ]]; then exec >|"$__tj_x" || [[ -n $__tj_t ]] || exit 126; fi; exec env "__TJOB=${__TJ_JOB[mark]}" LC_ALL=C MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict ${__tj_pf[@]+"${__tj_pf[@]}"} ${__tj_s[@]+"${__tj_s[@]}"} "${__tj_a[@]}"); } 2>/dev/null || __tj_f=''
+    # (asked here: in the process below bash's own fds can have their numbers; the job's own must not pass for them)
+    if [[ -n $__tj_fi && " $__tj_fi " != *" ${__TJ_JOB[wfd]:-x} "* && " $__tj_fi " != *" ${__tj_t:-x} "* ]] && tjob._isFd "${__tj_fi% *}" && tjob._isFd "${__tj_fi#* }"; then __tj_fo=1; fi
+    { exec {__tj_f}< <(tjob._tell; if [[ -n $__tj_ho ]]; then tjob._hook "$__tj_ho" "$__tj_b" __tj_a </dev/null 2>&1; fi; kproc.closeFds "$__tj_ch" "${__tj_fi% *}" "${__tj_fi#* }"; exec 2>&1 </dev/null; if [[ -n $__tj_hc ]]; then tjob._hook "$__tj_hc" "$__tj_b" __tj_a; fi; if [[ -n $__tj_cd ]]; then tjob._cd "$__tj_cd" "$__tj_ch" __tj_a || exit 125; fi; if [[ -n $__tj_hf ]]; then tjob._hook "$__tj_hf" "$__tj_b" __tj_a "$__tj_ch"; fi; if [[ -n $__tj_x ]]; then exec >|"$__tj_x" || [[ -n $__tj_t ]] || exit 126; fi; if [[ -n $__tj_fi ]]; then tjob._fds "$__tj_fi" || exit 125; fi; exec env "__TJOB=${__TJ_JOB[mark]}" LC_ALL=C MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict ${__tj_pf[@]+"${__tj_pf[@]}"} ${__tj_s[@]+"${__tj_s[@]}"} "${__tj_a[@]}"); } 2>/dev/null || __tj_f=''
     if [[ -z $__tj_f ]]; then tjob._tend; return 126; fi
     __TJ_JOB[fd]=$__tj_f __TJ_JOB[pid]=$! __TJ_JOB[rp]='' __TJ_JOB[act]=${EPOCHREALTIME//[!0123456789]/}
     tjob._wd "p $!"
+}
+
+# tjob._fds FDS — in a batch's process (tjob._start), last of all: the fd A of FDS, `A` or `A B`, is its 3, B its 4, and
+# A and B themselves are closed. By way of copies, whose numbers are 10 or more: A can be 4, and B 3; and of fd 0:
+# bash gives a copy the close-on-exec flag of the fd it is made from (a coproc's have it), but never to 0. rc 1: one of
+# them is not open any more: tjob._start's __tj_fo is '' (a line says so)
+tjob._fds() {
+    # (IFS: a number behind `<&` is split by it)
+    local __tj_x='' __tj_y='' __tj_z IFS=''
+    if [[ -z $__tj_fo ]] || ! { exec {__tj_x}<&${1% *} {__tj_y}<&${1#* }; } 2>/dev/null; then printf '%s\n' "${__TJ_JOB[nm]}: a file of -f is no longer open: nothing run"; return 1; fi
+    for __tj_z in "${1% *}" "${1#* }"; do if (( __tj_z > 2 )); then exec {__tj_z}<&-; fi; done
+    exec 0<&$__tj_x; exec 3<&0
+    if [[ $1 == *' '* ]]; then exec 0<&$__tj_y; exec 4<&0; fi
+    exec 0</dev/null {__tj_x}<&- {__tj_y}<&-
 }
 
 # tjob._hook FUNC ARGS… — in a batch's process (tjob._start), before its tool: a function of
