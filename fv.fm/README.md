@@ -875,7 +875,7 @@ kfm does not have:
 
 * an internal viewer or editor (F3 and F4 run yours; without a pager F3 shows text files up to
   1 MiB in a box);
-* a way to make an archive or to change one ([what works](#archives)), or to give a password for one;
+* a way to edit a file in an [archive](#archives) (F4), to copy from one archive straight into another, to open an archive in an archive, to change a `.rar`, or to give a password;
 * remote (ssh, ftp) panels;
 * a trash: delete is permanent;
 * editing of owners, groups or permissions, or creation of links;

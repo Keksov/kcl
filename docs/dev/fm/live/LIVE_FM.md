@@ -1,8 +1,10 @@
 # Owner live check: kfm (bin/kfm, the two-panel file manager)
 
-Checks that need a real terminal window. Parts 1 to 8 take 10-15 minutes each and are independent
+Checks that need a real terminal window. Parts 1 to 11 take 10-15 minutes each and are independent
 (each starts with the "session block" below). Write the result of each numbered step as **OK** or what
 was seen (a screenshot helps for anything odd), and send the list back.
+
+**Not done yet:** Part 11, archives.
 
 **Done on 2026-12-28** by the same script: Part 8, the bookmarks (`Ctrl+D`), in WT, conhost and mintty
 (results in `RESULTS_2026-12-28.md`). The same day: Part 9; `Ctrl+D` in MSYS2 and Cygwin; Parts 4, 8 and 9 in VS Code,
@@ -414,3 +416,65 @@ rows?** Make it larger while it is open: **the window in the middle, its rows ke
 nothing left behind on the panels?** `Esc`.
 10.C. Press `Alt+Down`, hold `Down`, then turn the mouse wheel over the list. **Does the highlighted row follow smoothly?** `Esc`.
 10.9. Remove what this part has made: `rm -rf "${T:?}/places" "${T:?}"/settings.part10*; unset KFM_SETTINGS`.
+
+## Part 11 — Archives (WT; 11.2, 11.4, 11.6 and 11.10 in conhost and mintty too)
+
+It needs 7-Zip on the computer for the zip. Paste the session block, then this:
+
+```
+rm -rf "${T:?}/arc"
+mkdir -p "$T/arc/from/docs/deep" "$T/arc/to"
+for i in {1..9}; do printf 'file %s\n' "$i" > "$T/arc/from/docs/f$i.txt"; done
+printf 'deep\n' > "$T/arc/from/docs/deep/one.txt"
+printf 'hello\n' > "$T/arc/from/note one.txt"
+printf 'привет\n' > "$T/arc/from/файл.txt"
+head -c 60M /dev/urandom > "$T/arc/from/big.dat"
+bin/kfm "$T/arc/from" "$T/arc/to"
+```
+
+Pack:
+
+11.1. Highlight `docs`, press `Ins`. Mark `note one.txt` and `файл.txt` with `Ins` too (not `big.dat`). Press `Alt+F5` (if nothing comes: `F9`, `f`, then `Pack...`).
+**A box `Pack 3 entries to:` with a path that ends in `from.zip`, and a row `Endings:` under it?** Press `End`. **The cursor is behind `.zip`?** Press `Enter`.
+**The right panel has `from.zip`, the marks on the left are gone?**
+
+Look into it:
+
+11.2. Press `Tab`, highlight `from.zip`, `Enter`. **The title ends in `from.zip`, and `docs`, `note one.txt` and `файл.txt` are in the panel?** Go into `docs`, then press
+`Backspace` twice. **Out again, the highlight on `from.zip`?**
+11.3. `Enter` on `from.zip`. Highlight `note one.txt`, press `F3`. **The text `hello`?** `q` (or `Enter` in a box). Highlight `docs`, press `Space`. **A size in its row?** `Space` again takes the mark off.
+Press `F4`. **A box says that it cannot be done in an archive yet?** `Esc`.
+
+Change it (the right panel is in `from.zip`):
+
+11.4. Press `F7`, type `new folder`, `Enter`. **The folder is there?** Highlight `note one.txt`, press `Shift+F6`, change the name to `note two.txt`, `Enter`. **The new name?**
+Press `F8`. **`Delete note two.txt from from.zip?`, `No undo.`, `No` the default?** `Enter`. **Still there?** `F8`, `y`. **Gone?**
+11.5. Press `Tab` (left panel, the folder `from`). Highlight `note one.txt`, press `F5`. **The line of the box has the title of the archive?** `Enter`. **It is in the archive?** `F5`, `Enter` once more.
+**`1 file is in the archive already: note one.txt. Replace it?`, `No` the default?** `Esc`.
+11.6. Highlight `файл.txt`, press `F6`, `Enter`, and `y` at the question. **It is gone from the left panel, and in the archive?** Press `Tab`, highlight `файл.txt`, press `F6`, `Enter`.
+**It is back in the left panel, and gone from the archive?** Press `F3` on it there. **`привет`?**
+
+Cancel:
+
+11.7. Left panel: highlight `big.dat`, press `F5`, `Enter`, and, as soon as the box `Packing` is there, `Esc`. **The box goes within about a second, the archive has no `big.dat`, `big.dat` is still on the left?**
+Right panel: press `Ctrl+R`. **The archive is as it was?**
+
+Unpack and test:
+
+11.8. Right panel: `Backspace` until `from.zip` is highlighted. Press `Alt+F9` (else `F9`, `f`, `Unpack...`). **A box `Unpack from.zip to:` with the other panel's folder?** Put a cross at
+`Each into a folder of its own` (`Alt+W`, or `Tab` and `Space`), `Enter`. **A folder `from` on the left, with `docs` in it?**
+11.9. Right panel, on `from.zip`: `F9`, `f`, `Test archive`. **`from.zip is whole.`?** `Enter`.
+11.10. Press `F1`, `End`. **The archives are named in the last part?** `Esc`, `F10`. Type `ls -A "$T/arc/to"`. **Only `from.zip`, nothing with `.kfm` in its name?**
+
+A tar.gz, shorter:
+
+11.11. Start kfm again with the same command. Highlight `docs`, `Alt+F5`, `End`, change `.zip` to `.tar.gz`, `Enter`. `Tab`, `Enter` on `docs.tar.gz`, go into `docs`, highlight `f1.txt`, `F8`, `y`.
+**Gone?** Press `Shift+F6` on `f2.txt`. **A box says that a tar cannot have an entry renamed?** `Enter`, `F10`.
+
+For a person:
+
+11.A. **Are the questions clear before you read the manual?** Above all 11.5 (one question for all files) and the box of `Alt+F5` (the ending is the format).
+11.B. **Is the waiting bearable?** F5 into `from.zip` and F6 out of it take about 3 to 4 seconds on this laptop.
+11.C. Press `Alt+F5` with a long path in the line. **Would you rather see the end of the line (the name) at once than its beginning?**
+11.D. Drag the window's corner while `Packing` is on the screen (`big.dat`, `F5`). **The box in the middle, nothing left behind?** `Esc`.
+11.12. Remove what this part has made: `rm -rf "${T:?}/arc"`.
