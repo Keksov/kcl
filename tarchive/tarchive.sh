@@ -55,7 +55,7 @@ kk.uses ktool || return
 #   _ld     a link: 1 to a folder of this archive, 2 to nothing that is in it
 #   _flag   letters: u unsafe name, e encrypted, n cannot be named to the tool,
 #           h hard link, v a folder without an entry of its own, w one that was no folder by an earlier entry,
-#           t there is more than one of this name
+#           t there is more than one of this name, x a link in a zip or 7z that has lost where it leads
 # What is not known is empty. The order: by the folder an entry is in, then by
 # its name, both in byte order; tarchive._folder relies on it.
 #
@@ -784,6 +784,9 @@ function entry(   a, m, t, kind, size, time, link, flag, i) {
     }
     link = plain(code(V["Symbolic Link"]))
     if (V["Encrypted"] == "+") flag = "e"
+    # (where a link of a zip or 7z leads is its data. A folder has none, and 7-Zip for Windows makes a folder of a link to one.
+    # No size at all is no word about that)
+    if (kind == "l" && link == "" && (V["Folder"] == "+" || m ~ /^[A-Za-z_]*D/ || V["Size"] ~ /^0+$/)) flag = flag "x"
     # (7-Zip shows a byte that is no UTF-8 as U+EF80 and on, half a pair on macOS as U+FFFD)
     if (lf || (raw in LF) || !utf8(raw) || raw ~ /\356[\276\277]|\357\277\275/) flag = flag "n"
     # (a CR ends a line of its list files; `flat` see tarchive._7z; p7zip takes the name of a new file for a
@@ -2126,6 +2129,7 @@ tarchive._verify() {
                     *v*/*) if ! tarchive._open "$__tar_x"; then tarchive._differs "$__tar_x" 'it is missing'; return; fi ;;
                     *u*/*) tarchive._differs "$__tar_x" 'it could not be unpacked again: its name is unsafe here'; return ;;
                     *t*/*) tarchive._differs "$__tar_x" 'it is there more than once'; return ;;
+                    *x*/ll) tarchive._differs "$__tar_x" '7-Zip has not kept where this link leads'; return ;;
                     */ff) if [[ -z ${__tar_az[__tar_k]} || ${__tar_az[__tar_k]} != "${__tar_nz[__tar_i]}" ]]; then tarchive._differs "$__tar_x" 'another size'; return; fi ;;
                     */dd|*/ll|*/[pbc]o) ;;
                     *) tarchive._differs "$__tar_x" 'another kind'; return ;;

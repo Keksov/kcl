@@ -73,6 +73,7 @@ The order: by the folder an entry is in, then by its name, both in byte order.
 | `v` | a folder that has no entry of its own: it is only a part of names |
 | `w` | a folder that was a link or a file by an earlier entry of the same name: what is in it is unsafe |
 | `t` | there is more than one entry of this name, also of a folder; the last one is shown |
+| `x` | a link in a zip or a 7z that has no data: the archive does not say where it leads, and nobody can make it again. 7-Zip for Windows packs a link to a folder like that. Only in a listing by 7-Zip |
 
 An entry that is there twice is listed once, the last one, with the flag `t`. In a zip, a 7z and a rar two entries whose
 names in the archive differ can be shown under one name (`./a` and `a`; a line feed and `_`): the last
@@ -253,11 +254,11 @@ OLD, GONE, ADDED: none. NEW must have each entry of OLD but those that go, the s
 flags and spelling; what was added, by name, kind and size; and nothing else. What gives way to it is what `addJob` lets go, so its
 entries need not be in GONE. An
 entry that was unsafe only for being below a link or a file that has gone may lose the flag `u`. Something added that is unsafe
-in NEW is a difference: `it could not be unpacked again`. So is a name that is in NEW more than once (flag `t`), `it is there more than once`, but for
+in NEW is a difference: `it could not be unpacked again`. So is a link with the flag `x`, `7-Zip has not kept where this link leads`, and a name that is in NEW more than once (flag `t`), `it is there more than once`, but for
 what stays and was so in OLD.
 rc 2: an index, listing or manifest that is none.
 
-What it does not see: what is in the files; times, rights and targets of what was added; whether a link leads into the archive
+What it does not see: what is in the files; times, rights and targets of what was added (but that a link has lost its own: flag `x`); whether a link leads into the archive
 (`_ld`: that changes with what goes and comes); headers that are no entries. For what stays the commands of `deleteJob` and `addJob` guard these.
 
 ## Changing a zip or 7z
@@ -331,7 +332,7 @@ the old archive: 7-Zip takes out what gives way, packs the sources, and, when IN
   A folder that is in the archive twice, and comes again on top, is too much for 7-Zip: it fails, `Duplicate filename in archive`.
 * rc 1 also when INTO has the flag `n`; when something stays that is below a file (or a link) of the archive that gives way, for 7-Zip takes it out with that; and by M, before anything runs, when there is a source that is neither a file nor a folder nor a link, a link with p7zip,
   and with p7zip and 7-Zip for Windows a name in M that they do not take.
-* Links with 7-Zip for Windows: it packs those that Windows itself knows. One that only the runtime knows (`winsymlinks:lnk` or `sys`, what Cygwin and MSYS2 make without the right to make
+* Links with 7-Zip for Windows: it packs those that Windows itself knows, but of one to a folder only the name, and `verify` says no to that. One that only the runtime knows (`winsymlinks:lnk` or `sys`, what Cygwin and MSYS2 make without the right to make
   others) is a file for it: the command fails with status 1, or `verify` says `another kind`. The same holds for `createJob`.
 * New entries may be anywhere in the archive.
 
@@ -368,8 +369,9 @@ the arrays do not tell a zip from a 7z, where the time stays; and the 7-Zip that
 
 `renamed` has the order of the old listing, and `_ld` is empty: it is for `verify`, not for `folder`.
 
-What a zip and a 7z do not keep: hard links become two files; owners; with 7-Zip for Windows also the rights, and a link
-is stored as the data that Windows has about it, which only Windows can use.
+What a zip and a 7z do not keep: hard links become two files; owners; with 7-Zip for Windows also the rights, and **a link to a folder that Windows itself knows**
+(a junction, `mklink /J`, or `mklink /D`): only its name gets in, not where it leads. `verify` finds such a one among what was added, `docs/j: 7-Zip has not kept where this link leads`, also when
+it leads to nothing; what is in the archive already may stay (flag `x`). Any other link is stored as the data that Windows has about it, which only Windows can use. 7-Zip on Unix stores where every link leads.
 
 ## Unpacking a tar
 
@@ -583,6 +585,7 @@ caller's options, locale, IFS and traps neither change the result nor are change
 | 042_SevenAddMore | `addJob` with the 7-Zip that is here: a 7z, links, a folder in other letters than on the disk |
 | 043_SevenLetters | changing a zip with it where the disk has the names of the archive in other letters; `conin$` |
 | 044_SevenTwice | the same of a zip that has names twice, and a 7-Zip that leaves an old one |
+| 045_SevenLinks | links into a zip and a 7z: a junction is refused, an old one stays, others come out with their target |
 
 `TARCHIVE_FILE=FILE` runs them on another copy of the unit. The archives are written byte by byte;
 what needs a program that is missing says `SKIP`.

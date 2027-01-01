@@ -94,6 +94,8 @@ but inherited ones. What is not kept: extended attributes, alternate data stream
 
 * A name with `/` at its beginning, or `..` in it, is in no panel, and nothing leads to an entry below a file or a link: ` (part)` says so, and `Count` leaves them out.
 * A link is never followed. In a zip, a 7z and an old rar it is not known where it leads.
+* On Windows a link to a folder (a junction) cannot be put into a zip or a 7z, nor a folder that holds one: 7-Zip keeps its name only. F5, F6 and Alt+F5 say
+  `docs/j: 7-Zip has not kept where this link leads`, the archive stays as it was and the sources where they are. A tar takes it.
 * An archive in an archive cannot be opened yet: a panel shows one plugin's place, and this one opens files.
 * What `Count` takes follows what is counted. On a Windows laptop, of 100 000 entries: a folder of 1000 about 0.07 s, all 0.3 s (of 10 000: 0.01 and 0.03 s). It is slower,
   up to about 3 s for 100 000, when many but not all folders are marked, or when what is counted has names that no panel can show.
@@ -141,5 +143,6 @@ tarchive when it lists, unpacks, tests or changes, for `Get` `mkdir`, `chmod`, `
 | 042_MoveIn, 043_MoveInFault, 047_MoveInMore | F6 into an archive, by keys: the sources are in it and gone; sources and archives that change meanwhile |
 | 044_MoveOut, 045_MoveOutFault | F6 out of an archive, by keys: what goes from it and what stays; an archive that changes meanwhile or says no |
 | 046_MoveOutMore | `Get` with `move` and `Remove` with `moved` |
+| 048_MoveInLink | F6 and F5 into a zip on Windows with a junction among the sources: refused, nothing is changed |
 
 `fma_testlib.sh`, `fma_steplib.sh`, `fma_getlib.sh`, `fma_cplib.sh`, `fma_chglib.sh` and `fma_mvlib.sh` are shared by them.
