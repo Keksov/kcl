@@ -8,10 +8,18 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### kfm: out of an archive (2027-01-01)
+
+* **kfm**: in an archive F3 shows a file, and F5 copies files and folders out of it, with the questions of an ordinary copy.
+* **kfm**: Alt+F9, or File, `Unpack...`, unpacks the marked archives, or the highlighted one, each into a folder of its own when you want that.
+* **kfm**: File, `Test archive` says whether an archive is whole.
+* A damaged file is not copied; for a folder in which something is damaged or missing kfm asks first. An archive cannot be changed yet, and no password can be given.
+* To unpack or test a zip takes 7-Zip or Info-ZIP's `unzip`.
+
 ### kfm: a look into archives (2026-12-31)
 
 * **kfm**: Enter on a zip, 7z, rar, tar or compressed tar shows what is in it, like a folder; `..` leads out again. Ctrl+PgDn does so with any
-  file that is an archive by its content (`.docx`, `.jar`). Nothing is unpacked, and nothing in an archive can be viewed, copied or changed yet.
+  file that is an archive by its content (`.docx`, `.jar`). Nothing is unpacked to show it.
 * **kfm**: Space on a folder and Ctrl+L count in an archive too, without unpacking.
 * **kfm**: a script or a program whose name ends like that of an archive (`run.tar`) is not run by Enter any more; type `./run.tar` on the command line.
 * A zip can be looked at without other programs; a tar needs GNU tar, a 7z and a rar 7-Zip.

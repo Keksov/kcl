@@ -1,6 +1,7 @@
 # Plugins in kfm: the contract, and the history of places (Alt+Down)
 
-Status: **revision 6, 2026-12-31: the member `Count` (§3.3, the owner's decision AR-D8 of [../archives/PLAN.md](../archives/PLAN.md); built in K1). P1a to P3 are built.
+Status: **revision 7, 2027-01-01: the members `Get` and `Test`, the third word of `Enter` (§3.3; built in the archives' stage KA).
+Revision 6, 2026-12-31: the member `Count` (§3.3, the owner's decision AR-D8 of [../archives/PLAN.md](../archives/PLAN.md); built in K1). P1a to P3 are built.
 Revision 5, 2026-12-30: the contract brought up to the code after H3 and through critic's round 3 (§13); before that rounds 1 and 2
 (§11, §12); the owner's answers in §9. Built: H0 to H3. The contract
 (§3, §4, stages P1a–P3) is approved by the owner, 2026-12-30 (PL-D11).**
@@ -111,21 +112,23 @@ open (a connection, a listing read once), **not** where the panel is: the place 
 version, only what archives and sftp are known to need, and the two for a history of the plugin's own, which the owner asked for:
 
 **How a member answers**: `RESULT` by `kk._return TEXT`, at rc 1 too: a plain `RESULT=TEXT; return 1` is lost on the way (F26). The test plugin's suite sets `RESULT=old`
-before each call that fails. **rc 2 of `Open` and `Read`: the user pressed Esc**: no reason, no error box.
+before each call that fails. **rc 2 of `Open`, `Read`, `Get` and `Test`: the user pressed Esc**: no reason, no error box.
 
 | member | does |
 |---|---|
 | `Open DATA` | connects, prepares; changes nothing at the other end. rc 0, `RESULT` = the place to read first (DATA itself, or its full form: `me@host` gives `me@host:/home/me`), `REPLY` = the base folder, or empty; rc 1 and `RESULT` = the reason |
 | `Has PLACE` | (rc 1 for a place on another file: one object stands on one `Source` as long as it lives) rc 0: this open object serves the place, so `_goPlace` only reads (from `sftp:h:/srv` to `sftp:h:/etc` without a new connection); default rc 1 |
 | `Read PLACE PREFIX [fresh]` | the entries into the arrays `PREFIX_name`, `_kind` (`f` file, `d` folder, `l` link, `o` other), `_size` (bytes), `_mtime` (seconds since 1970), `_mode` (octal digits) and `_ld` (1 a link to a folder, 2 to nothing); an unknown size, time or mode is empty. No `..`: kfm adds it. The word `fresh`: what the object keeps of an earlier read counts no more; it comes with Ctrl+R, after the plugin's own action and when the panel was an action's target. rc 1 and `RESULT` = the reason |
-| `Job [TITLE]` | **of `TFmPlugin` itself, not to be overridden**: opens a job for `Open` and `Read` through `fv.fm.jobNew` (`tjob.new -t`), so with kfm's box and Esc; rc 1: one is open, or the user has cancelled a job of this call. A plugin never calls `tjob.new` |
+| `Job [TITLE]` | **of `TFmPlugin` itself, not to be overridden**: opens a job for `Open`, `Read`, `Get` and `Test` through `fv.fm.jobNew` (`tjob.new -t`), so with kfm's box and Esc; rc 1: one is open, or the user has cancelled a job of this call. A plugin never calls `tjob.new` |
 | `Why` | **of `TFmPlugin` itself, not to be overridden**: `RESULT` = one line about the tool of this call's job that failed, for a reason ([P3_CARD.md](P3_CARD.md) §3); empty when none did or the call opened no job. It does not hold back a password |
-| `Enter PLACE NAME` | rc 0 and `RESULT` = the new place; rc 1 without a RESULT: nothing to enter; with one: kfm shows it as the reason |
+| `Enter PLACE NAME [view]` | since revision 7 the word `view` when F3 on a link asks, so that the reason says where it leads. rc 0 and `RESULT` = the new place; rc 1 without a RESULT: nothing to enter; with one: kfm shows it as the reason |
 | `Up PLACE` | rc 0 and `RESULT` = the place above; rc 1: this is the top, `..` leaves for the base folder. In both cases `REPLY` = the entry to focus there (`a.zip`) |
 | `Title PLACE` | `RESULT` = the text of the panel's title and of its row in the history, where it is recorded as the label (F23): the window of places never calls a plugin; without a password |
 | `Source` | `RESULT` = the real file the plugin stands on, by its full path, or empty (§3.4). Asked once, after a good `Open`. The plugin's own actions ask `fv.fm._srcHit` themselves before they replace or delete a file outside ([P2B_CARD.md](P2B_CARD.md)) |
 | `Can ACTION PLACE` | rc 0: it can; rc 1 and `RESULT` = the reason. The place counts: a table can be copied into a schema, not into the list of servers |
 | `Count PLACE NAMES` | since revision 6. NAMES an array of entries' names in PLACE, empty: all that is in the place. rc 0 and `RESULT` = `FILES FOLDERS OTHERS BYTES PARTIAL`, the sum of these entries and all below them; the place's own folder is not counted, links are others, PARTIAL is 1 when something is missing in the sum. Called on Space and Ctrl+L after `Can count` said yes, so at once, from what the object holds: no job. rc 1 and a reason; the default |
+| `Get PLACE NAMES DIR WHY` | since revision 7. The entries NAMES (empty: all that is in the place) put into DIR, an empty folder of kfm's, under their own names, by a job; what is not whole does not stay in DIR. WHY, the caller's array: `WHY[i]` is why `NAMES[i]` is not there or what it lacks, with a `?` in front for a folder that may not be whole (kfm asks before it places it); with NAMES empty one element more for what no panel shows. In the folder that holds DIR the job may have its staging folder. Called after a yes of `Can view` (F3) or `Can copyout` (F5, Alt+F9). rc 1 and a reason: nothing at all, the default |
+| `Test` | since revision 7. Reads all of what `Open` stands on, by a job, and changes nothing; no `Read` may have been before. rc 0: whole, only when all of it was read and nothing was wrong; rc 1 and the reason, the default. Called after a yes of `Can test` |
 | `Lists ARRAY` | its own history lists, two elements each: the name shown (`SQL`), the `TRecentList` object. The first one is what Alt+Down opens, Tab goes on to the places and the commands; none (the default): the panel's places. The window is `_rbox` of H3 as it is; Del is the object's `Remove`, done by kfm |
 | `Pick LIST VALUE` | Enter on a row of such a list, the window already closed. LIST is the name shown, VALUE the record's value. The plugin decides what it does, and **never touches kfm's command line**: that is a shell's (F25). A stored query goes into a box or a view of the plugin's own, which the plan of the databases settles; it is never run by the choice. Until then the test plugin only notes the call |
 | `Close` | the panel leaves it, or kfm ends; called once for each good `Open`, never after a failed one |
@@ -150,7 +153,8 @@ before each call that fails. **rc 2 of `Open` and `Read`: the user pressed Esc**
 * **After a plugin's own action** kfm reads the panel again once the action's job has ended (`tjob.end`): `Read` opens a job of its own (F20).
 * `Close` does not run when the window is closed (F14): a plugin that keeps a process gives it a time limit of its own.
 
-What F3, F5, F6, F7, F8 call is added by the stage that builds the first use (archives K2, K3, K5, K6). `Count` came with K1. A signature without a
+What F3, F5, F6, F7, F8 call is added by the stage that builds the first use (archives K2, K3, K5, K6). `Count` came with K1, `Get` and `Test` with KA: kfm places what `Get` gave by the code of a move, so a plugin
+never writes into the user's folder itself. Alt+F9 and `Test archive` open an object that no panel shows. A signature without a
 user would be a guess.
 
 ### 3.4 The gate

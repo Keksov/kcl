@@ -111,6 +111,13 @@ Four commits, each after a review of mine: **KA1** the member `Get` and F3; **KA
 
 `File`, `Test archive`, no key: in a folder's panel on the same files as Alt+F9; in a plugin's panel on what it stands on, by the panel's object, when `Can test`. One box at the end: `NAME is whole.`, `3 archives are whole.`, or the damaged ones as rows of the error box with the tool's line. An encrypted one: `testJob`'s answer, not `whole`.
 
+**As built** (KA4, reviewed):
+
+* The error box reads `Whole: 2 of 3; 1 failed`; an encrypted archive is a row in it with its reason. An Esc ends the test without a box, also when one was found damaged before.
+* `Whole` is said only when the tool's status is 0 and the file is the same after it.
+
+**After the critic**: a file skipped inside a merged folder keeps the archive's mark; on Windows what a scanner has open right after the unpacking is tried again, 4 times, half a second apart.
+
 ## Safety: what must hold
 
 * No key and no failure ever puts a file that is not whole in the place of a good one. A file is replaced only after a question, by the move's own rules.
