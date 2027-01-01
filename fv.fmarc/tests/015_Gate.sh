@@ -25,7 +25,7 @@ gt() {
     SAME=0
     if [[ $t_a == "$t_b" && $t_a == *sub/docs/b* ]]; then SAME=1; fi
 }
-NOT='archives cannot be changed yet|'
+NOT='this cannot be done in an archive yet|'
 
 kt_test_section "015: each action once"
 # (what follows a key would say yes to its box; without a box `y` is a command, noted in EX)
@@ -38,8 +38,6 @@ while read -r key what; do
 done <<'KEYS'
 kbF4 edit in
 kbShiftF4 make a file in
-kbF7 make a folder in
-kbF8 delete in
 kbF6 move from
 kbShiftF6 rename in
 KEYS

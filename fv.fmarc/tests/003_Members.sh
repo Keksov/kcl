@@ -45,7 +45,7 @@ rd "$A/a.zip//a.txt"; is "... a file is none" "$R" "1 this folder is not in the 
 rd "$A/a.zip//docs/.."; is "a place that is none" "$R" "1 this is no place in the archive"
 rd "$A/part.zip//"; is "a place on another file" "$R $JOBS" "1 this is no place in the archive 2"
 c Source; is "Source" "$R" "0 @/a/a.zip"
-out=''; for w in edit new mkdir delete rename moveout copyin movein; do c Can "$w" "$P0"; if [[ $R != '1 archives cannot be changed yet' ]]; then out+="$w "; fi; done
+out=''; for w in edit new rename moveout copyin movein; do c Can "$w" "$P0"; if [[ $R != '1 this cannot be done in an archive yet' ]]; then out+="$w "; fi; done
 is "Can: a no with its reason for each word" "$out" ''
 w=0; tarchive.can zip extract || w="1 $RESULT"
 c Can view "$P0"; r=$R; r+="|$( tarchive.can() { RESULT='no unzip here'; return 1; }; c Can view "$P0"; echo "$R" )"

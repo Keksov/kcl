@@ -10,7 +10,7 @@ kk.uses kklass_pascal tarchive ttreecmp || return
 # fv.fmarc — TFmArchive: kfm's plugin `arc`, archives in the panels (plan
 # kcl/docs/dev/fm/archives/PLAN.md §4.1; what each member has to do: the comment
 # above `class TFmPlugin` in fv.fm.sh). What is in an archive tells kcl/tarchive.
-# Nothing is changed in one yet.
+# What is changed in one is written into a new file, which takes the old one's place when it is right.
 #
 # A place is `FILE//FOLDER`: FILE the archive's full path, FOLDER the folder in it, ''
 # at the top. The last `//` that is not at the very beginning parts the two, for
@@ -18,7 +18,7 @@ kk.uses kklass_pascal tarchive ttreecmp || return
 # place is one line. A text without such a `//` is the plain path of a file.
 #
 # An object O keeps, by $this:
-#   __FV_FA_O_$this    file, kind; id: what the file was when it was listed; at: which
+#   __FV_FA_O_$this    file, kind, how (tarchive.kindOf: by its name or its content); id: what the file was when it was listed; at: which
 #                      of the two L is the listing ('' none yet), no: its number; bad:
 #                      why the archive could not be read last time ('' it could); esc: 1, a changed one was
 #                      not listed to the end; dir, shown, part: the folder in D, the listing (no) it is
@@ -42,6 +42,8 @@ class TFmArchive : TFmPlugin
         nofields override func Count
         nofields override func Get
         nofields override func Test
+        nofields override func Remove
+        nofields override func MakeDir
         nofields override proc Close
 end
 
@@ -54,6 +56,7 @@ declare -g __FV_FA_CTL=$'\001\002\003\004\005\006\007\010\011\012\013\014\015\01
 printf -v __FV_FA_D19 '%19s' ''
 declare -g __FV_FA_D19=${__FV_FA_D19// /[0123456789]}
 declare -g __FV_FA_WIN=0
+declare -g __FV_FA_DOC='it is a document or a program, not only an archive'
 if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __FV_FA_WIN=1; fi
 
 # ---- helpers ----------------------------------------------------------------
@@ -261,7 +264,7 @@ fv.fmarc._above() {
 
 # ---- the members' work --------------------------------------------------------
 fv.fmarc._open() {
-    local __fa_f __fa_d __fa_k
+    local __fa_f __fa_d __fa_k __fa_h
     __fa_r='this is no place in an archive'
     # (`/x//a.zip`, `/x///a.zip`: no archive is in front of the `//`)
     if ! fv.fmarc._parts "$1" || [[ -d $__fa_f ]]; then
@@ -283,7 +286,7 @@ fv.fmarc._open() {
         return 1
     fi
     tarchive.kindOf "$__fa_f" || { __fa_r=$REPLY; return 1; }
-    __fa_k=$RESULT
+    __fa_k=$RESULT __fa_h=$REPLY
     tarchive.can "$__fa_k" list || { __fa_r=$RESULT; return 1; }
     fv.fmarc._place "$__fa_f" "$__fa_d"
     __fa_r=$REPLY __fa_y=${__fa_f%/*}
@@ -293,7 +296,7 @@ fv.fmarc._open() {
     declare -gA "__FV_FA_O_$this=()"
     local -n __fa_o=__FV_FA_O_$this
     __fa_o[file]=$__fa_f __fa_o[kind]=$__fa_k __fa_o[id]='' __fa_o[at]='' __fa_o[no]=0 __fa_o[bad]='' __fa_o[esc]=''
-    __fa_o[dir]='' __fa_o[shown]='' __fa_o[part]='' __fa_o[over]=''
+    __fa_o[how]=$__fa_h __fa_o[dir]='' __fa_o[shown]='' __fa_o[part]='' __fa_o[over]=''
 }
 
 # (the full form only: any other spelling goes through Open, or one folder would have
@@ -319,7 +322,7 @@ fv.fmarc._read() {
         __fa_k=${__fa_o[kind]} __fa_new=$(( ! ${__fa_o[at]:-1} ))
         if [[ -n ${__fa_o[at]} ]]; then
             tarchive.kindOf "$__fa_f" || { __fa_r=$REPLY __fa_o[bad]=$REPLY; return 1; }
-            __fa_k=$RESULT
+            __fa_k=$RESULT __fa_o[how]=$REPLY
         fi
         fv.fmarc._fetch "$__fa_f" "$__fa_k" "__FV_FA_L${__fa_new}_$this" || __fa_s=$?
         if (( __fa_s )); then
@@ -505,10 +508,35 @@ fv.fmarc._find() {
     [[ -n $1 ]] && [ "${__fa_c[a]-}" = "$1" ]
 }
 
-# (is there a program for it: extract, test)
-fv.fmarc._able() {
+# (is there a program for it. For a change the file must be an archive by its name too, and whole in itself)
+fv.fmarc._can() {
+    local __fa_a __fa_f
     local -n __fa_o=__FV_FA_O_$this
-    tarchive.can "${__fa_o[kind]}" "$1" || { __fa_r=$RESULT; return 1; }
+    case $1 in
+        count) return 0 ;;
+        view|copyout) __fa_a=extract ;;
+        test) __fa_a=test ;;
+        delete) __fa_a=delete ;;
+        mkdir) __fa_a=add ;;
+        *) __fa_r='this cannot be done in an archive yet'; return 1 ;;
+    esac
+    tarchive.can "${__fa_o[kind]}" "$__fa_a" || { __fa_r=$RESULT; return 1; }
+    if [[ $__fa_a == extract || $__fa_a == test ]]; then return 0; fi
+    __fa_f=${__fa_o[file]}
+    if [[ $__fa_f == *.[0123456789][0123456789][0123456789] || $__fa_f == *.[zZ][0123456789][0123456789] ]] || [[ ${__fa_o[kind]} == zip && ( -e ${__fa_f%.*}.z01 || -e ${__fa_f%.*}.Z01 ) ]]; then
+        __fa_r='it is one part of several'
+        return 1
+    fi
+    if ! [ "${__fa_o[how]}" = name ]; then __fa_r=$__FV_FA_DOC; return 1; fi
+}
+
+# _here PLACE — rc 0: PLACE is the folder that the panel shows, and its rows are of the listing that is kept (of an
+# older one they are when a Read has not found their folder); the caller's __fa_f, __fa_d. rc 1: __fa_r = the reason
+fv.fmarc._here() {
+    __fa_r='this is no place in the archive'
+    fv.fmarc._parts "$1" && [ "$__fa_f" = "${__fa_o[file]}" ] || return 1
+    __fa_r='the archive has changed: Ctrl+R'
+    [ "${__fa_o[shown]}" = "${__fa_o[no]}" ] && [ "$__fa_d" = "${__fa_o[dir]}" ]
 }
 
 # (FILES FOLDERS OTHERS BYTES PARTIAL of NAMES, entries of the folder shown, and of all below them.
@@ -518,11 +546,7 @@ fv.fmarc._count() {
     local -A __fa_w=()
     local -a __fa_l=()
     local -n __fa_o=__FV_FA_O_$this __fa_want=$2
-    __fa_r='this is no place in the archive'
-    fv.fmarc._parts "$1" && [ "$__fa_f" = "${__fa_o[file]}" ] || return 1
-    # (the rows on the screen are of an older listing when a Read has not found their folder)
-    __fa_r='the archive has changed: Ctrl+R'
-    if ! [ "${__fa_o[shown]}" = "${__fa_o[no]}" ] || ! [ "$__fa_d" = "${__fa_o[dir]}" ]; then return 1; fi
+    fv.fmarc._here "$1" || return 1
     __fa_x=__FV_FA_L${__fa_o[at]}_$this
     local -n __fa_a=${__fa_x}_name __fa_k=${__fa_x}_kind __fa_z=${__fa_x}_size __fa_g=${__fa_x}_flag
     if [[ -n ${__fa_o[over]} ]]; then local -n __fa_b=__FV_FA_H_$this; fi
@@ -706,11 +730,7 @@ fv.fmarc._wanted() {
     local -n __fa_v=$2 __fa_c=__FV_FA_D_${this}_name
     local -a __fa_l=()
     __fa_l=("${__fa_v[@]}")
-    __fa_r='this is no place in the archive'
-    fv.fmarc._parts "$1" && [ "$__fa_f" = "${__fa_o[file]}" ] || return 1
-    # (as for Count: the rows on the screen may be of an older listing)
-    __fa_r='the archive has changed: Ctrl+R'
-    if ! [ "${__fa_o[shown]}" = "${__fa_o[no]}" ] || ! [ "$__fa_d" = "${__fa_o[dir]}" ]; then return 1; fi
+    fv.fmarc._here "$1" || return 1
     if (( ! ${#__fa_l[@]} )); then __fa_all=1 __fa_l=("${__fa_c[@]}"); fi
     fv.fmarc._at "$__fa_d"; __fa_z=$REPLY
     for __fa_n in "${__fa_l[@]}"; do
@@ -947,6 +967,307 @@ fv.fmarc._test() {
     if ! [ "$REPLY" = "$__fa_i" ]; then __fa_r='the archive has changed while it was tested'; return 1; fi
 }
 
+# ---- changing it -------------------------------------------------------------
+# (docs/dev/fm/archives/KB_CARD.md, "The change": the file that the user has is not touched until the last step,
+# and that is one rename. A failure before it leaves the old one, to the byte)
+# _real FILE — REPLY = the file that FILE is: its links followed, its folder's too; rc 1: it cannot be told
+fv.fmarc._real() {
+    local f=$1 n x
+    for (( n = 0; n < 40; n++ )); do
+        if ! [[ -L $f ]]; then break; fi
+        # (-n and the x: a target can end in a line feed)
+        x=$(command readlink -n -- "$f" </dev/null 2>/dev/null && printf x) || return 1
+        x=${x%x}
+        if [[ $x != /* ]] && ! { (( __FV_FA_WIN )) && [[ $x == [A-Za-z]:/* ]]; }; then x=${f%/*}/$x; fi
+        f=$x
+    done
+    # (on Cygwin a path like `C:/x` shows no rights)
+    x=$(builtin cd -P -- "${f%/*}/" >/dev/null 2>&1 && builtin pwd -P && printf x) || return 1
+    x=${x%$'\n'x}
+    REPLY=${x%/}/${f##*/}
+    [[ -f $REPLY && ! -L $REPLY && $REPLY -ef $1 ]]
+}
+# _modeless FILE — rc 0: on Windows, where the runtime does not show the rights of FILE (Git-bash, MSYS2), or it cannot
+# be told whether it does; REPLY = the kind of its file system, '' not known
+fv.fmarc._modeless() {
+    local m l d o k='' n=-1
+    REPLY=''
+    (( __FV_FA_WIN )) || return 1
+    # (a share is in no line there)
+    if [[ $1 == //* ]]; then return 0; fi
+    mapfile -t m < /proc/mounts || :
+    # (`DEVICE FOLDER TYPE OPTIONS 1 1`, blanks in the first two as they are)
+    for l in "${m[@]}"; do
+        l=${l% * *} o=${l##* } l=${l% *}
+        d=/${l#* /} d=${d% *} d=${d//'\040'/ }
+        if [[ ${1,,}/ != "${d,,}"/* && $d != / ]] || (( ${#d} <= n )); then continue; fi
+        n=${#d} REPLY=${l##* } k=,$o,
+    done
+    [[ -z $k || $k == *,noacl,* ]]
+}
+# _foreign FILE — rc 0: FILE has rights of Windows that are not all inherited from its folder, or they cannot be read;
+# REPLY = the reason
+fv.fmarc._foreign() {
+    local x r=${SYSTEMROOT:-${WINDIR-}} l n=0
+    local -a a=()
+    REPLY='its Windows rights cannot be read'
+    [[ -n $r ]] || return 0
+    x=$(command cygpath -w -- "$1" 2>/dev/null </dev/null && printf x) || return 0
+    x=$(MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' command "${r//\\//}/System32/icacls.exe" "${x%$'\n'x}" 2>/dev/null </dev/null) || return 0
+    mapfile -t a <<< "${x:0:15000}"
+    # (`PATH ACCOUNT:(I)(F)`, a line for each other account, an empty one. (I): inherited)
+    for l in "${a[@]}"; do
+        l=${l%$'\r'}
+        if [[ $l != *[![:space:]]* ]]; then break; fi
+        n=$(( n + 1 ))
+        if [[ ${l##*:} != '(I)('* ]]; then REPLY='it has Windows rights of its own, which a change would lose'; return 0; fi
+    done
+    (( ! n ))
+}
+# _acl FILE — rc 0: FILE has an ACL
+fv.fmarc._acl() {
+    local x
+    if [[ $OSTYPE == darwin* ]]; then
+        x=$(command /bin/ls -lde -- "$1" 2>/dev/null)
+        [[ $x == *$'\n'' 0: '* ]]
+        return
+    fi
+    x=$(command ls -ld -- "$1" 2>/dev/null)
+    if [[ ${x:10:1} == + ]]; then return 0; fi
+    # (the ls of busybox does not show one)
+    [[ $OSTYPE == linux-musl* ]] && type -P getfacl >/dev/null || return 1
+    x=$(command getfacl -s -- "$1" 2>/dev/null </dev/null)
+    [[ -n $x ]]
+}
+# _rights FILE — REPLY = `NAMES MODE OWNER GROUP`, a `+` behind it when there is an ACL; rc 1: not known
+fv.fmarc._rights() {
+    local x=''
+    case $__FV_FA_STAT in
+        gnu) x=$(command stat -L -c '%h %a %u %g' -- "$1" 2>/dev/null </dev/null) || x='' ;;
+        bsd) x=$(command stat -L -f '%l %Mp%Lp %u %g' -- "$1" 2>/dev/null </dev/null) || x='' ;;
+    esac
+    REPLY=$x
+    [[ $x == [0123456789]*' '[0123456789]*' '[0123456789]*' '[0123456789]* && $x != *[!0123456789\ ]* ]] || return 1
+    if [[ -z $__fa_modeless ]] && fv.fmarc._acl "$1"; then REPLY+=+; fi
+}
+# _may — may the file of the archive be changed here; the caller's __fa_real = the file itself, __fa_modeless = 1 where
+# the runtime does not show its rights. What can be known is asked before the work. rc 1: __fa_r = why not
+fv.fmarc._may() {
+    local d g
+    local -a a=()
+    __fa_r='the archive has changed: Ctrl+R'
+    fv.fmarc._same || return 1
+    __fa_r='the file that it is cannot be found'
+    fv.fmarc._real "${__fa_o[file]}" || return 1
+    __fa_real=$REPLY d=${REPLY%/*}
+    d=${d:-/}
+    # (a link of another name)
+    if ! tarchive.kindOf "$__fa_real" || ! [ "$RESULT $REPLY" = "${__fa_o[kind]} name" ]; then __fa_r=$__FV_FA_DOC; return 1; fi
+    if ! fv.fm._jailD "$d"; then
+        __fa_r="the jail check refused it ($REPLY)"
+        if [ "$REPLY" = outside ]; then __fa_r='it is outside the jail (KFM_JAIL)'; fi
+        return 1
+    fi
+    if ! [[ -w $__fa_real ]]; then __fa_r='it is write-protected'; return 1; fi
+    if ! [[ -w $d && -x $d ]]; then __fa_r='its folder cannot be written'; return 1; fi
+    g=''
+    if fv.fmarc._modeless "$__fa_real"; then __fa_modeless=1 g=$REPLY; fi
+    __fa_r='its rights cannot be read'
+    fv.fmarc._rights "$__fa_real" || return 1
+    a=(${REPLY/+/ +})
+    if (( a[0] != 1 )); then __fa_r="it has ${a[0]} names (hard links): a change would part them"; return 1; fi
+    if [[ -n $__fa_modeless ]]; then
+        # (a FAT has no rights)
+        if [[ $g == vfat || $g == exfat ]] || ! fv.fmarc._foreign "$__fa_real"; then return 0; fi
+        __fa_r=$REPLY
+        return 1
+    fi
+    if (( EUID )); then
+        if (( a[2] != EUID )); then __fa_r='it belongs to another user'; return 1; fi
+        # (the new file may have the group of the folder by itself: then the comparison tells)
+        if [[ " ${GROUPS[*]} " != *" ${a[3]} "* ]]; then
+            __fa_r='it belongs to a group that you are not in'
+            fv.fmarc._rights "$d" || return 1
+            d=${REPLY%+}
+            if ! [ "${d##* }" = "${a[3]}" ]; then return 1; fi
+        fi
+    fi
+    # (only the cp of GNU can give an ACL to another file)
+    if [[ -n ${a[4]-} ]]; then
+        g=$(command cp --version 2>/dev/null) || g=''
+        if [[ $OSTYPE == darwin* || $g != *coreutils* ]]; then __fa_r='it has rights of its own (an ACL), which a change would lose'; return 1; fi
+    fi
+    __fa_r=''
+}
+# _alike OLD NEW — the new file gets the rights, the owner and the group of the old one; rc 1, __fa_r = why: not the very same
+fv.fmarc._alike() {
+    local a b
+    if [[ -n $__fa_modeless ]]; then return 0; fi
+    __fa_r='the new archive cannot be given its rights, owner and group'
+    fv.fmarc._rights "$1" || return 1
+    a=${REPLY#* }
+    # (another cp does not know the option, and does nothing. `chmod` to the old mode alone would widen an ACL)
+    if ! tjob.tool /dev/null cp --attributes-only --preserve=mode,ownership -- "$1" "$2"; then
+        if [[ $a == *+ ]]; then return 1; fi
+        fv.fmarc._rights "$2" || return 1
+        b=${a#* }
+        if ! [ "${REPLY#* * }" = "$b" ]; then
+            if (( EUID )); then tjob.tool /dev/null chgrp "${b#* }" "$2" || return 1
+            else tjob.tool /dev/null chown "${b/ /:}" "$2" || return 1; fi
+        fi
+        tjob.tool /dev/null chmod "${a%% *}" "$2" || return 1
+    fi
+    fv.fmarc._rights "$2" && [ "${REPLY#* }" = "$a" ] || return 1
+    if [[ $a == *+ ]] && type -P getfacl >/dev/null; then
+        a=$(command getfacl -c -- "$1" 2>/dev/null </dev/null) || a=''
+        b=$(command getfacl -c -- "$2" 2>/dev/null </dev/null) || b=''
+        [ "$a" = "$b" ] || return 1
+    fi
+    __fa_r=''
+}
+# _step WHAT WHY WORDS... — one command of the job, the box says WHAT; its stdout is in the caller's __fa_t.
+# rc 0: its status was 0; else as _run's, a failure of the tool in __fa_r with WHY in front
+fv.fmarc._step() {
+    local b
+    fv.fm._jbsay "$1"
+    __fa_r='no temporary file can be made'
+    tjob.sink || return 1
+    __fa_t=$RESULT
+    __fa_r='the tool cannot be started'
+    # (nobody else reads the new archive before it has the rights of the old one)
+    tjob.add -o "$__fa_t" -- sh -c 'umask 077; exec "$@"' sh "${@:3}" || return 1
+    b=$RESULT
+    fv.fmarc._run || return
+    if tjob.isCancelled; then return 2; fi
+    __fa_r=''
+    if [ "${TJOB_STATUS[b]-}" = 0 ]; then return 0; fi
+    if fv.fmarc._full; then __fa_r='the disk is full'
+    else fv.fmarc._said "$b"; __fa_r=$2$REPLY; fi
+    return 1
+}
+# _made MAKE — in the job: the new archive, the caller's __fa_out, in a folder beside the old one; tested, listed into
+# the arrays __fa_new and compared with what it has to be. MAKE gives the command, __fa_w, and the arguments of
+# tarchive.verify, __fa_v: OLD GONE ADDED INTO. rc as _run's; only 0 says that it is right
+fv.fmarc._made() {
+    local __fa_s=${__fa_real%/*} __fa_t __fa_p=-p
+    local -a __fa_w=() __fa_v=()
+    __fa_r='no folder can be made beside the archive'
+    # (where _alike gives no rights the new file would keep those of a private one)
+    if [[ -n $__fa_modeless ]]; then __fa_p=''; fi
+    tjob.stage $__fa_p "${__fa_s:-/}" || return 1
+    # (a compressed tar is known only by its ending)
+    __fa_out=$RESULT/new.${__fa_o[kind]}
+    tjob.folder || return 1
+    __fa_lists=$RESULT
+    __fa_r='the tool cannot be asked for it'
+    "$1" || return 1
+    fv.fmarc._step Packing '' "${__fa_w[@]}" || return
+    __fa_s='the new archive is not whole: '
+    tarchive.testJob "$__fa_out" __fa_w || { __fa_r=$__fa_s${RESULT:-it cannot be tested}; return 1; }
+    fv.fmarc._step Testing "$__fa_s" "${__fa_w[@]}" || return
+    tarchive.listJob "$__fa_out" __fa_w || { __fa_r=$__fa_s${RESULT:-it cannot be listed}; return 1; }
+    fv.fmarc._step Comparing "$__fa_s" "${__fa_w[@]}" || return
+    tarchive.listRead "$__fa_t" "$__fa_new" || { __fa_r=$__fa_s${RESULT:-it cannot be listed}; return 1; }
+    tarchive.verify "${__fa_v[0]}" "${__fa_v[1]}" "$__fa_new" "${__fa_v[2]}" "${__fa_v[3]}" \
+        || { __fa_r="the new archive is not right: ${RESULT:-it cannot be compared}"; return 1; }
+}
+# _placed — the new archive in the place of the old one by one rename, if that is still the one that was listed;
+# __fa_id = what it is now. rc 1, __fa_r = why: the old one is there. No Esc reaches this
+fv.fmarc._placed() {
+    local i t w='another program may have it open'
+    local -a l=()
+    fv.fmarc._alike "$__fa_real" "$__fa_out" || return 1
+    __fa_r='no temporary file can be made'
+    tjob.sink || return 1
+    t=$RESULT
+    # (Windows replaces nothing that a program has open, as a scanner has for a moment: 4 times, half a second apart)
+    for i in 1 2 3 4; do
+        if ! fv.fmarc._same || ! [[ $__fa_real -ef ${__fa_o[file]} ]]; then __fa_r='the archive has changed meanwhile'; return 1; fi
+        tjob.tool "$t" mv -f -- "$__fa_out" "$__fa_real" || :
+        if [[ ! -e $__fa_out && ! -L $__fa_out ]] || (( i == 4 || ! __FV_FA_WIN )); then break; fi
+        tjob.tool /dev/null sleep 0.5 || :
+    done
+    fv.fmarc._ident "${__fa_o[file]}"
+    __fa_id=$REPLY
+    if [[ ! -e $__fa_out && ! -L $__fa_out && -f $__fa_real ]] && ! [ "$__fa_id" = "${__fa_o[id]}" ]; then __fa_r=''; return 0; fi
+    if (( ! __FV_FA_WIN )); then
+        mapfile -t -n 1 l < "$t" || :
+        w=${l[0]-} w=${w##*: }
+    fi
+    __fa_r="the new archive cannot take its place: ${w:-the rename has failed}"
+    return 1
+}
+# _change TITLE MAKE — the archive changed by what MAKE says (_made). rc 0: it is, and the listing is the new one's;
+# rc 1, __fa_r = the reason, and rc 2, an Esc: nothing is. The caller has __fa_o and __fa_x, and looked whether
+# its rows are of this listing
+fv.fmarc._change() {
+    local __fa_z=0 __fa_real='' __fa_modeless='' __fa_lists='' __fa_out='' __fa_id='' __fa_at=$(( ! ${__fa_o[at]} ))
+    local __fa_new=__FV_FA_L${__fa_at}_$this
+    fv.fmarc._may || return 1
+    __fa_r='another job is open'
+    "$this.Job" "$1" || return 1
+    fv.fmarc._made "$2" || __fa_z=$?
+    if tjob.isCancelled; then __fa_z=2; fi
+    if (( ! __fa_z )); then fv.fmarc._placed || __fa_z=$?; fi
+    tjob.end || :
+    if (( __fa_z )); then
+        fv.fmarc._drop "$__fa_new"
+        if (( __fa_z == 2 )); then __fa_r=''; fi
+        __fa_r=${__fa_r//["$__FV_FA_CTL"]/?}
+        return "$__fa_z"
+    fi
+    fv.fmarc._drop "$__fa_x"
+    __fa_o[at]=$__fa_at __fa_o[id]=$__fa_id __fa_o[no]=$(( __fa_o[no] + 1 )) __fa_o[bad]='' __fa_o[esc]=''
+    fv.fmarc._c _hide
+}
+
+# (Remove: what goes)
+fv.fmarc._gone() {
+    tarchive.deleteJob "$__fa_real" "$__fa_x" __fa_sel "$__fa_lists" "$__fa_out" __fa_w || { __fa_r=${RESULT:-$__fa_r}; return 1; }
+    __fa_v=("$__fa_x" __fa_sel '' '')
+}
+fv.fmarc._remove() {
+    local __fa_d='' __fa_all='' __fa_rows=0 __fa_x
+    local -a __fa_sel=() __fa_to=()
+    local -n __fa_o=__FV_FA_O_$this __fa_n=$2
+    # (never `all of it` by an empty array)
+    if (( ! ${#__fa_n[@]} )); then __fa_r='nothing is named'; return 1; fi
+    __fa_x=__FV_FA_L${__fa_o[at]}_$this
+    local -n __fa_a=${__fa_x}_name
+    fv.fmarc._c _wanted "$1" "$2" || return 1
+    fv.fmarc._change "Deleting from ${__fa_o[file]##*/}" fv.fmarc._gone
+}
+
+# (MakeDir: the folder is made beside the lists and packed from there)
+fv.fmarc._comes() {
+    __fa_r='no temporary folder can be made'
+    tjob.tool /dev/null mkdir -- "$__fa_lists/s" "$__fa_lists/s/${__fa_n[0]}" || return 1
+    __fa_to=("$__fa_lists/s/${__fa_n[0]}")
+    __fa_r='the new folder cannot be read'
+    ttreecmp.read __fa_to __fa_m || return 1
+    tarchive.addJob "$__fa_real" "$__fa_x" "$__fa_lists/s" __fa_n "$__fa_d" __fa_m "$__fa_lists" "$__fa_out" __fa_w \
+        || { __fa_r=${RESULT:-the tool cannot be asked for it}; return 1; }
+    __fa_v=("$__fa_x" '' __fa_m "$__fa_d")
+}
+fv.fmarc._makedir() {
+    local __fa_f __fa_d='' __fa_x __fa_i
+    local -a __fa_n=() __fa_to=() __fa_m_r __fa_m_x __fa_m_i __fa_m_p __fa_m_k __fa_m_z
+    local -n __fa_o=__FV_FA_O_$this __fa_c=__FV_FA_D_${this}_name
+    __fa_n=("$2")
+    fv.fmarc._c _here "$1" || return 1
+    __fa_r='one name is wanted, without a /'
+    if [[ -z $2 || $2 == */* || $2 == . || $2 == .. ]] || { (( __FV_FA_WIN )) && [[ $2 == *\\* ]]; }; then return 1; fi
+    for __fa_i in "${__fa_c[@]}"; do
+        # (where the letters do not count it would be unpacked into the other one)
+        if [ "$__fa_i" = "$2" ] || { [[ $__FV_FA_WIN == 1 || $OSTYPE == darwin* ]] && [ "${__fa_i,,}" = "${2,,}" ]; }; then
+            __fa_r="$__fa_i is there already"
+            return 1
+        fi
+    done
+    __fa_x=__FV_FA_L${__fa_o[at]}_$this
+    fv.fmarc._change "Changing ${__fa_o[file]##*/}" fv.fmarc._comes
+}
+
 fv.fmarc._close() {
     fv.fmarc._drop "__FV_FA_L0_$this"
     fv.fmarc._drop "__FV_FA_L1_$this"
@@ -970,15 +1291,11 @@ TFmArchive.Enter() { fv.fmarc._answer _c _enter "$@"; }
 TFmArchive.Up() { fv.fmarc._answer _c _up "${1-}"; }
 TFmArchive.Title() { fv.fmarc._answer _c _title "${1-}"; }
 TFmArchive.Source() { fv.fmarc._answer _source; }
-TFmArchive.Can() {
-    if [ "${1-}" = count ]; then kk._return ''; return 0; fi
-    if [[ ${1-} == view || ${1-} == copyout ]]; then fv.fmarc._answer _able extract; return; fi
-    if [ "${1-}" = test ]; then fv.fmarc._answer _able test; return; fi
-    kk._return 'archives cannot be changed yet'
-    return 1
-}
+TFmArchive.Can() { fv.fmarc._answer _can "${1-}"; }
 TFmArchive.Count() { fv.fmarc._answer _c _count "$@"; }
 TFmArchive.Get() { fv.fmarc._answer _get "$@"; }
 TFmArchive.Test() { fv.fmarc._answer _test; }
+TFmArchive.Remove() { fv.fmarc._answer _remove "$@"; }
+TFmArchive.MakeDir() { fv.fmarc._answer _makedir "$1" "${2-}"; }
 TFmArchive.Close() { fv.fmarc._do _close; }
 build TFmArchive

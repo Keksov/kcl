@@ -351,7 +351,12 @@ top out again, the highlight on the archive.
   `./NAME` on the command line. (On a disk where every file is executable Enter would run `./a.zip` otherwise.)
 * **What works in an archive**: F3 and F5 ([below](#out-of-an-archive)); moving around, the orders, marks, quick search, bookmarks and Alt+Down as in
   a folder. A command you type runs in the folder that holds the archive.
-* **An archive cannot be changed yet.** F4, F6, F7, F8, a new file, a rename and a copy into it do not work: a box says so.
+* **F8 deletes from an archive, F7 makes a folder in it.** F8 asks once, also for a folder that is not empty: the question says how much is in it.
+  The archive is packed anew into a file beside it, which is tested and compared with the old one, and only then takes its place. So until the end the old one
+  is untouched, and when anything fails, or after Esc, it stays. There is room needed for a second one (a zip and a 7z: a third for a moment).
+* **Where it refuses**, with a reason in a box: a `.rar`; a zip or 7z without 7-Zip; a file that is an archive only by its content (`.docx`, `.jar`, a program); one part of several; a file with several
+  names (hard links), one that is somebody else's or write-protected, one with rights that kfm cannot give to a new file. Viewing and copying out work all the same.
+* **F4, F6, a new file, a rename and a copy into an archive do not work yet**: a box says so.
 * **`cd NAME`, `cd ..` and every command you type are about the folder that holds the archive**, not about what the panel shows: `cd docs` goes to a real
   folder `docs` beside the archive. Into the archive's `docs` goes Enter, or `cd arc:/path/a.zip//docs`.
 * **Space on a folder and Ctrl+L** count from the list of the archive, at once and without unpacking. The sizes are those of the unpacked files. At
@@ -1046,7 +1051,7 @@ then is the panel changed; a failure leaves it as it was. An object is closed
 when its panel goes to a folder or to another object, and at the end of kfm,
 after the settings and the places are written.
 
-A member whose tool takes time (`Open`, `Read`, `Get`, `Test`) runs it in a job that it opens by
+A member whose tool takes time (`Open`, `Read`, `Get`, `Test`, `Remove`, `MakeDir`) runs it in a job that it opens by
 `$this.Job TITLE`, not by `tjob.new`: kfm's job box, without a terminal for the
 tool (`tjob.new -t`), shown when the job, from its first tool on, runs longer than 0.3 s. The box shows the
 tool's progress line (else what the plugin said, else the tool's name) and, for one
@@ -1063,7 +1068,7 @@ Tab goes on to the others, the places and the commands. Its rows come from the `
 In a plugin's panel Enter, `..`, Backspace and Ctrl+PgUp / PgDn ask the plugin
 (`Enter`, `Up`), and Ctrl+R and the menu's Read again read its place anew
 (`Read` gets the word `fresh`; marks, focus and top row stay). A command, F5 to
-F8 and the end of a job never read a plugin. A place written `NAME:DATA` can be
+F8 and the end of a job never read a plugin, but for F7 and F8 in its own place: then that is read again, without `fresh`, and the other panel when it stands on the same file (`fv.fm._plDone`). A place written `NAME:DATA` can be
 gone to by `fv.fm._goPlace N TEXT` and by a typed `cd NAME:DATA`; `cd ./NAME:x`
 is the folder of that name. When the panel's own object serves DATA (`Has`), it
 only reads.
@@ -1071,7 +1076,7 @@ only reads.
 In a plugin's panel kfm's own view, edit, new file, new folder, delete, rename,
 count, copy, move and names on the command line never run; a box says why
 (`fv.fm._gate`, `fv.fm._can`). Where `Can` says yes the plugin's own member does it; so far that is `count`,
-`view`, `copyout` and `test`. `fv.fm._plCount` asks `Count` for `FILES FOLDERS OTHERS BYTES PARTIAL`, at Space on a folder and at Ctrl+L, and takes nothing else for an answer. `Get` puts entries into a folder of kfm's: for F3 a temporary
+`view`, `copyout`, `test`, `delete` (`Remove`, after kfm's question) and `mkdir` (`MakeDir`). `fv.fm._plCount` asks `Count` for `FILES FOLDERS OTHERS BYTES PARTIAL`, at Space on a folder and at Ctrl+L, and takes nothing else for an answer. `Get` puts entries into a folder of kfm's: for F3 a temporary
 one, for F5 and Alt+F9 one inside the target, from where the code of a move places them ("out of a plugin" and "whole archives" in `fv.fm.sh`).
 `Test` reads all of what the plugin stands on. Alt+F9 and `Test archive` in a folder's panel open an object of their own for each file, which no panel shows. What an event can turn into has a row in the
 table `__FV_FM_GATE`: **a new key, command or menu item needs its row**, else

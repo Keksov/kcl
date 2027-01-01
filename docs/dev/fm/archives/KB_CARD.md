@@ -94,3 +94,16 @@ F8 of one file and F5 of one file into a zip of 1 MB with 50 entries, and into a
 
 Those of KA_CARD.md, "Rules". In a word: commit and stage nothing; one test file at a time, at least 8 GB free commit, each call under a minute, no window, no live kfm, no VM, no process left; `python -I file.py` only; text with doubled backslashes by Write; LF; fix at once only loss of data, a hang, security and faults in everyday use, everything rarer is a line for the ledger; stop and report when something changes what the user sees or the contract beyond this card.
 Look whether a name is taken before you give it to a function.
+
+## As built: KB1 (2027-01-01)
+
+`fv.fmarc._change TITLE MAKE` = `_may` (step 2), `_made` (3, 4; MAKE gives only the command and the arguments of `verify`), `_alike` and `_placed` (5, 6). Kfm's side: `fv.fm._plDelete`, `_plAct`, `_plDone`, `_plStill`, `_plSame`.
+
+* The staging folder is private (700) where the runtime shows rights, and plain on Git-bash and MSYS2; on Cygwin a umask alone left the new file writable for its group. `_alike` gives the old rights before the rename.
+* The order is rights, identity, rename; the identity is looked at again before each of the 4 tries.
+* Whether rights are shown is told per file by `noacl` in `/proc/mounts`, not by the runtime's name. A share counts as "not shown" and `icacls` is asked; FAT has no rights and is not asked.
+* A group that is not the user's is refused beforehand only when the folder has another one (on BSD and macOS a new file takes that of the folder); else the comparison decides.
+* A link whose target has no name of an archive is refused as a document.
+* What is not there yet says `this cannot be done in an archive yet`. F7 refuses a name that differs only in its letters, on Windows and macOS.
+* Times (Git-bash, median of 5, one of 50 entries, 1 MB): tar.gz 2.2 s, zip 2.3 s. Five mutants of the list and two for the rights are caught (033, 034).
+* No test sets a right of Windows by `icacls`; 034 gives kfm a list of its own instead.

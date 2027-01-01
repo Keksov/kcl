@@ -2,7 +2,7 @@
 
 `TFmArchive` is the plugin `arc` of the file manager [kfm](../fv.fm/README.md): it shows a zip, 7z, rar, tar or compressed tar in a panel
 like a folder. How it is used: [Archives](../fv.fm/README.md#archives) in kfm's manual. What is in an archive tells [tarchive](../tarchive/README.md).
-It can view a file, copy out, unpack and test; nothing in an archive is changed yet.
+It can view a file, copy out, unpack, test, delete entries and make a folder; other changes are not there yet.
 
 The unit does not load alone: its parent class `TFmPlugin` is in `fv.fm`, and kfm loads this unit at the first archive. It has no
 functions for other programs; to list an archive in a script use tarchive.
@@ -31,10 +31,12 @@ What each has to answer is written above `class TFmPlugin` in `fv.fm.sh`.
 | `Up PLACE` | the nearest folder above that the archive has; at the top out, and so when the archive cannot be read any more, or has changed and an Esc ended its new listing |
 | `Title PLACE` | `FILE/FOLDER`, with ` (part)` when the folder has entries that no panel can show |
 | `Source` | the archive: kfm does not delete, move or replace it meanwhile |
-| `Can WORD` | yes for `count`; for `view` and `copyout` when there is a program that unpacks this kind; for `test` when there is one that tests it. Else the reason, for what would change it `archives cannot be changed yet` |
+| `Can WORD` | yes for `count`; for `view` and `copyout` when there is a program that unpacks this kind; for `test` when there is one that tests it; for `delete` and `mkdir` when there is one that changes it, the file has the name of its kind and is not one part of several. Else the reason |
 | `Count PLACE NAMES` | files, folders, others and bytes of these entries and all below them, from the kept list, no job. PARTIAL is 1 when a size is not known or an entry was left out |
 | `Get PLACE NAMES DIR WHY` | these entries of the folder, or all of it, unpacked into DIR by a job. Each one is compared with the list, and only a whole one is brought into DIR; WHY has the reason for the others |
 | `Test` | the whole archive read by its tool in a job, nothing written, no list needed. Whole only when the tool's status is 0 and the file is the same after it |
+| `Remove PLACE NAMES` | these entries of the folder, and all below them, deleted from the archive: [Changing](#changing) |
+| `MakeDir PLACE NAME` | an empty folder in the folder |
 | `Close` | frees all |
 
 **Is it still the same file**: device, inode, size and the times of change, with their fractions where `stat` has them. A file that
@@ -50,6 +52,19 @@ On Windows what another program (a virus scanner) has open at that moment is tri
 **When the new list does not have the folder**, the panel keeps the rows of the old one. `Enter`, `Count` and `Get` are then refused, `the archive has changed: Ctrl+R`: the rows and the
 list would not be of one archive.
 
+## Changing
+
+One way for all changes, `fv.fmarc._change`: **the file is not touched until the last step, and that is one rename.**
+
+1. The file is the one that was listed, its name is that of an archive, it can be written, its folder too, it has one name, and it is the user's own. A link stays one, its file is changed.
+2. In a folder of the job beside it tarchive's command writes the new archive. It is tested by its tool, listed, and compared with the old list (`tarchive.verify`). One `no`, and nothing is changed.
+3. The new file gets the rights of the old one (below). The old one is looked at once more: changed meanwhile, nothing is done. Then `mv -f`; on Windows 4 tries, half a second apart.
+4. The list of the new archive is the object's list from then on.
+
+An Esc before step 3 ends it, and nothing is changed. **Rights**: the new file never has wider ones than the old one had. `cp --attributes-only` of GNU gives it mode, owner, group and ACL;
+elsewhere `chgrp` or `chown` and `chmod`, and an ACL is refused. Both files are compared afterwards, a difference refuses. In Git-bash and MSYS2, which do not show rights, `icacls` must list none
+but inherited ones. What is not kept: extended attributes, alternate data streams and attributes of Windows like `hidden`.
+
 ## Limits
 
 * A name with `/` at its beginning, or `..` in it, is in no panel, and nothing leads to an entry below a file or a link: ` (part)` says so, and `Count` leaves them out.
@@ -63,7 +78,7 @@ list would not be of one archive.
 Functions `fv.fmarc._*`, locals `__fa_*`, globals `__FV_FA_*`; an object's data in arrays with its name in theirs, gone after `Close`. A member answers by
 `RESULT` and `REPLY` and prints nothing. The caller's IFS, `nocasematch`, `nullglob`, `failglob`, `noglob`, `set -eu`, posix mode and locale neither change the result nor are changed.
 Names in an archive are foreign data: never run, never expanded, never a subscript. Processes: `stat` at each look at the file, those of
-tarchive when it lists, unpacks or tests, and for `Get` `mkdir`, `chmod`, `mv`, `rm` and those of ttreecmp.
+tarchive when it lists, unpacks, tests or changes, for `Get` `mkdir`, `chmod`, `mv`, `rm` and those of ttreecmp, for a change also `readlink`, `ls`, `cp`, `chown`, `chgrp`, `getfacl`, on Windows `cygpath` and `icacls`.
 
 ## Tests
 
@@ -88,5 +103,9 @@ tarchive when it lists, unpacks or tests, and for `Get` `mkdir`, `chmod`, `mv`, 
 | 028_Unpack | Alt+F9 |
 | 029_Test | `Test archive` |
 | 030_GetHeld | `Get` when another program has a new file open |
+| 031_Change, 032_ChangeEmpty | `Remove` and `MakeDir` on real archives; all of it deleted; what cannot be changed |
+| 033_ChangeFault | a change that fails or is stopped at each step: the archive is the old one, to the byte |
+| 034_ChangePlace | links, rights, groups, ACLs, the jail |
+| 035_ChangeKeys | F8 and F7 in kfm, by keys; both panels on one archive |
 
-`fma_testlib.sh`, `fma_steplib.sh`, `fma_getlib.sh` and `fma_cplib.sh` are shared by them.
+`fma_testlib.sh`, `fma_steplib.sh`, `fma_getlib.sh`, `fma_cplib.sh` and `fma_chglib.sh` are shared by them.

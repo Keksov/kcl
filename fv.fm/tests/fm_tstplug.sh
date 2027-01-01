@@ -20,6 +20,8 @@
 #     that holds `copy of NAME`; T_GET_DO: run first, DIR in $3, the caller's WHY as __tw; logged as
 #     `GetK PLACE NAME...`
 #   T_TEST_RC 1, T_TEST `the plugin cannot test`; T_TEST_DO: run first; logged as `TestK`
+#   T_DEL_RC 1, T_DEL `the plugin cannot do this`; T_DEL_DO: run first, NAMES as __tn; logged as `RemoveK PLACE
+#     NAME|NAME...`. T_MKD_RC, T_MKD, T_MKD_DO the same for MakeDir, its NAME in $2; `MakeDirK PLACE NAME`
 #   T_SRC '' (Source), T_SRC_RC 0, T_SRC_BAD (as T_CAN_BAD); `Source` is logged
 #     only when one of the three is set
 #   T_OPEN_DO, T_READ_DO, T_TITLE_DO, T_CLOSE_DO, T_PICK_DO: run by the member
@@ -64,6 +66,8 @@ class TTstPlugin : TFmPlugin
         nofields override func Count
         nofields override func Get
         nofields override func Test
+        nofields override func Remove
+        nofields override func MakeDir
         nofields override func Source
         nofields override proc Close
         nofields override proc Pick
@@ -145,6 +149,20 @@ TTstPlugin.Get() {
     for n in "${__tn[@]}"; do printf 'copy of %s' "$n" > "$3/$n"; done
 }
 TTstPlugin.Test() { tst_log Test "$this"; eval "${T_TEST_DO-}"; kk._return "${T_TEST-the plugin cannot test}"; return "${T_TEST_RC-1}"; }
+TTstPlugin.Remove() {
+    local -n __tn=$2
+    local IFS='|'
+    tst_log Remove "$this" "$1 ${__tn[*]}"
+    eval "${T_DEL_DO-}"
+    kk._return "${T_DEL-the plugin cannot do this}"
+    return "${T_DEL_RC-1}"
+}
+TTstPlugin.MakeDir() {
+    tst_log MakeDir "$this" "$1 $2"
+    eval "${T_MKD_DO-}"
+    kk._return "${T_MKD-the plugin cannot do this}"
+    return "${T_MKD_RC-1}"
+}
 TTstPlugin.Source() {
     if [[ -n ${T_SRC+x}${T_SRC_RC+x}${T_SRC_BAD+x} ]]; then tst_log Src "$this"; fi
     if [[ -n ${T_SRC_BAD-} ]]; then local v=08 x; x=$(( v + 1 )); fi

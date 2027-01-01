@@ -23,7 +23,7 @@ is "it derives from kfm's class" "$(kk.derivesFrom TFmArchive TFmPlugin && echo 
 out=$(LC_ALL=C comm -13 <(echo "$fn0") <(compgen -A function | LC_ALL=C sort) | grep -vE '^(fv\.fmarc\._|TFmArchive|tarchive|T(Archive|Tar|SevenZip|Unzip)|ktool|kt_|kk|__kk)' | tr '\n' ' ')
 is "no function of another name" "$out" ''
 out=$(compgen -v __FV_FA_ | tr '\n' ' ')
-is "its global names" "$out" '__FV_FA_CTL __FV_FA_D19 __FV_FA_STAT __FV_FA_WIN '
+is "its global names" "$out" '__FV_FA_CTL __FV_FA_D19 __FV_FA_DOC __FV_FA_STAT __FV_FA_WIN '
 
 kt_test_section "001: the endings"
 # (what kindOf knows a name by, out of its own text; and each one asked)

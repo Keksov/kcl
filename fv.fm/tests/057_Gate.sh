@@ -477,6 +477,14 @@ rowrun() {
                 want=''
                 if [[ $st == 'fv.fm._cpDlg|' ]]; then st=''; else why+=' no box of F5'; fi
             fi
+            # (one for mkdir: the box for the name; one for delete: what is marked is counted for the question)
+            if (( ! canrc )) && [[ $word == mkdir ]]; then
+                want=''
+                if [[ $st == 'fv.fm._input|' ]]; then st=''; else why+=' no box of F7'; fi
+            fi
+            if (( ! canrc )) && [[ $word == delete ]]; then
+                ec+='Can1 count x|Count1 x zq_notes zq_run.sh|' want='msg Cannot count in tst: the plugin cannot count|'
+            fi
             if [[ $q != "$want" ]]; then why+=" box [$q] for [$want]"; fi
             if [[ $c != "$ec" ]]; then why+=" calls [$c] for [$ec]"; fi
             if [[ -n $st ]]; then why+=" started [$st]"; fi

@@ -93,8 +93,9 @@ both 'F6 into the panel' zq_notes tree '[[ $Q == "msg Cannot move to /dev/null/t
 
 kt_test_section "052: new folder, delete, rename, count"
 both 'F7, a name' zq_notes tree '[[ $Q == "msg Cannot create folder zq_new: "* ]]' 'key kbF7' 'type zq_new' 'key kbEnter' 'wait x'
-both 'F8 on a file, yes' zq_notes tree "$GONE" 'key kbF8' 'key kbChar y' 'wait x'
-both 'F8 on a folder, yes' zq_dir tree "$GONE" 'key kbF8' 'key kbChar y' 'key kbChar y' 'wait x'
+# (there F8 asks the plugin, which is none here)
+both 'F8 on a file, yes' zq_notes tree '[[ $Q == "msg Cannot delete from tst: no reason given|" ]]' 'key kbF8' 'key kbChar y' 'wait x'
+both 'F8 on a folder, yes' zq_dir tree '[[ $Q == "msg Cannot count in tst: no reason given|" ]]' 'key kbF8' 'key kbChar y' 'key kbChar y' 'wait x'
 both 'Shift+F6, a name' zq_notes tree "$QUIET" \
     'key kbShiftF6' 'run if [[ $mode == ctl ]]; then TQ=zq_renamed; fi' 'key kbEnter' 'wait x'
 # (Ctrl+L and Space change nothing in files either: the control is what the

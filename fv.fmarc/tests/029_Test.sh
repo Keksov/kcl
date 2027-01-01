@@ -33,7 +33,7 @@ c5 "a wrong check sum, an encrypted one, a cut $X, a text: a row each, the whole
 kt_test_section "029: in the archive's own panel"
 cp_ "${ZIP[@]}" 'run fv.fm._focus 0 docs' "$ENTER" "$W" "$T" "$W" 'key kbF4' 'run pan 1'
 on 1; c5 "from a folder in it: the archive is told, the panel stays; F4 says why not" \
-    '[[ $Q == "msg m.zip is whole.|msg Cannot edit in arc: archives cannot be changed yet|" && -z $ERR && $NAMES == *"b|"* ]]'
+    '[[ $Q == "msg m.zip is whole.|msg Cannot edit in arc: this cannot be done in an archive yet|" && -z $ERR && $NAMES == *"b|"* ]]'
 
 kt_test_section "029: the member"
 arcs "$L" <<'ARCS'
