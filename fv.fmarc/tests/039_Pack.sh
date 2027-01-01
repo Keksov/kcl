@@ -36,7 +36,13 @@ is "no kind, a rar" "$r|$R" '1 its name does not say what kind of archive it is 
 ANY=''
 mode() { local a; a=$(command ls -ldn -- "$1"); a=(${a}); printf '%s %s %s' "${a[0]}" "${a[2]}" "${a[3]}"; }
 # (Cygwin shows an x for the rights that a file of a Windows program, 7-Zip, has from its folder)
-new_() { local m; m=$(mode "$1"); if (( WIN )); then m=${m//x/-}; fi; printf '%s' "$m"; }
+# (p7zip goes by the umask alone: a right to write that the folder gives to a group by its ACL is not there, FM-N67)
+new_() {
+    local m
+    m=$(mode "$1")
+    if (( WIN )); then m=${m//x/-}; if [[ ${__TAR_7Z[how]-} == p7zip && $K != tar* ]]; then m=${m:0:5}-${m:6}; fi; fi
+    printf '%s' "$m"
+}
 for K in tar.gz zip 7z; do
     kt_test_section "039: $K"
     if ! tarchive.can "$K" create; then skip "$K" "$RESULT"; continue; fi

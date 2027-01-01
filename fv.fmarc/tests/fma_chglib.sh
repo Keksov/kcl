@@ -53,7 +53,8 @@ mka() {
         if [[ -s $A/x.$k ]]; then KINDS+=("$k"); else kt_test_start "$k"; kt_test_fail "the test cannot make a $k"; fi
     done
 }
-wpath() { if (( WIN )); then cygpath -m -- "$1"; else printf '%s' "$1"; fi; }
+# (p7zip, in MSYS2 and Cygwin, is a program of the runtime: `a C:/x.zip` works, `x C:/x.zip` finds no such file)
+wpath() { if (( WIN )) && [[ ${__TAR_7Z[how]} == native ]]; then cygpath -m -- "$1"; else printf '%s' "$1"; fi; }
 at_() {
     opn "$1"
     rd "$P"
