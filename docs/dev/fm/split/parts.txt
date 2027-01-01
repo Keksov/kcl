@@ -1,0 +1,41 @@
+# The sections of fv.fm.sh as it was in one file, by the title of their `# ---- title` line
+# (up to its bracket, punctuation as blanks), and the part each one goes to. A section that
+# is not here stops the script.
+core: head
+core: state
+core: the classes
+core: the bodies
+core: the panels
+core: the screen
+core: the face
+panel: the panel model
+panel: details on demand
+panel: the panel painter
+panel: navigation
+panel: selection
+panel: counting space and ctrl l
+panel: quick search
+panel: the command line
+panel: f3 f4 shift f4
+ops: physical path checks
+ops: f7 mkdir and f8 delete s questions
+ops: kfm s jobs the runner with a box a jail and long names
+ops: verify and errors
+ops: delete
+copy: copy
+copy: names longer than the runtime s
+copy: conflicts
+copy: move and rename
+plug: plugins
+plug: the file a plugin stands on
+plug: the gate
+plug: out of a plugin
+plug: whole archives
+plug: a new archive
+plug: the test
+box: the menu the key list f2
+box: the settings
+box: bookmarks
+box: places
+box: the window of the places and of the commands
+box: the settings box
