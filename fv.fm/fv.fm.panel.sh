@@ -8,7 +8,7 @@ kk.unit fv.fm.panel || return $__kk_unit_rc
 # counting, quick search, the command line, F3 / F4
 
 # ---- the panel model (stage 4, PLAN §5) ------------------------------------------------
-# The state is described under "state" above. N is 0 or 1 (the callers'
+# The state is described under "state" in fv.fm.sh. N is 0 or 1 (the callers'
 # word: not checked). No kklass call and no fork per row (fv rule 2); every
 # rebuild is O(entries) once per read, sort or filter, never per key.
 
@@ -1328,7 +1328,7 @@ fv.fm._bars() {
 #   Space         with an empty command line: marks, the focus stays, a
 #                 folder's size counted; Ctrl+L the statistics ("counting"
 #                 below)
-#   Ctrl+D        the bookmarks ("bookmarks" below)
+#   Ctrl+D        the bookmarks ("bookmarks" in fv.fm.box.sh)
 #   Ctrl+E X A F G V   taken and dropped: TListViewer maps them to
 #                 cursor keys and marks (Ctrl+X: TFmApp takes it first);
 #                 Ctrl+C is TFmApp's, Ctrl+H is Backspace. Ctrl+S is the
@@ -1393,7 +1393,7 @@ fv.fm._tooLong() {
 
 # fv.fm._go N DIR [NAME] — panel N on DIR (fv.fm._abs's form), the focus on
 # NAME's row when it is shown (the folder we came from). The place left is
-# recorded ("places" below). rc 1: DIR cannot be read, the message box shown,
+# recorded ("places" in fv.fm.box.sh). rc 1: DIR cannot be read, the message box shown,
 # the panel as it was
 fv.fm._go() {
     local __fvm_o __fvm_w __fvm_l=${__FV_FM_PT[$1]-} __fvm_y='' REPLY
@@ -1514,7 +1514,7 @@ fv.fm._climb() {
 
 # fv.fm._leave N [ENTRY] — out of a plugin: the base folder is loaded, the focus
 # on ENTRY; it cannot be read: fv.fm._climb. The plugin's place left is recorded
-# with its title, by a jump ("places" below). rc 1: no folder can be read, the
+# with its title, by a jump ("places" in fv.fm.box.sh). rc 1: no folder can be read, the
 # panel as it was, nothing recorded. Not a plugin's panel: nothing
 fv.fm._leave() {
     local __fvm_b __fvm_o __fvm_w __fvm_l REPLY
@@ -2368,7 +2368,7 @@ fv.fm._open() {
         if [[ -z $__fvm_vw ]]; then
             if (( __fvm_pr )); then fv.fm._pgBad view "$__fvm_pg" "$__fvm_pr"; return 0; fi
             __fvm_a=${__fvm_nm[__fvm_e]} __fvm_tg=("$__fvm_e")
-            # (a name longer than the runtime's: a copy is shown, "names longer than the runtime's" below)
+            # (a name longer than the runtime's: a copy is shown, "names longer than the runtime's" in fv.fm.copy.sh)
             fv.fm._lgNames "$__fvm_an" __fvm_tg
             if (( ! ${#__fvm_tg[@]} )); then return 0; fi
             if [[ -n ${__fvml_fn[__fvm_e]-} ]]; then

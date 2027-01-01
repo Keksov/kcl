@@ -7,7 +7,9 @@
 # fmt_tree fmt_oddnames fmt_touch fmt_manifest fmt_manifest_diff fmt_tree_diff
 # fmt_same_tree fmt_jail fmt_unjail fmt_assert_untouched fmt_slow_tools
 # fmt_slow_count fmt_slow_wait fmt_mutate; mutants.sh drives the last one by
-# FM_UNIT_FILE=FILE in the environment: fm_init then loads FILE, not fv.fm.sh;
+# FM_UNIT_FILE=FILE in the environment: fm_init then loads FILE, not fv.fm.sh,
+# and the parts that lie beside FILE (the loader looks there first; one that is
+# not there is the real one);
 # FM_TJOB_FILE=FILE the same for the job runner, kcl/tjob/tjob.sh, and
 # FM_TTREECMP_FILE=FILE for the tree compare, kcl/ttreecmp/ttreecmp.sh):
 #
@@ -15,7 +17,8 @@
 #                         fvdlg_testlib's: no image in the real cache, no
 #                         background writer) + $FVW_TMP; the file's stderr is
 #                         captured as in fvw_init: anything on it fails one
-#                         test at exit. FM_UNIT, FM_TJOB (the job runner's unit),
+#                         test at exit. FM_UNIT (fv.fm.sh), FM_PARTS (it and the parts
+#                         fv.fm.*.sh, as loaded), FM_TJOB (the job runner's unit),
 #                         FM_TTREECMP (the tree compare's), FM_KBOOL, FM_CMD (bin/kfm)
 #   fm_mk DIR NAME...     the fixture folder DIR (under $FVW_TMP only) with
 #                         an empty file per NAME; a NAME ending in / is a
@@ -84,6 +87,9 @@ fm_init() {
     eval "set -- $t"
     trap "fvw_errcheck; ${3-}" EXIT
     FM_UNIT=${FM_UNIT_FILE:-$(cd "$FM_TESTS_DIR/.." && pwd)/fv.fm.sh}
+    local u
+    FM_PARTS=("$FM_UNIT")
+    for u in "${!__KK_UNITS[@]}"; do if [[ $u == fv.fm.* ]]; then FM_PARTS+=("${__KK_UNITS[$u]}"); fi; done
     FM_TJOB=${FM_TJOB_FILE:-$(cd "$FM_TESTS_DIR/../../tjob" && pwd)/tjob.sh}
     FM_TTREECMP=${FM_TTREECMP_FILE:-$(cd "$FM_TESTS_DIR/../../ttreecmp" && pwd)/ttreecmp.sh}
     FM_KBOOL="$(cd "$FM_TESTS_DIR/../../.." && pwd)/kbool.sh"
@@ -545,7 +551,8 @@ fmt_slow_wait() {
 # fmt_mutate UNITFILE SEDEXPR OUTFILE   OUTFILE := UNITFILE through sed -e
 # SEDEXPR. rc 0 changed, 3 identical (the expression changed nothing), 1 sed failed.
 # The mutant hook: a test run with FM_UNIT_FILE=OUTFILE in its environment has
-# fm_init source that file (not ../fv.fm.sh) and FM_UNIT name it, so only what
+# fm_init source that file (not ../fv.fm.sh) and FM_UNIT name it (a mutant of a
+# part: a folder with all the files, FM_UNIT_FILE its fv.fm.sh), so only what
 # loads the unit in-process sees the mutant (bin/kfm children run the real one);
 # FM_TJOB_FILE and FM_TJOB are the same for the job runner's unit, tjob.sh,
 # FM_TTREECMP_FILE and FM_TTREECMP for the tree compare's, ttreecmp.sh.

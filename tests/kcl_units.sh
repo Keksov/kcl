@@ -44,7 +44,9 @@
 #                           (a plugin of kfm), has a class of X's as a parent
 #                           and does not `kk.uses` X. The checks load X first
 #                           (kclt_with); no image is ever asked of it, so 011 /
-#                           012 leave it out
+#                           012 leave it out. Or it is a part of X, named X.PART
+#                           (fv.fm.box of fv.fm): X loads it by kk.uses, and its
+#                           functions are `X.*`
 #   DIR         the unit's folder under kcl/ (default: UNIT)
 KCL_UNITS=(
     # G1
@@ -134,6 +136,12 @@ KCL_UNITS=(
     # (fv.fm: the file manager kfm (the command `bin/kfm`), in progress,
     # plan docs/dev/fm/PLAN.md; on fv.app and tdirectory; no readonly globals)
     "fv.fm|||"
+    # (the parts of fv.fm, in its folder: functions named `fv.fm.*`, loaded by it)
+    "fv.fm.panel||after:fv.fm|fv.fm"
+    "fv.fm.ops||after:fv.fm|fv.fm"
+    "fv.fm.copy||after:fv.fm|fv.fm"
+    "fv.fm.plug||after:fv.fm|fv.fm"
+    "fv.fm.box||after:fv.fm|fv.fm"
     # (fv.bookmarks: TBookmarks, lists of bookmarks, their file, menu and boxes,
     # plan docs/dev/fm/bookmarks/PLAN.md; on fv.menus and fv.dialogs; no readonly globals)
     "fv.bookmarks|||"

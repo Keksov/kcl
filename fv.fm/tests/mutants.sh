@@ -14,7 +14,8 @@
 # NAMEs given): fmt_mutate makes a scratch COPY of UNIT (default ../fv.fm.sh)
 # through sed -e SED-EXPR, then each TESTFILE runs as `bash TESTFILE` with
 # FM_UNIT_FILE=COPY in its environment: fm_testlib's fm_init loads the copy
-# instead of the real unit, so a mutant reaches the tests that load the unit
+# instead of the real unit (a UNIT named fv.fm.PART.sh, `-u ../fv.fm.copy.sh`, is a part of kfm's: all
+# its files are copied, that one through sed, and COPY is the fv.fm.sh beside it), so a mutant reaches the tests that load the unit
 # in-process (what bin/kfm children load is the real unit). A UNIT named tjob.sh
 # (`-u …/kcl/tjob/tjob.sh`) is the job runner's: its copy goes by FM_TJOB_FILE, and fm_init
 # loads it in place of the real one, after the real fv.fm.sh; one named ttreecmp.sh is the tree
@@ -51,6 +52,7 @@ fi
 shift
 # (kk.unit wants the copy's name to be the unit's)
 NAME=fv.fm.sh HOOK=FM_UNIT_FILE
+if [[ ${UNIT##*/} == fv.fm.*.sh ]]; then NAME=${UNIT##*/}; fi
 if [[ ${UNIT##*/} == tjob.sh ]]; then NAME=tjob.sh HOOK=FM_TJOB_FILE
 elif [[ ${UNIT##*/} == ttreecmp.sh ]]; then NAME=ttreecmp.sh HOOK=FM_TTREECMP_FILE; fi
 SCR=$(mktemp -d "${TMPDIR:-/tmp}/fm-mut.XXXXXX") || exit 2
@@ -69,10 +71,12 @@ while IFS=$'\t' read -r name expr files; do
     fi
     n=$((n + 1))
     mkdir -p -- "$SCR/m$n"
+    if [[ $HOOK == FM_UNIT_FILE ]]; then cp -- "${UNIT%/*}"/fv.fm*.sh "$SCR/m$n/" || exit 2; fi
     cp=$SCR/m$n/$NAME
     fmt_mutate "$UNIT" "$expr" "$cp"
     case $? in 0) note='' ;; 3) note=' [no change]' ;; *) echo "ERROR    $name  (sed failed)"; continue ;; esac
-    if [[ -z $note && $NAME != fv.fm.sh ]] && cmp -s <(grep -vE "$FM_TJOB_HEAD" "$UNIT") <(grep -vE "$FM_TJOB_HEAD" "$cp"); then note=' [head: not loaded]'; fi
+    if [[ -z $note && $HOOK != FM_UNIT_FILE ]] && cmp -s <(grep -vE "$FM_TJOB_HEAD" "$UNIT") <(grep -vE "$FM_TJOB_HEAD" "$cp"); then note=' [head: not loaded]'; fi
+    if [[ $HOOK == FM_UNIT_FILE ]]; then cp=$SCR/m$n/fv.fm.sh; fi
     verdict=SURVIVED why=''
     for f in $files; do
         f=$TESTS/$f

@@ -651,7 +651,7 @@ fv.fm._plPut() {
 }
 
 # fv.fm._plMove N O — F6 from panel O, a folder's, into panel N, a plugin's: fv.fm._plPut, and then the sources go, as a move to
-# another disk deletes them ("move" above, 5.): what they are is read before the plugin sees them (fv.fm._plBase), and only
+# another disk deletes them ("move" in fv.fm.copy.sh, 5.): what they are is read before the plugin sees them (fv.fm._plBase), and only
 # after the member's own 0, without an Esc, what is still that is deleted (fv.fm._plGone). What kfm could not delete, and
 # what no archive gives back, is refused before anything is done. What stays is listed, without a Retry: that would
 # copy it again. The caller holds the folder of O (_sh)
@@ -986,7 +986,7 @@ fv.fm._late() {
 }
 
 # fv.fm._jquiet US — the running job polled without its box for at most US
-# (JB[late]; a count, "counting" below: a short one must not flash a box).
+# (JB[late]; a count, "counting" in fv.fm.panel.sh: a short one must not flash a box).
 # The waits are reads of a key: the first event ends them — it goes back to
 # fv.drivers' slot, for the panel when the job ends in time; the box would
 # swallow it (Space, Down, Space typed fast), so with a key waiting it comes

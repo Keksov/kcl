@@ -918,6 +918,18 @@ decisions: [docs/dev/fm/PLAN.md](../docs/dev/fm/PLAN.md).
 
 ## The unit
 
+The unit is `fv.fm.sh` and five parts, which it loads. All functions are called `fv.fm.*`, whatever
+file they are in. A part is not a unit of its own: `kk.uses fv.fm`, never `kk.uses fv.fm.box` alone.
+
+| File | In it |
+|---|---|
+| `fv.fm.sh` | the state, the classes and their bodies, the panels, the screen, `fv.fm.main` |
+| `fv.fm.panel.sh` | the panel model, details on demand, the painter, navigation, marks, counting, quick search, the command line, F3 / F4 |
+| `fv.fm.ops.sh` | path checks, the questions of F7 and F8, the jobs, verify and errors, delete |
+| `fv.fm.copy.sh` | copy, long names, conflicts, move and rename |
+| `fv.fm.plug.sh` | plugins, the gate, F5 out of a plugin, whole archives |
+| `fv.fm.box.sh` | the menu, the key list, the settings and their box, bookmarks, places |
+
 `fv.fm.main ARG…` is the command's face. Classes: `TFmApp` (TApplication:
 the key bar, the desktop, Tab, the Ctrl+C key), `TFmWindow` (TWindow: a
 panel's frame, no shadow, the title cut from the left), `TFilePanel`
@@ -1084,7 +1096,7 @@ the five arrays of `tdirectory.getEntriesInfo` (`__FMFV_<N>_name`, `_kind`,
 `_ord`, the display names `_dn` (the panel's `List`), the marks `_marks`
 (keyed by name) and their mirror `_mk` (by row: the panel's `Marks`). The
 unit's own functions (`fv.fm._load`, `_refresh`, `_set`, `_mark`,
-`_markAt`, `_markAll`, `_find`, `_focus`; contracts in `fv.fm.sh`) keep
+`_markAt`, `_markAll`, `_find`, `_focus`; contracts in `fv.fm.panel.sh`) keep
 the focus and the marks on their names across a sort, the hidden filter
 and a re-read. Navigation and marking are on keys.
 
@@ -1136,7 +1148,7 @@ count, copy, move and names on the command line never run; a box says why
 calls again with that answer, so a yes stands for these files only (`fv.fm._plAsk`). F6 into a plugin (`fv.fm._plMove`) notes the sources as a move to another disk does, before `Put`, and deletes them by the same code (`fv.fm._mvBase`, `_mvFold`, `_mvDw`) only after its rc 0; an Esc
 that `Put` has answered with 0 deletes nothing. F6 out of one (`fv.fm._unOut` with `move`, `fv.fm._unGone`): `Get` gets the word `move` and has to have a WHY for all that it cannot answer for, then one `Remove` with `moved` of the
 entries that were placed whole, by renames alone; no panel is read between the two, and the plugin refuses when what is there is not what `Get` read. `Pack` (Alt+F5, `fv.fm._pack`) is asked of an object that was made, not opened, and that no panel shows; a file that is there is rc 3 too. `fv.fm._plCount` asks `Count` for `FILES FOLDERS OTHERS BYTES PARTIAL`, at Space on a folder and at Ctrl+L, and takes nothing else for an answer. `Get` puts entries into a folder of kfm's: for F3 a temporary
-one, for F5, F6 and Alt+F9 one inside the target, from where the code of a move places them ("out of a plugin" and "whole archives" in `fv.fm.sh`).
+one, for F5, F6 and Alt+F9 one inside the target, from where the code of a move places them ("out of a plugin" and "whole archives" in `fv.fm.plug.sh`).
 `Test` reads all of what the plugin stands on. Alt+F9 and `Test archive` in a folder's panel open an object of their own for each file, which no panel shows. What an event can turn into has a row in the
 table `__FV_FM_GATE`: **a new key, command or menu item needs its row**, else
 `057_Gate.sh` fails and a plugin's panel refuses it. The box of F5 / F6 takes no
@@ -1271,7 +1283,7 @@ run.sh           1234 2020-01-02 03:04     the mini status
 ### Path checks
 
 What every writing operation asks before it touches a path
-(PLAN §6.2; contracts in `fv.fm.sh`, "physical path checks"). All are
+(PLAN §6.2; contracts in `fv.fm.ops.sh`, "physical path checks"). All are
 builtin tests (`[[ -ef ]]`, `-d`, `-L`), no fork; each answers with its
 status and a reason word in `REPLY` (`outside`, `jail`, `jailroot`, `dots`,
 `notdir`, `deep`, `path`, `itself`, `same`, `keep`).
@@ -1389,7 +1401,7 @@ move's verify and the end of every engine build on; F8's
 delete uses the error list and its Retry. The manifest of a tree and the compare of a source's and
 its copy's are a unit of their own, [ttreecmp](../ttreecmp/README.md) (the calls, the `TTREECMP_…`
 arrays, how a tree is read, what makes an item complete, the reasons, the cost); kfm uses only its public calls and
-only reads those arrays (`tests/001_Contract.sh` looks). Contracts of the error list in `fv.fm.sh`
+only reads those arrays (`tests/001_Contract.sh` looks). Contracts of the error list in `fv.fm.ops.sh`
 ("verify and errors").
 
 | Call | What | Status |

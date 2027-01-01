@@ -10,7 +10,7 @@
 # fv.dialogs, fv.histlist and tdirectory loaded by name; the elision
 # (each override's body in fv.views' __FV_VW_IMPL, owned by its class; a
 # lost registration back with the next start); the unit loads under set -eu
-# (twice; by name; kk.unit --forget + a re-source); the main path (a headless
+# (twice; by name; kk.unit --forget, the parts too, + a re-source); the main path (a headless
 # start with Tab, Ctrl+C and F10 from a key file, the real fv.drivers) under
 # set -eu; a failing call returns under set -e; nothing on stdout, also
 # inside $( ); no stray globals or functions after the main path (and the
@@ -54,7 +54,9 @@
 # 003), the first event read's own body put back;
 # stage 21's one is the `mkdir` of fv.fm._cfgSave (the settings' folder, when
 # missing: once);
-# the job runner is a unit of its own, kcl/tjob: fv.fm.sh names none of its private
+# the scans read kfm's six files, fv.fm.sh and its parts fv.fm.*.sh, as one text; a part that lies there
+# and is not loaded, or is loaded from elsewhere, is red in the first check;
+# the job runner is a unit of its own, kcl/tjob: kfm names none of its private
 # functions and variables and writes none of the public ones, tjob.sh names nothing of
 # fv.*, and no function or variable of the runner is kfm's any more; the same of the
 # manifest and the compare, kcl/ttreecmp, which the static scans read too;
@@ -66,6 +68,20 @@ fm_init "$(basename "$0" .sh)" "$@"
 
 TMP=$FVW_TMP
 UNIT=$FM_UNIT
+PARTS=("${FM_PARTS[@]}")
+# all of them as one text, for the scans; `at N`: REPLY = FILE:LINE of its line N
+ALL=$TMP/unit.all
+cat -- "${PARTS[@]}" > "$ALL"
+ATF=() ATN=()
+for f in "${PARTS[@]}"; do mapfile -t l < "$f"; ATF+=("${f##*/}") ATN+=("${#l[@]}"); done
+at() {
+    local i k=$1
+    for (( i = 0; i < ${#ATN[@]}; i++ )); do
+        if (( k <= ATN[i] )); then break; fi
+        k=$(( k - ATN[i] ))
+    done
+    REPLY=${ATF[i]-?}:$k
+}
 TJOB=$FM_TJOB
 TREECMP=$FM_TTREECMP
 KBOOL=$FM_KBOOL
@@ -75,7 +91,10 @@ fm_keys "$TMP/main.keys" tab ctrlc tab f10
 kt_test_section "001: the kcl contract"
 
 kt_test_start "the unit source parses"
-if err="$(bash -n "$UNIT" 2>&1)"; then kt_test_pass "bash -n clean"; else kt_test_fail "bash -n: $err"; fi
+err=''
+for f in "${PARTS[@]}"; do err+="$(bash -n "$f" 2>&1)"; done
+for f in "${UNIT%/*}"/fv.fm.*.sh; do [[ " ${PARTS[*]} " == *"/${f##*/} "* && ${__KK_UNITS[$(basename "$f" .sh)]-} -ef $f ]] || err+=" ${f##*/}: not loaded from this folder"; done
+if [[ -z $err ]] && (( ${#PARTS[@]} == 6 )); then kt_test_pass "bash -n clean, ${#PARTS[@]} files"; else kt_test_fail "${#PARTS[@]} files, bash -n: $err"; fi
 
 kt_test_start "the API and the classes; fv.app and tdirectory loaded"
 miss=''
@@ -151,7 +170,7 @@ $MAIN"
 expect_clean "a re-source and kk.unit --forget + re-source; the main path still works" "
 source '$UNIT'
 source '$UNIT'
-kk.unit --forget fv.fm
+for u in fv.fm fv.fm.panel fv.fm.ops fv.fm.copy fv.fm.plug fv.fm.box; do kk.unit --forget \$u; done
 source '$UNIT'
 $MAIN"
 
@@ -212,8 +231,8 @@ while IFS= read -r l || [[ -n $l ]]; do
     n=$(( n + 1 ))
     t=${l#"${l%%[![:space:]]*}"}
     [[ $t == '#'* ]] && continue
-    if [[ $t =~ (local|declare|typeset)[[:space:]][^#]*GLOBSORT ]]; then bad+=" $n:[$l]"; fi
-done < "$UNIT"
+    if [[ $t =~ (local|declare|typeset)[[:space:]][^#]*GLOBSORT ]]; then at "$n"; bad+=" $REPLY:[$l]"; fi
+done < "$ALL"
 if [[ -z $bad ]]; then kt_test_pass ok; else kt_test_fail "$bad"; fi
 
 kt_test_section "001: fork-free"
@@ -225,10 +244,10 @@ $MAIN
 printf done" 2>&1)"
 if [[ $out == done ]]; then kt_test_pass ok; else kt_test_fail "out='$out'"; fi
 
-kt_test_start "the static scan: no forking construct (but the one line of fv.fm._sortz, §5.3, the one of fv.fm._mkd: F7's mkdir, and the job runner's: one in tjob._start, one in tjob._wdon, one in tjob._frz, the empty subshell of tjob._reap, tjob._fg's find --version, the trial run of tjob._session, the private mkdir of tjob.stage -p, the three of tjob._sbon, which looks once a session what stdbuf is; the one subshell of tjob.tool, the rm probe's tool runner, stage 17, and the one of fv.fm._cfgSave, the settings folder's mkdir, stage 21, and fv.fm._srcSet's readlink of a plugin's file that is a link, P2b; the texts of the count's df, sh and awk, from SZL's line to SZ's, and LGS, the sh text for Windows' own programs, are no bash of kfm's; for these names, FM-N31, fv.fm._lgCmd's look for cygpath and the one subshell of fv.fm._vwDir, F3's folder, and the two of fv.fm._unNew, F5 out of a plugin: its folder's mkdir and that one's watchdog, fv.fm._unDog, with its traps), no stty and no trap on a code line of fv.fm.sh, tjob.sh and ttreecmp.sh (but two in the watchdog process tjob._dog, and the USR1 of a job: set and, without a watchdog, off again in tjob._wdon, off in tjob._wdoff; PIPE for one write in tjob._tell; EXIT round a function of tjob.add's in tjob._hook); FV_VIDEO_CTRLC=key set once, in fv.fm._main (FM-D14)"
+kt_test_start "the static scan: no forking construct (but the one line of fv.fm._sortz, §5.3, the one of fv.fm._mkd: F7's mkdir, and the job runner's: one in tjob._start, one in tjob._wdon, one in tjob._frz, the empty subshell of tjob._reap, tjob._fg's find --version, the trial run of tjob._session, the private mkdir of tjob.stage -p, the three of tjob._sbon, which looks once a session what stdbuf is; the one subshell of tjob.tool, the rm probe's tool runner, stage 17, and the one of fv.fm._cfgSave, the settings folder's mkdir, stage 21, and fv.fm._srcSet's readlink of a plugin's file that is a link, P2b; the texts of the count's df, sh and awk, from SZL's line to SZ's, and LGS, the sh text for Windows' own programs, are no bash of kfm's; for these names, FM-N31, fv.fm._lgCmd's look for cygpath and the one subshell of fv.fm._vwDir, F3's folder, and the two of fv.fm._unNew, F5 out of a plugin: its folder's mkdir and that one's watchdog, fv.fm._unDog, with its traps), no stty and no trap on a code line of kfm's files, tjob.sh and ttreecmp.sh (but two in the watchdog process tjob._dog, and the USR1 of a job: set and, without a watchdog, off again in tjob._wdon, off in tjob._wdoff; PIPE for one write in tjob._tell; EXIT round a function of tjob.add's in tjob._hook); FV_VIDEO_CTRLC=key set once, in fv.fm._main (FM-D14)"
 bad='' ln=0 cc='' nz=0 nm=0 tx=0 nt=0 lx=0 nl=0
 declare -A jt=([fv.fm._unDog]=0 [tjob._usr]=0 [tjob._dog]=0 [tjob._wdon]=0 [tjob._wdoff]=0 [tjob._tell]=0 [tjob._hook]=0) jf=([tjob._usr]=0 [tjob._start]=0 [tjob._wdon]=0 [tjob._frz]=0 [tjob.tool]=0 [tjob._reap]=0 [fv.fm._cfgSave]=0 [tjob._fg]=0 [tjob._session]=0 [tjob._sbon]=0 [tjob.stage]=0 [fv.fm._lgCmd]=0 [fv.fm._vwDir]=0 [fv.fm._srcSet]=0 [fv.fm._unNew]=0)
-for F in "$UNIT" "$TJOB" "$TREECMP"; do
+for F in "${PARTS[@]}" "$TJOB" "$TREECMP"; do
 n=0 fn=''
 while IFS= read -r l || [[ -n $l ]]; do
     n=$(( n + 1 )) ln=$(( ln + 1 ))
@@ -251,13 +270,13 @@ jw="${jf[fv.fm._cfgSave]} ${jf[tjob._start]} ${jf[tjob._wdon]} ${jf[tjob._frz]} 
 if [[ -z $bad && $cc == "$want" && $nz == 1 && $nm == 1 && $jw == '1 1 1 1 1 1 1 1 1 1 1 1 2 trap 2 2 1 3 2 2' && ${jf[tjob._usr]}${jt[tjob._usr]}${jf[tjob._sbon]} == 333 ]] && (( ln > 200 && nt > 5 && nt < 12 && lx == 0 && nl > 100 && nl < 300 )); then kt_test_pass "$ln lines clean"; else kt_test_fail "${bad:-only $ln lines} ctrlc [$cc] sortz forks $nz mkdir forks $nm job [$jw] _usr [${jf[tjob._usr]} ${jt[tjob._usr]}] _sbon [${jf[tjob._sbon]}] LGS $nl lines, open $lx"; fi
 
 # (the second one takes the place of the first without a word: a notice was lost that way)
-bad=$(for F in "$UNIT" "$TJOB" "$TREECMP"; do grep -oE '^[A-Za-z_][A-Za-z0-9_.]*\(\)' "$F" | LC_ALL=C sort | uniq -d; done)
-kt_test_start "no function is defined twice in fv.fm.sh, tjob.sh or ttreecmp.sh"
+bad=$(for F in "$ALL" "$TJOB" "$TREECMP"; do grep -oE '^[A-Za-z_][A-Za-z0-9_.]*\(\)' "$F" | LC_ALL=C sort | uniq -d; done)
+kt_test_start "no function is defined twice in kfm's files, tjob.sh or ttreecmp.sh"
 if [[ -z $bad ]]; then kt_test_pass ok; else kt_test_fail "$bad"; fi
 
 # (bash 5.3 of Git-bash and MSYS2 drops a CR from the words of a compound assignment
 # that is an argument of local / declare: a file's name would become another's)
-bad=$(grep -nE '^[^#]*(local|declare)( -[A-Za-z]+)* [^;]*=\([^)]*[$]' "$UNIT" "$TJOB" "$TREECMP" | grep -vE 'local -n [^;]*; ' | head -n 3)
+bad=$(grep -nE '^[^#]*(local|declare)( -[A-Za-z]+)* [^;]*=\([^)]*[$]' "${PARTS[@]}" "$TJOB" "$TREECMP" | grep -vE 'local -n [^;]*; ' | head -n 3)
 kt_test_start "no 'local -a x=(\$...)': the array declared first, then assigned (a CR in a name)"
 if [[ -z $bad ]]; then kt_test_pass ok; else kt_test_fail "$bad"; fi
 
@@ -265,7 +284,7 @@ if [[ -z $bad ]]; then kt_test_pass ok; else kt_test_fail "$bad"; fi
 # process that would be a line among the tool's messages)
 bad='' k=0
 re='tpath\.get(Runtime|Physical)Path(.*)' rq='^ "[^"]*" >/dev/null([ ;]|$)'
-for F in "$UNIT" "$TJOB" "$TREECMP"; do
+for F in "${PARTS[@]}" "$TJOB" "$TREECMP"; do
 n=0
 while IFS= read -r l || [[ -n $l ]]; do
     n=$(( n + 1 ))
@@ -277,7 +296,7 @@ while IFS= read -r l || [[ -n $l ]]; do
     done
 done < "$F"
 done
-kt_test_start "every call of tpath.getRuntimePath and tpath.getPhysicalPath in fv.fm.sh, tjob.sh and ttreecmp.sh has its >/dev/null"
+kt_test_start "every call of tpath.getRuntimePath and tpath.getPhysicalPath in kfm's files, tjob.sh and ttreecmp.sh has its >/dev/null"
 if [[ -z $bad ]] && (( k > 5 )); then kt_test_pass "$k calls"; else kt_test_fail "$k calls, without it:$bad"; fi
 
 bad=''
@@ -292,12 +311,12 @@ bad='' n=0 k=0
 re='(__TJ_[A-Za-z0-9_]*|__tj_[A-Za-z0-9_]*|tjob\._[A-Za-z0-9_]*)' rw='(TJOB_[A-Z_]+(\[[^]]*\])?[+]?=|(^|[^A-Za-z0-9_.])(unset|read|mapfile|declare|local|printf -v)[ ]([^;|&]*[^A-Za-z0-9_$\{#!])?TJOB_[A-Z_]+)' rc='(^|[^A-Za-z0-9_.])tjob\.[a-z]'
 while IFS= read -r l || [[ -n $l ]]; do
     n=$(( n + 1 ))
-    if [[ $l =~ $re ]]; then bad+=" $n:[${BASH_REMATCH[1]}]"; fi
+    if [[ $l =~ $re ]]; then at "$n"; bad+=" $REPLY:[${BASH_REMATCH[1]}]"; fi
     [[ $l =~ ^[[:space:]]*(#|$) ]] && continue
-    if [[ $l =~ $rw ]]; then bad+=" $n:[${BASH_REMATCH[0]}]"; fi
+    if [[ $l =~ $rw ]]; then at "$n"; bad+=" $REPLY:[${BASH_REMATCH[0]}]"; fi
     if [[ $l =~ $rc ]]; then k=$(( k + 1 )); fi
-done < "$UNIT"
-kt_test_start "fv.fm.sh names no private function or variable of the job runner (tjob._…, __TJ_…), and only reads TJOB_…"
+done < "$ALL"
+kt_test_start "kfm's files name no private function or variable of the job runner (tjob._…, __TJ_…), and only reads TJOB_…"
 if [[ -z $bad ]] && (( n > 9000 && k > 100 )); then kt_test_pass "$n lines, $k with a call of tjob's"; else kt_test_fail "$n lines, $k with a call of tjob's:$bad"; fi
 # (the runner answers in RESULT, which kfm keeps alive over its own functions: each one that asks has a RESULT
 # of its own by then; _appRead saves it by hand, _jdlg runs only as tjob.onWait's function, under the runner's)
@@ -310,10 +329,10 @@ while IFS= read -r l || [[ -n $l ]]; do
     if [[ $l =~ (^|[^A-Za-z0-9_])local[[:space:]]([^\;]*[[:space:]])?RESULT([^A-Za-z0-9_]|$) ]]; then own=1; fi
     if [[ $l =~ $re ]]; then
         k=$(( k + 1 ))
-        if (( ! own )) && [[ $fn != fv.fm._appRead && $fn != fv.fm._jdlg ]]; then bad+=" $n:$fn:tjob.${BASH_REMATCH[2]}"; fi
-        if [[ ${BASH_REMATCH[2]} == count && $fn != fv.fm._jshow && $fn != fv.fm._jwho && $fn != fv.fm._jwhy ]]; then bad+=" $n:tjob.count (a batch's number is tjob.add's answer)"; fi
+        if (( ! own )) && [[ $fn != fv.fm._appRead && $fn != fv.fm._jdlg ]]; then at "$n"; bad+=" $REPLY:$fn:tjob.${BASH_REMATCH[2]}"; fi
+        if [[ ${BASH_REMATCH[2]} == count && $fn != fv.fm._jshow && $fn != fv.fm._jwho && $fn != fv.fm._jwhy ]]; then at "$n"; bad+=" $REPLY:tjob.count (a batch's number is tjob.add's answer)"; fi
     fi
-done < "$UNIT"
+done < "$ALL"
 kt_test_start "… each of kfm's functions that asks the runner for a value has a RESULT of its own: its caller's is kept; no batch's number is guessed by tjob.count (the box and Why of a plugin's job count the batches)"
 if [[ -z $bad ]] && (( k > 60 )); then kt_test_pass "$k calls"; else kt_test_fail "$k calls:$bad"; fi
 bad='' n=0 k=0
@@ -343,12 +362,12 @@ re='(__TC_[A-Za-z0-9_]*|__tcw?_[A-Za-z0-9_]*|ttreecmp\._[A-Za-z0-9_]*)' rw='(TTR
 rc='(^|[^A-Za-z0-9_.])ttreecmp\.(read|compare|why|findPrints)([^A-Za-z0-9_]|$)' r2='ttreecmp\.'
 while IFS= read -r l || [[ -n $l ]]; do
     n=$(( n + 1 ))
-    if [[ $l =~ $re ]]; then bad+=" $n:[${BASH_REMATCH[1]}]"; fi
+    if [[ $l =~ $re ]]; then at "$n"; bad+=" $REPLY:[${BASH_REMATCH[1]}]"; fi
     [[ $l =~ ^[[:space:]]*(#|$) ]] && continue
-    if [[ $l =~ $rw ]]; then bad+=" $n:[${BASH_REMATCH[0]}]"; fi
+    if [[ $l =~ $rw ]]; then at "$n"; bad+=" $REPLY:[${BASH_REMATCH[0]}]"; fi
     if [[ $l =~ $rc ]]; then k=$(( k + 1 )); fi
     if [[ $l =~ $r2 ]]; then c=$(( c + 1 )); fi
-done < "$UNIT"
+done < "$ALL"
 # (it answers in RESULT too: the same rule as for tjob's calls; findPrints keeps it)
 own=0 fn='' n=0 rk=0 rb=''
 while IFS= read -r l || [[ -n $l ]]; do
@@ -358,12 +377,12 @@ while IFS= read -r l || [[ -n $l ]]; do
     if [[ $l =~ (^|[^A-Za-z0-9_])local[[:space:]]([^\;]*[[:space:]])?RESULT([^A-Za-z0-9_]|$) ]]; then own=1; fi
     if [[ $l =~ (^|[^A-Za-z0-9_.])ttreecmp\.(read|compare|why)([^A-Za-z0-9_]|$) ]]; then
         rk=$(( rk + 1 ))
-        if (( ! own )); then rb+=" $n:$fn:ttreecmp.${BASH_REMATCH[2]}"; fi
+        if (( ! own )); then at "$n"; rb+=" $REPLY:$fn:ttreecmp.${BASH_REMATCH[2]}"; fi
     fi
-done < "$UNIT"
+done < "$ALL"
 kt_test_start "… and each of kfm's functions that asks the tree compare for a value has a RESULT of its own too"
 if [[ -z $rb ]] && (( rk >= 9 )); then kt_test_pass "$rk lines"; else kt_test_fail "$rk lines:$rb"; fi
-kt_test_start "fv.fm.sh names no private function or variable of the tree compare (ttreecmp._…, __TC_…), calls only its public ones, and only reads TTREECMP_…"
+kt_test_start "kfm's files name no private function or variable of the tree compare (ttreecmp._…, __TC_…), calls only its public ones, and only reads TTREECMP_…"
 if [[ -z $bad ]] && (( n > 9000 && k >= 10 && k == c )); then kt_test_pass "$n lines, $k with a call of ttreecmp's"; else kt_test_fail "$n lines, $k of $c with a public call of ttreecmp's:$bad"; fi
 bad='' n=0 k=0
 re='(^|[^A-Za-z0-9_])(fv\.[a-z]+[A-Za-z0-9_.]*|FV_[A-Z]+[A-Z_]*|__FV_[A-Za-z0-9_]*|__FMFV_[A-Za-z0-9_]*|__fv[A-Za-z0-9_]*|TF[mv][A-Za-z]+|TFilePanel[A-Za-z.]*|__TJ_[A-Za-z0-9_]*|__tj[A-Za-z0-9_]*|tjob\._[A-Za-z0-9_]*)'

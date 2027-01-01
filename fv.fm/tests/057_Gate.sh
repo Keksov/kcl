@@ -178,7 +178,7 @@ sorted "${GOT[@]}"; g=$REPLY; rows_of c
 ok 'a row for every command of the dispatchers, the menu and the key bar, and no other' \
     '(( ${#menu[@]} > 100 )) && [[ $g == "$REPLY" ]]'
 UNIT=''
-{ IFS= read -r -d '' UNIT < "$FM_UNIT" || :; } 2>/dev/null
+for f in "${FM_PARTS[@]}"; do { IFS= read -r -d '' s < "$f" || :; } 2>/dev/null; UNIT+=$s; done
 gone=''
 for k in "${BOX[@]}"; do
     if [[ $UNIT != *"$k"* && $UNIT != *'cmFmConf$'* ]]; then gone+=" $k"; fi

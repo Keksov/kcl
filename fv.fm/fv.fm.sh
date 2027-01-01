@@ -12,6 +12,18 @@ kk.unit fv.fm || return $__kk_unit_rc
 #   fv.fm.main [--fv-headless [--fv-keys FILE] [--fv-size WxH] [--fv-out FILE]
 #              [--fv-times FILE]] [--cwd-file FILE] [--] [DIR1 [DIR2]]
 #
+# The unit is this file and five parts, which it loads below; a part is a unit
+# for the loader only, the functions are `fv.fm.*` in all of them:
+#   fv.fm.sh        the state, the classes, the panels, the screen, fv.fm.main
+#   fv.fm.panel.sh  the panel model, details, the painter, navigation,
+#                   selection, counting, quick search, the command line, F3 / F4
+#   fv.fm.ops.sh    path checks, F7 and F8's questions, the jobs, verify and
+#                   errors, delete
+#   fv.fm.copy.sh   copy, long names, conflicts, move and rename
+#   fv.fm.plug.sh   plugins, the gate, F5 out of a plugin, whole archives
+#   fv.fm.box.sh    the menu, the key list, the settings, bookmarks, places
+# `"delete" below` in a comment is the section of that title, here or in a part.
+#
 # Without a DIR both panels open in the last session's folders, the side
 # active then ("the settings" below); nothing kept: $PWD.
 #

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 073_PluginCopy.sh - F5 out of a plugin's panel (archives KA2; "out of a plugin" in
-# fv.fm.sh): what the plugin is asked, the box and its target line, what stands in the target
+# fv.fm.plug.sh): what the plugin is asked, the box and its target line, what stands in the target
 # afterwards, the marks; and the folder kfm unpacks into is never on the screen and gone each
 # time. What the plugin says of an entry: 074_PluginCopyWhy.sh; conflicts, Retry, a cancel, that
 # folder swapped: 075_PluginCopyMore.sh. The gate: 057_Gate.sh.

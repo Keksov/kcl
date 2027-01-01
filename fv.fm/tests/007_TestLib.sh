@@ -232,7 +232,7 @@ fmt_mutate "$TMP/mu.in" 's/Q/Z/' "$TMP/mu.out2"; r2=$?
 fmt_mutate "$TMP/mu.in" 'q;(' "$TMP/mu.out3" 2>/dev/null; r3=$?
 if [[ $r1 == 0 && $r2 == 3 && $r3 == 1 && $(<"$TMP/mu.out") == aXc ]]; then kt_test_pass ok; else kt_test_fail "rc $r1 $r2 $r3"; fi
 
-kt_test_start "mutants.sh: a mutant without fv.fm.main is KILLED by 001, a no-op one SURVIVES a small test; the real unit untouched"
+kt_test_start "mutants.sh: a mutant without fv.fm.main is KILLED by 001, a no-op one SURVIVES a small test; one of a part (-u fv.fm.box.sh) is loaded with the other files; the real unit untouched"
 mkdir -p "$TMP/mini"
 printf '#!/usr/bin/env bash\nsource %q\n' "$FM_TESTS_DIR/fm_testlib.sh" > "$TMP/mini/001_Mini.sh"
 cat >> "$TMP/mini/001_Mini.sh" <<'EOF'
@@ -244,13 +244,23 @@ printf '%s\t%s\t%s\n' '# a comment' x y \
     broke 's/^fv\.fm\.main()/fv.fm.mainx()/' 001_Mini.sh \
     noop 's/ZZZ-no-such-text//' 001_Mini.sh > "$TMP/mini.list"
 printf '%s\t%s\t%s\n' broke 's/^fv\.fm\.main()/fv.fm.mainx()/' 001_Contract.sh > "$TMP/real.list"
+printf '#!/usr/bin/env bash\nsource %q\n' "$FM_TESTS_DIR/fm_testlib.sh" > "$TMP/mini/004_Mini.sh"
+cat >> "$TMP/mini/004_Mini.sh" <<'EOF'
+fm_init mini "$@"
+kt_test_start "a part loads"
+if declare -F fv.fm.main fv.fm._copy fv.fm._menu >/dev/null; then kt_test_pass ok; else kt_test_fail "a part lost fv.fm._menu"; fi
+EOF
+printf '%s\t%s\t%s\n' pbroke 's/^fv\.fm\._menu()/fv.fm._menux()/' 004_Mini.sh \
+    pnoop 's/ZZZ-no-such-text//' 004_Mini.sh > "$TMP/pmini.list"
 cp -- "$FM_UNIT" "$TMP/unit.before"
+out3=$("$BASH" "$FM_TESTS_DIR/mutants.sh" -u "${FM_UNIT%/*}/fv.fm.box.sh" -t "$TMP/mini" "$TMP/pmini.list" 2>&1); r3=$?
 out1=$("$BASH" "$FM_TESTS_DIR/mutants.sh" -t "$TMP/mini" "$TMP/mini.list" 2>&1); r1=$?
 out2=$("$BASH" "$FM_TESTS_DIR/mutants.sh" "$TMP/real.list" 2>&1); r2=$?
 cmp -s "$FM_UNIT" "$TMP/unit.before" && same=1 || same=0
 if [[ $r1 == 0 && $r2 == 0 && $same == 1 && $out1 == *"KILLED   broke"* && $out1 == *"SURVIVED noop"*"[no change]"* \
+    && $r3 == 0 && $out3 == *"KILLED   pbroke"*"a part lost"* && $out3 == *"SURVIVED pnoop"*"[no change]"* \
     && $out1 == *"mutants: 2, killed 1, survived 1"* && $out2 == *"KILLED   broke  (001_Contract.sh rc"* ]]; then kt_test_pass ok
-else kt_test_fail "rc $r1 $r2 same $same [$out1] [$out2]"; fi
+else kt_test_fail "rc $r1 $r2 same $same [$out1] [$out2] $r3 [$out3]"; fi
 
 kt_test_start "mutants.sh -u tjob.sh: a mutant of the job runner's unit is loaded in place of the real one, with the real fv.fm.sh; one that changes only the head, which is not loaded there, is marked; the real one untouched"
 printf '#!/usr/bin/env bash\nsource %q\n' "$FM_TESTS_DIR/fm_testlib.sh" > "$TMP/mini/002_Mini.sh"

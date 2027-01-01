@@ -76,7 +76,7 @@ kk.unit fv.fm.copy || return $__kk_unit_rc
 #    a merge now), every question too: of the answers only `skip` is kept; what
 #    a check refused is listed again, not run. No Retry where T could not be held.
 #
-# Out of a plugin's panel (F5 there): "out of a plugin" below. Its items go by
+# Out of a plugin's panel (F5 there): "out of a plugin" in fv.fm.plug.sh. Its items go by
 # fv.fm.moveItems, and __fvmc_un, set by its caller alone, makes that speak of a copy.
 #
 # rc 0 it ran (the list has every failure); 1 nothing copied (T refused, no

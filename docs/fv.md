@@ -189,7 +189,7 @@ dlg.delete                                              # with its controls
 ```
 
 These demos are worth reading as code, and all of them also run without a terminal. The larger example of
-an application is the file manager [`kfm`](../fv.fm/README.md) (`fv.fm/fv.fm.sh`).
+an application is the file manager [`kfm`](../fv.fm/README.md) (`fv.fm/fv.fm.sh` and its parts).
 
 * [fv.app/examples/demo.sh](../fv.app/examples/demo.sh): two windows, the status line, and
   Free Vision's window keys and mouse (move, grow, zoom, tile, cascade).

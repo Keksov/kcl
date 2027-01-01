@@ -112,6 +112,8 @@ for row in "${KCL_UNITS[@]}"; do
             if [[ $l =~ ^[[:space:]]*(defineClass|declareClass|defineSerializableClass)[[:space:]]+\"?([A-Za-z_][A-Za-z0-9_]*) ]]; then cls[${BASH_REMATCH[2]}]=1; fi
             # a dotted unit (fv.keyboard) owns its `UNIT.*` functions (K-1)
             if [[ $KU == *.* && $l =~ ^(function[[:space:]]+)?([A-Za-z0-9_.]*) && ${BASH_REMATCH[2]} == "$KU".* ]]; then continue; fi
+            # a part of such a unit (fv.fm.box of fv.fm): its functions are the whole unit's
+            if [[ -n $KAF && $KU == "$KAF".* && $l =~ ^([A-Za-z0-9_.]*) && ${BASH_REMATCH[1]} == "$KAF".* ]]; then continue; fi
             if [[ $l =~ ^(function[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_.]*[[:space:]]*(\(\)|\{|$) ]]; then pre[${BASH_REMATCH[2]}]=1; fi
         done < "$KF"
         # the kk.namespace lines: their form and their place (code lines right
