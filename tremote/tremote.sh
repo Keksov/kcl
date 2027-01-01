@@ -12,6 +12,7 @@ tremote._settings() {
 kk.settings tremote._settings LC_CTYPE || return
 
 kk.uses kklass_pascal tpath kproc tjob || return
+kk.uses tremote.login || return
 
 # ---------------------------------------------------------------------------
 # tremote: TRemote, one ssh to one server that is kept, and a plain sh at its
@@ -19,18 +20,25 @@ kk.uses kklass_pascal tpath kproc tjob || return
 #
 #   TRemote.new R
 #   R.Init [USER@]HOST[:PORT]    the server; nothing is started. RESULT = the parts in order
-#   R.Connect                    Start and the first answer
+#   R.Connect [ASK]              Start and the first answer. ASK KIND TEXT: a function of the caller's for what ssh asks (below): RESULT =
+#                                the answer, rc 1 no. Without it nothing is asked: rc 1
 #   R.List PATH PREFIX           the folder PATH ('' the home folder) into PREFIX_name _kind _size _mtime _mode _ld
 #                                _link; RESULT = how many, REPLY = the folder's true path
 #   R.Count PATH NAMES           RESULT = `FILES FOLDERS OTHERS BYTES PARTIAL` of these entries and all below
 #   R.IsReady   R.Close
+#   R.KeepSecret                 from now on the last secret that led to a login is remembered, and answers the same question, word
+#                                for word, once in each later login; a wrong one is forgotten. Not a code, not for an ssh before 8.7
+#   R.ForgetSecret               (Init and Free do that too)
 #   R.Limit                      a field: how many seconds these three wait for an answer (120)
 #
 # The same in halves, for a caller with a job of its own (kcl/tjob). WORDS = an array with all that tjob.add takes
 # behind the caller's own options: the connection's two fds too. OUT = the file the tool's stdout went to.
 #   R.Start
 #   R.WaitJob WORDS              tjob.add -o OUT "${WORDS[@]}"; tjob.run
-#   R.WaitRead OUT
+#   R.WaitRead OUT               rc 3: a question of ssh's. RESULT = hostkey, REPLY = HOST, the kind of key and the fingerprint, one a
+#                                line; or secret, REPLY = ssh's words
+#   R.Answer VALUE               for hostkey `yes`; then WaitJob and WaitRead again. Close instead: nothing is taken or written. (A caller
+#                                with set -x shows VALUE itself; Connect never does)
 #   R.ListJob PATH WORDS         R.ListRead OUT PREFIX
 #   R.CountJob PATH NAMES WORDS  R.CountRead OUT
 #
@@ -45,10 +53,11 @@ kk.uses kklass_pascal tpath kproc tjob || return
 # its answer, read whole, the object is busy; what is not as it has to be ends the connection (_end), and nothing
 # is asked a second time.
 #
-# The fields: _st '' none, new started, busy, ready; _ask what was asked last, _num its number, _path its folder, to
+# The fields: _st '' none, new started, asks, busy, ready; _ask what was asked last, _num its number, _path its folder, to
 # be shown; _in _out the fds, _pid the ssh, _own the shell that started it, _there the pid of the sh at the other
 # end; _dir the private folder, _wf _wp its watchdog's pipe and pid. In it: q the question, a the answer of a job
-# of this unit's own, err ssh's words, go-N tremote._child may begin.
+# of this unit's own, err ssh's words, go-N tremote._child may begin, ask-N the login's (tremote.login.sh: _at it; _q _qt
+# _fifo the question that is open; _yes the host keys taken; _more a secret was given, the same ssh goes on).
 # `__trm_*` and `__TRM_*` are the unit's own names.
 # ---------------------------------------------------------------------------
 class TRemote
@@ -61,6 +70,7 @@ class TRemote
         nofields proc IsReady
         nofields func WaitJob
         nofields func WaitRead
+        nofields func Answer
         nofields func ListJob
         nofields func ListRead
         nofields func CountJob
@@ -69,6 +79,8 @@ class TRemote
         nofields func List
         nofields func Count
         nofields proc Close
+        nofields proc KeepSecret
+        nofields proc ForgetSecret
     private
         var _host
         var _user
@@ -85,19 +97,28 @@ class TRemote
         var _dir
         var _wf
         var _wp
+        var _at
+        var _q
+        var _qt
+        var _fifo
+        var _yes
+        var _more
 end
 TRemote.Create() { Limit=120; }
-TRemote.Destroy() { tremote._do _close; unset -v '__TRM_FD[$__inst__]'; }
+TRemote.Destroy() { tremote._do _close; tremote._do _forgetSecret; unset -v '__TRM_FD[$__inst__]' "__TRM_SEC[$__inst__ on]"; }
 TRemote.Init() { tremote._call _init "$@"; }
 TRemote.Start() { tremote._call _start "$@"; }
 TRemote.IsReady() { tremote._do _isReady; }
 TRemote.WaitJob() { tremote._call _waitJob "$@"; }
 TRemote.WaitRead() { tremote._call _waitRead "$@"; }
+TRemote.Answer() { tremote._call _answer "$@"; }
+TRemote.KeepSecret() { tremote._do _keepSecret; }
+TRemote.ForgetSecret() { tremote._do _forgetSecret; }
 TRemote.ListJob() { tremote._call _listJob "$@"; }
 TRemote.ListRead() { tremote._call _listRead "$@"; }
 TRemote.CountJob() { tremote._call _countJob "$@"; }
 TRemote.CountRead() { tremote._call _countRead "$@"; }
-TRemote.Connect() { tremote._call _connect "$@"; }
+TRemote.Connect() { tremote._connect "$@"; }
 TRemote.List() { tremote._call _list "$@"; }
 TRemote.Count() { tremote._call _count "$@"; }
 TRemote.Close() { tremote._do _close; }
@@ -115,7 +136,8 @@ declare -ga __TRM_ARRAYS=(name kind size mtime mode ld link)
 declare -g __TRM_AZ=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789
 
 # ---- the other end ----------------------------------------------------------
-# What the sh there is given first (dash, bash, busybox, the sh of macOS and FreeBSD). Its fds: 3 the client's lines, 4 the answers.
+# What the sh there is given first (dash, bash, busybox, the sh of macOS and FreeBSD). Its stdin is the client's lines, its
+# fd 4 the answers. (No copy of that stdin: bash 3.2, the sh of macOS, frees its buffer twice then, and aborts)
 #   kfm_do N FUNC ARGS  a question. FUNC is a child and answers by itself, while this shell waits for the client's
 #                 line (F24): at the end of the connection all of the session's process group is ended, where
 #                 this shell leads it (sshd gives it one), else the child alone
@@ -131,7 +153,7 @@ declare -g __TRM_AZ=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz01234567
 #   kfm_count PATH [NAME...]   the line of CountRead
 # Names go to the tools in groups of 400
 IFS= read -r -d '' __TRM_SH <<'REMOTE' || :
-LC_ALL=C; export LC_ALL; unset CDPATH; exec 3<&0 4>&1 2>/dev/null
+LC_ALL=C; export LC_ALL; unset CDPATH; exec 4>&1 2>/dev/null
 kfm_nl="
 "
 kfm_g= i=0; while [ $i -lt 400 ]; do i=$((i+1)); kfm_g="$kfm_g \"\${$i}\""; done
@@ -140,8 +162,8 @@ elif stat -f %z / >/dev/null </dev/null; then kfm_a=-f kfm_f="%Xp %Mp%03Lp %z %m
 kfm_out() { printf "KFM %s %s %s\n%s" "$kfm_n" "$1" "${#2}" "$2" >&4; }
 kfm_do() {
     kfm_n=$1; shift
-    { ( exec 3<&-; "$@" ) || kfm_out 9 ""; } </dev/null >/dev/null & c=$!
-    read -r l <&3 && [ "$l" = more ] || { trap "" TERM; kill -TERM "-$$" || kill "$c"; exit; }
+    { ( "$@" ) || kfm_out 9 ""; } </dev/null >/dev/null & c=$!
+    read -r l && [ "$l" = more ] || { trap "" TERM; kill -TERM "-$$" || kill "$c"; exit; }
     wait "$c"
 }
 kfm_hello() { echo >&4; kfm_out 0 "$$"; }
@@ -226,11 +248,20 @@ kfm_count() {
 REMOTE
 
 # ---- this end's tool --------------------------------------------------------
-# A bash of its own in a job of tjob: fd 3 to the ssh, 4 from it; FILE NUMBER [text]. The question out of FILE is sent, the
-# answer with its first line goes to stdout, then `more`. `text`: what a login prints first is passed over, 64 KB of it.
-# No answer: `TEXT BYTES LAST-LINE`. Who reads that file looks whether the answer is whole (_got)
+# A bash of its own in a job of tjob: fd 3 to the ssh, 4 from it; FILE NUMBER [ASK]. The question out of FILE is sent, the
+# answer with its first line goes to stdout, then `more`. ASK, a login: ssh may ask something first (tremote.login.sh): `ASK NUMBER`;
+# and what it prints first is passed over, 64 KB of it. No answer: `TEXT BYTES LAST-LINE`. Who reads that file looks whether the answer is whole (_got)
 declare -g __TRM_TOOL='exec 5>&2 2>/dev/null; trap "" PIPE
 IFS= read -r -N 99999999 q < "$1"; printf %s "$q" >&3
+if [[ -n ${3-} ]]; then
+    e=
+    while :; do
+        if read -t 0 <&4; then e=1; fi
+        if [[ -e $3.is && ( -e $3.pass || ! -e $3.giver ) ]]; then printf "ASK %s\n" "$2"; exit 0; fi
+        if [[ -n $e && ! -e $3.is ]]; then break; fi
+        sleep 0.05 || exit 1
+    done
+fi
 a= t= l= s=0
 while IFS= read -r -n 65600 l <&4; do
     if [[ $l == "KFM $2 "* ]]; then a=1; break; fi
@@ -377,9 +408,10 @@ tremote._folder() {
     return 1
 }
 # _shut — in a process of its own: every fd of this shell closed; those of the objects by number too, for a system
-# where kproc.closeFds finds none
+# where kproc.closeFds finds none. And no secret stays in it
 tremote._shut() {
     local __trm_n="${__TRM_FD[*]-}"
+    unset -v __TRM_SEC
     kproc.closeFds
     for __trm_n in $__trm_n; do exec {__trm_n}<&-; done
 }
@@ -420,8 +452,7 @@ tremote._dog() {
     exit 0
 }
 # _child WORDS... — in the coproc: the ssh. It begins when this shell has the other ends of its pipes as its own
-# (an ssh that ended at once would have them closed first), at / (a folder in use cannot be removed on Windows). A
-# jump host has an ssh of its own, which asks in spite of BatchMode (F27): never here
+# (an ssh that ended at once would have them closed first), at / (a folder in use cannot be removed on Windows)
 tremote._child() {
     trap - ERR DEBUG RETURN
     exec 2>|"${__trm_D[_dir]}/err" || exit 1
@@ -429,21 +460,25 @@ tremote._child() {
     tremote._now; local __trm_a=$REPLY
     while ! [[ -e $__trm_g ]]; do tremote._now; if (( REPLY - __trm_a > 5000000 || REPLY < __trm_a )); then exit 1; fi; done
     cd / || :
-    export SSH_ASKPASS_REQUIRE=never
+    tremote._askEnv
     exec "$@"
     exit 127
 }
-# _start — the member
+# _start — the member. The caller's __trm_b not empty: nobody is there to be asked
 tremote._start() {
-    local __trm_g __trm_i __trm_o __trm_x __trm_p
+    local __trm_g __trm_i __trm_o __trm_x __trm_p __trm_m=no __trm_k=ask
     local -a __trm_c=()
     if (( $# )); then return 2; fi
     if [[ -z ${__trm_D[_host]} ]]; then tremote._no '' 'no server: Init comes first'; return; fi
+    # (what was taken a moment ago is for the ssh that comes of an Answer)
+    if [[ ${__trm_D[_st]} != asks ]]; then __trm_D[_yes]=''; fi
     tremote._end
     tremote._ssh && tremote._folder || { tremote._no '' "$REPLY"; return; }
+    if [[ -n ${__trm_b-} ]]; then __trm_m=yes __trm_k=yes; fi
+    if ! tremote._login "${__trm_b-}"; then tremote._loginOver; tremote._no '' "${__trm_D[_dir]} cannot be written"; return; fi
     tjob._session
     __trm_c=("${__TJ_SES[@]:1}" "${__TRM_SSH[path]}" -T)
-    for __trm_x in BatchMode=yes StrictHostKeyChecking=yes ServerAliveInterval=15 ServerAliveCountMax=3 ConnectTimeout=20 "LogLevel=${__TRM_SSH[log]}" \
+    for __trm_x in "BatchMode=$__trm_m" "StrictHostKeyChecking=$__trm_k" NumberOfPasswordPrompts=1 ServerAliveInterval=15 ServerAliveCountMax=3 ConnectTimeout=20 "LogLevel=${__TRM_SSH[log]}" \
         RemoteCommand=none PermitLocalCommand=no ControlMaster=no ControlPath=none ForwardAgent=no ForwardX11=no \
         ClearAllForwardings=yes Tunnel=no EscapeChar=none StdinNull=no SessionType=default ForkAfterAuthentication=no; do
         if (( __TRM_SSH[old] )) && [[ $__trm_x == StdinNull=* || $__trm_x == SessionType=* || $__trm_x == ForkAfter* ]]; then continue; fi
@@ -475,15 +510,18 @@ tremote._mine() {
     [[ ${__trm_y//[!0123456789]/} == "$__trm_x" ]]
 }
 # _end — the connection ended, if there is one: its pipe closed, a second for it to go by itself (the sh there ends what
-# it runs, then itself), then ssh killed, by its number and while it is this shell's child. In a subshell only
-# the subshell's copies are closed
+# it runs, then itself), then ssh killed, by its number and while it is this shell's child: at once in the middle of a login,
+# for it may wait for an answer. In a subshell only the subshell's copies are closed
 tremote._end() {
-    local __trm_p=${__trm_D[_pid]} __trm_x REPLY=''
+    local __trm_p=${__trm_D[_pid]} __trm_x REPLY='' __trm_n=''
+    if [[ ${__trm_D[_st]} == new || ${__trm_D[_st]} == asks || ${__trm_D[_st]} == busy && ${__trm_D[_ask]} == wait ]]; then __trm_n=1; fi
     for __trm_x in ${__trm_D[_in]} ${__trm_D[_out]}; do exec {__trm_x}<&-; done
     __trm_D[_st]='' __trm_D[_ask]='' __trm_D[_in]='' __trm_D[_out]='' __trm_D[_pid]='' __trm_D[_there]=''
     __TRM_FD[$__inst__]=${__trm_D[_wf]}
-    if [[ -z $__trm_p || ${__trm_D[_own]} != "$BASHPID" ]]; then return 0; fi
-    if ! tremote._gone "$__trm_p" 1000000; then
+    if [[ -n ${__trm_D[_own]} && ${__trm_D[_own]} != "$BASHPID" ]]; then return 0; fi
+    tremote._loginOver
+    if [[ -z $__trm_p ]]; then return 0; fi
+    if [[ -n $__trm_n ]] || ! tremote._gone "$__trm_p" 1000000; then
         for __trm_x in TERM KILL KILL KILL KILL KILL; do
             if tremote._mine "$__trm_p"; then kill -s "$__trm_x" "$__trm_p" 2>/dev/null || :; fi
             # (again: a signal can be lost in an exec, kproc.sh)
@@ -519,23 +557,28 @@ tremote._may() {
     tremote._no away "there is no connection to ${__trm_h:-a server}"
 }
 tremote._isReady() {
-    # (new: the first answer is still to come)
-    if [[ -z ${__trm_D[_st]} || ${__trm_D[_st]} == new ]]; then return 1; fi
+    # (new, asks: the first answer is still to come)
+    if [[ -z ${__trm_D[_st]} || ${__trm_D[_st]} == new || ${__trm_D[_st]} == asks ]]; then return 1; fi
     # (a job runs, maybe the one with the question: it is not cut off by being looked at)
     if [[ ${__trm_D[_st]} == busy ]] && tjob.isRunning; then return 1; fi
     tremote._may ready
 }
 # _ask WORDS WHAT TEXT FUNC ARGS... — the array WORDS = the words of the tool for the question FUNC ARGS, TEXT before it
 tremote._ask() {
-    local -n __trm_o=$1
-    local __trm_q=${__trm_D[_dir]}/q __trm_b=bash __trm_x __trm_t=$3
+    local __trm_q=${__trm_D[_dir]}/q __trm_x __trm_t=$3
     __trm_D[_num]=$(( __trm_D[_num] + 1 ))
     __trm_t+="kfm_do ${__trm_D[_num]} $4"
     for __trm_x in "${@:5}"; do tremote._quote "$__trm_x"; __trm_t+=" $REPLY"; done
     if ! { printf '%s\n' "$__trm_t" >| "$__trm_q"; } 2>/dev/null; then tremote._no '' "$__trm_q cannot be written"; return; fi
+    tremote._words "$1" "$2"
+}
+# _words WORDS WHAT — the words of the tool, for the question in the file q; the object is busy
+tremote._words() {
+    local -n __trm_o=$1
+    local __trm_b=bash
     if tjob._abs "${BASH-}" && tjob._word "$BASH"; then __trm_b=$BASH; fi
-    __trm_o=(-i -f "${__trm_D[_in]}" -f "${__trm_D[_out]}" -- "$__trm_b" -p -c "$__TRM_TOOL" tremote "$__trm_q" "${__trm_D[_num]}")
-    if [[ $2 == wait ]]; then __trm_o+=(text); fi
+    __trm_o=(-i -f "${__trm_D[_in]}" -f "${__trm_D[_out]}" -- "$__trm_b" -p -c "$__TRM_TOOL" tremote "${__trm_D[_dir]}/q" "${__trm_D[_num]}")
+    if [[ $2 == wait ]]; then __trm_o+=("${__trm_D[_at]}"); fi
     __trm_D[_st]=busy __trm_D[_ask]=$2
     __trm_r=${#__trm_o[@]}
 }
@@ -560,13 +603,14 @@ tremote._lost() {
     tremote._end
     tremote._no away "the connection to ${__trm_D[_host]} is lost${REPLY:+: $REPLY}"
 }
-# _why TEXT — REPLY = the last line that ssh has said, else of TEXT; __trm_e = all it has said
+# _why TEXT — REPLY = the last line that ssh has said, else of TEXT; __trm_e = all it has said, the last 16 KB of it: a server
+# can make ssh say any amount
 tremote._why() {
     local -a __trm_l=()
     local __trm_x IFS=$'\n'
     __trm_e=''
-    { mapfile -t __trm_l < "${__trm_D[_dir]}/err"; } 2>/dev/null
-    __trm_e=${__trm_l[*]-}
+    { __trm_e=$(tail -c 16384 "${__trm_D[_dir]}/err" </dev/null); } 2>/dev/null || :
+    mapfile -t __trm_l <<< "$__trm_e"
     REPLY=$1
     for __trm_x in ${__trm_l[@]+"${__trm_l[@]}"}; do __trm_x=${__trm_x%$'\r'}; if [[ -n $__trm_x ]]; then REPLY=$__trm_x; fi; done
     REPLY=${REPLY//[[:cntrl:]]/?}
@@ -630,28 +674,28 @@ tremote._init() {
         __trm_p=$(( 10#$__trm_p ))
     fi
     tremote._end
+    tremote._forgetSecret
     __trm_D[_host]=$__trm_h __trm_D[_user]=$__trm_u __trm_D[_port]=$__trm_p
     if [[ $__trm_h == *:* ]]; then __trm_h="[$__trm_h]"; fi
     __trm_r=${__trm_u:+$__trm_u@}$__trm_h${__trm_p:+:$__trm_p}
 }
 tremote._waitJob() {
     if (( $# != 1 )) || ! tremote._out "$1"; then return 2; fi
-    tremote._may new || return 1
-    tremote._ask "$1" wait "$__TRM_SH" kfm_hello
+    tremote._may new && tremote._hello "$1"
 }
-# (SA2: rc 3, a question of ssh's for the user, comes in here, before the reasons)
 tremote._waitRead() {
     local __trm_s='' __trm_x='' __trm_e='' __trm_h=${__trm_D[_host]} __trm_l='' __trm_t=''
     if (( $# != 1 )) || [[ -z $1 ]]; then return 2; fi
     if [[ -n ${__trm_D[_st]} && ${__trm_D[_own]} != "$BASHPID" ]]; then tremote._may ready; return; fi
-    if tremote._got wait "$1" && [[ $__trm_s == 0 && -n $__trm_x && $__trm_x != *[!0123456789]* ]]; then __trm_D[_there]=$__trm_x; return 0; fi
+    if tremote._got wait "$1" && [[ $__trm_s == 0 && -n $__trm_x && $__trm_x != *[!0123456789]* ]]; then __trm_D[_there]=$__trm_x; tremote._welcome; return 0; fi
     if [[ ${__trm_D[_ask]} == wait && -f $1 ]]; then { IFS= read -r -N 300 __trm_t < "$1"; } 2>/dev/null || :; __trm_t=${__trm_t%%$'\n'*}; fi
+    if [[ ${__trm_D[_st]} == busy && $__trm_t == "ASK ${__trm_D[_num]}" ]]; then tremote._question; return; fi
     if [[ $__trm_t =~ ^TEXT\ ([0123456789]{1,8})\  ]]; then __trm_l=${BASH_REMATCH[1]} __trm_t=${__trm_t#TEXT * }; else __trm_t=''; fi
     tremote._why "$__trm_t"
+    tremote._wrong
     tremote._end
+    if tremote._whyNot; then tremote._no away "$__trm_x ($REPLY)"; return; fi
     case $__trm_e in
-        *'IDENTIFICATION HAS CHANGED'*|*'host key for '*' has changed'*) __trm_x="the key of $__trm_h has changed: another server, or somebody in between" ;;
-        *'Host key verification failed'*|*'host key is known for'*) __trm_x="the key of $__trm_h is not known here: connect once in a terminal, by ssh" ;;
         *'Could not resolve'*|*'not known'*) __trm_x="there is no host $__trm_h" ;;
         *'Connection refused'*) __trm_x="$__trm_h takes no ssh connections there" ;;
         *'timed out'*) __trm_x="$__trm_h does not answer" ;;
@@ -775,14 +819,6 @@ tremote._countRead() {
     if (( 10#$__trm_s )); then tremote._status "$__trm_s"; return; fi
     if ! [[ $__trm_x =~ ^[0-9]+\ [0-9]+\ [0-9]+\ [0-9]+\ [01]$ ]]; then tremote._lost; return; fi
     __trm_r=$__trm_x
-}
-tremote._connect() {
-    local -a __trm_W=()
-    if (( $# )); then return 2; fi
-    if [[ ${__trm_D[_st]} == ready ]] && tremote._may ready; then return 0; fi
-    tremote._alone && tremote._start && tremote._may new && tremote._ask __trm_W wait "$__TRM_SH" kfm_hello || return 1
-    __trm_r=''
-    tremote._run && tremote._waitRead "${__trm_D[_dir]}/a"
 }
 tremote._list() {
     local __trm_x

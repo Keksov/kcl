@@ -33,13 +33,13 @@ no '[::1]22' 'only :PORT can stand behind the brackets'
 for x in host: host:0 host:65536 host:x host:-1 host:999999 '[::1]:' 'host:2 2'; do no "$x" 'the port is a number from 1 to 65535'; done
 call r.Init; is "malformed: Init" "$R" '2 |old'
 call r.Init a b; is "malformed: Init a b" "$R" '2 |old'
-is "nothing was started" "$(<"$FS_PIDS")$(ls -A "$TMPDIR")" ''
+is "nothing was started" "$(<"$FS_PIDS")$(left)" ''
 
 kt_test_section "002: the ssh"
 TRemote.new s
 call s.Start; is "Start before Init" "$R" '1 no server: Init comes first|'
 call s.Start x; is "malformed: Start x" "$R" '2 |old'
-opts='-T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ConnectTimeout=20 -o LogLevel=ERROR'
+opts='-T -o BatchMode=yes -o StrictHostKeyChecking=yes -o NumberOfPasswordPrompts=1 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ConnectTimeout=20 -o LogLevel=ERROR'
 opts+=' -o RemoteCommand=none -o PermitLocalCommand=no -o ControlMaster=no -o ControlPath=none -o ForwardAgent=no -o ForwardX11=no -o ClearAllForwardings=yes -o Tunnel=no -o EscapeChar=none'
 new=' -o StdinNull=no -o SessionType=default -o ForkAfterAuthentication=no'
 # words SERVER VERSION WANT
@@ -54,6 +54,9 @@ words host 'OpenSSH_8.7p1' "$opts$new -- host exec sh"
 words host 'OpenSSH_8.6p1, LibreSSL 2.8.3' "$opts -- host exec sh"
 words host 'OpenSSH_for_Windows_9.5p2, LibreSSL 3.8.2' "${opts/LogLevel=ERROR/LogLevel=INFO}$new -- host exec sh"
 words host 'OpenSSH_10.0p2' "$opts$new -- host exec sh"
+ask() { return 1; }
+s.Close; call s.Connect ask
+is "... with somebody to be asked" "$R $(tr '\n' ' ' < "$TMP/args")" "0 |old ${opts/BatchMode=yes -o StrictHostKeyChecking=yes/BatchMode=no -o StrictHostKeyChecking=ask}$new -- host exec sh "
 if [[ -r /proc/$BASHPID/stat ]]; then
     kproc.parent "${s_data[_pid]}"; p=$RESULT
     is "it is this shell's child" "$p" "$BASHPID"

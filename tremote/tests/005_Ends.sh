@@ -38,10 +38,10 @@ fs
 call r.Close; is "Close of one that is closed" "$R" '0 old|old'
 TRemote.new q
 call q.Close; is "... of one that never was anything" "$R" '0 old|old'
-r.Connect; ms; a=$REPLY; call r.Close; ms; is "Close" "$R $(ls -A "$TMPDIR")" '0 old|old '
+r.Connect; ms; a=$REPLY; call r.Close; ms; is "Close" "$R $(left)" '0 old|old '
 soon "... within a second" $(( REPLY - a )) 1000
 ended; is "... ssh has gone" "$R" ''
-r.Start; call r.Close; is "... right behind Start" "$R $(ls -A "$TMPDIR")" '0 old|old '
+r.Start; call r.Close; is "... right behind Start" "$R $(left)" '0 old|old '
 ended; is "... ssh has gone" "$R" ''
 r.Start; r.Start; r.Connect; r.Connect; call r.IsReady; is "Start again ends the one before" "$R" '0 old|old'
 n=0; while read -r p; do if kproc.alive "$p"; then n=$(( n + 1 )); fi; done < "$FS_PIDS"; is "... one ssh runs" "$n" 1
@@ -49,11 +49,11 @@ kill -9 "${r_data[_pid]}"; sleep 0.3
 call r.IsReady; is "an ssh that was killed: not ready" "$R" '1 old|old'
 r.Connect; kill -9 "${r_data[_wp]}"; sleep 0.3
 call r.List "$D" A; is "the watchdog killed: the connection works" "${R%%|*}" '0 1'
-call r.Close; is "... and Close removes the folder" "$R $(ls -A "$TMPDIR")" '0 old|old '
+call r.Close; is "... and Close removes the folder" "$R $(left)" '0 old|old '
 
 kt_test_section "005: two"
 q.Init me@other; r.Connect; q.Connect
-r.List "$D" A; q.List "$TMP" B; is "each answers its own question" "${A_name[*]} ${B_name[*]}" "f d o pids said slow ssh t"
+r.List "$D" A; q.List "$TMP" B; is "each answers its own question" "${A_name[*]} ${B_name[*]}" "f d fs o pids said slow ssh t"
 declare -a V=(); : > "$TMP/o1"; : > "$TMP/o2"
 r.ListJob "$D" W; q.ListJob "$TMP/slow" V
 tjob.new; tjob.add -o "$TMP/o1" "${W[@]}"; tjob.add -o "$TMP/o2" "${V[@]}"; tjob.run; tjob.end
@@ -70,7 +70,7 @@ kill "$b"; wait "$b" 2>/dev/null
 r.Connect
 ( while :; do sleep 0.2; done ) </dev/null >/dev/null 2>&1 & b=$!
 p=${r_data[_pid]}; ms; a=$REPLY; r.Close; ms; soon "one that holds them: Close kills ssh after a second" $(( REPLY - a )) 3000
-if kproc.alive "$p"; then a=alive; else a=gone; fi; is "... it has gone" "$a $(ls -A "$TMPDIR")" 'gone '
+if kproc.alive "$p"; then a=alive; else a=gone; fi; is "... it has gone" "$a $(left)" 'gone '
 kill "$b"; wait "$b" 2>/dev/null
 r.Connect
 ( call r.List "$D" A; printf '%s;' "${R%% SAID*}"; r.IsReady || printf 'no;'; r.Close; r.Connect; r.List "$D" A >/dev/null; printf '%s;' "${A_name[*]}"; r.Close ) > "$TMP/o"
@@ -88,9 +88,9 @@ gone() {
     : > "$FS_PIDS"
     "$BASH" -c "source '$UNIT'; TRemote.new x; x.Init h; x.Connect; echo \"\$BASHPID \${x_data[_st]} \${x_data[_pid]}\"; $2" > "$TMP/o" 2> "$TMP/e"
     local i
-    for (( i = 0; i < 60; i++ )); do if [[ -z $(ls -A "$TMPDIR") ]]; then break; fi; sleep 0.1; done
+    for (( i = 0; i < 60; i++ )); do if [[ -z $(left) ]]; then break; fi; sleep 0.1; done
     ended; read -r _ a _ < "$TMP/o"
-    is "$1: ssh gone, the folder gone" "$a [$R] [$(ls -A "$TMPDIR")]" 'ready [] []'
+    is "$1: ssh gone, the folder gone" "$a [$R] [$(left)]" 'ready [] []'
 }
 gone "the end of a script" :
 gone "exit in the middle of a job" 'declare -a W; x.ListJob / W; exit 3'

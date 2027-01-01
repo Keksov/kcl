@@ -10,6 +10,8 @@
 #                        TAB as <T>, and no byte that is no ASCII: <XX>
 #   fs [VAR=VALUE...]    the stand-in's variables (fakessh.sh) for the next Start: these and no other
 #   ended                R = '' when every process of every stand-in so far has ended, looked at for 5 s
+#   left                 what there is in TMPDIR, but for the FIFOs `sh-np.*` that bash makes for a <( ) where there is no /dev/fd:
+#                        a shell that is killed leaves its own
 #   ms                   REPLY = the time in ms
 #   lns TARGET LINK      a link that leads anywhere (Windows: the runtime's own kind, which needs no right)
 # $TMP the folder of the file; $TMP/t is TMPDIR: the private folders are in there
@@ -69,6 +71,7 @@ ended() {
         sleep 0.1
     done
 }
+left() { ls -A "$TMPDIR" | grep -v '^sh-np\.' || :; }
 lns() { MSYS=winsymlinks:sys CYGWIN=winsymlinks:sys command ln -s -- "$@"; }
 ms() { REPLY=${EPOCHREALTIME//[!0123456789]/}; REPLY=${REPLY%???}; }
 
@@ -79,7 +82,7 @@ t_init() {
     : "${TMP:?no folder of its own}"
     WIN=0
     if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then WIN=1; fi
-    mkdir -p "$TMP/t"
+    mkdir -p "$TMP/t" "$TMP/fs"
     export TMPDIR=$TMP/t FS_PIDS=$TMP/pids KCL_SSH=$TMP/ssh
     : > "$FS_PIDS"
     # (by this bash, and a file that can be run, whatever the checkout says)
@@ -88,5 +91,5 @@ t_init() {
 # t_done: the two last tests of a file: nothing is left
 t_done() {
     ended; is "no process of a stand-in is left" "$R" ''
-    is "no private folder is left" "$(ls -A "$TMPDIR")" ''
+    is "no private folder is left" "$(left)" ''
 }

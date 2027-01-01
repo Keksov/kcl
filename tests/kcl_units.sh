@@ -58,6 +58,8 @@ KCL_UNITS=(
     "tjob|||"
     "ttreecmp|||"
     "tarchive|||"
+    "tremote|||"
+    "tremote.login||after:tremote|tremote"
     "tarray|||"
     "tregex|||"
     "tqueuestack|TQueueStack||"

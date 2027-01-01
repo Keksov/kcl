@@ -8,6 +8,15 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### tremote: a server's folders by ssh (2027-01-02)
+
+* New unit **tremote**, class `TRemote`: one `ssh` that is kept, and folders at its other end listed and counted over it; names with any bytes in
+  them. It needs nothing there but `sh`, `stat`, `find` and `awk`, GNU's or not.
+* An unknown host key, a pass phrase or a password come to a function of yours; a changed key is refused. A secret is in no file, no argument
+  and no environment variable, and is remembered only after `KeepSecret`.
+* It works with the `ssh.exe` of Windows too, and over a jump host.
+* **tjob**: `tjob.add -f FD`, twice at most, hands an open descriptor of the script to a tool, as its 3 and 4.
+
 ### kfm: changing an archive (2027-01-01)
 
 * **kfm**: in a zip, 7z, tar or compressed tar F8 deletes, F7 makes a folder, Shift+F6 renames (not in a tar).

@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # List - a folder over the connection: odd names as entries, as the folder that is entered and as
 # what is counted; links; what is no folder, not there, not to be read; the home folder.
-source "$(dirname "${BASH_SOURCE[0]}")/trm_testlib.sh"
-t_init List "$0" "$@"
+# (011_ListSshd.sh runs this file over a real sshd: TRM_REAL)
+if [[ -z ${TRM_REAL-} ]]; then
+    source "$(dirname "${BASH_SOURCE[0]}")/trm_testlib.sh"
+    t_init List "$0" "$@"
+fi
 
 kt_test_section "003: names"
 D=$TMP/d
@@ -93,8 +96,8 @@ fi
 chmod 700 "$L/shut"
 call r.IsReady; is "after all that the connection is the same" "$R" '0 old|old'
 r.Close
-HOME=$L/dir r.Connect
-call r.List '' A; is "the home folder" "$R ${A_name[*]}" "0 2|$(cd -P "$L" && pwd)/dir f sub"
+if [[ -n ${TRM_REAL-} ]]; then h=$(cd -P "$(eval "echo ~$(id -un)")" && pwd); r.Connect; call r.List '' A; is "the home folder" "${R%% *} ${R#*|}" "0 $h"
+else HOME=$L/dir r.Connect; call r.List '' A; is "the home folder" "$R ${A_name[*]}" "0 2|$(cd -P "$L" && pwd)/dir f sub"; fi
 call r.List / A; is "the root" "${R##*|}" /
 r.delete
-t_done
+if [[ -n ${TRM_REAL-} ]]; then real_done; else t_done; fi

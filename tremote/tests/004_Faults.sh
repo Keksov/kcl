@@ -18,8 +18,14 @@ says $'ssh: connect to host h port 22: Connection timed out\r' 'host does not an
 says 'ssh: connect to host h port 22: No route to host' 'there is no way to host (ssh: connect to host h port 22: No route to host)'
 says 'ssh: connect to host h port 22: Network is unreachable' 'there is no way to host (ssh: connect to host h port 22: Network is unreachable)'
 says 'me@h: Permission denied (publickey).' 'host has refused the login (me@h: Permission denied (publickey).)'
-says $'No ED25519 host key is known for h and you have requested strict checking.\nHost key verification failed.' 'the key of host is not known here: connect once in a terminal, by ssh (Host key verification failed.)'
+says $'No ED25519 host key is known for h and you have requested strict checking.\nHost key verification failed.' 'the key of h is not known here (Host key verification failed.)'
 says $'@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\nHost key verification failed.' 'the key of host has changed: another server, or somebody in between (Host key verification failed.)'
+says $'@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\r\nAdd correct host key in /h/known to get rid of this message.\r\nOffending RSA key in /h/known:3\r\nHost key for [gate]:22 has changed and you have requested strict checking.\r\nHost key verification failed.\r' \
+    'the key of [gate]:22 has changed: another server, or somebody in between; the one that is known is in /h/known:3 (Host key verification failed.)'
+says $'@ WARNING: REVOKED HOST KEY DETECTED! @\nHost key verification failed.' 'the key of host is marked as revoked (Host key verification failed.)'
+printf -v x '%01999999d' 0
+fs FS_SAY_FILE="$TMP/much"; printf '%s\nssh: connect to host h port 22: Connection refused\n' "$x" > "$TMP/much"; call r.Connect
+is "the last line of 2 MB" "$R" '1 host takes no ssh connections there (ssh: connect to host h port 22: Connection refused)|away'
 says $'something \e[1m new' 'no connection to host (something ?[1m new)'
 fs FS_SH='echo This account is not available.'; call r.Connect
 is "no shell there, and what came instead" "$R" '1 host has no shell for this login (This account is not available.)|away'
