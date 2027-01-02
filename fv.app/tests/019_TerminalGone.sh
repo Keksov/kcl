@@ -105,13 +105,14 @@ P3="a chain of three, the last one reads the terminal: all end (three times)"
 P4="an interactive shell with a job in the foreground (a group of its own): both end, the program too"
 P5="a reader started by a native Windows program (its parent is 1): it ends, the program too"
 P6="a SIGHUP handler of the child that saves something for 1.5 s: saved to its end"
-P7="a native Windows program: left to run; the program ends"
+P7="a native Windows program without a console: left to run; the program ends"
 # tcase NAME CMD WANT — CMD run by dosShell writes its pids to rpid.N; WANT:
 # what is still running of them 3 s after the program has ended; rc, REPLY
 tcase() {
     local l k s=''
     fvp_case "$1" "$LOAD"'
 sid=$(</proc/$BASHPID/sid); printf "%s" "$(</proc/$sid/ppid)" > "$D/holder"
+ls -l /proc/self/fd > fds0
 fv.video.initVideo || exit 91
 fv.app.dosShell "$(<"$D/cmd")"
 while fv.drivers.getEvent; do :; done
@@ -142,8 +143,10 @@ if (( WIN )) && fvp_detect; then
     me='printf %s "$$" > rpid.'
     rd=': > ready; read -r x < /dev/tty'
     ptest read "${me}1; ls -l /proc/self/fd > fds; $rd" '' "$P1"
-    fvp_file read fds; n=$(grep -c 'pipe:' <<< "$REPLY") m=$(grep -c ' 0 -> ' <<< "$REPLY")
-    ok "$P2" "$m $n" "1 0"
+    # (pipes there before the program began are the test's surroundings: CI)
+    fvp_file read fds; m=$(grep -c ' 0 -> ' <<< "$REPLY") n=$(grep -o 'pipe:.*' <<< "$REPLY" | sort -u)
+    fvp_file read fds0; m+=$(grep -c ' 0 -> ' <<< "$REPLY") x=$(grep -o 'pipe:.*' <<< "$REPLY" | sort -u)
+    ok "$P2" "$m $n" "11 $x"
     bad='' ms=''
     printf '%s\n' "${me}2; \"$BASH\" w3.sh; :" > "$FVW_TMP/w2.sh"
     printf '%s\n' "${me}3; $rd" > "$FVW_TMP/w3.sh"
@@ -157,7 +160,12 @@ if (( WIN )) && fvp_detect; then
     ptest save "${me}1; trap 'echo one > saved; sleep 1.5; echo two >> saved; exit' HUP; ( $rd ); :" '' "$P6"
     fvp_file save saved
     ok "$P6: the file" "$REPLY" $'one\ntwo'
-    ptest native "${me}1; : > ready; exec '$(cygpath -u "$SYSTEMROOT")/System32/ping.exe' -n 20 127.0.0.1 > /dev/null" '1 ' "$P7"
+    # (a console program may end with the console that the runtime made for it)
+    ws=$(cygpath -u "$SYSTEMROOT")/System32/wscript.exe
+    if [[ -x $ws ]]; then
+        echo 'WScript.Sleep(25000);' > "$FVW_TMP/wait.js"
+        ptest native "${me}1; cp '$FVW_TMP/wait.js' .; : > ready; exec '$ws' //B //E:jscript wait.js" '1 ' "$P7"
+    else kt_test_start "$P7"; kt_test_pass "SKIP: ENV: no wscript.exe"; fi
 else
     if (( ! WIN )); then FVP_WHY="not a runtime on Windows"; fi
     for t in "$P1" "$P2" "$P3" "$P4" "$P5" "$P6" "$P6: the file" "$P7"; do kt_test_start "$t"; kt_test_pass "SKIP: $FVP_WHY"; done

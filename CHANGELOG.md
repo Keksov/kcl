@@ -14,13 +14,24 @@ Commit hashes in parentheses point at the change for readers who want the diff.
   open in it.** Both end within about two seconds, as when the window is closed. The same for every program that
   uses `fv.app.dosShell`. Git-bash, MSYS2 and Cygwin.
 * A Windows program with a window of its own (Notepad, for one) stays open, with what is not saved in it; only kfm
-  ends. A native console program (a server, `ping -t`) runs on too, without a terminal.
+  ends. A native console program (a server, `ping -t`) may run on too, without a terminal.
 
 ### thttpserver, tpipe: a stop that could hang on bash 5.1 (2027-01-02)
 
 * **thttpserver** on bash 5.1 (Ubuntu 22.04): a forced stop of a listener could hang, one of 1100 in a test. bash 5.1 can lose the timeout of
   a read when a child ends at that moment, and the pause of the stop was such a read. It is a `sleep` there now. bash 5.2 and later never had it.
 * **tpipe**: the same pause in the stop of a producer's tree; there it took another child of the script ending at that moment.
+
+### tpipe: three more hangs on Linux (2027-01-02)
+
+All of them rare, and only under load; the wrappers that run over tpipe (`TGrep`, `TSed`, `TAwk`, ...) had them too.
+
+* A call whose producer ended very fast could wait until every other child of the script had ended, for ever beside a server: bash 5.1 and 5.2,
+  one of 1400 calls on 5.2.37 under load.
+* `first` or `stop` right when a function producer was starting a program could last as long as that program: one of 300 to one of 900
+  stops, on bash 5.3 more rarely.
+* A program that a function producer starts only after the stop gets a `TERM` after 5 s. So the function's own EXIT or `TERM` trap
+  has 5 s for each program it runs; before there was no bound.
 
 ### tremote: a server's folders by ssh (2027-01-02)
 

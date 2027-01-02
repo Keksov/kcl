@@ -366,8 +366,8 @@ mode is set, in the process that owns the TUI:
   disturbed. A program that ignores `SIGHUP` goes on, as at any hang-up. A
   **native Windows program** gets no signal, which would end it at once: an
   editor with a window of its own stays open, with what is not saved in it; a
-  console program (`ping -t`, a server) runs on too, without a terminal: end
-  it in the Task Manager. The program that started it ends; one with a
+  console program (`ping -t`, a server) may run on too, without a terminal:
+  end it in the Task Manager. The program that started it ends; one with a
   `SIGHUP` handler of its own only when the native program has ended (bash
   runs a trap after the foreground child).
 * **A subshell** of the owner (`x=$(…)`, `( … )`) inherits the state, not the
