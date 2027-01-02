@@ -441,6 +441,30 @@ else
     kt_test_fail "accept_rc=$dn_acc pid='$dn_pid' shutdown_rc=$r shutdown_us=$dn_us alive=$dn_alive dirleft=$dn_dirleft"
 fi
 
+kt_test_start "ths._stopPid's nap: no timed read on bash < 5.2 (it can lose its timeout when a child ends just then: the stop would hang), the child gone either way"
+# (a child that ignores TERM: 300 ms of naps, then the KILL)
+ths_nap() {
+    (
+        __THS_NAPS=$1 R=0 S=0
+        read() { if [[ " $* " == *' -t '* ]]; then R=$(( R + 1 )); fi; builtin read "$@"; }
+        sleep() { S=$(( S + 1 )); command sleep "$@"; }
+        exec {fd}< <(trap '' TERM; echo up; exec sleep 30)
+        pid=$!
+        builtin read -r -u "$fd" x
+        ths._stopPid "$pid"
+        wait "$pid" 2>/dev/null
+        gone=yes; if kill -0 "$pid" 2>/dev/null; then gone=no; builtin kill -KILL "$pid"; fi
+        printf 'reads=%s sleeps=%s gone=%s' "$(( R > 0 ))" "$(( S > 0 ))" "$gone"
+    ) 2>&1
+}
+w=$(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 502 ))
+a="$(ths_nap 1)"; b="$(ths_nap 0)"
+if [[ $__THS_NAPS == "$w" && "$a" == 'reads=0 sleeps=1 gone=yes' && ( "$b" == 'reads=1 sleeps=0 gone=yes' || "$b" == 'reads='[01]' sleeps=1 gone=yes' ) ]]; then
+    kt_test_pass "sleep: $a; read: $b"
+else
+    kt_test_fail "__THS_NAPS=$__THS_NAPS, want $w; sleep: [$a]; read: [$b]"
+fi
+
 kt_test_start "BeginServe refuses a Transport that is not a THttpTransport instance (rc 2) and changes no trap"
 before="$(trap -p INT TERM PIPE)"
 SV.Transport = RR

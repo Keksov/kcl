@@ -5,7 +5,7 @@
 > `THttpRouter`), the transport seam (`THttpTransport`, `TReplayTransport`,
 > `TNetcatTransport`, `TSocatTransport`), the server (`THttpServer`) and the application
 > (`THttpApplication : TCustomApplication`) — plus two runnable examples, the
-> bench and the docs. Suite `tests/001`–`010` = **534 checks, green on bash
+> bench and the docs. Suite `tests/001`–`010` = **535 checks, green on bash
 > 5.2.37 and on bash 5.3.9**, threaded and (5.2.37) under `--mode single`, the
 > socket tests **run** (not skipped) on both — on GNU netcat under Windows,
 > on socat in the Linux lab VMs. A post-completion review
@@ -724,6 +724,13 @@ into `ServeOne` (so it fires under `App.Run` too), and made the application's
   s (≈ 80 ms from a file) — `MaxContentLength` 65536 is the sane ceiling.
 * **~10 requests/s** sequentially (§11): per request one listener spawn (a
   fork, the `cat` relay and nc: ≈ 36–38 ms) and a drained close.
+* **bash 5.1 can lose a timeout** (Ubuntu 22.04; never 5.2 and later): a timed
+  read goes on without one when a child of the server ends in the same tenth
+  of a millisecond. The stop of a listener takes no such read there. The reads
+  of a request still do: with a client that connects and stays silent, and a
+  child that ends just as the read's time is up, the server waits until that
+  client closes. Rare (a handler's background jobs make it likelier); on a
+  server open to strangers use bash 5.2 or later.
 * A background process a handler starts inherits the current connection's
   writer and holds the connection open until `CloseTimeout`.
 * **A readonly `LC_ALL`** (kcl README §1.6). The unit never assigns
@@ -822,7 +829,8 @@ into `ServeOne` (so it fires under `App.Run` too), and made the application's
   Under Git-bash the netcat usually comes from MSYS2 (another msys runtime);
   msys 3.6.10 cannot signal such a child, so the transport stops a listener
   with TERM, then KILL, then `/usr/bin/kill -f -9` (`ths._stopPid`; no fork
-  when `/dev/ptmx` opens, about 10 ms per nap, a normal stop 1-3 naps).
+  when `/dev/ptmx` opens, about 10 ms per nap, a normal stop 1-3 naps; on
+  bash 5.1 each nap is a `sleep`, see the limits in §7).
 * **Proxy**: `HTTP_PROXY`/`HTTPS_PROXY` are exported on this machine — use
   `curl --noproxy '*'`; the tests unset every proxy variable.
 * **Firewall**: listeners bind `127.0.0.1` by default and raised no prompt.
@@ -842,7 +850,7 @@ bash kcl/thttpserver/tests/tests.sh --mode single   # sequential
 PATH="/c/bin/msys64/usr/bin:$PATH" /c/bin/msys64/usr/bin/bash.exe kcl/thttpserver/tests/tests.sh
 ```
 
-**534 checks, green on bash 5.2.37 and bash 5.3.9**, threaded (twice each) and
+**535 checks, green on bash 5.2.37 and bash 5.3.9**, threaded (twice each) and
 under `--mode single` (5.2.37), the socket files run on both (GNU netcat); in
 the Linux lab VMs they run on socat (L2.7-N2). Case by case:
 [TEST_COVERAGE_NOTES.md](../docs/dev/thttpserver/TEST_COVERAGE_NOTES.md).
@@ -852,7 +860,7 @@ the Linux lab VMs they run on socat (L2.7-N2). Case by case:
 | `001_Request.sh` | 63 | the parser: every field, headers, byte semantics, 53 raw requests → every status, 408 paths, query decoding, hostile keys, read-only fields, the transport seam, the fork-free proof; review 2026-09-30: a second Host, the fields after a later-stage status, CONSUMED, LineConsumed | replay |
 | `002_Response.sh` | 42 | the head, byte lengths, HEAD/1xx/204/304, custom headers and refusals, validation → 500, SendRedirect, Date in English/UTC, SIGPIPE | replay |
 | `003_Router.sh` | 137 | the 40-row pattern table, the argument rule, the three handler kinds, D7 DATA, D8, 404/405 + Allow, HEAD → GET, defaults, hooks, the handler contract, fork-free routing, param decoding, nested route-object dispatch (review F1), the router refusing a request whose parse ended in a status | replay |
-| `004_Server.sh` | 55 | the server over replay (codes, 500, HEAD, precedence, Active, MaxRequests, a `gone` connection not counted, a failed HEAD without a body, a consumed empty line, traps, TERM, a descendant server); real sockets: state in the server shell, bytes, 50 kB bodies, 408, D5, 8 parallel clients, busy port, no nc; the request line in pieces (`ths._line` on a pipe: pieces, a NUL, the cap, the end; one deadline per tick; over sockets both ways, `__THS_NSPLIT` 1 / 0) | replay + netcat/socat |
+| `004_Server.sh` | 56 | the server over replay (codes, 500, HEAD, precedence, Active, MaxRequests, a `gone` connection not counted, a failed HEAD without a body, a consumed empty line, traps, TERM, a descendant server); real sockets: state in the server shell, bytes, 50 kB bodies, 408, D5, 8 parallel clients, busy port, no nc; the request line in pieces (`ths._line` on a pipe: pieces, a NUL, the cap, the end; one deadline per tick; over sockets both ways, `__THS_NSPLIT` 1 / 0) | replay + netcat/socat |
 | `005_Lifecycle.sh` | 21 | what a Serve leaves (fds, traps, children, temp dir, instances), port release, TERM with a held connection, TERM while idle, the listening-only Shutdown | netcat/socat |
 | `006_Application.sh` | 40 | options, ServerClass, routes before Initialize, the DoRun mapping, OnAcceptIdle under Run, Stopping, Terminate, TERM and SIGPIPE on the app path, fact 22, Destroy, fork-free DoRun; sockets: `--port=N`, `/quit`, fact 10, TAuthServer 401/200, TERM | replay + netcat/socat |
 | `007_Hostile.sh` | 23 | response splitting at every field, hostile params/headers/queries, every parser status over `/dev/tcp`, slowloris, oversize, two `Host` headers and a leading bare LF on the wire | replay + netcat/socat |

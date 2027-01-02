@@ -8,6 +8,12 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### thttpserver, tpipe: a stop that could hang on bash 5.1 (2027-01-02)
+
+* **thttpserver** on bash 5.1 (Ubuntu 22.04): a forced stop of a listener could hang, one of 1100 in a test. bash 5.1 can lose the timeout of
+  a read when a child ends at that moment, and the pause of the stop was such a read. It is a `sleep` there now. bash 5.2 and later never had it.
+* **tpipe**: the same pause in the stop of a producer's tree; there it took another child of the script ending at that moment.
+
 ### tremote: a server's folders by ssh (2027-01-02)
 
 * New unit **tremote**, class `TRemote`: one `ssh` that is kept, and folders at its other end listed and counted over it; names with any bytes in

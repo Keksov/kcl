@@ -37,6 +37,8 @@
 #      producer alone (the pre-DL13 behaviour)
 #   H  cygwin: the producer's TERM lost in an exec: sent again, only to a child
 #      of ours, for 1 s, never a KILL (tpipe._ptReterm)
+#   I  the nap between two looks: on bash < 5.2 no timed read, which can lose
+#      its timeout there when a child ends just then, and hang the stop
 #
 # Every case runs in a CHILD bash under `timeout`, so a stop path that hangs
 # fails the case instead of the suite.
@@ -610,6 +612,34 @@ for mode in lost notours ignore; do
     esac
     if (( CH_RC == 0 && ok )); then kt_test_pass "$CH_OUT"; else kt_test_fail "timeout rc=$CH_RC $CH_OUT"; fi
 done
+
+# I: naps DIR FLAG: one line: the flag as the unit set it, then with __TPIPE_NAPS=FLAG five naps: the timed reads and
+# the sleeps they took, whether the silent pty was opened, the time
+NAPS="$TMP/naps_child.sh"
+cat > "$NAPS" <<'CHILD_EOF'
+source "$1/tpipe.sh"
+def=$__TPIPE_NAPS __TPIPE_NAPS=$2 R=0 S=0 __tpi_nfd=''
+read() { if [[ " $* " == *' -t '* ]]; then R=$(( R + 1 )); fi; builtin read "$@"; }
+sleep() { S=$(( S + 1 )); command sleep "$@"; }
+t0="${EPOCHREALTIME/[.,]/}"
+for i in 1 2 3 4 5; do tpipe._nap; done
+ms=$(( (${EPOCHREALTIME/[.,]/} - t0) / 1000 ))
+pty=no; if [[ $__tpi_nfd == [0-9]* ]]; then pty=yes; fi
+echo "def=$def reads=$R sleeps=$S pty=$pty ms=$ms"
+CHILD_EOF
+kt_test_start "the nap: bash < 5.2 sleeps (a timed read can lose its timeout there), later ones read a silent pty"
+if ! kt_need_timeout; then kt_test_pass "SKIP: $KT_TIMEOUT_WHY"
+else
+    want=$(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 502 ))
+    a="$("$KT_TIMEOUT" -k 10 60 "$BASH" "$NAPS" "$TP_DIR" 1 </dev/null 2>&1)"
+    b="$("$KT_TIMEOUT" -k 10 60 "$BASH" "$NAPS" "$TP_DIR" 0 </dev/null 2>&1)"
+    if [[ "$a" == "def=$want reads=0 sleeps=5 pty=no ms="* ]] && (( ${a##*=} >= 45 )) \
+       && [[ "$b" == "def=$want reads=5 sleeps=0 pty=yes ms="* || "$b" == "def=$want reads="[05]" sleeps=5 pty="* ]]; then
+        kt_test_pass "sleep: $a; read: $b"
+    else
+        kt_test_fail "want def=$want; sleep: [$a]; read: [$b]"
+    fi
+fi
 
 # With no process table the stop path is exactly the pre-DL13 one: the
 # producer is TERMed (lastRc 143, the call returns), its descendants are not.

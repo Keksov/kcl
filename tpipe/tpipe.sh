@@ -104,6 +104,12 @@ printf -v __TPIPE_CR '\r'
 declare -g __TPIPE_RDC=$(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 503 ))
 declare -gA __TPIPE_LCOK=()
 
+# __TPIPE_NAPS — 1 on bash < 5.2: tpipe._nap takes `sleep`, never `read -t`.
+# There the timeout of a read is an alarm, and one that comes while bash
+# handles the end of a child is lost: the read goes on without a timeout, on
+# the nap's silent pty for ever — and a stop naps just while children end.
+declare -g __TPIPE_NAPS=$(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 502 ))
+
 # tpipe._rdc — rc 0 when a sink must read under the `LC_ALL=C` prefix (called
 # once per sink call, on bash < 5.3 only). Not when:
 #   * the locale is not UTF-8 (the bug needs multibyte characters);
@@ -1126,7 +1132,8 @@ tpipe._ptOrphans() {
 
 # tpipe._nap — about 10 ms without a fork: `read -t` on a pty master that never
 # has data (the caller's `__tpi_nfd`, opened on first use and closed by
-# tpipe._close); `sleep` where /dev/ptmx cannot be opened or the read does not
+# tpipe._close); `sleep` on bash < 5.2 (__TPIPE_NAPS: such a read can lose its
+# timeout there) and where /dev/ptmx cannot be opened or the read does not
 # time out (FreeBSD without the pty compat device).
 #
 # The open is `{ exec {fd}<>/dev/ptmx; } 2>/dev/null`, never `exec {fd}<>...
@@ -1138,7 +1145,7 @@ tpipe._nap() {
     local __tpi_x='' __tpi_r=0
     if [[ -z "$__tpi_nfd" ]]; then
         __tpi_nfd=-
-        if [[ -c /dev/ptmx ]]; then
+        if (( ! __TPIPE_NAPS )) && [[ -c /dev/ptmx ]]; then
             { exec {__tpi_nfd}<>/dev/ptmx; } 2>/dev/null || __tpi_nfd=-
         fi
     fi
