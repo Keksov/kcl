@@ -151,6 +151,18 @@ ths._stopPid() {
     return 0
 }
 
+# ths._reap PID — wait for the listener PID unless bash has reaped it already:
+# of a listener that ended at once (a busy port) bash 5.1 and 5.2 can have lost
+# the status, and `wait` then lasts as long as any other child lives, the other
+# slot's listener for one. Its status is not used. Linux only, where the status is
+# lost; on Cygwin `kill -0` can say "gone" of a process in its exec. Always rc 0.
+ths._reap() {
+    if [[ "$OSTYPE" != linux* ]] || kill -0 "$1" 2>/dev/null; then
+        wait "$1" 2>/dev/null || :
+    fi
+    return 0
+}
+
 # ths._relayExec ERRFILE RELAY CMD… — the end of a StdinRelay listener's
 # start: stdin from RELAY (the path of the `<(exec cat fifo.N)` substitution
 # the caller hands over), stderr to ERRFILE, then `exec CMD…`. Never returns;
@@ -961,7 +973,7 @@ TNetcatTransport._closeSlot() {
         if (( ! __ths_eof )); then
             ths._stopPid "$__ths_pid"
         fi
-        wait "$__ths_pid" 2>/dev/null || :
+        ths._reap "$__ths_pid"
     fi
     if [[ -n "$__ths_fS" ]]; then
         _dead+="${_dead:+ }${__ths_fS##*/fifo.}"
@@ -1242,7 +1254,7 @@ TNetcatTransport.Shutdown() {
         __ths_pid="$__ths_pidS"
         if [[ -n "$__ths_pid" ]]; then
             ths._stopPid "$__ths_pid"
-            wait "$__ths_pid" 2>/dev/null || :
+            ths._reap "$__ths_pid"
         fi
         __ths_rdS=""
         __ths_wrS=""

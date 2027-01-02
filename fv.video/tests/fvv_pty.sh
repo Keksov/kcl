@@ -115,8 +115,9 @@ fvp_wait() {
 fvp_termkill() {
     local d=$1 w='' p i t0 t1
     IFS= read -r w 2>/dev/null < "/proc/$(<"$d/holder")/winpid" || :
-    p=$(<"$d/pid") t0=$EPOCHREALTIME
+    p=$(<"$d/pid")
     MSYS2_ARG_CONV_EXCL='*' taskkill /F /PID "$w" > "$d/taskkill.out" 2>&1
+    t0=$EPOCHREALTIME
     for (( i = 0; i < 200; i++ )); do kill -0 "$p" 2>/dev/null || break; sleep 0.05; done
     t1=$EPOCHREALTIME
     if kill -0 "$p" 2>/dev/null; then echo alive > "$d/k9"; else echo "$(( (${t1//[.,]/} - ${t0//[.,]/}) / 1000 ))" > "$d/k9"; fi

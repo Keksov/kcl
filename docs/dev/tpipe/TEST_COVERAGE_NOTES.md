@@ -4,7 +4,9 @@
 too — `007`, 2026-10-28); previously at L3.5-8 (the status pipe — `007`,
 2026-10-27), at L2.7-P (DL13, the tree stop — `006`, 2026-10-22), at P3 (D6
 final, 2026-09-15) and FINALIZED at P2 (2026-09-11).**
-Suite `001`–`007` = **237 cases**, green on bash 5.2.37 (primary) and on bash
+2027-01-02: 263 cases in `001`–`008` (the README's table has the count per file); the
+rows of sections H–J of `006`, the two last of `007` and `008` came after the sum
+below. At L34-F1 suite `001`–`007` = **237 cases**, green on bash 5.2.37 (primary) and on bash
 5.3.9 (secondary), in the default threaded mode and under `--mode single`. The
 per-file counts below sum to 237 — 44 + 13 + 68 + 59 + 6 + 15 + 32 — and
 **every case in the suite has a row**. (The P2
@@ -413,6 +415,11 @@ measurements are in the "tree stop" block of `tpipe.sh`.
 | 006.pt-linux | first | the full-table `linux` backend (`__TPIPE_PT=linux`: every `/proc/PID/stat`) stops the tree too; N/A where the children files are missing (off Linux, or the full table is the default there anyway) | cross-check | `linuxc` is the default where the kernel has `/proc/PID/task/TID/children`; this keeps the fallback run |
 | 006.pt-ps | first | the `ps` backend (`__TPIPE_PT=ps`) stops the tree too; N/A where `ps -A -o pid= -o ppid=` does not work (cygwin) | cross-check | the FreeBSD/macOS path, driven on every platform that has a POSIX `ps` |
 | 006.pt-none | first | no process table (`__TPIPE_PT=none`): the producer alone is TERMed (`lastRc` 143), its descendants live — the documented fallback | boundary | the pre-DL13 behaviour, kept where nothing better is possible |
+| 006.nap | (`tpipe._nap`) | on bash < 5.2 the nap of the stop is a `sleep`, never a timed read | contract | bash 5.1 loses the timeout of a read when a child ends just then (CI 53257932101: 125 of 1034 stops hung, 1 of 1219 after) |
+| 006.fresh | (`tpipe._ptForks`, `_ptFresh`) | Linux: of a subshell that becomes a program, one that stays a subshell and a program only the first gets a second TERM, and not before its exec | contract | a TERM between fork and exec is lost when the parent has a handler (CI 53258770340) |
+| 006.late-exec | (the same) | the producer itself becomes a program after its TERM: sent again | contract | `f() { …; exec PROG; }`, 1 of 300 stops (CI 53259490013) |
+| 006.late-func | first | two programs, one after the other, that a function starts after the TERM each get one after `__TPIPE_LATE_US`; `lastRc` 3, the trap's own | boundary | CI 53260038492: 5 of 26000 stops |
+| 006.late-clean | first | the short program of a function's TERM trap ends by itself; `lastRc` 4 | contract | why the bound is 5 s and not at once |
 
 ## 007_StatusPipe.sh — the status pipe (launch L3.5-8, L34-F1) — 32 cases
 
@@ -467,6 +474,9 @@ the L3.5-8 critic's should-fix items (the fd guard, builtins by name).
 | 007.own-exit-trap | count | a producer with its own EXIT trap writes no report: wait's 127 stays; one `kk.debug` line with the switch on, nothing with it off | boundary | the lost-and-unrecovered diagnostic |
 | 007.set-e-producer | count | an inherited `set -e` ends the producer after one record: `lastRc` 1 recovered | contract | why a trap and not a trailing statement (measured: a `set -eu` caller lost the status that way) |
 | 007.open-failed | count | a process whose pipe could not be opened does not retry: plain form, `lastRc` 127, still no pipe | boundary | the "tried" flag |
+| 007.end-mark | (the EXIT trap) | 11 ends of a producer: the report has ` e` after its last command, `exit`, `set -e`, none after a signal | contract | `$BASH_COMMAND` in the trap, 5.1 to 5.3 |
+| 007.inner-kill | each | a function that runs sinks of its own, killed at any point of them: 40 times rc 1, `lastRc` 143 (or 134 / 139, a crash of bash <= 5.2 itself in that TERM) | contract | `__TPIPE_INX`: at the inner `exec {__tpi_fd}< <(` the command is the same text as the parent's (critic, 2027-01-02: 15 of 20 ended with rc 0 without it) |
+| 007.end-nowait | (`tpipe._stWait`) | one that is gone with ` e` is not waited for; without it `wait` is asked | contract | bash 5.1 / 5.2: `wait` for a lost child lasts as long as any other child |
 
 ## 008_ReadLocale.sh — the read audit (kcl docs/dev/archive/read-audit, R2 group 1) — 10 cases
 

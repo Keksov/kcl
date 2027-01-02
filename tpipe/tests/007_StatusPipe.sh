@@ -69,7 +69,11 @@ pfail6() { printf 'a\nb\n'; return 6; }
 p1rc5()  { printf 'a\n'; return 5; }
 p127()   { printf 'a\n'; return 127; }
 
+# still there when its output ends, so it is waited for (one that is gone and reported ` e` is not: tpipe._stWait)
+plate6() { printf 'a\nb\n'; exec >&-; sleep 0.5; return 6; }
+
 # EXTERNAL producers (another bash, never a function of this shell)
+XLATE6=( "$BASH" -c 'printf "a\nb\n"; exec >&-; sleep 0.5; exit 6' )
 X6=( "$BASH" -c 'printf "a\nb\n"; exit 6' )
 X0REC6=( "$BASH" -c 'exit 6' )
 X1RC5=( "$BASH" -c 'printf "a\n"; exit 5' )
@@ -148,7 +152,7 @@ kt_test_section "B. the EOF path"
 kt_test_start "count on a FUNCTION producer: wait says 127, lastRc is the real 6, stderr empty"
 if [[ "$ON" == 1 ]]; then
     fake_wait_on
-    TPipe.count -- pfail6 2>"$ERRF"; rc=$?
+    TPipe.count -- plate6 2>"$ERRF"; rc=$?
     res="$RESULT"
     fake_wait_off
     TPipe.lastRc; lr="$RESULT"
@@ -210,9 +214,9 @@ fi
 kt_test_start "a REAL status from wait is kept: the report only fills a lost one"
 if [[ "$ON" == 1 ]]; then
     wait() { builtin wait "$@" 2>/dev/null; return 0; }
-    TPipe.count -- pfail6 2>"$ERRF"; rc1=$?; TPipe.lastRc; lr1="$RESULT"
+    TPipe.count -- plate6 2>"$ERRF"; rc1=$?; TPipe.lastRc; lr1="$RESULT"
     wait() { builtin wait "$@" 2>/dev/null; return 143; }
-    TPipe.count -- pfail6 2>>"$ERRF"; rc2=$?; TPipe.lastRc; lr2="$RESULT"
+    TPipe.count -- plate6 2>>"$ERRF"; rc2=$?; TPipe.lastRc; lr2="$RESULT"
     fake_wait_off
     if [[ $rc1 -eq 0 && "$lr1" == 0 && $rc2 -eq 1 && "$lr2" == 143 && ! -s "$ERRF" ]] && st_clean; then
         kt_test_pass "wait 0 -> lastRc 0, wait 143 -> lastRc 143 (the report 6 is not used), queue empty"
@@ -257,7 +261,7 @@ fi
 kt_test_start "count on an EXTERNAL producer: wait says 127, lastRc is the real 6, stderr empty"
 if [[ "$ON" == 1 ]]; then
     fake_wait_on
-    TPipe.count -- "${X6[@]}" 2>"$ERRF"; rc=$?
+    TPipe.count -- "${XLATE6[@]}" 2>"$ERRF"; rc=$?
     res="$RESULT"
     fake_wait_off
     TPipe.lastRc; lr="$RESULT"
@@ -610,6 +614,83 @@ if [[ "$ON" == 1 ]]; then
         kt_test_pass "-1 -> 7, 256 -> 8, 127 -> 5, 3 stays 3; every line consumed"
     else
         kt_test_fail "-1 -> '$r1', 256 -> '$r2', 127 -> '$r3', 3 -> '$r4', queue=${#__TPIPE_STQ[@]}"
+    fi
+else
+    na
+fi
+
+# end_007 PRODUCER... — END_OUT = the report of it, without a `wait` (that could be the very hang of bash <= 5.2)
+end_007() {
+    local f
+    f="$(declare -f tpipe._stWait)"
+    tpipe._stWait() {
+        local i
+        for (( i = 0; i < 1000; i++ )); do kill -0 "$__tpi_pid" 2>/dev/null || break; sleep 0.01; done
+        __TPIPE_RC=0
+        tpipe._stDrain
+        END_OUT="${__TPIPE_STQ[$__tpi_pid]:-}"
+        unset '__TPIPE_STQ[$__tpi_pid]'
+    }
+    TPipe.count -- "$@" 2>"$ERRF" || :
+    eval "$f"
+}
+pend_exit0() { if [[ -n "$BASHPID" ]]; then exit 0; fi; }
+pend_exit4() { exit 4; }
+pend_e() { set -e; false; printf 'not reached\n'; }
+pend_nest() { local RESULT; TPipe.count -- p1rc5 >/dev/null; return 6; }
+pend_term() { builtin kill -TERM "$BASHPID"; sleep 5; }
+pend_busy() { builtin printf 'a\n'; ( sleep 0.2; kill -TERM "$1" ) & while :; do :; done; }
+pend_busy_() { pend_busy "$BASHPID"; }
+kt_test_start "the report says \` e\` of a producer that ended by itself, whatever way, and of none that a signal ended"
+if [[ "$ON" == 1 ]]; then
+    bad=''
+    for c in '0 e:p3' '6 e:pfail6' '0 e:pend_exit0' '4 e:pend_exit4' '1 e:pend_e' '6 e:pend_nest' '0 e:printf a' \
+             "6 e:$BASH -c exit\\ 6" '127 e:no_such_command_007' '0:pend_term' '0:pend_busy_'; do
+        eval "end_007 ${c#*:}"
+        if [[ "$END_OUT" != "${c%%:*}" ]]; then bad+=" {${c#*:}: [$END_OUT], not [${c%%:*}]}"; fi
+    done
+    if [[ -z "$bad" ]] && st_clean; then kt_test_pass "11 ends"; else kt_test_fail "$bad"; fi
+else
+    na
+fi
+
+# a producer that runs a sink of its own is at the text of tpipe._open itself when a signal ends it there (bash <= 5.2
+# itself can crash in such a TERM, lastRc 134 or 139: 2 of 1000 on CI)
+pend_loop() { while :; do TPipe.first -- printf 'x\n'; builtin printf 'r\n'; done; }
+kt_test_start "a producer killed inside a sink of its own never reports an end of its own"
+if [[ "$ON" == 1 ]]; then
+    bad=0 n=0
+    cb_kill() { if (( TPIPE_INDEX == 1 )); then builtin kill -TERM "$__tpi_pid"; sleep 0.03; fi; return 0; }
+    for (( k = 0; k < 40; k++ )); do
+        TPipe.each cb_kill -- pend_loop 2>"$ERRF"; rc=$?; TPipe.lastRc; n=$(( n + 1 ))
+        if (( rc != 1 || RESULT < 128 )); then bad=$(( bad + 1 )); fi
+    done
+    if (( bad == 0 )); then kt_test_pass "$n kills: rc 1, lastRc 143 or another signal"; else kt_test_fail "$bad of $n: the last rc $rc, lastRc $RESULT"; fi
+else
+    na
+fi
+
+kt_test_start "a producer that is gone and reported its own end is not waited for (bash <= 5.2 could wait for ever); any other is"
+# gone_end_007 REPORT — GE = "RC of the end|was wait asked"
+gone_end_007() {
+    local __tpi_sf="$__TPIPE_STFD" __tpi_pid W=no
+    ( : ) & __tpi_pid=$!
+    builtin wait "$__tpi_pid"
+    if [[ -n "$1" ]]; then builtin printf '\n__TPST %s %s\n' "$__tpi_pid" "$1" >&"$__tpi_sf"; fi
+    wait() { W=yes; return 127; }
+    tpipe._stWait
+    unset -f wait
+    GE="$__TPIPE_RC|$W"
+}
+if [[ "$ON" == 1 ]]; then
+    gone_end_007 '6 e'; r1="$GE"
+    gone_end_007 '0 e'; r2="$GE"
+    gone_end_007 '5';   r3="$GE"
+    gone_end_007 '';    r4="$GE"
+    if [[ "$r1 $r2 $r3 $r4" == '6|no 0|no 5|yes 127|yes' ]] && st_clean; then
+        kt_test_pass "6 e and 0 e without wait; 5 and no report after it"
+    else
+        kt_test_fail "[$r1] [$r2] [$r3] [$r4] queue=${#__TPIPE_STQ[@]}"
     fi
 else
     na

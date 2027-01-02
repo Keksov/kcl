@@ -264,8 +264,8 @@ fi
 # it is kept. (An external producer's report is its real status either way:
 # the subshell survives the TERM and reports what the external returned.)
 #
-# The report line is tagged and newline-led: `\n__TPST PID RC\n`, and only a
-# line that is exactly `__TPST <digits> <integer>` is taken; any other line is
+# The report line is tagged and newline-led: `\n__TPST PID RC\n` or `... RC e\n`
+# (below), and only a line that is exactly so is taken; any other line is
 # dropped. Measured (kb-ubuntu 5.2.21, plain bash too): when the stop's signal
 # lands inside a function producer's own `printf 'y\n'`, bash runs the EXIT
 # trap with that record still in its stdout buffer, and the trap's printf
@@ -276,6 +276,24 @@ fi
 # come is put on a line of its own by the leading newline and dropped by the
 # tag and the shape check (0 stale entries in the same loop). An external
 # producer's subshell prints nothing of its own and needs no flush.
+#
+# The report also says whether the producer ended by itself: ` e` after the RC.
+# A process substitution that ends in any ordinary way (its last command,
+# `exit`, `set -e`) runs its EXIT trap with $BASH_COMMAND still the parent's
+# command, the `exec {__tpi_fd}< <(...)` of tpipe._open; one that a signal ends
+# has the command it was at (5.1 to 5.3). That can be the same text, of a sink
+# that the producer runs itself: __TPIPE_INX holds the pid of the process that is
+# at this `exec` just now, and with the producer's own pid in it there is no ` e`
+# (without that 15 of 20 such producers killed there ended with rc 0).
+# With ` e` the RC is the real one, and
+# a producer that is gone is not waited for (tpipe._stWait): bash 5.1 and 5.2
+# whose child lost its status sit in `wait` until every OTHER child of the
+# script has ended too, for ever beside a server or a watchdog (launch CI
+# 53258431949: 220 of 316000 calls on 5.2.37, 6 of 133000 on 5.1.16). Three kinds
+# of producers write no ` e` and are still waited for so: one with an EXIT trap of
+# its own, a function that ends in `exec PROGRAM`, and any producer of a sink
+# called inside a trap handler (bash keeps the interrupted command in
+# $BASH_COMMAND there).
 #
 # The status pipe is one anonymous pipe per shell PROCESS, opened read-write on
 # its first producer: `exec {fd}<> <(...)` opens
@@ -299,7 +317,8 @@ else
 fi
 declare -g __TPIPE_STFD=''          # the status pipe's fd in THIS process
 declare -g __TPIPE_STPID=''         # the BASHPID that opened __TPIPE_STFD
-declare -gA __TPIPE_STQ=()          # PID -> RC drained but not claimed yet
+declare -g __TPIPE_INX=''           # the BASHPID of a process that is at the `exec` of tpipe._open
+declare -gA __TPIPE_STQ=()          # PID -> "RC" or "RC e" drained but not claimed yet
 declare -gA __TPIPE_BI=()           # the builtin names, filled once (inherited)
 declare -gA __TPIPE_KW=(            # bash's reserved words: never external
     ['!']=1 [case]=1 [coproc]=1 [do]=1 [done]=1 [elif]=1 [else]=1 [esac]=1
@@ -364,7 +383,7 @@ declare -gA __TPIPE_KW=(            # bash's reserved words: never external
 # sinks share the flag parser, the guards, the pid capture and the rc bookkeeping
 # WITHOUT a nested `$( )` and without double-printing under `$( )`. They read and
 # write the CALLER's locals through bash's dynamic scoping — `__tpi_d`,
-# `__tpi_crlf`, `__tpi_op`, `__tpi_fd`, `__tpi_pid`, `__tpi_sf`, `__tpi_rc` — so a sink that
+# `__tpi_crlf`, `__tpi_op`, `__tpi_fd`, `__tpi_pid`, `__tpi_sf`, `__tpi_ext`, `__tpi_rc` — so a sink that
 # calls one MUST declare all of them first. The `__tpi_*` and `__TPIPE_*` names
 # and `TPIPE_INDEX` are reserved for this unit and must never be used as an
 # output-variable name (kcl/README.md §1.7).
@@ -636,8 +655,35 @@ tpipe._stOpen() {
 }
 
 # ---------------------------------------------------------------------------
+# tpipe._stWait — the end of a producer started in the reporting form (the
+# caller's `__tpi_sf` is set): __TPIPE_RC = its rc. One that is gone already and
+# reported an ordinary end (` e`, see __TPIPE_ST) is not waited for: bash can
+# have lost its status, and `wait` would last as long as any other child of the
+# script. One that is still there was not reaped while bash started it, so its
+# status is not lost: `wait`, then tpipe._stClaim. So is one that is gone without
+# such a report (a signal from outside; the three kinds named at __TPIPE_ST).
+# Always rc 0.
+# ---------------------------------------------------------------------------
+tpipe._stWait() {
+    local __tpi_v=''
+    __TPIPE_RC=0
+    if ! kill -0 "$__tpi_pid" 2>/dev/null; then
+        tpipe._stDrain
+        __tpi_v="${__TPIPE_STQ[$__tpi_pid]:-}"
+        if [[ "$__tpi_v" == *' e' ]]; then
+            __TPIPE_RC="${__tpi_v% e}"
+            unset '__TPIPE_STQ[$__tpi_pid]'
+            return 0
+        fi
+    fi
+    wait "$__tpi_pid" 2>/dev/null || __TPIPE_RC=$?
+    tpipe._stClaim
+    return 0
+}
+
+# ---------------------------------------------------------------------------
 # tpipe._stClaim — after the `wait` of a producer started in the reporting form
-# (the caller's `__tpi_sf` is set): drain the status pipe into __TPIPE_STQ and,
+# (the caller's `__tpi_sf` is set): drain the status pipe (tpipe._stDrain) into __TPIPE_STQ and,
 # when `wait` answered what a lost status looks like — 127 (5.3.9) or a value
 # outside 0-255 (5.2.37: -1) — take the RC reported by this producer's PID. A
 # real 127 is reported as 127, so it survives; any other answer of `wait` is a
@@ -652,7 +698,7 @@ tpipe._stOpen() {
 # so the queue holds only lines of sinks still open — or, rarely, a stale one
 # (a sink interrupted between its open and its close), harmless unless that
 # pid is reused AND its new producer writes no line.
-# Only a line that is exactly `__TPST <pid> <rc>` counts (the tagged,
+# Only a line that is exactly `__TPST <pid> <rc>` or `... <rc> e` counts (the tagged,
 # newline-led report, see __TPIPE_ST); an empty line and a function producer's
 # record flushed in front of the report (`y`) are dropped.
 # `read -t 0` only polls; the line read after it is whole (one printf of a few
@@ -661,12 +707,12 @@ tpipe._stOpen() {
 # is read from it — a regular file would answer `read -t 0` forever — and it
 # is forgotten, so the next producer gets a fresh pipe.
 # ---------------------------------------------------------------------------
-tpipe._stClaim() {
+tpipe._stDrain() {
     local __tpi_l=''
     if [[ -p "/dev/fd/$__tpi_sf" ]]; then
         while read -t 0 -u "$__tpi_sf" 2>/dev/null; do
             IFS= read -r -u "$__tpi_sf" __tpi_l || break
-            if [[ "$__tpi_l" =~ ^__TPST\ ([0-9]+)\ (-?[0-9]+)$ ]]; then
+            if [[ "$__tpi_l" =~ ^__TPST\ ([0-9]+)\ (-?[0-9]+(\ e)?)$ ]]; then
                 __TPIPE_STQ[${BASH_REMATCH[1]}]="${BASH_REMATCH[2]}"
             fi
         done
@@ -674,9 +720,13 @@ tpipe._stClaim() {
         __TPIPE_STFD=''
         __TPIPE_STPID=''
     fi
+    return 0
+}
+tpipe._stClaim() {
+    tpipe._stDrain
     if [[ "$__TPIPE_RC" == 127 || "$__TPIPE_RC" == -* || "$__TPIPE_RC" -gt 255 ]]; then
         if [[ -n "${__TPIPE_STQ[$__tpi_pid]+set}" ]]; then
-            __TPIPE_RC="${__TPIPE_STQ[$__tpi_pid]}"
+            __TPIPE_RC="${__TPIPE_STQ[$__tpi_pid]% e}"
         else
             kk.debug "TPipe: wait for producer $__tpi_pid answered $__TPIPE_RC and the producer left no status report (bash lost its status, or it really ended so)"
         fi
@@ -690,7 +740,7 @@ tpipe._stClaim() {
 #
 # Parses the flags and the operand, applies the §2.5 validation order, and opens
 # the producer. Writes the caller's `__tpi_d` / `__tpi_crlf` / `__tpi_op` /
-# `__tpi_fd` / `__tpi_pid` / `__tpi_sf`. rc 0 = ready to read, rc 2 = malformed call.
+# `__tpi_fd` / `__tpi_pid` / `__tpi_sf` / `__tpi_ext`. rc 0 = ready to read, rc 2 = malformed call.
 #
 # VALIDATOR is '' for a sink with no operand, else the name of a checker called
 # as `VALIDATOR MEMBER OPERAND` that answers rc 0 or rc 2 (and prints its own
@@ -711,7 +761,7 @@ tpipe._stClaim() {
 #   6. only now open
 # ---------------------------------------------------------------------------
 tpipe._open() {
-    local __tpi_m="$1" __tpi_v="$2" __tpi_sok=0 __tpi_form='' __tpi_ext=0
+    local __tpi_m="$1" __tpi_v="$2" __tpi_sok=0 __tpi_form=''
     shift 2
 
     # 1. flags
@@ -797,12 +847,13 @@ tpipe._open() {
     #    subshell instead of exec'd (one more fork per call), and its subshell
     #    also gets the no-op TERM handler of rule S (`__tpi_ext`, set by
     #    tpipe._stWrap), so a stop treats the external as it treated the
-    #    exec'd one. The report line is `\n__TPST PID RC\n`. The fd NUMBER
+    #    exec'd one. The report line is `\n__TPST PID RC[ e]\n`. The fd NUMBER
     #    goes into the trap text when the child sets the trap (the double
     #    quotes), so a producer that runs a TPipe of its own — which opens that
     #    process's own pipe and rewrites __TPIPE_STFD, and a nested `__tpi_sf`,
     #    in there — still reports to THIS shell's pipe. `__tpi_sf` also tells tpipe._close which
-    #    form was started. The trap keeps `$?` first, writes only while that
+    #    form was started. The trap keeps `$?` first (and $BASH_COMMAND, for
+    #    the ` e` of __TPIPE_ST), writes only while that
     #    number still names a pipe (a function producer may `exec N>log` on it
     #    — its log must not get our line), and says `builtin` for `trap` and
     #    `printf` (a user function of either name must not answer).
@@ -812,11 +863,13 @@ tpipe._open() {
             exec {__tpi_fd}< <( export __TPIPE_TREE="${__TPIPE_TREE:+$__TPIPE_TREE:}$__tpi_pid.$BASHPID"; "$@" )
         elif (( __TPIPE_ST )) && tpipe._stWrap "$1"; then
             __tpi_sf="$__TPIPE_STFD"
+            __TPIPE_INX="$BASHPID"
             if (( __tpi_ext )); then
-                exec {__tpi_fd}< <( builtin trap ':' TERM; builtin trap "__tpi_x=\$?; [[ -p /dev/fd/$__tpi_sf ]] && builtin printf '\\n__TPST %s %s\\n' \"\$BASHPID\" \"\$__tpi_x\" 2>/dev/null >&$__tpi_sf" EXIT; "$@" )
+                exec {__tpi_fd}< <( builtin trap ':' TERM; builtin trap "__tpi_x=\$? __tpi_c=\$BASH_COMMAND; [[ \$__tpi_c == 'exec {__tpi_fd}< <('* && \$__TPIPE_INX != \"\$BASHPID\" ]] && __tpi_x+=' e'; [[ -p /dev/fd/$__tpi_sf ]] && builtin printf '\\n__TPST %s %s\\n' \"\$BASHPID\" \"\$__tpi_x\" 2>/dev/null >&$__tpi_sf" EXIT; "$@" )
             else
-                exec {__tpi_fd}< <( builtin trap "__tpi_x=\$?; builtin printf '' >/dev/null 2>&1; [[ -p /dev/fd/$__tpi_sf ]] && builtin printf '\\n__TPST %s %s\\n' \"\$BASHPID\" \"\$__tpi_x\" 2>/dev/null >&$__tpi_sf" EXIT; "$@" )
+                exec {__tpi_fd}< <( builtin trap "__tpi_x=\$? __tpi_c=\$BASH_COMMAND; [[ \$__tpi_c == 'exec {__tpi_fd}< <('* && \$__TPIPE_INX != \"\$BASHPID\" ]] && __tpi_x+=' e'; builtin printf '' >/dev/null 2>&1; [[ -p /dev/fd/$__tpi_sf ]] && builtin printf '\\n__TPST %s %s\\n' \"\$BASHPID\" \"\$__tpi_x\" 2>/dev/null >&$__tpi_sf" EXIT; "$@" )
             fi
+            __TPIPE_INX=''
         else
             exec {__tpi_fd}< <( "$@" )
         fi
@@ -867,7 +920,9 @@ tpipe._open() {
 #      nothing new), as one snapshot on cygwin (see below);
 #   4. close the read end, then ONE `kill -TERM producer descendant...`, and on
 #      linux/ps ONE `kill -CONT` of the same list (a stopped process keeps a
-#      trapped TERM pending until it runs);
+#      trapped TERM pending until it runs); on linux a program that was just being
+#      started can miss it: it gets a TERM of its own (tpipe._ptForks before the
+#      TERM, tpipe._ptFresh after it);
 #   5. `wait` for the producer (the one child of ours); on cygwin its TERM is
 #      sent again while it runs, for 1 s, before that (tpipe._ptReterm);
 #   6. tpipe._ptReap: the descendants are not our children and cannot be
@@ -960,6 +1015,9 @@ tpipe._open() {
 #           SIGKILL, re-sent every round until it is gone: a member that traps
 #           TERM and takes longer, or ignores it, or (Git runtime) one whose
 #           signals are still being lost in its exec hand-over.
+#   LATE    what a function producer has started since the stop (the work of its
+#           own trap, or a program it was just about to run: tpipe._ptFresh) and
+#           still runs this long after it was first seen gets a TERM too.
 #   HARDCAP the reap gives up: a process that neither TERM nor repeated KILLs
 #           end within this is left (none was seen; it bounds the stop).
 # Readonly once per process (kcl unit pattern rule 10, like tfile's and
@@ -973,6 +1031,9 @@ if [[ -z ${__TPIPE_RETERM_US+x} || ${__TPIPE_RETERM_US@a} != *r* ]]; then
 fi
 if [[ -z ${__TPIPE_GRACE_US+x} || ${__TPIPE_GRACE_US@a} != *r* ]]; then
     declare -gr __TPIPE_GRACE_US=1000000
+fi
+if [[ -z ${__TPIPE_LATE_US+x} || ${__TPIPE_LATE_US@a} != *r* ]]; then
+    declare -gr __TPIPE_LATE_US=5000000
 fi
 if [[ -z ${__TPIPE_HARDCAP_US+x} || ${__TPIPE_HARDCAP_US@a} != *r* ]]; then
     declare -gr __TPIPE_HARDCAP_US=3000000
@@ -1130,7 +1191,7 @@ tpipe._ptOrphans() {
     return 0
 }
 
-# tpipe._nap — about 10 ms without a fork: `read -t` on a pty master that never
+# tpipe._nap [SECONDS] — about 10 ms, or SECONDS, without a fork: `read -t` on a pty master that never
 # has data (the caller's `__tpi_nfd`, opened on first use and closed by
 # tpipe._close); `sleep` on bash < 5.2 (__TPIPE_NAPS: such a read can lose its
 # timeout there) and where /dev/ptmx cannot be opened or the read does not
@@ -1142,7 +1203,7 @@ tpipe._ptOrphans() {
 # 006 pins that stderr still works after a stop). The `-c` test first: a failed
 # redirection on `exec` ends a shell in POSIX mode.
 tpipe._nap() {
-    local __tpi_x='' __tpi_r=0
+    local __tpi_x='' __tpi_r=0 __tpi_s="${1:-0.01}"
     if [[ -z "$__tpi_nfd" ]]; then
         __tpi_nfd=-
         if (( ! __TPIPE_NAPS )) && [[ -c /dev/ptmx ]]; then
@@ -1150,12 +1211,12 @@ tpipe._nap() {
         fi
     fi
     if [[ "$__tpi_nfd" != - ]]; then
-        read -r -t 0.01 -u "$__tpi_nfd" __tpi_x 2>/dev/null || __tpi_r=$?
+        read -r -t "$__tpi_s" -u "$__tpi_nfd" __tpi_x 2>/dev/null || __tpi_r=$?
         if (( __tpi_r > 128 )); then
             return 0
         fi
     fi
-    sleep 0.01 2>/dev/null || :
+    sleep "$__tpi_s" 2>/dev/null || :
     return 0
 }
 
@@ -1238,6 +1299,96 @@ tpipe._ptFreeze() {
         fi
         tpipe._ptStop "${__tpi_new[@]}"
         __tpi_tree+=( "${__tpi_new[@]}" )
+    done
+    return 0
+}
+
+# tpipe._ptForks — linux, with the tree frozen, before its TERM: the caller's
+# `__tpi_fk` gets the producer and every descendant whose command line is still
+# its parent's (PID -> that line): a subshell, or a program caught between its
+# fork and its exec, the `exec PROGRAM` at the end of a function too.
+# tpipe._ptFresh — after the TERM and the CONT, the two ways in which a TERM
+# misses a program that the producer is just starting. In both the program lives
+# on and bash waits for it before it ends: the stop lasted as long as the
+# program, for ever with a server (launch CI 53258770340, 53260038492: 1 of 300
+# to 1 of 6000 stops right at the start of a `sleep 30`).
+#   * LOST: the TERM reached the process before its exec and the parent had a
+#     handler for it (bash with an EXIT trap: the fork still has the handler,
+#     which only makes a note, and the exec forgets the note). Each marked one
+#     that has a command line of its own by now gets the TERM again: that
+#     program never saw the first. (A function whose own TERM trap ends in `exec
+#     PROGRAM` looks the same from here: that program gets a TERM at once.)
+#   * LATE: bash made its note of the TERM and forked the program after that, so
+#     it is not in the tree. It can as well be the work of the function's own EXIT
+#     or TERM trap (`rm` of a temporary file), so what a function has started since
+#     the stop is left alone for __TPIPE_LATE_US from the moment it is first seen,
+#     and gets a TERM if it still runs then. Not for an external producer: it wrote
+#     the record that led to the stop, so it runs, and what it starts after the
+#     TERM is its own business; nor where the status pipe is off, for there a
+#     function is not told from an external one.
+# Until the producer is gone; an external one __TPIPE_GRACE_US at most (the `wait`
+# after this has no bound). Always rc 0. The producer itself gets no second TERM
+# unless it is LOST.
+tpipe._ptForks() {
+    local __tpi_p='' __tpi_par=''
+    local -a __tpi_a=() __tpi_b=()
+    for __tpi_p in "$__tpi_pid" "${__tpi_tree[@]}"; do
+        tpipe._ptParent "$__tpi_p"
+        if [[ -n "$__tpi_par" ]] \
+           && { mapfile -d '' -t __tpi_a < "/proc/$__tpi_p/cmdline"; } 2>/dev/null \
+           && { mapfile -d '' -t __tpi_b < "/proc/$__tpi_par/cmdline"; } 2>/dev/null \
+           && [[ "${__tpi_a[*]}" == "${__tpi_b[*]}" ]]; then
+            __tpi_fk[$__tpi_p]="${__tpi_a[*]}"
+        fi
+    done
+    return 0
+}
+tpipe._ptFresh() {
+    local __tpi_t0="${EPOCHREALTIME/[.,]/}" __tpi_now=0 __tpi_p='' __tpi_fun=0 \
+          __tpi_look=$(( __TPIPE_LATE_US / 10 ))
+    local -a __tpi_a=()
+    local -A __tpi_born=()                  # pid -> when it was first seen
+    if [[ -n "$__tpi_sf" ]] && (( ! __tpi_ext )); then
+        __tpi_fun=1
+    fi
+    while tpipe._ptAlive "$__tpi_pid"; do
+        for __tpi_p in "${!__tpi_fk[@]}"; do
+            if ! tpipe._ptAlive "$__tpi_p"; then
+                unset '__tpi_fk[$__tpi_p]'
+            elif { mapfile -d '' -t __tpi_a < "/proc/$__tpi_p/cmdline"; } 2>/dev/null \
+                 && (( ${#__tpi_a[@]} > 0 )) && [[ "${__tpi_a[*]}" != "${__tpi_fk[$__tpi_p]}" ]]; then
+                kill -TERM "$__tpi_p" 2>/dev/null || :
+                unset '__tpi_fk[$__tpi_p]'
+            fi
+        done
+        __tpi_now=$(( ${EPOCHREALTIME/[.,]/} - __tpi_t0 ))
+        if (( __tpi_fun && __tpi_now >= __tpi_look )); then
+            __tpi_look=$(( __tpi_now + __TPIPE_LATE_US / 10 ))
+            for __tpi_p in "${!__tpi_born[@]}"; do
+                if ! tpipe._ptAlive "$__tpi_p"; then
+                    unset '__tpi_born[$__tpi_p]'
+                elif (( __tpi_born[$__tpi_p] >= 0 && __tpi_now - __tpi_born[$__tpi_p] >= __TPIPE_LATE_US )); then
+                    kill -TERM "$__tpi_p" 2>/dev/null || :
+                    __tpi_tree+=( "$__tpi_p" )
+                    __tpi_born[$__tpi_p]=-1     # one TERM each; the reap does the rest
+                fi
+            done
+            __tpi_new=()
+            if tpipe._ptScan; then
+                tpipe._ptDesc "$__tpi_pid" "${!__tpi_born[@]}"
+            fi
+            for __tpi_p in "${__tpi_new[@]}"; do
+                __tpi_born[$__tpi_p]="$__tpi_now"
+            done
+        fi
+        if (( ! __tpi_fun && ( ${#__tpi_fk[@]} == 0 || __tpi_now >= __TPIPE_GRACE_US ) )); then
+            return 0
+        fi
+        if (( __tpi_now > 1000000 )); then
+            tpipe._nap 0.1
+        elif (( __tpi_now > 2000 )); then
+            tpipe._nap
+        fi
     done
     return 0
 }
@@ -1398,7 +1549,8 @@ tpipe._ptReterm() {
 #     always `__TPIPE_RC=0; wait "$pid" || __TPIPE_RC=$?` — a bare `wait` aborts
 #     a `set -e` caller.
 #   * a producer started in the reporting form (`__tpi_sf` set, __TPIPE_ST)
-#     gets its `wait` with stderr discarded — bash's "not a child" line is the
+#     ends through tpipe._stWait: no `wait` at all where its report will do, else
+#     its `wait` with stderr discarded — bash's "not a child" line is the
 #     race the status pipe repairs — and tpipe._stClaim right after it, on both
 #     paths.
 #   * the member's rc is 0 whenever the consumer stopped the stream: that is the
@@ -1415,8 +1567,7 @@ tpipe._close() {
         exec {__tpi_fd}<&-
         __TPIPE_RC=0
         if [[ -n "$__tpi_sf" ]]; then       # the status pipe (__TPIPE_ST)
-            wait "$__tpi_pid" 2>/dev/null || __TPIPE_RC=$?
-            tpipe._stClaim
+            tpipe._stWait
         else
             wait "$__tpi_pid" || __TPIPE_RC=$?
         fi
@@ -1438,7 +1589,7 @@ tpipe._close() {
     #           to bash and `wait` gets the real exit status.
     local -
     set +f +m
-    local -A __tpi_pp=() __tpi_seen=()
+    local -A __tpi_pp=() __tpi_seen=() __tpi_fk=()
     local -a __tpi_new=() __tpi_tree=()
     local __tpi_nfd='' __tpi_kill=1 __tpi_tok='' __tpi_frz=0 __tpi_par=''
     if (( __TPIPE_TREETOK )); then
@@ -1460,19 +1611,24 @@ tpipe._close() {
         fi
     fi
     exec {__tpi_fd}<&-
+    if (( __tpi_frz )) && [[ "$__TPIPE_PT" == linux* ]]; then
+        tpipe._ptForks
+    fi
     if (( __tpi_kill )); then
         kill -TERM "$__tpi_pid" "${__tpi_tree[@]}" 2>/dev/null || :
     fi
     if (( __tpi_frz )); then
         kill -CONT "$__tpi_pid" "${__tpi_tree[@]}" 2>/dev/null || :
     fi
+    if (( ${#__tpi_fk[@]} > 0 )); then
+        tpipe._ptFresh
+    fi
     if (( __tpi_kill )) && [[ "$__TPIPE_PT" == cygwin ]]; then
         tpipe._ptReterm "$__tpi_pid"
     fi
     __TPIPE_RC=0
     if [[ -n "$__tpi_sf" ]]; then           # the status pipe (__TPIPE_ST)
-        wait "$__tpi_pid" 2>/dev/null || __TPIPE_RC=$?
-        tpipe._stClaim
+        tpipe._stWait
     else
         wait "$__tpi_pid" || __TPIPE_RC=$?
     fi
@@ -1496,7 +1652,7 @@ TPipe.each() {
     # its own pair and neither disturbs ours.
     local __TPIPE_STOP=0 TPIPE_INDEX=0
     local __tpi_d=$'\n' __tpi_crlf='' __tpi_op='' __tpi_fd='' __tpi_pid='' \
-          __tpi_sf='' __tpi_rc=0 __tpi_cb='' __tpi_line='' __tpi_n=0
+          __tpi_sf='' __tpi_ext=0 __tpi_rc=0 __tpi_cb='' __tpi_line='' __tpi_n=0
     if tpipe._open each tpipe._isFunc "$@"; then
         __tpi_cb="$__tpi_op"
         # `IFS= read -r` and the `|| [[ -n ]]` tail: leading/trailing blanks and
@@ -1563,7 +1719,7 @@ TPipe.toArray() {
     # tpipe._isOutArr is true by construction.
     local __TPIPE_STOP=0 TPIPE_INDEX=0
     local __tpi_d=$'\n' __tpi_crlf='' __tpi_op='' __tpi_fd='' __tpi_pid='' \
-          __tpi_sf='' __tpi_rc=0 __tpi_i=0 __tpi_n=0
+          __tpi_sf='' __tpi_ext=0 __tpi_rc=0 __tpi_i=0 __tpi_n=0
     if tpipe._open toArray tpipe._isOutArr "$@"; then
         # The nameref is bound only AFTER the name passed kk._outName AND the
         # assoc/readonly check inside tpipe._open (PLAN §2.4): `local -n` on a
@@ -1595,7 +1751,7 @@ TPipe.toArray() {
 TPipe.toList() {
     local __TPIPE_STOP=0 TPIPE_INDEX=0
     local __tpi_d=$'\n' __tpi_crlf='' __tpi_op='' __tpi_fd='' __tpi_pid='' \
-          __tpi_sf='' __tpi_rc=0 __tpi_add='' __tpi_line='' __tpi_n=0
+          __tpi_sf='' __tpi_ext=0 __tpi_rc=0 __tpi_add='' __tpi_line='' __tpi_n=0
     if tpipe._open toList tpipe._isAddable "$@"; then
         __tpi_add="$__tpi_op.Add"
         # The `each` loop with `INST.Add` in the callback's place (PLAN §2.2),
@@ -1640,7 +1796,7 @@ TPipe.toList() {
 TPipe.first() {
     local __TPIPE_STOP=0 TPIPE_INDEX=0
     local __tpi_d=$'\n' __tpi_crlf='' __tpi_op='' __tpi_fd='' __tpi_pid='' \
-          __tpi_sf='' __tpi_rc=0 __tpi_line='' __tpi_got=0
+          __tpi_sf='' __tpi_ext=0 __tpi_rc=0 __tpi_line='' __tpi_got=0
     if tpipe._open first '' "$@"; then
         # One record, then stop. `read`'s own rc is not the test: the `|| [[ -n ]]`
         # tail is what delivers an unterminated last record, and a record that is
@@ -1677,7 +1833,7 @@ TPipe.first() {
 TPipe.count() {
     local __TPIPE_STOP=0 TPIPE_INDEX=0
     local __tpi_d=$'\n' __tpi_crlf='' __tpi_op='' __tpi_fd='' __tpi_pid='' \
-          __tpi_sf='' __tpi_rc=0 __tpi_line='' __tpi_n=0
+          __tpi_sf='' __tpi_ext=0 __tpi_rc=0 __tpi_line='' __tpi_n=0
     if tpipe._open count '' "$@"; then
         # No callback, so nothing can request a stop and nothing reads the record
         # but the counter. `-c` is accepted for surface symmetry and is a no-op

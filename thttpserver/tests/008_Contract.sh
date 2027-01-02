@@ -230,19 +230,34 @@ kt_test_start "the drained close (C2): wr closed, rd drained to EOF under CloseT
 b="$(sed -n '/^TNetcatTransport._closeSlot()/,/^}/p' "$UNIT")"
 s="$(sed -n '/^TNetcatTransport.Shutdown()/,/^}/p' "$UNIT")"
 bad=""
-iw="${b%%'exec {__ths_wr}>&-'*}"; ir="${b%%'exec {__ths_rd}<&-'*}"; ik="${b%%ths._stopPid*}"; iwt="${b%%'wait "$__ths_pid"'*}"
+iw="${b%%'exec {__ths_wr}>&-'*}"; ir="${b%%'exec {__ths_rd}<&-'*}"; ik="${b%%ths._stopPid*}"; iwt="${b%%'ths._reap "$__ths_pid"'*}"
 (( ${#iw} < ${#ir} && ${#ir} < ${#ik} && ${#ik} < ${#iwt} )) || bad+=" order"
 [[ "$b" == *'read -r -d '"''"' -n 8192 -t'* ]] || bad+=" no-drain"
 [[ "$b" == *'if (( ! __ths_eof )); then'*'ths._stopPid "$__ths_pid"'* ]] || bad+=" kill-not-deadline-only"
-[[ "$b" == *'wait "$__ths_pid" 2>/dev/null ||'* ]] || bad+=" wait-not-silenced"
-[[ "$s" == *'ths._stopPid "$__ths_pid"'* && "$s" == *'wait "$__ths_pid" 2>/dev/null || :'* ]] || bad+=" shutdown-not-silenced"
+[[ "$b" != *'wait "'* && "$s" != *'wait "'* && "$(declare -f ths._reap)" == *'kill -0 "$1" 2> /dev/null; then'*'wait "$1" 2> /dev/null || :'* ]] || bad+=" bare-wait"
+[[ "$s" == *'ths._stopPid "$__ths_pid"'* && "$s" == *'ths._reap "$__ths_pid"'* ]] || bad+=" shutdown-not-reaped"
 # launch L3.5-10: after the listener's wait the slot's FIFO is dropped (queued in _dead, never reopened); no relay is signalled (no pid of a process that is not ours)
-ir2="${b%%'wait "$__ths_pid"'*}"; ifd="${b%%'_dead+='*}"
+ir2="${b%%'ths._reap "$__ths_pid"'*}"; ifd="${b%%'_dead+='*}"
 (( ${#ir2} < ${#ifd} )) && [[ "$b" == *'_dead+="${_dead:+ }${__ths_fS##*/fifo.}"'*'__ths_fS=""'* ]] || bad+=" fifo-not-dropped"
 if grep -n 'relay\$\|__ths_rp' "$UNIT" | grep -v '^[0-9]*:[[:space:]]*#' >/dev/null; then bad+=" relay-pid-signalled"; fi
 sp="$(sed -n '/^ths._stopPid()/,/^}/p' "$UNIT")"
 [[ "$sp" == *'kill -TERM'*'kill -KILL'*'/usr/bin/kill -f -9'* ]] || bad+=" stopPid-no-escalation"
 if [[ -z "$bad" ]]; then kt_test_pass "close wr → drain → close rd → ths._stopPid (TERM → KILL → kill -f -9) past deadline → wait"; else kt_test_fail "$bad"; fi
+
+kt_test_start "ths._reap: a listener that is there is waited for; one that is gone is not, on Linux"
+reap_008() {    # PID — W = yes when `wait` was asked
+    W=no
+    wait() { W=yes; return 127; }
+    ths._reap "$1"; r=$?
+    unset -f wait
+}
+# (no kill: a TERM before its exec would make it run the EXIT trap of this test, which removes the fixture folder)
+sleep 1 & p=$!
+reap_008 "$p"; a="$W$r"
+wait "$p"
+reap_008 "$p"; b="$W$r"
+if [[ "$OSTYPE" == linux* ]]; then want='yes0 no0'; else want='yes0 yes0'; fi
+if [[ "$a $b" == "$want" ]]; then kt_test_pass "$a $b"; else kt_test_fail "[$a $b], not [$want]"; fi
 
 kt_test_start "the server never touches EXIT; traps restored as 'trap - INT TERM PIPE; eval \"\$_savedTraps\"'; the ONE fork of Serve is the trap -p capture"
 b="$(sed -n '/^THttpServer.EndServe()/,/^}/p' "$UNIT")"

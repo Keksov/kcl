@@ -369,7 +369,14 @@ parallel) — so a wrapper sink, whose producer is the GNU tool, could report
 "command not found" for a tool that ran. TPipe recovers the status. On Linux
 **every** producer reports its own exit status through a per-process status
 pipe (an EXIT trap in the `<( )` subshell), and when `wait` answers 127 or -1
-the close takes that report instead. A function or builtin producer runs in
+the close takes that report instead. Where the producer has ended by itself and
+is gone by then, its report is taken **without** a `wait`: bash 5.1 and 5.2 can,
+instead of answering, sit in the `wait` for a lost child until every other child
+of the script has ended, for ever beside a server (220 of 316000 calls on
+5.2.37, 6 of 133000 on 5.1.16, 0 of 357000 since). Three kinds of producers can
+not say that they ended by themselves and are still waited for, with that rare
+hang: a function with an EXIT trap of its own, a function that ends in
+`exec PROGRAM`, and any producer of a sink called inside a trap handler. A function or builtin producer runs in
 that subshell, so no extra process; an **external** producer is no longer
 exec'd by bash but forked from the subshell, which then reports its status
 (owner decision OG10, launch L34-F1). A stop treats it exactly as it treated
@@ -392,7 +399,8 @@ use: if the script closes that number or opens its own file on it after a
 TPipe call (`exec 10<data`), TPipe opens a new pipe on a free number and
 leaves the script's fd alone. A function producer that redirects that number
 (`exec 10>log`) gets no status line written into its file. The report line is
-tagged and newline-led (`\n__TPST PID RC\n`) and only a line of exactly that
+tagged and newline-led (`\n__TPST PID RC\n`, with ` e` after the RC where no
+signal ended the producer) and only a line of exactly that
 shape is taken: a function producer stopped in the middle of a `printf` could
 otherwise flush its buffered record into the pipe in front of the report
 (launch L34-F1 T2: about 1 % of the stops of a `printf` loop on kb-ubuntu,
@@ -529,7 +537,12 @@ launch triage C7). Now the stop path:
    the record that triggered the stop cannot slip between the snapshot and the
    kill;
 4. closes the read end and sends **one `TERM`** to the producer and every
-   descendant (plus one `CONT` where they were frozen);
+   descendant (plus one `CONT` where they were frozen). On Linux two kinds of
+   program would miss it, and bash waits for a program it has started, so the
+   stop would last as long as that program: one caught between its fork and its
+   `exec` (the signal is lost there) gets the `TERM` again once it runs; one that
+   a function producer started only after the `TERM` gets it when it still runs
+   after 5 s, for it can be the work of the function's own trap;
 5. `wait`s for the producer, as before; on Windows, where a `TERM` that falls
    into an `exec` is lost, it is sent again every 0.1 s while the producer runs,
    for 1 s, before the `wait`. That bound is not a deadline for the producer: who
@@ -572,7 +585,9 @@ Costs and scope:
   Linux runs under the reporting subshell of §4, so a stop freezes, signals
   and waits for two processes: `TPipe.first -- yes` on kb-ubuntu 4.6 → 8.0 ms
   (median of 5 runs × 50 calls, interleaved, the previous `tpipe.sh` against
-  this one). The §6 table below is the 2026-09-11
+  this one). The second look after the `TERM` (2027-01-02, step 4) adds about
+  0.6 ms to a stop (Linux containers on CI, `TPipe.first -- yes` 4.1 → 4.7 ms).
+  The §6 table below is the 2026-09-11
   measurement, before the tree stop;
 * **the naps of the stop**, about 10 ms each, are a timed read of a silent pty,
   without a fork; on bash 5.1 a `sleep`: that bash can lose the timeout of a
@@ -583,6 +598,12 @@ Costs and scope:
   handler of the producer's can see up to ten `TERM`s (step 5). An external
   producer on Linux blocks the stop the same way, although it runs under the
   reporting subshell of §4: that subshell defers the `TERM` and waits for it;
+* on Linux each program that a function producer starts after the `TERM`, in an EXIT
+  or `TERM` trap of its own for one, has **5 s**; then it gets a `TERM`. What the
+  trap does without a program has no bound. A trap that ends in `exec PROGRAM` has
+  not even those: that program gets a `TERM` at once. An external producer's own
+  programs are not touched: a script that starts a long one in its trap, or was
+  just about to start one, holds the stop as long as that runs;
 * the **EOF path stops nothing**: a producer that ends on its own and leaves a
   background job behind is not TPipe's to clean up (detach it, or end it in the
   producer);
@@ -781,7 +802,7 @@ bash kcl/tpipe/tests/tests.sh                  # 5.2.37
 PATH="/c/bin/msys64/usr/bin:$PATH" /c/bin/msys64/usr/bin/bash.exe kcl/tpipe/tests/tests.sh
 ```
 
-**250 checks**, green on bash 5.2.37 and on 5.3.9, in the default threaded mode
+**263 checks**, green on bash 5.2.37 and on 5.3.9, in the default threaded mode
 and under `--mode single`. Every case is indexed in
 [TEST_COVERAGE_NOTES.md](../docs/dev/tpipe/TEST_COVERAGE_NOTES.md).
 
@@ -790,10 +811,10 @@ and under `--mode single`. Every case is indexed in
 | `001_Each.sh` | 44 | the producer's real rc through `wait` (F3), delivery and the unterminated/empty tail (F10), records as data (the exotic matrix), `TPIPE_INDEX` (F13), the callback matrix — plain / instance / static, from top level and from inside another member (F9), every rc 2 path, the stdin form in a pipe RHS delivering while the parent's object stays untouched and the stdin warning template verbatim — printed with the debug switch off, silenced by `-s` and by `quiet`, absent for a plain-function callback (F1, D6 final), `lastpipe` (F2), the two README forms, and Q7: `each` never prints |
 | `002_Stop.sh` | 13 | the close-kill-wait path on an infinite producer (F4) and on a SIGPIPE-ignoring one (F5), both through `each` + `stop` and through `first`, `$!` clobbered by a callback (F6), the frame-local stop in all four shapes (F12), `stop` leaves `RESULT` alone, the `lastRc` sentinels; unchanged by DL13, its F5 producer (`trap '' PIPE; …; sleep 8`) is the red-first proof of the tree stop — before DL13 every run left its `sleep 8` behind (the C7 STRAY) |
 | `003_Sinks.sh` | 68 | `toArray`/`toList`/`first`/`count` against their bare-bash oracles (`mapfile`, a `while read` loop, `head -n1`, `wc -l`), the exotic matrix byte-exact through `toArray`, a kklass class and a real `TStringList` (64 KiB record included), the `-0` NUL path over `find -print0` on names with a space and a newline (F7), `-c` stripping exactly one CR through every sink, the delimiter surviving `IFS=':'` (F11), the assoc/integer/readonly refusal (F15), rc 2 paths running nothing (F14), stdin pass-through (F16), the rc 1 + non-empty RESULT deviation, a rejecting `.Add`, nesting, and the zero-fork probes |
-| `004_Contract.sh` | 59 | `bash -n` + the open-quote grep, every sink in both forms under `set -eu` (including the stop path, a rejecting `.Add`, a predicate callback and a producer exiting 4 — the child must die of the member's rc 1, not the producer's 4), exactly one `kk.debug` line per rc 2 path with the switch on and none with it off, §3 the whole D6-final matrix (both templates × `each`/`toArray`/`toList` byte-exact, `first`/`count` silent, a plain-function and a static-member callback silent, `-s` / a `KK_SUBSHELL_OK=1` prefix / `local KK_SUBSHELL_OK=1` / `VERBOSE_KKLASS=quiet` each silent, the line printed with the debug switch off, an rc 2 path in a subshell printing its `Error:` line and never a `Warning:`, and nothing at all at `BASH_SUBSHELL` 0), §4 the Q7 pins (`$( )` and a pipe carry only the callback's bytes, a direct call sets `RESULT`, rc 2 leaves it empty), and §6 `__TPIPE_QUIET`: the flag silences `tpipe._ret` only (a callback's and a `.Add`'s stdout still flow), the default is unchanged, a direct call is unaffected either way, and the load-time global is readable under `set -u` |
+| `004_Contract.sh` | 61 | `bash -n` + the open-quote grep, every sink in both forms under `set -eu` (including the stop path, a rejecting `.Add`, a predicate callback and a producer exiting 4 — the child must die of the member's rc 1, not the producer's 4), exactly one `kk.debug` line per rc 2 path with the switch on and none with it off, §3 the whole D6-final matrix (both templates × `each`/`toArray`/`toList` byte-exact, `first`/`count` silent, a plain-function and a static-member callback silent, `-s` / a `KK_SUBSHELL_OK=1` prefix / `local KK_SUBSHELL_OK=1` / `VERBOSE_KKLASS=quiet` each silent, the line printed with the debug switch off, an rc 2 path in a subshell printing its `Error:` line and never a `Warning:`, and nothing at all at `BASH_SUBSHELL` 0), §4 the Q7 pins (`$( )` and a pipe carry only the callback's bytes, a direct call sets `RESULT`, rc 2 leaves it empty), and §6 `__TPIPE_QUIET`: the flag silences `tpipe._ret` only (a callback's and a `.Add`'s stdout still flow), the default is unchanged, a direct call is unaffected either way, and the load-time global is readable under `set -u` |
 | `005_Bench.sh` | 6 | the `PLAN.md` §2.6 gates as assertions with ceilings 3× looser than the measured values (the runner is threaded ×8), the `first`-on-`yes` latency in a child under `timeout`, and zero forks per record for every sink |
-| `006_TreeStop.sh` | 20 | DL13, the tree stop (§5): a depth-3 tree with background jobs through `first`, `each` + `stop` and a `toList` whose `.Add` stops — every recorded descendant gone, `lastRc` 143, nothing on stderr and the caller's stderr intact after the stop; a TPipe nested in the producer; ten stops racing a fork made right after the record; a `TERM`-ignoring subtree `SIGKILL`ed after the 1 s grace; a job the callback started survives; the EOF path stops nothing; `set -m` off and on (the same answer) and `set -euf`; the full-table `linux` backend (N/A where it is not the alternative), the `ps` backend (N/A where `ps -o` is missing) and the no-table fallback; on Windows the producer's `TERM` lost: sent again, not to a pid that is no child, for 1 s, never a `KILL`; the nap takes no timed read on bash < 5.2 |
-| `007_StatusPipe.sh` | 32 | launch L3.5-8 and L34-F1, the status pipe (§4): on exactly on Linux with /proc; with a `wait` function standing in for the bash race (127 plus the "not a child" line) a function and a builtin producer get their own rc back through `count`, `toArray`, `each` and `toList` with nothing on stderr, a real status from `wait` (0, 143) is kept, a real 127 and an `exit 4` stay themselves; an external producer gets its rc back the same way through `count`, `toArray`, `each`, `toList` and `first`; the stop path recovers it for a function and for an external producer, an infinite function or external producer ended by the stop keeps 141/143 (the external one is gone afterwards), and an external producer keeps the exec'd form's stop semantics: reaped (gone, not a zombie) right after the stop, a slow `TERM` handler finishes and its own code is `lastRc`, a `TERM`-ignoring one blocks the stop until it ends; only a tagged `__TPST` report line counts (a record flushed in front of it is dropped); 200 calls leave the pipe drained and the queue empty; an inner sink that drains the outer line keeps it for the outer close; a TPipe inside the producer; a `$( )` opens its own pipe; `set -eu` and `IFS=':'`; the claim rule itself (-1, 256, 127 take the report, a real 3 stays); the script's own file on our fd number after or during a call stays intact and a new pipe is opened, a producer redirecting that number gets no line in its log; user functions `printf`/`enable` change nothing; a producer with its own EXIT trap keeps wait's 127 with one `kk.debug` line; an inherited `set -e` exit is reported; a failed open is not retried. N/A off Linux |
-| `008_ReadLocale.sh` | 10 | the read audit: records ending in a lone lead byte (`\xc3`, `\xe2\x82`, a Latin-1 `\xe9`) come back byte-exact, none merged, through `each`, `toList`, `first`, `count`, `toArray` and `-c`; the callback and `.Add` run in the caller's UTF-8 locale and its `LC_ALL` is unchanged; a readonly `LC_ALL` and a rejected one over a UTF-8 `LANG` print nothing on any record and keep the caller's locale |
+| `006_TreeStop.sh` | 24 | DL13, the tree stop (§5): a depth-3 tree with background jobs through `first`, `each` + `stop` and a `toList` whose `.Add` stops — every recorded descendant gone, `lastRc` 143, nothing on stderr and the caller's stderr intact after the stop; a TPipe nested in the producer; ten stops racing a fork made right after the record; a `TERM`-ignoring subtree `SIGKILL`ed after the 1 s grace; a job the callback started survives; the EOF path stops nothing; `set -m` off and on (the same answer) and `set -euf`; the full-table `linux` backend (N/A where it is not the alternative), the `ps` backend (N/A where `ps -o` is missing) and the no-table fallback; on Windows the producer's `TERM` lost: sent again, not to a pid that is no child, for 1 s, never a `KILL`; the nap takes no timed read on bash < 5.2; on Linux a `TERM` lost in an exec, of a descendant and of the producer, is sent again and nobody else gets a second one, the programs that a function starts after the `TERM` get theirs after the bound, one after the other, and the short work of a function's `TERM` trap is left to end |
+| `007_StatusPipe.sh` | 35 | launch L3.5-8 and L34-F1, the status pipe (§4): on exactly on Linux with /proc; with a `wait` function standing in for the bash race (127 plus the "not a child" line) a function and a builtin producer get their own rc back through `count`, `toArray`, `each` and `toList` with nothing on stderr, a real status from `wait` (0, 143) is kept, a real 127 and an `exit 4` stay themselves; an external producer gets its rc back the same way through `count`, `toArray`, `each`, `toList` and `first`; the stop path recovers it for a function and for an external producer, an infinite function or external producer ended by the stop keeps 141/143 (the external one is gone afterwards), and an external producer keeps the exec'd form's stop semantics: reaped (gone, not a zombie) right after the stop, a slow `TERM` handler finishes and its own code is `lastRc`, a `TERM`-ignoring one blocks the stop until it ends; only a tagged `__TPST` report line counts (a record flushed in front of it is dropped); 200 calls leave the pipe drained and the queue empty; an inner sink that drains the outer line keeps it for the outer close; a TPipe inside the producer; a `$( )` opens its own pipe; `set -eu` and `IFS=':'`; the claim rule itself (-1, 256, 127 take the report, a real 3 stays); the script's own file on our fd number after or during a call stays intact and a new pipe is opened, a producer redirecting that number gets no line in its log; user functions `printf`/`enable` change nothing; a producer with its own EXIT trap keeps wait's 127 with one `kk.debug` line; an inherited `set -e` exit is reported; a failed open is not retried; which ends count as the producer's own (11 of them), one killed inside a sink of its own is never taken for ended, and one that is gone and reported so is not waited for. N/A off Linux |
+| `008_ReadLocale.sh` | 12 | the read audit: records ending in a lone lead byte (`\xc3`, `\xe2\x82`, a Latin-1 `\xe9`) come back byte-exact, none merged, through `each`, `toList`, `first`, `count`, `toArray` and `-c`; the callback and `.Add` run in the caller's UTF-8 locale and its `LC_ALL` is unchanged; a readonly `LC_ALL` and a rejected one over a UTF-8 `LANG` print nothing on any record and keep the caller's locale |
 
 The exact numbers come from `bench.sh`, run by hand — §6.

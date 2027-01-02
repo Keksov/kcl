@@ -1429,6 +1429,25 @@ win() {
     esac
     p=${p%"\\"}
 }
+# A network path, \\?\UNC\…: `del` and `dir` of cmd take none ("syntax is incorrect", whatever the
+# name), everything else here does. \\server\share without the \\?\ is no way round: a path of more
+# than 260 characters then needs a setting of the system, and a folder `X.` is read as `X`, its neighbour.
+# So Windows PowerShell does these by calls of the system: ps PATH CODE, PATH is $p (0.2 s; an error: 3)
+net() { case $1 in "\\\\?\\UNC\\"*) return 0 ;; esac; return 1; }
+ps() { KA=$1 "$w/WindowsPowerShell/v1.0/powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "trap { exit 3 }; \$p = \$env:KA; $2" </dev/null 2>/dev/null; }
+# No cmdlet in CODE: started from PowerShell 7 it may not find them
+# (the folders and links in $p, not through links, as UTF-8. Status 40 there is a link, 41 none; anything
+# else, 0 and 1 too, is a failure)
+walk="\$r = 41; \$t = [Text.StringBuilder]::new(); \$q = [Collections.Stack]::new(); \$q.Push(\$p)
+    while (\$q.Count) {
+        foreach (\$e in [IO.DirectoryInfo]::new(\$q.Pop()).GetFileSystemInfos()) {
+            if (\$e.Attributes -band 1024) { \$r = 40; [void]\$t.Append(\$e.FullName).Append([char]47) }
+            elseif (\$e.Attributes -band 16) { [void]\$t.Append(\$e.FullName).Append([char]10); \$q.Push(\$e.FullName) }
+        }
+    }
+    \$t = [Text.Encoding]::UTF8.GetBytes(\$t.ToString()); [Console]::OpenStandardOutput().Write(\$t, 0, \$t.Length); exit \$r"
+# (gone: and the folder it was in can be reached; a lost connection is no delete)
+gone() { ! has "$1" && has "${1%"\\"*}\\"; }
 has() { KA="\"$1\""; run "if exist !KA! (exit 7) else exit 8"; [ $? = 7 ]; }
 # k d a folder, f a file, l a link; h 1 hidden or system. (PATH\* and not PATH\, which a
 # network path has for a file too)
@@ -1443,6 +1462,7 @@ kind() {
 # (the line before the last of `dir`: "1 File(s) 5 bytes" in the system'"'"'s language;
 # `for %I` takes the ? of \\?\ for a wildcard)
 size() {
+    if net "$1"; then z=$(ps "$1" "[Console]::Write([IO.FileInfo]::new(\$p).Length)"); return; fi
     KA="\"$1\""
     z=$("$w/cmd.exe" /d /v:on /c "dir /a /-c !KA!" 2>/dev/null </dev/null) || { z=; return; }
     z=${z%"$nl"*}
@@ -1463,7 +1483,16 @@ robo() {
 # odd PATH: a name in it ends in a . or a blank
 odd() { case $1\\ in *[.\ ]\\*) return 0 ;; esac; return 1; }
 # (its folders by name: robocopy /L does not tell a new empty one; what it tells of one file)
-dirs() { KA="\"$1\""; "$w/cmd.exe" /d /v:on /c "dir /s /b /a:d !KA!" 2>/dev/null </dev/null | "$b/cksum"; }
+dirs() {
+    if net "$1"; then
+        y=$(ps "$1" "$walk")
+        r=$?
+        case $r in 40 | 41) printf %s "$y" | "$b/cksum" ;; esac
+        return $r
+    fi
+    KA="\"$1\""
+    "$w/cmd.exe" /d /v:on /c "dir /s /b /a:d !KA!" 2>/dev/null </dev/null | "$b/cksum"
+}
 snap() { "$w/robocopy.exe" "${x:-.}" "$y" "$1" /L /TS /BYTES /NC /NDL /NJH /NJS 2>/dev/null </dev/null | "$b/cksum"; }
 fid() { "$w/fsutil.exe" file queryfileid "$1" 2>/dev/null </dev/null; }
 # (a scanner may hold what is new for a moment: tried again)
@@ -1479,12 +1508,26 @@ put() {
         "$b/sleep" 0.5
     done
 }
+# (a read-only file on a network path loses that mark first and gets it back if it stays)
 zap() {
     n=0
     while :; do
         KA="\"$1\""
-        case $2 in d) run "rd /s /q !KA!" ;; e) run "rd !KA!" ;; *) run "del /f /q /a !KA!" ;; esac
-        if ! has "$1"; then return 0; fi
+        case $2 in
+            d) run "rd /s /q !KA!" ;;
+            e) run "rd !KA!" ;;
+            *)
+                if net "$1"; then
+                    ps "$1" "try { [IO.File]::Delete(\$p) } catch {
+                        \$a = [IO.File]::GetAttributes(\$p)
+                        if (\$a -band 1) {
+                            [IO.File]::SetAttributes(\$p, \$a -band -2)
+                            try { [IO.File]::Delete(\$p) } catch { [IO.File]::SetAttributes(\$p, \$a) }
+                        }
+                    }" >/dev/null
+                else run "del /f /q /a !KA!"; fi ;;
+        esac
+        if gone "$1"; then return 0; fi
         n=$((n + 1))
         if [ $n -gt 2 ]; then return 14; fi
         "$b/sleep" 0.5
@@ -1494,7 +1537,13 @@ if [ "$op" = rd ]; then win "$1"; zap "$p" d; exit; fi
 if [ "$op" = del ]; then q=$1; shift; fi
 win "$1"
 d=$p s=$p\\$2
-if [ "$op" = at ]; then has "$s" || exit 10; exit 0; fi
+# (in a folder `X.` beside `X` `if exist` and `move` go into X: what they say or do is not about X.)
+case $d\\ in *.\\*) exit 21 ;; esac
+if [ "$op" = at ]; then
+    if has "$s"; then exit 0; fi
+    if gone "$s"; then exit 10; fi
+    exit 14
+fi
 case $2 in *[.\ ]) exit 21 ;; esac
 kind "$s"
 case $k in "") exit 10 ;; l) exit 12 ;; esac
@@ -1507,6 +1556,7 @@ if [ "$op" = del ]; then
 fi
 if [ -n "$h" ]; then exit 13; fi
 win "$3"
+case $p\\ in *.\\*) exit 21 ;; esac
 t=$p\\$4
 if [ "$op" = get ]; then
     if [ "$k" != f ]; then exit 20; fi
@@ -1521,7 +1571,7 @@ if [ "$op" = src ]; then
     g=${m%%"$nl"*} m=${m#*"$nl"}
     n=${m%%"$nl"*} m=${m#*"$nl"}
     if [ "$k" = d ]; then
-        [ "$(dirs "$s")" = "$n" ] && robo "$s" "$t" /E /L $g || exit 15
+        [ -n "$n" ] && [ "$(dirs "$s")" = "$n" ] && robo "$s" "$t" /E /L $g || exit 15
     else
         o=$p
         if [ "$2" != "$4" ]; then
@@ -1548,10 +1598,20 @@ if [ "$k" = d ]; then
     win "$x"
     case $p\\ in "$s\\"*) exit 17 ;; esac
 fi
+# (root PATH: its drive, or its server and share. Only within one of them a rename is sure: between two
+# `move` copies, straight to the name in T, though both may be on one volume)
+root() {
+    case $1 in
+        "\\\\?\\UNC\\"*) r=${1#????????}; y=${r#*\\}; r=${r%"$y"}${y%%\\*} ;;
+        *) r=${1#????}; r=${r%%:*} ;;
+    esac
+}
+root "$s"; u=$r
+root "$t"; v=$r
 c=0
 if has "$t"; then
     # (its own name in other letters: a rename all the same)
-    if [ "$op" = mv ] && [ "$1/." -ef "$3/." ] && shopt -s nocasematch 2>/dev/null; then
+    if [ "$op" = mv ] && [ "$u" = "$v" ] && [ "$1/." -ef "$3/." ] && shopt -s nocasematch 2>/dev/null; then
         case $2 in "$4") if [ -n "$(fid "$s")" ] && [ "$(fid "$s")" = "$(fid "$t")" ]; then c=1; fi ;; esac
         shopt -u nocasematch
     fi
@@ -1560,9 +1620,7 @@ if has "$t"; then
     run "move !KA! !KB!" || exit 14
     exit 0
 fi
-# (a drive and a share of it have one number, but no rename goes from one to the other)
-u=${s#"\\\\?\\UNC\\"} v=${t#"\\\\?\\UNC\\"}
-if [ "$op" = mv ] && [ "$("$b/stat" -c %d -- "$1/.")" = "$("$b/stat" -c %d -- "$3/.")" ] && { { [ "$u" = "$s" ] && [ "$v" = "$t" ]; } || { [ "$u" != "$s" ] && [ "$v" != "$t" ]; }; }; then put "$s" "$t"; exit; fi
+if [ "$op" = mv ] && [ "$("$b/stat" -c %d -- "$1/.")" = "$("$b/stat" -c %d -- "$3/.")" ] && [ "$u" = "$v" ]; then put "$s" "$t"; exit; fi
 win "$5"
 o=$p\\$6 l=0 g= n= m=
 if odd "$s" || odd "$o"; then exit 21; fi
@@ -1579,8 +1637,13 @@ if [ "$k" = f ]; then
     o=$o\\$2
 else
     n=$(dirs "$s")
-    KA="\"$s\""
-    if run "dir /s /b /a:l !KA!"; then l=1; fi
+    r=$?
+    if net "$s"; then
+        case $r in 40) l=1 ;; 41) ;; *) exit 14 ;; esac
+    else
+        KA="\"$s\""
+        if run "dir /s /b /a:l !KA!"; then l=1; fi
+    fi
     robo "$s" "$o" /E
     if [ $? -ge 8 ]; then exit 14; fi
     robo "$s" "$o" /E /L || { g=/FFT; robo "$s" "$o" /E /L $g || exit 16; }
@@ -1614,30 +1677,36 @@ fv.fm._lgWhy() {
         17) fv.fm._delWhy itself ;;
         18) REPLY='copied without the links in it'; if [ "$2" = moved ]; then REPLY+=';'' source kept'; fi ;;
         20) fv.fm._delWhy kind ;;
-        21) REPLY='its name is too long, and it ends in a dot or a space (or that of a folder it is in does)' ;;
+        21) REPLY='its name is too long, and it or a folder in its path (or in that of the target) ends in a dot or a space' ;;
         22) REPLY='not deleted, or only in part: something in it is open in a program, or there is no right to it' ;;
         23) REPLY='copied; the source is not deleted, or only in part (open in a program, no right to it?)' ;;
         *) REPLY=$__FV_FM_LONGNM ;;
     esac
 }
 
-# fv.fm._lgAt PATH — rc 0: PATH is there, by its whole name (a fork: only after a cancel)
+# fv.fm._lgAt PATH — rc 0: PATH is there, by its whole name; 1 it is not; 2 that cannot be told
+# (a fork: only after a cancel)
 fv.fm._lgAt() {
     local -a __fvml_c=()
-    fv.fm._lgCmd __fvml_c at "${1%/*}/" "${1##*/}" && tjob.tool /dev/null "${__fvml_c[@]}"
+    fv.fm._lgCmd __fvml_c at "${1%/*}/" "${1##*/}" || return 2
+    tjob.tool /dev/null "${__fvml_c[@]}"
+    case $? in 0) ;; 10) return 1 ;; *) return 2 ;; esac
 }
 
 # fv.fm._lgLeft K WORD — item K's batch was cancelled while it ran: REPLY = what to tell, by what is
 # there now, '' when it was done all the same
 fv.fm._lgLeft() {
+    local __fvm_a=0
     REPLY="not $2 (cancelled)"
     if [ "$2" = deleted ]; then
-        if ! fv.fm._lgAt "${__fvml_p[$1]}"; then REPLY=''
+        fv.fm._lgAt "${__fvml_p[$1]}" || __fvm_a=$?
+        if (( __fvm_a == 1 )); then REPLY=''
         elif [ "${__fvmd_kd[$1]:-f}" = d ]; then REPLY='deleting was cancelled: a part of it may be gone'; fi
     elif fv.fm._lgAt "${__fvmc_t%/}/${__fvmc_nm[$1]}"; then
         # (T did not have the name, and only what is whole gets it)
         REPLY=''
-        if [ "$2" = moved ] && fv.fm._lgAt "${__fvml_p[$1]}"; then REPLY='copied;'' source kept (cancelled)'; fi
+        if [ "$2" = moved ]; then fv.fm._lgAt "${__fvml_p[$1]}" || __fvm_a=$?; else __fvm_a=1; fi
+        if (( __fvm_a != 1 )); then REPLY='copied;'' source kept (cancelled)'; fi
     fi
 }
 
@@ -1645,7 +1714,7 @@ fv.fm._lgLeft() {
 # its path in __fvml_p); then those of the sources whose copy is on another drive (30). What was
 # not done is listed. __fvml_ok[K] = 1 for each done. rc 1 cancelled
 fv.fm._lgRun() {
-    local __fvm_k __fvm_s __fvm_cx=0 RESULT=''
+    local __fvm_k __fvm_s __fvm_a __fvm_cx=0 RESULT=''
     local -a __fvm_q=()
     fv.fm.jobRun || { if (( $? == 1 )); then __fvm_cx=1; fi; }
     for __fvm_k in "${__fvml_k[@]}"; do
@@ -1681,7 +1750,9 @@ fv.fm._lgRun() {
         if (( __fvm_cx )) && ! [[ $__fvm_s == [12][0123456789] ]]; then
             REPLY='copied;'' source kept (cancelled)'
             if [[ -n $__fvm_s ]]; then
-                if ! fv.fm._lgAt "${__fvml_p[__fvm_k]}"; then __fvml_ok[__fvm_k]=1; continue; fi
+                __fvm_a=0
+                fv.fm._lgAt "${__fvml_p[__fvm_k]}" || __fvm_a=$?
+                if (( __fvm_a == 1 )); then __fvml_ok[__fvm_k]=1; continue; fi
                 REPLY='copied; deleting the source was cancelled: a part of it may be gone'
             fi
         else fv.fm._lgWhy "$__fvm_s" "$1"; fi

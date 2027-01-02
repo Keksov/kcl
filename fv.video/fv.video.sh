@@ -278,11 +278,14 @@ fv.video._hwon() {
     if [[ -n $__FV_VI_HFD ]]; then __FV_VI_HPID=${!:-}; fi
 }
 
-# fv.video._hwoff — that process stopped and reaped. Fork-free.
+# fv.video._hwoff — that process stopped and reaped. Not when the holder is
+# gone: it may be in the middle of _hangup (the child got its signal and has
+# ended), it ends by itself. Fork-free.
 fv.video._hwoff() {
     local __fvv_f=$__FV_VI_HFD __fvv_p=$__FV_VI_HPID
     __FV_VI_HPID='' __FV_VI_HFD=''
     if [[ -n $__fvv_f ]]; then { exec {__fvv_f}>&-; } 2>/dev/null || :; fi
+    if [[ -n $__FV_VI_TPID ]] && fv.video._hgone "$__FV_VI_TPID"; then return 0; fi
     fv.video._ckill "$__fvv_p" || :
 }
 
@@ -311,52 +314,59 @@ fv.video._hwatch() {
     exit 0
 }
 
-# fv.video._hangup OWNER — what the runtime does when a terminal closes:
-# SIGHUP to OWNER and to what it runs: its descendants in its process group
-# and the processes started straight from those (an interactive shell has a
-# group of its own and hands the signal on to its jobs). The foreground group
+# fv.video._hangup OWNER — what the runtime does when a terminal closes: one
+# SIGHUP to OWNER's process group, and to what that group's processes started
+# straight into a group of its own in the same session (an interactive shell:
+# it hands the signal on to its jobs). By group, not by parent: what a native
+# program started (git.exe: its pager) has the parent 1. The foreground group
 # itself cannot be asked for: Cygwin's /proc says -1. Not to a native Windows
 # program (the runtime's DLL not in its maps): a signal would end it at once,
-# with what the user has not saved. Four rounds 0.5 s apart, for a process in
-# the middle of an exec loses a signal (and shows no DLL): a process gets one
-# signal for each program it is. The Cygwin family only; forks `sleep`.
+# with what the user has not saved. All the looks first, then one `kill`:
+# OWNER goes on as soon as its child ends. Nobody gets a second signal, and
+# nobody who was not there at the first look gets one (a handler's command
+# that saves something). A process in the middle of an exec shows no DLL: it
+# is looked at again, three times 0.5 s apart. The Cygwin family only; forks
+# `sleep`.
 fv.video._hangup() {
-    local IFS= RESULT __fvv_i __fvv_d __fvv_p __fvv_s __fvv_g='' __fvv_x
-    local -a __fvv_w
-    local -A __fvv_pp=() __fvv_pg=() __fvv_in=() __fvv_to=() __fvv_dn=()
-    __fvv_in[$1]=1
+    local IFS= RESULT='' __fvv_i __fvv_p __fvv_s='' __fvv_g='' __fvv_x
+    local -a __fvv_k=() __fvv_t=() __fvv_n=()
+    local -A __fvv_pg=()
     { IFS= read -r __fvv_g < "/proc/$1/pgid"; } 2>/dev/null || :
+    { IFS= read -r __fvv_s < "/proc/$1/sid"; } 2>/dev/null || :
+    if [[ -n $__fvv_g && -n $__fvv_s ]]; then
+        for __fvv_p in /proc/[0-9]*; do
+            __fvv_p=${__fvv_p#/proc/} __fvv_x=''
+            { IFS= read -r __fvv_x < "/proc/$__fvv_p/sid"; } 2>/dev/null || :
+            if [[ $__fvv_x != "$__fvv_s" ]]; then continue; fi
+            __fvv_x=''
+            { IFS= read -r __fvv_x < "/proc/$__fvv_p/pgid"; } 2>/dev/null || :
+            __fvv_pg[$__fvv_p]=$__fvv_x
+        done
+        for __fvv_p in "${!__fvv_pg[@]}"; do
+            if [[ $__fvv_p == "$1" || $__fvv_p == "$BASHPID" ]]; then continue; fi
+            if [[ ${__fvv_pg[$__fvv_p]} != "$__fvv_g" ]]; then
+                kproc.parent "$__fvv_p" || continue
+                if [[ -z $RESULT || ${__fvv_pg[$RESULT]-} != "$__fvv_g" ]]; then continue; fi
+            fi
+            __fvv_t+=("$__fvv_p")
+        done
+    fi
+    __fvv_k=("$1")
     for (( __fvv_i = 0; __fvv_i < 4; __fvv_i++ )); do
         if (( __fvv_i )); then sleep 0.5 || :; fi
-        __fvv_pp=() __fvv_pg=()
-        for __fvv_d in /proc/[0-9]*; do
-            __fvv_p=${__fvv_d#/proc/} __fvv_s=''
-            if [[ $__fvv_p == "$BASHPID" ]]; then continue; fi
-            kproc.parent "$__fvv_p" || continue
-            { IFS= read -r __fvv_s < "$__fvv_d/pgid"; } 2>/dev/null || :
-            __fvv_pp[$__fvv_p]=$RESULT __fvv_pg[$__fvv_p]=$__fvv_s
+        __fvv_n=()
+        for __fvv_p in "${__fvv_t[@]}"; do
+            # (the same process still, not a pid used again)
+            __fvv_x=''
+            { IFS= read -r __fvv_x < "/proc/$__fvv_p/pgid"; } 2>/dev/null || :
+            if [[ -z $__fvv_x || $__fvv_x != "${__fvv_pg[$__fvv_p]}" ]] || ! kproc.alive "$__fvv_p"; then continue; fi
+            __fvv_x=''
+            { IFS= read -r -d '' __fvv_x < "/proc/$__fvv_p/maps"; } 2>/dev/null || :
+            if [[ $__fvv_x == *cygwin1.dll* || $__fvv_x == *msys-2.0.dll* ]]; then __fvv_k+=("$__fvv_p"); else __fvv_n+=("$__fvv_p"); fi
         done
-        # (IN: whose children are looked at, kept: an orphan's parent is 1)
-        __fvv_w=("${!__fvv_in[@]}")
-        while (( ${#__fvv_w[@]} )); do
-            __fvv_s=${__fvv_w[0]} __fvv_w=("${__fvv_w[@]:1}")
-            for __fvv_p in "${!__fvv_pp[@]}"; do
-                if [[ ${__fvv_pp[$__fvv_p]} != "$__fvv_s" ]]; then continue; fi
-                __fvv_to[$__fvv_p]=1
-                if [[ ${__fvv_pg[$__fvv_p]} == "$__fvv_g" && -z ${__fvv_in[$__fvv_p]-} ]]; then __fvv_in[$__fvv_p]=1 __fvv_w+=("$__fvv_p"); fi
-            done
-        done
-        for __fvv_p in "${!__fvv_to[@]}"; do
-            if ! kproc.alive "$__fvv_p"; then continue; fi
-            __fvv_x='' __fvv_s=''
-            { IFS= read -r __fvv_x < "/proc/$__fvv_p/exename"; } 2>/dev/null || :
-            if [[ ${__fvv_dn[$__fvv_p]-} == "$__fvv_x" ]]; then continue; fi
-            { IFS= read -r -d '' __fvv_s < "/proc/$__fvv_p/maps"; } 2>/dev/null || :
-            if [[ $__fvv_s != *cygwin1.dll* && $__fvv_s != *msys-2.0.dll* ]]; then continue; fi
-            kill -HUP "$__fvv_p" 2>/dev/null || :
-            __fvv_dn[$__fvv_p]=$__fvv_x
-        done
-        if (( ! __fvv_i )); then kill -HUP "$1" 2>/dev/null || :; fi
+        if (( ${#__fvv_k[@]} )); then kill -HUP "${__fvv_k[@]}" 2>/dev/null || :; fi
+        __fvv_k=() __fvv_t=("${__fvv_n[@]}")
+        if (( ! ${#__fvv_t[@]} )); then return 0; fi
     done
 }
 

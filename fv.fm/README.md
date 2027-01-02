@@ -201,7 +201,8 @@ in a name appears as `?`.
 * Windows allows longer names than Cygwin's tools can open (more than 255 bytes, 127 Cyrillic
   letters). Files and folders with such names are in the panel, files with size and date, and Ctrl+L
   and the totals of the marks count them. F3, F5, F6, Shift+F6 and F8 work on them by Windows' own
-  programs (`cmd`, `robocopy`), also when two names look the same in the panel:
+  programs (`cmd`, `robocopy`; on a network path also Windows PowerShell), also when two names look the same
+  in the panel:
   * F8 shows the whole name in its question, and asks about each marked file whose name looks like
     another's. After it kfm looks whether the file is gone. There is no undo, as everywhere.
   * F5 and F6 never write over anything: a name the target has is refused (`already exists in the
@@ -210,7 +211,7 @@ in a name appears as `?`.
     another drive then compares once more and deletes the source; a source that somebody wrote
     to meanwhile is kept, and the list says so. After Esc the list tells what is really there.
   * Links with such names, copies of hidden files and folders with such names, and such names that end
-    in a dot or a space are refused. A folder is copied
+    in a dot or a space, or lie in or go into a folder whose name ends in a dot, are refused. A folder is copied
     without the links in it, and the list says so; a move to another drive then keeps the source.
   * F3 shows a temporary copy, deleted afterwards. F4 and Enter on a folder only say that the name is too
     long: Shift+F6 gives it a shorter one.

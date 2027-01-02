@@ -16,19 +16,42 @@ Commit hashes in parentheses point at the change for readers who want the diff.
   kept in kfm's memory, nowhere else, until the panel leaves the server.
 * New unit **fv.fmsftp**, class `TFmSftp`, the plugin `sftp` of kfm, on tremote. kfm loads it at the first server.
 
+### kfm: over-long names on a network path (2027-01-02)
+
+* **Fixed:** on a network path (`//server/share`) F3, F5, F6, Shift+F6 and F8 did not work on names of more than 255 bytes: `cmd`'s `dir` and
+  `del` take no such path in the form that has no limit of length. Windows PowerShell does these two now.
+* **Fixed:** F6 of a folder with such a name from a network path to a drive did not see a link in it and deleted the source with it; the
+  source stays now, and the list says so, as on a drive.
+* **Fixed:** in a folder whose name ends in a dot, beside one without it (`X.` and `X`), F8 of such a name deleted the file of that name in the
+  neighbour as well, and F6 into such a folder put the file into the neighbour. Both are refused now, before anything is done.
+* **Fixed:** F6 of such a name between two shares, or two drive letters, of one volume: an Esc could leave a part of the file under its
+  name in the target, told as moved. It goes through the staging folder now and is compared, as between two drives.
+* **tdirectory**: `entriesFull` tells the whole names of a folder on a network path too.
+
 ### fv.app, kfm on Windows: a terminal killed while an editor is open (2027-01-02)
 
 * **kfm no longer stays behind when its mintty is killed while an editor, a pager or a shell that it started is
   open in it.** Both end within about two seconds, as when the window is closed. The same for every program that
   uses `fv.app.dosShell`. Git-bash, MSYS2 and Cygwin.
 * A Windows program with a window of its own (Notepad, for one) stays open, with what is not saved in it; only kfm
-  ends.
+  ends. A native console program (a server, `ping -t`) may run on too, without a terminal.
 
 ### thttpserver, tpipe: a stop that could hang on bash 5.1 (2027-01-02)
 
 * **thttpserver** on bash 5.1 (Ubuntu 22.04): a forced stop of a listener could hang, one of 1100 in a test. bash 5.1 can lose the timeout of
   a read when a child ends at that moment, and the pause of the stop was such a read. It is a `sleep` there now. bash 5.2 and later never had it.
 * **tpipe**: the same pause in the stop of a producer's tree; there it took another child of the script ending at that moment.
+
+### tpipe: three more hangs on Linux (2027-01-02)
+
+All of them rare, and only under load; the wrappers that run over tpipe (`TGrep`, `TSed`, `TAwk`, ...) had them too.
+
+* A call whose producer ended very fast could wait until every other child of the script had ended, for ever beside a server: bash 5.1 and 5.2,
+  one of 1400 calls on 5.2.37 under load.
+* `first` or `stop` right when a function producer was starting a program could last as long as that program: one of 300 to one of 900
+  stops, on bash 5.3 more rarely.
+* Each program that a function producer starts only after the stop gets a `TERM` when it has run for 5 s, the programs of the function's own
+  EXIT or `TERM` trap too; before there was no bound. A program that such a trap runs by `exec` gets one at once.
 
 ### tremote: a server's folders by ssh (2027-01-02)
 
