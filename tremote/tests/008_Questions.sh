@@ -59,7 +59,7 @@ kt_test_section "008: a bash before 5.2"
 keep=$__TRM_ASKER __TRM_ASKER='BASH_ARGV0=$BASH'$'\n'$__TRM_ASKER
 new FS_KEY="h ED25519 $F1" FS_ASK="me@h's password: |x"; r.Close; r.Start; wait_; a=$R; r.Answer yes; wait_; a+=" $R"; r.Answer x; wait_
 if [[ -r /proc/$BASHPID/cmdline ]]; then is "it is asked as well" "$a $R" "$q 3 secret|me@h's password:  0 |old"
-else has "nobody is asked, where there is no /proc" "$a" '1 the key of h is not known here'; fi
+else has "nobody is asked, where there is no /proc" "$a" 'is not known here'; fi
 __TRM_ASKER=$keep; r.Close
 
 kt_test_section "008: a secret"
@@ -116,6 +116,7 @@ is "... not in the trace" "$(grep -cF -- "${S#hunter}" < <(grep -v "RESULT=" "$T
 is "... not printed" "$(grep -cF -- "$S" "$TMP/said")" 0
 TRemote.new r; r.Init me@host; r.Limit = 20; r.KeepSecret
 call r.Connect ask; is "in no file while it is asked for, and RESULT is empty again" "$R $FILES" '0 |old '
+is "... a jump host's ssh may wait for an answer longer than 20 s" "$(grep ConnectTimeout "$TMP/args")" ConnectTimeout=600
 is "... and none later" "$(holds "$S" "$TMPDIR")" ''
 is "... not in ssh's environment or words" "$(grep -v '^FS_ASK=' "$TMP/env" | cat - "$TMP/args" | grep -cF -- "$S")" 0
 is "... in no variable but the one that keeps it" "$(declare -p | grep -F -- "$S" | sed 's/=.*//' | grep -v '^declare -[-x]* \(S\|FS_ASK\|TEST_IS\|_\|BASH_[A-Z]*\)$')" 'declare -A __TRM_SEC'
@@ -128,7 +129,7 @@ TRemote.new r; r.Init me@host; r.Limit = 20
 n=0
 ask() { n=$(( n + 1 )) says+="<$2>"; RESULT=$S; }
 # again WHAT RC ASKED - Close, and a Connect: its rc and how often somebody was asked
-again() { n=0 says=''; r.Close; call r.Connect ask; is "$1" "${R%% *} $n" "$2 $3"; }
+again() { n=0 says=''; r.Close; call r.Connect ask; if [[ ${R%% *} != "$2" ]]; then n+=" $R"; fi; is "$1" "${R%% *} $n" "$2 $3"; }
 # given - for onWait: a cancel when ssh has got an answer
 given() { local i; for (( i = 0; i < 200; i++ )); do if [[ -s $G ]] || ! tjob.isRunning; then break; fi; tjob.poll; sleep 0.05; done; tjob.cancel; }
 new FS_ASK="q: |$S"

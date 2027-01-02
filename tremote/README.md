@@ -119,7 +119,7 @@ Who may look into the memory of this process (root, on Windows any program of th
 ## What is fixed
 
 These options are put over the user's settings: they would break the connection, or do more than was asked.
-`-T`, `NumberOfPasswordPrompts=1`, `ServerAliveInterval=15`, `ServerAliveCountMax=3`, `ConnectTimeout=20`, `RemoteCommand=none`, `PermitLocalCommand=no`,
+`-T`, `NumberOfPasswordPrompts=1`, `ServerAliveInterval=15`, `ServerAliveCountMax=3`, `ConnectTimeout=20` (600 where somebody is there to be asked: that time runs on while the user types the password of a jump host; `Limit` does not), `RemoteCommand=none`, `PermitLocalCommand=no`,
 `ControlMaster=no`, `ControlPath=none`, `ForwardAgent=no`, `ForwardX11=no`, `ClearAllForwardings=yes`, `Tunnel=no`, `EscapeChar=none`, `StdinNull=no`,
 `SessionType=default`, `ForkAfterAuthentication=no` (the last three since OpenSSH 8.7), `LogLevel`.
 

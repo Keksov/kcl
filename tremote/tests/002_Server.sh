@@ -56,6 +56,7 @@ words host 'OpenSSH_for_Windows_9.5p2, LibreSSL 3.8.2' "${opts/LogLevel=ERROR/Lo
 words host 'OpenSSH_10.0p2' "$opts$new -- host exec sh"
 ask() { return 1; }
 s.Close; call s.Connect ask
+opts=${opts/ConnectTimeout=20/ConnectTimeout=600}
 is "... with somebody to be asked" "$R $(tr '\n' ' ' < "$TMP/args")" "0 |old ${opts/BatchMode=yes -o StrictHostKeyChecking=yes/BatchMode=no -o StrictHostKeyChecking=ask}$new -- host exec sh "
 if [[ -r /proc/$BASHPID/stat ]]; then
     kproc.parent "${s_data[_pid]}"; p=$RESULT

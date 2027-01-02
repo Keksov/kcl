@@ -479,7 +479,7 @@ tremote._child() {
 }
 # _start — the member. The caller's __trm_b not empty: nobody is there to be asked
 tremote._start() {
-    local __trm_i __trm_o __trm_x __trm_p __trm_m=no __trm_k=ask
+    local __trm_i __trm_o __trm_x __trm_p __trm_m=no __trm_k=ask __trm_t=600
     local -a __trm_c=()
     if (( $# )); then return 2; fi
     if [[ -z ${__trm_D[_host]} ]]; then tremote._no '' 'no server: Init comes first'; return; fi
@@ -487,11 +487,12 @@ tremote._start() {
     if [[ ${__trm_D[_st]} != asks ]]; then __trm_D[_yes]=''; fi
     tremote._end
     tremote._ssh && tremote._folder || { tremote._no '' "$REPLY"; return; }
-    if [[ -n ${__trm_b-} ]]; then __trm_m=yes __trm_k=yes; fi
+    # (ssh's time runs while a jump host's ssh waits for the user's answer: a short one would end that login)
+    if [[ -n ${__trm_b-} ]]; then __trm_m=yes __trm_k=yes __trm_t=20; fi
     if ! tremote._login "${__trm_b-}"; then tremote._loginOver; tremote._no '' "${__trm_D[_dir]} cannot be written"; return; fi
     tjob._session
     __trm_c=("${__TJ_SES[@]:1}" "${__TRM_SSH[path]}" -T)
-    for __trm_x in "BatchMode=$__trm_m" "StrictHostKeyChecking=$__trm_k" NumberOfPasswordPrompts=1 ServerAliveInterval=15 ServerAliveCountMax=3 ConnectTimeout=20 "LogLevel=${__TRM_SSH[log]}" \
+    for __trm_x in "BatchMode=$__trm_m" "StrictHostKeyChecking=$__trm_k" NumberOfPasswordPrompts=1 ServerAliveInterval=15 ServerAliveCountMax=3 "ConnectTimeout=$__trm_t" "LogLevel=${__TRM_SSH[log]}" \
         RemoteCommand=none PermitLocalCommand=no ControlMaster=no ControlPath=none ForwardAgent=no ForwardX11=no \
         ClearAllForwardings=yes Tunnel=no EscapeChar=none StdinNull=no SessionType=default ForkAfterAuthentication=no; do
         if (( __TRM_SSH[old] )) && [[ $__trm_x == StdinNull=* || $__trm_x == SessionType=* || $__trm_x == ForkAfter* ]]; then continue; fi
