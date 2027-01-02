@@ -151,6 +151,9 @@ KCL_UNITS=(
     # (fv.fmarc: TFmArchive, kfm's plugin `arc`: archives in the panels, plan
     # docs/dev/fm/archives/PLAN.md; on tarchive; its parent class is fv.fm's)
     "fv.fmarc||after:fv.fm|"
+    # (fv.fmsftp: TFmSftp, kfm's plugin `sftp`: a server's files in the panels, plan
+    # docs/dev/fm/sftp/PLAN.md; on tremote; its parent class is fv.fm's)
+    "fv.fmsftp||after:fv.fm|"
 )
 
 # kclt_row ROW — split a row into KU (unit), KNS (namespaces), KFL (flags),

@@ -230,8 +230,9 @@ everything it needs, so a script names only the top units it calls.
 | [fv.msgbox](../fv.msgbox/README.md) | `messageBox`, `inputBox` and their `…Rect` forms | `MsgBox` |
 | [fv.dlg](../fv.dlg/README.md) | whiptail- and dialog-compatible dialogs: `fv.dlg.run`, sessions, the command `bin/fvdlg` | — |
 | [fv.serve](../fv.serve/README.md) | the dialog server `bin/fvserve` and its line protocol | — |
-| [fv.fm](../fv.fm/README.md) | the two-panel file manager `bin/kfm` (Midnight Commander's layout and keys): navigation, marks, quick search, a command line, view and edit, copy, move, delete, a menu, bookmarks, a look into archives, kept settings | — |
+| [fv.fm](../fv.fm/README.md) | the two-panel file manager `bin/kfm` (Midnight Commander's layout and keys): navigation, marks, quick search, a command line, view and edit, copy, move, delete, a menu, bookmarks, a look into archives, servers by ssh, kept settings | — |
 | [fv.fmarc](../fv.fmarc/README.md) | `TFmArchive`, kfm's plugin for archives: loaded by `kfm` at the first one, not by a program of yours | — |
+| [fv.fmsftp](../fv.fmsftp/README.md) | `TFmSftp`, kfm's plugin for servers by ssh: loaded by `kfm` at the first one, not by a program of yours | — |
 
 ## From Free Vision to bash
 

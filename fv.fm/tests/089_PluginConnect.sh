@@ -10,6 +10,8 @@ source "$FM_TESTS_DIR/fm_pluglib.sh"
 source "$FM_TESTS_DIR/fm_tstlib.sh"
 
 MSG0=1
+# (only the test plugin's row: kfm has one for `sftp`, kcl/fv.fmsftp)
+unset '__FV_FM_PLN[sftp]'
 CF='key kbCtrlF' PO='run po 0 tst x' IN='Open1 x|Read1 x|Title1 x|'
 ON='run __FV_FM_PLN[tst]="~C~onnect to a server..." T_CON_RC=0 T_CON=y'
 # (its boxes, the next ones of the menu: where a `C` and an `o` lead to)

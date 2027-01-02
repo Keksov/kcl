@@ -93,8 +93,8 @@ load m
 ok 'Edit the list, a bookmark deleted, OK: the file has it, the next menu too' '[[ $a == *"b  Beta "*"t  Two "* && $FILE == *item=Beta* && $FILE != *Two* && $TXT == *"b  Beta "* && $TXT != *"t  Two"* && ${ST[0]} == "$A/beta" ]]'
 
 kt_test_section "043: a place that is no folder"
-bad=("$A/gone" foo sftp:x "$A/a.txt" '' ./beta)
-say=("Cannot read folder $A/gone: does not exist" 'Cannot go to foo: ' 'Cannot go to sftp:x: ' "Cannot read folder $A/a.txt: is not a folder" '' 'Cannot go to ./beta: ')
+bad=("$A/gone" foo nosuch:x "$A/a.txt" '' ./beta)
+say=("Cannot read folder $A/gone: does not exist" 'Cannot go to foo: ' 'Cannot go to nosuch:x: ' "Cannot read folder $A/a.txt: is not a folder" '' 'Cannot go to ./beta: ')
 if (( ! WIN )); then bad+=(C:/x) say+=('Cannot go to C:/x: '); fi
 for i in "${!bad[@]}"; do
     [[ -n ${bad[i]} ]] || continue

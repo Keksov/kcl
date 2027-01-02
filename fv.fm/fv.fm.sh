@@ -401,9 +401,9 @@ declare -ga __FV_FM_SRP=() __FV_FM_SRK=() __FV_FM_SRO=()
 # file by its content; PLN[NAME] the text, with its hot letter, of the menu's item for a plugin that has Connect,
 # as `~C~onnect to a server...`. PLO[OBJECT] = NAME, the open objects: from a good Open to its Close; PLK
 # counts the objects made
-declare -gA __FV_FM_PLU=([arc]=fv.fmarc) __FV_FM_PLC=([arc]=TFmArchive) __FV_FM_PLO=()
+declare -gA __FV_FM_PLU=([arc]=fv.fmarc [sftp]=fv.fmsftp) __FV_FM_PLC=([arc]=TFmArchive [sftp]=TFmSftp) __FV_FM_PLO=()
 declare -gA __FV_FM_PLE=([arc]='.zip .7z .rar .tar .tar.gz .tgz .tar.bz2 .tbz2 .tbz .tar.xz .txz .tar.zst .tzst')
-declare -gA __FV_FM_PLN=()
+declare -gA __FV_FM_PLN=([sftp]='~C~onnect to a server...')
 declare -g __FV_FM_PLK=0 __FV_FM_PLA=arc
 # (a plugin's job: PLL the microseconds before its box comes (tests set it);
 # PLX 1 when the user has cancelled such a job in the call of fv.fm._plCall that

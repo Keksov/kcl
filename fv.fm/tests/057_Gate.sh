@@ -236,7 +236,7 @@ fi
 def p:book @ 'key kbCtrlD' "$ESC"
 def p:places @ 'key kbAltDown' "$ESC"
 def p:stat @ 'key kbCtrlL' "$ESC"
-def p:connect @ 'key kbCtrlF'
+def p:connect @ 'key kbCtrlF' "$ESC"
 def p:drop @ 'key kbCtrlE'
 def l:key @ 'type a' % "$CLR"
 def l:paste @ 'cmd cmPasteText zz' % "$CLR"
@@ -298,7 +298,7 @@ def c:cmFmDrive0 @ 'cmd cmFmDrive0' "$ESC"
 def c:cmFmDrive1 @ 'cmd cmFmDrive1' "$ESC"
 def c:cmFmPlaces @ 'cmd cmFmPlaces' "$ESC"
 def c:cmFmBook @ 'cmd cmFmBook' "$ESC"
-def c:cmFmConnect @ 'cmd cmFmConnect'
+def c:cmFmConnect @ 'cmd cmFmConnect' "$ESC"
 def c:cmFmHist @ 'cmd cmFmHist' "$ESC"
 def c:cmFmNamesp @ 'cmd cmFmNamesp' % "$CLR"
 def c:cmFmNamest @ 'cmd cmFmNamest' % "$CLR"

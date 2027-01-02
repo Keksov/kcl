@@ -23,6 +23,7 @@ Manual:
 * [Bookmarks: Ctrl+D](#bookmarks-ctrld)
 * [Places and commands: Alt+Down, Alt+H](#places-and-commands-altdown-alth)
 * [Archives](#archives)
+* [Servers: Ctrl+F](#servers-ctrlf)
 * [Quick search](#quick-search)
 * [The command line](#the-command-line)
 * [View and edit: F3, F4, Shift+F4](#view-and-edit-f3-f4-shiftf4)
@@ -52,6 +53,7 @@ delete, copy, move, path checks, the job runner, verify and errors, tests.
   `$PAGER` or `less`, `$VISUAL`, `$EDITOR` or `vi`.
 * **For [archives](#archives)**: GNU tar for a tar (with the program of its compression), 7-Zip for a 7z or a rar; a zip can be looked
   at without either, to unpack or test one takes 7-Zip or Info-ZIP's `unzip`.
+* **For [servers](#servers-ctrlf)**: `ssh` here (the one of Windows will do), and a `tar`, GNU's or a bsdtar.
 * **A terminal.** A terminal on Linux, macOS or FreeBSD, or Windows Terminal, the classic console
   window or mintty (the window of Git-bash, MSYS2 and Cygwin). Some terminals keep a few keys for
   themselves; the menu does the same things ([Windows notes](#windows-notes)).
@@ -119,6 +121,7 @@ F1 lists every key. F9 opens the menu. A key your terminal swallows has a menu i
 | Ctrl+R | read the folder of the active panel again (highlight, marks and settings kept; a folder that is gone: the nearest parent that exists) |
 | Ctrl+U | swap the panels: folders, listings, settings, marks and highlight; the active side stays |
 | Ctrl+D | go to a [bookmark](#bookmarks-ctrld), or make one |
+| Ctrl+F | connect to a [server](#servers-ctrlf); also Command, `Connect to a server...` |
 | Alt+Down | go to a place the panel has shown: [Places and commands](#places-and-commands-altdown-alth) |
 | Alt+. | show / hide the dot names of the active panel |
 | Alt+F1 / Alt+F2 | the drive list of the left / right panel (Git-bash, MSYS2, Cygwin) |
@@ -144,7 +147,7 @@ F1 lists every key. F9 opens the menu. A key your terminal swallows has a menu i
 | Ctrl+O | the main screen (what the shell printed before kfm and the output of commands) until any key; then kfm again. The mouse is off and the cursor shown meanwhile; a paste is kept for kfm; a quick search ends first |
 | Esc | ends the quick search; cancels a box or a job; stops a folder read |
 
-Ctrl+E, A, G and V do nothing in a panel, nor does Ctrl+F: it is for a plugin that connects to a server, and there is none yet.
+Ctrl+E, A, G and V do nothing in a panel.
 
 The F1 list is the same list, in a box that scrolls (arrows, PgUp / PgDn, Home / End, the wheel;
 Esc, Enter, F1, F10, Ctrl+C and OK close it). On a screen under 76 columns its rows are wrapped.
@@ -441,6 +444,41 @@ folder (this one's, when an archive is shown there) and the entry's name, for se
 * Several archives: one that is damaged does not stop the others, and there is one list at the end. Esc stops all; what is in its place by then stays.
 * `Test archive` finds a wrong check sum and an archive that is cut off. A plain tar has no check sums of its files' contents: a
   changed byte there is not found. An encrypted archive is never called whole: it cannot be read without its password.
+
+## Servers: Ctrl+F
+
+Ctrl+F, or `Connect to a server...` in the menu Command, asks for a server and shows its files in the panel, over ssh. In this version you can look at files
+there and copy them here. Nothing at the server can be changed yet.
+
+| Typed | Goes to |
+|---|---|
+| `host` | the home folder there; the user's name is the one that ssh would take |
+| `me@host` | the home folder of `me` |
+| `me@host:/srv/www` | that folder |
+| `me@host:2222:/srv` | with a port |
+| `[::1]:/srv` | an address with colons |
+
+`cd sftp:me@host:/srv` on the command line does the same. The folder begins with `/`; `~` is not known. In it a `%` is written as `%25`. Ctrl+F offers the last
+server of this session again.
+
+* **ssh logs in, as in a terminal**: with your `~/.ssh/config` (names, ports, keys, `ProxyJump`), your keys and your agent. Some things kfm
+  sets itself, whatever the settings say: no forwarding, no shared connection (`ControlMaster`), no `RemoteCommand` or `LocalCommand`, and the key of a host is always checked.
+* **A server seen for the first time**: a box shows its name, the kind of its key and the fingerprint. After a Yes ssh writes the key into `known_hosts`. No is the
+  default. With a jump host there may be two such boxes.
+* **The key of a server has changed**: kfm refuses, and the box says which line of `known_hosts` has the old one. There is no button to go on.
+* **A password, a pass phrase, a code**: a box with the words of ssh and a line of stars. Esc ends the login. A wrong one: a box with the reason, and you begin again.
+* **Who can read the password**: kfm keeps it in its memory until the panel leaves the server, so that it does not ask again when the connection has to be made
+  anew. It is in no file and no list of processes. An administrator can read the memory of a program, and on Windows any program of yours can; another ordinary
+  user cannot. A key with `ssh-agent` avoids all of this. A one-time code is not kept.
+* **What works**: moving around, the orders, marks, quick search, F3, F5 from there into a folder here, Space and Ctrl+L (the server counts),
+  bookmarks, Alt+Down, Ctrl+U. Each panel has its own connection.
+* **What does not work yet**: F4, F6, F7, F8, F5 to the server or from it into an archive. A box says so.
+* **F5**: a file is there when it is whole. What could not be read there, or changed meanwhile, is listed with its reason.
+* **A link to a folder** is entered under its own name, and `..` leads back to where you came from. F3 on a link says where it leads.
+* **Commands you type** run on this computer, in the folder that the panel showed before. At `/` `..` leads back to that folder.
+* **When the connection has gone**, the next Enter, Ctrl+R, F3 or F5 makes a new one. If the server is not reached, a box says so and the panel keeps its rows. Something
+  that was under way is not repeated by itself. An Esc in a slow folder or in F5 ends the connection too.
+* **The server** needs `sh` and the usual file tools, GNU's or not. One that allows sftp only does not work yet.
 
 ## Quick search
 
@@ -883,7 +921,7 @@ kfm does not have:
 * an internal viewer or editor (F3 and F4 run yours; without a pager F3 shows text files up to
   1 MiB in a box);
 * a way to edit a file in an [archive](#archives) (F4), to copy from one archive straight into another, to open an archive in an archive, to change a `.rar`, or to give a password;
-* remote (ssh, ftp) panels;
+* changes of files at a [server](#servers-ctrlf), a copy to one, F4 there; servers without a shell (sftp only), and ftp;
 * a trash: delete is permanent;
 * editing of owners, groups or permissions, or creation of links;
 * bookmarks for a pair of folders or for a command: one is one folder;
@@ -1102,8 +1140,8 @@ and a re-read. Navigation and marking are on keys.
 
 A panel may show a plugin's entries, not files (`__FV_FM_PL[N]` set). The registry has a row per plugin: the unit
 that brings it (`__FV_FM_PLU`), its class (`__FV_FM_PLC`), the endings of the names it opens at Enter (`__FV_FM_PLE`); `__FV_FM_PLA` is the
-one that Ctrl+PgDn asks, and `__FV_FM_PLN` holds the menu item of one that connects to something (Ctrl+F). The only one yet is `arc`, archives ([fv.fmarc](../fv.fmarc/README.md)); its unit is loaded at the first
-archive, never at the start. The panel's folder `D[N]` is then `/dev/null/NAME`, a path that
+one that Ctrl+PgDn asks, and `__FV_FM_PLN` holds the menu item of one that connects to something (Ctrl+F). There are two: `arc`, archives
+([fv.fmarc](../fv.fmarc/README.md)), and `sftp`, servers ([fv.fmsftp](../fv.fmsftp/README.md)); the unit of each is loaded when it is first needed, never at the start. The panel's folder `D[N]` is then `/dev/null/NAME`, a path that
 cannot exist, so code that joins a name to it fails instead of working on a
 real file of that name; what needs a real folder (a typed command, `cd`, the
 prompt, the settings, a relative copy target) asks `fv.fm._base N`, and

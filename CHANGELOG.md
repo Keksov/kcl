@@ -8,6 +8,14 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### kfm: the files of a server (2027-01-02)
+
+* **Ctrl+F in kfm connects to a server** by ssh: `me@host`, `me@host:/srv`, `me@host:2222:/srv`; also `cd sftp:me@host:/srv`, a bookmark, Alt+Down. F3, F5 from
+  there, Space and Ctrl+L work. Nothing at the server can be changed yet.
+* ssh logs in with the user's own settings, keys and agent. A new host key is asked about, a changed one is refused. A password is typed into a box, and is
+  kept in kfm's memory, nowhere else, until the panel leaves the server.
+* New unit **fv.fmsftp**, class `TFmSftp`, the plugin `sftp` of kfm, on tremote. kfm loads it at the first server.
+
 ### fv.app, kfm on Windows: a terminal killed while an editor is open (2027-01-02)
 
 * **kfm no longer stays behind when its mintty is killed while an editor, a pager or a shell that it started is
@@ -36,7 +44,7 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 ### kfm's plugins: questions and connections (2027-01-02)
 
 * A plugin of **kfm** can ask the user, Yes or No, or for a password that is shown as stars and that kfm keeps nowhere; it can offer a connection
-  by Ctrl+F, count by a job, and say that its server is not reached, so that the panel stays. No plugin uses this yet.
+  by Ctrl+F, count by a job, and say that its server is not reached, so that the panel stays. The plugin `sftp` uses all of this.
 * **fv.app**: `FV_APP_SHELL_CLOSE` names descriptors that a program started by `fv.app.dosShell` does not get.
 
 ### kfm: changing an archive (2027-01-01)

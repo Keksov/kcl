@@ -250,7 +250,8 @@ fv.fm._klist() {
         '  Alt+.                   show or hide the dot files')
     # (only where a plugin has it: without one the key does nothing)
     fv.fm._cnWho
-    if [[ -n $REPLY ]]; then __FMFV_keys+=('  Ctrl+F                  connect to a server'); fi
+    if [[ -n $REPLY ]]; then __FMFV_keys+=('  Ctrl+F                  connect to a server'
+        '                          (F3, F5 and Space work there so far)'); fi
     if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then
         __FMFV_keys+=('  Alt+F1, Alt+F2          the drives of the left / right panel')
     fi

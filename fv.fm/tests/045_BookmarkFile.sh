@@ -102,13 +102,13 @@ ok '40x12: the whole menu, by the key and by Command; the Insert items in a subm
     '[[ $a == *"b  Beta "*"t  Two "*"Add this place"*"Edit the list"*"┘"* && $TXT == *"b  Beta "* && $b == *Bookmarks*Insert* && $b != *"Insert name"* && $c == *"Insert name "*"Insert marked names"*"Insert other name"*"Insert its marked"* && ${ST[0]} == "$B/sub" ]]'
 # (the separator and the Insert items as far as there are rows: the box never covers the key bar)
 a=''
-for SIZE in 40x14 40x15; do
+for SIZE in 40x15 40x16; do
     run 'key kbF9' 'type c' 'snap c' "$ESC" "$ESC"
     load c
     [[ $TXT == *Bookmarks*"Insert name "*"Insert its marked"*┘* && ${ROW[-1]} == *1Help* ]] || a+=" $SIZE"
     if [[ $TXT == *├* ]]; then a+=line; fi
 done
-ok '40x14: all items without a separator, 40x15 with it, over the key bar' '[[ $a == line ]]'
+ok '40x15: all items without a separator, 40x16 with it, over the key bar' '[[ $a == line ]]'
 SIZE=80x24
 run "$CD" 'rsz 100 30' 'snap 1' 'st 1' "$CD" 'snap m' 'type b'
 load 1; a=${#ROW[@]}:$TXT
