@@ -8,6 +8,16 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### kfm: over-long names on a network path (2027-01-02)
+
+* **Fixed:** on a network path (`//server/share`) F3, F5, F6, Shift+F6 and F8 did not work on names of more than 255 bytes: `cmd`'s `dir` and
+  `del` take no such path in the form that has no limit of length. Windows PowerShell does these two now.
+* **Fixed:** F6 of a folder with such a name from a network path to a drive did not see a link in it and deleted the source with it; the
+  source stays now, and the list says so, as on a drive.
+* **Fixed:** in a folder whose name ends in a dot, beside one without it, F8 of such a name said `not deleted` when the file was gone. Such
+  names are refused there now, before anything is done.
+* **tdirectory**: `entriesFull` tells the whole names of a folder on a network path too.
+
 ### fv.app, kfm on Windows: a terminal killed while an editor is open (2027-01-02)
 
 * **kfm no longer stays behind when its mintty is killed while an editor, a pager or a shell that it started is

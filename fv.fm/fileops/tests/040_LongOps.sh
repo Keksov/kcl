@@ -12,74 +12,16 @@
 #   * a move to another drive (the test forces that way): copied, compared, deleted; a source
 #     written to meanwhile (as many bytes too) stays, one that cannot be deleted is told, as is
 #     what a cancel leaves;
-#   * a name that ends in a dot is refused; other letters; a network path; a mark on one of two
+#   * a name that ends in a dot is refused; other letters; copies from a network path (more: 099); a mark on one of two
 #     rows that look alike does not go to the other;
 #   * a cancel: no staging folder stays, with such names in it too; the source is whole;
 #   * KFM_JAIL; names with %, &, !, ^; F4 opens nothing.
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_testlib.sh"
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_navlib.sh"
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../tdirectory/tests/longname_helper.sh"
 fm_init "$(basename "$0" .sh)" "$@"
 fmn_init
-TMP=$FVW_TMP
-S=$TMP/lo/s T=$TMP/lo/t
-mkdir -p "$TMP/lo"
-yes() { kt_test_start "$1"; if [[ $2 == "$3" ]]; then kt_test_pass ok; else kt_test_fail "expected [$2] got [$3]"; fi; }
-
-# ls_ DIR — REPLY = what is in DIR by the whole names, folders first: NAME without
-# the 漢, #their count, and :SIZE or / after it
-ls_() {
-    local i n h f=''
-    local -a L_full=()
-    REPLY=''
-    tdirectory.entriesBegin "$1" L || { REPLY=none; return 0; }
-    if (( ! ${#L_name[@]} )); then return 0; fi
-    tdirectory.entriesKinds L; tdirectory.entriesSizes L; tdirectory.entriesFull L
-    for i in "${!L_name[@]}"; do
-        n=${L_full[i]:-${L_name[i]}} h=${n//[!漢]/}
-        n=${n//漢/}${h:+#${#h}}
-        if [[ ${L_kind[i]} == f ]]; then f+="$n:${L_size[i]} "; else REPLY+="$n/ "; fi
-    done
-    REPLY+=$f
-    REPLY=${REPLY% }
-}
-tree() { tdirectory.getStatistics C "$1" >/dev/null; REPLY="$C_files $C_dirs $C_size $C_partial"; }
-fresh() { ln_remove "$S"; ln_remove "$T"; mkdir -p "$T"; ln_tree "$S"; }
-all='D#90/ e/ a#90:5 a2#90:7 short:10 #85:3'
-
-eval "t_ae_$(declare -f fv.fm._appEvent)"
-fv.fm._appEvent() {
-    local t_r=0
-    t_ae_fv.fm._appEvent "$@" || t_r=$?
-    dump "$TMP/d.1"
-    return $t_r
-}
-eval "t_ed_$(declare -f fv.fm._edlg)"
-fv.fm._edlg() { printf '%s\0' ${__FV_FM_EM[@]+"${__FV_FM_EM[@]}"} >> "$TMP/em"; t_ed_fv.fm._edlg "$@"; }
-eval "t_ms_$(declare -f fv.fm._msg)"
-fv.fm._msg() { printf -- "$@" >> "$TMP/msg"; t_ms_fv.fm._msg "$@"; }
-eval "t_as_$(declare -f fv.fm._ask)"
-fv.fm._ask() { printf '%s|' "$2" >> "$TMP/ask"; t_as_fv.fm._ask "$@"; }
-# do_ KEYS... — a run (the keys' end ends it, rc 255: the job's box would take an F10); R = the source's listing, U = the target's, ASK, MSG, ERR_ = the
-# question's names, a message box, the error list; FOC the highlighted name
-SF6=$'raw:\e[17;2~'
-do_() {
-    local -a m=()
-    rm -f -- "$TMP/ask" "$TMP/msg" "$TMP/em" "$TMP/d.1"
-    DIRS=("$S" "$T")
-    fm_keys "$TMP/k.keys" "$@"
-    fm_run HOME=/nonexistent ${RUNENV[@]+"${RUNENV[@]}"} -- --fv-keys "$TMP/k.keys" "${DIRS[@]}"
-    ls_ "$S"; R=$REPLY; ls_ "$T"; U=$REPLY
-    ASK='' MSG='' FOC=''
-    if [[ -f $TMP/ask ]]; then ASK=$(<"$TMP/ask"); fi
-    if [[ -f $TMP/msg ]]; then MSG=$(<"$TMP/msg"); fi
-    if [[ -f $TMP/em ]]; then mapfile -d '' -t m < "$TMP/em"; fi
-    if (( ${#m[@]} )); then printf -v ERR_ '%s|' "${m[@]}"; else ERR_=''; fi
-    ERR_=${ERR_%'|'}
-    if [[ $FM_RC != 255 || -n $FM_ERR ]]; then ERR_+=" rc $FM_RC [$FM_ERR]"; fi
-    getd "$TMP/d.1"; FOC=${DUMP[18]-}
-}
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_longlib.sh"
 
 if ! ln_windows || ! fresh; then
     kt_test_start "names longer than 255 bytes"; kt_test_pass "SKIP: ENV not a Windows runtime"
@@ -180,8 +122,6 @@ fresh; mkdir "$TMP/lo/real"; echo keep > "$TMP/lo/real/f"
 ( cd "$S" && ln_cmd mklink /j "J$LN_90" "$(cygpath -w "$TMP/lo/real")" )
 ls_ "$S"
 if [[ $REPLY == *'J#90/'* ]]; then
-    lg() { local i; it=(); for i in "$@"; do it+=("$S/$i"); done; }   # the engines, by the whole names
-    em() { local IFS='|'; REPLY="${__FV_FM_EM[*]}"; }
     lg "J$LN_90"; kd=(f); fv.fm.delItems it "$S" kd; em; a=$REPLY
     fv.fm.copyItems it "$T"; em; a+="|$REPLY"; fv.fm.moveItems it "$T"; em; a+="|$REPLY"
     ls_ "$T"; w='a link, and its name is too long'
@@ -193,8 +133,6 @@ if [[ $REPLY == *'J#90/'* ]]; then
     yes "... deleted: the link goes, not what it leads to" "|e/ a#90:5 a2#90:7 short:10 #85:3|keep" "$a|$REPLY|$(<"$TMP/lo/real/f")"
 else
     kt_test_start "a link with such a name"; kt_test_pass "SKIP: ENV mklink /j made none"
-    lg() { local i; it=(); for i in "$@"; do it+=("$S/$i"); done; }
-    em() { local IFS='|'; REPLY="${__FV_FM_EM[*]}"; }
 fi
 fresh; ( cd "$S" && ln_cmd "$SYSTEMROOT\\System32\\attrib.exe" +h "a$LN_90" )
 lg "a$LN_90"; fv.fm.copyItems it "$T"; em; a=$REPLY; ls_ "$T"; a+="|$REPLY"

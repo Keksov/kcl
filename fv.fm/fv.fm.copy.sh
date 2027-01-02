@@ -1429,6 +1429,21 @@ win() {
     esac
     p=${p%"\\"}
 }
+# A network path, \\?\UNC\…: `del` and `dir` of cmd take none ("syntax is incorrect", whatever the
+# name), everything else here does. \\server\share without the \\?\ is no way round: a path of more
+# than 260 characters then needs a setting of the system, and a folder `X.` is read as `X`, its neighbour.
+# So Windows PowerShell does these by calls of the system: ps PATH CODE, PATH is $p (0.2 s; an error: 3)
+net() { case $1 in "\\\\?\\UNC\\"*) return 0 ;; esac; return 1; }
+ps() { KA=$1 "$w/WindowsPowerShell/v1.0/powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "trap { exit 3 }; \$p = \$env:KA; $2" </dev/null 2>/dev/null; }
+# (the folders in $p, not through links, as UTF-8; the status is 0 when there is a link, 1 when not)
+walk="\$r = 1; \$t = New-Object Text.StringBuilder; \$q = New-Object Collections.Stack; \$q.Push(\$p)
+    while (\$q.Count) {
+        foreach (\$e in (New-Object IO.DirectoryInfo (\$q.Pop())).GetFileSystemInfos()) {
+            if (\$e.Attributes -band 1024) { \$r = 0 }
+            elseif (\$e.Attributes -band 16) { [void]\$t.Append(\$e.FullName).Append([char]10); \$q.Push(\$e.FullName) }
+        }
+    }
+    \$t = [Text.Encoding]::UTF8.GetBytes(\$t.ToString()); [Console]::OpenStandardOutput().Write(\$t, 0, \$t.Length); exit \$r"
 has() { KA="\"$1\""; run "if exist !KA! (exit 7) else exit 8"; [ $? = 7 ]; }
 # k d a folder, f a file, l a link; h 1 hidden or system. (PATH\* and not PATH\, which a
 # network path has for a file too)
@@ -1443,6 +1458,7 @@ kind() {
 # (the line before the last of `dir`: "1 File(s) 5 bytes" in the system'"'"'s language;
 # `for %I` takes the ? of \\?\ for a wildcard)
 size() {
+    if net "$1"; then z=$(ps "$1" "[Console]::Write((New-Object IO.FileInfo \$p).Length)"); return; fi
     KA="\"$1\""
     z=$("$w/cmd.exe" /d /v:on /c "dir /a /-c !KA!" 2>/dev/null </dev/null) || { z=; return; }
     z=${z%"$nl"*}
@@ -1463,7 +1479,11 @@ robo() {
 # odd PATH: a name in it ends in a . or a blank
 odd() { case $1\\ in *[.\ ]\\*) return 0 ;; esac; return 1; }
 # (its folders by name: robocopy /L does not tell a new empty one; what it tells of one file)
-dirs() { KA="\"$1\""; "$w/cmd.exe" /d /v:on /c "dir /s /b /a:d !KA!" 2>/dev/null </dev/null | "$b/cksum"; }
+dirs() {
+    if net "$1"; then ps "$1" "$walk" | "$b/cksum"; return; fi
+    KA="\"$1\""
+    "$w/cmd.exe" /d /v:on /c "dir /s /b /a:d !KA!" 2>/dev/null </dev/null | "$b/cksum"
+}
 snap() { "$w/robocopy.exe" "${x:-.}" "$y" "$1" /L /TS /BYTES /NC /NDL /NJH /NJS 2>/dev/null </dev/null | "$b/cksum"; }
 fid() { "$w/fsutil.exe" file queryfileid "$1" 2>/dev/null </dev/null; }
 # (a scanner may hold what is new for a moment: tried again)
@@ -1479,11 +1499,25 @@ put() {
         "$b/sleep" 0.5
     done
 }
+# (a read-only file on a network path loses that mark first and gets it back if it stays)
 zap() {
     n=0
     while :; do
         KA="\"$1\""
-        case $2 in d) run "rd /s /q !KA!" ;; e) run "rd !KA!" ;; *) run "del /f /q /a !KA!" ;; esac
+        case $2 in
+            d) run "rd /s /q !KA!" ;;
+            e) run "rd !KA!" ;;
+            *)
+                if net "$1"; then
+                    ps "$1" "try { [IO.File]::Delete(\$p) } catch {
+                        \$a = [IO.File]::GetAttributes(\$p)
+                        if (\$a -band 1) {
+                            [IO.File]::SetAttributes(\$p, \$a -band -2)
+                            try { [IO.File]::Delete(\$p) } catch { [IO.File]::SetAttributes(\$p, \$a) }
+                        }
+                    }" >/dev/null
+                else run "del /f /q /a !KA!"; fi ;;
+        esac
         if ! has "$1"; then return 0; fi
         n=$((n + 1))
         if [ $n -gt 2 ]; then return 14; fi
@@ -1495,7 +1529,9 @@ if [ "$op" = del ]; then q=$1; shift; fi
 win "$1"
 d=$p s=$p\\$2
 if [ "$op" = at ]; then has "$s" || exit 10; exit 0; fi
+# (in a folder `X.` beside `X` too `if exist` looks into X: what it says is no proof there)
 case $2 in *[.\ ]) exit 21 ;; esac
+case $d\\ in *.\\*) exit 21 ;; esac
 kind "$s"
 case $k in "") exit 10 ;; l) exit 12 ;; esac
 if [ "$op" = del ]; then
@@ -1579,8 +1615,13 @@ if [ "$k" = f ]; then
     o=$o\\$2
 else
     n=$(dirs "$s")
-    KA="\"$s\""
-    if run "dir /s /b /a:l !KA!"; then l=1; fi
+    if net "$s"; then
+        ps "$s" "$walk" >/dev/null
+        case $? in 0) l=1 ;; 1) ;; *) exit 14 ;; esac
+    else
+        KA="\"$s\""
+        if run "dir /s /b /a:l !KA!"; then l=1; fi
+    fi
     robo "$s" "$o" /E
     if [ $? -ge 8 ]; then exit 14; fi
     robo "$s" "$o" /E /L || { g=/FFT; robo "$s" "$o" /E /L $g || exit 16; }

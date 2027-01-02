@@ -288,6 +288,13 @@ if ln_tree "$L"; then
         w="0:4 Dd:D$LN_90 af5:a$LN_90 af7:a${LN_90}2 ${LN_85:0:1}f3:$LN_85"
         tdirectory.entriesFull P; long_f
         eq "entriesFull: the whole names, of the two that are the same when cut each its own" "$w" "$GOT"
+        # (a network path: cmd's `dir` takes none as \\?\UNC\...)
+        u=$(cygpath -am "$L"); u=//localhost/${u/:/$}
+        if [[ "$(cat "$u/short" 2>/dev/null)" == "$(cat "$L/short")" ]]; then
+            tdirectory.entriesBegin "$u" P; tdirectory.entriesKinds P; tdirectory.entriesSizes P; tdirectory.entriesFull P; long_f
+            eq "... by a network path too" "$w" "$GOT"
+            tdirectory.entriesBegin "$L" P; tdirectory.entriesKinds P; tdirectory.entriesSizes P
+        else eq "... by a network path too (SKIP: ENV no //localhost/C\$ here)" 1 1; fi
         ln_cmd 2>/dev/null; ( cd "$L" && printf 1 > t && ln_cmd copy t "a${LN_90}0" && rm -f t )
         tdirectory.entriesFull P; long_f
         eq "... one more of them came: those are not told, the others are" "0:2 Dd:D$LN_90 ${LN_85:0:1}f3:$LN_85" "$GOT"

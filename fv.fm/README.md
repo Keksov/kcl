@@ -198,7 +198,8 @@ in a name appears as `?`.
 * Windows allows longer names than Cygwin's tools can open (more than 255 bytes, 127 Cyrillic
   letters). Files and folders with such names are in the panel, files with size and date, and Ctrl+L
   and the totals of the marks count them. F3, F5, F6, Shift+F6 and F8 work on them by Windows' own
-  programs (`cmd`, `robocopy`), also when two names look the same in the panel:
+  programs (`cmd`, `robocopy`; on a network path also Windows PowerShell), also when two names look the same
+  in the panel:
   * F8 shows the whole name in its question, and asks about each marked file whose name looks like
     another's. After it kfm looks whether the file is gone. There is no undo, as everywhere.
   * F5 and F6 never write over anything: a name the target has is refused (`already exists in the

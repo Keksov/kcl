@@ -1450,7 +1450,8 @@ tdirectory._sizesOf() {
 # The sh text of entriesFull: TOOLS AWK CMD DIR. cmd's own `dir` in UTF-16 (/u), DIR
 # as \\?\..., so that its length does not matter: folders, files, links, a
 # line `/` after each (no name is that). DIR goes in a variable, put in after cmd has read
-# its line (/v:on): a %, & or ! in it means nothing there
+# its line (/v:on): a %, & or ! in it means nothing there. `dir` takes no network path in that
+# form (\\?\UNC\...), so Windows PowerShell lists such a DIR, in the same way
 __TD_FN_SH='
 b=$1 a=$2 c=$3
 unset DIRCMD
@@ -1460,9 +1461,25 @@ case $d in
     "\\\\"*) d="\\\\?\\UNC\\${d#??}" ;;
     *) d="\\\\?\\$d" ;;
 esac
-KCL_D="\"$d\"" MSYS2_ARG_CONV_EXCL="*" MSYS2_ENV_CONV_EXCL="*" "$c" /u /d /v:on /c \
-    "dir /b /a:d-l !KCL_D!&echo /&dir /b /a:-d-l !KCL_D!&echo /&dir /b /a:l !KCL_D!&echo /" </dev/null 2>/dev/null \
-    | env LC_ALL=C "$b/gawk" "$a" && echo .
+export MSYS2_ARG_CONV_EXCL="*" MSYS2_ENV_CONV_EXCL="*"
+case $d in
+    "\\\\?\\UNC\\"*)
+        KCL_D=$d "${c%/*}/WindowsPowerShell/v1.0/powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "trap { exit 3 }
+            \$t = New-Object Text.StringBuilder; \$n = [string][char]13 + [char]10
+            \$x = (New-Object IO.DirectoryInfo \$env:KCL_D).GetFileSystemInfos()
+            foreach (\$k in 16, 0, 1024) {
+                foreach (\$e in \$x) {
+                    \$a = [int]\$e.Attributes
+                    if (\$a -band 1024) { \$a = 1024 } else { \$a = \$a -band 16 }
+                    if (\$a -eq \$k -and \$e.Name.Length -gt 80) { [void]\$t.Append(\$e.Name).Append(\$n) }
+                }
+                [void]\$t.Append([char]47).Append(\$n)
+            }
+            \$t = [Text.Encoding]::Unicode.GetBytes(\$t.ToString()); [Console]::OpenStandardOutput().Write(\$t, 0, \$t.Length)" </dev/null 2>/dev/null ;;
+    *)
+        KCL_D="\"$d\"" "$c" /u /d /v:on /c \
+            "dir /b /a:d-l !KCL_D!&echo /&dir /b /a:-d-l !KCL_D!&echo /&dir /b /a:l !KCL_D!&echo /" </dev/null 2>/dev/null ;;
+esac | env LC_ALL=C "$b/gawk" "$a" && echo .
 '
 # -> KIND/CUT/NAME/ for each name of 253 bytes or more: CUT what the
 # runtime gives of it, NAME all of it as Windows has it (U+F001..U+F07F stay)
