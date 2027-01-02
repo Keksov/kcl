@@ -14,8 +14,8 @@ Commit hashes in parentheses point at the change for readers who want the diff.
   `del` take no such path in the form that has no limit of length. Windows PowerShell does these two now.
 * **Fixed:** F6 of a folder with such a name from a network path to a drive did not see a link in it and deleted the source with it; the
   source stays now, and the list says so, as on a drive.
-* **Fixed:** in a folder whose name ends in a dot, beside one without it, F8 of such a name said `not deleted` when the file was gone. Such
-  names are refused there now, before anything is done.
+* **Fixed:** in a folder whose name ends in a dot, beside one without it (`X.` and `X`), F8 of such a name deleted the file of that name in the
+  neighbour as well. Such names are refused there now, before anything is done.
 * **tdirectory**: `entriesFull` tells the whole names of a folder on a network path too.
 
 ### fv.app, kfm on Windows: a terminal killed while an editor is open (2027-01-02)
