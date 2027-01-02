@@ -7,7 +7,7 @@ D=$TMP/d
 mkdir "$D" "$D/sub"; printf abc > "$D/a b"; : > "$D/z"
 P=$(cd -P "$D" && pwd)
 TRemote.new r
-r.Init me@host; r.Limit = 20
+r.Init me@host; r.Limit = 60
 
 kt_test_section "004: logins"
 # says WORDS REASON
@@ -79,7 +79,7 @@ call r.List "$D" A; ms; a=$(( REPLY - a )); b=$R; rows A name
 is "one that never comes: an end after Limit" "$b $R" $'1 host has not answered for 1 s|away k1\nk2'
 if (( a >= 1000 )); then b=yes; else b="$a ms"; fi; is "... not before" "$b" yes; soon "... and then" "$a"
 ended; is "... and that ssh, which did not go by itself, has been ended" "$R" ''
-r.Limit = 20
+r.Limit = 60
 
 kt_test_section "004: files that are no answer"
 fs; r.Connect

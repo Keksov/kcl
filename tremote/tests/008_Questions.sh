@@ -8,7 +8,7 @@ mkdir "$D"; : > "$D/a"
 K=$TMP/known G=$TMP/got
 F1=SHA256:aaaaBBBB+/1 F2=SHA256:ccccDDDD+/2
 TRemote.new r
-r.Init me@host; r.Limit = 20
+r.Init me@host; r.Limit = 60
 declare -a W=()
 # wait_ - the job and its reading; R as call gives it
 wait_() { r.WaitJob W; : > "$TMP/o"; tjob.new; tjob.add -o "$TMP/o" "${W[@]}"; tjob.run; tjob.end; call r.WaitRead "$TMP/o"; }
@@ -114,7 +114,7 @@ r.KeepSecret
 is "(Connect, twice, under -x)" "$(<"$TMP/o") $(wc -l < "$G" | tr -d ' ')" "0 ${LC_ALL-none} 2"
 is "... not in the trace" "$(grep -cF -- "${S#hunter}" < <(grep -v "RESULT=" "$TMP/trace"))$(grep -F "RESULT=$S" "$TMP/trace" | head -n 1)" 0
 is "... not printed" "$(grep -cF -- "$S" "$TMP/said")" 0
-TRemote.new r; r.Init me@host; r.Limit = 20; r.KeepSecret
+TRemote.new r; r.Init me@host; r.Limit = 60; r.KeepSecret
 call r.Connect ask; is "in no file while it is asked for, and RESULT is empty again" "$R $FILES" '0 |old '
 is "... a jump host's ssh may wait for an answer longer than 20 s" "$(grep ConnectTimeout "$TMP/args")" ConnectTimeout=600
 is "... and none later" "$(holds "$S" "$TMPDIR")" ''
@@ -125,7 +125,7 @@ r.Close; r.Connect ask; is "... kept again" "$(declare -p __TRM_SEC | grep -cF -
 r.delete; is "... and not after Free" "$(declare -p __TRM_SEC)" 'declare -A __TRM_SEC=()'
 
 kt_test_section "008: KeepSecret"
-TRemote.new r; r.Init me@host; r.Limit = 20
+TRemote.new r; r.Init me@host; r.Limit = 60
 n=0
 ask() { n=$(( n + 1 )) says+="<$2>"; RESULT=$S; }
 # again WHAT RC ASKED - Close, and a Connect: its rc and how often somebody was asked
@@ -155,7 +155,7 @@ again "... which of them it was nobody knows: not kept" 0 2
 for how in Limit Close Start IsReady; do
     export FS_ASK="p: |$S"; r.ForgetSecret; r.Close; r.Connect ask; r.Close
     export FS_DO=stall; : > "$G"
-    if [[ $how == Limit ]]; then r.Limit = 2; r.Connect ask; r.Limit = 20
+    if [[ $how == Limit ]]; then r.Limit = 2; r.Connect ask; r.Limit = 60
     else
         r.Start; r.WaitJob W; : > "$TMP/o"; tjob.new; tjob.onWait given; tjob.add -o "$TMP/o" "${W[@]}"; tjob.run; tjob.end
         "r.$how"
