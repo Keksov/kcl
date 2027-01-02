@@ -5,7 +5,7 @@
 > `THttpRouter`), the transport seam (`THttpTransport`, `TReplayTransport`,
 > `TNetcatTransport`, `TSocatTransport`), the server (`THttpServer`) and the application
 > (`THttpApplication : TCustomApplication`) — plus two runnable examples, the
-> bench and the docs. Suite `tests/001`–`010` = **535 checks, green on bash
+> bench and the docs. Suite `tests/001`–`011` = **574 checks, green on bash
 > 5.2.37 and on bash 5.3.9**, threaded and (5.2.37) under `--mode single`, the
 > socket tests **run** (not skipped) on both — on GNU netcat under Windows,
 > on socat in the Linux lab VMs. A post-completion review
@@ -850,7 +850,7 @@ bash kcl/thttpserver/tests/tests.sh --mode single   # sequential
 PATH="/c/bin/msys64/usr/bin:$PATH" /c/bin/msys64/usr/bin/bash.exe kcl/thttpserver/tests/tests.sh
 ```
 
-**535 checks, green on bash 5.2.37 and bash 5.3.9**, threaded (twice each) and
+**574 checks, green on bash 5.2.37 and bash 5.3.9**, threaded (twice each) and
 under `--mode single` (5.2.37), the socket files run on both (GNU netcat); in
 the Linux lab VMs they run on socat (L2.7-N2). Case by case:
 [TEST_COVERAGE_NOTES.md](../docs/dev/thttpserver/TEST_COVERAGE_NOTES.md).
@@ -864,7 +864,7 @@ the Linux lab VMs they run on socat (L2.7-N2). Case by case:
 | `005_Lifecycle.sh` | 21 | what a Serve leaves (fds, traps, children, temp dir, instances), port release, TERM with a held connection, TERM while idle, the listening-only Shutdown | netcat/socat |
 | `006_Application.sh` | 40 | options, ServerClass, routes before Initialize, the DoRun mapping, OnAcceptIdle under Run, Stopping, Terminate, TERM and SIGPIPE on the app path, fact 22, Destroy, fork-free DoRun; sockets: `--port=N`, `/quit`, fact 10, TAuthServer 401/200, TERM | replay + netcat/socat |
 | `007_Hostile.sh` | 23 | response splitting at every field, hostile params/headers/queries, every parser status over `/dev/tcp`, slowloris, oversize, two `Host` headers and a leading bare LF on the wire | replay + netcat/socat |
-| `008_Contract.sh` | 149 | source integrity, the scope of every file, the transport's mechanism, C8/C9/C11, `set -eu` children, one debug line per rc 1/2 path, fork-free ServeOne (one named exception: a body under a readonly multibyte `LC_ALL`, one fork); the backend detection (L2.7-N1/N2: every precedence rule and WHY), TSocatTransport's argv and `_state` on recorded socat lines, the mechanism over a fake socat, the server factory | replay + fake nc/socat |
+| `008_Contract.sh` | 150 | source integrity, the scope of every file, the transport's mechanism, C8/C9/C11, `set -eu` children, one debug line per rc 1/2 path, fork-free ServeOne (one named exception: a body under a readonly multibyte `LC_ALL`, one fork); the backend detection (L2.7-N1/N2: every precedence rule and WHY), TSocatTransport's argv and `_state` on recorded socat lines, the mechanism over a fake socat, the server factory | replay + fake nc/socat |
 | `009_Demo.sh` | 14 | both examples as a user runs them: every route kind, the store, HEAD/404/405, the token, `/quit`, the refused command line, no nc | netcat/socat |
 | `010_Bench.sh` | 4 | the loose relative gate on the replay path (§11) | replay |
 | `011_ReadonlyLocale.sh` | 24 | a readonly `LC_ALL` under `set -e` + `inherit_errexit`: the message units against the `LC_ALL=C` reference (C, POSIX, C.UTF-8, ru_RU), `ReadFrom` of 13 body shapes, the 408 deadline, a pipelined request and a FIFO under readonly C.UTF-8 and ru_RU.UTF-8 (each equal to an `LC_ALL=C` caller) and with an unusable `$BASH`, a socket server serving four requests (byte `Content-Length`, the English `Date`, decoded params, a UTF-8 POST body echoed whole, the access log) | replay + netcat/socat |

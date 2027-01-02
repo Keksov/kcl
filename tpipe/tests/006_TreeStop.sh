@@ -39,6 +39,10 @@
 #      of ours, for 1 s, never a KILL (tpipe._ptReterm)
 #   I  the nap between two looks: on bash < 5.2 no timed read, which can lose
 #      its timeout there when a child ends just then, and hang the stop
+#   J  linux: a TERM lost between the fork and the exec of a descendant or of
+#      the producer: sent again once the new program runs, not before
+#      (tpipe._ptForks, _ptFresh); a program started after the TERM gets one
+#      too when a function's runs on for __TPIPE_LATE_US
 #
 # Every case runs in a CHILD bash under `timeout`, so a stop path that hangs
 # fails the case instead of the suite.
@@ -640,6 +644,85 @@ else
         kt_test_fail "want def=$want; sleep: [$a]; read: [$b]"
     fi
 fi
+
+# J: a tree of three, none of which ever got a TERM (all of them "lost"): a subshell that becomes a program 0.3 s
+# after the marking and has a TERM handler until then, a subshell that stays one, and a program; the producer lives on
+FRESH="$TMP/fresh_child.sh"
+cat > "$FRESH" <<'CHILD_EOF'
+source "$1/tpipe.sh"
+cd "$2" || exit 9
+__tpi_nfd='' __tpi_ext=1 __tpi_sf='' __tpi_new=()
+declare -A __tpi_fk=() __tpi_pp=() __tpi_seen=()
+sleep 30 & __tpi_pid=$!
+( trap 'echo early > early' TERM; until [[ -e go ]]; do sleep 0.02; done; sleep 0.3; exec sleep 30 ) & a=$!
+( trap 'echo asked > asked' TERM; for (( i = 0; i < 300; i++ )); do sleep 0.1; done ) & b=$!
+sleep 30 & c=$!
+for (( i = 0; i < 100; i++ )); do [[ $(tr '\0' ' ' < /proc/$c/cmdline) == 'sleep 30 ' && $(tr '\0' ' ' < /proc/$__tpi_pid/cmdline) == 'sleep 30 ' ]] && break; sleep 0.02; done
+__tpi_tree=( "$a" "$b" "$c" )
+for p in "$__tpi_pid" "${__tpi_tree[@]}"; do __tpi_seen[$p]=1; done
+tpipe._ptScan
+tpipe._ptForks
+m=''; for p in "$a" "$b" "$c"; do m+=${__tpi_fk[$p]+x}-; done
+: > go
+t0=${EPOCHREALTIME/[.,]/}
+tpipe._ptFresh
+ms=$(( (${EPOCHREALTIME/[.,]/} - t0) / 1000 ))
+kill -0 "$c" && c_=alive
+builtin kill -KILL "$b" "$c" "$__tpi_pid"
+wait "$a"; ra=$?
+wait "$b" "$c" "$__tpi_pid"
+echo "marked=$m a=$ra early=$([[ -e early ]] && echo yes) asked=$([[ -e asked ]] && echo yes) c=${c_:-gone} ms=$ms"
+CHILD_EOF
+kt_test_start "a TERM lost in the exec of a descendant is sent again when the program runs; a subshell that stays one and a program get no second"
+if [[ "$OSTYPE" != linux* || ! -r /proc/self/cmdline ]]; then kt_test_pass "N/A: linux only"
+elif ! kt_need_timeout; then kt_test_pass "SKIP: $KT_TIMEOUT_WHY"
+else
+    mkdir -p "$TMP/fresh"
+    a="$("$KT_TIMEOUT" -k 10 60 "$BASH" "$FRESH" "$TP_DIR" "$TMP/fresh" </dev/null 2>"$TMP/err.fresh")"
+    if [[ "$a" == "marked=x-x-- a=143 early= asked= c=alive ms="* ]] && (( ${a##*=} >= 950 && ${a##*=} < 10000 )); then kt_test_pass "$a"
+    else kt_test_fail "[$a] err=[$(head -c 400 "$TMP/err.fresh")]"; fi
+fi
+
+# the producer itself becomes another program after the marking, its TERM lost
+LATE="$TMP/late_child.sh"
+cat > "$LATE" <<'CHILD_EOF'
+[[ $3 == late ]] && declare -r __TPIPE_LATE_US=300000
+source "$1/tpipe.sh"
+cd "$2" || exit 9
+late()  { trap 'sleep 30; sleep 31; exit 3' TERM; printf 'x\n'; while :; do sleep 0.05; done; }
+clean() { trap 'sleep 0.3 && echo done > clean; exit 4' TERM; printf 'x\n'; while :; do sleep 0.05; done; }
+t0=${EPOCHREALTIME/[.,]/}
+case $3 in
+    late|clean) TPipe.first -- "$3"; TPipe.lastRc; r=$RESULT ;;
+    exec)
+        declare -A __tpi_fk=() __tpi_pp=() __tpi_seen=()
+        declare -a __tpi_tree=() __tpi_new=()
+        __tpi_nfd='' __tpi_ext=0 __tpi_sf=on
+        ( trap ':' TERM; until [[ -e go ]]; do sleep 0.02; done; exec sleep 30 ) & __tpi_pid=$!
+        __tpi_seen[$__tpi_pid]=1
+        tpipe._ptScan; tpipe._ptForks
+        m=${__tpi_fk[$__tpi_pid]+marked}
+        : > go
+        tpipe._ptFresh
+        if tpipe._ptAlive "$__tpi_pid"; then m+=-alive; kill -KILL "$__tpi_pid" "${__tpi_tree[@]}"; fi
+        wait "$__tpi_pid"; r="$? $m" ;;
+esac 2>/dev/null
+echo "$r $(cat clean 2>/dev/null) ms=$(( (${EPOCHREALTIME/[.,]/} - t0) / 1000 ))"
+CHILD_EOF
+late_case() {   # MODE WANT WHAT
+    local a=''
+    kt_test_start "$3"
+    if [[ "$OSTYPE" != linux* || ! -r /proc/self/cmdline ]]; then kt_test_pass "N/A: linux only"; return 0; fi
+    if ! kt_need_timeout; then kt_test_pass "SKIP: $KT_TIMEOUT_WHY"; return 0; fi
+    mkdir -p "$TMP/late.$1"
+    a="$("$KT_TIMEOUT" -k 10 60 "$BASH" "$LATE" "$TP_DIR" "$TMP/late.$1" "$1" </dev/null 2>"$TMP/err.late")"
+    if [[ "$a" == "$2 ms="* ]] && (( ${a##*=} < 20000 )); then kt_test_pass "$a"
+    else kt_test_fail "[$a] err=[$(head -c 400 "$TMP/err.late")]"; fi
+    return 0
+}
+late_case exec  '143 marked ' "a producer that becomes a program after its TERM gets another"
+late_case late  '3 '          "the programs that a function starts after the TERM, one after the other, do not hold the stop"
+late_case clean '4 done'      "the work of a function's own TERM trap is left to end"
 
 # With no process table the stop path is exactly the pre-DL13 one: the
 # producer is TERMed (lastRc 143, the call returns), its descendants are not.

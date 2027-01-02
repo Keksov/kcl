@@ -30,8 +30,8 @@ All of them rare, and only under load; the wrappers that run over tpipe (`TGrep`
   one of 1400 calls on 5.2.37 under load.
 * `first` or `stop` right when a function producer was starting a program could last as long as that program: one of 300 to one of 900
   stops, on bash 5.3 more rarely.
-* A program that a function producer starts only after the stop gets a `TERM` after 5 s. So the function's own EXIT or `TERM` trap
-  has 5 s for each program it runs; before there was no bound.
+* Each program that a function producer starts only after the stop gets a `TERM` when it has run for 5 s, the programs of the function's own
+  EXIT or `TERM` trap too; before there was no bound. A program that such a trap runs by `exec` gets one at once.
 
 ### tremote: a server's folders by ssh (2027-01-02)
 
