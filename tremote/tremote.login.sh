@@ -113,6 +113,31 @@ tremote._loginOver() {
     fi
     __trm_D[_at]='' __trm_D[_q]='' __trm_D[_qt]='' __trm_D[_fifo]='' __trm_D[_more]='' __trm_D[_had]=''
 }
+# _asked ASK — the files ASK* have gone, but for FIFOs, so who waits at one of those goes too, a fifth of a second later. One that hangs in the opening of its FIFO (seen
+# once on Git-bash, at full CPU) does not look; and below a native ssh.exe it is in no process group of ssh's: after a second it is ended. Only on the
+# Cygwin family, and only when it is ours for certain: a bash without a parent there, no younger than the FIFO that it has made in our private
+# folder, with its PID in the name; who is given that number later is younger
+tremote._asked() {
+    local RESULT='' __trm_f __trm_p __trm_x='' __trm_i
+    if shopt -q failglob; then __trm_x=1; shopt -u failglob; fi
+    set -- "$1"*.s-*
+    if [[ -n $__trm_x ]]; then shopt -s failglob; fi
+    for __trm_f; do
+        __trm_p=${__trm_f##*-}
+        if [[ ! -p $__trm_f || ! -r /proc/$__trm_p/exename ]] || tremote._gone "$__trm_p" 1000000; then continue; fi
+        for (( __trm_i = 0; __trm_i < 5; __trm_i++ )); do
+            __trm_x=''
+            { IFS= read -r -d '' __trm_x < "/proc/$__trm_p/exename"; } 2>/dev/null || :
+            __trm_x=${__trm_x%$'\n'}
+            if [[ ! -d /proc/$__trm_p || /proc/$__trm_p -nt $__trm_f ]] || [[ $__trm_x != */bash && $__trm_x != */bash.exe ]]; then break; fi
+            if ! kproc.parent "$__trm_p" || [[ $RESULT != 1 ]]; then break; fi
+            # (a signal of the runtime's is for a process that still answers; its own `kill -f` has Windows end it)
+            if (( ! __trm_i )); then kill -KILL "$__trm_p" 2>/dev/null || :
+            elif __trm_x=$(type -P kill); then "$__trm_x" -f -KILL "$__trm_p" >/dev/null 2>&1 </dev/null || :; fi
+            if tremote._gone "$__trm_p" 300000; then break; fi
+        done
+    done
+}
 # _askEnv — in the child that becomes ssh: who is asked. A jump host's ssh, which has none of our options, has it too (F27)
 tremote._askEnv() {
     local __trm_b=${BASH-} __trm_a=${__trm_D[_at]}

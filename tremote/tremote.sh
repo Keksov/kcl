@@ -180,7 +180,7 @@ kfm_out() { printf "KFM %s %s %s\n%s\n%s" "$kfm_n" "$1" "$((${#2}+1+${#kfm_n}))"
 kfm_do() {
     kfm_n=$1; shift
     { ( "$@" ) || kfm_out 9 ""; } </dev/null >/dev/null & c=$!
-    read -r l && [ "$l" = more ] || { trap "" TERM; kill -TERM "-$$" || kill "$c"; exit; }
+    read -r l && [ "$l" = more ] || { trap "" TERM; { [ "$$" -gt 1 ] && kill -TERM "-$$"; } || kill "$c"; exit; }
     wait "$c"
 }
 kfm_hello() { echo >&4; kfm_out 0 "$$"; }
@@ -452,7 +452,7 @@ tremote._born() {
 }
 # _dog DIR OWNER — the watchdog of the shell OWNER: told `PID` of the ssh ('' none), a NUL behind it. At `end`, or
 # at the end of its pipe, OWNER gone: an ssh that is still there a second later is ended, if it is that process (its start
-# time; the Cygwin family changes that in an exec: then a parent that is OWNER or 1), what it has left behind too, and DIR removed
+# time; the Cygwin family changes that in an exec: then a parent that is OWNER or 1), what it has left behind too (_asked), and DIR removed
 tremote._dog() {
     trap - ERR DEBUG RETURN
     trap '' INT TERM HUP QUIT TSTP WINCH PIPE
@@ -474,6 +474,9 @@ tremote._dog() {
         fi
         sleep 0.1 || break
     done
+    shopt -u failglob
+    for __trm_l in "$1"/ask-*; do if [[ $__trm_l != *.s-* ]]; then tremote._rmf "$__trm_l"; fi; done
+    tremote._asked "$1/ask-"
     tremote._rm "$1"
     exit 0
 }
@@ -543,7 +546,7 @@ tremote._mine() {
 # it runs, then itself), then ssh killed, by its number and while it is this shell's child: at once in the middle of a login,
 # for it may wait for an answer. And what it has started and left behind. In a subshell only the subshell's copies are closed
 tremote._end() {
-    local __trm_p=${__trm_D[_pid]} __trm_x REPLY='' __trm_n=''
+    local __trm_p=${__trm_D[_pid]} __trm_x REPLY='' __trm_n='' __trm_a=${__trm_D[_at]}
     if [[ ${__trm_D[_st]} == new || ${__trm_D[_st]} == asks || ${__trm_D[_st]} == busy && ${__trm_D[_ask]} == wait ]]; then __trm_n=1; fi
     for __trm_x in ${__trm_D[_in]} ${__trm_D[_out]}; do exec {__trm_x}<&-; done
     __trm_D[_st]='' __trm_D[_ask]='' __trm_D[_in]='' __trm_D[_out]='' __trm_D[_pid]='' __trm_D[_there]=''
@@ -559,6 +562,7 @@ tremote._end() {
         if tremote._gone "$__trm_p" 200000 group; then break; fi
     done
     tremote._tell ''
+    if [[ -n $__trm_a ]]; then tremote._asked "$__trm_a"; fi
     return 0
 }
 # _close — and the folder, by its watchdog, waited for; by this shell if that one was killed
@@ -865,6 +869,10 @@ tremote._listRead() {
     fi
     __trm_o2=("${__trm_s4[@]/#8*/f}")
     __trm_1=("${__trm_1[@]#* }"); __trm_o3=("${__trm_1[@]%% *}")
+    # (bash 5.1: when `#` or `%` leaves nothing of an array's only element, that is no word, not an empty one)
+    if (( ${#__trm_f[@]} == 1 )); then
+        __trm_o3=("${__trm_o3[0]-}") __trm_o4=("${__trm_o4[0]-}") __trm_o5=("${__trm_o5[0]-}") __trm_o6=("${__trm_o6[0]-}") __trm_o7=("${__trm_o7[0]-}")
+    fi
     __trm_r=${#__trm_f[@]} __trm_w=$__trm_x
 }
 # _names NAME — rc 2: no array of the names of entries

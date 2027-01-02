@@ -101,7 +101,7 @@ mkdir "$TMP/full"; old=$PATH h=$(type -P head)
 printf '#!/bin/sh\ncase $2:$3 in ??????*:*/p) "%s" -c 1000 "$3"; echo "head: write error: No space left on device" >&2; exit 1 ;; esac\nexec "%s" "$@"\n' "$h" "$h" > "$TMP/full/head"; chmod +x "$TMP/full/head"
 __TRM_PART=(1 268435456 33554432)
 PATH=$TMP/full:$PATH; get "$D" big a; PATH=$old
-is "one that has no room is told, the others come" "$R|$WHYS|$(ls "$TO")" "0 1||big: only a part of it came, or another file (the disk is full here)|a"
+is "one that has no room is told, the others come" "$R|$WHYS|$(ls "$TO")" "0 1||big: the disk is full here|a"
 call r.IsReady; is "... the connection stays" "$R" "0 old|old"
 __TRM_PART=(400 268435456 33554432)
 get "$D" big a; is "... and is good for the next one" "$R$WHYS" "0 0|"

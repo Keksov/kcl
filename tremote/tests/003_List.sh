@@ -94,6 +94,14 @@ else
     if (( ! WIN )); then call r.List "$L/shut/in" A; is "... and one in it" "$R" "1 no right to read $L/shut/in on host|denied"; fi
 fi
 chmod 700 "$L/shut"
+# (bash 5.1 has no word for the only element of an array when `#` or `%` leaves nothing of it)
+O=$TMP/only; mkdir -p "$O/folder/f" "$O/link" "$O/linkf" "$O/empty"; lns "$TMP" "$O/link/f"; : > "$O/empty/f"
+lns ../empty/f "$O/linkf/f"
+for n in folder:d:: link:l::1 linkf:l:: empty:f:0:; do
+    IFS=: read -r d k s l <<< "$n"
+    call r.List "$O/$d" A
+    is "a folder with only a $d: one element in each array" "${R%%|*} ${#A_name[@]}${#A_kind[@]}${#A_size[@]}${#A_mtime[@]}${#A_mode[@]}${#A_ld[@]}${#A_link[@]} ${A_kind-} ${A_size-}|${A_ld-}" "0 1 1111111 $k $s|$l"
+done
 call r.IsReady; is "after all that the connection is the same" "$R" '0 old|old'
 r.Close
 if [[ -n ${TRM_REAL-} ]]; then h=$(cd -P "$(eval "echo ~$(id -un)")" && pwd); r.Connect; call r.List '' A; is "the home folder" "${R%% *} ${R#*|}" "0 $h"

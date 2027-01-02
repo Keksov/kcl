@@ -112,5 +112,29 @@ gone "the end of a script, and what ssh has started" :
 fs FS_PROXY=1 FS_AT=2 FS_DO=stall
 gone "kill -9, and what ssh has started" 'declare -a W; x.ListJob / W; kill -9 $BASHPID'
 fs
+
+kt_test_section "005: who waits for an answer and cannot end"
+# hung ASK [CODE] - as the program that ssh asks by, but that it hangs: it has no parent, and its FIFO beside ASK has its number. P = that
+cat > "$TMP/hung" <<'SH'
+trap '' TERM; mkfifo "$1.s-$$"; echo "$$" > "$2.x"; mv "$2.x" "$2"; eval "${3-}"; while :; do sleep 1; done
+SH
+hung() {
+    local i
+    rm -f "$TMP/hpid"
+    ( "$BASH" "$TMP/hung" "$1" "$TMP/hpid" "${2-}" </dev/null >/dev/null 2>&1 & )
+    for (( i = 0; i < 100; i++ )); do if [[ -e $TMP/hpid ]]; then break; fi; sleep 0.1; done
+    sleep 0.3; P=$(<"$TMP/hpid"); echo "$P" >> "$TMP/hpids"
+}
+lives() { if kproc.alive "$P"; then R=lives; kill -KILL "$P"; else R=gone; fi; }
+if [[ ! -r /proc/self/exename ]]; then skip "only below a native ssh.exe" "no Windows"
+else
+    r.Start; hung "${r_data[_at]}"; r.Close; lives; is "Close ends it" "$R $(left)" "gone "
+    r.Start; hung "${r_data[_at]}"; touch -t 202001010000 "${r_data[_at]}.s-$P"; r.Close; lives; is "one that is younger than the FIFO is another: it stays" "$R $(left)" "lives "
+    r.Start; hung "${r_data[_at]}" 'exec sleep 20'; r.Close; lives; is "no bash: it stays" "$R $(left)" "lives "
+    "$BASH" -c "source '$UNIT'; $(declare -f hung); TMP='$TMP'; TRemote.new x; x.Init h; x.Start; hung \"\${x_data[_at]}\"; kill -9 \$BASHPID" >/dev/null 2>&1
+    P=$(<"$TMP/hpid")
+    for (( i = 0; i < 60; i++ )); do if [[ -z $(left) ]]; then break; fi; sleep 0.1; done
+    lives; is "the shell was killed: its watchdog ends it" "$R $(left)" "gone "
+fi
 r.delete
 t_done

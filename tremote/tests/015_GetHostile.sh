@@ -193,7 +193,7 @@ tremote._tar() { __trm_k='' __trm_t='no GNU tar: why'; }
 get "$D" a b d; is "none here: files come, one by one" "$WHYS|$(ls "$TO")" $'d: no GNU tar: why|a\nb'
 unset -f tremote._tar; eval "$(sed -n '/^tremote._tar() {/,/^}/p' "${UNIT%/*}/tremote.get.sh")"
 printf '#!/bin/sh\nexit 127\n' > "$B/tar"
-get "$D" a b; has "a tar there that does nothing" "$R|$WHYS" "0 2||a: it has not come"
+get "$D" a b; sound "$D"; is "a tar there that does nothing: each file is fetched alone" "$R|$WHYS|$(ls "$TO")|$BAD" $'0 0|||a\nb|'
 r.delete
 over; is "nothing is left at the other end" "$R" ''
 t_done

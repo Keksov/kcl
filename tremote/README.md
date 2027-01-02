@@ -92,20 +92,28 @@ for i in "${!WHY[@]}"; do echo "${names[i]}: ${WHY[i]}"; done
 
 DIR is an empty folder of this computer, by its full path. **What is in it afterwards is whole**, as far as names, kinds, sizes and times say
 it; each other name has its reason in `WHY[i]`, `i` the index in NAMES: `it is not there`, `no right to read it`, `it was changed while it was read`,
-`only a part of it came, or another file (the disk is full here)`. With a `?` in front it is a folder that **is** in DIR and lacks something: `?2 missing: a, b/c`. A
+`it has not come whole (Input/output error)`, `the disk is full here`. With a `?` in front it is a folder that **is** in DIR and lacks something: `?2 missing: a, b/c`. A
 file that is not right is never in it. With NAMES empty the array ALL gets the names that were there, and WHY belongs to
 it. `RESULT` = how many names have a reason.
 
 rc 0 says only that it was tried; rc 1 that there is nothing at all. The connection may be lost in the middle: rc 0, `REPLY` = `away`, and what
-came before, and was compared, is in DIR. (It goes in portions, 400 names or 256 MB each.)
+came before, and was compared, is in DIR. It goes in portions, 400 names of NAMES or 256 MB each. **One folder is never divided**: a big one is one
+portion, and after a break nothing of it is in DIR.
 
 1. The list of all that is wanted is read, with everything below it.
 2. The files come: `tar` there into `tar` here, one file alone by `cat`.
 3. The list is read once more, and compared with the first one and with what is here. A file with another size, time or file number than before was
    changed meanwhile; it may be half the old one and half the new one, and does not come.
 
+A `tar` that cannot read a file puts zeros in its place, as many as the file is long, and says so. Each file that it names does not come. When it fails and names
+none, no file of that portion is trusted: up to 200 in one `Get` are fetched once more, each alone, and more than that are told as `may not have come whole`. A
+folder that cannot be listed is told too: `?1 that could not be listed: mail (Input/output error)`.
+
+No more is taken than was listed: a file that grows without an end is left at its listed size, `it was changed while it was read`; a `tar` may have 64 MB more.
+When there is no room here for the notes that the comparison rests on, nothing comes: rc 1, in words.
+
 Times of files are kept, rights as your `umask` allows them, owners are not. Links come as links; on Windows only where the user may make them (and with the runtime of MSYS2 only when what they lead to is there already), else with a reason. What
-is neither a file, a folder nor a link is left out, with a reason. Two names that are one on this disk (`A` and `a` on Windows and macOS): neither comes. Windows
+is neither a file, a folder nor a link is left out, with a reason. Two names that are one on this disk (`A` and `a` on Windows and macOS): neither comes, and of two such folders nothing that is in them. Windows
 can have no backslash in a name.
 
 **The server is not trusted**: a list with `..` or an absolute path in it, or with names that were not asked for, is refused; nothing is written
@@ -182,6 +190,7 @@ end nothing is written but the temporary folder of a `Get`, and what runs there 
   started for that host, stays as long as the jump host takes the connection and says nothing.
 * A folder with more than 500 000 entries is not listed, and no more than that are fetched at once: rc 1, in words.
 * `Get` on a disk of the server's that gives a file another number at each look (some network and FUSE file systems do): every file counts as changed, and none comes.
+* A program that `ssh.exe` has started for a question, and that hangs (seen once, on Git-bash), is ended a second after the login; when the watchdog was killed too, by nobody.
 * A file that is changed during `Get` and has the same size and the same second as before is not noticed.
 * GNU's `tar` looks for each name in a list of all: 20 000 files in one folder cost a second here, 50 000 ten, 100 000 forty, each doubling four times as much.
 * A server whose `tar` writes names of its own kind (not GNU's, busybox's or that of the BSDs) may lose long ones: they are told as missing.

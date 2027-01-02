@@ -61,7 +61,7 @@ All of them rare, and only under load; the wrappers that run over tpipe (`TGrep`
   and no environment variable, and is remembered only after `KeepSecret`.
 * It works with the `ssh.exe` of Windows too, and over a jump host.
 * `Get`: files and folders from there into an empty folder here, over the same connection. What is there afterwards is whole; what is missing, was
-  changed while it was read, or may not be read has its reason by name. Nothing is written outside of that folder, whatever the server sends.
+  changed while it was read, or could not be read there to its end has its reason by name. Nothing is written outside of that folder, whatever the server sends.
 * **tjob**: `tjob.add -f FD`, twice at most, hands an open descriptor of the script to a tool, as its 3 and 4.
 
 ### kfm's plugins: questions and connections (2027-01-02)
