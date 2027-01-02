@@ -17,6 +17,9 @@
 #   FS_DO      end (nothing of it comes), cut:N (N bytes of it, its head counts; -N: all but N), num (a
 #              wrong number), zero (a byte less than it says, a NUL for it), stall (nothing ever comes), mix:N (FS_MIX, a text of somebody
 #              else's, in front of byte N of what follows the head line; N = head: in front of that, end: behind the last byte)
+#   FS_RUN     a file with commands: done before that answer is passed on
+#   FS_LOG     a file: the first line of every answer
+# A folder `far` beside FS_PIDS is the TMPDIR there
 if [[ ${1-} == -V ]]; then echo "${FS_V:-OpenSSH_9.9p1, OpenSSL 3.5.0}" >&2; exit 0; fi
 if [[ -n ${FS_ARGS-} ]]; then printf '%s\n' "$@" > "$FS_ARGS"; fi
 echo $$ >> "${FS_PIDS:?}"
@@ -60,8 +63,10 @@ if [[ -n ${FS_PATH-} ]]; then PATH=$FS_PATH:$PATH; fi
 if [[ -n ${FS_TEXT-} ]]; then printf "%${FS_TEXT}s" '' | tr ' ' w; fi
 read -r -a sh <<< "${FS_SH:-sh}"
 # (nothing of the caller's environment goes to a server)
+far=${FS_PIDS%/*}/far
+if [[ -d $far ]]; then sh=("TMPDIR=$far" "${sh[@]}"); fi
 sh=(env -i "HOME=$HOME" "PATH=$PATH" "${sh[@]}")
-if [[ -z ${FS_DELAY-}${FS_DO-} ]]; then exec "${sh[@]}"; fi
+if [[ -z ${FS_DELAY-}${FS_DO-}${FS_RUN-}${FS_LOG-} ]]; then exec "${sh[@]}"; fi
 # (a session of its own: what the sh there ends is its own group, not this shell's too)
 ses=(setsid)
 if ! type -P setsid >/dev/null; then ses=(perl -e 'use POSIX; POSIX::setsid(); exec @ARGV'); fi
@@ -70,25 +75,32 @@ k=$!
 echo "$k" >> "$FS_PIDS"
 exec 0</dev/null {in}<&-
 export LC_ALL=C
-n=0
+# (a piece of a file may have NULs: no variable holds it)
+n=0 b=$TMPDIR/relay-$$
+trap 'rm -f -- "$b"' EXIT
 while IFS= read -r l <&"$a"; do
     if [[ $l != 'KFM '* ]]; then printf '%s\n' "$l"; continue; fi
-    n=$(( n + 1 )) len=${l##* } t=''
-    if (( len )); then IFS= read -r -N "$len" t <&"$a"; fi
+    n=$(( n + 1 )) len=${l##* }
+    : > "$b"
+    if (( len )); then head -c "$len" <&"$a" > "$b"; fi
+    if [[ -n ${FS_LOG-} ]]; then printf '%s\n' "$l" >> "$FS_LOG"; fi
     if [[ -n ${FS_DELAY-} ]]; then sleep "$FS_DELAY"; fi
     if (( n == ${FS_AT:-1} )); then
+        if [[ -n ${FS_RUN-} ]]; then bash "$FS_RUN" </dev/null >/dev/null; fi
+        c=${FS_DO-}; c=${c#*:}
         case ${FS_DO-} in
             end) break ;;
-            cut:*) l+=$'\n'$t; printf %s "${l:0:${FS_DO#cut:}}"; break ;;
-            num) read -r -a w <<< "$l"; l="KFM $(( w[1] + 1 )) ${w[2]} ${w[3]}" ;;
-            zero) printf '%s\n%s\0' "$l" "${t%?}"; continue ;;
+            cut:-*) printf '%s\n' "$l"; head -c "$(( len + c ))" "$b"; break ;;
+            cut:*) { printf '%s\n' "$l"; cat "$b"; } | head -c "$c"; break ;;
+            num) read -r -a w <<< "$l"; l="KFM $(( ${w[1]%%.*} + 1 ))${w[1]#"${w[1]%%.*}"} ${w[2]} ${w[3]}" ;;
+            zero) printf '%s\n' "$l"; head -c "$(( len - 1 ))" "$b"; printf '\0'; continue ;;
             stall) exec sleep 100 ;;
             mix:head) printf '%s' "$FS_MIX" ;;
-            mix:end) t+=$FS_MIX ;;
-            mix:*) t=${t:0:${FS_DO#mix:}}$FS_MIX${t:${FS_DO#mix:}} ;;
+            mix:end) printf %s "$FS_MIX" >> "$b" ;;
+            mix:*) printf '%s\n' "$l"; head -c "$c" "$b"; printf %s "$FS_MIX"; tail -c "+$(( c + 1 ))" "$b"; continue ;;
         esac
     fi
-    printf '%s\n%s' "$l" "$t"
+    printf '%s\n' "$l"; cat "$b"
 done
 kill "$k" 2>/dev/null
 exit 255

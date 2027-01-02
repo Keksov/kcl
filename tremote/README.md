@@ -1,12 +1,13 @@
 # kcl/tremote — a connection by ssh that is kept
 
 A kklass class without a screen: one `ssh` to one server, and a plain `sh` at its other end that is asked
-questions: what is in a folder, how much is below it. Every question goes over the same connection, so it
-costs one way there and back, and a login happens once. A kcl unit of its own (no FPC class). It prints
-nothing and changes nothing at the other end.
+questions: what is in a folder, how much is below it; and files and folders come from there. Everything goes over
+the same connection, so a question costs one way there and back, and a login happens once. A kcl unit of its own (no
+FPC class). It prints nothing and changes nothing at the other end.
 
 It needs OpenSSH here (any since 8.0; the `ssh.exe` of Windows too), and there `sh`, `stat`, and for `Count`
-`find` and `awk`: GNU, busybox, macOS or a BSD. A server with sftp only is none for it.
+`find` and `awk`, for `Get` `find`, `dd`, `od` and `tar`: GNU, busybox, macOS or a BSD. `Get` needs a `tar` here too, GNU's or that of
+macOS and the BSDs (on Windows GNU's only); without one it brings files, one by one, but no folders and links. A server with sftp only is none for it.
 
 ```bash
 source /path/to/kbool/kbool.sh
@@ -32,9 +33,10 @@ R.delete
 | `Connect [ASK]` | the connection, when there is none yet. ASK: a function of yours for what ssh asks, see [The login](#the-login); without it nothing is asked and such a login fails |
 | `List PATH PREFIX` | what is in the folder PATH (`''`: the home folder), into the [arrays](#the-arrays); `RESULT` = how many, `REPLY` = the folder's true path |
 | `Count PATH NAMES` | the array NAMES = entries of PATH (empty: all); `RESULT` = `FILES FOLDERS OTHERS BYTES PARTIAL` of these and all below them; PARTIAL 1: something could not be read |
+| `Get PATH NAMES DIR WHY [ALL]` | these entries of PATH (none: all) and all below them into DIR, an empty folder here, see [Files from there](#files-from-there) |
 | `IsReady` | rc 0: a question can be asked |
 | `Close` | the connection ended, its private folder removed |
-| `Limit` | a field: how many seconds `Connect`, `List` and `Count` wait for an answer (120) |
+| `Limit` | a field: how many seconds `Connect`, `List` and `Count` wait for an answer, and `Get` for the next part of it (120) |
 | `KeepSecret` | the last secret that led to a login is remembered from now on, see [below](#a-secret) |
 | `ForgetSecret` | and forgotten |
 
@@ -55,6 +57,7 @@ So that a script stays awake, with [tjob](../tjob/README.md):
 | `Answer VALUE` | the answer; then `WaitJob` and `WaitRead` once more. `Close` instead: no answer |
 | `ListJob PATH WORDS`, `ListRead OUT PREFIX` | the two halves of `List` |
 | `CountJob PATH NAMES WORDS`, `CountRead OUT` | those of `Count` |
+| `GetJob PATH NAMES DIR WORDS`, `GetRead OUT WHY [ALL]` | those of `Get`. The job has to be open with a staging folder on the disk of DIR: `tjob.new; tjob.stage -p "${DIR%/*}"`, then `GetJob`. Its progress lines are `server -> 12 of 200 MB` |
 
 ```bash
 R.ListJob /srv W
@@ -78,6 +81,38 @@ One element per entry, in byte order, without `.` and `..`.
 | `_mode` | the rights, octal |
 | `_link` | what a link leads to |
 | `_ld` | a link: `1` it leads to a folder, `2` to nothing that is there; empty: something else |
+
+## Files from there
+
+```bash
+names=(photos notes.txt)
+R.Get /srv names /home/me/new WHY || echo "nothing: $RESULT"
+for i in "${!WHY[@]}"; do echo "${names[i]}: ${WHY[i]}"; done
+```
+
+DIR is an empty folder of this computer, by its full path. **What is in it afterwards is whole**, as far as names, kinds, sizes and times say
+it; each other name has its reason in `WHY[i]`, `i` the index in NAMES: `it is not there`, `no right to read it`, `it was changed while it was read`,
+`only a part of it came, or another file (the disk is full here)`. With a `?` in front it is a folder that **is** in DIR and lacks something: `?2 missing: a, b/c`. A
+file that is not right is never in it. With NAMES empty the array ALL gets the names that were there, and WHY belongs to
+it. `RESULT` = how many names have a reason.
+
+rc 0 says only that it was tried; rc 1 that there is nothing at all. The connection may be lost in the middle: rc 0, `REPLY` = `away`, and what
+came before, and was compared, is in DIR. (It goes in portions, 400 names or 256 MB each.)
+
+1. The list of all that is wanted is read, with everything below it.
+2. The files come: `tar` there into `tar` here, one file alone by `cat`.
+3. The list is read once more, and compared with the first one and with what is here. A file with another size, time or file number than before was
+   changed meanwhile; it may be half the old one and half the new one, and does not come.
+
+Times of files are kept, rights as your `umask` allows them, owners are not. Links come as links; on Windows only where the user may make them, else with a reason. What
+is neither a file, a folder nor a link is left out, with a reason. Two names that are one on this disk (`A` and `a` on Windows and macOS): neither comes. Windows
+can have no backslash in a name.
+
+**The server is not trusted**: a list with `..` or an absolute path in it, or with names that were not asked for, is refused; nothing is written
+outside of the staging folder, whatever its `tar` says, and nothing that is not in the list comes into DIR.
+
+There and here a file goes through a temporary one in pieces of 4 MB at most, never as a whole. The one there is in a folder
+`$TMPDIR/kfm-PID-N`, which is removed at the end, also when the connection breaks.
 
 ## The login
 
@@ -130,7 +165,7 @@ These options are put over the user's settings: they would break the connection,
 ssh runs in a session of its own, without a terminal. A private folder (`$TMPDIR/.tremote-PID-N`, mode 700) has the question, the answers
 and ssh's words. `Close` and `R.delete` remove it; when the script is killed a watchdog ends ssh and removes it. What ssh has started (a
 `ProxyCommand`, the ssh to a jump host) is ended with it. At the other
-end nothing is written, and what runs there ends with the connection.
+end nothing is written but the temporary folder of a `Get`, and what runs there ends with the connection.
 
 ## Limits
 
@@ -144,7 +179,11 @@ end nothing is written, and what runs there ends with the connection.
 * Bash before 5.2 can ask nothing where there is no `/proc`: a login that needs an answer fails there.
 * The `ssh.exe` of Windows under MSYS2 or Cygwin (not Git-bash): when a login through a jump host is given up, the second `ssh.exe`, which it has
   started for that host, stays as long as the jump host takes the connection and says nothing.
-* A folder with more than 500 000 entries is not listed: rc 1, in words.
+* A folder with more than 500 000 entries is not listed, and no more than that are fetched at once: rc 1, in words.
+* `Get` on a disk of the server's that gives a file another number at each look (some network and FUSE file systems do): every file counts as changed, and none comes.
+* A file that is changed during `Get` and has the same size and the same second as before is not noticed.
+* GNU's `tar` looks for each name in a list of all: 20 000 files in one folder cost a second here, 50 000 ten, 100 000 forty, each doubling four times as much.
+* A server whose `tar` writes names of its own kind (not GNU's, busybox's or that of the BSDs) may lose long ones: they are told as missing.
 * An answer is 64 MiB at most; one with a text of somebody else's in it (a program that the login has left in the background) is refused, `away`; and a login may print 64 KB in front of the first one.
 * What a server makes ssh say goes into a file without a limit; only its end is read.
 

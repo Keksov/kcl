@@ -15,6 +15,8 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 * An unknown host key, a pass phrase or a password come to a function of yours; a changed key is refused. A secret is in no file, no argument
   and no environment variable, and is remembered only after `KeepSecret`.
 * It works with the `ssh.exe` of Windows too, and over a jump host.
+* `Get`: files and folders from there into an empty folder here, over the same connection. What is there afterwards is whole; what is missing, was
+  changed while it was read, or may not be read has its reason by name. Nothing is written outside of that folder, whatever the server sends.
 * **tjob**: `tjob.add -f FD`, twice at most, hands an open descriptor of the script to a tool, as its 3 and 4.
 
 ### kfm's plugins: questions and connections (2027-01-02)

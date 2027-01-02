@@ -12,7 +12,7 @@ tremote._settings() {
 kk.settings tremote._settings LC_CTYPE || return
 
 kk.uses kklass_pascal tpath kproc tjob || return
-kk.uses tremote.login || return
+kk.uses tremote.login tremote.get || return
 
 # ---------------------------------------------------------------------------
 # tremote: TRemote, one ssh to one server that is kept, and a plain sh at its
@@ -25,11 +25,15 @@ kk.uses tremote.login || return
 #   R.List PATH PREFIX           the folder PATH ('' the home folder) into PREFIX_name _kind _size _mtime _mode _ld
 #                                _link; RESULT = how many, REPLY = the folder's true path
 #   R.Count PATH NAMES           RESULT = `FILES FOLDERS OTHERS BYTES PARTIAL` of these entries and all below
+#   R.Get PATH NAMES DIR WHY [ALL]   these entries of PATH (none: all) and all below them into DIR, an empty folder of this computer, each only when it
+#                                is known to be whole. WHY[i]: why NAMES[i] is not there; with a `?` in front it is a folder that is
+#                                there, and what it lacks. ALL, an array: the names, to which WHY belongs when NAMES is empty. RESULT = how many
+#                                have a WHY; REPLY = away: the connection was lost, and what has no WHY is there and whole
 #   R.IsReady   R.Close
 #   R.KeepSecret                 from now on the last secret that led to a login is remembered, and answers the same question, word
 #                                for word, once in each later login; a wrong one is forgotten. Not a code, not for an ssh before 8.7
 #   R.ForgetSecret               (Init and Free do that too)
-#   R.Limit                      a field: how many seconds these three wait for an answer (120)
+#   R.Limit                      a field: how many seconds these wait for an answer, Get for the next part of it (120)
 #
 # The same in halves, for a caller with a job of its own (kcl/tjob). WORDS = an array with all that tjob.add takes
 # behind the caller's own options: the connection's two fds too. OUT = the file the tool's stdout went to.
@@ -41,6 +45,7 @@ kk.uses tremote.login || return
 #                                with set -x shows VALUE itself; Connect never does)
 #   R.ListJob PATH WORDS         R.ListRead OUT PREFIX
 #   R.CountJob PATH NAMES WORDS  R.CountRead OUT
+#   R.GetJob PATH NAMES DIR WORDS   R.GetRead OUT WHY [ALL]   (the job is open, and has a staging folder on the disk of DIR: tjob.stage -p)
 #
 # rc 1: RESULT = the reason in words, and REPLY = gone (no such folder), denied, away (the connection) or '' (none of
 # these); no array is touched. rc 2: a malformed call. After a cancelled job (Esc): IsReady or
@@ -76,9 +81,12 @@ class TRemote
         nofields func ListRead
         nofields func CountJob
         nofields func CountRead
+        nofields func GetJob
+        nofields func GetRead
         nofields func Connect
         nofields func List
         nofields func Count
+        nofields func Get
         nofields proc Close
         nofields proc KeepSecret
         nofields proc ForgetSecret
@@ -120,9 +128,12 @@ TRemote.ListJob() { tremote._call _listJob "$@"; }
 TRemote.ListRead() { tremote._call _listRead "$@"; }
 TRemote.CountJob() { tremote._call _countJob "$@"; }
 TRemote.CountRead() { tremote._call _countRead "$@"; }
+TRemote.GetJob() { tremote._call _getJob "$@"; }
+TRemote.GetRead() { tremote._call _getRead "$@"; }
 TRemote.Connect() { tremote._connect "$@"; }
 TRemote.List() { tremote._call _list "$@"; }
 TRemote.Count() { tremote._call _count "$@"; }
+TRemote.Get() { tremote._call _get "$@"; }
 TRemote.Close() { tremote._do _close; }
 
 build TRemote || return

@@ -60,6 +60,7 @@ KCL_UNITS=(
     "tarchive|||"
     "tremote|||"
     "tremote.login||after:tremote|tremote"
+    "tremote.get||after:tremote|tremote"
     "tarray|||"
     "tregex|||"
     "tqueuestack|TQueueStack||"

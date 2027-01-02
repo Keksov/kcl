@@ -1,0 +1,641 @@
+#!/usr/bin/env bash
+[[ ${__KK_UNITS[@]@a} == A* ]] || source "${BASH_SOURCE%tremote.get.sh}../../kbool.sh" || return
+kk.unit tremote.get || return $__kk_unit_rc
+kk.uses ktool || return
+
+# A part of tremote, loaded by tremote.sh: `kk.uses tremote`, never this unit alone. In it: files from there into an empty folder here.
+#
+# All of it is one tool (__TRM_GET, a bash of its own) in one batch of the caller's job; this shell writes two files for it (_getJob) and
+# reads its verdict (_getRead). What it does, in turns as all else on the connection:
+#
+#   the list      `find` and `stat` there, of all that is wanted and all below it: kind, size, time, file number, name. It is looked at
+#                 (__TRM_AWK, J 1): names that lead out, names that were not asked for, a name twice, no folder above it: the
+#                 server lies, and nothing is fetched
+#   the portions  400 names or 256 MB each, a file of 32 MB or more alone. For each: `tar` there into `tar` here, or `cat` for one file, into
+#                 the folder x of the staging folder; then its part of the list once more. So after a break the portions before it
+#                 are known to be whole, and come
+#   the verdict   x is listed by the same text that lists there; the three lists are compared (__TRM_AWK, J 2). What is not as it was listed
+#                 is removed from x and told; the rest is moved into the caller's folder
+#
+# A question is `sh -c TEXT sh NUMBER FUNC ARGS`, a line for the sh there: a shell of its own, that does not read its script from the
+# connection (F30). FUNC writes into a pipe; kfm_turns cuts that into pieces (F23), each first a file of a private folder there. A piece is an
+# answer like any other, `KFM NUMBER.I 7 LENGTH`, its last bytes LF and `NUMBER.I`; the last one has the status 0, or why there
+# is nothing, and the command's own words. The tool puts a piece into a file of 4 MB, made before the first one (so a full disk does not
+# take its place), and **only when its number, its length and its end mark are right** it goes on into tar or the file. Then it says `more N`, N
+# the size of the next one in 64 KB, or `stop`: nobody here takes the rest, a full disk; the connection stays.
+#
+# Who ends what. The piece is made by a child while the shell there waits in `read` for the client's line (F24): at the end of the
+# connection, an Esc or a break, it ends its process group, `tar` or `find` too, and its private folder goes by a trap. Here an Esc ends the
+# job: the tool and its tar with it, the staging folder by tjob. The object is busy then, so the next question says away.
+#
+# A hostile tar: GNU tar gets the list of all names, written out, and brings no other; it makes no link that leads out before the end, and
+# none of what it is told leads out of x. That of the BSDs has no such list (its names are patterns); it refuses `..` and the way through a link, and
+# what the list does not have is removed.
+#
+# In the files a name is a line: `\` LF CR in it are `\\` `\n` `\r` (_enc; printf's %b undoes it).
+
+# ---- the other end ----------------------------------------------------------
+# Behind __TRM_SH, in a shell of its own.
+#   kfm_give NUMBER FUNC ARGS   see above. STATUS 1 2 4 as kfm_cd, 3 no stat or find, 5 no tar, 8 no room for a private folder or a piece
+#   kfm_tree PATH [NAME...]     groups `B N`, N rows `RAW-MODE PERMISSIONS SIZE SECONDS FILE-NUMBER` (`- - - - -`: gone), N names, `=./NAME`, `!./NAME` one
+#                               that may not be read; `#` and `?` the same in hex, where LF, CR or `\` is in it. Then `E STATUS`, that of find
+#   here PATH   that list of a folder here;   rows PATH NAME...   only these rows
+# (`dd` with obs: writes of any size become blocks, or a piece would be 64 of somebody's short lines)
+IFS= read -r -d '' __TRM_SH_GET <<'REMOTE' || :
+unset TAR_OPTIONS TAR_READER_OPTIONS TAR_WRITER_OPTIONS; COPYFILE_DISABLE=1; export COPYFILE_DISABLE
+if [ "$kfm_a" = -c ]; then kfm_i="%f %a %s %Y %i"; else kfm_i="%Xp %Mp%03Lp %z %m %i"; fi
+kfm_t='unset s x c; f=$1; shift; echo "B $#"
+if s=$(stat "$0" "$f" -- "$@"); then printf "%s\n" "$s"; else for x do stat "$0" "$f" -- "$x" || echo "- - - - -"; done; fi
+n="
+"
+r=$(printf "\015")
+for x do
+    c="="; [ -L "$x" ] || { [ -r "$x" ] && { [ ! -d "$x" ] || [ -x "$x" ]; }; } || c="!"
+    case $x in *"$n"*|*"$r"*|*\\*) if [ $c = "=" ]; then c="#"; else c="?"; fi; x=$(printf %s "$x" | od -An -v -tx1 | tr -d " \n") ;; esac
+    printf "%s\n" "$c$x"
+done'
+kfm_tree() {
+    kfm_cd "$1" || return 0
+    shift
+    if [ -z "$kfm_a" ] || ! command -v find >/dev/null; then kfm_out 3 ""; return; fi
+    if [ $# = 0 ]; then
+        if [ ! -r . ]; then kfm_out 2 ""; return; fi
+        find . ! -name . -exec sh -c "$kfm_t" "$kfm_a" "$kfm_i" {} +
+    else
+        for f do shift; set -- "$@" "./$f"; done
+        find "$@" -exec sh -c "$kfm_t" "$kfm_a" "$kfm_i" {} +
+    fi
+    echo "E $?"
+}
+kfm_rows() { cd "$1" || return; shift; sh -c "$kfm_t" "$kfm_a" "$kfm_i" "$@"; echo E 0; }
+kfm_tar() {
+    kfm_cd "$1" || return 0
+    shift
+    if ! command -v tar >/dev/null; then kfm_out 5 ""; return; fi
+    case $(tar --version 2>&1) in
+        *GNU*) o="--format=gnu --no-unquote" ;;
+        *bsdtar*|*libarchive*) o=--format=gnutar ;;
+        *) o= ;;
+    esac
+    for f do shift; set -- "$@" "./$f"; done
+    tar -cf - $o -- "$@"
+}
+kfm_cat() { kfm_cd "$1" || return 0; if [ -f "./$2" ]; then cat "./$2"; fi; }
+kfm_piece() {
+    if ! dd bs=65536 count="$k" >"$d/p"; then kfm_out 8 "$d"; return 1; fi
+    s=$(($(wc -c <"$d/p")))
+    if [ "$s" = 0 ]; then
+        s=0; if [ -s "$d/s" ]; then s=$(cat "$d/s"); fi
+        kfm_out "$s" "$(head -c 3000 "$d/e")"; return 1
+    fi
+    { printf "KFM %s 7 %s\n" "$kfm_n" "$((s+1+${#kfm_n}))"; cat "$d/p"; printf "\n%s" "$kfm_n"; } >&4
+}
+kfm_turns() {
+    exec 5<&0; i=0 k=8
+    while :; do
+        i=$((i+1)) kfm_n=$kfm_q.$i
+        kfm_piece <&5 & c=$!
+        read -r l <&3 || l=
+        case $l in
+            more|"more "*) ;;
+            stop) exit ;;
+            *) trap "" TERM; kill -TERM "-$PPID" || kill "$c"; exit ;;
+        esac
+        wait "$c" || exit
+        k=${l#more}; k=${k# }
+        case $k in ""|0*|*[!0123456789]*|???*) k=8 ;; esac
+    done
+}
+kfm_give() {
+    kfm_q=$1 kfm_n=$1.1 i=0; shift
+    while i=$((i+1)); d=${TMPDIR:-/tmp}/kfm-$$-$i; ! ( umask 77; mkdir "$d" ); do
+        if [ $i -ge 9 ]; then kfm_out 8 "${TMPDIR:-/tmp}"; read -r l; exit; fi
+    done
+    trap 'rm -rf "$d"' EXIT; trap 'exit 1' HUP INT TERM PIPE
+    exec 3<&0
+    ( kfm_out() { echo "$1" >"$d/s"; }; "$@" ) </dev/null 2>"$d/e" 3<&- 4>&- | dd ibs=65536 obs=65536 3<&- 4>&- | kfm_turns
+}
+case $1 in here) kfm_tree "$2" ;; rows) shift; kfm_rows "$@" ;; *) kfm_give "$@" ;; esac
+REMOTE
+
+# ---- this end ---------------------------------------------------------------
+# The lists read, and looked at. Files: F 0 the names asked for; 1 the list; 2 the list once more; 3 what is here; 4 rows of what is missing here but
+# found under its name; 5 the words of the tars; 6 `d NAME`: this entry's portion came, and its list after it. T their folder, WIN, MAX, TAR (1: there
+# is one here), PN PB PO: __TRM_PART.
+#   J 1  out: `BAD`, `MANY` or `OK BYTES`. Files: g a line a portion, `c SIZE PERMISSIONS SECONDS` (a file by cat) or `t BYTES ENTRIES`; q.N the
+#        entries of portion N, m.N all of it; no the entries that are not asked for: name, LF, why; top all entries
+#   J 2  out: lines `+NAME` whole, `?NAME` a folder with a fault, `-NAME` not whole, for the last two the reason in a line more; rm what goes from x;
+#   J 3  out: what is missing here
+# (file numbers are compared as texts: they may have 20 digits)
+IFS= read -r -d '' __TRM_AWK <<'AWK' || :
+function bad() { if (!stop) { stop = 1; print "BAD" }; exit }
+function unfit(p) { return WIN && index(p, "\\\\") }
+function differ(a, b, d) { a -= b; return a > d || a < -d }
+function one(r, l,    c, p, q, j, t, d, n, f, k) {
+    c = substr(l, 1, 1); p = substr(l, 4); q = "/" p "/"
+    if ((c != "=" && c != "!") || substr(l, 2, 2) != "./" || q ~ /\/\// || q ~ /\/\.\// || q ~ /\/\.\.\//) bad()
+    j = index(p, "/"); t = j ? substr(p, 1, j - 1) : p
+    if (((F, p) in K) || ((F, p) in G)) bad()
+    if (F < 3) {
+        if (asked && !(t in A)) bad()
+        if (j) {
+            d = p; sub(/\/[^\/]*$/, "", d)
+            if ((F, d) in G) { G[F, p] = 1; return }
+            if (!((F, d) in K) || K[F, d] != "d") bad()
+        }
+    }
+    if (r == "- - - - -") { G[F, p] = 1; if (F == 1) { told = 1; if (j) { V[++nv] = p; Q[p] = t } }; return }
+    n = split(r, f, " ")
+    if (n != 5 || length(f[1]) != 4 || f[1] !~ /^[0-9a-fA-F]+$/ || f[2] !~ /^[0-7]+$/ || length(f[2]) > 5 || f[3] !~ /^[0-9]+$/ || length(f[3]) > 18 \
+        || f[4] !~ /^-?[0-9]+$/ || length(f[4]) > 18 || f[5] !~ /^[0-9]+$/ || length(f[5]) > 20) bad()
+    k = tolower(substr(f[1], 1, 1)); k = k == "4" ? "d" : k == "8" ? "f" : k == "a" ? "l" : "o"
+    K[F, p] = k; S[F, p] = f[3] + 0; M[F, p] = f[4]; I[F, p] = f[5] ""
+    if (F == 1) {
+        if (no >= MAX) { stop = 1; print "MANY"; exit }
+        O[++no] = p; Q[p] = t; P[p] = f[2]
+        if (c == "!") { U[p] = 1; if (k == "d") told = 1 }
+        if (k == "f") by[t] += f[3]
+        cn[t]++
+    } else if (F == 2) { if (!((1, p) in K) && !((1, p) in G)) { N[++nn] = p; Q[p] = t } }
+    else if (F == 3) { H[++nh] = p; W[f[5]] = p }
+}
+BEGIN { T = ENVIRON["T"] }
+F == 0 { A[$0] = 1; asked = 1; AO[++na] = $0; next }
+F == 5 { if (nw < 2000) word[++nw] = $0; if (tolower($0) ~ /no space left on device|not enough space|disk full|quota/) full = 1; next }
+F == 6 { state[substr($0, 3)] = substr($0, 1, 1); next }
+phase == 0 {
+    if (NF != 2 || $2 !~ /^[0-9]+$/ || length($2) > 7) bad()
+    if ($1 == "E") { ends[F]++; if ($2 + 0) rc[F] = 1 }
+    else if ($1 == "B") { c = $2 + 0; i = 0; if (c) phase = 1 }
+    else bad()
+    next
+}
+phase == 1 { row[++i] = $0; if (i == c) { phase = 2; i = 0 }; next }
+{ one(row[++i], $0); if (i == c) phase = 0 }
+
+# ---- J 1
+function close1() {
+    if (!names) return
+    if (names == 1 && kind == "f") printf "c %.0f %s %s\n", S[1, last], P[last], M[1, last] > (T "/g")
+    else printf "t %.0f %d\n", bytes, files > (T "/g")
+    close(T "/q." g); close(T "/m." g)
+    names = bytes = files = own = 0
+}
+function why(t) {
+    if (K[1, t] == "o") return "neither a file, a folder nor a link"
+    if (U[t]) return "no right to read it"
+    if (unfit(t)) return "this system can have no backslash in a name"
+    if (!TAR && K[1, t] != "f") return "TAR"
+    return ""
+}
+function portions(    i, p, t, w, k, tot, big) {
+    for (i = 1; i <= no; i++) {
+        p = O[i]; k = K[1, p]
+        if (Q[p] == p) {
+            t = p; print t > (T "/top")
+            w = why(t)
+            if (w != "") { print t "\n" w > (T "/no"); continue }
+            big = k == "f" && (S[1, t] >= PO || !TAR)
+            if (own || big || names >= PN || bytes + by[t] > PB) close1()
+            if (!names) g++
+            names++; bytes += by[t]; files += cn[t]; tot += by[t]; own = big; kind = k; last = t
+            print t > (T "/q." g)
+        } else if (Q[p] != t) bad()
+        if (w == "" && k != "o" && !(k == "f" && U[p]) && !unfit(p)) print p > (T "/m." g)
+    }
+    close1()
+    for (i = 1; i <= na; i++) if (!((1, AO[i]) in K) && !(AO[i] in seen)) {
+        seen[AO[i]] = 1
+        print AO[i] "\n" (((1, AO[i]) in G) ? "it is not there any more" : "it is not there") > (T "/no")
+    }
+    if (!stop) printf "OK %.0f\n", tot
+}
+
+# ---- J 2
+function shown(p) { gsub(/[\001-\037\177]/, "?", p); return p }
+function cause(p,    i, j, x) {
+    if (full) return "the disk is full here"
+    for (i = 1; i <= nw; i++) if (j = index(word[i], "./" p ": ")) {
+        x = shown(substr(word[i], j + length(p) + 4))
+        if (x !~ /Not found in archive/) return substr(x, 1, 200)
+    }
+    return ""
+}
+function fault(p, c, x,    t) {
+    if (p in B) return
+    B[p] = c; t = Q[p]
+    if (++cnt[t, c] <= 3) ex[t, c] = ex[t, c] ", " (p == t ? "the folder itself" : shown(substr(p, length(t) + 2)))
+    if (x != "" && why1[t] == "") why1[t] = x
+    fl[t] = 1
+}
+function gone(p) { if (((3, p) in K) && !(p in R)) { R[p] = 1; print p > (T "/rm") } }
+function say(t, c, s1, s2) {
+    if (!((t, c) in cnt)) return ""
+    if (K[1, t] != "d") return "; " s1
+    return "; " cnt[t, c] " " s2 ": " substr(ex[t, c], 3) (cnt[t, c] > 3 ? ", ..." : "")
+}
+function verdict(    i, p, q, t, k, h, x, a, b) {
+    for (i = 1; i <= na; i++) if (!((1, AO[i]) in K)) told = 1
+    for (i = 1; i <= no; i++) {
+        p = O[i]; t = Q[p]; k = K[1, p]
+        if (state[t] != "d") continue
+        a = 1 SUBSEP p; b = 2 SUBSEP p; h = 3 SUBSEP p
+        if (!(h in K) && ((4, p) in K) && (I[4, p] in W)) {
+            # (one file of two names here: both wanted, so neither is known to be right; else only its spelling is another)
+            q = W[I[4, p]]
+            if ((1, q) in K) {
+                fault(p, "alias"); delete B[q]; fault(q, "alias")
+                if (k != "d") gone(q)
+                continue
+            }
+            h = 3 SUBSEP q; spelt[q] = 1
+        }
+        if (k == "o") fault(p, "other")
+        else if (U[p]) fault(p, "denied")
+        else if (unfit(p)) fault(p, "name")
+        else if (!(b in K)) fault(p, "gone")
+        else if (K[b] != k || I[b] != I[a] || (k != "d" && (S[b] != S[a] || M[b] != M[a]))) fault(p, "changed")
+        else if (!(h in K)) fault(p, "missing", cause(p))
+        else if (K[h] != k) fault(p, "kind", cause(p))
+        else if (k == "f" && S[h] != S[a]) fault(p, "size", cause(p))
+        # (a disk may count in steps of two seconds, or not go back as far)
+        else if (k == "f" && M[a] + 0 > 315532800 && M[a] + 0 < 2147483647 && differ(M[h], M[a], 2)) fault(p, "time")
+        if ((p in B) && (k != "d" || K[3, p] != "d")) gone(p)
+    }
+    for (i = 1; i <= nv; i++) if (state[Q[V[i]]] == "d") fault(V[i], "gone")
+    for (i = 1; i <= nn; i++) if (state[Q[N[i]]] == "d") fault(N[i], "new")
+    for (i = 1; i <= nh; i++) if (!((1, H[i]) in K) && !(H[i] in spelt)) gone(H[i])
+    for (i = 1; i <= no; i++) {
+        t = O[i]
+        if (Q[t] != t || state[t] != "d") continue
+        x = say(t, "denied", "", "that may not be read") say(t, "gone", "it vanished while it was read", "vanished while they were read") \
+            say(t, "changed", "it was changed while it was read", "changed while they were read") say(t, "missing", "it has not come", "missing") \
+            say(t, "size", "only a part of it came, or another file", "not of the size they have there") say(t, "kind", "something else came", "came as something else") \
+            say(t, "time", "a file of another time came", "came with another time") say(t, "alias", "another entry has its name here", "whose names are one here") \
+            say(t, "name", "", "with a backslash in the name, which this system cannot have") say(t, "other", "", "that are neither files, folders nor links") \
+            say(t, "new", "", "new there since then")
+        if (K[1, t] == "d" && rc[1] && !told) x = x "; it may not have been listed whole"
+        if (x == "") { print "+" t; continue }
+        x = substr(x, 3) (why1[t] != "" ? " (" why1[t] ")" : "")
+        print (K[1, t] == "d" && K[3, t] == "d" && B[t] != "alias" ? "?" : "-") t; print x
+    }
+}
+END {
+    if (!stop && (phase || (J == 1 && !ends[1]))) bad()
+    if (stop) exit
+    if (J == 1) portions()
+    else if (J == 2) verdict()
+    else for (i = 1; i <= no; i++) if (state[Q[O[i]]] == "d" && !((3, O[i]) in K)) print O[i]
+}
+AWK
+
+# __TRM_PART: how many names and bytes a portion may have, and from what size on a file is one of its own
+declare -ga __TRM_PART=(400 268435456 33554432)
+# The tool: a bash of its own, fd 3 to the ssh, 4 from it. FILE DIR NUMBER PATH WIN MAX KIND TAR PN PB PO: FILE.t the text for the
+# other end, FILE.n the names, FILE the folder it makes; PATH quoted; KIND gnu, bsd or '', TAR then why there is none. Its
+# stdout: `OK ` or `OK away` (the connection is lost), `N NAME` for each entry when no names were given, `W I WHY`; or one line, why there is
+# nothing: `STATUS S`, `LOST`, `BAD`, `MANY`, `FULL`, `HERE`; and `END`
+IFS= read -r -d '' __TRM_GET <<'TOOL' || :
+exec 5>&2 2>/dev/null </dev/null
+trap '' PIPE
+unset TAR_OPTIONS TAR_READER_OPTIONS
+export T=$1 LC_ALL=C COPYFILE_DISABLE=1 TZ=UTC0
+D=$2 N=$3 P=$4 WIN=$5 MAX=$6 KIND=$7 TAR=$8 PN=$9 PB=${10} PO=${11} X=$T/x A=0 DONE=0 ALL=0 L=0 F=$T/p nl=$'\n'
+now() { REPLY=${EPOCHREALTIME//[!0123456789]/}; }
+over() { printf '%s\nEND\n' "$1"; exit "${2:-1}"; }
+raw() { printf -v REPLY %b "$1"; }
+enc() { REPLY=${1//\\/\\\\}; REPLY=${REPLY//$'\n'/\\n}; REPLY=${REPLY//$'\r'/\\r}; }
+# show TEXT: the line of the job's box
+show() { printf 'server -> %s\n' "$1" >&5; }
+bytes() {
+    now
+    if (( REPLY - L < 300000 && REPLY >= L )); then return; fi
+    L=$REPLY
+    if (( ALL < 10485760 )); then show "$(( ($1 > ALL ? ALL : $1) / 1024 )) of $(( (ALL + 1023) / 1024 )) KB"
+    else show "$(( ($1 > ALL ? ALL : $1) / 1048576 )) of $(( (ALL + 1048575) / 1048576 )) MB"; fi
+}
+ask() {
+    local f=$1 q="'\\''" x t
+    shift
+    A=$(( A + 1 )) t="$S $N.$A $f $P"
+    for x; do t+=" '${x//\'/"$q"}'"; done
+    printf '%s\n' "$t" >&3
+}
+# pull [BYTES]: the answer to the last question to stdout. BYTES: how many there are, for the progress. rc 1 the connection is lost, 2 stdout
+# takes no more. Its end: T/e, STATUS and words
+pull() {
+    local i=0 k=8 l m n r=0 s t u got=0
+    now; u=$REPLY
+    while :; do
+        i=$(( i + 1 )) m=$nl$N.$A.$i l=''
+        IFS= read -r -n 100 l <&4 || return 1
+        if ! [[ $l =~ ^KFM\ ([0123456789.]+)\ ([0123456789]{1,3})\ ([0123456789]{1,7})$ && ${BASH_REMATCH[1]} == "$N.$A.$i" ]]; then return 1; fi
+        s=$(( 10#${BASH_REMATCH[2]} )) n=$(( 10#${BASH_REMATCH[3]} - ${#m} ))
+        if (( n < 0 || n > 4194304 || s == 7 && n == 0 )); then return 1; fi
+        head -c "$(( n + ${#m} ))" <&4 1<>"$F" || return 1
+        t=$(exec dd bs=1 skip="$n" count="${#m}" < "$F")
+        if [[ $t != "$m" ]]; then return 1; fi
+        if (( s != 7 )); then { echo "$s"; head -c "$n" "$F"; } > "$T/e"; echo more >&3; return "$r"; fi
+        if (( r )); then echo stop >&3; return "$r"; fi
+        now
+        if (( REPLY - u < 500000 && k < 64 )); then k=$(( k * 2 )); elif (( REPLY - u > 1500000 && k > 1 )); then k=$(( k / 2 )); fi
+        u=$REPLY
+        # (the next one is made there while this one is written here)
+        echo "more $k" >&3
+        if ! head -c "$n" "$F" 2>> "$T/words"; then r=2; continue; fi
+        got=$(( got + n ))
+        if [[ -n ${1-} ]]; then bytes "$(( DONE + (got > $1 ? $1 : got) ))"; fi
+    done
+}
+# list FILE [NAME...]: their list, behind FILE. rc 1 lost, 2 no room here, 3 a STATUS
+list() {
+    local f=$1 s r
+    shift
+    while :; do
+        r=0
+        ask kfm_tree "${@:1:400}"
+        : > "$T/e"; pull >> "$f" || r=$?
+        if (( r )); then return "$r"; fi
+        IFS= read -r s < "$T/e"
+        if [[ $s != 0 ]]; then STATUS=$s; return 3; fi
+        if (( $# <= 400 )); then break; fi
+        shift 400
+    done
+    spell "$f"
+}
+# spell FILE: names in hex as all others are
+spell() {
+    local i j x y
+    local -a l=()
+    if ! grep -q '^[#?]' "$1"; then return 0; fi
+    mapfile -t l < "$1"
+    for i in "${!l[@]}"; do
+        x=${l[i]}
+        if [[ $x != [#?]* ]]; then continue; fi
+        if [[ $x == '?'* ]]; then y='!'; else y='='; fi
+        x=${x:1}
+        if (( ${#x} % 2 || ${#x} > 16384 )) || [[ $x == *[!0123456789abcdef]* ]]; then l[i]=BAD; continue; fi
+        for (( j = 0; j < ${#x}; j += 2 )); do y+="\\x${x:j:2}"; done
+        raw "$y"; enc "$REPLY"; l[i]=$REPLY
+    done
+    printf '%s\n' "${l[@]}" > "$1"
+}
+# names FILE: R = the names in it, as they are
+names() { local i; mapfile -t R < "$1"; for i in "${!R[@]}"; do if [[ ${R[i]} == *\\* ]]; then raw "${R[i]}"; R[i]=$REPLY; fi; done; }
+# nul FILE: its names to stdout, `./` in front, a NUL behind each
+nul() {
+    if grep -q '\\' "$1"; then names "$1"; printf './%s\0' "${R[@]}"; else sed 's/^/.\//' "$1" | tr '\n' '\0'; fi
+}
+# told STATUS: rc 0, a reason for all of this portion
+told() {
+    local x w
+    case $1 in 5) w='there is no tar at the other end' ;; 8) w='the other end has no room for a temporary folder' ;; *) return 1 ;; esac
+    for x in "${Z[@]}"; do why["n$x"]=$w; done
+}
+look() { local j=$1; shift; awk -v J="$j" -v WIN="$WIN" -v MAX="$MAX" -v TAR="${KIND:+1}" -v PN="$PN" -v PB="$PB" -v PO="$PO" "$K" "$@"; }
+
+IFS= read -r -N 999999 S < "$T.t"; K=${S#*"$nl"AWK"$nl"} S=${S%%"$nl"AWK"$nl"*}
+mkdir "$T" "$X" || over HERE
+: > "$T/words"; : > "$T/no"; : > "$T/done"; : > "$T/l2"; : > "$T/al"; : > "$T/g"; : > "$T/rm"; : > "$T/top"
+head -c 4194400 /dev/zero > "$F" || over FULL
+
+# the list
+show 'reading the list'
+names "$T.n"; Z=()
+declare -A seen=() why=()
+for x in "${R[@]}"; do if [[ -z ${seen["n$x"]-} ]]; then seen["n$x"]=1; Z+=("$x"); fi; done
+r=0; list "$T/l1" "${Z[@]}" || r=$?
+case $r in 1) over LOST ;; 2) over FULL 0 ;; 3) over "STATUS $STATUS" 0 ;; esac
+v=$(look 1 F=0 "$T.n" F=1 "$T/l1")
+case $v in 'OK '*) ALL=${v#OK } ;; MANY) over MANY 0 ;; *) over BAD ;; esac
+
+# the portions
+LOST='' g=0
+mapfile -t G < "$T/g"
+case $KIND in
+    gnu) tar=("$TAR" -x -f - -C "$X" --quoting-style=literal --no-same-owner --no-same-permissions --delay-directory-restore --warning=no-timestamp --warning=no-unknown-keyword
+            --no-recursion --no-wildcards --null --no-unquote --verbatim-files-from -T "$T/take") ;;
+    *) tar=("$TAR" -x -f - -C "$X" --no-same-owner --no-same-permissions) ;;
+esac
+if (( WIN )); then export MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:native; fi
+for l in "${G[@]}"; do
+    g=$(( g + 1 )) r=0
+    read -r t n p m <<< "$l"
+    names "$T/q.$g"; Z=("${R[@]}")
+    if [[ $t == c ]]; then
+        o=$X/${Z[0]}
+        if { : > "$o"; }; then
+            ask kfm_cat "${Z[0]}"
+            pull "$n" > "$o" || r=$?
+            printf -v m '%(%Y%m%d%H%M.%S)T' "$m"
+            touch -t "$m" -- "$o"
+            printf -v p '%o' "$(( 8#$p & 0777 & ~$(umask) ))"
+            chmod "$p" -- "$o"
+        else printf '%s\n' "./${Z[0]}: it cannot be made here" >> "$T/words"; fi
+    else
+        if [[ $KIND == gnu ]]; then nul "$T/m.$g" > "$T/take"; fi
+        ask kfm_tar "${Z[@]}"
+        # (a tar that has read its end goes, and there may be zeros behind it)
+        { pull "$n"; echo "$?" > "$T/r"; } | { exec 2>> "$T/words"; "${tar[@]}" 3>&- 4<&- 5>&- >/dev/null && cat > /dev/null; }
+        IFS= read -r r < "$T/r" || r=1
+    fi
+    if (( r == 1 )); then LOST=1; break; fi
+    if (( r == 0 )); then tail -n +2 "$T/e" >> "$T/words"; IFS= read -r s < "$T/e"; if told "$s"; then continue; fi; fi
+    DONE=$(( DONE + n )) r=0
+    list "$T/part" "${Z[@]}" || r=$?
+    if (( r == 1 )); then LOST=1; break; fi
+    if (( r == 2 )); then break; fi
+    if (( r == 3 )) && told "$STATUS"; then continue; fi
+    # (the folder itself has gone, or may not be read any more: an empty list)
+    if (( r == 0 )); then cat "$T/part" >> "$T/l2"; fi
+    : > "$T/part"
+    sed 's/^/d /' "$T/q.$g" >> "$T/done"
+done
+
+# the verdict
+exec 3>&- 4<&-
+show comparing
+eval "$S here \"\$X\"" > "$T/l3"
+spell "$T/l3"
+in=(F=0 "$T.n" F=1 "$T/l1" F=2 "$T/l2" F=3 "$T/l3" F=4 "$T/al" F=5 "$T/words" F=6 "$T/done")
+look 3 "${in[@]}" > "$T/miss"
+if [[ -s $T/miss ]]; then
+    names "$T/miss"; Z=()
+    for x in "${R[@]}"; do if [[ -e $X/$x || -L $X/$x ]]; then Z+=("./$x"); fi; done
+    for (( i = 0; i < ${#Z[@]}; i += 400 )); do eval "$S rows \"\$X\" \"\${Z[@]:i:400}\"" >> "$T/al"; done
+    spell "$T/al"
+fi
+look 2 "${in[@]}" > "$T/v"
+mapfile -t V < "$T/v"
+if [[ ${V[0]-} == BAD ]]; then over HERE; fi
+cd "$X" || over HERE
+if [[ -s $T/rm ]]; then
+    find . -type d ! -perm -200 -print0 > "$T/ro"
+    if [[ -s $T/ro ]]; then xargs -0 chmod u+w -- < "$T/ro"; fi
+    nul "$T/rm" > "$T/take"; xargs -0 rm -rf -- < "$T/take"
+    if [[ -s $T/ro ]]; then xargs -0 chmod u-w -- < "$T/ro"; fi
+    names "$T/rm"
+    for x in "${R[@]}"; do if [[ -e ./$x || -L ./$x ]]; then why["n${x%%/*}"]='a part of it is not right, and cannot be removed here'; fi; done
+fi
+Z=() ro=()
+for (( i = 0; i < ${#V[@]}; i++ )); do
+    l=${V[i]} x=${V[i]:1}
+    if [[ $x == *\\* ]]; then raw "$x"; x=$REPLY; fi
+    if [[ $l != +* ]]; then i=$(( i + 1 )); fi
+    if [[ -n ${why["n$x"]-} ]]; then continue; fi
+    case $l in '?'*) why["n$x"]="?${V[i]}" ;; -*) why["n$x"]=${V[i]}; continue ;; esac
+    Z+=("./$x")
+    # (a folder that nobody may write to cannot be moved to another one)
+    if [[ -d ./$x && ! -L ./$x && ! -w ./$x ]]; then ro+=("$x"); chmod u+w -- "./$x"; fi
+done
+# (Windows moves nothing that a program has open: a scanner looks at each new file for a moment)
+for (( j = 0; j < 5 && ${#Z[@]}; j++ )); do
+    if (( j )); then sleep 0.5; fi
+    for (( i = 0; i < ${#Z[@]}; i += 400 )); do mv -n -- "${Z[@]:i:400}" "$D/"; done
+    R=()
+    for x in "${Z[@]}"; do if [[ -e $x || -L $x ]]; then R+=("$x"); fi; done
+    Z=("${R[@]}")
+    if (( ! WIN )); then break; fi
+done
+for x in "${ro[@]}"; do chmod u-w -- "$D/$x"; done
+for x in "${Z[@]}"; do why["n${x#./}"]='it cannot be brought into the folder'; done
+
+# what is told
+echo "OK ${LOST:+away}"
+mapfile -t R < "$T/no"
+for (( i = 0; i + 1 < ${#R[@]}; i += 2 )); do raw "${R[i]}"; x=${R[i + 1]}; if [[ $x == TAR ]]; then x=$TAR; fi; why["n$REPLY"]=$x; done
+mapfile -t V < "$T/done"
+for x in "${V[@]}"; do raw "${x:2}"; seen["d$REPLY"]=1; done
+if [[ -s $T.n ]]; then names "$T.n"; else names "$T/top"; fi
+for i in "${!R[@]}"; do
+    x=${R[i]}
+    if [[ ! -s $T.n ]]; then enc "$x"; printf 'N %s\n' "$REPLY"; fi
+    w=${why["n$x"]-}
+    if [[ -z $w && -z ${seen["d$x"]-} ]]; then
+        if [[ -n $LOST ]]; then w='the connection was lost before it had come'; else w='the disk is full here'; fi
+    fi
+    if [[ -n $w ]]; then printf 'W %s %s\n' "$i" "${w//[[:cntrl:]]/?}"; fi
+done
+echo END
+TOOL
+
+# ---- the members ------------------------------------------------------------
+# _enc TEXT — REPLY = a name as a line of the tool's files
+tremote._enc() { REPLY=${1//\\/\\\\}; REPLY=${REPLY//$'\n'/\\n}; REPLY=${REPLY//$'\r'/\\r}; }
+# _tar — the caller's __trm_k and __trm_t: the tar for here, `gnu` or `bsd` and its path; '' and why there is none
+tremote._tar() {
+    __trm_k=gnu
+    if ktool.gnu tar; then __trm_t=$RESULT; return 0; fi
+    ktool.lastError
+    __trm_k='' __trm_t=$RESULT
+    if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then return 0; fi
+    local __trm_x __trm_v
+    for __trm_x in bsdtar tar; do
+        __trm_x=$(type -P "$__trm_x") || continue
+        __trm_v=$(exec "$__trm_x" --version </dev/null 2>/dev/null) || continue
+        if [[ $__trm_v == bsdtar* ]]; then __trm_k=bsd __trm_t=$__trm_x; return 0; fi
+    done
+}
+# _getArgs PATH NAMES DIR — rc 2: a malformed call
+tremote._getArgs() {
+    tremote._path "$1" && tremote._names "$2" || return 2
+    tjob._abs "$3" && [[ -d $3 ]] || return 2
+}
+tremote._getJob() {
+    if (( $# != 4 )) || ! tremote._out "$4" || ! tremote._getArgs "$1" "$2" "$3"; then return 2; fi
+    tremote._getAsk "$@"
+}
+tremote._getAsk() {
+    local __trm_f __trm_k __trm_t __trm_x __trm_w1=0 __trm_b=bash RESULT
+    local -a __trm_l=()
+    tremote._may ready || return
+    if ! tjob.folder; then tremote._no '' 'no job with a staging folder is open'; return; fi
+    __TRM_N=$(( __TRM_N + 1 ))
+    __trm_f=$RESULT/get-$__TRM_N
+    local -n __trm_v=$2
+    for __trm_x in ${__trm_v[@]+"${__trm_v[@]}"}; do tremote._enc "$__trm_x"; __trm_l+=("$REPLY"); done
+    tremote._quote "$__TRM_SH$__TRM_SH_GET"
+    if ! { printf 'sh -c %s sh\nAWK\n%s' "$REPLY" "$__TRM_AWK" >| "$__trm_f.t" && : >| "$__trm_f.n" \
+        && { (( ! ${#__trm_l[@]} )) || printf '%s\n' "${__trm_l[@]}" >| "$__trm_f.n"; }; } 2>/dev/null; then tremote._no '' "${__trm_f%/*} cannot be written"; return; fi
+    tremote._tar
+    if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then __trm_w1=1; fi
+    tremote._quote "$1"
+    __trm_D[_num]=$(( __trm_D[_num] + 1 ))
+    if tjob._abs "${BASH-}" && tjob._word "$BASH"; then __trm_b=$BASH; fi
+    local -n __trm_o=$4
+    __trm_o=(-f "${__trm_D[_in]}" -f "${__trm_D[_out]}" -- "$__trm_b" -p -c "$__TRM_GET" tremote "$__trm_f" "$3" "${__trm_D[_num]}" "$REPLY" "$__trm_w1" "$__TRM_MAX" "$__trm_k" "$__trm_t" "${__TRM_PART[@]}")
+    __trm_D[_st]=busy __trm_D[_ask]=get
+    __trm_r=${#__trm_o[@]}
+}
+tremote._getRead() {
+    local IFS=$' \t\n' __trm_f='' __trm_h __trm_i __trm_x __trm_n=0 __trm_t="${__trm_D[_path]:-the home folder} on ${__trm_D[_host]}"
+    local -a __trm_l=() __trm_g=()
+    if (( $# < 2 || $# > 3 )) || [[ -z $1 ]] || ! tremote._out "$2"; then return 2; fi
+    if (( $# == 3 )) && { ! tremote._out "$3" || [[ $3 == "$2" ]]; }; then return 2; fi
+    if [[ -n ${__trm_D[_st]} && ${__trm_D[_own]} != "$BASHPID" ]]; then tremote._may ready; return; fi
+    if [[ ${__trm_D[_st]} == busy && ${__trm_D[_ask]} == get && -f $1 ]]; then { IFS= read -r -N 67200000 __trm_f < "$1"; } 2>/dev/null || :; fi
+    if [[ $__trm_f != *$'\nEND\n' ]]; then tremote._lost; return; fi
+    __trm_h=${__trm_f%%$'\n'*}
+    case $__trm_h in
+        'OK '|'STATUS '*|MANY|FULL) __trm_D[_st]=ready ;;
+        LOST) tremote._lost; return ;;
+        *) tremote._end ;;
+    esac
+    case $__trm_h in
+        OK*) ;;
+        STATUS*) __trm_x=${__trm_h#* }
+            if [[ $__trm_x == 8 ]]; then tremote._no '' "${__trm_D[_host]} has no room for a temporary folder"; else tremote._status "$__trm_x"; fi
+            return ;;
+        MANY) tremote._no '' "more than $__TRM_MAX entries: $__trm_t"; return ;;
+        FULL) tremote._no '' 'the disk is full here'; return ;;
+        BAD) tremote._no away "the list of $__trm_t makes no sense"; return ;;
+        *) tremote._no '' 'what came could not be looked at'; return ;;
+    esac
+    # (no here-string: one of some 64 KB can hang on the Windows runtimes)
+    set -f
+    IFS=$'\n' __trm_l=(${__trm_f%$'\nEND\n'})
+    IFS=$' \t\n'
+    set +f
+    local -n __trm_o=$2
+    __trm_o=()
+    for __trm_x in "${__trm_l[@]:1}"; do
+        if [[ $__trm_x == 'N '* ]]; then printf -v __trm_i %b "${__trm_x#N }"; __trm_g+=("$__trm_i")
+        elif [[ $__trm_x =~ ^W\ ([0123456789]+)\  ]]; then __trm_o[${BASH_REMATCH[1]}]=${__trm_x#W * }; fi
+    done
+    if (( $# == 3 )); then local -n __trm_o3=$3; __trm_o3=(${__trm_g[@]+"${__trm_g[@]}"}); fi
+    __trm_r=${#__trm_o[@]} __trm_w=''
+    if [[ $__trm_h == 'OK away' ]]; then tremote._end; __trm_w=away; fi
+}
+tremote._get() {
+    local __trm_m=120 __trm_t __trm_c='' __trm_q='' __trm_f=${__trm_D[_dir]}/a __trm_z=0 __trm_p
+    local -a __trm_W=()
+    local -A __trm_S=()
+    if (( $# < 4 || $# > 5 )) || ! tremote._getArgs "$1" "$2" "$3" || ! tremote._out "$4"; then return 2; fi
+    if (( $# == 5 )) && { ! tremote._out "$5" || [[ $5 == "$4" ]]; }; then return 2; fi
+    tremote._alone && tremote._may ready || return
+    kk.isInt "${__trm_D[Limit]}" __trm_m && (( __trm_m > 0 && __trm_m < 1000000000 )) || __trm_m=120
+    { : >| "$__trm_f"; } 2>/dev/null || :
+    __trm_p=${3%/}; __trm_p=${__trm_p%/*}
+    tremote._now; __trm_t=$REPLY
+    if tjob.new -m tremote && tjob.onWait tremote._getTick; then
+        if ! tjob.stage -p "${__trm_p:-/}"; then tremote._no '' "no temporary folder can be made in ${__trm_p:-/}"; __trm_z=1
+        else
+            tremote._getAsk "$1" "$2" "$3" __trm_W && tjob.add -o "$__trm_f" "${__trm_W[@]}" && tjob.run || __trm_z=$?
+            if [[ ${__trm_D[_st]} == busy ]]; then __trm_z=0; fi
+        fi
+    fi
+    tjob.end || :
+    if (( __trm_z )); then return "$__trm_z"; fi
+    if [[ -n $__trm_q ]]; then tremote._end; tremote._no away "${__trm_D[_host]} has not answered for $__trm_m s"; return; fi
+    tremote._getRead "$__trm_f" "${@:4}"
+}
+# (the time runs from one sign of life to the next; at the end, when only this computer works, not at all)
+tremote._getTick() {
+    while tjob.isRunning; do
+        tjob.poll 1
+        tjob.state __trm_S
+        tremote._now
+        if [[ "${__trm_S[lines]-} ${__trm_S[cur]-}" != "$__trm_c" || $__trm_c == *' -> comparing' ]]; then __trm_c="${__trm_S[lines]-} ${__trm_S[cur]-}" __trm_t=$REPLY; fi
+        if tjob.isRunning && (( REPLY - __trm_t >= __trm_m * 1000000 || REPLY < __trm_t )); then __trm_q=1; tjob.cancel; fi
+    done
+}
