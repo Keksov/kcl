@@ -261,7 +261,10 @@ Design: [fm PLAN §7.2](../docs/dev/fm/PLAN.md); the pty facts behind it:
 1. When the terminal is on (`FV_VIDEO_ON`): `fv.drivers.doneEvents` +
    `fv.video.doneVideo` — the cooked mode of before the first initVideo,
    the main screen, the reader and its watchdog stopped (or the reader
-   would steal the child's keys).
+   would steal the child's keys). On Git-bash, MSYS2 and Cygwin a process
+   looks after the terminal meanwhile (`fv.video._hwon`): when Windows ends
+   it (mintty killed), the child and this program get `SIGHUP`
+   ([fv.video](../fv.video/README.md)).
 2. One child **in the foreground**, in DIR when `-C DIR` is given (`CDPATH`
    not used; a DIR starting with `-` is taken as `./DIR`, so `-` is a
    folder, not `OLDPWD`: the folder checked is the one entered): `$BASH -c
@@ -466,7 +469,8 @@ window 29 / 50.
   `__FV_VS_PAL`, `__FV_VS_DOS`, `__FV_VS_H`, `__FV_VS_SHADOW`, and
   `__FV_VI_PID` / `__FV_VI_ALT` / `__FV_VI_TP` (dosShell, showMainScreen: the TUI's owner
   process, whether it uses the alternate screen, the caller's INT trap); the
-  hook `__FV_VI_HOLD` and `fv.video._drop` (dosShell); `__FV_DR_PEND` /
+  hook `__FV_VI_HOLD`, `fv.video._drop`, `fv.video._hwon` / `_hwoff` and
+  `__FV_VI_HFD` (dosShell); `__FV_DR_PEND` /
   `__FV_DR_PENDB` kept (showMainScreen);
 * **loud refusals**: a second application prints one `Error:` line (not
   only under `VERBOSE_KKLASS=debug`); so does a full palette;
@@ -534,6 +538,7 @@ on it fails one test.
 
 | 017_DosShell | headless: dosShell's status (`FV_APP_SHELL_RC`), stdout, `-C DIR` (PWD kept), `--`, `-C` without CDPATH and with a folder named `-`, the shell (`$SHELL`, else `$BASH`) after "Type EXIT to return...", `RESULT` kept, `app.DosShell` and `cmDosShell`; the descriptors of `FV_APP_SHELL_CLOSE` closed in the child only, what is no number or not open passed over; the refusals (rc 2, nothing run); INT put back exactly (none, a handler, ignored; QUIT untouched) and a SIGINT from the child while it runs (this shell lives, the caller's handler does not run, the child 130); a SIGQUIT does not end this shell; in a subshell a parent's inherited INT text stays inactive; the bytes after the child are a full repaint (a fresh VT == the buffer), a size changed meanwhile → `cmResizeApp` through HandleEvent (counted; the event variables kept); showMainScreen (`ESC[?1049l` + mouse off + cursor shown, only a key ends it and is taken, mouse events dropped, a pending event and a paste kept, `ESC[?1049h`, mouse on only when the events were on, a full repaint with the cursor, a resize meanwhile through HandleEvent, the end of input, rc 1 without an output fd or on a noalt TUI); `PATH=''`; the caller's shell state |
 | 018_DosShellPty | `script(1)` (SKIP: ENV on Git-bash; BSD script on macOS / FreeBSD, stty compared without `pendin` on macOS): an application whose keys run dosShell / showMainScreen: a child that leaves `-echo` changes nothing after it; the child in DIR with its status, `RESULT` kept, the stty it reads == before the first initVideo, raw after the re-init == the first raw, its stderr (a file here) is the terminal; Ctrl+C typed into the pty → the foreground child 130, the application lives, the caller's INT handler not run; `$SHELL` + the message on the terminal; a child that resizes the pty → the application resized; Ctrl+O's view takes the key; the alternate screen 7 × on / off and the mouse on 7 ×, the caller's traps as before, the terminal restored; `FV_VIDEO_CTRLC=key`: a SIGINT around doneVideo / the re-init and to every stty then (the process group) changes nothing, the child's `intr` ^C, `<undef>` again after, a typed 0x03 is kbCtrlC; a failing re-init: rc 1, one Error line, Run ends, restored; a noalt TUI |
+| 019_TerminalGone | Windows ends the terminal while a child of dosShell has it (the Windows runtimes; the cases on a pty need `script(1)`: SKIP on Git-bash): the watcher on and off, no signal while the terminal is alive, `SIGHUP` to the program, its child and its grandchild; a reading child and an interactive shell end with the program; a native Windows program is left to run |
 
 Run on Git-bash 5.3.15 (008 SKIP), MSYS2 5.3.9, Cygwin 5.2.21 (2026-11-17);
 017 / 018 (and 001, 002, 009, 010, 013) on Git-bash 5.3.15 (018 SKIP) and

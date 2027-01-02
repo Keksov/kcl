@@ -110,6 +110,18 @@ fvp_wait() {
     return 1
 }
 
+# fvp_termkill DIR — end script(1), the terminal's holder, on the Windows side;
+# (pid DIR/holder, which the case writes); DIR/k9 = the ms until the child is gone, or "alive"
+fvp_termkill() {
+    local d=$1 w='' p i t0 t1
+    IFS= read -r w 2>/dev/null < "/proc/$(<"$d/holder")/winpid" || :
+    p=$(<"$d/pid") t0=$EPOCHREALTIME
+    MSYS2_ARG_CONV_EXCL='*' taskkill /F /PID "$w" > "$d/taskkill.out" 2>&1
+    for (( i = 0; i < 200; i++ )); do kill -0 "$p" 2>/dev/null || break; sleep 0.05; done
+    t1=$EPOCHREALTIME
+    if kill -0 "$p" 2>/dev/null; then echo alive > "$d/k9"; else echo "$(( (${t1//[.,]/} - ${t0//[.,]/}) / 1000 ))" > "$d/k9"; fi
+}
+
 fvp_feed() {
     local d=$1 a
     shift

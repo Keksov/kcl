@@ -100,10 +100,15 @@ ths._ncFind() {
 # The nap (copied from tpipe._nap, not called): `read -t 0.01` on a pty master
 # that never has data, opened on the FIRST nap and closed before the return —
 # no fd survives the call (a listener must not inherit one); `sleep 0.01`
-# (a fork) only where /dev/ptmx cannot be opened. A normal stop costs about
-# 1-3 naps, because a listener is still alive right after TERM. The open is
+# (a fork) only on bash < 5.2 (__THS_NAPS) and where /dev/ptmx cannot be
+# opened. A normal stop costs about 1-3 naps, because a listener is still
+# alive right after TERM. The open is
 # `{ exec {fd}<>/dev/ptmx; } 2>/dev/null`: a bare `exec … 2>/dev/null` would
 # make the redirection permanent (see tpipe._nap).
+# __THS_NAPS — 1 on bash < 5.2: there the timeout of a read is an alarm, and one
+# that comes while bash handles the end of a child is lost: the nap's read, on
+# a pty that stays silent, would never end — and the child ends just then.
+declare -g __THS_NAPS=$(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 502 ))
 ths._stopPid() {
     local __ths_sp="$1" __ths_sfd='' __ths_sx='' __ths_sr __ths_sk __ths_sdl __ths_sgone=0
     for __ths_sk in 1 2; do
@@ -124,7 +129,7 @@ ths._stopPid() {
             fi
             if [[ -z "$__ths_sfd" ]]; then
                 __ths_sfd=-
-                if [[ -c /dev/ptmx ]]; then
+                if (( ! __THS_NAPS )) && [[ -c /dev/ptmx ]]; then
                     { exec {__ths_sfd}<>/dev/ptmx; } 2>/dev/null || __ths_sfd=-
                 fi
             fi
