@@ -348,13 +348,24 @@ mode is set, in the process that owns the TUI:
   covered:
   * `FV_TTY_READER=0`, and a holder that is not a process of the same runtime;
   * the terminal ended while video is off (`doneVideo` … a child program …
-    `initVideo`, as `fv.app.dosShell` does): there is no watchdog then, and a
+    `initVideo`) in a program of your own: there is no watchdog then, and a
     child that reads the terminal never returns. When it does return, the next
-    `initVideo` ends the program;
+    `initVideo` ends the program. `fv.app.dosShell` is covered (next item);
   * a program that waits for a foreground child with video on ends when that
     child does (bash runs a trap only then);
   * `FV_TTY` that is `/dev/fd/N`, `/dev/std*` or under `/proc`, or that names
     a terminal other than the controlling one.
+* **… while a child program has the terminal** (`fv.app.dosShell`: an editor,
+  a pager, a shell): `fv.video._hwon` starts a process that only looks after
+  the terminal's holder, `_hwoff` ends it when the child returns. When the
+  terminal is dead (the same test), it sends `SIGHUP` to the program and to
+  what it runs: its descendants in its process group and the processes
+  started straight from those (an interactive shell has a group of its own
+  and hands the signal on to its jobs). Cygwin does not tell the foreground
+  group, so it cannot be asked for. A program that ignores `SIGHUP` goes on,
+  as at any hang-up. A **native Windows program** gets no signal, which would
+  end it at once: an editor with a window of its own stays open, with what is
+  not saved in it, and only the program that started it ends.
 * **A subshell** of the owner (`x=$(…)`, `( … )`) inherits the state, not the
   ownership: its `initVideo` / `doneVideo` and its exit leave both alone. A
   re-init (`doneVideo` → `initVideo`) starts a new pair.

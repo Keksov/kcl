@@ -631,18 +631,6 @@ k9watch() {
     : > "$d/release"
 }
 
-# termkill DIR — end script(1), the terminal's holder, on the Windows side;
-# DIR/k9 = the ms until the child is gone, or "alive"
-termkill() {
-    local d=$1 w='' p i t0 t1
-    IFS= read -r w 2>/dev/null < "/proc/$(<"$d/holder")/winpid" || :
-    p=$(<"$d/pid") t0=$EPOCHREALTIME
-    MSYS2_ARG_CONV_EXCL='*' taskkill /F /PID "$w" > "$d/taskkill.out" 2>&1
-    for (( i = 0; i < 200; i++ )); do kill -0 "$p" 2>/dev/null || break; sleep 0.05; done
-    t1=$EPOCHREALTIME
-    if kill -0 "$p" 2>/dev/null; then echo alive > "$d/k9"; else echo "$(( (${t1//[.,]/} - ${t0//[.,]/}) / 1000 ))" > "$d/k9"; fi
-}
-
 run_pty() {
     local l X300 p rc ok
     X300=$(printf 'x%.0s' {1..300})
@@ -984,7 +972,7 @@ sid=$(</proc/$BASHPID/sid); printf "%s" "$(</proc/$sid/ppid)" > "$D/holder"
 : > "$D/ready"
 while fv.drivers.getEvent; do :; done
 note "loop ended"'
-    fvp_run winkill ready sleep:0.3 call:termkill
+    fvp_run winkill ready sleep:0.3 call:fvp_termkill
     fvp_file winkill log; l=$REPLY
     fvp_file winkill rc; rc=$REPLY
     fvp_file winkill k9; k=$REPLY

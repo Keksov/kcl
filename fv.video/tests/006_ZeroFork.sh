@@ -8,7 +8,8 @@
 #   * the static scan: a $( ), backtick, process substitution, pipe, ( )
 #     subshell, & or coproc only inside initVideo, its trap setup and
 #     querySize and the subshell trap drop, the reader start (_rstart: two
-#     process substitutions, the reader and its watchdog, D13) and the colour-depth detection (_depth:
+#     process substitutions, the reader and its watchdog, D13), _hwon (one:
+#     the watcher while a child program has the terminal) and the colour-depth detection (_depth:
 #     `tput colors`); stty only in initVideo, querySize and the restore; tput
 #     only in _depth; taskkill only in the two stops of the reader (_rkill: the
 #     owner's, _wdstop: the watchdog's); fv.unicode.sh (the width table the
@@ -116,7 +117,7 @@ for s in '(( a | b ))' '[[ a || b ]] || c' 'x="a|b"' '# x=$(cmd) | y' 'f() {' 'a
 done
 if [[ -z $bad ]]; then kt_test_pass "ok"; else kt_test_fail "$bad"; fi
 
-kt_test_start "fv.video.sh: fork constructs only in initVideo, _trap, _drop, querySize, _rstart, _depth; stty only in initVideo, querySize, _restore; tput only in _depth; taskkill only in _rkill, _wdstop"
+kt_test_start "fv.video.sh: fork constructs only in initVideo, _trap, _drop, querySize, _rstart, _hwon, _depth; stty only in initVideo, querySize, _restore; tput only in _depth; taskkill only in _rkill, _wdstop"
 bad='' n=0 fn='' forks='' sttys='' tputs='' tks=''
 while IFS= read -r l || [[ -n $l ]]; do
     n=$(( n + 1 ))
@@ -124,7 +125,7 @@ while IFS= read -r l || [[ -n $l ]]; do
     if [[ $l == '}' ]]; then fn=''; fi
     if fvv_forks "$l"; then
         forks+=" ${fn:-file}"
-        case $fn in fv.video.initVideo|fv.video._trap|fv.video._drop|fv.video.querySize|fv.video._rstart|fv.video._depth) ;; *) bad+=" fork@$n(${fn:-file}):[$l]" ;; esac
+        case $fn in fv.video.initVideo|fv.video._trap|fv.video._drop|fv.video.querySize|fv.video._rstart|fv.video._hwon|fv.video._depth) ;; *) bad+=" fork@$n(${fn:-file}):[$l]" ;; esac
     fi
     c=${l%%#*}
     if [[ $c =~ (^|[^A-Za-z0-9_.-])stty([^A-Za-z0-9_]|$) ]]; then

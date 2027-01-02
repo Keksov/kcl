@@ -116,6 +116,9 @@ declare -g __FV_VI_HOLD=${__FV_VI_HOLD:-0}
 # TPID: the process that holds the other side of the terminal (mintty, ssh's
 # server; Cygwin family, a pty only: fv.video._tholder), '' = not known
 declare -g __FV_VI_TPID=${__FV_VI_TPID:-}
+# HPID, HFD: the watcher of that process while a child program has the
+# terminal (fv.video._hwon: fv.app.dosShell) and its pipe's write end
+declare -g __FV_VI_HPID=${__FV_VI_HPID:-} __FV_VI_HFD=${__FV_VI_HFD:-}
 
 # the caller's handlers see the status they would have seen without us
 fv.video._rc() { return "$1"; }
@@ -253,6 +256,110 @@ fv.video._hgone() {
     [[ $__fvv_s == '<defunct>' ]]
 }
 
+# fv.video._tdead TTY — the terminal's holder has ended: rc 0 when the
+# terminal is dead too, one NUL, which terminals ignore, cannot be written to
+# TTY (a missing path: never opened, `<>` would create it). Fork-free.
+fv.video._tdead() {
+    if [[ ! -e $1 ]] || ! { printf '\0' 1<>"$1"; } 2>/dev/null; then return 0; fi
+    return 1
+}
+
+# fv.video._hwon — while a child program has the terminal (video off, so no
+# reader and no watchdog; fv.app.dosShell): a process that only looks after
+# the terminal's holder (_hwatch). Started only when the holder is known
+# (__FV_VI_TPID). Its pipe's write end is __FV_VI_HFD: the child program must
+# not have it. One fork. One that does not start: the child runs without it.
+fv.video._hwon() {
+    local IFS= __fvv_w=${__FV_VI_POLL:-0.5} __fvv_p=$BASHPID
+    __FV_VI_HPID='' __FV_VI_HFD=''
+    if [[ -z $__FV_VI_TPID ]]; then return 0; fi
+    if [[ $__fvv_w == *[!0-9.]* || $__fvv_w == *.*.* || $__fvv_w != *[1-9]* ]]; then __fvv_w=0.5; fi
+    { exec {__FV_VI_HFD}>| >(fv.video._hwatch "$__fvv_p" "$__fvv_w" "$__FV_VI_TPID" "${FV_TTY:-/dev/tty}"); } 2>/dev/null || __FV_VI_HFD=''
+    if [[ -n $__FV_VI_HFD ]]; then __FV_VI_HPID=${!:-}; fi
+}
+
+# fv.video._hwoff — that process stopped and reaped. Fork-free.
+fv.video._hwoff() {
+    local __fvv_f=$__FV_VI_HFD __fvv_p=$__FV_VI_HPID
+    __FV_VI_HPID='' __FV_VI_HFD=''
+    if [[ -n $__fvv_f ]]; then { exec {__fvv_f}>&-; } 2>/dev/null || :; fi
+    fv.video._ckill "$__fvv_p" || :
+}
+
+# fv.video._hwatch OWNER POLL HOLDER TTY — _hwon's process: every POLL s, by
+# timed reads of its pipe, is HOLDER there? Gone and the terminal dead:
+# _hangup. Gone but the terminal takes a write: nothing more to look after.
+# The end of the pipe, or OWNER gone: it ends.
+fv.video._hwatch() {
+    set +efuvx +o pipefail; trap - ERR DEBUG RETURN
+    shopt -u failglob nullglob 2>/dev/null
+    local IFS= __fvv_c __fvv_r
+    if [[ ${LC_ALL[@]@a} != *r* ]]; then local LC_ALL=C; fi
+    exec 1>/dev/null 2>/dev/null
+    trap '' INT QUIT TSTP WINCH
+    trap - HUP TERM PIPE
+    kproc.closeFds
+    while :; do
+        __fvv_r=0 __fvv_c=''
+        IFS= read -r -n1 -d '' -t "$2" -u 0 __fvv_c || __fvv_r=$?
+        if (( __fvv_r <= 128 )) || [[ -n $__fvv_c ]] || ! kproc.alive "$1"; then break; fi
+        if fv.video._hgone "$3"; then
+            if fv.video._tdead "$4"; then fv.video._hangup "$1"; fi
+            break
+        fi
+    done
+    exit 0
+}
+
+# fv.video._hangup OWNER — what the runtime does when a terminal closes:
+# SIGHUP to OWNER and to what it runs: its descendants in its process group
+# and the processes started straight from those (an interactive shell has a
+# group of its own and hands the signal on to its jobs). The foreground group
+# itself cannot be asked for: Cygwin's /proc says -1. Not to a native Windows
+# program (the runtime's DLL not in its maps): a signal would end it at once,
+# with what the user has not saved. Four rounds 0.5 s apart, for a process in
+# the middle of an exec loses a signal (and shows no DLL): a process gets one
+# signal for each program it is. The Cygwin family only; forks `sleep`.
+fv.video._hangup() {
+    local IFS= RESULT __fvv_i __fvv_d __fvv_p __fvv_s __fvv_g='' __fvv_x
+    local -a __fvv_w
+    local -A __fvv_pp=() __fvv_pg=() __fvv_in=() __fvv_to=() __fvv_dn=()
+    __fvv_in[$1]=1
+    { IFS= read -r __fvv_g < "/proc/$1/pgid"; } 2>/dev/null || :
+    for (( __fvv_i = 0; __fvv_i < 4; __fvv_i++ )); do
+        if (( __fvv_i )); then sleep 0.5 || :; fi
+        __fvv_pp=() __fvv_pg=()
+        for __fvv_d in /proc/[0-9]*; do
+            __fvv_p=${__fvv_d#/proc/} __fvv_s=''
+            if [[ $__fvv_p == "$BASHPID" ]]; then continue; fi
+            kproc.parent "$__fvv_p" || continue
+            { IFS= read -r __fvv_s < "$__fvv_d/pgid"; } 2>/dev/null || :
+            __fvv_pp[$__fvv_p]=$RESULT __fvv_pg[$__fvv_p]=$__fvv_s
+        done
+        # (IN: whose children are looked at, kept: an orphan's parent is 1)
+        __fvv_w=("${!__fvv_in[@]}")
+        while (( ${#__fvv_w[@]} )); do
+            __fvv_s=${__fvv_w[0]} __fvv_w=("${__fvv_w[@]:1}")
+            for __fvv_p in "${!__fvv_pp[@]}"; do
+                if [[ ${__fvv_pp[$__fvv_p]} != "$__fvv_s" ]]; then continue; fi
+                __fvv_to[$__fvv_p]=1
+                if [[ ${__fvv_pg[$__fvv_p]} == "$__fvv_g" && -z ${__fvv_in[$__fvv_p]-} ]]; then __fvv_in[$__fvv_p]=1 __fvv_w+=("$__fvv_p"); fi
+            done
+        done
+        for __fvv_p in "${!__fvv_to[@]}"; do
+            if ! kproc.alive "$__fvv_p"; then continue; fi
+            __fvv_x='' __fvv_s=''
+            { IFS= read -r __fvv_x < "/proc/$__fvv_p/exename"; } 2>/dev/null || :
+            if [[ ${__fvv_dn[$__fvv_p]-} == "$__fvv_x" ]]; then continue; fi
+            { IFS= read -r -d '' __fvv_s < "/proc/$__fvv_p/maps"; } 2>/dev/null || :
+            if [[ $__fvv_s != *cygwin1.dll* && $__fvv_s != *msys-2.0.dll* ]]; then continue; fi
+            kill -HUP "$__fvv_p" 2>/dev/null || :
+            __fvv_dn[$__fvv_p]=$__fvv_x
+        done
+        if (( ! __fvv_i )); then kill -HUP "$1" 2>/dev/null || :; fi
+    done
+}
+
 # fv.video._watchdog OWNER RPID POLL [HOLDER TTY] — the reader's watchdog (D13
 # amendment): _rstart runs it in a process substitution after the reader;
 # its stdin is a pipe whose write end only the owner holds (__FV_VI_WFD). It
@@ -287,8 +394,7 @@ fv.video._watchdog() {
                 if (( __fvv_n > 4 )); then break; fi
             elif [[ -n $__fvv_h ]] && fv.video._hgone "$__fvv_h"; then
                 __fvv_h=''
-                # (a missing path: never opened, `<>` would create it)
-                if [[ ! -e $5 ]] || ! { printf '\0' 1<>"$5"; } 2>/dev/null; then __fvv_n=1; kill -HUP "$1" 2>/dev/null || :; fi
+                if fv.video._tdead "$5"; then __fvv_n=1; kill -HUP "$1" 2>/dev/null || :; fi
             fi
             continue
         fi

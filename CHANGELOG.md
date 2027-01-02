@@ -8,6 +8,14 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 ## Unreleased
 
+### fv.app, kfm on Windows: a terminal killed while an editor is open (2027-01-02)
+
+* **kfm no longer stays behind when its mintty is killed while an editor, a pager or a shell that it started is
+  open in it.** Both end within about two seconds, as when the window is closed. The same for every program that
+  uses `fv.app.dosShell`. Git-bash, MSYS2 and Cygwin.
+* A Windows program with a window of its own (Notepad, for one) stays open, with what is not saved in it; only kfm
+  ends.
+
 ### thttpserver, tpipe: a stop that could hang on bash 5.1 (2027-01-02)
 
 * **thttpserver** on bash 5.1 (Ubuntu 22.04): a forced stop of a listener could hang, one of 1100 in a test. bash 5.1 can lose the timeout of
@@ -190,8 +198,7 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 
 * **A program no longer stays behind when its mintty is killed** (Task Manager, `taskkill`, a crash). Before,
   kfm and every other full-screen program of kcl ran on without a window until it was stopped by hand. Now it
-  ends within about a second, as when the window is closed. Git-bash, MSYS2 and Cygwin. Not yet covered: a
-  terminal killed while the program waits for another one that it started in it (an editor, a shell).
+  ends within about a second, as when the window is closed. Git-bash, MSYS2 and Cygwin.
 * **The idle load is gone**: while such a program was open, one of its helper processes took 10 to 13 % of a
   processor core all the time. Now it takes next to nothing.
 

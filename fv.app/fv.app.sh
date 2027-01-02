@@ -868,7 +868,9 @@ fv.app._resize() {
 # (noalt when the TUI was on the main screen; the first stty save kept: what
 # a child left changed is not taken over), initEvents when the events were on
 # (fv.app._evon) and a full repaint (fv.app._repaint). Forks: the child, and
-# headless `trap -p` (+ fv.video._drop in a subshell). rc 0 the child ran
+# headless `trap -p` (+ fv.video._drop in a subshell); with the TUI on, on
+# the Cygwin family, the watcher that ends both when Windows ends the
+# terminal meanwhile (fv.video._hwon). rc 0 the child ran
 # (whatever its status); 1 the terminal could not be turned back on (one
 # Error line; the terminal stays restored, the end-of-input latch
 # __FV_VW_EOF is set: the loops end); 2 refused, nothing touched: a
@@ -898,6 +900,7 @@ fv.app.dosShell() {
         trap '' INT
         fv.drivers.doneEvents || :
         fv.video.doneVideo || :
+        fv.video._hwon
     else
         if [[ $BASHPID != "$$" ]]; then fv.video._drop; fi
         __fva_t=$(trap -p INT)
@@ -905,6 +908,7 @@ fv.app.dosShell() {
     trap : INT
     FV_APP_SHELL_RC=0
     (
+        if (( __fva_on )) && [[ -n $__FV_VI_HFD ]]; then { exec {__FV_VI_HFD}>&-; } 2>/dev/null || :; fi
         if (( __fva_on )) && [[ -e $__fva_y ]] && { : <>"$__fva_y"; } 2>/dev/null; then
             if [[ ! -t 0 ]]; then exec <"$__fva_y"; fi
             if [[ ! -t 1 ]]; then exec >"$__fva_y"; fi
@@ -920,6 +924,7 @@ fv.app.dosShell() {
         eval "$__fva_t"
     else
         trap '' INT
+        fv.video._hwoff
         if ! fv.video.initVideo "${__fva_m[@]}"; then
             __FV_VI_HOLD=0
             if [[ -n ${__FV_VI_TP[INT]-} ]]; then eval "${__FV_VI_TP[INT]}"; else trap - INT; fi
