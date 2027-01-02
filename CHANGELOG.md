@@ -14,7 +14,7 @@ Commit hashes in parentheses point at the change for readers who want the diff.
   open in it.** Both end within about two seconds, as when the window is closed. The same for every program that
   uses `fv.app.dosShell`. Git-bash, MSYS2 and Cygwin.
 * A Windows program with a window of its own (Notepad, for one) stays open, with what is not saved in it; only kfm
-  ends.
+  ends. A native console program (a server, `ping -t`) runs on too, without a terminal.
 
 ### thttpserver, tpipe: a stop that could hang on bash 5.1 (2027-01-02)
 
