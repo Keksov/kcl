@@ -51,18 +51,22 @@ fv.fm._mlist() {
     # included. A box that does not fit loses its separators; still too high,
     # part of it goes into submenus)
     local -n __fvm_md=${__FV_FM_APP}_data
-    local __fvm_av=$(( ${__fvm_md[SizeY]:-25} - 2 ))
-    local -a __fvm_fl=() __fvm_cl=()
+    local __fvm_av=$(( ${__fvm_md[SizeY]:-25} - 2 )) __fvm_cr REPLY
+    local -a __fvm_fl=() __fvm_cl=() __fvm_cn=()
+    # (its text is the plugin's row in PLN; Command is a row longer then)
+    fv.fm._cnWho
+    if [[ -n $REPLY ]]; then __fvm_cn=(item "${__FV_FM_PLN[$REPLY]}" Ctrl+F '' cmFmConnect ''); fi
+    __fvm_cr=$(( ${#__fvm_cn[@]} > 0 ))
     # (a narrow screen: the two widest names shortened, so that Command fits)
     local __fvm_on="Insert ~o~ther panel's name" __fvm_im='Insert ~i~ts marked names'
     if (( ${__fvm_md[SizeX]:-80} < 50 )); then __fvm_on='Insert ~o~ther name' __fvm_im='Insert ~i~ts marked'; fi
     if (( __fvm_av >= 20 )); then __fvm_fl=(line); fi
-    if (( __fvm_av >= 13 )); then __fvm_cl=(line); fi
+    if (( __fvm_av >= 13 + __fvm_cr )); then __fvm_cl=(line); fi
     local -a __fvm_in=(item 'Insert ~n~ame' 'Ctrl+X p' '' cmFmNamesp ''
         item 'Insert mar~k~ed names' 'Ctrl+X t' '' cmFmNamest ''
         item "$__fvm_on" 'Ctrl+X Ctrl+P' '' cmFmOtherp ''
         item "$__fvm_im" 'Ctrl+X Ctrl+T' '' cmFmOthert '')
-    if (( __fvm_av < 12 )); then __fvm_in=(sub '~I~nsert' "${__fvm_in[@]}" end); fi
+    if (( __fvm_av < 12 + __fvm_cr )); then __fvm_in=(sub '~I~nsert' "${__fvm_in[@]}" end); fi
     # (the bar's six names take 43 columns)
     local __fvm_cm='~C~ommand' __fvm_g
     local -a __fvm_rf=()
@@ -117,6 +121,7 @@ fv.fm._mlist() {
             item '~P~laces shown before' Alt+Down '' cmFmPlaces ''
             item 'Command ~h~istory' Alt+H '' cmFmHist ''
             item '~B~ookmarks' Ctrl+D '' cmFmBook ''
+            ${__fvm_cn[@]+"${__fvm_cn[@]}"}
             ${__fvm_cl[@]+"${__fvm_cl[@]}"}
             "${__fvm_in[@]}"
         end
@@ -194,6 +199,7 @@ fv.fm._mcmd() {
         cmFmPlaces) fv.fm._recents "$__fvm_an" places ;;
         cmFmHist) fv.fm._recents "$__fvm_an" cmds ;;
         cmFmBook) fv.fm._books "$__fvm_an" ;;
+        cmFmConnect) fv.fm._connect "$__fvm_an" ;;
         cmFmNames[pt]) fv.fm._names "$__fvm_an" "${2: -1}" ;;
         cmFmOther[pt]) fv.fm._names "$(( 1 - __fvm_an ))" "${2: -1}" ;;
         cmFmHelp) fv.fm._keys ;;
@@ -227,6 +233,7 @@ fv.fm._kmap() {
 # heading at column 0, a key indented (its names before column 26, split by
 # `, `). README "Keys" says the same
 fv.fm._klist() {
+    local REPLY
     __FMFV_keys=('Panels'
         '  Tab                     the other panel'
         '  Up, Down, PgUp, PgDn    move in the list'
@@ -241,6 +248,9 @@ fv.fm._klist() {
         '  Ctrl+D                  the bookmarks: go to one, add this folder'
         '  Alt+Down                the places shown before: go to one'
         '  Alt+.                   show or hide the dot files')
+    # (only where a plugin has it: without one the key does nothing)
+    fv.fm._cnWho
+    if [[ -n $REPLY ]]; then __FMFV_keys+=('  Ctrl+F                  connect to a server'); fi
     if [[ $OSTYPE == cygwin* || $OSTYPE == msys* ]]; then
         __FMFV_keys+=('  Alt+F1, Alt+F2          the drives of the left / right panel')
     fi

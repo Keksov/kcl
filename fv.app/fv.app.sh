@@ -77,6 +77,9 @@ declare -g __FV_AP_OWNER=${__FV_AP_OWNER-} __FV_AP_VIDEO=${__FV_AP_VIDEO:-0} __F
 declare -g __FV_AP_ININIT=0
 # FV_APP_SHELL_RC  out: the status of fv.app.dosShell's last child ('' before one)
 declare -g FV_APP_SHELL_RC=
+# FV_APP_SHELL_CLOSE[KEY]  in: numbers of descriptors, blanks between them, that
+#   fv.app.dosShell's child does not get; KEY is the owner's own word
+declare -gA FV_APP_SHELL_CLOSE
 declare -g __FV_AP_SGET=${__FV_AP_SGET-} __FV_AP_SPUT=${__FV_AP_SPUT-} __FV_AP_SOWN=${__FV_AP_SOWN-} __FV_AP_SEOF=${__FV_AP_SEOF:-0}
 declare -gA __FV_AP_SAVED
 declare -g __FV_AP_DEFPAL=123456789ABBC19DEFGGHIE2JKGG2JL2JKGG22JL5MN3O2PEH9NA5QBBPNHBGRB89A11C89C5MN3OSPEH2NK5TBBPNHBGRBDEFGGHPEH5MN3OP2JL9NA5UB12NL1GR1
@@ -846,6 +849,21 @@ fv.app._resize() {
 
 # ---- DosShell and the main-screen view (kfm stage 10, fm PLAN §7.2) ----------------
 
+# fv.app._shellClose — in dosShell's child: the descriptors of FV_APP_SHELL_CLOSE closed
+fv.app._shellClose() {
+    local - IFS=$' \t\n' __fva_k __fva_n
+    set -f
+    for __fva_k in ${FV_APP_SHELL_CLOSE[@]+"${FV_APP_SHELL_CLOSE[@]}"}; do
+        for __fva_n in $__fva_k; do
+            # (bash takes a number modulo 2^32: a longer one could be stdout)
+            [[ $__fva_n != *[!0123456789]* ]] && (( ${#__fva_n} <= 9 )) || continue
+            __fva_n=$(( 10#$__fva_n ))
+            # (no `2>/dev/null` here: bash's copy of stderr would have the next free number, maybe this one)
+            if (( __fva_n > 2 )); then exec {__fva_n}>&-; fi
+        done
+    done
+}
+
 # fv.app.dosShell [-C DIR] [--] [CMD] — FV TApplication.DosShell. The
 # terminal off when it is on (doneEvents, doneVideo: the cooked mode of
 # before the first initVideo, the main screen, the reader and its watchdog
@@ -855,7 +873,10 @@ fv.app._resize() {
 # ($SHELL, else $BASH) after FV's line "Type EXIT to return..." on its
 # stderr. Its stdin / stdout / stderr are this shell's; with the TUI on, one
 # that is not a terminal is the terminal instead (FV_TTY, else /dev/tty: the
-# user talks to the child). Its status -> FV_APP_SHELL_RC. SIGINT never
+# user talks to the child). The descriptors named in FV_APP_SHELL_CLOSE are
+# closed in it (a pipe's end, a lock: a program that lives on would hold it);
+# 0, 1, 2, what is no number and what is not open are passed over.
+# Its status -> FV_APP_SHELL_RC. SIGINT never
 # ends this shell meanwhile: INT has the handler `:` while the child runs
 # (not '': an ignored SIGINT would be inherited ignored), so a Ctrl+C typed
 # for the child ends the child; with the TUI on it is ignored ('') from
@@ -905,6 +926,7 @@ fv.app.dosShell() {
     trap : INT
     FV_APP_SHELL_RC=0
     (
+        fv.app._shellClose
         if (( __fva_on )) && [[ -e $__fva_y ]] && { : <>"$__fva_y"; } 2>/dev/null; then
             if [[ ! -t 0 ]]; then exec <"$__fva_y"; fi
             if [[ ! -t 1 ]]; then exec >"$__fva_y"; fi

@@ -5,7 +5,7 @@
 # Every call is written to $TLOG as `Member<K> ARG|`, K the object's number.
 # Knobs (unset: as said):
 #   T_OPEN_RC 0, T_OPEN_WHY none, T_PLACE '' (the place), T_BASE '' (the base)
-#   T_READ_RC 0, T_READ_WHY none, T_LIST tst_files (PREFIX: fills the arrays)
+#   T_READ_RC 0, T_READ_WHY none, T_READR its REPLY with that rc, T_LIST tst_files (PREFIX: fills the arrays)
 #   T_TITLE_RC 0, T_TITLE_WHY none, T_TITLE `Tst PLACE`
 #   T_HAS_RC 1
 #   T_ENTER_RC unset: the tree (Enter PLACE zq_dir is PLACE/zq_dir, any other
@@ -15,7 +15,7 @@
 #   T_CAN_RC 1, T_CAN `the plugin cannot do this`; T_CAN_BAD: set, `Can` makes an
 #     error of bash's own
 #   T_COUNT_RC 1, T_COUNT `the plugin cannot count` (the answer or the reason);
-#     logged as `CountK PLACE NAME...`; T_COUNT_BAD (as T_CAN_BAD)
+#     logged as `CountK PLACE NAME...`; T_COUNT_DO: run first; T_COUNT_BAD (as T_CAN_BAD)
 #   T_GET_RC 1, T_GET `the plugin cannot copy out`; with 0 each of the NAMES becomes a file in DIR
 #     that holds `copy of NAME`; T_GET_DO: run first, DIR in $3, the caller's WHY as __tw; logged as
 #     `GetK PLACE NAME...[ [move]]`
@@ -26,6 +26,7 @@
 #   T_PUT_RC, T_PUT, T_PUT_DO the same for Put, NAMES as __tn, `replace` and SEEN in $4 and $5; T_PUTR its REPLY;
 #     `PutK PLACE DIR NAME|NAME...[ replace SEEN]`
 #   T_PAK_RC, T_PAK, T_PAK_DO, T_PAKR the same for Pack, the new file in $1; `PackK FILE DIR NAME|NAME...[ replace SEEN]`
+#   T_CON_RC 1, T_CON `no server` (the DATA or the reason of Connect), T_CON_DO: run first; T_CON_BAD (as T_CAN_BAD); logged as `ConnectK`
 #   T_SRC '' (Source), T_SRC_RC 0, T_SRC_BAD (as T_CAN_BAD); `Source` is logged
 #     only when one of the three is set
 #   T_OPEN_DO, T_READ_DO, T_TITLE_DO, T_CLOSE_DO, T_PICK_DO: run by the member
@@ -75,6 +76,7 @@ class TTstPlugin : TFmPlugin
         nofields override func Rename
         nofields override func Put
         nofields override func Pack
+        nofields override func Connect
         nofields override func Source
         nofields override proc Close
         nofields override proc Pick
@@ -102,6 +104,7 @@ TTstPlugin.Read() {
     eval "${T_READ_DO-}"
     if (( ${T_READ_RC-0} )); then
         if [[ -n ${T_READ_WHY-} ]]; then kk._return "$T_READ_WHY"; fi
+        REPLY=${T_READR-}
         return "$T_READ_RC"
     fi
     "${T_LIST:-tst_files}" "$2"
@@ -142,6 +145,7 @@ TTstPlugin.Count() {
     local -n __tn=$2
     local IFS=' '
     tst_log Count "$this" "$1${__tn[*]:+ ${__tn[*]}}"
+    eval "${T_COUNT_DO-}"
     if [[ -n ${T_COUNT_BAD-} ]]; then local v=08 x; x=$(( v + 1 )); fi
     kk._return "${T_COUNT-the plugin cannot count}"
     return "${T_COUNT_RC-1}"
@@ -193,6 +197,13 @@ TTstPlugin.Pack() {
     REPLY=${T_PAKR-}
     kk._return "${T_PAK-the plugin cannot do this}"
     return "${T_PAK_RC-1}"
+}
+TTstPlugin.Connect() {
+    tst_log Connect "$this"
+    eval "${T_CON_DO-}"
+    if [[ -n ${T_CON_BAD-} ]]; then local v=08 x; x=$(( v + 1 )); fi
+    kk._return "${T_CON-no server}"
+    return "${T_CON_RC-1}"
 }
 TTstPlugin.Source() {
     if [[ -n ${T_SRC+x}${T_SRC_RC+x}${T_SRC_BAD+x} ]]; then tst_log Src "$this"; fi

@@ -173,7 +173,9 @@ kk.unit fv.fm || return $__kk_unit_rc
 # (TFmErrors' too: Esc / Enter / the buttons); fv.video's _gu (the
 # locale scope of the entry point); fv.views' __FV_VW_TOPVIEW, fv.drivers'
 # __FV_DR_PEND and __FV_DR_DD, and a key FmPr in the data of the view that runs
-# (fv.fm._press).
+# (fv.fm._press); for a plugin's secret (fv.fm._plWipe, fv.fm._plAskOk)
+# fv.keyboard's _inC, __FV_KB_BUF, _POS and _NULP, fv.video's
+# _tcclear, __FV_VS_CC and __FV_VS_V, fv.views' __FV_VW_OWNER.
 
 # (tjob: the job runner; ttreecmp: is a copy whole)
 kk.uses kklass_pascal fv.app fv.msgbox fv.dialogs fv.histlist tdirectory tpath tformat tjob ttreecmp trecentlist || return
@@ -396,17 +398,21 @@ declare -ga __FV_FM_SRP=() __FV_FM_SRK=() __FV_FM_SRO=()
 # ("plugins" below) the registry, a row per plugin: PLU[NAME] the unit that brings it, PLC[NAME]
 # its class, NAME `[a-z][a-z0-9]+`; PLE[NAME] the endings of the files it opens at Enter,
 # small letters, blanks between them; PLA the plugin that is asked at Ctrl+PgDn whether it knows a
-# file by its content. PLO[OBJECT] = NAME, the open objects: from a good Open to its Close; PLK
+# file by its content; PLN[NAME] the text, with its hot letter, of the menu's item for a plugin that has Connect,
+# as `~C~onnect to a server...`. PLO[OBJECT] = NAME, the open objects: from a good Open to its Close; PLK
 # counts the objects made
 declare -gA __FV_FM_PLU=([arc]=fv.fmarc) __FV_FM_PLC=([arc]=TFmArchive) __FV_FM_PLO=()
 declare -gA __FV_FM_PLE=([arc]='.zip .7z .rar .tar .tar.gz .tgz .tar.bz2 .tbz2 .tbz .tar.xz .txz .tar.zst .tzst')
+declare -gA __FV_FM_PLN=()
 declare -g __FV_FM_PLK=0 __FV_FM_PLA=arc
 # (a plugin's job: PLL the microseconds before its box comes (tests set it);
 # PLX 1 when the user has cancelled such a job in the call of fv.fm._plCall that
 # runs; PLR what the call that has just ended says of it: '' no cancel, `0` the
 # member returned 0, `1` it did not; JSEQ counts kfm's jobs, PLJ the number of the
-# running call's: TJOB_* are its own while the two are equal)
-declare -g __FV_FM_PLL=300000 __FV_FM_PLX='' __FV_FM_PLJ='' __FV_FM_PLR='' __FV_FM_JSEQ=0
+# running call's: TJOB_* are its own while the two are equal; PLM the member that runs, '' none)
+declare -g __FV_FM_PLL=300000 __FV_FM_PLX='' __FV_FM_PLJ='' __FV_FM_PLR='' __FV_FM_JSEQ=0 __FV_FM_PLM=''
+# (PLW: fv.fm._plRead's `away`; AHD 1 while a plugin's question drops what was typed before it: fv.fm._ahead)
+declare -g __FV_FM_PLW='' __FV_FM_AHD=''
 # (the last mouse press, fv.fm._press: PRV the modal view it came to, PRC its cell
 # and buttons, PRW the microseconds kfm has waited for input since, '' too many)
 declare -g __FV_FM_PRV='' __FV_FM_PRC='' __FV_FM_PRW=''
@@ -563,7 +569,7 @@ build TFmSettings
 # holds what is open, not where the panel is: the place is an argument. kfm calls
 # a member once per action, through fv.fm._plCall only. A member answers by
 # `kk._return TEXT`, also with rc 1 (a plain `RESULT=TEXT; return 1` is lost); rc 2
-# of Open, Read, Get, Test, Remove, MakeDir, Rename, Put and Pack: the user pressed Esc (after an Esc in a job's box kfm takes the
+# of Open, Read, Count, Get, Test, Remove, MakeDir, Rename, Put, Pack and Connect: the user pressed Esc (after an Esc in a job's box kfm takes the
 # call as a 2 whatever the member returned: "Job" below). Stdin, stdout and stderr
 # are /dev/null.
 # An error of bash's own (`$(( 08 ))`, a readonly variable set) ends the member with
@@ -582,7 +588,8 @@ build TFmSettings
 #   Read PLACE PREFIX [fresh]  the entries into the arrays PREFIX_name, _kind (f d
 #                l o), _size, _mtime, _mode (octal), '' when unknown, and _ld (1 a
 #                link to a folder, 2 to nothing); no `..`. rc 1 and a reason.
-#                Default: rc 1
+#                Default: rc 1. The word `away` in REPLY with rc 1: the other end is not reached, which says nothing
+#                about PLACE. kfm does not look for a place above it then: rows, marks and place stay, a box says the reason
 #   Enter PLACE NAME [view]  RESULT = the new place; rc 1: nothing to enter (the default), with a reason
 #                for a box or without one. `view`: F3 on a link, never entered; the reason: where it leads
 #   Up PLACE     RESULT = the place above; rc 1: the top (the default). REPLY =
@@ -606,8 +613,9 @@ build TFmSettings
 #                entries and all below them: numbers of at most 18 digits; a link is
 #                one of OTHERS, PLACE itself is not counted; PARTIAL 1: something is
 #                missing in the sum, else 0. Called at once after `Can count` (Space
-#                on a folder, Ctrl+L), so quick, from what the object holds: no job.
-#                rc 1 and a reason (the default)
+#                on a folder, Ctrl+L; F8 before its question). By a job of its own (Job) when the object does not hold the answer;
+#                Space waits for it, so a plugin that can answers without one. rc 1 and a reason
+#                (the default); rc 2 Esc: no sum, nothing said, a mark of Space stays
 #   Get PLACE NAMES DIR WHY [move]  the entries NAMES (an array of names in PLACE, empty: all that
 #                is in it) put into DIR, an empty folder of kfm's, absolute, under their
 #                own names, by a job of its own (Job). rc 0: done. What stands in DIR directly
@@ -652,6 +660,10 @@ build TFmSettings
 #                reason. FILE has its name only when it is whole and right; the one before it is there until then,
 #                and after every rc but 0. What FILE may not be (below one of the NAMES, a folder, outside the jail) is a
 #                reason; that no panel stands on it kfm has looked at. The rest as with Remove
+#   Connect      (Ctrl+F, and the menu's item) what is to be opened, asked of the user by boxes of the plugin's own, AskSecret and
+#                Ask among them; no job. rc 0: RESULT = the DATA, one line, no password in it; the panel goes there as by
+#                `cd NAME:DATA`. rc 1 and a reason: a box; rc 1 without one, and rc 2: nothing. Its object is made for this, not
+#                opened, and deleted after it without a Close. Only a plugin with a row in PLN is asked. Default: rc 1
 #   Lists ARRAY  its own history lists, two elements each: the name shown (one
 #                line, no two alike), the TRecentList object. Default: none.
 #                Asked on the key itself (Alt+Down, Alt+H), so quick, no job, no
@@ -668,7 +680,17 @@ build TFmSettings
 #                would delete the object whose member is running) and never
 #                touches the command line; the panel is not read again after it
 #   Close        the panel leaves it, or kfm ends; once for each good Open
-#   Job [TITLE]  not to be overridden: a job of kfm's for Open, Read, Get, Test, Remove, MakeDir, Rename, Put and Pack, with its
+#   Ask TEXT [TITLE]  not to be overridden: a box over the panels with Yes and No, No the default. rc 0: Yes; rc 1: No, Esc, the end of kfm, or
+#                no box: a job is open (end it first; a Job may follow), the user has pressed Esc in a job of this call, or the
+#                member is none of Open, Read, Get, Test, Remove, MakeDir, Rename, Put, Pack, Count, Pick and Connect. TEXT
+#                may be a server's: its lines stay lines, a control character is a `?`, a long line is wrapped. What does not
+#                fit goes with a `…`: first the ends of lines of more than 3 rows, then the lines in the middle; so a fingerprint stands in
+#                a line of its own, near the beginning or the end. TITLE (`Question`) is cut to the box
+#   AskSecret TEXT [TITLE]  not to be overridden: the same with a line to type in, a star for each character, OK and
+#                Cancel. rc 0: RESULT = what was typed, up to 1000 characters, '' too (control characters of a paste are not in
+#                it); rc 1 and RESULT '': Esc, Cancel, or no box, as with Ask. kfm keeps it nowhere else. The plugin never puts it into a file, a
+#                variable that is exported, a tool's words or a reason, and empties RESULT
+#   Job [TITLE]  not to be overridden: a job of kfm's for Open, Read, Get, Test, Remove, MakeDir, Rename, Put, Pack and Count, with its
 #                box; rc 1: one is open, or the user has cancelled a job of this
 #                call. The plugin ends it with tjob.end. TITLE empty: `Reading`.
 #                Its tools have no terminal (tjob.new -t)
@@ -719,9 +741,12 @@ class TFmPlugin
         nofields func Rename
         nofields func Put
         nofields func Pack
+        nofields func Connect
         nofields proc Lists
         nofields proc Pick
         nofields proc Close
+        nofields proc Ask
+        nofields func AskSecret
         nofields proc Job
         nofields func Why
 end
@@ -741,9 +766,27 @@ TFmPlugin.MakeDir() { kk._return 'the plugin cannot do this'; return 1; }
 TFmPlugin.Rename() { kk._return 'the plugin cannot do this'; return 1; }
 TFmPlugin.Put() { kk._return 'the plugin cannot do this'; return 1; }
 TFmPlugin.Pack() { kk._return 'the plugin cannot do this'; return 1; }
+TFmPlugin.Connect() { kk._return 'the plugin cannot do this'; return 1; }
 TFmPlugin.Lists() { local -n __fvmpl_a=$1; __fvmpl_a=(); }
 TFmPlugin.Pick() { :; }
 TFmPlugin.Close() { :; }
+# (the member's own IFS and set options are not kfm's: as in fv.fm._jonw)
+TFmPlugin.Ask() {
+    local RESULT='' REPLY='' IFS=$' \t\n'
+    local -
+    set +e +u +f +C +a +o pipefail +o posix
+    fv.fm._plAskOk && fv.fm._plYes "${1-}" "${2-}" || return 1
+}
+TFmPlugin.AskSecret() {
+    local REPLY='' IFS=$' \t\n' __fvm_x='' __fvm_s=1
+    local -
+    set +e +u +f +C +a +o pipefail +o posix
+    if fv.fm._plAskOk && fv.fm._plSecret "${1-}" "${2-}"; then __fvm_s=0; fi
+    # (a RESULT that came with the environment would be in that of every program)
+    export -n RESULT
+    kk._return "$__fvm_x"
+    return "$__fvm_s"
+}
 TFmPlugin.Job() {
     [[ -z $__FV_FM_PLX ]] || return 1
     # (in posix mode `declare -F` takes no name with a dot: tjob would refuse kfm's functions)
@@ -1417,6 +1460,7 @@ fv.fm._main() {
         if ! [ "${__FV_VW_IMPL[$__fvm_t]-}" = "${__FV_FM_IMPL[$__fvm_t]}" ]; then fv.fm._register; break; fi
     done
     __FV_FM_NCC=0 __FV_FM_CMD='' __FV_FM_PRM='' __FV_FM_PK='' __FV_FM_QN='' __FV_FM_QP='' __FV_FM_CX='' __FV_FM_HI=-1 __FV_FM_ST='' __FV_FM_SN='' __FV_FM_KM=''
+    __FV_FM_AHD='' __FV_FM_PLM='' __FV_FM_PLW=''
     __FV_FM_COVER=0 __FV_FM_CVK='' __FV_FM_MOFF=0 __FV_FM_IDL=0 __FV_FM_BK='' __FV_FM_CH='' __FV_FM_PRV='' __FV_FM_PRC='' __FV_FM_PRW=''
     fv.fm._kpFirst
     __FV_FM_RCK=(a b) __FV_FM_RCW=(jump jump) __FV_FM_RCD=('' '') __FV_FM_RCP=('' '') __FV_FM_RCE=('' '') __FV_FM_RCL=('' '') __FV_FM_RCO=([a]='' [b]='')

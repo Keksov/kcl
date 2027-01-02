@@ -9,6 +9,8 @@
 #     kept), `--`, no CMD = $SHELL (else $BASH) after "Type EXIT to
 #     return..." on stderr; RESULT kept; the TApplication alias DosShell and
 #     cmDosShell through the application's HandleEvent;
+#   * the descriptors of FV_APP_SHELL_CLOSE: closed in the child only, no
+#     other one; what is no number, not open, or 0 to 2 by any spelling;
 #   * the refusals (rc 2, nothing run): -C without DIR, two CMDs, DIR not a
 #     folder, the shell not found, a TUI owned by another process; -C DIR
 #     without CDPATH, a DIR named - (not OLDPWD);
@@ -133,6 +135,39 @@ since "$n0"
 if [[ $b == '0 0 100 29' && $seen == 'cmResizeApp/100/30 ' && $__FV_VW_RESIZES == $(( r0 + 1 )) && $ev == evKeyDown/kbF9/ ]] && fullrep "$REPLY"; then kt_test_pass "ok"
 else kt_test_fail "desk [$b] seen [$seen] resizes $r0 -> $__FV_VW_RESIZES event [$ev] ${VT_ERR}"; fi
 fva_unapp
+
+# fds — CLOSED: the child's status, and which of the three descriptors opened here it has. (Asked by a program,
+# not by `: >&N`: bash keeps a copy of a builtin's own stdout in the first free number from 10 on, which is N then)
+HAS='exec 2>/dev/null; for n in %s %s %s; do if env true >&$n; then printf 1; else printf 0; fi; done'
+fds() {
+    local h
+    printf -v h "$HAS" "$fa" "$fb" "$fc"
+    fv.app.dosShell "$h" > "$TMP/o6"
+    CLOSED=$?/$(<"$TMP/o6")
+}
+exec {fa}>"$TMP/fa" {fb}>"$TMP/fb" {fc}>"$TMP/fc"
+kt_test_start "FV_APP_SHELL_CLOSE empty: the child has every descriptor, as before"
+fds
+if [[ ${#FV_APP_SHELL_CLOSE[@]} == 0 && $CLOSED == 0/111 ]]; then kt_test_pass "ok"; else kt_test_fail "[$CLOSED] keys [${!FV_APP_SHELL_CLOSE[*]}]"; fi
+kt_test_start "... its numbers closed in the child, two in one entry and one in another, and only there"
+FV_APP_SHELL_CLOSE[one]="$fa $fc"
+fds; a=$CLOSED
+FV_APP_SHELL_CLOSE[two]=$fb
+fds; b=$CLOSED
+printf -v r "$HAS" "$fa" "$fb" "$fc"
+r=$(eval "$r")
+if [[ $a == 0/010 && $b == 0/000 && $r == 111 ]]; then kt_test_pass "ok"; else kt_test_fail "one [$a] both [$b] here [$r]"; fi
+kt_test_start "... what is no number, what is not open, 0 to 2 (also as 01 and 2^32 + 1): passed over, nothing said, the child's stdout there"
+touch "$TMP/cwd/7"
+FV_APP_SHELL_CLOSE=([a]='' [b]='x -1 $(touch hit) * ?' [c]="0 1 2 01 002 4294967297 4294967298" [d]="$(( fc + 1 )) $(( fc + 2 )) $(( fc + 90 ))"$'\n'"$fa")
+IFS=0123456789 fds 2> "$TMP/e6"
+err=$(<"$TMP/e6")
+fv.app.dosShell "printf said >&2" 2> "$TMP/e6"
+err+=$(<"$TMP/e6")
+if [[ $CLOSED == 0/011 && $err == said && ! -e $TMP/cwd/hit ]]; then kt_test_pass "ok"; else kt_test_fail "[$CLOSED] err [$err]"; fi
+rm -f "$TMP/cwd/7"
+FV_APP_SHELL_CLOSE=()
+exec {fa}>&- {fb}>&- {fc}>&-
 
 kt_test_start "-C DIR: CDPATH not used; a DIR named - is that folder (not OLDPWD); a folder only CDPATH finds is refused (rc 2)"
 mkdir -p "$TMP/cwd/-" "$TMP/cwd/sub" "$TMP/cdp/sub" "$TMP/cdp/only"

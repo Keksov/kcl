@@ -41,6 +41,7 @@ fv.drivers.getEvent() {
             run) eval "$a" ;;
             type) TQ=$a ;;
             at) at_ "$a" ;;   # the mouse on the first cell of this text
+            idle) RESULT=evNothing; return 0 ;;   # a read that finds nothing (a plugin's question takes keys only after one)
             wait) if [ "${__TJ_JOB[st]-}" = run ]; then SI=$(( SI - 1 )) RESULT=evNothing; return 0; fi ;;   # until the job ends
             key) b=''; if [[ $a == *' '* ]]; then b=${a#* }; fi
                 FV_EV_WHAT=evKeyDown FV_EV_KEY=${a%% *} FV_EV_CHAR=$b RESULT=evKeyDown

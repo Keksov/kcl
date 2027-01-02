@@ -1304,7 +1304,8 @@ fv.fm._appIdle() {
 # A Ctrl+C read while a box is open is an Esc (§7.3, Q14), so every box closes on
 # it as on Esc; not counted in NCC (the handlers of kfm's own boxes take a Ctrl+C
 # too: one that did not come through here). A mouse press goes through
-# fv.fm._press, but not one a view has put back (it has been there)
+# fv.fm._press, but not one a view has put back (it has been there).
+# A plugin's question has just come up (AHD): fv.fm._ahead, before all of that
 fv.fm._appGetEvent() {
     local __fvm_n=${#__FV_DR_PEND[@]} __fvm_t=''
     if [[ -n $__FV_FM_PRW ]]; then __fvm_t=${EPOCHREALTIME//[!0123456789]/}; fi
@@ -1314,9 +1315,26 @@ fv.fm._appGetEvent() {
         __FV_FM_PRW=$(( __FV_FM_PRW + (__fvm_t > 0 ? __fvm_t : 0) ))
         if (( __FV_FM_PRW > __FV_DR_DD )); then __FV_FM_PRW=''; fi
     fi
+    if [[ -n $__FV_FM_AHD ]]; then fv.fm._ahead; fi
     if [ "$FV_EV_WHAT" = evMouseDown ] && (( ! __fvm_n )); then fv.fm._press; fi
     if [ "$FV_EV_KEY" = kbCtrlC ] && [ "$FV_EV_WHAT" = evKeyDown ] && fv.fm._modal; then FV_EV_KEY=kbEsc FV_EV_CHAR='' FV_EV_BASE=''; fi
     return 0
+}
+# fv.fm._ahead — a plugin's question is on the screen, and nothing of what was read was typed for it yet: every key, press,
+# paste and command is dropped, one put back too, until a read has waited and found nothing (IDL: a resize is not counted).
+# So what was typed before the box was there, and is read only now, does not answer it
+fv.fm._ahead() {
+    if [ "${FV_EV_WHAT:-evNothing}" = evNothing ]; then
+        if (( __FV_FM_IDL )); then __FV_FM_AHD=''; fi
+        return 0
+    fi
+    if [ "$FV_EV_WHAT" = evCommand ] && [ "$FV_EV_COMMAND" = cmResizeApp ]; then return 0; fi
+    # (the second press of a double click may come after the wait: fv.fm._press drops it then)
+    if [ "$FV_EV_WHAT" = evMouseDown ]; then
+        __FV_FM_PRV=- __FV_FM_PRC="$FV_EV_MOUSE_X $FV_EV_MOUSE_Y $FV_EV_MOUSE_BUTTONS" __FV_FM_PRW=0
+    fi
+    fv.drivers.clearEvent
+    RESULT=evNothing
 }
 # fv.fm._press — a mouse press just read: the second and third press of a double
 # or triple click whose first one came to another window (a box or a menu it has

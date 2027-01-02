@@ -34,7 +34,7 @@ row enter p:enter p:into p:dbl
 row up p:up
 row mark p:sel0 p:sel1 p:inv p:space p:rclick c:cmFmSel0 c:cmFmSel1 c:cmFmSeli
 row list p:reread p:swap p:dot c:cmFmSet0 c:cmFmSet1 c:cmFmRead0 c:cmFmRead1 c:cmFmSwap c:cmFmSearch a:kbCtrlS a:kbAlt
-row go p:drive0 p:drive1 p:book p:places c:cmFmDrive0 c:cmFmDrive1 c:cmFmPlaces c:cmFmBook
+row go p:drive0 p:drive1 p:book p:places p:connect c:cmFmConnect c:cmFmDrive0 c:cmFmDrive1 c:cmFmPlaces c:cmFmBook
 row count p:stat c:cmFmStat
 row line l:key l:paste l:clip l:cx l:old l:new l:list l:run c:cmFmHist a:kbCtrlC
 row names l:p l:t l:P l:T c:cmFmNamesp c:cmFmNamest c:cmFmOtherp c:cmFmOthert
@@ -123,7 +123,7 @@ keys() {
 }
 keys fv.fm._pAct; g=$REPLY
 sorted kbEnter kbCtrlPgDn kbCtrlPgUp kbCtrlR kbCtrlU kbCtrlL kbBack kbAltPeriod kbAltF1 kbAltF2 kbCtrlD kbAltDown \
-    'kbCtrl[EXAFGV]' kbChar
+    kbCtrlF 'kbCtrl[EXAGV]' kbChar
 ok "the panel's keys are the ones written out here" '[[ $g == "$REPLY" ]]'
 keys fv.fm._clRoute; g=$REPLY
 sorted kbCtrlC kbCtrlP kbCtrlT kbCtrlX kbAltEnter kbAltP kbAltN kbAltH kbShiftIns kbChar kbUnknown kbEnter \
@@ -162,7 +162,7 @@ acting() {
     done <<< "$(declare -f "$1")"
 }
 acting fv.fm._pAct '$FV_EV_KEY'
-ok "no arm of the panel's keys acts at once" '(( SEEN == 14 )) && [[ -z $ARMS ]]'
+ok "no arm of the panel's keys acts at once" '(( SEEN == 15 )) && [[ -z $ARMS ]]'
 # (kbEnter reads the line, and empties one of blanks: the one exception)
 acting fv.fm._clRoute '$__fvm_k'
 ok "no arm of the command line's keys acts at once, but Enter's" '(( SEEN == 10 )) && [[ $ARMS == "kbEnter " ]]'
@@ -236,6 +236,7 @@ fi
 def p:book @ 'key kbCtrlD' "$ESC"
 def p:places @ 'key kbAltDown' "$ESC"
 def p:stat @ 'key kbCtrlL' "$ESC"
+def p:connect @ 'key kbCtrlF'
 def p:drop @ 'key kbCtrlE'
 def l:key @ 'type a' % "$CLR"
 def l:paste @ 'cmd cmPasteText zz' % "$CLR"
@@ -297,6 +298,7 @@ def c:cmFmDrive0 @ 'cmd cmFmDrive0' "$ESC"
 def c:cmFmDrive1 @ 'cmd cmFmDrive1' "$ESC"
 def c:cmFmPlaces @ 'cmd cmFmPlaces' "$ESC"
 def c:cmFmBook @ 'cmd cmFmBook' "$ESC"
+def c:cmFmConnect @ 'cmd cmFmConnect'
 def c:cmFmHist @ 'cmd cmFmHist' "$ESC"
 def c:cmFmNamesp @ 'cmd cmFmNamesp' % "$CLR"
 def c:cmFmNamest @ 'cmd cmFmNamest' % "$CLR"
@@ -332,7 +334,7 @@ fv.fm._gate() { printf '%s %s;' "$1" "$2" >> "$TMP/gate"; t_fv.fm._gate "$@"; }
 
 # (what an allowed row runs: each call is noted)
 for f in fv.fm._enter fv.fm._up fv.fm._sel fv.fm._space fv.fm._markAt fv.fm._again fv.fm._swap fv.fm._set \
-    fv.fm._drive fv.fm._books fv.fm._recents fv.fm._names fv.fm._hist fv.fm._run fv.fm._menu fv.fm._keys \
+    fv.fm._drive fv.fm._connect fv.fm._books fv.fm._recents fv.fm._names fv.fm._hist fv.fm._run fv.fm._menu fv.fm._keys \
     fv.fm._about fv.fm._sbox fv.fm._qs fv.app.showMainScreen fv.msgbox.messageBox fv.views.focusNext; do
     eval "r_$(declare -f "$f")"
     eval "$f() { printf '%s|' $f >> \"\$TMP/ran\"; r_$f \"\$@\"; }"
@@ -352,6 +354,7 @@ proof fv.fm._swap p:swap c:cmFmSwap
 proof fv.fm._set p:dot c:cmFmSet0 c:cmFmSet1
 proof fv.fm._drive p:drive0 p:drive1 c:cmFmDrive0 c:cmFmDrive1
 proof fv.fm._books p:book c:cmFmBook
+proof fv.fm._connect p:connect c:cmFmConnect
 proof fv.fm._recents p:places l:list c:cmFmPlaces c:cmFmHist
 proof line l:key l:paste l:clip c:cmPasteText
 proof cx l:cx
@@ -464,7 +467,7 @@ rowrun() {
         if (( n == pp )) && [[ $YES != *" $word "* ]]; then
             # (refused: the box, the plugin asked once, nothing started, nothing changed)
             if [[ $word == names ]]; then ec='' want='its names are no files'
-            elif [[ $word == unpack ]]; then ec='' want='F5 copies out of an archive'
+            elif [[ $word == unpack ]]; then ec='' want='this is no archive, F5 copies from it'
             elif [[ $word == pack ]]; then ec='' want='copy it to a folder first (F5)'
             else
                 ec="Can1 $word x|" want='no way here'

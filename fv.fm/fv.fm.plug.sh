@@ -41,14 +41,14 @@ fv.fm._plDo() {
 # one is ended, its box too. The user has cancelled a job of the call (PLX): rc 2
 # whatever the member returned, and PLR says whether that was 0 (`0`, else `1`;
 # '' no such cancel). PLX (the call's cancel) and PLJ (the number of its job) are
-# the caller's again at its end
+# the caller's again at its end, and so is PLM (the member that runs)
 fv.fm._plCall() {
     local __fvm_o=$1 __fvm_m=$2 __fvm_s=0 __fvm_j=0 __fvm_r __fvm_y IFS=$' \t\n'
     shift 2
     if ! tjob.isOpen; then __fvm_j=1; fi
     # (the marks are a call's own: a call inside a member gives the outer one's back)
-    local __fvm_px=$__FV_FM_PLX __fvm_pj=$__FV_FM_PLJ
-    RESULT='' REPLY='' __FV_FM_PLX='' __FV_FM_PLJ=''
+    local __fvm_px=$__FV_FM_PLX __fvm_pj=$__FV_FM_PLJ __fvm_pm=$__FV_FM_PLM
+    RESULT='' REPLY='' __FV_FM_PLX='' __FV_FM_PLJ='' __FV_FM_PLM=$__fvm_m
     fv.fm._plDo "$__fvm_o.$__fvm_m" "$@" || __fvm_s=$?
     if (( __fvm_j )); then
         __fvm_r=${RESULT-} __fvm_y=${REPLY-}
@@ -60,11 +60,158 @@ fv.fm._plCall() {
     fi
     __FV_FM_PLR=''
     if [[ -n $__FV_FM_PLX ]]; then __FV_FM_PLR=$(( __fvm_s != 0 )) __fvm_s=2; fi
-    __FV_FM_PLX=$__fvm_px __FV_FM_PLJ=$__fvm_pj
+    __FV_FM_PLX=$__fvm_px __FV_FM_PLJ=$__fvm_pj __FV_FM_PLM=$__fvm_pm
     if (( __fvm_s && __fvm_s != 2 )) && ! [ "$__fvm_m$__fvm_s" = Put3 ] && ! [ "$__fvm_m$__fvm_s" = Pack3 ]; then __fvm_s=1; fi
     # (a box of 20 KB takes seconds)
     if (( __fvm_s )); then __fvm_r=${RESULT-}; RESULT=${__fvm_r:0:1000}; fi
     return "$__fvm_s"
+}
+
+# ---- a plugin's questions (TFmPlugin.Ask, .AskSecret; docs/dev/fm/sftp/SB_CARD.md) ------------------------
+# The box is kfm's own, so it comes over the panels and no job's box is up beside it. What was typed or pressed before it
+# was there does not answer it: fv.fm._ahead. TEXT and TITLE may be a server's words: no control character, nothing
+# cut without a sign. What was typed for AskSecret is in the input line's object while the box is open, then in the
+# caller's variable; fv.fm._plWipe empties every other place it came through.
+
+# fv.fm._plAskOk — rc 0: the member that runs may ask now: one that may open a job; none is open; the user has pressed no
+# Esc in this call; kfm's screen is there, and this is its process
+fv.fm._plAskOk() {
+    [[ -z $__FV_FM_PLX && ' Open Read Get Test Remove MakeDir Rename Put Pack Count Pick Connect ' == *" ${__FV_FM_PLM:-?} "* ]] || return 1
+    if tjob.isOpen || (( __FV_VW_EOF )); then return 1; fi
+    [[ -n ${FV_DESKTOP-} && -n ${__FV_VW_LIVE[$FV_DESKTOP]-} && $BASHPID == "$__FV_VW_OWNER" ]]
+}
+
+# fv.fm._plText TEXT W H — REPLY = TEXT for a box with H rows of W cells. Its lines stay lines. Too much: the longest lines
+# are cut first, to 3 rows at least (a fingerprint is whole in them on the narrowest screen), then lines in the middle give way to a `…`
+fv.fm._plText() {
+    local __fvm_s=${1//$'\r\n'/$'\n'} __fvm_h='' __fvm_t='' __fvm_i __fvm_j __fvm_n __fvm_c __fvm_l
+    local -a __fvm_a=() __fvm_b=() __fvm_k=()
+    # (a box of 20 KB takes seconds)
+    if (( ${#__fvm_s} > 4000 )); then __fvm_s=${__fvm_s:0:2000}$__FV_FM_ELL$'\n'$__FV_FM_ELL${__fvm_s: -2000}; fi
+    while :; do
+        __fvm_a+=("${__fvm_s%%$'\n'*}")
+        if [[ $__fvm_s != *$'\n'* ]]; then break; fi
+        __fvm_s=${__fvm_s#*$'\n'}
+    done
+    __fvm_n=${#__fvm_a[@]}
+    if (( __fvm_n > 2 * $3 )); then __fvm_a=("${__fvm_a[@]:0:$3}" "${__fvm_a[@]:__fvm_n-$3}") __fvm_n=$(( 2 * $3 )); fi
+    for (( __fvm_l = 9; __fvm_l >= 3; __fvm_l-- )); do
+        __fvm_c=0
+        for (( __fvm_i = 0; __fvm_i < __fvm_n; __fvm_i++ )); do
+            if (( __fvm_l == 9 || __fvm_k[__fvm_i] > __fvm_l )); then
+                fv.fm._nm "${__fvm_a[__fvm_i]}" "$(( __fvm_l * $2 ))"
+                __fvm_b[__fvm_i]=$REPLY
+                fv.fm._rows "$REPLY" "$2"
+                __fvm_k[__fvm_i]=$REPLY
+            fi
+            __fvm_c=$(( __fvm_c + __fvm_k[__fvm_i] ))
+        done
+        if (( __fvm_c <= $3 )); then
+            printf -v REPLY '%s\n' "${__fvm_b[@]}"
+            REPLY=${REPLY%$'\n'}
+            return 0
+        fi
+    done
+    __fvm_i=0 __fvm_j=$(( __fvm_n - 1 )) __fvm_c=1
+    while (( __fvm_i <= __fvm_j && __fvm_c + __fvm_k[__fvm_i] <= $3 )); do
+        __fvm_h+=${__fvm_b[__fvm_i]}$'\n' __fvm_c=$(( __fvm_c + __fvm_k[__fvm_i] )) __fvm_i=$(( __fvm_i + 1 ))
+        if (( __fvm_i > __fvm_j || __fvm_c + __fvm_k[__fvm_j] > $3 )); then break; fi
+        __fvm_t=$'\n'${__fvm_b[__fvm_j]}$__fvm_t __fvm_c=$(( __fvm_c + __fvm_k[__fvm_j] )) __fvm_j=$(( __fvm_j - 1 ))
+    done
+    if [[ -z $__fvm_h ]]; then fv.fm._nm "${__fvm_a[0]}" "$(( $2 - 1 ))"; __fvm_h=$REPLY$'\n'; fi
+    REPLY=$__fvm_h$__FV_FM_ELL$__fvm_t
+}
+
+# fv.fm._plYes TEXT TITLE — Ask's box (fv.fm._ask: No is the default). rc 0: Yes
+fv.fm._plYes() {
+    local __fvm_sw __fvm_sh __fvm_w __fvm_t __fvm_s=0
+    fv.fm._scr
+    __fvm_w=$(( __fvm_sw > 64 ? 64 : __fvm_sw ))
+    fv.fm._plText "$1" "$(( __fvm_w - 5 ))" "$(( __fvm_sh - 5 ))"
+    __fvm_t=$REPLY
+    fv.fm._nm "${2:-Question}" "$(( __fvm_w - 16 ))"
+    __FV_FM_AHD=1 __FV_FM_LZP=0
+    fv.fm._ask "$REPLY" "$__fvm_t" || __fvm_s=$?
+    __FV_FM_AHD=''
+    return "$__fvm_s"
+}
+
+# fv.fm._plSecret TEXT TITLE — AskSecret's box: TEXT, FV's input line with a star for each character (its PasswordChar: no
+# copy, no cut, no history), OK, the default, and Cancel. rc 0: the caller's __fvm_x = what was typed
+fv.fm._plSecret() {
+    local __fvm_sw __fvm_sh __fvm_w __fvm_h __fvm_b __fvm_y __fvm_d __fvm_i __fvm_t __fvm_s=1 RESULT=''
+    fv.fm._jbox0
+    fv.fm._scr
+    __fvm_w=$(( __fvm_sw > 64 ? 64 : __fvm_sw ))
+    fv.fm._plText "$1" "$(( __fvm_w - 5 ))" "$(( __fvm_sh - 7 ))"
+    __fvm_t=$REPLY
+    fv.fm._rows "$__fvm_t" "$(( __fvm_w - 5 ))"
+    __fvm_h=$(( REPLY + 7 )) __fvm_b=$(( (__fvm_sw - __fvm_w) / 2 ))
+    __fvm_y=$(( (__fvm_sh - __fvm_h) / 2 ))
+    if (( __fvm_y < 0 )); then __fvm_y=0; fi
+    fv.fm._nm "${2:-Question}" "$(( __fvm_w - 16 ))"
+    fv.views._newReserved "$FV_DESKTOP" fmsecret TDialog "$__fvm_b" "$__fvm_y" "$(( __fvm_b + __fvm_w ))" "$(( __fvm_y + __fvm_h ))" "$REPLY" || return 1
+    __fvm_d=$RESULT
+    fv.views._newReserved "$__fvm_d" text TStaticText 3 2 "$(( __fvm_w - 2 ))" "$(( __fvm_h - 5 ))" "$__fvm_t" || :
+    fv.views.insert "$__fvm_d" "$RESULT" || :
+    if fv.views._newReserved "$__fvm_d" input TInputLine 3 "$(( __fvm_h - 5 ))" "$(( __fvm_w - 3 ))" "$(( __fvm_h - 4 ))" 1000; then
+        __fvm_i=$RESULT
+        printf -v "${__fvm_i}_data[PasswordChar]" '%s' '*'
+        fv.views.insert "$__fvm_d" "$__fvm_i" || :
+        __fvm_b=$(( (__fvm_w - 22) / 2 ))
+        fv.views._newReserved "$__fvm_d" ok TButton "$__fvm_b" "$(( __fvm_h - 3 ))" "$(( __fvm_b + 10 ))" "$(( __fvm_h - 1 ))" 'O~K~' cmOK "$FV_BF_DEFAULT" || :
+        fv.views.insert "$__fvm_d" "$RESULT" || :
+        fv.views._newReserved "$__fvm_d" cancel TButton "$(( __fvm_b + 12 ))" "$(( __fvm_h - 3 ))" "$(( __fvm_b + 22 ))" "$(( __fvm_h - 1 ))" Cancel cmCancel "$FV_BF_NORMAL" || :
+        fv.views.insert "$__fvm_d" "$RESULT" || :
+        fv.views.selectNext "$__fvm_d" 0 || :
+        __FV_FM_AHD=1 __FV_FM_LZP=0
+        fv.views.execView "$FV_DESKTOP" "$__fvm_d" || :
+        __FV_FM_AHD=''
+        if [ "${RESULT-}" = cmOK ]; then __fvm_s=0; fi
+        fv.dialogs.getText "$__fvm_i" && __fvm_x=$RESULT || __fvm_s=1
+    fi
+    if [[ -n ${__FV_VW_LIVE[$__fvm_d]-} ]]; then "$__fvm_d.delete" || :; fi
+    fv.keyboard._inC fv.fm._plWipe
+    if (( __fvm_s )); then __fvm_x=''; fi
+    return "$__fvm_s"
+}
+
+# fv.fm._plWipe — in fv.fm._plSecret, in the C locale: the bytes read and used, the texts and the characters that fv.video
+# keeps the widths of, and the clipboard when a part of the secret may have come from it, do not hold __fvm_x any more. What is not read yet
+# stays. (The last key and event are those that closed the box, or none at the end of the input)
+fv.fm._plWipe() {
+    if (( __FV_KB_POS )); then
+        if (( __FV_KB_NULP >= 0 )); then __FV_KB_NULP=$(( __FV_KB_NULP - __FV_KB_POS )); fi
+        __FV_KB_BUF=${__FV_KB_BUF:__FV_KB_POS} __FV_KB_POS=0
+    fi
+    fv.video._tcclear
+    __FV_VS_CC=() __FV_VS_V=''
+    if [[ $__fvm_x == *"${FV_CLIPBOARD//[[:cntrl:]]/}"* ]]; then FV_CLIPBOARD=''; fi
+}
+
+# fv.fm._cnWho — REPLY = the plugin that Ctrl+F asks: the one with a row in PLN, of several the first in byte order; '' none
+fv.fm._cnWho() {
+    [[ ${LC_ALL[@]@a} == *r* ]] || local LC_ALL=C
+    local __fvm_k
+    REPLY=''
+    for __fvm_k in ${__FV_FM_PLN[@]+"${!__FV_FM_PLN[@]}"}; do if [[ -z $REPLY || $__fvm_k < $REPLY ]]; then REPLY=$__fvm_k; fi; done
+}
+
+# fv.fm._connect N — Ctrl+F and the menu's item: the plugin of fv.fm._cnWho asks the user what to open (its Connect), and panel
+# N goes there as by `cd NAME:DATA`. No such plugin: nothing. Its object is made for this alone and not opened, so it gets no Close
+fv.fm._connect() {
+    local __fvm_g __fvm_o __fvm_t __fvm_s=0 RESULT='' REPLY='' IFS=$' \t\n'
+    fv.fm._cnWho
+    __fvm_g=$REPLY
+    if [[ -z $__fvm_g ]] || ! fv.fm._plLoad "$__fvm_g"; then return 0; fi
+    if ! fv.fm._plMake "$__fvm_g"; then fv.fm._msg 'Cannot connect: %s' "$REPLY"; return 0; fi
+    fv.fm._plCall "$__fvm_o" Connect || __fvm_s=$?
+    __fvm_t=$RESULT
+    fv.fm._plDo "$__fvm_o.delete" || :
+    # (a plugin that has said it in a box of its own gives no reason)
+    if (( __fvm_s == 1 )) && [[ -n $__fvm_t ]]; then fv.fm._msg 'Cannot connect: %s' "$__fvm_t"; fi
+    if (( __fvm_s )); then return 0; fi
+    fv.fm._goPlace "$1" "$__fvm_g:$__fvm_t" || :
 }
 
 # fv.fm._plLoad NAME [quiet] — rc 0: the class of the plugin NAME is there, its unit
@@ -177,15 +324,19 @@ fv.fm._plNew() {
 }
 
 # fv.fm._plRead OBJECT PLACE [fresh] — the listing of PLACE read into kfm's own arrays __FMPL_... and looked at. rc 1 and
-# REPLY = the reason ('' none given), 2 the user's Esc; the caller unsets the arrays in any case
+# REPLY = the reason ('' none given), 2 the user's Esc; the caller unsets the arrays in any case. PLW = `away` when the
+# plugin has said with its rc 1 that it does not reach the other end, which says nothing about PLACE
 fv.fm._plRead() {
     local -
     set +u   # (a plugin may unset an array it does not fill)
     local __fvm_s=0
     unset __FMPL_name __FMPL_kind __FMPL_size __FMPL_mtime __FMPL_mode __FMPL_ld
     declare -ga __FMPL_name=() __FMPL_kind=() __FMPL_size=() __FMPL_mtime=() __FMPL_mode=() __FMPL_ld=()
+    __FV_FM_PLW=''
     fv.fm._plCall "$1" Read "$2" __FMPL ${3:+"$3"} || __fvm_s=$?
-    if (( __fvm_s == 1 )); then REPLY=$RESULT
+    if (( __fvm_s == 1 )); then
+        if [ "$REPLY" = away ]; then __FV_FM_PLW=away; fi
+        REPLY=$RESULT
     elif (( ! __fvm_s )) && fv.fm._plBad __FMPL; then __fvm_s=1; fi
     return "$__fvm_s"
 }
@@ -309,7 +460,7 @@ fv.fm._plSame() {
 
 # fv.fm._plStill N WAY — panel N, a plugin's, reads its place again (fv.fm._plShow's `fresh` or `keep`); the
 # place is gone: the nearest one above it that is there (the plugin's Up), as fv.fm._climb does for
-# folders. None: a box, the panel as it was; the user's Esc: no box
+# folders. None, or the other end is not reached (PLW): a box, the panel as it was; the user's Esc: no box
 fv.fm._plStill() {
     local __fvm_o=${__FV_FM_PO[$1]} __fvm_p=${__FV_FM_PD[$1]-} __fvm_w __fvm_s=0 __fvm_e='' __fvm_i RESULT REPLY IFS=$' \t\n'
     local __kk_return_silent=1
@@ -318,6 +469,7 @@ fv.fm._plStill() {
     __fvm_w=$REPLY
     # (a plugin whose Up never ends ends here)
     for (( __fvm_i = 0; __fvm_i < 1000; __fvm_i++ )); do
+        if [[ -n $__FV_FM_PLW ]]; then break; fi
         __fvm_s=0
         fv.fm._plCall "$__fvm_o" Up "$__fvm_p" || break
         __fvm_p=$RESULT __fvm_e=$REPLY
@@ -325,6 +477,7 @@ fv.fm._plStill() {
         fv.fm._plShow "$1" "$__fvm_o" "$__fvm_p" "${__FV_FM_BASE[$1]}" "$__fvm_e" || __fvm_s=$?
         if (( __fvm_s == 2 )); then return 0; fi
         if (( ! __fvm_s )); then __FV_FM_RCW[$1]=jump __FV_FM_RCD[$1]=''; return 0; fi
+        if [[ -n $__FV_FM_PLW ]]; then __fvm_w=$REPLY; fi
     done
     fv.fm._msg 'Cannot read %s:%s: %s' "${__FV_FM_PL[$1]}" "${__FV_FM_PD[$1]-}" "${__fvm_w:-no reason given}"
 }
@@ -591,7 +744,7 @@ declare -gA __FV_FM_GATE=(
     [p:sel0]=mark [p:sel1]=mark [p:inv]=mark [p:space]=mark [p:rclick]=mark
     [p:reread]=list [p:swap]=list [p:dot]=list
     [p:drive0]=go [p:drive1]=go [p:book]=go [p:places]=go
-    [p:stat]=count [p:drop]=skip
+    [p:stat]=count [p:connect]=go [p:drop]=skip
     [l:key]=line [l:paste]=line [l:clip]=line [l:cx]=line [l:old]=line [l:new]=line [l:list]=line [l:run]=line
     [l:p]=names [l:t]=names [l:P]=names [l:T]=names [l:drop]=skip [l:bad]=skip
     [c:cmFmView]=view [c:cmFmEdit]=edit [c:cmFmNew]=new [c:cmFmMkdir]=mkdir [c:cmFmDelete]=delete
@@ -599,7 +752,7 @@ declare -gA __FV_FM_GATE=(
     [c:cmFmNamesp]=names [c:cmFmNamest]=names [c:cmFmOtherp]=names [c:cmFmOthert]=names
     [c:cmFmSel0]=mark [c:cmFmSel1]=mark [c:cmFmSeli]=mark
     [c:cmFmSet0]=list [c:cmFmSet1]=list [c:cmFmRead0]=list [c:cmFmRead1]=list [c:cmFmSwap]=list [c:cmFmSearch]=list
-    [c:cmFmDrive0]=go [c:cmFmDrive1]=go [c:cmFmPlaces]=go [c:cmFmBook]=go [c:cmFmHist]=line
+    [c:cmFmDrive0]=go [c:cmFmDrive1]=go [c:cmFmPlaces]=go [c:cmFmBook]=go [c:cmFmConnect]=go [c:cmFmHist]=line
     [c:cmMenu]=app [c:cmFmHelp]=app [c:cmFmAbout]=app [c:cmFmOpt]=app [c:cmFmUserMenu]=app [c:cmFmScreen]=app
     [c:cmFmMenuOff]=skip [c:cmFmNext]=skip
     [c:cmFmConf1]=skip [c:cmFmConf2]=skip [c:cmFmConf3]=skip [c:cmFmConf4]=skip [c:cmFmConf5]=skip
@@ -618,7 +771,10 @@ fv.fm._can() {
     # (lists in a text, not `case` patterns: 001's scan takes a `|` for a pipe)
     [[ ' move enter up mark list go line app skip ' != *" $2 "* ]] || return 0
     if [ "$2" = names ]; then REPLY='its names are no files'
-    elif [ "$2" = unpack ]; then REPLY='F5 copies out of an archive'
+    elif [ "$2" = unpack ]; then
+        REPLY='F5 copies out of an archive'
+        # (a plugin without an ending of its own is none)
+        if [[ -z ${__FV_FM_PLE[${__FV_FM_PL[$1]}]-} ]]; then REPLY='this is no archive, F5 copies from it'; fi
     elif [ "$2" = pack ]; then REPLY='copy it to a folder first (F5)'
     elif [[ ' view edit new mkdir delete rename count copyout moveout copyin movein test ' == *" $2 "* ]]; then
         local RESULT='' __fvm_cs=0 __fvm_cm=' count view copyout moveout test delete mkdir rename copyin movein '
@@ -781,7 +937,8 @@ fv.fm._pAct() {
             kbAltF2) __fvm_a=drive1 ;;
             kbCtrlD) __fvm_a=book ;;
             kbAltDown) __fvm_a=places ;;
-            kbCtrl[EXAFGV]) __fvm_a=drop ;;
+            kbCtrlF) __fvm_a=connect ;;
+            kbCtrl[EXAGV]) __fvm_a=drop ;;
             kbChar) case $FV_EV_CHAR in '+') __fvm_a=sel1 ;; -) __fvm_a=sel0 ;; '*') __fvm_a=inv ;; ' ') __fvm_a=space ;; esac ;;   # (with the quick search on TFmApp.HandleEvent has taken the key: fv.fm._qs)
         esac
         if [[ $__fvm_a == drive? && $OSTYPE != cygwin* && $OSTYPE != msys* ]]; then __fvm_a=''; fi
@@ -836,6 +993,7 @@ fv.fm._pAct() {
         stat) fv.fm._stats "$__fvm_n" ;;
         book) fv.fm._books "$__fvm_n" ;;
         places) fv.fm._recents "$__fvm_n" places ;;
+        connect) fv.fm._connect "$__fvm_n" ;;
         space) fv.fm._space "$__fvm_n" "$1" "$__fvm_f"; return 2 ;;
         *) return 2 ;;
     esac

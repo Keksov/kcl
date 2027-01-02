@@ -28,7 +28,7 @@ miss=''
 for f in tile cascade setAppPalette _register _getEvent _putEvent _run _progCreate _progDone _appDone _release \
     _bgDraw _bgGetPalette _deskEvent _deskInitBackground _deskTileError _progEvent _progGetPalette _progGetEvent \
     _progPutEvent _progIdle _progInitScreen _progInitStatusLine _progInitMenuBar _progInitDesktop _appEvent \
-    _appGetTileRect _resize _free _layout _tile _cascade dosShell showMainScreen _evon _repaint; do
+    _appGetTileRect _resize _free _layout _tile _cascade dosShell _shellClose showMainScreen _evon _repaint; do
     declare -F "fv.app.$f" >/dev/null || miss+=" fv.app.$f"
 done
 for c in TBackground TDesktop TProgram TApplication; do declare -F "$c.new" >/dev/null || miss+=" $c.new"; done

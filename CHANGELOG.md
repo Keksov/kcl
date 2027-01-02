@@ -17,6 +17,12 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 * It works with the `ssh.exe` of Windows too, and over a jump host.
 * **tjob**: `tjob.add -f FD`, twice at most, hands an open descriptor of the script to a tool, as its 3 and 4.
 
+### kfm's plugins: questions and connections (2027-01-02)
+
+* A plugin of **kfm** can ask the user, Yes or No, or for a password that is shown as stars and that kfm keeps nowhere; it can offer a connection
+  by Ctrl+F, count by a job, and say that its server is not reached, so that the panel stays. No plugin uses this yet.
+* **fv.app**: `FV_APP_SHELL_CLOSE` names descriptors that a program started by `fv.app.dosShell` does not get.
+
 ### kfm: changing an archive (2027-01-01)
 
 * **kfm**: in a zip, 7z, tar or compressed tar F8 deletes, F7 makes a folder, Shift+F6 renames (not in a tar).

@@ -144,7 +144,7 @@ F1 lists every key. F9 opens the menu. A key your terminal swallows has a menu i
 | Ctrl+O | the main screen (what the shell printed before kfm and the output of commands) until any key; then kfm again. The mouse is off and the cursor shown meanwhile; a paste is kept for kfm; a quick search ends first |
 | Esc | ends the quick search; cancels a box or a job; stops a folder read |
 
-Ctrl+E, A, F, G and V do nothing in a panel.
+Ctrl+E, A, G and V do nothing in a panel, nor does Ctrl+F: it is for a plugin that connects to a server, and there is none yet.
 
 The F1 list is the same list, in a box that scrolls (arrows, PgUp / PgDn, Home / End, the wheel;
 Esc, Enter, F1, F10, Ctrl+C and OK close it). On a screen under 76 columns its rows are wrapped.
@@ -1102,7 +1102,7 @@ and a re-read. Navigation and marking are on keys.
 
 A panel may show a plugin's entries, not files (`__FV_FM_PL[N]` set). The registry has a row per plugin: the unit
 that brings it (`__FV_FM_PLU`), its class (`__FV_FM_PLC`), the endings of the names it opens at Enter (`__FV_FM_PLE`); `__FV_FM_PLA` is the
-one that Ctrl+PgDn asks. The only one yet is `arc`, archives ([fv.fmarc](../fv.fmarc/README.md)); its unit is loaded at the first
+one that Ctrl+PgDn asks, and `__FV_FM_PLN` holds the menu item of one that connects to something (Ctrl+F). The only one yet is `arc`, archives ([fv.fmarc](../fv.fmarc/README.md)); its unit is loaded at the first
 archive, never at the start. The panel's folder `D[N]` is then `/dev/null/NAME`, a path that
 cannot exist, so code that joins a name to it fails instead of working on a
 real file of that name; what needs a real folder (a typed command, `cd`, the
@@ -1119,7 +1119,7 @@ then is the panel changed; a failure leaves it as it was. An object is closed
 when its panel goes to a folder or to another object, and at the end of kfm,
 after the settings and the places are written.
 
-A member whose tool takes time (`Open`, `Read`, `Get`, `Test`, `Remove`, `MakeDir`, `Rename`, `Put`, `Pack`) runs it in a job that it opens by
+A member whose tool takes time (`Open`, `Read`, `Get`, `Test`, `Remove`, `MakeDir`, `Rename`, `Put`, `Pack`, `Count`) runs it in a job that it opens by
 `$this.Job TITLE`, not by `tjob.new`: kfm's job box, without a terminal for the
 tool (`tjob.new -t`), shown when the job, from its first tool on, runs longer than 0.3 s. The box shows the
 tool's progress line (else what the plugin said, else the tool's name) and, for one
@@ -1128,6 +1128,22 @@ and `Cancel` (a click or Alt+C); Enter and plain characters do nothing, other ac
 cancelled (the end of the key input too) makes the member's status 2: the panel stays
 as it was, nothing is said, and a second `Job` in the same call is refused.
 `$this.Why` is one line about the tool that failed, for the member's reason.
+
+Between its jobs such a member, `Connect` and `Pick` may ask the user: `$this.Ask TEXT TITLE` is a box with Yes and No
+(No the default), `$this.AskSecret TEXT TITLE` one with a line that shows a star for each character. With a job open, or
+after an Esc in the job's box, both answer 1 without a box. Keys and clicks from before the box do not answer it: all
+input is dropped until a read has waited for more and found nothing (`fv.fm._ahead`); so what comes in one go with the
+box, a paste too, is dropped. TEXT may be a server's: control characters are shown as `?`, and what does not fit goes with
+a `…`. What was typed is in `RESULT` and nowhere else in kfm (`fv.fm._plWipe`; `088_PluginSecret.sh` looks through all
+variables); a clipboard whose text is a part of it is emptied. Not in kfm's hand: what the terminal keeps, and the
+memory of the process that reads the keys.
+
+Ctrl+F, in any panel, and its menu item ask the plugin with a row in `__FV_FM_PLN` (of several the first in byte order)
+for what to open: its `Connect`, on an object made for this alone. The active panel goes there as by `cd NAME:DATA`.
+Without such a plugin the key does nothing, and neither the menu nor F1 names it.
+
+A `Read` that fails with the word `away` in `REPLY` says that the other end is not reached now: the panel keeps its rows,
+marks and place, and a box gives the reason. Without the word kfm looks for the nearest place above (`fv.fm._plStill`).
 
 `Lists` gives a plugin lists of its own (`fv.fm._plLists`, asked once per window): Alt+Down opens the first one,
 Tab goes on to the others, the places and the commands. Its rows come from the `TRecentList`'s `List`, Del is its
