@@ -1,6 +1,6 @@
 # Files on a remote computer in kfm: the plugin `sftp`
 
-Status: **revision 3, 2027-01-01: the owner has answered (§8), stage SA may begin.** Revision 2 took in the critic's round (§9). The owner chose sftp as
+Status: **revision 3, 2027-01-01: the owner has answered (§8). Stage SA is closed since 2027-01-02, SB is next.** Revision 2 took in the critic's round (§9). The owner chose sftp as
 the next function of kfm on 2027-01-01 (relayed by the coordinating session). It is a list plugin of the contract ([../plugins/PLAN.md](../plugins/PLAN.md),
 revision 8); the pattern is [../archives/PLAN.md](../archives/PLAN.md). Measured facts are marked F, design points that follow from them say so.
 
@@ -276,6 +276,10 @@ the card to the closed stage, with CI) and from what the critic's round has adde
 | **SC** | C2, C3; F5 there, F7, Shift+F6, F8, F6 both ways, F4 (for archives too); texts that today say `in the archive`, F8's question with host and folder | 6 to 8 |
 | **SD** | servers without a shell, looking and fetching (SF-D1); manual, key list, speed rows, the live check's list | 3 to 4 |
 | **SE** | sending files to a server without a shell (§3.8): probe, design, code | after its probe |
+
+**SA closed 2027-01-02**: the unit [tremote](../../../../tremote/README.md), card [SA_CARD.md](SA_CARD.md), one critic (9 findings, all taken), CI runs 53226789808 (all rows) and 53229361499 (the stage run; its one
+red test, kfm's list of forks, was corrected after it). What SB and SC have to know from it: ssh's own time limit runs while a jump host's question is open, so it is 20 s only where nobody can be asked; an answer ends with its
+number again; a folder of more than 500,000 entries is refused; what a script starts in the background keeps the connection's pipes unless it closes them (`kproc.closeFds`).
 
 After SB there is something to use. The code goes into the copy `kbool-sftp` ([../SPLIT_PLAN.md](../SPLIT_PLAN.md) §3); SB and SC touch `fv.fm.sh`, so they begin after the division S1 has landed. SA does not touch kfm and can begin at once.
 Order of landing: `update`, tests, `land`, as `docs/dev/SESSION_COPIES.md` of kbool says.
