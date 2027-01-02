@@ -39,7 +39,9 @@ call r.IsReady; for (( i = 0; i < 50; i++ )); do if ! there "$p"; then break; fi
 is "an Esc: not ready; its shell there has gone; nothing in the folder" "$c ${R%% *} $(( i < 50 )) $(ls -A "$TMP/esc")$(ls -A "$TO")" "1 1 1 to"
 call r.Connect; get "$RD" empty; is "... and a Get again" "$R" "0 0|"
 r.delete
-# (its trap runs when the connection has gone: looked at for 10 s)
-for (( i = 0; i < 20; i++ )); do x=$(far); if [[ $x == "$FAR" ]]; then break; fi; sleep 0.5; done
-is "nothing is left at the other end" "$x" "$FAR"
+# (its trap runs when the connection has gone; other files of tests, beside this one, have such folders there too, and theirs go as well: what is new
+# is looked at until it has gone, for a minute and a half)
+new=$(far | grep -vxF -e "$FAR")
+for (( i = 0; i < 90; i++ )); do if [[ -z $new ]]; then break; fi; sleep 1; x=$(far); new=$(grep -xF -e "$x" <<< "$new"); done
+is "nothing is left at the other end" "$new" ''
 real_done

@@ -57,7 +57,8 @@ u=$'\321\204'; mkdir "$D/u"; printf 1 > "$D/u/$u"; printf 2 > "$D/u/b"; say 'tar
 got "a name that is no ASCII" "0 1||u: ?1 that have not come whole: $u ($e)|./u/b |" u
 rm -r "$D/u"
 mkdir "$D/many"; for (( i = 0; i < 201; i++ )); do echo 1 > "$D/many/$i"; done; say "tar: Lesefehler"
-get "$D" many; is "too many to be fetched again: none is told as whole" "$R|$WHYS|$(find "$TO" -type f)" "0 1||many: ?201 that may not have come whole: 0, 1, 10, ... (tar: Lesefehler)|"
+# (which of them are named is as its find has them)
+get "$D" many; is "too many to be fetched again: none is told as whole" "$R|${WHYS/whole: *, .../whole: ...}|$(find "$TO" -type f)" "0 1||many: ?201 that may not have come whole: ... (tar: Lesefehler)|"
 rm -r "$D/many"
 echo 0 > "$TMP/rc"; : > "$TMP/say"
 echo ./a > "$TMP/nocat"; got "one file by cat" "0 1||a: it has not come whole (Input/output error)||" a; rm "$TMP/nocat"
@@ -74,7 +75,7 @@ else
     printf '%s\n' "tar: ./sub/big: Cannot change mode to rw-r--r--: Operation not permitted" "$end" > "$TMP/hsay"
     got "a disk without permissions" "0 0|||$ALL|" sub a
     printf '%s\n' "tar: ./sub/b" > "$TMP/hsay"
-    got "its words are cut off" "0 2||sub: ?4 that may not have come whole: 1, big, c: d, ..."$'\n'"a: it may not have come whole||" sub a
+    get "$D" sub a; is "its words are cut off" "$R|${WHYS/whole: *, .../whole: ...}|$(find "$TO" -type f)" "0 2||sub: ?4 that may not have come whole: ..."$'\n'"a: it may not have come whole|"
     eval "$was"
 fi
 
@@ -136,7 +137,8 @@ cut() {
 }
 cut 2 v 1000 2; cut 2 v 0 2; cut 2 v 1000 0; cut 2 v 3 0
 cut 2 rm 2 0; cut 3 v 2 0
-for x in g no q.1 m.1; do cut 1 "$x" 3 0; done
+# (m.1 is what GNU's tar takes; no other reads it)
+for x in g no q.1 m.1; do if [[ $x == m.1 && $KIND != gnu ]]; then continue; fi; cut 1 "$x" 3 0; done
 echo 9 > "$TMP/at"; PATH=$TMP/b4:$PATH; got "... and with room" "0 1||nosuch: it is not there|$ALL|" sub a nosuch; PATH=$old
 
 kt_test_section "018: two folders in a folder that are one here"
