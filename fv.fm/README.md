@@ -208,7 +208,7 @@ in a name appears as `?`.
     another drive then compares once more and deletes the source; a source that somebody wrote
     to meanwhile is kept, and the list says so. After Esc the list tells what is really there.
   * Links with such names, copies of hidden files and folders with such names, and such names that end
-    in a dot or a space are refused. A folder is copied
+    in a dot or a space, or lie in or go into a folder whose name ends in a dot, are refused. A folder is copied
     without the links in it, and the list says so; a move to another drive then keeps the source.
   * F3 shows a temporary copy, deleted afterwards. F4 and Enter on a folder only say that the name is too
     long: Shift+F6 gives it a shorter one.

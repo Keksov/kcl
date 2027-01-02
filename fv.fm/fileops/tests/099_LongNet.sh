@@ -6,9 +6,12 @@
 # 040 has the same keys on a drive. Elsewhere, and without such a share: one SKIP.
 #   * F8, F5, F6, Shift+F6 and F3 by the panel, of two rows that look alike the one meant;
 #   * F8: read-only, hidden, open in a program (stays, told, still read-only), deep down, odd names;
-#     a folder `X.` beside `X`: refused, on a drive too, the neighbour's file is there;
-#   * links: refused; a folder with one in it is moved without it, and its source stays;
-#   * a source written to meanwhile stays; a copy and a move to a network path.
+#     a folder `X.` beside `X`: refused, as source and as target, on a drive too; a share that cannot
+#     be reached any more is not a delete;
+#   * links: refused; a folder with one in it is moved without it, and its source stays, also when
+#     PowerShell does not run;
+#   * a source written to meanwhile stays; a copy and a move to a network path, and from one share
+#     to another of the same volume, where `move` would copy.
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_testlib.sh"
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fm_navlib.sh"
@@ -28,7 +31,7 @@ if [[ -z $O ]]; then
 else
 fmt_jail "$TMP/lo"
 NOT='not deleted: Windows could not do it (open in a program, no right to it, or no room?)'
-DOT='its name is too long, and it ends in a dot or a space (or that of a folder it is in does)'
+DOT='its name is too long, and it or a folder in its path (or in that of the target) ends in a dot or a space'
 LNK='a link, and its name is too long'
 
 kt_test_section "099: by the panel"
@@ -79,7 +82,17 @@ it=("$O/X./f$LN_90"); kd=(f); fv.fm.delItems it "$O/X." kd; em; a+="|$REPLY"
 it=("$S/X./f$LN_90"); fv.fm.delItems it "$S/X." kd; em; a+="|$REPLY"
 w X; a+="|$REPLY"; w X.; a+=$REPLY
 yes "in a folder \`X.\` beside \`X\`, there and on the drive: refused, both files stay" "11|$DOT|$DOT|11" "$a"
+lg "a$LN_90"; fv.fm.moveItems it "$S/X."; em; a=$REPLY; fv.fm.copyItems it "$O/X."; em; a+="|$REPLY"
+w X; a+="|$REPLY"; w X.; a+=$REPLY; ls_ "$S"
+yes "such a folder as the target of F6 and F5: refused, nothing comes into either" "$DOT|$DOT|11|1" "$a|$([[ $REPLY == *' a#90:5 '* ]] && echo 1)"
 wcmd 'rd /s /q !KA!' "\\\\?\\$W\\X."
+# patch FROM TO - the engines' sh text with FROM replaced, which must be there
+sv=$__FV_FM_LGS
+patch() { __FV_FM_LGS=${sv/"$1"/"$2"}; if [[ $__FV_FM_LGS == "$sv" ]]; then yes "(patched: $1)" 1 0; fi; }
+fresh; patch 'ff|ed) zap' 'ff|ed) s="\\\\?\\UNC\\localhost\\no-such-share\\x\\a"; zap'
+it=("$O/a$LN_90"); kd=(f); fv.fm.delItems it "$O" kd; __FV_FM_LGS=$sv; em; a=$REPLY
+for i in "$O/a$LN_90" "$O/n$LN_90" "//localhost/no-such-share/x/a$LN_90"; do fv.fm._lgAt "$i"; a+=" $?"; done
+yes "a share that cannot be reached: not told as deleted; there, gone, unknown" "$NOT 0 1 2" "$a"
 
 kt_test_section "099: links, copies, moves"
 fresh; mkdir -p "$TMP/lo/real"; echo keep > "$TMP/lo/real/f"
@@ -91,19 +104,37 @@ if [[ $REPLY == *'J#90/'* ]]; then
     it=("$O/D$LN_90"); fv.fm.moveItems it "$T"; em; a=$REPLY; tree "$T"; a+="|$REPLY"
     wcmd 'dir !KA! >n.txt' "D$LN_90\\sub\\j\\f" && a+="|source there"
     yes "a folder with a link in it: moved without it, which is told, and the source stays" "copied without the links in it; source kept|2 3 24 0|source there" "$a"
+    for i in 'exit 0;' 'exit 1;' '[;'; do
+        ln_remove "$T"; mkdir "$T"; patch 'trap { exit 3 };' "$i"
+        fv.fm.moveItems it "$T"; __FV_FM_LGS=$sv; em; a=$REPLY
+        wcmd 'dir !KA! >n.txt' "D$LN_90\\sub\\j\\f" && a+="|source there"
+        yes "... when PowerShell ends with \`$i\`: not moved, the source stays" "${NOT/deleted/moved}|source there|" "$a|$(ls -A "$T")"
+    done
 else kt_test_start "a link with such a name"; kt_test_pass "SKIP: ENV mklink /j made none"; fi
 fresh; it=("$O/a$LN_90" "$O/D$LN_90"); fv.fm.moveItems it "$T"; em; a=$REPLY; ls_ "$S"; a+="|$REPLY"; ls_ "$T"
 yes "a file and a folder moved to a drive: the source deleted" "|e/ a2#90:7 short:10 #85:3|D#90/ a#90:5" "$a|$REPLY"
 fresh; it=("$O/a$LN_90"); fv.fm.moveItems it "$T" new.txt; em; a=$REPLY; ls_ "$S"; a+="|$REPLY"; ls_ "$T"
 yes "a file moved so and renamed" "|D#90/ e/ a2#90:7 short:10 #85:3|new.txt:5" "$a|$REPLY"
 # (the step that deletes the source, kept waiting until an empty folder has come into it)
-fresh; sv=$__FV_FM_LGS
-__FV_FM_LGS=${sv/'if [ "$op" = src ]; then
-'/'if [ "$op" = src ]; then KA="\"$s\\late\""; run "mkdir !KA!"
-'}
-yes "(the text is changed)" 1 "$([[ $__FV_FM_LGS != "$sv" ]] && echo 1)"
+fresh; patch 'if [ "$op" = src ]; then
+' 'if [ "$op" = src ]; then KA="\"$s\\late\""; run "mkdir !KA!"
+'
 it=("$O/D$LN_90"); fv.fm.moveItems it "$T"; __FV_FM_LGS=$sv; em; a=$REPLY; tree "$S"
 yes "a folder that got a new empty one in it after its copy: the source stays, told" "copied; source kept: it changed after that|7 5 51 0" "$a|$REPLY"
+# (what that step compares, by itself: the text up to its first operation, and nothing of the rest)
+fresh; mkdir -p "$TMP/lo/real" "$S/p/q"
+d_() { sh -c "${sv%%'if [ "$op" = rd ]'*}"'dirs "$1"; echo " $?"' kfm x "$(dirname "$(type -P cygpath)")" "$(cygpath -u "$SYSTEMROOT")/System32" "\\\\?\\UNC\\localhost\\${W/:/$}\\$1"; }
+a=$(d_ p); b=$(d_ p); ( cd "$S/p" && ln_cmd mklink /j late "$(cygpath -w "$TMP/lo/real")" ); c=$(d_ p); e=$(d_ nothing)
+yes "a folder's list: the same twice, another one with a link in it, none for a folder that is not there" "1 41|1|1 40| 3" \
+    "${a:+1} ${a##* }|$([[ $a == "$b" ]] && echo 1)|$([[ ${a% *} != "${c% *}" ]] && echo 1) ${c##* }|$e"
+( cd "$S/p" && ln_cmd rd late )
+# (one volume by two names: no rename goes from one to the other, `move` would copy to the name in T)
+P=//127.0.0.1/${O#//localhost/}; P=${P%/s}/t
+if [[ -d $P ]]; then
+    fresh; it=("$O/a$LN_90" "$O/D$LN_90"); patch 'then put "$s" "$t"; exit; fi' 'then exit 19; fi'
+    fv.fm.moveItems it "$P"; __FV_FM_LGS=$sv; em; a=$REPLY; ls_ "$S"; a+="|$REPLY"; ls_ "$T"; a+="|$REPLY"; tree "$T"
+    yes "from one share to another of the same volume: by the staging folder, not by \`move\`" "|e/ a2#90:7 short:10 #85:3|D#90/ a#90:5|3 3 29 0" "$a|$REPLY"
+else kt_test_start "to another share"; kt_test_pass "SKIP: ENV no //127.0.0.1/C\$ here"; fi
 fresh; P=${O%/s}/t; lg "a$LN_90" "D$LN_90"; fv.fm.copyItems it "$P"; em; a=$REPLY; ls_ "$T"; a+="|$REPLY"
 lg "a${LN_90}2"; fv.fm.moveItems it "$P"; em; a+="|$REPLY"; ls_ "$T"; a+="|$REPLY"; ls_ "$S"
 yes "to a network path: a file and a folder copied, a file moved" "|D#90/ a#90:5||D#90/ a#90:5 a2#90:7|D#90/ e/ a#90:5 short:10 #85:3" "$a|$REPLY"

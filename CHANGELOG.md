@@ -15,7 +15,9 @@ Commit hashes in parentheses point at the change for readers who want the diff.
 * **Fixed:** F6 of a folder with such a name from a network path to a drive did not see a link in it and deleted the source with it; the
   source stays now, and the list says so, as on a drive.
 * **Fixed:** in a folder whose name ends in a dot, beside one without it (`X.` and `X`), F8 of such a name deleted the file of that name in the
-  neighbour as well. Such names are refused there now, before anything is done.
+  neighbour as well, and F6 into such a folder put the file into the neighbour. Both are refused now, before anything is done.
+* **Fixed:** F6 of such a name between two shares, or two drive letters, of one volume: an Esc could leave a part of the file under its
+  name in the target, told as moved. It goes through the staging folder now and is compared, as between two drives.
 * **tdirectory**: `entriesFull` tells the whole names of a folder on a network path too.
 
 ### fv.app, kfm on Windows: a terminal killed while an editor is open (2027-01-02)

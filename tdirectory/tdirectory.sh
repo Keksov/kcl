@@ -1465,8 +1465,8 @@ export MSYS2_ARG_CONV_EXCL="*" MSYS2_ENV_CONV_EXCL="*"
 case $d in
     "\\\\?\\UNC\\"*)
         KCL_D=$d "${c%/*}/WindowsPowerShell/v1.0/powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "trap { exit 3 }
-            \$t = New-Object Text.StringBuilder; \$n = [string][char]13 + [char]10
-            \$x = (New-Object IO.DirectoryInfo \$env:KCL_D).GetFileSystemInfos()
+            \$t = [Text.StringBuilder]::new(); \$n = [string][char]13 + [char]10
+            \$x = [IO.DirectoryInfo]::new(\$env:KCL_D).GetFileSystemInfos()
             foreach (\$k in 16, 0, 1024) {
                 foreach (\$e in \$x) {
                     \$a = [int]\$e.Attributes

@@ -204,7 +204,7 @@ kt_test_section "040: other names, marks, a network path"
 fresh; O=$(cygpath -w "$S")
 ( cd "$S" && MSYS2_ARG_CONV_EXCL='*' MSYS2_ENV_CONV_EXCL='*' LC_ALL=C.UTF-8 KA="\"\\\\?\\$O\\D$LN_90.\"" "${SYSTEMROOT//\\//}/System32/cmd.exe" /d /v:on /c 'mkdir !KA!' </dev/null >/dev/null )
 lg "D$LN_90."; kd=(d); fv.fm.copyItems it "$T"; em; a=$REPLY; fv.fm.moveItems it "$T"; em; a+="|$REPLY"; fv.fm.delItems it "$S" kd; em; a+="|$REPLY"
-w='its name is too long, and it ends in a dot or a space (or that of a folder it is in does)'
+w='its name is too long, and it or a folder in its path (or in that of the target) ends in a dot or a space'
 tree "$S"
 yes "a folder whose name ends in a dot, beside one without: refused, both stay" "$w|$w|$w|7 5 51 0|" "$a|$REPLY|$(ls -A "$T")"
 # (Windows Server's rd /s leaves it when it is told only the folder above)
