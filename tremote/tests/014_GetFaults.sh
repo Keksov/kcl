@@ -43,7 +43,7 @@ fault "text of somebody else's in front of a piece" 2 2 mix:head hello
 fault "... in a piece" 2 2 mix:1000 hello
 fault "... instead of its end" 2 2 zero
 # (the `head` of the BSDs reads ahead: what comes at once with the end goes with it, and nobody misses anything)
-if [[ $OSTYPE == darwin* || $OSTYPE == freebsd* ]]; then get "$D" big; sound "$D"; is "a Get of it" "$R|$WHYS|$(ls "$TO")|$BAD" "0 0|||big|"; was=$WANT WANT='0 0|||big ||0'; fi
+if [[ $OSTYPE == darwin* || $OSTYPE == freebsd* ]]; then fs; r.Close; r.Connect; get "$D" big; sound "$D"; is "a Get of it" "$R|$WHYS|$(ls "$TO")|$BAD" "0 0|||big|"; was=$WANT WANT='0 0|||big ||0'; fi
 fault "... behind the last one" 2 end mix:end hello
 if [[ $OSTYPE == darwin* || $OSTYPE == freebsd* ]]; then WANT=$was; fi
 fault "a piece with another number" 2 2 num

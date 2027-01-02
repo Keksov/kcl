@@ -69,6 +69,8 @@ if [[ $(id -u) == 0 ]] || (( WIN )); then skip "no right to read" "nobody is ref
 else
     mkdir -p "$D/p/shut" "$D/p/open"; echo 1 > "$D/p/open/f"; echo 2 > "$D/p/secret"; echo 3 > "$D/p/shut/f"; echo 4 > "$D/own"; chmod 0 "$D/p/shut" "$D/p/secret" "$D/own"
     get "$D" p own run
+    # (in the order of the folder there)
+    WHYS=${WHYS/shut, secret/secret, shut}
     is "what may not be read is told" "$R $WHYS" "0 2| p: ?2 that may not be read: secret, shut"$'\n'"own: no right to read it"
     # (the folder that may not be read comes too, empty, or not, as the tar there has it)
     is "... the rest is there" "$(<"$TO/p/open/f") $(ls -A "$TO/p" | grep -v shut) $(ls "$TO")" $'1 open p\nrun'

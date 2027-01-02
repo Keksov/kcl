@@ -43,13 +43,13 @@ kk.uses ktool || return
 #                               that may not be read; `#` and `?` the same in hex, where LF, CR or `\` is in it. Then `E STATUS`, that of find
 #   here PATH   that list of a folder here;   rows PATH NAME...   only these rows
 # (`dd` with obs: writes of any size become blocks, or a piece would be 64 of somebody's short lines. No `a=1 b=$a` in one line: the sh of FreeBSD sets
-# them only when all are expanded. And no piece goes out by `cat` or `head` alone: those of the uutils, on Linux, put no copy into the pipe but the
+# them only when all are expanded; and it takes a `-f` right behind the text of `-c` for an option of its own. And no piece goes out by `cat` or `head` alone: those of the uutils, on Linux, put no copy into the pipe but the
 # file's own pages, and who reads them late reads what has been written there since. What goes through a `dd` is a copy)
 IFS= read -r -d '' __TRM_SH_GET <<'REMOTE' || :
 unset TAR_OPTIONS TAR_READER_OPTIONS TAR_WRITER_OPTIONS; COPYFILE_DISABLE=1; export COPYFILE_DISABLE
 if [ "$kfm_a" = -c ]; then kfm_i="%f %a %s %Y %i"; else kfm_i="%Xp %Mp%03Lp %z %m %i"; fi
-kfm_t='unset s x c; f=$1; shift; echo "B $#"
-if s=$(stat "$0" "$f" -- "$@"); then printf "%s\n" "$s"; else for x do stat "$0" "$f" -- "$x" || echo "- - - - -"; done; fi
+kfm_t='unset s x c; a=$1; f=$2; shift 2; echo "B $#"
+if s=$(stat "$a" "$f" -- "$@"); then printf "%s\n" "$s"; else for x do stat "$a" "$f" -- "$x" || echo "- - - - -"; done; fi
 n="
 "
 r=$(printf "\015")
@@ -64,14 +64,14 @@ kfm_tree() {
     if [ -z "$kfm_a" ] || ! command -v find >/dev/null; then kfm_out 3 ""; return; fi
     if [ $# = 0 ]; then
         if [ ! -r . ]; then kfm_out 2 ""; return; fi
-        find . ! -name . -exec sh -c "$kfm_t" "$kfm_a" "$kfm_i" {} +
+        find . ! -name . -exec sh -c "$kfm_t" sh "$kfm_a" "$kfm_i" {} +
     else
         for f do shift; set -- "$@" "./$f"; done
-        find "$@" -exec sh -c "$kfm_t" "$kfm_a" "$kfm_i" {} +
+        find "$@" -exec sh -c "$kfm_t" sh "$kfm_a" "$kfm_i" {} +
     fi
     echo "E $?"
 }
-kfm_rows() { cd "$1" || return; shift; sh -c "$kfm_t" "$kfm_a" "$kfm_i" "$@"; echo E 0; }
+kfm_rows() { cd "$1" || return; shift; sh -c "$kfm_t" sh "$kfm_a" "$kfm_i" "$@"; echo E 0; }
 kfm_tar() {
     kfm_cd "$1" || return 0
     shift
