@@ -105,6 +105,7 @@ With a real sshd: every odd name of F12, 9 MB, 3000 files, an empty file and an 
 * **Never the owner's `~/.ssh`**: not read, not written, no key, no host of it, no `known_hosts`. Only 127.0.0.1, a high port, own keys and own settings in a temporary folder, stopped at the end. Nothing is installed, no Windows service touched.
 * Never a secret in a file, a process's words, an environment variable or a message: also not in tests' output.
 * `python -I file.py` only (no `-c`, no stdin). The Bash tool makes one of two backslashes: such text goes through Write. LF ends of lines. Scratch files in a folder of your own below `C:/Users/1/AppData/Local/Temp/claude/s/780856407904/scratchpad`.
+* Delete only your own scratch folder, or paths you created yourself, each by its full name: no wide globs in `/tmp`. What is not yours: look, leave it, and name it in the report.
 * bash 5.1 to 5.3, Linux (GNU, busybox), macOS, FreeBSD, Git-bash, MSYS2, Cygwin. No GNU-only option without a way for the others; no `grep -r` over a folder with a FIFO. The lints of `kcl/tests` (002, 016, 017) and the CI's ShellCheck lists. `fv.fm/tests/001` counts every fork of kfm: a new one is named there with its reason.
 * Comments short: why, not what. Code as the files around it. No text for users that says more than is true.
 * What changes the contract beyond this card, or what the user sees: stop and report, no guess.
