@@ -50,8 +50,8 @@ declare -g __FV_FS_LAST=''
 # A member's work is a function `_NAME`; it answers in the member's __fs_r (RESULT)
 # and __fs_y (REPLY) and by its rc.
 
-# _do NAME ARG... — function NAME with calm shell options, as fv.fmarc._do (no nounset, so a plain "${a[@]}" will do:
-# for bash 5.1 an array of one empty element is not set, in `${a[@]+...}` by a nameref). Not the C
+# _do NAME ARG... — function NAME with calm shell options, as fv.fmarc._do
+# (no nounset, so a plain "${a[@]}" will do). Not the C
 # locale: kfm draws the box of a job in the session's own
 fv.fmsftp._do() {
     if [[ a == A ]]; then
