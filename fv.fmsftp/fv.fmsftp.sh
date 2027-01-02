@@ -50,7 +50,8 @@ declare -g __FV_FS_LAST=''
 # A member's work is a function `_NAME`; it answers in the member's __fs_r (RESULT)
 # and __fs_y (REPLY) and by its rc.
 
-# _do NAME ARG... — function NAME with calm shell options, as fv.fmarc._do. Not the C
+# _do NAME ARG... — function NAME with calm shell options, as fv.fmarc._do (no nounset, so a plain "${a[@]}" will do:
+# for bash 5.1 an array of one empty element is not set, in `${a[@]+...}` by a nameref). Not the C
 # locale: kfm draws the box of a job in the session's own
 fv.fmsftp._do() {
     if [[ a == A ]]; then
@@ -183,14 +184,14 @@ fv.fmsftp._ask() {
     __fs_r='no temporary folder can be made'
     if tjob.stage -p ${2:+"$2"} && tjob.sink; then
         __fs_f=$RESULT __fs_z=0 REPLY=''
-        "$__fs_c.$3Job" ${__fs_g[@]+"${__fs_g[@]}"} __fs_w || __fs_z=$?
+        "$__fs_c.$3Job" "${__fs_g[@]}" __fs_w || __fs_z=$?
         if (( ! __fs_z )); then
             # (the answer says itself whether it is whole)
             tjob.add -o "$__fs_f" "${__fs_w[@]}" || :
             tjob.run || :
             REPLY=''
             if tjob.isCancelled; then __fs_e=1
-            else "$__fs_c.$3Read" "$__fs_f" ${__fs_h[@]+"${__fs_h[@]}"} || __fs_z=$?; fi
+            else "$__fs_c.$3Read" "$__fs_f" "${__fs_h[@]}" || __fs_z=$?; fi
         fi
         __fs_r=$RESULT __fs_y=$REPLY
     fi
@@ -281,7 +282,7 @@ fv.fmsftp._read() {
     fv.fmsftp._list "$__fs_p" || return
     for __fs_x in name kind size mtime mode ld; do
         local -n __fs_a=__FV_FS_D_${this}_$__fs_x __fs_b=${2}_$__fs_x
-        __fs_b=(${__fs_a[@]+"${__fs_a[@]}"})
+        __fs_b=("${__fs_a[@]}")
     done
 }
 

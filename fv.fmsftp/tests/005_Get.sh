@@ -46,7 +46,7 @@ P=me@other:/x g a; is "a place of another server" "$R" '1 this is no place at th
 # (nothing of it is the file's own content: it is not shown)
 chmod 000 "$D/t/one"
 if (( WIN )) || [[ $(id -u) == 0 ]]; then skip "a folder with a file that may not be read" "nobody is kept out of it here"
-else g 'a b' t; is "a folder with a file that may not be read: there, with a ?" "${R} ${WHYS:0:5}" '0 1:t: ?'; is "... and it is there" "$(ls "$TO/t")" u; fi
+else g 'a b' t; is "a folder with a file that may not be read: there, with a ?" "${R} ${WHYS:0:6}" '0 1:t: ?'; is "... and it is there" "$(ls "$TO/t")" u; fi
 chmod 644 "$D/t/one"
 "__FV_FS_R_$O.Close"; g -z; is "the connection has gone: made again" "$R $WHYS $(ls "$TO")" '0  -z'
 "__FV_FS_R_$O.Close"; fs FS_DO=end FS_AT=2

@@ -12,15 +12,15 @@ chmod 640 "$D/a b"
 lns sub "$D/lsub"; lns 'a b' "$D/lfile"; lns no/where "$D/lnone"
 NAMES=("a b" "\$(x)\`x\`'&;" '50% off' .dot $'Z\303\274rich' -rf sub lsub lfile lnone)
 CR=$'c\rr'; NAMES+=("$CR")
-# (Windows has no such names)
+# (Windows has no such names, macOS not the second one)
 NL=''
-if (( ! WIN )); then NL=1; mkdir "$D/"$'n\nl' "$D/"$'by\374te' 2>/dev/null || NL=''; fi
+if (( ! WIN )); then NL=1; mkdir "$D/"$'by\374te' 2>/dev/null && mkdir "$D/"$'n\nl' || NL=''; fi
 if [[ -n $NL ]]; then NAMES+=($'n\nl' $'by\374te'); fi
 fs
 opn "me@h:$D"; rd "$P"
 
 kt_test_section "004: a folder"
-is "kfm takes the names, each once, in the order of their bytes" "$(printf '%s\0' "${N_name[@]}" | tr '\n\0' '\001\n')" "$(printf '%s\0' "${NAMES[@]}" | tr '\n\0' '\001\n' | LC_ALL=C sort)"
+is "kfm takes the names, each once, in the order of their bytes" "$(printf '%s\0' "${N_name[@]}" | LC_ALL=C tr '\n\0' '\001\n')" "$(printf '%s\0' "${NAMES[@]}" | LC_ALL=C tr '\n\0' '\001\n' | LC_ALL=C sort)"
 at() { local i; for i in "${!N_name[@]}"; do if [ "${N_name[i]}" = "$1" ]; then R="${N_kind[i]}|${N_size[i]}|${N_mtime[i]}|${N_mode[i]}|${N_ld[i]}"; return; fi; done; R=none; }
 at 'a b'; r=$R; x=$(stat -c '%s|%Y|%a' "$D/a b" 2>/dev/null || stat -f '%z|%m|%Lp' "$D/a b"); is "a file" "$r" "f|$x|"
 at sub; is "a folder" "${R%%|*} ${R##*|}" 'd '

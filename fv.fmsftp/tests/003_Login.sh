@@ -66,7 +66,7 @@ kt_test_section "003: a password"
 PW='Qz7plain w%"^$x'"'"'* '$'\303\251'
 fs FS_ASK="me@h's password: |$PW" FS_GOT="$TMP/got"
 # nowhere TEXT - R = where TEXT is: a variable, the environment, a file below TMPDIR
-nowhere() { local r=''; if declare -p | grep -vE '^declare -[-a-zA-Z]* (PW|BASH_|_=|FS_ASK)' | grep -F -- "$1" | grep -vq 'FS_ASK'; then r+='a variable '; fi; if env | grep -v ^FS_ASK | grep -qF -- "$1"; then r+='the environment '; fi; r+=$(holds "$1" "$TMPDIR"); R=$r; }
+nowhere() { local r=''; if declare -p | LC_ALL=C grep -vE '^declare -[-a-zA-Z]* (PW|BASH_|_=|FS_ASK)' | LC_ALL=C grep -F -- "$1" | LC_ALL=C grep -vq 'FS_ASK'; then r+='a variable '; fi; if env | LC_ALL=C grep -v ^FS_ASK | LC_ALL=C grep -qF -- "$1"; then r+='the environment '; fi; r+=$(holds "$1" "$TMPDIR"); R=$r; }
 ans "=$PW"; opn "me@h:$D"; is "the right one" "${R%% *} $SAYS" "0 secret Login at me@h: me@h's password: |"
 is "... RESULT is empty after it" "$(grep -c . "$TMP/got")" 1
 SAYS=''; kill $(tail -n 1 "$FS_PIDS") 2>/dev/null; ended

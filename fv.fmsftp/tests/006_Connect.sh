@@ -17,7 +17,7 @@ con ''; is "an empty line: nothing" "$R $BOXES" '2 =h|'
 con '   '; is "... blanks only" "$R" 2
 con 'me:S3cret@h' -; is "a password: why not, and the line again" "$R $BOXES" '2 =h|box: Cannot connect: no password here: this name is kept and shown; ssh asks for it, or takes a key|=me:S3cret@h|'
 con -; is "... it is not offered the next time" "$BOXES" '=h|'
-is "... and nowhere" "$(declare -p | grep S3cret | grep -vE '^declare -[-a-zA-Z]* (BASH_|_=)')" ''
+is "... and nowhere" "$(declare -p | LC_ALL=C grep S3cret | LC_ALL=C grep -vE '^declare -[-a-zA-Z]* (BASH_|_=)')" ''
 con h:srv h:/50% '-oX' h:/srv; is "one fault after the other, then right" "$R $BOXES" '0 h:/srv =h|box: Cannot connect: a folder begins with a /, as in host:/srv|=h:srv|box: Cannot connect: a % in the folder is written as %25|=h:/50%|box: Cannot connect: this host name cannot be used|=-oX|'
 con -; is "... the right one is offered" "$BOXES" '=h:/srv|'
 is "nothing is left of these objects" "$(compgen -v | grep fmplug | grep -v '_class$'; echo "${!__TRM_FD[@]}${!FV_APP_SHELL_CLOSE[@]}")" ''
