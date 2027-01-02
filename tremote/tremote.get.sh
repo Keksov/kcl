@@ -12,8 +12,8 @@ kk.uses ktool || return
 #                 (__TRM_AWK, J 1): names that lead out, names that were not asked for, a name twice, no folder above it: the
 #                 server lies, and nothing is fetched
 #   the portions  400 names or 256 MB each, a file of 32 MB or more alone. For each: `tar` there into `tar` here, or `cat` for one file, into
-#                 the folder x of the staging folder; then its part of the list once more. So after a break the portions before it
-#                 are known to be whole, and come
+#                 a new folder of its own; then its part of the list once more. Only then what was wanted of it is moved into the folder x
+#                 of the staging folder (bring). So after a break the portions before it are known to be whole, and come
 #   the verdict   x is listed by the same text that lists there; the three lists are compared (__TRM_AWK, J 2). What is not as it was listed
 #                 is removed from x and told; the rest is moved into the caller's folder
 #
@@ -30,7 +30,9 @@ kk.uses ktool || return
 #
 # A hostile tar: GNU tar gets the list of all names, written out, and brings no other; it makes no link that leads out before the end, and
 # none of what it is told leads out of x. That of the BSDs has no such list (its names are patterns); it refuses `..` and the way through a link, and
-# what the list does not have is removed.
+# what the list does not have is removed. Both mind the links of their own tar, not those that are on the disk already; so each portion, a file by
+# `cat` too, comes into an empty folder, where no link of an earlier one stands in its way, and a name that is taken in x is never followed
+# nor replaced. (On a disk that does not tell `A` from `a` an honest list has a link A to somewhere, and a file a.)
 #
 # In the files a name is a line: `\` LF CR in it are `\\` `\n` `\r` (_enc; printf's %b undoes it).
 
@@ -40,7 +42,9 @@ kk.uses ktool || return
 #   kfm_tree PATH [NAME...]     groups `B N`, N rows `RAW-MODE PERMISSIONS SIZE SECONDS FILE-NUMBER` (`- - - - -`: gone), N names, `=./NAME`, `!./NAME` one
 #                               that may not be read; `#` and `?` the same in hex, where LF, CR or `\` is in it. Then `E STATUS`, that of find
 #   here PATH   that list of a folder here;   rows PATH NAME...   only these rows
-# (`dd` with obs: writes of any size become blocks, or a piece would be 64 of somebody's short lines)
+# (`dd` with obs: writes of any size become blocks, or a piece would be 64 of somebody's short lines. No `a=1 b=$a` in one line: the sh of FreeBSD sets
+# them only when all are expanded. And no piece goes out by `cat` or `head` alone: those of the uutils, on Linux, put no copy into the pipe but the
+# file's own pages, and who reads them late reads what has been written there since. What goes through a `dd` is a copy)
 IFS= read -r -d '' __TRM_SH_GET <<'REMOTE' || :
 unset TAR_OPTIONS TAR_READER_OPTIONS TAR_WRITER_OPTIONS; COPYFILE_DISABLE=1; export COPYFILE_DISABLE
 if [ "$kfm_a" = -c ]; then kfm_i="%f %a %s %Y %i"; else kfm_i="%Xp %Mp%03Lp %z %m %i"; fi
@@ -72,13 +76,14 @@ kfm_tar() {
     kfm_cd "$1" || return 0
     shift
     if ! command -v tar >/dev/null; then kfm_out 5 ""; return; fi
-    case $(tar --version 2>&1) in
-        *GNU*) o="--format=gnu --no-unquote" ;;
-        *bsdtar*|*libarchive*) o=--format=gnutar ;;
-        *) o= ;;
-    esac
     for f do shift; set -- "$@" "./$f"; done
-    tar -cf - $o -- "$@"
+    case $(tar --version 2>&1) in
+        *GNU*) tar -cf - --format=gnu --no-unquote -- "$@" ;;
+        # (its own way down ends at the first folder that may not be read: all behind that would be missing)
+        *bsdtar*|*libarchive*) find "$@" -exec sh -c 'for x do if [ -L "$x" ] || [ -d "$x" ] || { [ -f "$x" ] && [ -r "$x" ]; }; then printf "%s\0" "$x"; fi; done' sh {} + |
+            tar -cf - --format=gnutar -n --null -T - ;;
+        *) tar -cf - -- "$@" ;;
+    esac
 }
 kfm_cat() { kfm_cd "$1" || return 0; if [ -f "./$2" ]; then cat "./$2"; fi; }
 kfm_piece() {
@@ -88,12 +93,12 @@ kfm_piece() {
         s=0; if [ -s "$d/s" ]; then s=$(cat "$d/s"); fi
         kfm_out "$s" "$(head -c 3000 "$d/e")"; return 1
     fi
-    { printf "KFM %s 7 %s\n" "$kfm_n" "$((s+1+${#kfm_n}))"; cat "$d/p"; printf "\n%s" "$kfm_n"; } >&4
+    { printf "KFM %s 7 %s\n" "$kfm_n" "$((s+1+${#kfm_n}))"; dd bs=65536 <"$d/p"; printf "\n%s" "$kfm_n"; } >&4
 }
 kfm_turns() {
     exec 5<&0; i=0 k=8
     while :; do
-        i=$((i+1)) kfm_n=$kfm_q.$i
+        i=$((i+1)); kfm_n=$kfm_q.$i
         kfm_piece <&5 & c=$!
         read -r l <&3 || l=
         case $l in
@@ -111,7 +116,7 @@ kfm_give() {
     while i=$((i+1)); d=${TMPDIR:-/tmp}/kfm-$$-$i; ! ( umask 77; mkdir "$d" ); do
         if [ $i -ge 9 ]; then kfm_out 8 "${TMPDIR:-/tmp}"; read -r l; exit; fi
     done
-    trap 'rm -rf "$d"' EXIT; trap 'exit 1' HUP INT TERM PIPE
+    trap 'trap "" HUP INT TERM PIPE; rm -rf "$d"' EXIT; trap 'exit 1' HUP INT TERM PIPE
     exec 3<&0
     ( kfm_out() { echo "$1" >"$d/s"; }; "$@" ) </dev/null 2>"$d/e" 3<&- 4>&- | dd ibs=65536 obs=65536 3<&- 4>&- | kfm_turns
 }
@@ -126,7 +131,7 @@ REMOTE
 #        entries of portion N, m.N all of it; no the entries that are not asked for: name, LF, why; top all entries
 #   J 2  out: lines `+NAME` whole, `?NAME` a folder with a fault, `-NAME` not whole, for the last two the reason in a line more; rm what goes from x;
 #   J 3  out: what is missing here
-# (file numbers are compared as texts: they may have 20 digits)
+# (file numbers are compared as texts: they may have 20 digits. In a `/regex/` no `\` between `[ ]`: that of busybox takes it for one of the characters)
 IFS= read -r -d '' __TRM_AWK <<'AWK' || :
 function bad() { if (!stop) { stop = 1; print "BAD" }; exit }
 function unfit(p) { return WIN && index(p, "\\\\") }
@@ -139,7 +144,7 @@ function one(r, l,    c, p, q, j, t, d, n, f, k) {
     if (F < 3) {
         if (asked && !(t in A)) bad()
         if (j) {
-            d = p; sub(/\/[^\/]*$/, "", d)
+            d = p; sub("/[^/]*$", "", d)
             if ((F, d) in G) { G[F, p] = 1; return }
             if (!((F, d) in K) || K[F, d] != "d") bad()
         }
@@ -212,7 +217,7 @@ function portions(    i, p, t, w, k, tot, big) {
 }
 
 # ---- J 2
-function shown(p) { gsub(/[\001-\037\177]/, "?", p); return p }
+function shown(p) { gsub("[\001-\037\177]", "?", p); return p }
 function cause(p,    i, j, x) {
     if (full) return "the disk is full here"
     for (i = 1; i <= nw; i++) if (j = index(word[i], "./" p ": ")) {
@@ -300,7 +305,7 @@ exec 5>&2 2>/dev/null </dev/null
 trap '' PIPE
 unset TAR_OPTIONS TAR_READER_OPTIONS
 export T=$1 LC_ALL=C COPYFILE_DISABLE=1 TZ=UTC0
-D=$2 N=$3 P=$4 WIN=$5 MAX=$6 KIND=$7 TAR=$8 PN=$9 PB=${10} PO=${11} X=$T/x A=0 DONE=0 ALL=0 L=0 F=$T/p nl=$'\n'
+D=$2 N=$3 P=$4 WIN=$5 MAX=$6 KIND=$7 TAR=$8 PN=$9 PB=${10} PO=${11} X=$T/x A=0 DONE=0 ALL=0 L=0 F=$T/p nl=$'\n' CR="'\"\$(printf \"\\015\")\"'"
 now() { REPLY=${EPOCHREALTIME//[!0123456789]/}; }
 over() { printf '%s\nEND\n' "$1"; exit "${2:-1}"; }
 raw() { printf -v REPLY %b "$1"; }
@@ -318,13 +323,14 @@ ask() {
     local f=$1 q="'\\''" x t
     shift
     A=$(( A + 1 )) t="$S $N.$A $f $P"
-    for x; do t+=" '${x//\'/"$q"}'"; done
+    for x; do x=${x//\'/"$q"}; t+=" '${x//$'\r'/"$CR"}'"; done
     printf '%s\n' "$t" >&3
 }
 # pull [BYTES]: the answer to the last question to stdout. BYTES: how many there are, for the progress. rc 1 the connection is lost, 2 stdout
 # takes no more. Its end: T/e, STATUS and words
 pull() {
     local i=0 k=8 l m n r=0 s t u got=0
+    local -a p
     now; u=$REPLY
     while :; do
         i=$(( i + 1 )) m=$nl$N.$A.$i l=''
@@ -335,14 +341,16 @@ pull() {
         head -c "$(( n + ${#m} ))" <&4 1<>"$F" || return 1
         t=$(exec dd bs=1 skip="$n" count="${#m}" < "$F")
         if [[ $t != "$m" ]]; then return 1; fi
-        if (( s != 7 )); then { echo "$s"; head -c "$n" "$F"; } > "$T/e"; echo more >&3; return "$r"; fi
+        if (( s != 7 )); then { echo "$s"; if (( n )); then head -c "$n" "$F"; fi; } > "$T/e"; echo more >&3; return "$r"; fi
         if (( r )); then echo stop >&3; return "$r"; fi
         now
         if (( REPLY - u < 500000 && k < 64 )); then k=$(( k * 2 )); elif (( REPLY - u > 1500000 && k > 1 )); then k=$(( k / 2 )); fi
         u=$REPLY
         # (the next one is made there while this one is written here)
         echo "more $k" >&3
-        if ! head -c "$n" "$F" 2>> "$T/words"; then r=2; continue; fi
+        head -c "$n" "$F" 2>> "$T/words" | dd bs=65536 2> "$T/dd"
+        p=("${PIPESTATUS[@]}")
+        if (( p[0] || p[1] )); then cat "$T/dd" >> "$T/words"; r=2; continue; fi
         got=$(( got + n ))
         if [[ -n ${1-} ]]; then bytes "$(( DONE + (got > $1 ? $1 : got) ))"; fi
     done
@@ -386,6 +394,42 @@ names() { local i; mapfile -t R < "$1"; for i in "${!R[@]}"; do if [[ ${R[i]} ==
 nul() {
     if grep -q '\\' "$1"; then names "$1"; printf './%s\0' "${R[@]}"; else sed 's/^/.\//' "$1" | tr '\n' '\0'; fi
 }
+# thru NAME: rc 0, the way to it in x leads through a link
+thru() { local p=$1; while [[ $p == */* ]]; do p=${p%/*}; if [[ -L $X/$p ]]; then return 0; fi; done; return 1; }
+# bring FROM TO: the entries Z of FROM into TO, both folders on one disk; a name that is there, be it a link, is neither followed nor replaced. Z = those
+# that stay
+bring() {
+    local i j x w=$PWD
+    local -a ro=() l=() stay=()
+    cd "$1" || return
+    # (each look costs a tenth of a ms and more on Windows, for 5000 names some seconds: GNU mv minds the names there by itself, and moves any folder)
+    if (( WIN )); then l=("${Z[@]/#/./}")
+    else
+        for x in "${Z[@]}"; do
+            if ! [[ -e ./$x || -L ./$x ]]; then continue; fi
+            if [[ -e $2/$x || -L $2/$x ]]; then stay+=("$x"); continue; fi
+            l+=("./$x")
+            # (a folder that nobody may write to cannot be moved to another one)
+            if [[ -d ./$x && ! -L ./$x && ! -w ./$x ]]; then ro+=("./$x"); fi
+        done
+    fi
+    if (( ${#ro[@]} )); then printf '%s\0' "${ro[@]}" | xargs -0 chmod u+w --; fi
+    # (Windows moves nothing that a program has open: a scanner looks at each new file for a moment)
+    for (( j = 0; j < 5 && ${#l[@]}; j++ )); do
+        if (( j )); then sleep 0.5; fi
+        for (( i = 0; i < ${#l[@]}; i += 400 )); do mv -n -- "${l[@]:i:400}" "$2/"; done
+        Z=()
+        for x in "${l[@]}"; do
+            if ! [[ -e $x || -L $x ]]; then continue; fi
+            if (( ! WIN )) || [[ -e $2/$x || -L $2/$x ]]; then stay+=("${x#./}"); else Z+=("$x"); fi
+        done
+        l=("${Z[@]}")
+    done
+    Z=("${stay[@]}" "${l[@]#./}") l=()
+    for x in "${ro[@]}"; do if [[ ! -e $x ]]; then l+=("$2/$x"); fi; done
+    if (( ${#l[@]} )); then printf '%s\0' "${l[@]}" | xargs -0 chmod u-w --; fi
+    cd "$w" || :
+}
 # told STATUS: rc 0, a reason for all of this portion
 told() {
     local x w
@@ -413,17 +457,18 @@ case $v in 'OK '*) ALL=${v#OK } ;; MANY) over MANY 0 ;; *) over BAD ;; esac
 LOST='' g=0
 mapfile -t G < "$T/g"
 case $KIND in
-    gnu) tar=("$TAR" -x -f - -C "$X" --quoting-style=literal --no-same-owner --no-same-permissions --delay-directory-restore --warning=no-timestamp --warning=no-unknown-keyword
+    gnu) tar=("$TAR" -x -f - -C '' --quoting-style=literal --no-same-owner --no-same-permissions --delay-directory-restore --warning=no-timestamp --warning=no-unknown-keyword
             --no-recursion --no-wildcards --null --no-unquote --verbatim-files-from -T "$T/take") ;;
-    *) tar=("$TAR" -x -f - -C "$X" --no-same-owner --no-same-permissions) ;;
+    *) tar=("$TAR" -x -f - -C '' --no-same-owner --no-same-permissions) ;;
 esac
 if (( WIN )); then export MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:native; fi
 for l in "${G[@]}"; do
-    g=$(( g + 1 )) r=0
+    g=$(( g + 1 )) r=0 Y=$T/x.$g
+    mkdir "$Y" || break
     read -r t n p m <<< "$l"
     names "$T/q.$g"; Z=("${R[@]}")
     if [[ $t == c ]]; then
-        o=$X/${Z[0]}
+        o=$Y/${Z[0]}
         if { : > "$o"; }; then
             ask kfm_cat "${Z[0]}"
             pull "$n" > "$o" || r=$?
@@ -434,6 +479,7 @@ for l in "${G[@]}"; do
         else printf '%s\n' "./${Z[0]}: it cannot be made here" >> "$T/words"; fi
     else
         if [[ $KIND == gnu ]]; then nul "$T/m.$g" > "$T/take"; fi
+        tar[5]=$Y
         ask kfm_tar "${Z[@]}"
         # (a tar that has read its end goes, and there may be zeros behind it)
         { pull "$n"; echo "$?" > "$T/r"; } | { exec 2>> "$T/words"; "${tar[@]}" 3>&- 4<&- 5>&- >/dev/null && cat > /dev/null; }
@@ -449,6 +495,9 @@ for l in "${G[@]}"; do
     # (the folder itself has gone, or may not be read any more: an empty list)
     if (( r == 0 )); then cat "$T/part" >> "$T/l2"; fi
     : > "$T/part"
+    bring "$Y" "$X"
+    # (what stays because its name is taken: `alias` in the verdict)
+    for x in "${Z[@]}"; do if ! [[ -e $X/$x || -L $X/$x ]]; then why["n$x"]='it cannot be brought into the folder'; fi; done
     sed 's/^/d /' "$T/q.$g" >> "$T/done"
 done
 
@@ -461,7 +510,7 @@ in=(F=0 "$T.n" F=1 "$T/l1" F=2 "$T/l2" F=3 "$T/l3" F=4 "$T/al" F=5 "$T/words" F=
 look 3 "${in[@]}" > "$T/miss"
 if [[ -s $T/miss ]]; then
     names "$T/miss"; Z=()
-    for x in "${R[@]}"; do if [[ -e $X/$x || -L $X/$x ]]; then Z+=("./$x"); fi; done
+    for x in "${R[@]}"; do if ! thru "$x" && [[ -e $X/$x || -L $X/$x ]]; then Z+=("./$x"); fi; done
     for (( i = 0; i < ${#Z[@]}; i += 400 )); do eval "$S rows \"\$X\" \"\${Z[@]:i:400}\"" >> "$T/al"; done
     spell "$T/al"
 fi
@@ -477,28 +526,17 @@ if [[ -s $T/rm ]]; then
     names "$T/rm"
     for x in "${R[@]}"; do if [[ -e ./$x || -L ./$x ]]; then why["n${x%%/*}"]='a part of it is not right, and cannot be removed here'; fi; done
 fi
-Z=() ro=()
+Z=()
 for (( i = 0; i < ${#V[@]}; i++ )); do
     l=${V[i]} x=${V[i]:1}
     if [[ $x == *\\* ]]; then raw "$x"; x=$REPLY; fi
     if [[ $l != +* ]]; then i=$(( i + 1 )); fi
     if [[ -n ${why["n$x"]-} ]]; then continue; fi
     case $l in '?'*) why["n$x"]="?${V[i]}" ;; -*) why["n$x"]=${V[i]}; continue ;; esac
-    Z+=("./$x")
-    # (a folder that nobody may write to cannot be moved to another one)
-    if [[ -d ./$x && ! -L ./$x && ! -w ./$x ]]; then ro+=("$x"); chmod u+w -- "./$x"; fi
+    Z+=("$x")
 done
-# (Windows moves nothing that a program has open: a scanner looks at each new file for a moment)
-for (( j = 0; j < 5 && ${#Z[@]}; j++ )); do
-    if (( j )); then sleep 0.5; fi
-    for (( i = 0; i < ${#Z[@]}; i += 400 )); do mv -n -- "${Z[@]:i:400}" "$D/"; done
-    R=()
-    for x in "${Z[@]}"; do if [[ -e $x || -L $x ]]; then R+=("$x"); fi; done
-    Z=("${R[@]}")
-    if (( ! WIN )); then break; fi
-done
-for x in "${ro[@]}"; do chmod u-w -- "$D/$x"; done
-for x in "${Z[@]}"; do why["n${x#./}"]='it cannot be brought into the folder'; done
+bring "$X" "$D"
+for x in "${Z[@]}"; do why["n$x"]='it cannot be brought into the folder'; done
 
 # what is told
 echo "OK ${LOST:+away}"
@@ -583,7 +621,7 @@ tremote._getRead() {
     esac
     case $__trm_h in
         OK*) ;;
-        STATUS*) __trm_x=${__trm_h#* }
+        STATUS*) __trm_x="${__trm_h#* }"
             if [[ $__trm_x == 8 ]]; then tremote._no '' "${__trm_D[_host]} has no room for a temporary folder"; else tremote._status "$__trm_x"; fi
             return ;;
         MANY) tremote._no '' "more than $__TRM_MAX entries: $__trm_t"; return ;;
@@ -600,7 +638,7 @@ tremote._getRead() {
     __trm_o=()
     for __trm_x in "${__trm_l[@]:1}"; do
         if [[ $__trm_x == 'N '* ]]; then printf -v __trm_i %b "${__trm_x#N }"; __trm_g+=("$__trm_i")
-        elif [[ $__trm_x =~ ^W\ ([0123456789]+)\  ]]; then __trm_o[${BASH_REMATCH[1]}]=${__trm_x#W * }; fi
+        elif [[ $__trm_x =~ ^W\ ([0123456789]+)\  ]]; then __trm_o[${BASH_REMATCH[1]}]="${__trm_x#W * }"; fi
     done
     if (( $# == 3 )); then local -n __trm_o3=$3; __trm_o3=(${__trm_g[@]+"${__trm_g[@]}"}); fi
     __trm_r=${#__trm_o[@]} __trm_w=''

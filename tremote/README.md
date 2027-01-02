@@ -104,12 +104,13 @@ came before, and was compared, is in DIR. (It goes in portions, 400 names or 256
 3. The list is read once more, and compared with the first one and with what is here. A file with another size, time or file number than before was
    changed meanwhile; it may be half the old one and half the new one, and does not come.
 
-Times of files are kept, rights as your `umask` allows them, owners are not. Links come as links; on Windows only where the user may make them, else with a reason. What
+Times of files are kept, rights as your `umask` allows them, owners are not. Links come as links; on Windows only where the user may make them (and with the runtime of MSYS2 only when what they lead to is there already), else with a reason. What
 is neither a file, a folder nor a link is left out, with a reason. Two names that are one on this disk (`A` and `a` on Windows and macOS): neither comes. Windows
 can have no backslash in a name.
 
 **The server is not trusted**: a list with `..` or an absolute path in it, or with names that were not asked for, is refused; nothing is written
-outside of the staging folder, whatever its `tar` says, and nothing that is not in the list comes into DIR.
+outside of the staging folder, whatever its `tar` says, and nothing that is not in the list comes into DIR. Each portion is unpacked into an empty
+folder of its own, so a link that came with an earlier one leads nothing astray.
 
 There and here a file goes through a temporary one in pieces of 4 MB at most, never as a whole. The one there is in a folder
 `$TMPDIR/kfm-PID-N`, which is removed at the end, also when the connection breaks.

@@ -33,7 +33,11 @@ cd /
 N=(); for (( i = 0; i < 1500; i++ )); do N+=("none of them has this name $i"); done
 get "$D" "${N[@]}" empty; is "1500 that are not there" "$R ${#Y[@]} ${Y[1499]} $(ls "$TO")" "0 1500| 1500 it is not there empty"
 get "$D" empty "e mpty"; is "an empty file" "$R $(ls -A "$TO") $(wc -c < "$TO/empty" | tr -d ' ')" "0 1| empty 0"
-for f in -dash @at 'st*[1]?' Привет "li"$'\n'"ne" " lead"; do get "$D" "$f"; cmp -s "$D/$f" "$TO/$f"; is "one file by cat: ${f//$'\n'/?}" "$? $R" "0 0 0|"; done
+# (in a variable: the bash of Git and MSYS2 drops a CR that is written out within ( ) or $( ))
+CR=$'\r'; printf 13 > "$D/c$CR"; mkdir "$D/d$CR"; printf 14 > "$D/d$CR/x"
+for f in -dash @at 'st*[1]?' Привет "li"$'\n'"ne" " lead" "c$CR"; do get "$D" "$f"; cmp -s "$D/$f" "$TO/$f"; is "one file by cat: ${f//[$'\r\n']/?}" "$? $R" "0 0 0|"; done
+get "$D" "c$CR" "d$CR"; is "names with a CR" "$R$WHYS $(cat "$TO/c$CR" "$TO/d$CR/x")" "0 0| 1314"
+NM=("c$CR" "d$CR"); call r.Count "$D" NM; x=${R%%|*}; get "$D/d$CR"; is "... counted, and as the folder" "$x $R $(ls "$TO")" "0 2 1 0 4 0 0 0| x"; rm -r "$D/c$CR" "$D/d$CR"
 printf 'x\n' > "$D/run"; chmod 750 "$D/run"; chmod 600 "$D/a b"
 get "$D" run; is "its rights, by cat" "$(st %Lp %a "$TO/run")" "$(umask 022; st %Lp %a "$D/run" | sed 's/^75.$/750/')"
 get "$D" run "a b"; is "... by tar" "$(st %Lp %a "$TO/run") $(st %Lp %a "$TO/a b")" "$(st %Lp %a "$D/run") $(st %Lp %a "$D/a b")"
@@ -43,8 +47,11 @@ lns "a b" "$D/l1"; lns sub "$D/l2"; lns "$TMP/nowhere" "$D/l3"; lns ../../.. "$D
 if links "links come as links"; then
     get "$D" l1 l2 l3 sub; is "links come as links" "$R $WHYS $(readlink "$TO/l1") $(readlink "$TO/l2") $(readlink "$TO/l3") $(readlink "$TO/sub/l4")" "0 0|  a b sub $TMP/nowhere ../../.."
 else
-    get "$D" l1 "a b" sub; is "a link that this system does not make: told, the rest comes" "$R ${#Y[@]} $(ls "$TO")" $'0 2| 2 a b\nsub'
-    has "... a folder with one" "${Y[2]}" "?1 missing: l4 ("
+    # (the runtimes of Cygwin and MSYS2 make none to what is not there, or not there yet; others they make)
+    get "$D" l1 "a b" sub
+    is "a link that this system does not make is told" "$([[ -L $TO/l1 ]] && echo made) ${Y[0]:+told}" "$([[ -L $TO/l1 ]] && echo 'made ' || echo ' told')"
+    if [[ -L $TO/sub/l4 ]]; then is "... a folder with one" "${Y[2]-}" ''; else has "... a folder with one" "${Y[2]-}" "?1 missing: l4 ("; fi
+    is "... the rest comes" "$(cmp "$D/a b" "$TO/a b" && cmp "$D/sub/big" "$TO/sub/big" && echo same)" same
 fi
 rm "$D"/l? "$D/sub/l4"
 
@@ -63,8 +70,9 @@ else
     mkdir -p "$D/p/shut" "$D/p/open"; echo 1 > "$D/p/open/f"; echo 2 > "$D/p/secret"; echo 3 > "$D/p/shut/f"; echo 4 > "$D/own"; chmod 0 "$D/p/shut" "$D/p/secret" "$D/own"
     get "$D" p own run
     is "what may not be read is told" "$R $WHYS" "0 2| p: ?2 that may not be read: secret, shut"$'\n'"own: no right to read it"
-    is "... the rest is there" "$(<"$TO/p/open/f") $(ls -A "$TO/p") $(ls "$TO")" $'1 open\nshut p\nrun'
-    chmod 755 "$TO/p/shut"
+    # (the folder that may not be read comes too, empty, or not, as the tar there has it)
+    is "... the rest is there" "$(<"$TO/p/open/f") $(ls -A "$TO/p" | grep -v shut) $(ls "$TO")" $'1 open p\nrun'
+    if [[ -d $TO/p/shut ]]; then chmod 755 "$TO/p/shut"; fi
     mkdir "$D/p/ro"; echo 5 > "$D/p/ro/f"; chmod 555 "$D/p/ro" "$D/p"; get "$D" p
     is "a folder that nobody may write to" "${R%%|*} $(st %Lp %a "$TO/p") $(<"$TO/p/ro/f")" "0 1 555 5"
     chmod -R u+rwx "$D/p" "$D/own" "$TO/p"; rm -r "$D/p" "$D/own"
@@ -82,13 +90,13 @@ else skip "a FIFO: none is read" "none can be made"; fi
 rm -f "$D/sub/pipe" "$D/pipe"
 
 kt_test_section "013: the tools of other systems"
-mkdir "$TMP/o1" "$TMP/o1/e" "$TMP/b"; printf 1 > "$TMP/o1/-a b"; printf 23 > "$TMP/o1/e/li"$'\n'"ne"; printf 4 > "$TMP/o1/e/Привет"; cp "$D/sub/big" "$TMP/o1/e/"
+mkdir "$TMP/o1" "$TMP/o1/e" "$TMP/b"; printf 1 > "$TMP/o1/-a b"; printf 23 > "$TMP/o1/e/li"$'\n'"ne"; printf 4 > "$TMP/o1/e/Привет"; cp "$D/sub/big" "$TMP/o1/e/"; mkfifo "$TMP/o1/e/p 017" 2>/dev/null
 lns e "$TMP/o1/e/l"
 # other WHAT - a Get with what is in $TMP/b in front there, or here
 get "$TMP/o1"; base="$R $WHYS"; tree "$TO"; base+=$T
 other() {
     if [[ ${2-} != here ]]; then fs FS_PATH="$TMP/b"; r.Close; r.Connect; get "$TMP/o1"
-    else local p=$PATH; PATH=$TMP/b:$PATH; get "$TMP/o1"; PATH=$p; fi
+    else local p=$PATH; if ! r.IsReady; then r.Connect; fi; PATH=$TMP/b:$PATH; get "$TMP/o1"; PATH=$p; fi
     R+=" $WHYS"; tree "$TO"; is "$1: the same" "$R$T" "$base"; rm -f "$TMP/b"/*
 }
 prog() { printf '#!/bin/sh\n%s\n' "$2" > "$TMP/b/$1"; chmod +x "$TMP/b/$1"; }
@@ -117,6 +125,19 @@ for s in 'busybox tar' bsdtar; do
     prog tar "exec '$(type -P "${s%% *}")'${s#"${s%% *}"} \"\$@\""; other "tar there: $s"
 done
 fs; r.Close; r.Connect
+# (what was written into the pipe is not touched by the next piece: seen with the uutils of Ubuntu)
+if ktool.gnu tar; then
+    mkdir "$TMP/o2"; for (( i = 0; i < 700; i++ )); do printf '%s' "$i" > "$TMP/o2/$i"; done; cp "$D/sub/big" "$TMP/o2/big"
+    printf '#!%s\ntar="%s"\n' "$BASH" "$RESULT" > "$TMP/b/slow"
+    cat >> "$TMP/b/slow" <<'SLOW'
+n=0
+while dd bs=65536 count=1 2> "$0.e" && ! grep -q '^0+0 ' "$0.e"; do n=$(( n + 1 )); if (( n < 90 )); then sleep 0.05; fi; done | "$tar" "$@"
+SLOW
+    chmod +x "$TMP/b/slow"
+    tremote._tar() { __trm_k=gnu __trm_t=$TMP/b/slow; }
+    get "$TMP/o2"; tree "$TMP/o2"; a=$T; tree "$TO"; is "a tar here that is slow: the same" "$R $WHYS$T" "0 0| $a"
+    unset -f tremote._tar; eval "$(sed -n '/^tremote._tar() {/,/^}/p' "${UNIT%/*}/tremote.get.sh")"; rm -f "$TMP/b"/*
+else skip "a tar here that is slow: the same" "no GNU tar here"; fi
 
 kt_test_section "013: in halves"
 NM=("a b" nix); mkdir "$TMP/h" "$TMP/h/to"; : > "$TMP/o"

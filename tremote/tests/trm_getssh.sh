@@ -39,5 +39,7 @@ call r.IsReady; for (( i = 0; i < 50; i++ )); do if ! there "$p"; then break; fi
 is "an Esc: not ready; its shell there has gone; nothing in the folder" "$c ${R%% *} $(( i < 50 )) $(ls -A "$TMP/esc")$(ls -A "$TO")" "1 1 1 to"
 call r.Connect; get "$RD" empty; is "... and a Get again" "$R" "0 0|"
 r.delete
-is "nothing is left at the other end" "$(far)" "$FAR"
+# (its trap runs when the connection has gone: looked at for 10 s)
+for (( i = 0; i < 20; i++ )); do x=$(far); if [[ $x == "$FAR" ]]; then break; fi; sleep 0.5; done
+is "nothing is left at the other end" "$x" "$FAR"
 real_done

@@ -328,7 +328,12 @@ tremote._out() {
     [[ ${__trm_o@a} != *[Acilru]* ]] || return 2
 }
 # _quote TEXT — REPLY = TEXT as a word of a sh
-tremote._quote() { local __trm_q="'\\''"; REPLY="'${1//\'/"$__trm_q"}'"; }
+# (a CR by printf: the bash of Git and MSYS2 drops one in what it reads as a script)
+tremote._quote() {
+    local __trm_q="'\\''"
+    REPLY="'${1//\'/"$__trm_q"}'"
+    __trm_q="'\"\$(printf \"\\015\")\"'" REPLY=${REPLY//$'\r'/"$__trm_q"}
+}
 # _bytes TEXT N — rc 0: TEXT has N bytes. (printf's width counts bytes in every locale: a readonly LC_ALL may be a UTF-8 one)
 tremote._bytes() {
     local __trm_x __trm_y

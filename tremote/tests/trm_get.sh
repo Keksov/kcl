@@ -6,7 +6,6 @@
 #   tree DIR              T = all below DIR: kinds and names, check sums, sizes and times of the files, where links lead
 #   sound DIR             BAD = the files in TO that are not the same as those in DIR, and all that DIR does not have
 #   links WHAT            rc 1, the skip said: tar makes no links here (Windows without that right)
-#   at Q I                AT = which answer piece I of question Q of a Get was (`end`: its last one), by the log of the one before; for FS_AT
 #   over                  left at the other end: R = processes, and what is in its TMPDIR
 #   TREMOTE_GET=FILE      that copy of tremote.get.sh instead (for mutants)
 #   th, tend              a tar by hand, from tarchive/tests/tar_testlib.sh: th NAME TYPE [LINK [DATA [MODE [TIME]]]]
@@ -48,14 +47,6 @@ links() {
     if (( LNK )); then return 0; fi
     skip "$1" "no right to make links here"
     return 1
-}
-at() {
-    local n=0 w q i s rest
-    AT=''
-    while read -r w q s rest; do
-        n=$(( n + 1 )) i=${q#*.*.} q=${q#*.}
-        if [[ ${q%%.*} == "$1" && ( $i == "$2" || $2 == end && $s == 0 ) ]]; then AT=$n; fi
-    done < "$TMP/log"
 }
 mkdir -p "$TMP/far"
 over() { ended; R+=$(ls -A "$TMP/far"); }

@@ -13,7 +13,8 @@
 #   FS_ENV     a file: its environment
 #   FS_PROXY   1: it has started a program, as for a ProxyCommand, that does not end by itself
 # and, for an answer of the sh's (1: the first one), by a shell of bash between the two:
-#   FS_DELAY   seconds before each                      FS_AT    which one FS_DO is for
+#   FS_DELAY   seconds before each                      FS_AT    which one FS_DO is for: its number, or, of a Get,
+#              `QUESTION.PIECE`, `QUESTION.end` the last one of it (how many there are depends on the time)
 #   FS_DO      end (nothing of it comes), cut:N (N bytes of it, its head counts; -N: all but N), num (a
 #              wrong number), zero (a byte less than it says, a NUL for it), stall (nothing ever comes), mix:N (FS_MIX, a text of somebody
 #              else's, in front of byte N of what follows the head line; N = head: in front of that, end: behind the last byte)
@@ -76,7 +77,9 @@ echo "$k" >> "$FS_PIDS"
 exec 0</dev/null {in}<&-
 export LC_ALL=C
 # (a piece of a file may have NULs: no variable holds it)
-n=0 b=$TMPDIR/relay-$$
+n=0 b=$TMPDIR/relay-$$ at=${FS_AT:-1}
+# first N FILE (the `head` of the BSDs knows no 0)
+first() { if (( $1 > 0 )); then head -c "$1" "$2"; fi; }
 trap 'rm -f -- "$b"' EXIT
 while IFS= read -r l <&"$a"; do
     if [[ $l != 'KFM '* ]]; then printf '%s\n' "$l"; continue; fi
@@ -85,19 +88,24 @@ while IFS= read -r l <&"$a"; do
     if (( len )); then head -c "$len" <&"$a" > "$b"; fi
     if [[ -n ${FS_LOG-} ]]; then printf '%s\n' "$l" >> "$FS_LOG"; fi
     if [[ -n ${FS_DELAY-} ]]; then sleep "$FS_DELAY"; fi
-    if (( n == ${FS_AT:-1} )); then
+    if [[ $at == *.* ]]; then
+        # (KFM NUMBER.QUESTION.PIECE STATUS LENGTH; 7: there is more)
+        read -r _ q s _ <<< "$l"; q=${q#*.}
+        if [[ $q == "$at" ]] || [[ $at == *.end && $q == "${at%end}"* && $s != 7 ]]; then hit=1; else hit=''; fi
+    elif (( n == at )); then hit=1; else hit=''; fi
+    if [[ -n $hit ]]; then
         if [[ -n ${FS_RUN-} ]]; then bash "$FS_RUN" </dev/null >/dev/null; fi
         c=${FS_DO-}; c=${c#*:}
         case ${FS_DO-} in
             end) break ;;
-            cut:-*) printf '%s\n' "$l"; head -c "$(( len + c ))" "$b"; break ;;
+            cut:-*) printf '%s\n' "$l"; first "$(( len + c ))" "$b"; break ;;
             cut:*) { printf '%s\n' "$l"; cat "$b"; } | head -c "$c"; break ;;
             num) read -r -a w <<< "$l"; l="KFM $(( ${w[1]%%.*} + 1 ))${w[1]#"${w[1]%%.*}"} ${w[2]} ${w[3]}" ;;
-            zero) printf '%s\n' "$l"; head -c "$(( len - 1 ))" "$b"; printf '\0'; continue ;;
+            zero) printf '%s\n' "$l"; first "$(( len - 1 ))" "$b"; printf '\0'; continue ;;
             stall) exec sleep 100 ;;
             mix:head) printf '%s' "$FS_MIX" ;;
             mix:end) printf %s "$FS_MIX" >> "$b" ;;
-            mix:*) printf '%s\n' "$l"; head -c "$c" "$b"; printf %s "$FS_MIX"; tail -c "+$(( c + 1 ))" "$b"; continue ;;
+            mix:*) printf '%s\n' "$l"; first "$c" "$b"; printf %s "$FS_MIX"; tail -c "+$(( c + 1 ))" "$b"; continue ;;
         esac
     fi
     printf '%s\n' "$l"; cat "$b"

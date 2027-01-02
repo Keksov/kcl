@@ -12,19 +12,16 @@ TRemote.new r
 r.Init me@host; r.Limit = 60
 lost='the connection was lost before it had come'
 
-# learn NAME...: the answers of a good Get of these, for `at`
-learn() { fs FS_LOG="$TMP/log"; : > "$TMP/log"; r.Close; r.Connect; get "$D" "$@"; if [[ $R != 0* ]]; then echo "learn: $R $WHYS"; fi; }
-# fault WHAT Q I DO [MIX] - once more, with that answer spoilt
+# fault WHAT Q I DO [MIX] - a Get of ${LEARN[@]} with one answer spoilt, piece I of question Q
 fault() {
-    at "$2" "$3"
-    fs FS_AT="${AT:-999}" FS_DO="$4" FS_MIX="${5-}"; r.Close; r.Connect
+    fs FS_AT="$2.$3" FS_DO="$4" FS_MIX="${5-}"; r.Close; r.Connect
     get "$D" "${LEARN[@]}"; sound "$D"
     local a="$R|$WHYS|$(ls -A "$TO" | tr '\n' ' ')|$BAD"
-    call r.IsReady; is "$1" "$a|${R%% *}" "$WANT|1"
+    call r.IsReady; a+="|${R%% *}"; if [[ $WANT != *'||0' ]]; then is "$1" "$a" "$WANT|1"; else is "$1" "$a" "$WANT"; fi
 }
 
 kt_test_section "014: a break in the list"
-LEARN=(big a); learn big a
+LEARN=(big a)
 WANT='1 the connection to host is lost|away|||'
 fault "before it" 1 1 end
 fault "in its first line" 1 1 cut:9
@@ -33,7 +30,7 @@ fault "before its last byte" 1 1 cut:-1
 fault "behind it, before its end" 1 end end
 fault "a byte of somebody else's in it" 1 1 mix:30 x
 kt_test_section "014: a break in one file by cat"
-LEARN=(big); learn big
+LEARN=(big)
 WANT="0 1|away|big: $lost||"
 fault "before the first piece" 2 1 end
 fault "in the first line of one" 2 2 cut:9
@@ -45,12 +42,15 @@ fault "behind it: the end is missing" 2 end end
 fault "text of somebody else's in front of a piece" 2 2 mix:head hello
 fault "... in a piece" 2 2 mix:1000 hello
 fault "... instead of its end" 2 2 zero
+# (the `head` of the BSDs reads ahead: what comes at once with the end goes with it, and nobody misses anything)
+if [[ $OSTYPE == darwin* || $OSTYPE == freebsd* ]]; then get "$D" big; sound "$D"; is "a Get of it" "$R|$WHYS|$(ls "$TO")|$BAD" "0 0|||big|"; was=$WANT WANT='0 0|||big ||0'; fi
 fault "... behind the last one" 2 end mix:end hello
+if [[ $OSTYPE == darwin* || $OSTYPE == freebsd* ]]; then WANT=$was; fi
 fault "a piece with another number" 2 2 num
 fault "a break before the list is read again" 3 1 end
 fault "... in it" 3 1 cut:50
 kt_test_section "014: a break in a tar"
-LEARN=(sub a); learn sub a
+LEARN=(sub a)
 WANT="0 2|away|sub: $lost"$'\n'"a: $lost||"
 fault "before the first piece" 2 1 end
 fault "in a piece" 2 2 cut:300000
@@ -62,7 +62,7 @@ fs; call r.Connect; is "Connect is good again" "$R" '0 |old'
 get "$D" sub a; sound "$D"; is "... and a Get" "$R$WHYS$BAD $(ls "$TO")" $'0 0| a\nsub'
 kt_test_section "014: portions"
 __TRM_PART=(1 268435456 33554432)
-LEARN=(a sub big); learn a sub big
+LEARN=(a sub big)
 WANT="0 1|away|big: $lost|a sub |"
 fault "those before the break are there" 6 2 end
 WANT="0 2|away|sub: $lost"$'\n'"big: $lost|a |"
@@ -72,9 +72,9 @@ __TRM_PART=(400 268435456 33554432)
 kt_test_section "014: a file that changes while it is read"
 # change WHAT WANT COMMAND... - done there behind the first piece
 change() {
-    fresh; learn "${LEARN[@]}"; at 2 1
+    fresh
     printf 'cd "%s" || exit\n%s\n' "$D" "$3" > "$TMP/run"
-    fs FS_AT="$AT" FS_RUN="$TMP/run"; r.Close; r.Connect; get "$D" "${LEARN[@]}"
+    fs FS_AT=2.1 FS_RUN="$TMP/run"; r.Close; r.Connect; get "$D" "${LEARN[@]}"
     is "$1" "$R|$WHYS|$(cd "$TO" && find . -type f | LC_ALL=C sort | tr '\n' ' ')" "$2"
 }
 LEARN=(big)
