@@ -96,6 +96,7 @@ With a real sshd: every odd name of F12, 9 MB, 3000 files, an empty file and an 
 * `Close` ends ssh, leaves no variable, no process, no folder. Two panels on one server: two objects, each its own.
 * A suite `fv.fmsftp/tests`, with the stand-in and with an sshd of its own where there is one (`tremote/tests` has both; do not copy them, source them); rows in `tests/kcl_units.sh`, the stub, `CHANGELOG.md`, `kcl/README.md`, `docs/fv.md`, both READMEs (for the user: how to connect, what ssh's own settings do, questions, passwords and who can read them (SF-D2), what does not work yet), F1.
 * Steps with keys as for archives: Ctrl+F to a file copied here and looked at; a bookmark; Alt+Down; Ctrl+U; a dead connection and then Ctrl+R; Esc in the login, in a listing, in F5; quitting kfm with a connection open; kfm killed.
+* The terminal is ended by Windows while F3 or an editor is open and the connection lives (kcl dfd3a31: `fv.video._hwon` in dosShell ends kfm and the program): no ssh, no process of ours and no private folder stays. ssh is in a group of its own, so the signal does not reach it. Model: `fv.app/tests/019_TerminalGone.sh`.
 * Mutants: a place with a password accepted; an option in a host name; a changed host key taken; the answer No goes on; the secret kept after `Close`.
 
 ## Rules
