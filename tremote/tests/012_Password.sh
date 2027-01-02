@@ -22,7 +22,7 @@ else
     call r.List / A; is "... a listing" "${R##*|}" /
     A=never; login; is "kept" "$n ${R%%|*}" '0 0 '
     r.ForgetSecret; A=$P; login; is "forgotten: asked again" "$n ${R%%|*}" '1 0 '
-    a=$(grep -rlF -- "$P" "$TMPDIR" 2>/dev/null); is "in no file" "$a" ''
+    a=$(holds "$P" "$TMPDIR"); is "in no file" "$a" ''
     r.delete
     is "known_hosts of this user is as before" "$(home_ssh)" "$HOME_SSH"
     t_done

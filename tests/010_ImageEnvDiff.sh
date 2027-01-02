@@ -38,7 +38,8 @@ kclt_imgscript
 CASES=(b1)
 if [[ ${KCLT_IMAGE_FULL-} == 1 ]]; then CASES=(b1 b2 key clash); fi
 U=(kklass)
-for r in "${KCL_UNITS[@]}"; do r=${r%%|*}; [[ $r == fv.* ]] || U+=("$r"); done
+# (a row flagged `after:` never loads alone: it is in the image of its owner)
+for r in "${KCL_UNITS[@]}"; do [[ $r == fv.* || $r == *after:* ]] || U+=("${r%%|*}"); done
 HALF=1
 if (( HALF == 1 )); then U=("${U[@]:0:$(( (${#U[@]} + 1) / 2 ))}"); else U=("${U[@]:$(( (${#U[@]} + 1) / 2 ))}"); fi
 if [[ -n ${KCLT_IMAGE_UNITS-} ]]; then U=($KCLT_IMAGE_UNITS); fi     # (a developer's subset)

@@ -47,7 +47,8 @@ kk.uses tremote.login || return
 # Close ends the connection; whatever else is asked then does that too, and says away.
 #
 # The connection (kcl/docs/dev/fm/sftp/PLAN.md 3.2; the F.. are its facts). Strictly in turns: a question is a line for
-# the sh there, out of a file; an answer is `KFM NUMBER STATUS LENGTH`, LF, so many bytes; the tool says `more`, and
+# the sh there, out of a file; an answer is `KFM NUMBER STATUS LENGTH`, LF, so many bytes, the last of them LF and NUMBER
+# again (a program of the login's may write in between: they would be cut off then); the tool says `more`, and
 # only then comes the next question. NUMBER is the question's. This shell itself neither reads nor writes the
 # connection: a write to an ssh that has gone would end it, a full pipe would stop it. From the words of a job to
 # its answer, read whole, the object is busy; what is not as it has to be ends the connection (_end), and nothing
@@ -56,8 +57,8 @@ kk.uses tremote.login || return
 # The fields: _st '' none, new started, asks, busy, ready; _ask what was asked last, _num its number, _path its folder, to
 # be shown; _in _out the fds, _pid the ssh, _own the shell that started it, _there the pid of the sh at the other
 # end; _dir the private folder, _wf _wp its watchdog's pipe and pid. In it: q the question, a the answer of a job
-# of this unit's own, err ssh's words, go-N tremote._child may begin, ask-N the login's (tremote.login.sh: _at it; _q _qt
-# _fifo the question that is open; _yes the host keys taken; _more a secret was given, the same ssh goes on).
+# of this unit's own, err ssh's words, ask-N the login's (tremote.login.sh: _at it; _q _qt _fifo the question that is
+# open; _had those for a secret so far; _yes the host keys taken; _more a secret was given, the same ssh goes on).
 # `__trm_*` and `__TRM_*` are the unit's own names.
 # ---------------------------------------------------------------------------
 class TRemote
@@ -101,6 +102,7 @@ class TRemote
         var _q
         var _qt
         var _fifo
+        var _had
         var _yes
         var _more
 end
@@ -127,11 +129,12 @@ build TRemote || return
 
 # __TRM_N the counter of names; __TRM_FD[OBJECT] its open fds; __TRM_SSH the ssh found: key, path, old (1: before
 # 8.7, it does not know three of the fixed options), log (its LogLevel: at ERROR that of Windows does not say why it
-# could not connect)
+# could not connect); __TRM_MAX how many entries a listing may have: 1 KB of memory each while it is read
 declare -g __TRM_N
 : "${__TRM_N:=0}"
 declare -gA __TRM_FD __TRM_SSH
 __TRM_FD+=() __TRM_SSH+=()
+declare -g __TRM_MAX=500000
 declare -ga __TRM_ARRAYS=(name kind size mtime mode ld link)
 declare -g __TRM_AZ=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789
 
@@ -148,18 +151,21 @@ declare -g __TRM_AZ=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz01234567
 #                 names were read. A group that stat fails for goes name by name; a name that is there and has no
 #                 stat (a mount that is broken) has the row `0   `. Which of the two it is takes a look at the whole
 #                 folder: after 20 of them a name counts as there, so that none is ever missing
-#   kfm_ls PATH   STATUS 0: the line `ENTRIES WITHOUT-A-DOT LINKS HOW [INDEX...]`, the names with a `/` behind each,
+#   kfm_ls PATH   STATUS 0: the line `ENTRIES WITHOUT-A-DOT LINKS HOW BYTES-OF-THE-NAMES [INDEX...]`, the names with a `/` behind each,
 #                 LF, K, S, T (a line an entry each; K and T only when there are links), the path's line. STATUS 2 may not be read, 3 there is no stat
 #   kfm_count PATH [NAME...]   the line of CountRead
-# Names go to the tools in groups of 400
+# Names go to the tools in groups of 400. First its own variables are unset: one that the login exports would be in the
+# environment of every stat, with all the names in it; and what a bash there would take for other names than we expect
 IFS= read -r -d '' __TRM_SH <<'REMOTE' || :
-LC_ALL=C; export LC_ALL; unset CDPATH; exec 4>&1 2>/dev/null
+LC_ALL=C; export LC_ALL; exec 4>&1 2>/dev/null
+unset CDPATH GLOBIGNORE GLOBSORT kfm_nl kfm_g kfm_a kfm_f kfm_n K L M S T c d e f g h i j k l m n p q r s t w x
+if [ -n "${BASH_VERSION-}" ]; then shopt -u dotglob nullglob failglob; fi
 kfm_nl="
 "
 kfm_g= i=0; while [ $i -lt 400 ]; do i=$((i+1)); kfm_g="$kfm_g \"\${$i}\""; done
 if stat -c %f / >/dev/null </dev/null; then kfm_a=-c kfm_f="%f %a %s %Y"
 elif stat -f %z / >/dev/null </dev/null; then kfm_a=-f kfm_f="%Xp %Mp%03Lp %z %m"; else kfm_a=; fi
-kfm_out() { printf "KFM %s %s %s\n%s" "$kfm_n" "$1" "${#2}" "$2" >&4; }
+kfm_out() { printf "KFM %s %s %s\n%s\n%s" "$kfm_n" "$1" "$((${#2}+1+${#kfm_n}))" "$2" "$kfm_n" >&4; }
 kfm_do() {
     kfm_n=$1; shift
     { ( "$@" ) || kfm_out 9 ""; } </dev/null >/dev/null & c=$!
@@ -228,7 +234,7 @@ kfm_ls() {
     while [ $# -gt 400 ]; do eval "kfm_grp $kfm_g"; shift 400; done
     if [ $# != 0 ]; then kfm_grp "$@"; fi
     if [ $w = 0 ]; then K= T=; fi
-    kfm_out 0 "$e $n $w $kfm_a$g$kfm_nl$M$kfm_nl$K$S$T$p"
+    kfm_out 0 "$e $n $w $kfm_a ${#M}$g$kfm_nl$M$kfm_nl$K$S$T$p"
 }
 kfm_find() { find "$@" -exec stat "$kfm_a" "$kfm_f" {} + || echo E; }
 kfm_fg() { for f do shift; set -- "$@" "./$f"; done; kfm_find "$@"; }
@@ -257,8 +263,8 @@ if [[ -n ${3-} ]]; then
     e=
     while :; do
         if read -t 0 <&4; then e=1; fi
-        if [[ -e $3.is && ( -e $3.pass || ! -e $3.giver ) ]]; then printf "ASK %s\n" "$2"; exit 0; fi
-        if [[ -n $e && ! -e $3.is ]]; then break; fi
+        if [[ -e $3.ask ]]; then printf "ASK %s\n" "$2"; exit 0; fi
+        if [[ -n $e ]]; then break; fi
         sleep 0.05 || exit 1
     done
 fi
@@ -320,15 +326,15 @@ tremote._bytes() {
     (( ${#__trm_x} == ${#1} && ${#__trm_y} == ${#1} + 1 ))
 }
 tremote._now() { REPLY=${EPOCHREALTIME//[!0123456789]/}; }
-# _gone PID US — rc 0: the process PID has ended, looked at for US at most. (Without /proc it may be one that bash has
-# not reaped yet: a subshell that ends makes it do that)
+# _gone PID US [GROUP] — rc 0: the process PID has ended (and, GROUP not empty, all of the group that it led), looked at for US at
+# most. (Without /proc it may be one that bash has not reaped yet: a subshell that ends makes it do that)
 tremote._gone() {
     local __trm_a __trm_b
     tremote._now; __trm_a=$REPLY __trm_b=$REPLY
-    while kproc.alive "$1"; do
+    while kproc.alive "$1" || { [[ -n ${3-} ]] && kill -0 -- "-$1" 2>/dev/null; }; do
         tremote._now
         if (( REPLY - __trm_a >= $2 || REPLY < __trm_a )); then return 1; fi
-        if [[ ! -r /proc/$1/stat ]] && (( REPLY - __trm_b > 200000 )); then ( : ) || :; __trm_b=$REPLY; fi
+        if [[ ! -r /proc/$1/stat ]] && (( REPLY - __trm_b > 100000 )); then ( : ) || :; __trm_b=$REPLY; fi
     done
 }
 
@@ -362,8 +368,9 @@ tremote._ssh() {
     REPLY=${REPLY//[[:cntrl:]]/?}
     return 1
 }
-# _spawn FUNC ARGS... — FUNC in the background: the caller's __trm_p = its pid, __trm_i the fd to its stdin, __trm_o that
-# from its stdout ('' it could not be started). A coproc: pipes, for ssh.exe takes no FIFO for its stdin (F3). Its fds
+# _spawn FUNC ARGS... — FUNC in the background, from tremote._go on: the caller's __trm_p = its pid, __trm_i the fd to its stdin,
+# __trm_o that from its stdout ('' it could not be started). (It must not end before: bash takes the pipes of a coproc that
+# has ended away, and their numbers are somebody else's then.) A coproc: pipes, for ssh.exe takes no FIFO for its stdin (F3). Its fds
 # are copied and closed, so that bash says nothing at the next one, the caller's or ours; its name is used once (bash
 # 5.3 removes the names of one that has ended, whoever has them by then); and it is no job of the caller's, whose
 # `wait` would wait for it (as it does for a process substitution, before 5.3)
@@ -373,7 +380,7 @@ tremote._spawn() {
     set +m
     __TRM_N=$(( __TRM_N + 1 ))
     __trm_n=__TRM_K$__TRM_N __trm_i='' __trm_o=''
-    { eval "coproc $__trm_n { \"\$@\"; }"; } 2>/dev/null
+    { eval "coproc $__trm_n { IFS= read -r -N 1 REPLY && \"\$@\"; }"; } 2>/dev/null
     __trm_p=$!
     local -n __trm_k=$__trm_n
     { exec {__trm_i}>&${__trm_k[1]} {__trm_o}<&${__trm_k[0]}; } 2>/dev/null
@@ -383,6 +390,7 @@ tremote._spawn() {
     # (no child: `$!` is an older one, the caller's)
     if [[ -z $__trm_i || -z $__trm_o ]]; then __trm_p=''; else disown "$__trm_p" 2>/dev/null || :; fi
 }
+tremote._go() { if [[ -n $__trm_p ]] && kproc.alive "$__trm_p"; then printf . >&$__trm_i 2>/dev/null || :; fi; }
 # _folder — the private folder __trm_D[_dir] made, and its watchdog, if there is none; rc 1: REPLY = why not.
 # (umask and -m: as tjob.stage -p)
 tremote._folder() {
@@ -398,6 +406,7 @@ tremote._folder() {
         if ( umask 077; exec mkdir -m 700 -- "$__trm_d" ) </dev/null 2>/dev/null && [[ -d $__trm_d && ! -L $__trm_d ]]; then
             tremote._spawn tremote._dog "$__trm_d" "$BASHPID"
             if [[ -z $__trm_i || -z $__trm_o ]]; then command rmdir -- "$__trm_d" 2>/dev/null; return 1; fi
+            tremote._go
             exec {__trm_o}<&-
             __trm_D[_dir]=$__trm_d __trm_D[_wf]=$__trm_i __trm_D[_wp]=$__trm_p __trm_D[_own]=$BASHPID
             __TRM_FD[$__inst__]=$__trm_i
@@ -427,7 +436,7 @@ tremote._born() {
 }
 # _dog DIR OWNER — the watchdog of the shell OWNER: told `PID` of the ssh ('' none), a NUL behind it. At `end`, or
 # at the end of its pipe, OWNER gone: an ssh that is still there a second later is ended, if it is that process (its start
-# time; the Cygwin family changes that in an exec: then a parent that is OWNER or 1), and DIR removed
+# time; the Cygwin family changes that in an exec: then a parent that is OWNER or 1), what it has left behind too, and DIR removed
 tremote._dog() {
     trap - ERR DEBUG RETURN
     trap '' INT TERM HUP QUIT TSTP WINCH PIPE
@@ -437,28 +446,32 @@ tremote._dog() {
     local __trm_p='' __trm_t='' __trm_l __trm_i
     while IFS= read -r -d '' __trm_l && [[ $__trm_l != end ]]; do tremote._born "$__trm_l"; __trm_p=$__trm_l __trm_t=$REPLY; done
     for (( __trm_i = 0; __trm_i < 20; __trm_i++ )); do
-        kproc.alive "$__trm_p" || break
-        if (( __trm_i >= 10 )); then
+        if [[ -z $__trm_p ]] || tremote._gone "$__trm_p" 0 group; then break; fi
+        if ! kproc.alive "$__trm_p"; then tremote._kill KILL "$__trm_p"
+        elif (( __trm_i >= 10 )); then
             tremote._born "$__trm_p"
             if [[ -z $__trm_t || $REPLY != "$__trm_t" ]]; then
                 kproc.parent "$__trm_p" || break
                 [[ $RESULT == 1 || $RESULT == "$2" ]] || break
             fi
-            if (( __trm_i < 13 )); then kill -TERM "$__trm_p"; else kill -KILL "$__trm_p"; fi
+            if (( __trm_i < 13 )); then tremote._kill TERM "$__trm_p"; else tremote._kill KILL "$__trm_p"; fi
         fi
         sleep 0.1 || break
     done
     tremote._rm "$1"
     exit 0
 }
-# _child WORDS... — in the coproc: the ssh. It begins when this shell has the other ends of its pipes as its own
-# (an ssh that ended at once would have them closed first), at / (a folder in use cannot be removed on Windows)
+# _kill SIGNAL PID — to an ssh of ours and to all that it has started, a ProxyCommand, a jump host's ssh: it leads a session, so a
+# group. (Of one that has gone the group alone is left, and as long as there is one nobody else gets its number)
+tremote._kill() {
+    kill -s "$1" -- "-$2" 2>/dev/null || :
+    if kproc.alive "$2"; then kill -s "$1" "$2" 2>/dev/null || :; fi
+}
+# _child WORDS... — in the coproc: the ssh, at / (a folder in use cannot be removed on Windows)
 tremote._child() {
     trap - ERR DEBUG RETURN
     exec 2>|"${__trm_D[_dir]}/err" || exit 1
     tremote._shut
-    tremote._now; local __trm_a=$REPLY
-    while ! [[ -e $__trm_g ]]; do tremote._now; if (( REPLY - __trm_a > 5000000 || REPLY < __trm_a )); then exit 1; fi; done
     cd / || :
     tremote._askEnv
     exec "$@"
@@ -466,7 +479,7 @@ tremote._child() {
 }
 # _start — the member. The caller's __trm_b not empty: nobody is there to be asked
 tremote._start() {
-    local __trm_g __trm_i __trm_o __trm_x __trm_p __trm_m=no __trm_k=ask
+    local __trm_i __trm_o __trm_x __trm_p __trm_m=no __trm_k=ask
     local -a __trm_c=()
     if (( $# )); then return 2; fi
     if [[ -z ${__trm_D[_host]} ]]; then tremote._no '' 'no server: Init comes first'; return; fi
@@ -487,14 +500,14 @@ tremote._start() {
     if [[ -n ${__trm_D[_user]} ]]; then __trm_c+=(-l "${__trm_D[_user]}"); fi
     if [[ -n ${__trm_D[_port]} ]]; then __trm_c+=(-p "${__trm_D[_port]}"); fi
     __trm_c+=(-- "${__trm_D[_host]}" 'exec sh')
-    # (a name for each start; and the last one's words go: this one may not get as far as its own file)
-    __trm_g=${__trm_D[_dir]}/go-$(( __TRM_N + 1 ))
+    # (the last one's words go: this one may not get as far as its own file)
     { : >| "${__trm_D[_dir]}/err"; } 2>/dev/null || :
     tremote._spawn tremote._child "${__trm_c[@]}"
     __trm_D[_in]=$__trm_i __trm_D[_out]=$__trm_o __trm_D[_pid]=$__trm_p
     __TRM_FD[$__inst__]="${__trm_D[_wf]} $__trm_i $__trm_o"
     tremote._tell "$__trm_p"
-    if [[ -z $__trm_i || -z $__trm_o ]] || ! { : >| "$__trm_g"; } 2>/dev/null; then tremote._end; tremote._no '' 'ssh could not be started'; return; fi
+    if [[ -z $__trm_i || -z $__trm_o ]]; then tremote._end; tremote._no '' 'ssh could not be started'; return; fi
+    tremote._go
     __trm_D[_st]=new
     # (a number that no login text can know)
     __trm_D[_num]=$(( ${SRANDOM:-$RANDOM$RANDOM} % 1000000000 + 1 ))
@@ -511,7 +524,7 @@ tremote._mine() {
 }
 # _end — the connection ended, if there is one: its pipe closed, a second for it to go by itself (the sh there ends what
 # it runs, then itself), then ssh killed, by its number and while it is this shell's child: at once in the middle of a login,
-# for it may wait for an answer. In a subshell only the subshell's copies are closed
+# for it may wait for an answer. And what it has started and left behind. In a subshell only the subshell's copies are closed
 tremote._end() {
     local __trm_p=${__trm_D[_pid]} __trm_x REPLY='' __trm_n=''
     if [[ ${__trm_D[_st]} == new || ${__trm_D[_st]} == asks || ${__trm_D[_st]} == busy && ${__trm_D[_ask]} == wait ]]; then __trm_n=1; fi
@@ -521,13 +534,13 @@ tremote._end() {
     if [[ -n ${__trm_D[_own]} && ${__trm_D[_own]} != "$BASHPID" ]]; then return 0; fi
     tremote._loginOver
     if [[ -z $__trm_p ]]; then return 0; fi
-    if [[ -n $__trm_n ]] || ! tremote._gone "$__trm_p" 1000000; then
-        for __trm_x in TERM KILL KILL KILL KILL KILL; do
-            if tremote._mine "$__trm_p"; then kill -s "$__trm_x" "$__trm_p" 2>/dev/null || :; fi
-            # (again: a signal can be lost in an exec, kproc.sh)
-            if tremote._gone "$__trm_p" 200000; then break; fi
-        done
-    fi
+    if [[ -z $__trm_n ]]; then tremote._gone "$__trm_p" 1000000 || :; fi
+    for __trm_x in TERM KILL KILL KILL KILL KILL; do
+        if tremote._gone "$__trm_p" 0 group; then break; fi
+        if ! kproc.alive "$__trm_p" || tremote._mine "$__trm_p"; then tremote._kill "$__trm_x" "$__trm_p"; fi
+        # (again: a signal can be lost in an exec, kproc.sh)
+        if tremote._gone "$__trm_p" 200000 group; then break; fi
+    done
     tremote._tell ''
     return 0
 }
@@ -585,7 +598,7 @@ tremote._words() {
 # _got WHAT OUT — rc 0: the file OUT holds the answer to the question WHAT, whole and with its number: the caller's
 # __trm_s = its STATUS, __trm_x = LENGTH bytes. The object is ready then. rc 1: it does not
 tremote._got() {
-    local __trm_f='' __trm_h
+    local __trm_f='' __trm_h __trm_m=$'\n'${__trm_D[_num]}
     if [[ ${__trm_D[_st]} != busy || ${__trm_D[_ask]} != "$1" || ! -f $2 ]]; then return 1; fi
     # (-N: in blocks; mapfile and -d '' take a byte a system call on Windows, 0.6 s for 10 000 entries. A NUL is
     # dropped: then it is too short)
@@ -595,6 +608,8 @@ tremote._got() {
     __trm_s=${BASH_REMATCH[2]}
     tremote._bytes "$__trm_f" "$(( ${#__trm_h} + 1 + 10#${BASH_REMATCH[3]} ))" || return 1
     __trm_x=${__trm_f:${#__trm_h} + 1}
+    if [[ ${__trm_x: -${#__trm_m}} != "$__trm_m" ]]; then return 1; fi
+    __trm_x=${__trm_x:0:${#__trm_x} - ${#__trm_m}}
     __trm_D[_st]=ready
 }
 # _lost — rc 1: an answer that is none; the connection is ended
@@ -692,7 +707,6 @@ tremote._waitRead() {
     if [[ ${__trm_D[_st]} == busy && $__trm_t == "ASK ${__trm_D[_num]}" ]]; then tremote._question; return; fi
     if [[ $__trm_t =~ ^TEXT\ ([0123456789]{1,8})\  ]]; then __trm_l=${BASH_REMATCH[1]} __trm_t=${__trm_t#TEXT * }; else __trm_t=''; fi
     tremote._why "$__trm_t"
-    tremote._wrong
     tremote._end
     if tremote._whyNot; then tremote._no away "$__trm_x ($REPLY)"; return; fi
     case $__trm_e in
@@ -716,42 +730,82 @@ tremote._listJob() {
     if (( $# != 2 )) || ! tremote._out "$2" || ! tremote._path "$1"; then return 2; fi
     tremote._may ready && tremote._ask "$2" list '' kfm_ls "$1"
 }
-# _unhex HEX — REPLY = the bytes
+# _unhex HEX — REPLY = the bytes; rc 1: it is none of kfm_line's. (16 KB: no system has a path of half that length)
 tremote._unhex() {
     local __trm_i __trm_y=''
-    if [[ $1 == *[!0123456789abcdef]* ]]; then REPLY=''; return; fi
-    for (( __trm_i = 0; __trm_i < ${#1}; __trm_i += 2 )); do __trm_y+="\\x${1:__trm_i:2}"; done
+    if (( ${#1} % 2 || ${#1} > 16384 )) || [[ $1 == *[!0123456789abcdef]* ]]; then return 1; fi
+    for (( __trm_i = 0; __trm_i < ${#1}; __trm_i += 2 )); do
+        if [[ ${1:__trm_i:2} == 00 ]]; then return 1; fi
+        __trm_y+="\\x${1:__trm_i:2}"
+    done
     printf -v REPLY %b "$__trm_y"
+}
+# _many TEXT CHAR N — rc 1: CHAR (as tr writes it) is not N times in TEXT. Only for a long one, which would fill the memory
+# when it is cut into words; of any other the words are counted
+tremote._many() {
+    local __trm_c
+    if (( ${#1} <= 1048576 )); then return 0; fi
+    __trm_c=$(printf %s "$1" | env LC_ALL=C tr -cd "$2" | wc -c) || return 1
+    (( 10#0${__trm_c//[!0123456789]/} == $3 ))
 }
 # (whole arrays at a time: no command of bash's for each entry, but for what is rare)
 tremote._listRead() {
     local __trm_s='' __trm_x='' __trm_e='' __trm_i __trm_j __trm_n=0 __trm_m=0 __trm_a __trm_c __trm_d
+    local -A __trm_h=()
     local -a __trm_1=() __trm_2=() __trm_3=() __trm_k=() __trm_s4=() __trm_t=() __trm_f=()
     if (( $# != 2 )) || [[ -z $1 ]] || ! kk._outName "${2:-0}" __trm_ __TRM_; then return 2; fi
     for __trm_a in "${__TRM_ARRAYS[@]}"; do tremote._out "${2}_$__trm_a" || return 2; done
     if [[ -n ${__trm_D[_st]} && ${__trm_D[_own]} != "$BASHPID" ]]; then tremote._may ready; return; fi
     if ! tremote._got list "$1"; then tremote._lost; return; fi
     if (( 10#$__trm_s )); then tremote._status "$__trm_s"; return; fi
-    __trm_a=${__trm_x%%$'\n'*}
-    if ! [[ $__trm_a =~ ^[0-9]{1,8}\ [0-9]{1,8}\ [0-9]{1,8}\ -[cf](\ [0-9]{1,8})*$ ]]; then tremote._lost; return; fi
-    __trm_2=($__trm_a) __trm_x=${__trm_x:${#__trm_a} + 1}
-    __trm_n=$(( 10#${__trm_2[0]} )) __trm_m=$(( 10#${__trm_2[1]} ))
-    # cut by `/`, where the names end that is the text __trm_e; what is behind them by LF
+    __trm_a=${__trm_x%%$'\n'*} __trm_n=${__trm_a%% *}
+    if [[ -z $__trm_n || $__trm_n == *[!0123456789]* || ${#__trm_n} -gt 8 || $__trm_a == *[!0123456789cf\ -]* ]]; then tremote._lost; return; fi
+    __trm_n=$(( 10#$__trm_n ))
+    if (( __trm_n > __TRM_MAX )); then tremote._no '' "more than $__TRM_MAX entries: ${__trm_D[_path]:-the home folder} on ${__trm_D[_host]}"; return; fi
     set -f
-    IFS=/ __trm_f=($__trm_x); __trm_f=("${__trm_f[@]:0:__trm_n}")
-    if (( ${#__trm_f[@]} )); then __trm_e="${__trm_f[*]}/"; fi
-    IFS=$'\n'
-    __trm_1=(${__trm_x:${#__trm_e}})
-    if [[ ${__trm_2[2]} == 0 ]]; then __trm_c=$__trm_n __trm_s4=("${__trm_1[@]:0:__trm_n}")
-    else __trm_c=$(( 3 * __trm_n )) __trm_k=("${__trm_1[@]:0:__trm_n}") __trm_s4=("${__trm_1[@]:__trm_n:__trm_n}") __trm_t=("${__trm_1[@]:2 * __trm_n:__trm_n}"); fi
-    __trm_a=${__trm_1[__trm_c]-}
-    if (( __trm_m > __trm_n || ${#__trm_f[@]} != __trm_n || ${#__trm_1[@]} != __trm_c + 1 )) \
-        || [[ ${__trm_x:0:${#__trm_e} + 1} != "$__trm_e"$'\n' || /$__trm_e == *//* || $__trm_a != [=#]* ]]; then tremote._lost; return; fi
+    if (( ${#__trm_a} <= 9 * __trm_n + 60 )); then __trm_2=($__trm_a); fi
+    __trm_d=${__trm_2[*]:0:5}
+    if ! [[ $__trm_d =~ ^[0-9]{1,8}\ [0-9]{1,8}\ [0-9]{1,8}\ -[cf]\ [0-9]{1,8}$ && "${__trm_2[*]:5}" != *[!0123456789\ ]* && $__trm_a != *[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]* ]]; then
+        tremote._lost; return
+    fi
+    __trm_m=$(( 10#${__trm_2[1]} )) __trm_c=$__trm_n
+    if (( 10#${__trm_2[2]} )); then __trm_c=$(( 3 * __trm_n )); fi
+    # the names: __trm_e (printf counts bytes in every locale); what is behind them: a line each, the folder's path the last
+    __trm_x=${__trm_x:${#__trm_a} + 1}
+    printf -v __trm_e '%.*s' "$(( 10#${__trm_2[4]} ))" "$__trm_x"
+    __trm_x=${__trm_x:${#__trm_e}}
+    if [[ $__trm_x != $'\n'* || $__trm_x == *$'\n\n'* || /$__trm_e == *//* || -n $__trm_e && $__trm_e != */ ]] \
+        || ! tremote._many "$__trm_e" / "$__trm_n" || ! tremote._many "$__trm_x" '\n' "$(( __trm_c + 1 ))"; then tremote._lost; return; fi
+    IFS=/ __trm_f=($__trm_e)
+    IFS=$'\n' __trm_s4=($__trm_x)
+    if (( __trm_m > __trm_n || ${#__trm_f[@]} != __trm_n || ${#__trm_s4[@]} != __trm_c + 1 )); then tremote._lost; return; fi
+    __trm_a=${__trm_s4[__trm_c]}
+    unset -v '__trm_s4[__trm_c]'
+    if (( __trm_c != __trm_n )); then __trm_k=("${__trm_s4[@]:0:__trm_n}") __trm_t=("${__trm_s4[@]:2 * __trm_n:__trm_n}") __trm_s4=("${__trm_s4[@]:__trm_n:__trm_n}"); fi
+    # the texts, where links lead and the path: those that have an LF in them, in hex, 1 MB of them at most
+    __trm_d=$'\n'${__trm_t[*]-}$'\n'$__trm_a __trm_j=0
+    if [[ ${__trm_d/#$'\n\n'/$'\n'} == *$'\n'[!=#]* ]]; then tremote._lost; return; fi
+    if [[ $__trm_d == *$'\n#'* ]]; then
+        __trm_t+=("$__trm_a")
+        for __trm_i in "${!__trm_t[@]}"; do
+            __trm_d=${__trm_t[__trm_i]}
+            if [[ $__trm_d != '#'* ]]; then continue; fi
+            __trm_j=$(( __trm_j + ${#__trm_d} ))
+            if (( __trm_j > 1048576 )) || ! tremote._unhex "${__trm_d#?}"; then tremote._lost; return; fi
+            __trm_t[__trm_i]="=$REPLY"
+        done
+        __trm_a=${__trm_t[-1]}
+        unset -v '__trm_t[-1]'
+    fi
     __trm_x=${__trm_a#?}
-    if [[ $__trm_a == '#'* ]]; then tremote._unhex "$__trm_x"; __trm_x=$REPLY; fi
+    # (in the order of bytes, those with a dot behind the others, as the other end reads them; none twice)
+    IFS=/ __trm_a=/${__trm_f[*]:0:__trm_m} __trm_e=/${__trm_f[*]:__trm_m}
+    if [[ $__trm_x != /* || $__trm_a == */.* || $__trm_m != "$__trm_n" && $__trm_e == */[!.]* ]]; then tremote._lost; return; fi
+    for __trm_i in ${__trm_f[@]+"${__trm_f[@]}"}; do __trm_h[/$__trm_i]=; done
+    if (( ${#__trm_h[@]} != __trm_n )); then tremote._lost; return; fi
     # what is none of the listing's taken out, then the names with a dot put where a dot belongs (the others: below __trm_m)
     __trm_j=$__trm_m __trm_d=$__trm_m
-    for __trm_i in "${__trm_2[@]:4}"; do
+    for __trm_i in "${__trm_2[@]:5}"; do
         __trm_i=$(( 10#$__trm_i ))
         if [[ -z ${__trm_f[__trm_i]-} ]]; then continue; fi
         unset -v '__trm_k[__trm_i]' '__trm_s4[__trm_i]' '__trm_t[__trm_i]' '__trm_f[__trm_i]'
@@ -778,12 +832,12 @@ tremote._listRead() {
     __trm_1=("${__trm_s4[@]#* }")
     __trm_3=("${__trm_1[@]%% *}") __trm_a="${__trm_1[*]-}"$'\n'
     if [[ "${__trm_k[*]-}" == *[!012$'\n'-]* || $__trm_a == *[!0123456789$'\n '-]* ]]; then tremote._lost; return; fi
-    # (`5-`, `1-2`, `008` are errors, or another number, in a `(( ))`)
-    if [[ $__trm_a == *-[!123456789]* || $__trm_a == *[0123456789]-* || $__trm_a == *' 0'[0123456789]* || "${__trm_3[*]-}" == *[!01234567$'\n']* ]]; then tremote._lost; return; fi
+    # (`5-`, `1-2`, `008`, 19 digits are errors, or another number, in a `(( ))`)
+    if [[ $__trm_a == *[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]* || $__trm_a == *-[!123456789]* || $__trm_a == *[0123456789]-* || $__trm_a == *' 0'[0123456789]* || "${__trm_3[*]-}" == *[!01234567$'\n']* ]]; then tremote._lost; return; fi
     # the caller's arrays. (Each pass over 10 000 entries takes 10 ms: a kind that is not there is not looked for)
     local -n __trm_o1=${2}_name __trm_o2=${2}_kind __trm_o3=${2}_size __trm_o4=${2}_mtime __trm_o5=${2}_mode __trm_o6=${2}_ld __trm_o7=${2}_link
     __trm_o1=("${__trm_f[@]}") __trm_o4=("${__trm_1[@]##* }") __trm_o5=("${__trm_3[@]}")
-    if [[ ${__trm_2[2]} == 0 ]]; then __trm_o6=("${__trm_f[@]/*/}"); __trm_o7=("${__trm_o6[@]}")
+    if (( ! 10#${__trm_2[2]} )); then __trm_o6=("${__trm_f[@]/*/}"); __trm_o7=("${__trm_o6[@]}")
     else __trm_o6=("${__trm_k[@]#[-0]}") __trm_o7=("${__trm_t[@]#?}"); fi
     # (the BSDs' permissions have four digits always)
     if [[ ${__trm_2[3]} == -f ]]; then for __trm_i in 1 2 3; do __trm_o5=("${__trm_o5[@]#0}"); done; fi
@@ -794,9 +848,6 @@ tremote._listRead() {
     fi
     __trm_o2=("${__trm_s4[@]/#8*/f}")
     __trm_1=("${__trm_1[@]#* }"); __trm_o3=("${__trm_1[@]%% *}")
-    if [[ $'\n'${__trm_t[*]-} == *$'\n#'* ]]; then
-        for __trm_i in "${!__trm_t[@]}"; do if [[ ${__trm_t[__trm_i]} == '#'* ]]; then tremote._unhex "${__trm_o7[__trm_i]}"; __trm_o7[__trm_i]=$REPLY; fi; done
-    fi
     __trm_r=${#__trm_f[@]} __trm_w=$__trm_x
 }
 # _names NAME — rc 2: no array of the names of entries
@@ -817,7 +868,8 @@ tremote._countRead() {
     if [[ -n ${__trm_D[_st]} && ${__trm_D[_own]} != "$BASHPID" ]]; then tremote._may ready; return; fi
     if ! tremote._got count "$1"; then tremote._lost; return; fi
     if (( 10#$__trm_s )); then tremote._status "$__trm_s"; return; fi
-    if ! [[ $__trm_x =~ ^[0-9]+\ [0-9]+\ [0-9]+\ [0-9]+\ [01]$ ]]; then tremote._lost; return; fi
+    # (a caller computes with them: no number that is another one, or none, in a `(( ))`)
+    if ! [[ $__trm_x =~ ^((0|[1-9][0-9]{0,17})\ ){4}[01]$ ]]; then tremote._lost; return; fi
     __trm_r=$__trm_x
 }
 tremote._list() {

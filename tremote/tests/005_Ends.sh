@@ -7,8 +7,6 @@ D=$TMP/d
 mkdir "$D" "$TMP/slow"; : > "$D/f"
 # (a stat that sleeps in D: what runs at the other end when it is not waited for any more)
 printf '#!/bin/sh\ncase $* in *" -- /"*|*" %%f /"*|*" %%z /"*) exit 0 ;; esac\necho $$ >> "%s"\nexec sleep 50\n' "$FS_PIDS" > "$TMP/slow/stat"; chmod +x "$TMP/slow/stat"
-# soon WHAT MS MAX - a time; counts only when it is far off: other programs run here too
-soon() { if (( $2 <= $3 )); then is "$1" yes yes; else is "$1" "$2 ms" "$3 ms at most"; fi; }
 N=()
 
 kt_test_section "005: an Esc"
@@ -28,7 +26,7 @@ for how in list count first; do
     n=$(grep -c . "$FS_PIDS")
     call r.IsReady
     is "$how: cancelled; not ready" "$c $R" '1 1 old|old'
-    soon "... back within a second" "$a" 1500
+    soon "... back at once" "$a"
     ended; is "... and nothing of it runs at the other end" "$n $R" "2 "
     r.Close
 done
@@ -39,7 +37,7 @@ call r.Close; is "Close of one that is closed" "$R" '0 old|old'
 TRemote.new q
 call q.Close; is "... of one that never was anything" "$R" '0 old|old'
 r.Connect; ms; a=$REPLY; call r.Close; ms; is "Close" "$R $(left)" '0 old|old '
-soon "... within a second" $(( REPLY - a )) 1000
+soon "... at once" $(( REPLY - a ))
 ended; is "... ssh has gone" "$R" ''
 r.Start; call r.Close; is "... right behind Start" "$R $(left)" '0 old|old '
 ended; is "... ssh has gone" "$R" ''
@@ -51,6 +49,18 @@ r.Connect; kill -9 "${r_data[_wp]}"; sleep 0.3
 call r.List "$D" A; is "the watchdog killed: the connection works" "${R%%|*}" '0 1'
 call r.Close; is "... and Close removes the folder" "$R $(left)" '0 old|old '
 
+kt_test_section "005: what ssh has started"
+# proxy WHAT WANT - the stand-in's and the one it has started: both gone
+proxy() { n=$(grep -c . "$FS_PIDS"); ended; is "$1: what ssh has started has gone too" "$n $R" "$2 "; : > "$FS_PIDS"; }
+: > "$FS_PIDS"; fs FS_PROXY=1
+r.Connect; r.Close; proxy Close 2
+r.Start; r.Close; ended; : > "$FS_PIDS"
+r.Connect; kill -9 "${r_data[_pid]}"; sleep 0.3; r.Close; proxy "an ssh that was killed, and Close" 2
+fs FS_PROXY=1 FS_DO=stall; r.Limit = 2; call r.Connect; proxy "Limit, at the login" 3; r.Limit = 120
+fs FS_PROXY=1 FS_AT=2 FS_DO=stall; r.Connect; : > "$TMP/o"; r.ListJob "$D" W
+tjob.new; tjob.onWait wait_; tjob.add -o "$TMP/o" "${W[@]}"; ms; T0=$REPLY; tjob.run; tjob.end; call r.IsReady; proxy "an Esc" 3
+r.Close; fs; : > "$FS_PIDS"
+
 kt_test_section "005: two"
 q.Init me@other; r.Connect; q.Connect
 r.List "$D" A; q.List "$TMP" B; is "each answers its own question" "${A_name[*]} ${B_name[*]}" "f d fs o pids said slow ssh t"
@@ -58,18 +68,18 @@ declare -a V=(); : > "$TMP/o1"; : > "$TMP/o2"
 r.ListJob "$D" W; q.ListJob "$TMP/slow" V
 tjob.new; tjob.add -o "$TMP/o1" "${W[@]}"; tjob.add -o "$TMP/o2" "${V[@]}"; tjob.run; tjob.end
 q.ListRead "$TMP/o2" B; r.ListRead "$TMP/o1" A; is "... also in one job" "${A_name[*]} ${B_name[*]}" "f stat"
-ms; a=$REPLY; r.Close; ms; soon "Close of the one within a second while the other lives" $(( REPLY - a )) 1000
+ms; a=$REPLY; r.Close; ms; soon "Close of the one at once while the other lives" $(( REPLY - a ))
 call q.IsReady; a=$R; call q.List "$D" A; is "... which answers still" "$a ${R%%|*}" '0 old|old 0 1'
 p=${q_data[_pid]}; r.Connect; q.delete; if kproc.alive "$p"; then a=alive; else a=gone; fi
 call r.List "$D" A; is "Free of the other" "$a ${R%%|*}" 'gone 0 1'
 
 kt_test_section "005: a background program, a subshell"
-( kproc.closeFds; exec sleep 20 ) </dev/null >/dev/null 2>&1 & b=$!
-p=${r_data[_pid]}; ms; a=$REPLY; r.Close; ms; soon "one that has closed our fds: Close within a second" $(( REPLY - a )) 1000
+( kproc.closeFds; exec sleep 60 ) </dev/null >/dev/null 2>&1 & b=$!
+p=${r_data[_pid]}; ms; a=$REPLY; r.Close; ms; soon "one that has closed our fds: Close at once" $(( REPLY - a ))
 kill "$b"; wait "$b" 2>/dev/null
 r.Connect
 ( while :; do sleep 0.2; done ) </dev/null >/dev/null 2>&1 & b=$!
-p=${r_data[_pid]}; ms; a=$REPLY; r.Close; ms; soon "one that holds them: Close kills ssh after a second" $(( REPLY - a )) 3000
+p=${r_data[_pid]}; ms; a=$REPLY; r.Close; ms; soon "one that holds them: Close kills ssh after a second" $(( REPLY - a ))
 if kproc.alive "$p"; then a=alive; else a=gone; fi; is "... it has gone" "$a $(left)" 'gone '
 kill "$b"; wait "$b" 2>/dev/null
 r.Connect
@@ -78,7 +88,7 @@ is "a subshell has no use of it, but one of its own" "$(<"$TMP/o")" "1 the conne
 call r.List "$D" A; is "... and leaves ours alone" "${R%%|*}" '0 1'
 x=$( r.List "$D" A ); is "... in \$( ) too" "$x" "the connection to host is another process's"
 call r.IsReady; is "... " "$R" '0 old|old'
-ms; a=$REPLY; wait; ms; soon "a wait of the caller's does not wait for ssh or the watchdog" $(( REPLY - a )) 1000
+ms; a=$REPLY; wait; ms; soon "a wait of the caller's does not wait for ssh or the watchdog" $(( REPLY - a ))
 is "ssh is no job of the caller's" "$(jobs -p)" ''
 r.Close
 
@@ -97,6 +107,10 @@ gone "exit in the middle of a job" 'declare -a W; x.ListJob / W; exit 3'
 gone "kill -9" 'kill -9 $BASHPID'
 fs FS_AT=2 FS_DO=stall
 gone "kill -9, and an ssh that does not go by itself" "declare -a W=(); : > '$TMP/o3'; x.ListJob / W; tjob.new; tjob.add -o '$TMP/o3' \"\${W[@]}\"; ( sleep 1; kill -9 \$\$ ) & tjob.run"
+fs FS_PROXY=1
+gone "the end of a script, and what ssh has started" :
+fs FS_PROXY=1 FS_AT=2 FS_DO=stall
+gone "kill -9, and what ssh has started" 'declare -a W; x.ListJob / W; kill -9 $BASHPID'
 fs
 r.delete
 t_done

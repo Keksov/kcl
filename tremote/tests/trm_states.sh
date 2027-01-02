@@ -54,6 +54,7 @@ run() {
     ( cd "$d" && env -u LANG -u LC_CTYPE "$@" D="$TMP/d" "$BASH" -c "source '$UNIT' || exit 9
 $pre
 source '$TMP/body.sh'" ) > "$d.out" 2> "$d.err" < /dev/null
+    RC=$?
 }
 run base '' LC_ALL=C.UTF-8
 kt_test_start "the body itself"
@@ -71,7 +72,7 @@ st() {
     local k=s$(( ++m )) e=''
     if (( $# < 3 )); then run "$k" "$2" LC_ALL=C.UTF-8; else run "$k" "${@:2}"; fi
     kt_test_start "$1"
-    cmp -s -- "$TMP/$k.out" "$TMP/base.out" || e+=" answers [$(cat -v "$TMP/$k.out")]"
+    cmp -s -- "$TMP/$k.out" "$TMP/base.out" || e+=" answers [$(cat -v "$TMP/$k.out")] rc $RC"
     [[ ! -s $TMP/$k.err ]] || e+=" stderr [$(<"$TMP/$k.err")]"
     if [[ -z $e ]]; then kt_test_pass ok; else kt_test_fail "$e"; fi
 }

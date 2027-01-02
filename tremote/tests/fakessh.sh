@@ -11,16 +11,19 @@
 #   FS_JUMP    the questions are a jump host's ssh's: it is told neither of the two
 #   FS_GOT     a file: `QUESTION -> ANSWER` of every answer that came, ` -> none` of none
 #   FS_ENV     a file: its environment
+#   FS_PROXY   1: it has started a program, as for a ProxyCommand, that does not end by itself
 # and, for an answer of the sh's (1: the first one), by a shell of bash between the two:
 #   FS_DELAY   seconds before each                      FS_AT    which one FS_DO is for
 #   FS_DO      end (nothing of it comes), cut:N (N bytes of it, its head counts; -N: all but N), num (a
-#              wrong number), zero (a byte less than it says, a NUL for it), stall (nothing ever comes)
+#              wrong number), zero (a byte less than it says, a NUL for it), stall (nothing ever comes), mix:N (FS_MIX, a text of somebody
+#              else's, in front of byte N of what follows the head line; N = head: in front of that, end: behind the last byte)
 if [[ ${1-} == -V ]]; then echo "${FS_V:-OpenSSH_9.9p1, OpenSSL 3.5.0}" >&2; exit 0; fi
 if [[ -n ${FS_ARGS-} ]]; then printf '%s\n' "$@" > "$FS_ARGS"; fi
 echo $$ >> "${FS_PIDS:?}"
 # (the FIFO of a <( ) or <<< here, where there is no /dev/fd, stays when this is killed: not among the private folders)
 export TMPDIR=${FS_PIDS%/*}/fs
 if [[ -n ${FS_ENV-} ]]; then env > "$FS_ENV"; fi
+if [[ -n ${FS_PROXY-} ]]; then ( trap '' HUP; exec sleep 60 ) </dev/null >/dev/null 2>&1 & echo $! >> "$FS_PIDS"; fi
 if [[ -n ${FS_SAY-} ]]; then printf '%s\n' "$FS_SAY" >&2; exit 255; fi
 if [[ -n ${FS_SAY_FILE-} ]]; then cat "$FS_SAY_FILE" >&2; exit 255; fi
 # ask QUESTION - A = the answer; rc 1: none
@@ -80,6 +83,9 @@ while IFS= read -r l <&"$a"; do
             num) read -r -a w <<< "$l"; l="KFM $(( w[1] + 1 )) ${w[2]} ${w[3]}" ;;
             zero) printf '%s\n%s\0' "$l" "${t%?}"; continue ;;
             stall) exec sleep 100 ;;
+            mix:head) printf '%s' "$FS_MIX" ;;
+            mix:end) t+=$FS_MIX ;;
+            mix:*) t=${t:0:${FS_DO#mix:}}$FS_MIX${t:${FS_DO#mix:}} ;;
         esac
     fi
     printf '%s\n%s' "$l" "$t"

@@ -58,6 +58,12 @@ call r.List "$D" A; is "no stat that can be used" "$R ${A_name[*]}" '1 host has 
 N=(); call r.Count "$D" N; is "... counted" "$R" '1 host has no stat, find or awk that can be used|'
 call r.IsReady; is "... the connection is the same" "$R" '0 old|old'
 
+# (all that the text of the other end calls its own, in the environment of the login: what it makes of them must not get there)
+e='env'; for n in kfm_nl kfm_g kfm_a kfm_f kfm_n {a..z} {A..Z}; do e+=" $n=12345"; done
+stub stat "if env | grep '^[A-Za-z]=' | grep -qv '=12345\$'; then exit 1; fi; exec '$REAL' \"\$@\""
+fs FS_SH="$e sh" FS_PATH="$B"; r.Close; list; is "a login that exports names of ours: the same" "$R" "$base"
+fs FS_SH="env BASHOPTS=dotglob:failglob GLOBSORT=-size GLOBIGNORE=sub bash"; r.Close; list; is "a bash there with settings of its own: the same" "$R" "$base"
+
 kt_test_section "006: what changes meanwhile"
 V=$TMP/v
 fill() { rm -rf -- "${V:?}"; mkdir "$V"; for n in , .hid .lost a b c gone z; do printf 12 > "$V/$n"; chmod 644 "$V/$n"; done; }

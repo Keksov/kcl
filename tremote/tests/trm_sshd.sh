@@ -15,7 +15,7 @@
 
 S=$TMP/s
 SSHD='' KEYGEN=ssh-keygen SKILL=kill SD=$S CLI='' SC=$S
-SRV=() SRVP=() ID=id DOG=''
+SRV=() SRVP=() ID=id
 # (ssh.exe does nothing at all without a ProgramData, not even -V, and the runner of the tests takes that away)
 if (( WIN )); then export ProgramData; ProgramData=$(cygpath -m "$TMP"); fi
 
@@ -38,16 +38,9 @@ sshd_stop() {
     local rc=$? p
     for p in ${SRVP[@]+"${SRVP[@]}"}; do if [[ -s $p ]]; then "$SKILL" "$(<"$p")" 2>/dev/null; fi; done
     for p in ${SRV[@]+"${SRV[@]}"}; do kill "$p" 2>/dev/null; done
-    if [[ -n $DOG ]]; then kill "$DOG" 2>/dev/null; fi
-    SRV=() SRVP=() DOG=''
+    SRV=() SRVP=()
+    : > "$TMP/fs/srv"
     return "$rc"
-}
-# dog - stops them when this shell has been killed (a time limit of the runner's)
-dog() {
-    local o=$BASHPID
-    if [[ -n $DOG ]]; then kill "$DOG" 2>/dev/null; fi
-    ( trap - EXIT; trap '' HUP INT; DOG=''; while kill -0 "$o" 2>/dev/null; do sleep 1; done; sshd_stop ) </dev/null >/dev/null 2>&1 & DOG=$!
-    disown "$DOG" 2>/dev/null
 }
 there() { "$SKILL" -0 "$1" 2>/dev/null || { [[ $SKILL == kill ]] && kill -0 -- "-$1" 2>/dev/null; }; }
 
@@ -65,8 +58,9 @@ sshd_start() {
         sv "$SSHD" -D -f "$SD/sc$n" -E "$SD/log$n" </dev/null >"$S/out$n" 2>&1 &
         SRV[n]=$! SRVP[n]=$S/pid$n
         disown "${SRV[n]}" 2>/dev/null
+        printf '%s\n' "$SKILL $S/pid$n" "kill ${SRV[n]}" >> "$TMP/fs/srv"
         for (( j = 0; j < 100; j++ )); do
-            if grep -q 'Server listening on 127.0.0.1' "$S/log$n" && [[ -s $S/pid$n ]]; then dog; return 0; fi
+            if grep -q 'Server listening on 127.0.0.1' "$S/log$n" && [[ -s $S/pid$n ]]; then return 0; fi
             if ! kill -0 "${SRV[n]}" 2>/dev/null; then break; fi
             sleep 0.1
         done

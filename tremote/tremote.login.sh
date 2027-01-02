@@ -12,12 +12,13 @@ kk.unit tremote.login || return $__kk_unit_rc
 # read by cmd.exe as a command line (`%NAME%` in it came out replaced).
 #
 # Files beside ask-N, all of one Start; when ask-N has gone nothing is answered any more:
-#   .q      the question: the name of its FIFO ('' a host key's), LF, ssh's words; .is  it is whole
+#   .q      the question: the name of its FIFO ('' a host key's), LF, ssh's words
+#   .ask    it is whole, and the user's
 #   .s-PID  the FIFO of that question, made by the process PID that waits there for the answer, and for no other
 #   .yes    the host keys that the user has taken: HOST, LF, FINGERPRINT, LF each
 #   .no     nobody is there to be asked
-#   .giver  a child of this shell (_giver) has the secret that is kept, and looks at a question first; .pass it is
-#           another question: the user's; .gave it has given it
+#   .giver  a child of this shell (_giver) has the secret that is kept: a question for a secret is .is, and not .ask. It
+#           renames that, to .gave or to .ask: one of the two, once, whoever looks or removes the files meanwhile
 # A secret is in this shell, in a child of it for the moment of the handing over, in a pipe's buffer, in that bash
 # and in ssh: in no file, no argument, no environment variable. A child that stays (the watchdog) drops it first (_shut).
 #
@@ -31,17 +32,24 @@ __TRM_SEC+=()
 
 IFS= read -r -d '' __TRM_ASKER <<'ASKER' || :
 { set +xv; } 2>/dev/null
+# (the question is `$0`, but for a bash before 5.2, which still has its own name there: then the second of its two words)
+__trm_q=$0
+if [[ $0 == "$BASH" || ${0##*/} == bash || ${0##*/} == bash.exe ]]; then
+    __trm_q='' __trm_w=()
+    if [[ -r /proc/$$/cmdline ]]; then mapfile -d '' -t __trm_w < "/proc/$$/cmdline"; fi
+    if [[ ${#__trm_w[@]} == 2 && ${__trm_w[1]} != -* ]]; then __trm_q=${__trm_w[1]}; fi
+fi
 # (every bash below ssh comes by here, one that the user's own ProxyCommand runs too: ours is called `/./bash`. What a native
 # program has started has lost that: there it has to be no script, but for an old ssh, which puts nothing in front of
 # a server's words, so that they could be a file's name)
-if [[ -z ${BASH_EXECUTION_STRING+x} && ( $BASH == */./bash || $PPID -lt 2 && ( -n ${__TRM_OLD-} || $- != *s* && ! -e $0 ) ) ]]; then
+if [[ -z ${BASH_EXECUTION_STRING+x} && ( $BASH == */./bash || $PPID -lt 2 && -n $__trm_q && ( -n ${__TRM_OLD-} || ! -e $__trm_q ) ) ]]; then
     exec 2>/dev/null </dev/null
     unset -v BASH_ENV
-    LC_ALL=C a=$__TRM_ASK q=$0 s='' v=''
+    LC_ALL=C a=$__TRM_ASK q=$__trm_q s='' v='' n=ask i=0
     cd / || :
     # (`none`: only to be shown, a key to be touched)
     case ${SSH_ASKPASS_PROMPT-} in none) exit 0 ;; confirm) exit 1 ;; esac
-    if [[ -e $a.no || ! -e $a || $q == "$BASH" ]]; then exit 1; fi
+    if [[ -e $a.no || ! -e $a || -z $q ]]; then exit 1; fi
     # (`fingerprint is SHA256:... .`; since 10.1 `fingerprint is: SHA256:...`)
     if [[ $q == "The authenticity of host '"*'key fingerprint is'* ]]; then
         if [[ -e $a.yes ]]; then
@@ -49,17 +57,20 @@ if [[ -z ${BASH_EXECUTION_STRING+x} && ( $BASH == */./bash || $PPID -lt 2 && ( -
                 if [[ -n $h && -n $f && $q == "The authenticity of host '$h ("*'key fingerprint is'?(:)" $f"[.$'\n']* ]]; then printf '%s\n' "$f"; exit 0; fi
             done < "$a.yes"
         fi
-        printf '\n%s' "$q" > "$a.q" && : > "$a.is"
+        printf '\n%s' "$q" > "$a.q" && : > "$a.ask"
         exit 1
     fi
     # (a yes or no that is asked in any other words: never anybody's secret)
     if [[ $q == *'(yes/no'* || $q == "Please type 'yes'"* ]]; then exit 1; fi
     s=$a.s-$$
     ( umask 077; exec mkfifo -- "$s" ) && exec 9<>"$s" || exit 1
-    printf '%s\n%s' "s-$$" "$q" > "$a.q" && : > "$a.is" || exit 1
+    if [[ -e $a.giver ]]; then n=is; fi
+    printf '%s\n%s' "s-$$" "$q" > "$a.q" && : > "$a.$n" || exit 1
     # (both ends are open here: nobody's opening waits. Its parent is not known under a native program. A read that
-    # is timed can lose the LF: the end is a byte of its own)
-    while [[ -e $a && -p $s ]] && { (( PPID < 2 )) || kill -0 "$PPID"; }; do
+    # is timed can lose the LF: the end is a byte of its own. An hour at most)
+    while (( ++i < 18000 )) && [[ -e $a && -p $s ]] && { (( PPID < 2 )) || kill -0 "$PPID"; }; do
+        # (who should have looked at it has gone)
+        if [[ $n == is && $i == 25 ]]; then mv -f -- "$a.is" "$a.ask"; fi
         x=''
         IFS= read -r -t 0.2 x <&9
         v+=$x
@@ -67,6 +78,7 @@ if [[ -z ${BASH_EXECUTION_STRING+x} && ( $BASH == */./bash || $PPID -lt 2 && ( -
     done
     exit 1
 fi
+unset -v __trm_q __trm_w
 # (BASH_ENV stays: a script may start the ssh that asks)
 if [[ -n ${__TRM_ENV-} && -f $__TRM_ENV ]]; then . "$__TRM_ENV"; fi
 ASKER
@@ -75,8 +87,7 @@ ASKER
 # _login BATCH — the files of a new Start, N the number of the next name; rc 1: they cannot be written
 tremote._login() {
     local __trm_a=${__trm_D[_dir]}/ask-$(( __TRM_N + 1 )) __trm_i __trm_o __trm_p
-    __trm_D[_at]=$__trm_a __trm_D[_more]=''
-    unset -v "__TRM_SEC[$__inst__ tq]" "__TRM_SEC[$__inst__ ts]"
+    __trm_D[_at]=$__trm_a __trm_D[_more]='' __trm_D[_had]=''
     {
         printf %s "$__TRM_ASKER" >| "$__trm_a" || return 1
         if [[ -n $1 ]]; then : >| "$__trm_a.no" || return 1; fi
@@ -86,15 +97,21 @@ tremote._login() {
     if [[ -z $1 && -n ${__TRM_SEC[$__inst__ q]+x} ]] && (( ! __TRM_SSH[old] )); then
         { : >| "$__trm_a.giver"; } 2>/dev/null || return 1
         tremote._spawn tremote._giver "$__trm_a"
-        if [[ -z $__trm_p ]]; then tremote._rmf "$__trm_a.giver"; else exec {__trm_i}>&- {__trm_o}<&-; fi
+        if [[ -z $__trm_p ]]; then tremote._rmf "$__trm_a.giver"; else tremote._go; exec {__trm_i}>&- {__trm_o}<&-; fi
     fi
 }
 tremote._rmf() { rm -f -- "$@" 2>/dev/null || :; }
-# _loginOver — no question is answered from now on
+# _loginOver — no question is answered from now on. A login that has not come through (_welcome): the secret that it was given
+# is forgotten, whatever the cause was: a wrong one that is sent again and again locks an account
 tremote._loginOver() {
     local __trm_a=${__trm_D[_at]}
-    if [[ -n $__trm_a ]]; then tremote._rmf "$__trm_a" "$__trm_a".{giver,is,q,pass,yes,no,gave}; fi
-    __trm_D[_at]='' __trm_D[_q]='' __trm_D[_qt]='' __trm_D[_fifo]='' __trm_D[_more]=''
+    if [[ -n $__trm_a ]]; then
+        tremote._rmf "$__trm_a" "$__trm_a".{giver,is,ask,q,yes,no}
+        # (looked at when .is has gone: nothing can become .gave now)
+        if [[ -e $__trm_a.gave ]]; then tremote._rmf "$__trm_a.gave"; unset -v "__TRM_SEC[$__inst__ q]" "__TRM_SEC[$__inst__ s]"; fi
+        unset -v "__TRM_SEC[$__inst__ tq]" "__TRM_SEC[$__inst__ ts]"
+    fi
+    __trm_D[_at]='' __trm_D[_q]='' __trm_D[_qt]='' __trm_D[_fifo]='' __trm_D[_more]='' __trm_D[_had]=''
 }
 # _askEnv — in the child that becomes ssh: who is asked. A jump host's ssh, which has none of our options, has it too (F27)
 tremote._askEnv() {
@@ -128,9 +145,14 @@ tremote._question() {
     local __trm_a=${__trm_D[_at]} __trm_h __trm_t='' __trm_s __trm_k __trm_f __trm_y
     { IFS= read -r -N 20000 __trm_t < "$__trm_a.q"; } 2>/dev/null || :
     __trm_s=${__trm_t%%$'\n'*} __trm_t=${__trm_t#*$'\n'}
-    if [[ -e $__trm_a.gave ]]; then tremote._wrong "$__trm_t"; fi
-    tremote._rmf "$__trm_a".{is,q,pass}
+    tremote._rmf "$__trm_a".{ask,q}
     if [[ -n $__trm_s ]]; then
+        # (the one that the kept secret was given to, once more: that was a wrong one, or another host's)
+        if [[ -e $__trm_a.gave && $__trm_t == "${__TRM_SEC[$__inst__ q]-}" ]]; then
+            unset -v "__TRM_SEC[$__inst__ q]" "__TRM_SEC[$__inst__ s]"
+            __trm_D[_had]+=$'\004'$__trm_t$'\004'
+        fi
+        __trm_D[_had]+=$'\004'$__trm_t$'\004'
         __trm_D[_st]=asks __trm_D[_q]=secret __trm_D[_qt]=$__trm_t __trm_D[_fifo]=$__trm_a.$__trm_s
         __trm_t=${__trm_t:0:4000} __trm_r=secret __trm_w=''
         while [[ $__trm_t == *$'\n'* ]]; do __trm_s=${__trm_t%%$'\n'*} __trm_t=${__trm_t#*$'\n'}; __trm_w+=${__trm_s//[[:cntrl:]]/?}$'\n'; done
@@ -185,6 +207,7 @@ tremote._hand() {
     local __trm_i='' __trm_o='' __trm_p='' __trm_x=''
     tremote._spawn tremote._give "$1"
     if [[ -z $__trm_p ]]; then return 1; fi
+    tremote._go
     exec {__trm_i}>&-
     if tremote._gone "$__trm_p" 5000000; then { IFS= read -r -N 1 __trm_x <&$__trm_o; } 2>/dev/null || :
     elif tremote._mine "$__trm_p"; then kill -KILL "$__trm_p" 2>/dev/null || :; fi
@@ -202,45 +225,41 @@ tremote._give() {
 # _giver ASK — a child, for one login: the same question, word for word, gets the secret, once; any other is the user's
 tremote._giver() {
     trap - ERR DEBUG RETURN
-    # (a Ctrl+C is for the caller; and as long as .giver is there the tool waits for what is said here)
+    # (a Ctrl+C is for the caller; and as long as .giver is there a question waits for what is done here)
     trap '' INT TERM HUP QUIT TSTP PIPE
-    local __trm_v=${__TRM_SEC[$__inst__ s]} __trm_q=${__TRM_SEC[$__inst__ q]} __trm_t __trm_s
+    local __trm_v=${__TRM_SEC[$__inst__ s]} __trm_q=${__TRM_SEC[$__inst__ q]} __trm_t __trm_s __trm_g='' __trm_n
     exec 2>/dev/null
     tremote._shut
     cd / || :
-    while [[ -e $1.giver ]]; do
-        if [[ -e $1.is && ! -e $1.pass ]]; then
+    # (an hour at most)
+    for (( __trm_n = 0; __trm_n < 72000; __trm_n++ )); do
+        if [[ ! -e $1.giver ]]; then break; fi
+        if [[ -e $1.is ]]; then
             __trm_t=''
             { IFS= read -r -N 20000 __trm_t < "$1.q"; } || :
             __trm_s=${__trm_t%%$'\n'*}
-            if [[ -n $__trm_s && ${__trm_t#*$'\n'} == "$__trm_q" ]]; then
-                : >| "$1.gave"
-                tremote._rmf "$1".{is,q}
+            if [[ -z $__trm_g && -n $__trm_s && ${__trm_t#*$'\n'} == "$__trm_q" ]] && mv -f -- "$1.is" "$1.gave"; then
                 tremote._hand "$1.$__trm_s" || :
-                break
-            fi
-            : >| "$1.pass"
+                __trm_g=1 __trm_v=''
+            else mv -f -- "$1.is" "$1.ask"; fi
         fi
         sleep 0.05 || break
     done
-    tremote._rmf "$1.giver"
+    mv -f -- "$1.is" "$1.ask"
     exit 0
 }
-# _welcome — the login is through: what led to it is kept, if it is to be
+# _welcome — the login is through: what led to it is kept, if it is to be, and if its question came once: ssh's words do not say
+# which port they are about, so a jump host and the host behind it may ask alike
 tremote._welcome() {
-    if [[ -e ${__trm_D[_at]}.giver ]]; then tremote._rmf "${__trm_D[_at]}.giver"; fi
+    local __trm_a=${__trm_D[_at]} __trm_k=$'\004'${__TRM_SEC[$__inst__ tq]-}$'\004'
+    if [[ -e $__trm_a.giver || -e $__trm_a.gave ]]; then tremote._rmf "$__trm_a".{giver,gave}; fi
     if [[ -n ${__TRM_SEC[$__inst__ ts]+x} ]]; then
-        if [[ -n ${__TRM_SEC[$__inst__ on]-} ]]; then __TRM_SEC[$__inst__ q]=${__TRM_SEC[$__inst__ tq]} __TRM_SEC[$__inst__ s]=${__TRM_SEC[$__inst__ ts]}; fi
+        if [[ -n ${__TRM_SEC[$__inst__ on]-} && ${__trm_D[_had]/"$__trm_k"/} != *"$__trm_k"* ]]; then
+            __TRM_SEC[$__inst__ q]=${__TRM_SEC[$__inst__ tq]} __TRM_SEC[$__inst__ s]=${__TRM_SEC[$__inst__ ts]}
+        fi
         unset -v "__TRM_SEC[$__inst__ tq]" "__TRM_SEC[$__inst__ ts]"
     fi
-    __trm_D[_yes]=''
-}
-# _wrong [QUESTION] — no login, or QUESTION is the one the kept secret was given to: that one is forgotten. (After any failure:
-# a wrong one that is sent again and again locks an account)
-tremote._wrong() {
-    if (( $# )) && [[ $1 != "${__TRM_SEC[$__inst__ q]-}" ]]; then return 0; fi
-    if [[ -e ${__trm_D[_at]}.gave ]]; then unset -v "__TRM_SEC[$__inst__ q]" "__TRM_SEC[$__inst__ s]"; fi
-    unset -v "__TRM_SEC[$__inst__ tq]" "__TRM_SEC[$__inst__ ts]"
+    __trm_D[_yes]='' __trm_D[_had]=''
 }
 tremote._keepSecret() { __TRM_SEC[$__inst__ on]=1; }
 tremote._forgetSecret() {
@@ -287,7 +306,7 @@ tremote._connect() {
 # (without ASK: what a BatchMode of ssh does, and a jump host's question is refused)
 tremote._open() {
     local __trm_b=''
-    if [[ ${__trm_D[_st]} == ready ]] && tremote._may ready; then return 0; fi
+    if [[ ${__trm_D[_st]} == ready && ${__trm_D[_own]} == "$BASHPID" ]] && kproc.alive "${__trm_D[_pid]}"; then return 0; fi
     if [[ -z $1 ]]; then __trm_b=1; fi
     tremote._alone && tremote._start && tremote._wait
 }

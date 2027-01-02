@@ -108,9 +108,10 @@ no argument of a process, no environment variable, no message. `Connect` shows n
 shell itself would show your line: put `set +x` around it.
 
 Without `KeepSecret` it is forgotten when it has been handed over. With it, it stays in this shell's memory until
-`ForgetSecret`, `Init` or `R.delete`, and answers **the same question, word for word, once in each login**. After a login that
-failed it is forgotten, whatever the cause was: a wrong password sent again and again locks an account. One is kept, the last
-that was typed. What asks for a `code`, `otp` or `token` is not kept, and nothing is given to an ssh before 8.7, which does not say
+`ForgetSecret`, `Init` or `R.delete`, and answers **the same question, word for word, once in each login**. After a login that it
+was given to and that did not come through it is forgotten, whatever the cause was, a `Close` or a new `Start` too: a wrong password sent
+again and again locks an account. One is kept, the last that was typed, and only when its question came once in that login: ssh names no port, so a
+jump host and the host behind it may ask in the same words. What asks for a `code`, `otp` or `token` is not kept, and nothing is given to an ssh before 8.7, which does not say
 whose question it is.
 
 Who may look into the memory of this process (root, on Windows any program of the same user) can read it.
@@ -127,7 +128,8 @@ These options are put over the user's settings: they would break the connection,
 ## What is left, and when
 
 ssh runs in a session of its own, without a terminal. A private folder (`$TMPDIR/.tremote-PID-N`, mode 700) has the question, the answers
-and ssh's words. `Close` and `R.delete` remove it; when the script is killed a watchdog ends ssh and removes it. At the other
+and ssh's words. `Close` and `R.delete` remove it; when the script is killed a watchdog ends ssh and removes it. What ssh has started (a
+`ProxyCommand`, the ssh to a jump host) is ended with it. At the other
 end nothing is written, and what runs there ends with the connection.
 
 ## Limits
@@ -135,8 +137,15 @@ end nothing is written, and what runs there ends with the connection.
 * A connection belongs to the shell that made it: in a subshell every question is rc 1.
 * Bash before 5.3 knows one `coproc` at a time: a `Start` while the script has one of its own running makes it forget that one (the
   variables `NAME`, `NAME_PID`), the process goes on.
-* On FreeBSD without fdescfs a program that the script starts in the background holds the connection open until `Close`, which then takes a second.
-* An answer is 64 MiB at most, and a login may print 64 KB in front of the first one.
+* `$!` of the script is another one after a `Start`, `Answer` or `Connect`: take it before.
+* What the script starts in the background, a subshell or a program, has the script's open files, so the connection's and the watchdog's pipe too. As long as
+  it runs `Close` takes a second, and when the script has been killed the watchdog does not see that: ssh and the private
+  folder stay until that program ends. `kproc.closeFds` as its first command prevents it (not on FreeBSD without fdescfs).
+* Bash before 5.2 can ask nothing where there is no `/proc`: a login that needs an answer fails there.
+* The `ssh.exe` of Windows under MSYS2 or Cygwin (not Git-bash): when a login through a jump host is given up, the second `ssh.exe`, which it has
+  started for that host, stays as long as the jump host takes the connection and says nothing.
+* A folder with more than 500 000 entries is not listed: rc 1, in words.
+* An answer is 64 MiB at most; one with a text of somebody else's in it (a program that the login has left in the background) is refused, `away`; and a login may print 64 KB in front of the first one.
 * What a server makes ssh say goes into a file without a limit; only its end is read.
 
 ## Tests

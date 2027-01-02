@@ -93,12 +93,25 @@ conf
 kt_test_section "${0##*/}: an Esc in a long count"
 login gate; T=${r_data[_there]} N=()
 if there "$T"; then a=yes; else a=no; fi; is "(the shell there is seen from here)" "$a" yes
-d=/; if (( WIN )); then d=/usr; fi
-tick() { local a; ms; a=$REPLY; while tjob.isRunning; do tjob.poll 1; ms; if (( REPLY - a > 300 )); then tjob.cancel; break; fi; done; }
-r.CountJob "$d" N W; : > "$TMP/o"; tjob.new; tjob.onWait tick; tjob.add -o "$TMP/o" "${W[@]}"; if tjob.run; then a=whole; else a=cut; fi; tjob.end
+# (a find that does not come to an end, and says who it is)
+r.Close; keep=$__TRM_SH; __TRM_SH="find() { exec sh -c 'echo \$\$ > $SD/find; exec sleep 100'; }"$'\n'"$__TRM_SH"; login gate; __TRM_SH=$keep
+T=${r_data[_there]}
+tick() { local i; for (( i = 0; i < 400; i++ )); do if [[ -s $S/find ]] || ! tjob.isRunning; then break; fi; tjob.poll; sleep 0.05; done; tjob.cancel; }
+r.CountJob / N W; : > "$TMP/o"; tjob.new; tjob.onWait tick; tjob.add -o "$TMP/o" "${W[@]}"; if tjob.run; then a=whole; else a=cut; fi; tjob.end
 call r.IsReady; is "cancelled, and the connection is over" "$a ${R%% *}" 'cut 1'
-for (( i = 0; i < 20; i++ )); do if ! there "$T"; then break; fi; sleep 0.1; done
-if there "$T"; then a=yes; else a=no; fi; is "... two seconds later nothing of it runs there" "$a" no
+F=$(<"$S/find")
+for (( i = 0; i < 100; i++ )); do if ! there "$T" && ! there "$F"; then break; fi; sleep 0.1; done
+a=no; if there "$T"; then a=sh; fi; if there "$F"; then a+=find; fi; is "... and soon nothing of it runs there" "${F:+started }$a" 'started no'
 login gate; is "... Connect is good again" "$n ${R%%|*}" '0 0 '
+
+kt_test_section "${0##*/}: a way to the host that says nothing"
+if [[ $1 == exe ]]; then skip "what ssh has started" "no process of this runtime: seen by hand, README, Limits"
+else
+    conf "ProxyCommand sh -c 'echo \$\$ > $S/way; exec sleep 100'"; r.Limit = 3; login gate
+    F=$(<"$S/way")
+    for (( i = 0; i < 100; i++ )); do if ! kproc.alive "$F"; then break; fi; sleep 0.1; done
+    a=no; if kproc.alive "$F"; then a=yes; fi; is "Limit: and what ssh has started for it has gone" "${F:+started }$a $R" 'started no 1 gate has not answered for 3 s|away'
+    conf; r.Limit = 40
+fi
 r.delete
 real_done

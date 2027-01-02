@@ -84,7 +84,7 @@ Git-bash). Times are single runs or three. "50 ms away" is a delay of 25 ms in e
 |---|---|
 | F16 | `ssh -v` with `BatchMode=yes` and strict checking names the key of an unknown host (`Server host key: ssh-ed25519 SHA256:...`) and goes no further |
 | F17 | **The question about the host key can be answered with that very fingerprint**, by `SSH_ASKPASS` with `SSH_ASKPASS_REQUIRE=force`. ssh compares it itself; with another fingerprint nothing is accepted and nothing is written. Every row, and `ssh.exe` |
-| F18 | `ssh.exe` of Windows starts only a real program or a `.cmd` as `SSH_ASKPASS` (a script: `CreateProcessW failed error:193`), and hands it only the last line of a question. A `.cmd` of one line that calls bash works, also for a pass phrase with blanks, `%`, `&`, `"`, `^`, a backslash and Cyrillic |
+| F18 | `ssh.exe` of Windows starts only a real program or a `.cmd` as `SSH_ASKPASS` (a script: `CreateProcessW failed error:193`), and a `.cmd` gets only the **first** line of a question, and `cmd.exe` replaces `%NAME%` in it (corrected in SA2: the plan said the last line). So `SSH_ASKPASS` is bash itself, which finds its script by `BASH_ENV` and gets the whole question. The answer is handed back whole, also a pass phrase with blanks, `%`, `&`, `"`, `^`, a backslash and Cyrillic |
 | F19 | The secret can go to that helper through a FIFO: it is in no file, no argument and no environment variable |
 | F20 | A changed host key: ssh refuses, whatever the answer |
 | F27 | **With `ProxyJump` there is a second ssh, and it asks by itself**: `BatchMode=yes` of the command line is not handed on to it, the environment is; `-v` then shows two `Server host key:` lines (c) |
@@ -135,7 +135,7 @@ ssh is called with what the user gave and `~/.ssh/config` decides the rest (name
 2. The host is unknown: once more with `-v`, only for the key; then a box with the host, the kind of key and the fingerprint, `No` the default. The host is the one ssh names in `No ... host key is known for HOST`:
    with a jump host that may be the jump host, and there may be two boxes, one after the other. After a yes ssh is started again and given **that** fingerprint (F17); ssh itself writes `known_hosts`. Another key in the second call is refused.
 3. A password, a pass phrase or a code is asked for: **the helper first hands kfm the text of the question** (one FIFO), kfm shows a box with these words, the host and a line of stars, and the answer goes back by a second FIFO (F19).
-   `ssh.exe` gives only the last line of it (F18). `NumberOfPasswordPrompts=1`.
+   With a `.cmd` the question would be cut (F18), so bash itself is started. `NumberOfPasswordPrompts=1`.
 4. A kept secret (SF-D2) answers only the same question, word for word, of the same connection, and **once for each login**: a wrong one is forgotten, and nobody else's question gets it.
 5. **A changed host key is refused**, with ssh's text and the line of `known_hosts`. No button to go on: the user has to look.
 
